@@ -142,7 +142,7 @@ test('baseline authority reads and merges protect topology and historical refere
   const service = baselineService();
   const tp = { baselineJsonFile: path.join(root, 'authority.json') };
   const authority = { schema_version: 1, installation_timezone: 'UTC', primary_resident_id: 'r',
-    residents: [{ id: 'r', active: true, name: 'Manual', reference_photo_scores: { head: { recognition_namespace: 'original' } } }],
+    residents: [{ id: 'r', active: true, name: 'Manual', species: 'Species', reference_photo_scores: { head: { recognition_namespace: 'original' } } }],
     periods: [{ resident_id: 'r', start_at: '2026-01-01T00:00:00.000Z', end_at: null, primary: true }], provenance: { source: 'test' } };
   authority.context_epoch = contextEpoch(authority);
   const write = value => fs.writeFileSync(tp.baselineJsonFile, JSON.stringify(value));
@@ -170,7 +170,7 @@ test('baseline authority reads and merges protect topology and historical refere
     expect(merged.envelope.data.resident.name).toBe('Updated');
   }
   for (const requested of [undefined, {}, { residents: [{ id: 'r', active: true }] }, { resident: { name: 'Updated' } }]) expect(service.mergeAuthority(tp, fs, requested).envelope.outcome).toBe('active');
-  const noScores = { ...authority, residents: [{ id: 'r', active: true }] }; noScores.context_epoch = contextEpoch(noScores); write(noScores);
+  const noScores = { ...authority, residents: [{ id: 'r', active: true, species: 'Species' }] }; noScores.context_epoch = contextEpoch(noScores); write(noScores);
   service.mergeAuthority(tp, fs, { residents: [{ id: 'r', active: true, reference_photo_scores: { head: null } }] });
   service.mergeAuthority(tp, fs, { resident: { reference_photo_scores: { head: null } } });
   service.mergeAuthority(tp, fs, { residents: [{ id: 'r', active: true }] }); service.mergeAuthority(tp, fs, { resident: { name: 'Updated' } });
@@ -185,8 +185,8 @@ test('baseline profile merges accept unchanged multi-resident order but reject t
     installation_timezone: 'UTC',
     primary_resident_id: 'resident-b',
     residents: [
-      { id: 'resident-a', name: 'Resident A', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-a-original' } } },
-      { id: 'resident-b', name: 'Resident B', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-b-original' } } }
+      { id: 'resident-a', name: 'Resident A', species: 'Species A', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-a-original' } } },
+      { id: 'resident-b', name: 'Resident B', species: 'Species B', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-b-original' } } }
     ],
     periods: [
       { resident_id: 'resident-a', start_at: '2020-01-01T00:00:00.000Z', end_at: null, arrival_date: null, departure_date: null, recognition_namespace: 'period-resident-a', primary: false },
@@ -218,6 +218,232 @@ test('baseline profile merges accept unchanged multi-resident order but reject t
   for (const requested of topologyChanges) {
     expect(() => service.mergeAuthority(tp, fs, requested)).toThrow(expect.objectContaining({ code: 'BASELINE_TOPOLOGY_CONFLICT' }));
   }
+});
+
+test('authority sparse patches preserve omitted enclosure and environment targets while aliases share resident identity', () => {
+  const service = baselineService();
+  const tp = { baselineJsonFile: path.join(root, 'sparse-authority.json') };
+  const authority = {
+    schema_version: 2,
+    installation_timezone: 'UTC',
+    primary_resident_id: 'r',
+    residents: [{ id: 'r', active: true, name: 'Resident', species: 'Species' }],
+    periods: [{ resident_id: 'r', start_at: '2026-01-01T00:00:00.000Z', end_at: null, arrival_date: null, departure_date: null, recognition_namespace: 'r-namespace', primary: true }],
+    provenance: { source: 'sparse-patch-test' },
+    enclosure: { dimensions: '18x18x24', custom: 'retained' },
+    environment_targets: { humidity_day: { min_pct: 55, max_pct: 70, custom: { range: 'retained' } }, custom: { target: 'retained' } }
+  };
+  authority.context_epoch = contextEpoch(authority);
+  fs.writeFileSync(tp.baselineJsonFile, JSON.stringify(authority));
+
+  const merged = service.mergeAuthority(tp, fs, { bioactive: false });
+
+  expect(merged.authority.enclosure).toEqual(authority.enclosure);
+  expect(merged.authority.environment_targets).toEqual(authority.environment_targets);
+  expect(merged.authority.bioactive).toBe(false);
+  const targetPatch = service.mergeAuthority(tp, fs, { environment_targets: { humidity_day: { min_pct: 0, max_pct: 0 }, source: 'manual' } });
+  expect(targetPatch.authority.environment_targets.custom).toEqual({ target: 'retained' });
+  expect(targetPatch.authority.environment_targets.humidity_day).toEqual({ min_pct: 0, max_pct: 0, custom: { range: 'retained' } });
+  const omittedTargetPatch = service.mergeAuthority(tp, fs, { environment_targets: undefined });
+  expect(omittedTargetPatch.authority.environment_targets).toEqual(authority.environment_targets);
+
+  authority.care_profiles = [{ id: 'profile', species: 'Species', care_sheet: 'Guidance', source: 'keeper', environment_targets: {}, notes: [], extension: { retained: true } }];
+  authority.context_epoch = contextEpoch(authority);
+  fs.writeFileSync(tp.baselineJsonFile, JSON.stringify(authority));
+  const profilePatch = service.mergeAuthority(tp, fs, { care_profiles: [{ id: 'profile', species: 'Species' }] });
+  expect(profilePatch.authority.care_profiles[0]).toMatchObject({ care_sheet: 'Guidance', extension: { retained: true } });
+  expect(service.mergeAuthority(tp, fs, { care_profiles: [{ id: 'new-profile', species: 'New species' }] })
+    .authority.care_profiles).toContainEqual(expect.objectContaining({ id: 'new-profile', species: 'New species' }));
+  expect(() => service.mergeAuthority(tp, fs, { care_profiles: [{ id: 'profile' }, { id: 'profile' }] }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILES_INVALID', status: 400 }));
+
+  expect(() => service.mergeAuthority(tp, fs, {
+    residents: [{ id: 'r', active: true, name: 'Resident', species: 'Species changed' }],
+    resident: { id: 'r', species: '   ' }
+  })).toThrow(expect.objectContaining({ code: 'BASELINE_RESIDENT_SPECIES_REQUIRED', status: 400 }));
+});
+
+test('baseline mutation identity checks preserve unchanged incomplete legacy profiles but reject edited or new blank profiles', () => {
+  const service = baselineService();
+  const current = {
+    primary_resident_id: 'r',
+    resident: { id: 'r', active: true, name: 'Resident', species: 'Species' },
+    residents: [{ id: 'r', active: true, name: 'Resident', species: 'Species' }],
+    care_profiles: [{ id: 'legacy-profile', species: ' ', common_name: '', care_sheet: 'Legacy guidance', source: 'missing', environment_targets: {}, notes: [], keeper_extension: { preserved: true } }]
+  };
+  const unchanged = JSON.parse(JSON.stringify(current));
+  expect(() => service.validateBaselineMutation(current, unchanged)).not.toThrow();
+
+  const edited = JSON.parse(JSON.stringify(current));
+  edited.care_profiles[0].care_sheet = 'Changed guidance';
+  expect(() => service.validateBaselineMutation(current, edited)).toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILE_IDENTITY_REQUIRED', status: 400 }));
+
+  const added = { ...current, care_profiles: [...current.care_profiles, { id: 'new-blank', species: '', common_name: '', source: 'keeper', care_sheet: '' }] };
+  expect(() => service.validateBaselineMutation(current, added)).toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILE_IDENTITY_REQUIRED', status: 400 }));
+
+  const identified = { ...added, care_profiles: [...added.care_profiles.slice(0, 1), { ...added.care_profiles[1], common_name: 'Common name' }] };
+  expect(() => service.validateBaselineMutation(current, identified)).not.toThrow();
+
+  const residentless = { resident: null, residents: [], primary_resident_id: null, care_profiles: [] };
+  expect(() => service.validateBaselineMutation(residentless, residentless)).not.toThrow();
+});
+
+test('baseline identity validation handles legacy singleton and inactive resident representations', () => {
+  const service = baselineService({ normalizeCareProfile: undefined });
+  const legacy = { resident: { id: 'legacy', name: '', species: '', active: true },
+    care_profiles: [{ id: 'profile', species: '', common_name: '', care_sheet: 'Legacy', source: 'missing' }] };
+  expect(() => service.validateBaselineMutation(legacy, JSON.parse(JSON.stringify(legacy)))).not.toThrow();
+  expect(() => service.validateBaselineMutation(legacy, { ...legacy, resident: { ...legacy.resident, name: 'Changed' } }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_RESIDENT_SPECIES_REQUIRED' }));
+  expect(() => service.validateBaselineMutation(legacy, { ...legacy, resident: { id: 'new', name: '', species: '', active: true } }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_RESIDENT_SPECIES_REQUIRED' }));
+  expect(() => service.validateBaselineMutation(legacy, { ...legacy, resident: { ...legacy.resident, active: false } })).not.toThrow();
+
+  const archived = { residents: [{ id: 'archived', name: 'Former', species: '', active: false }], care_profiles: [null] };
+  expect(() => service.validateBaselineMutation(archived, { ...archived, residents: [{ id: 'archived', name: 'Former', species: '', active: true }] }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_RESIDENT_SPECIES_REQUIRED' }));
+
+  const identifiedProfile = { care_profiles: [{ id: 'profile', species: 'Species', common_name: '', care_sheet: 'Guidance' }], residents: [] };
+  expect(() => service.validateBaselineMutation(identifiedProfile, { ...identifiedProfile,
+    care_profiles: [{ id: 'profile', species: '', common_name: '', care_sheet: 'Guidance' }] }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILE_IDENTITY_REQUIRED' }));
+  expect(() => service.validateBaselineMutation(null, null)).not.toThrow();
+});
+
+test('legacy baseline preparation clones authority, resolves care-sheet aliases, preserves sparse records, and validates profile shapes', () => {
+  const service = baselineService({ normalizeBaselineResidents: data => ({
+    ...data,
+    care_profiles: (data.care_profiles || []).map(profile => !profile.care_sheet && data.care_sheet
+      ? { ...profile, care_sheet: data.care_sheet, source: profile.source === 'missing' ? 'keeper' : profile.source }
+      : profile)
+  }) });
+  const current = {
+    primary_resident_id: 'r', resident: { id: 'r', name: 'Resident', species: 'Species', care_profile_id: 'legacy-profile', active: true },
+    residents: [{ id: 'r', name: 'Resident', species: 'Species', care_profile_id: 'legacy-profile', active: true, photo: 'profile.jpg',
+      reference_photos: { head: 'head.jpg' }, reference_photo_scores: { head: { overall: 80, generation_source: 'keeper' } }, extension: { retained: true } }],
+    care_sheet: 'Existing alias guidance',
+    care_profiles: [{ id: 'legacy-profile', species: '', common_name: '', care_sheet: '', source: 'missing', notes: ['Keep'], extension: { retained: true } }]
+  };
+  const before = JSON.stringify(current);
+  const unchanged = service.prepareLegacyBaselineMutation(current, { bioactive: false }, value => value);
+  expect(JSON.stringify(current)).toBe(before);
+  expect(unchanged.care_profiles[0]).toMatchObject({ care_sheet: 'Existing alias guidance', source: 'keeper', extension: { retained: true } });
+
+  const sparseResident = service.prepareLegacyBaselineMutation(current, { residents: [{ id: 'r', name: 'Updated' }] }, value => value);
+  expect(sparseResident.residents[0]).toMatchObject({ species: 'Species', photo: 'profile.jpg', reference_photos: { head: 'head.jpg' },
+    reference_photo_scores: { head: { overall: 80, generation_source: 'keeper' } }, extension: { retained: true } });
+
+  const legacyAssignment = { resident: { id: 'r', name: '', species: '', care_profile_id: 'historical-profile' } };
+  expect(service.prepareLegacyBaselineMutation(legacyAssignment, { bioactive: false }, value => value).resident.care_profile_id)
+    .toBe('historical-profile');
+
+  expect(() => service.prepareLegacyBaselineMutation(current, { care_sheet: 'New alias guidance' }, value => value))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILE_IDENTITY_REQUIRED', status: 400 }));
+  for (const care_profiles of ['invalid', null, [{ id: 'bad' }, null], [{ id: 'same' }, { id: 'same' }]]) {
+    expect(() => service.prepareLegacyBaselineMutation(current, { care_profiles }, value => value))
+      .toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILES_INVALID', status: 400 }));
+  }
+});
+
+test('legacy preparation handles sparse and optional service representations without mutating saved inputs', () => {
+  const identity = createBaselineService({ normalizeBaselineResidents: data => data });
+  const current = { resident: { id: 'r', name: 'Resident', species: 'Species' }, care_profiles: [] };
+  const sparse = identity.prepareLegacyBaselineMutation(current, { residents: [{ id: 'r', name: 'Updated', species: 'Species' }] });
+  expect(sparse.residents).toEqual([{ id: 'r', name: 'Updated', species: 'Species' }]);
+
+  const nonArrayResidents = identity.prepareLegacyBaselineMutation(current, { residents: null });
+  expect(nonArrayResidents.residents).toBeNull();
+  const profileWithoutId = identity.prepareLegacyBaselineMutation({ resident: null, residents: [], care_profiles: [] },
+    { resident: null, residents: [], primary_resident_id: null, care_profiles: [{ species: 'Identified species' }] });
+  expect(profileWithoutId.care_profiles).toEqual([{ species: 'Identified species' }]);
+
+  const aliasCurrent = { resident: { id: 'r', name: 'Resident', species: 'Species', care_profile_id: 'p' },
+    care_profiles: [{ id: 'p', species: 'Species', common_name: '', care_sheet: 'Old', source: 'keeper' }] };
+  const aliasChange = identity.prepareLegacyBaselineMutation(aliasCurrent, { care_sheet: null });
+  expect(aliasChange.care_profiles[0].care_sheet).toBe('');
+
+  const omittedExisting = identity.prepareLegacyBaselineMutation({ residents: [], resident: null, primary_resident_id: null,
+    care_profiles: [{ id: 'saved', species: 'Saved species' }] },
+  { residents: [], resident: null, primary_resident_id: null, care_profiles: [{ id: 'new', species: 'New species' }] });
+  expect(omittedExisting.care_profiles.map(profile => profile.id)).toEqual(['new', 'saved']);
+
+  const noNormalizer = createBaselineService({ normalizeBaselineResidents: data => data });
+  expect(noNormalizer.prepareLegacyBaselineMutation(null, { bioactive: false }).bioactive).toBe(false);
+  const residentless = noNormalizer.prepareLegacyBaselineMutation(null,
+    { residents: [], resident: null, primary_resident_id: null });
+  expect(residentless).toMatchObject({ residents: [], resident: null, primary_resident_id: null, care_profiles: [] });
+});
+
+test('legacy preparation exercises missing-ID, fallback-normalizer, and generated-profile edge cases', () => {
+  const noCallbacks = createBaselineService({ normalizeBaselineResidents: data => data });
+  const noPriorProfiles = noCallbacks.prepareLegacyBaselineMutation({ resident: null, residents: [], primary_resident_id: null },
+    { resident: null, residents: [], primary_resident_id: null, care_profiles: [{ id: 'new', species: 'Species' }] });
+  expect(noPriorProfiles.care_profiles).toEqual([{ id: 'new', species: 'Species' }]);
+
+  const alias = { resident: { id: 'r', name: 'Resident', species: 'Species', care_profile_id: 'p' },
+    residents: [{ id: 'r', name: 'Resident', species: 'Species', care_profile_id: 'p' }],
+    care_profiles: [{ id: 'p', species: 'Species', care_sheet: 'Old', source: 'keeper' }] };
+  const aliasWithPrimary = noCallbacks.prepareLegacyBaselineMutation(alias,
+    { resident: { id: 'r', name: 'Updated', species: 'Species' }, primary_resident_id: 'r', environment_targets: {} });
+  expect(aliasWithPrimary.resident.name).toBe('Updated');
+
+  const aliasFallback = noCallbacks.prepareLegacyBaselineMutation({ resident: { id: 'r', species: 'Species', care_profile_id: 'p' },
+    care_profiles: [{ id: 'p', species: 'Species', common_name: '', care_sheet: 'Old', source: 'missing' }] },
+  { care_sheet: 'New' });
+  expect(aliasFallback.care_profiles[0]).toMatchObject({ care_sheet: 'New', source: 'keeper' });
+  const aliasNullSheet = noCallbacks.prepareLegacyBaselineMutation(alias, { care_sheet: null });
+  expect(aliasNullSheet.care_profiles[0].care_sheet).toBe('');
+
+  const noIdLegacyProfile = noCallbacks.prepareLegacyBaselineMutation({ resident: null, residents: [],
+    care_profiles: [{ species: 'Species', common_name: '', care_sheet: 'Legacy', source: 'keeper' }] }, { bioactive: false });
+  expect(noIdLegacyProfile.care_profiles[0]).toMatchObject({ species: 'Species', care_sheet: 'Legacy' });
+
+  const missingEffectiveProfile = createBaselineService({ normalizeBaselineResidents: data => ({ ...data, care_profiles: [] }) })
+    .prepareLegacyBaselineMutation({ resident: null, residents: [], care_profiles: [{ id: 'saved', species: 'Species' }] }, { bioactive: false });
+  expect(missingEffectiveProfile.care_profiles).toEqual([]);
+
+  const normalizeGeneratedIds = data => ({ ...data,
+    care_profiles: (data.care_profiles || []).map((profile, index) => ({ ...profile, id: profile.id || `generated-${index}` })) });
+  const normalizedLegacyId = createBaselineService({ normalizeBaselineResidents: normalizeGeneratedIds })
+    .prepareLegacyBaselineMutation({ residents: [], resident: null,
+      care_profiles: [{ species: 'Species', common_name: '', care_sheet: 'Saved' }] }, { bioactive: false });
+  expect(normalizedLegacyId.care_profiles[0].id).toBe('generated-0');
+
+  const sanitizedEmptyTargets = createBaselineService({ normalizeBaselineResidents: data => data,
+    sanitizeEnvironmentTargets: createCareService().sanitizeEnvironmentTargets })
+    .prepareLegacyBaselineMutation({ residents: [], resident: null }, { environment_targets: null });
+  expect(sanitizedEmptyTargets.environment_targets).toMatchObject({ temperature_day: { min_c: null, max_c: null } });
+
+  const synthetic = createBaselineService({ normalizeBaselineResidents: data => ({
+    ...data,
+    resident: { id: 'r', name: '', species: '', active: true, care_profile_id: 'generated' },
+    primary_resident_id: 'r',
+    care_profiles: [{ id: 'generated', species: '', common_name: '' }]
+  }) });
+  expect(synthetic.prepareLegacyBaselineMutation({}, { bioactive: false }).care_profiles).toEqual([]);
+  const generatedWithAssignment = createBaselineService({ normalizeBaselineResidents: data => ({
+    ...data,
+    residents: [
+      { id: 'r', name: '', species: '', active: true, care_profile_id: 'generated' },
+      { id: 'unlinked', name: 'Unlinked', species: 'Species', active: true }
+    ],
+    resident: { id: 'r', name: '', species: '', active: true, care_profile_id: 'generated' },
+    primary_resident_id: 'r',
+    care_profiles: [{ id: 'generated', species: '', common_name: '' }]
+  }) });
+  const restored = generatedWithAssignment.prepareLegacyBaselineMutation(
+    { resident: { id: 'r', name: '', species: '', care_profile_id: 'historical' } }, { bioactive: false });
+  expect(restored.care_profiles).toEqual([]);
+  expect(restored.resident.care_profile_id).toBe('historical');
+
+  const noWireProfiles = noCallbacks.normalizeBaselineForWire({ residents: [], resident: null, primary_resident_id: null });
+  expect(noWireProfiles).toMatchObject({ residents: [], resident: null, primary_resident_id: null });
+
+  const noIdValidation = createBaselineService({ normalizeCareProfile: undefined });
+  expect(() => noIdValidation.validateBaselineMutation({ care_profiles: [] }, { care_profiles: [{ species: '', common_name: '' }] }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_CARE_PROFILE_IDENTITY_REQUIRED' }));
+  expect(() => noIdValidation.validateBaselineMutation({ residents: [] }, { residents: [{ name: 'New resident', species: '' }] }))
+    .toThrow(expect.objectContaining({ code: 'BASELINE_RESIDENT_SPECIES_REQUIRED' }));
 });
 
 test('authority Markdown preserves null-primary semantics and sparse keeper hardware', () => {

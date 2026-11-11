@@ -63,6 +63,11 @@ not permission to restore their features.
 
 ## Delete unused care profiles
 
+Saving profile identity and other baseline fields follows the
+[form-submission safety contract](form-submission-safety.md). A new or edited care profile requires
+species or common name; its care sheet and source may remain missing. Existing unchanged incomplete
+profiles are not silently deleted or made a prerequisite for unrelated settings saves.
+
 Care profile cards show saved assignments for both active and retired residents. Each assignment
 has an accessible **Detach profile** action naming the resident and profile in its confirmation.
 Detach removes only that assignment; the saved profile and other residents' assignments stay intact.

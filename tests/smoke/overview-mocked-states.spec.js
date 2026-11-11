@@ -218,6 +218,8 @@ async function assertState(page, state, fixture) {
   } else if (state === 'mean-cohort') {
     await expect(card.locator('.overview-mean-metric')).toHaveCount(2);
     const region = card.locator('[data-overview-summary]');
+    const history = region.locator('[data-overview-detail="history"]');
+    const historySummary = history.locator(':scope > summary');
     await expect(region).toHaveAttribute('data-summary-key', meanSelectionKey);
     await expect.poll(() => fixture.summaryRequests.length).toBe(1);
     expect(fixture.summaryRequests).toEqual([{ terrarium: enclosure.id, selection: meanSelectionKey }]);
@@ -225,7 +227,8 @@ async function assertState(page, state, fixture) {
     await expect(region).toContainText('Loading selected-probe history');
     await expect(region.locator('.overview-mean-metric dd')).toHaveText(['Loading…', 'Loading…']);
     await expect(region).not.toContainText('Unavailable');
-    const disclosures = region.locator('details');
+    await expect(history).not.toHaveAttribute('open');
+    const disclosures = history.locator('.overview-summary-details > details');
     await expect(disclosures).toHaveCount(5);
     await expect(disclosures.locator('summary')).toHaveText(['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions']);
     for (const disclosure of await disclosures.all()) await expect(disclosure).not.toHaveAttribute('open');
@@ -251,26 +254,31 @@ async function assertState(page, state, fixture) {
 
     await expect(region.locator('[data-overview-detail="methodology"]')).toContainText('equal weight');
     await expect(region.locator('[data-overview-detail="methodology"] ul')).toHaveCount(0);
-    const coverage = region.locator('details.overview-mean-details[data-overview-detail="coverage"]');
+    const coverage = history.locator('details.overview-mean-details[data-overview-detail="coverage"]');
     const coverageControl = coverage.locator('summary');
     await expect(coverage).not.toHaveAttribute('open');
-    await coverageControl.focus();
-    await page.keyboard.press('Enter');
-    await expect(coverage).toHaveAttribute('open', '');
-    await expect(coverage).toContainText('Probe coverage & exclusions');
-    await expect(coverage.locator('ul').nth(0)).toContainText('upper · 22°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
-    await expect(coverage.locator('ul').nth(0)).toContainText('lower · 28°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
-    await expect(coverage.locator('ul').nth(1)).toContainText('upper · 65% RH · 50% coverage · 12 of 24 h supported · Incomplete coverage');
-    await expect(coverage.locator('ul').nth(1)).toContainText('lower · Unavailable · 0% coverage · 0 of 24 h supported · No supported history');
+    return async () => {
+      await historySummary.focus();
+      await page.keyboard.press('Enter');
+      await expect(history).toHaveAttribute('open', '');
+      await coverageControl.focus();
+      await page.keyboard.press('Enter');
+      await expect(coverage).toHaveAttribute('open', '');
+      await expect(coverage).toContainText('Probe coverage & exclusions');
+      await expect(coverage.locator('ul').nth(0)).toContainText('upper · 22°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+      await expect(coverage.locator('ul').nth(0)).toContainText('lower · 28°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+      await expect(coverage.locator('ul').nth(1)).toContainText('upper · 65% RH · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+      await expect(coverage.locator('ul').nth(1)).toContainText('lower · Unavailable · 0% coverage · 0 of 24 h supported · No supported history');
 
-    const allProbes = card.locator('.overview-probe-disclosure');
-    await allProbes.locator('summary').click();
-    await expect(allProbes).toContainText('Upper ledge');
-    await expect(allProbes).toContainText('28°C');
-    await expect(allProbes).toContainText('67%');
-    await expect(allProbes).toContainText('Lower ledge');
-    await expect(allProbes).toContainText('20°C');
-    await expect(allProbes).toContainText('Not recorded');
+      const allProbes = card.locator('.overview-probe-disclosure');
+      await allProbes.locator('summary').click();
+      await expect(allProbes).toContainText('Upper ledge');
+      await expect(allProbes).toContainText('28°C');
+      await expect(allProbes).toContainText('67%');
+      await expect(allProbes).toContainText('Lower ledge');
+      await expect(allProbes).toContainText('20°C');
+      await expect(allProbes).toContainText('Not recorded');
+    };
   }
 }
 
@@ -316,16 +324,21 @@ for (const [viewportName, viewport] of viewports) {
       await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
       await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
 
+      let afterCapture;
       if (state === 'loading') {
         await assertLoadingState(page);
       } else if (state === 'overview-failure') {
         await assertOverviewFailure(page);
       } else {
-        await assertState(page, state, fixture);
+        afterCapture = await assertState(page, state, fixture);
       }
 
       await assertNoOverflow(page);
       await capture(page, testInfo, state, viewportName);
+      if (afterCapture) {
+        await afterCapture();
+        await assertNoOverflow(page);
+      }
 
       if (state === 'loading') {
         await finishLoadingState(page, fixture);

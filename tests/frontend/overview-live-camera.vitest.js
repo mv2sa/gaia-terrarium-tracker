@@ -529,11 +529,15 @@ describe('overview live camera — lifecycle teardown', () => {
     await loadOverview(ctx);
     await vi.advanceTimersByTimeAsync(40);
     const retainedCard = cardFor('arbitrary-a'), historical = retainedCard.querySelector('[data-overview-summary]');
+    const historyDisclosure = historical.querySelector('details[data-overview-detail="history"]');
     expect(historical.dataset.summaryState).toBe('available');
-    expect([...historical.querySelectorAll('details > summary')].map(control => control.textContent)).toEqual([
+    expect(historyDisclosure).not.toBeNull();
+    expect(historyDisclosure.open).toBe(false);
+    expect([...historical.querySelectorAll('.overview-summary-details > details > summary')].map(control => control.textContent)).toEqual([
       'Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions'
     ]);
     expect([...historical.querySelectorAll('details')].every(detail => !detail.open)).toBe(true);
+    historyDisclosure.open = true;
     historical.querySelector('[data-overview-detail="coverage"]').open = true;
     cardFor('arbitrary-a').querySelector('[data-overview-live]').click();
     await vi.advanceTimersByTimeAsync(0);
@@ -549,6 +553,7 @@ describe('overview live camera — lifecycle teardown', () => {
 
     expect(cardFor('arbitrary-a')).toBe(retainedCard);
     expect(retainedCard.querySelector('[data-overview-summary]')).toBe(historical);
+    expect(historyDisclosure.open).toBe(true);
     expect([...historical.querySelectorAll('dd')].map(value => value.textContent)).toEqual(['28°C', '67% RH']);
     expect(historical.querySelector('[data-overview-detail="coverage"]').open).toBe(true);
     expect(retainedCard.querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);

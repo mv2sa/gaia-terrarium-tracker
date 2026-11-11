@@ -6,8 +6,10 @@ const os = require('os');
 const crypto = require('crypto');
 const { QualificationMeter, partitionStraceByMarkers, attributePhaseStraceSlice } = require('../tools/blue-whale/bw-c20-durable-admission/qualification-meter');
 const { normalizeTraceResumes } = require('../tools/blue-whale/bw-c20-durable-admission/qualification-trace');
+const { analyzeTraceFile } = require('../tools/blue-whale/bw-c20-durable-admission/qualification-trace-stream');
 const { runChildWorkerInstrumented } = require('../tools/blue-whale/bw-c20-durable-admission/qualification-worker');
 const { parseStraceOutput } = require('../tools/blue-whale/bw-c20-source-proof/meter');
+const { runWithTraceFailureRetention } = require('./helpers/qualification-trace-failure');
 
 describe('Qualification trace integrity', () => {
   let root;
@@ -87,10 +89,30 @@ describe('Qualification trace integrity', () => {
         { name: 'nested', action: 'nested-trace-probe', params: { sourcePath: probe } },
         { name: 'capture', action: 'probe-read', params: { targetPath: probe, readLength: 11 } }
       ] } });
-    expect(result.workflowSuccess).toBe(true);
-    expect(result.measurementStatus).toBe('COMPLETE');
-    expect(result.phaseAttributions['0:capture'].sourceReadsBytes).toBe(7);
-    expect(result.phaseAttributions['2:capture'].sourceReadsBytes).toBe(11);
-    expect(parseStraceOutput(fs.readFileSync(path.join(root, 'nested-probe.trace'), 'utf8'), { sourceBoundary: source }).source_reads_bytes).toBe(13);
+    const roles = {
+      sourceBoundaries: [source], witnessBoundaries: [], stagingBoundaries: [staging],
+      sharedAuthorityDbBoundaries: [], metadataBoundaries: [], coordinationShm: []
+    };
+    let traceAnalysis = null;
+    let analysisUnavailable = false;
+    try {
+      traceAnalysis = await analyzeTraceFile({ traceFile: result.traceFile, roles, phases: result.workerOutput?.phases });
+    } catch (_) {
+      analysisUnavailable = true;
+    }
+
+    await runWithTraceFailureRetention({
+      fixtureRoot: root,
+      result,
+      analysis: traceAnalysis,
+      analysisUnavailable,
+      assertion: async () => {
+        expect(result.workflowSuccess).toBe(true);
+        expect(result.measurementStatus).toBe('COMPLETE');
+        expect(result.phaseAttributions['0:capture'].sourceReadsBytes).toBe(7);
+        expect(result.phaseAttributions['2:capture'].sourceReadsBytes).toBe(11);
+        expect(parseStraceOutput(fs.readFileSync(path.join(root, 'nested-probe.trace'), 'utf8'), { sourceBoundary: source }).source_reads_bytes).toBe(13);
+      }
+    });
   });
 });

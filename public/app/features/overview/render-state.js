@@ -22,6 +22,14 @@ function findFocus(root, key) {
   return [...root.querySelectorAll(`[${key[0]}]`)].find(element => key[0] === 'data-evidence-original' || element.getAttribute(key[0]) === key[1]);
 }
 
+function focusIsVisible(element) {
+  if (element.hidden || element.closest('[hidden]')) return false;
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor.matches('details:not([open])') && ancestor.querySelector(':scope > summary') !== element) return false;
+  }
+  return true;
+}
+
 export function preserveDetails(root) {
   const open = new Map([...root.querySelectorAll('details[data-overview-detail]')]
     .map(detail => [detail.dataset.overviewDetail, detail.open]));
@@ -32,7 +40,7 @@ export function preserveDetails(root) {
       detail.open = open.get(detail.dataset.overviewDetail) || false;
     }
     const focus = findFocus(replacement, key);
-    if (focus && !focus.hidden) focus.focus({ preventScroll: true });
+    if (focus && focusIsVisible(focus)) focus.focus({ preventScroll: true });
   };
 }
 

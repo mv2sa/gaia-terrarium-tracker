@@ -73,6 +73,52 @@ describe('Settings resident roster', () => {
       expect(collected.residents.find(r => r.id === 'retired')).toMatchObject({ active: false });
     });
 
+    it('requires species only for new or changed active resident identities', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `<form id="baseline-form"><div id="resident-roster"></div><p id="resident-roster-status"></p><div id="care-profiles"></div></form>`;
+      const { baselineFieldIssues } = await import('../../public/app/features/settings/baseline-validation.js');
+      const baseline = { primary_resident_id: 'legacy', residents: [{ id: 'legacy', name: '', species: '', active: true }] };
+      appState.currentBaseline = baseline;
+      renderResidentRoster(baseline);
+      let draft = collectResidentsForBaseline(baseline);
+      expect(baselineFieldIssues({ draftBaseline: draft })).toEqual([]);
+
+      document.querySelector('[data-resident-field="name"]').value = 'New optional name';
+      draft = collectResidentsForBaseline(baseline);
+      expect(baselineFieldIssues({ draftBaseline: draft })).toContainEqual(expect.objectContaining({
+        field: document.querySelector('[data-resident-field="species"]'),
+        message: 'Enter the resident species before saving this identity.'
+      }));
+
+      document.querySelector('[data-resident-field="species"]').value = '   ';
+      document.querySelector('[data-resident-field="name"]').value = '';
+      await addResidentRow();
+      draft = collectResidentsForBaseline(baseline);
+      expect(baselineFieldIssues({ draftBaseline: draft }).filter(issue => issue.message.includes('resident species'))).toHaveLength(1);
+      expect(draft.residents.find(resident => resident.id !== 'legacy')).toMatchObject({ name: '', species: '', active: true });
+    });
+
+    it('revalidates a cleared resident species on focusout after live correction', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `<form id="baseline-form"><div id="resident-roster"></div><p id="resident-roster-status"></p><div id="care-profiles"></div></form>`;
+      const { bindBaselineValidation } = await import('../../public/app/features/settings/baseline-validation.js');
+      const baseline = { primary_resident_id: 'resident', residents: [{ id: 'resident', name: 'Resident', species: 'Species', active: true }] };
+      appState.currentBaseline = baseline;
+      renderResidentRoster(baseline);
+      const species = document.querySelector('[data-resident-field="species"]');
+      species.value = '';
+      bindBaselineValidation();
+
+      species.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      expect(species.getAttribute('aria-invalid')).toBe('true');
+      species.value = 'Species';
+      species.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(species.hasAttribute('aria-invalid')).toBe(false);
+      species.value = '';
+      species.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      expect(species.getAttribute('aria-invalid')).toBe('true');
+    });
+
     it('collects interleaved residents in server order while keeping primary-first and archived UI order', async () => {
       await boot('?terrarium=gaia');
       document.body.innerHTML = `

@@ -4,14 +4,81 @@ const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
 const { waitForChildMessage } = require('./delivery-waits');
+const native = require('../../scripts/local-ci/delivery-supervision');
 
 const evidenceModule = require.resolve('../../scripts/delivery/source-supervision-evidence');
 const supervisionModule = require.resolve('../../scripts/local-ci/delivery-supervision');
 const journalModule = require.resolve('../../scripts/delivery/source-journal');
 const waitsModule = require.resolve('./delivery-waits');
 
+function createFixtureRequests(child, { remainingMs = () => native.POLICY.startupMs } = {}) {
+  let termination, closure;
+  function request(phase, expected) {
+    const response = waitForChildMessage(child, {
+      accept: value => [expected, 'failed'].includes(value?.phase),
+      timeoutMs: Math.max(1, Math.min(native.POLICY.startupMs, remainingMs()))
+    });
+    try { child.send({ phase }, error => { if (error) child.emit('error', error); }); }
+    catch (error) { child.emit('error', error); }
+    return response.then(message => {
+      if (message.phase !== expected) throw new Error(`Native proof fixture ${phase} failed.`);
+      return message;
+    });
+  }
+  return {
+    terminate: () => termination ||= request('terminate', 'terminal'),
+    close: () => closure ||= request('close', 'closed')
+  };
+}
+
+function absent(error) { return error.code === 'ENOENT' || error.code === 'ESRCH'; }
+
+async function beforeCleanupDeadline(start, deadline) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Fixture disposal deadline exhausted.');
+  const promise = start();
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Fixture disposal deadline exhausted.')), remaining);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function settleFixtureGroups(groups, members, deadline) {
+  const pending = new Map(groups);
+  function observedAlive(group) {
+    if (!native.groupAlive(group.pid)) return false;
+    for (const record of [group, ...members.filter(item => item.group === group.pid)]) {
+      try {
+        const found = native.identity(record.pid);
+        if (found.start === record.start && found.group === group.pid) return true;
+      } catch (error) { if (!absent(error)) throw error; }
+    }
+    throw new Error('Owned fixture group identity unavailable.');
+  }
+  for (const [signal, budget] of [['SIGTERM', native.POLICY.termMs], ['SIGKILL', native.POLICY.killMs]]) {
+    for (const [pid, record] of pending) {
+      if (!observedAlive(record)) { pending.delete(pid); continue; }
+      try { process.kill(-pid, signal); } catch (error) { if (!absent(error)) throw error; }
+    }
+    const until = Math.min(deadline, Date.now() + budget);
+    while (pending.size) {
+      for (const [pid, record] of pending) if (!observedAlive(record)) pending.delete(pid);
+      if (!pending.size || Date.now() >= until) break;
+      await new Promise(resolve => setTimeout(resolve, native.POLICY.pollMs));
+    }
+  }
+  if (pending.size) throw new Error('Owned fixture group cleanup unconfirmed.');
+}
+
 async function startNativeProofFixture({ root, requestId, pin, acceptance, extraGroups = 0,
-  leaveUnregisteredMember = false, hideUnregisteredMember = false, distinctRoles = false }) {
+  leaveUnregisteredMember = false, hideUnregisteredMember = false, distinctRoles = false,
+  reportUnknownCleanup = false, failStartupAfterSpawn = false, failClose = false, ignoreWorkerSigterm = false,
+  closeDelayMs = 0, disposalTimeoutMs = native.POLICY.startupMs }) {
+  if (!Number.isSafeInteger(disposalTimeoutMs) || disposalTimeoutMs < 1 || disposalTimeoutMs > native.POLICY.startupMs) {
+    throw new Error('Invalid fixture disposal budget.');
+  }
   const workerFile = path.join(root, 'proof-worker.js');
   const supervisorFile = path.join(root, 'proof-supervisor.js');
   const coordinatorFile = path.join(root, 'proof-coordinator.js');
@@ -30,6 +97,7 @@ async function startNativeProofFixture({ root, requestId, pin, acceptance, extra
     const { connectSupervision, currentSupervision } = require(${JSON.stringify(supervisionModule)});
     const { createSourceJournal } = require(${JSON.stringify(journalModule)});
     const { waitForChildMessage, waitForChildClose } = require(${JSON.stringify(waitsModule)});
+    if (${ignoreWorkerSigterm}) process.on('SIGTERM', () => {});
     process.once('message', async control => {
       let roleGroup, roleGroupClosed, roleCoordinator, roleCoordinatorClosed;
       try {
@@ -84,7 +152,7 @@ async function startNativeProofFixture({ root, requestId, pin, acceptance, extra
   `);
   fs.writeFileSync(supervisorFile, `
     const { fork } = require('child_process');
-    const { createSupervision } = require(${JSON.stringify(supervisionModule)});
+    const { createSupervision, identity } = require(${JSON.stringify(supervisionModule)});
     const { createSourceSupervisionEvidence } = require(${JSON.stringify(evidenceModule)});
     const requestId = ${JSON.stringify(requestId)};
     let worker, supervision, started = false, terminating = false, closing = false;
@@ -93,11 +161,16 @@ async function startNativeProofFixture({ root, requestId, pin, acceptance, extra
       if (started) return;
       started = true;
       const recorder = createSourceSupervisionEvidence({ cwd: process.cwd(), requestId });
-      supervision = await createSupervision({ rootPid: () => worker && worker.pid, requestId, termMs: 25, killMs: 500,
-        onObservation: value => recorder.onObservation(value),
+      supervision = await createSupervision({ rootPid: () => worker && worker.pid, requestId,
+        onObservation: value => {
+          recorder.onObservation(value);
+          process.send({ phase: 'owned-groups', groups: value.groups });
+        },
         onBindOperation: value => recorder.bindOperation(value) });
       worker = fork(${JSON.stringify(workerFile)}, [], { cwd: process.cwd(), detached: true, execArgv: [],
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+      process.send({ phase: 'worker-started', identity: identity(worker.pid) });
+      if (${failStartupAfterSpawn}) { process.send({ phase: 'failed' }); return; }
       worker.once('message', value => {
         if (value.failed) process.send({ phase: 'failed' });
         else {
@@ -124,39 +197,85 @@ async function startNativeProofFixture({ root, requestId, pin, acceptance, extra
               ? originalKill(worker.pid, signal) : originalKill(pid, signal);
           }
           const result = await supervision.terminate();
-          process.send({ phase: 'terminal', cleanup: result.cleanup });
+          process.send({ phase: 'terminal', cleanup: ${reportUnknownCleanup} ? 'unknown' : result.cleanup });
         } else if (message?.phase === 'close' && !closing) {
           closing = true;
+          if (${failClose}) { process.send({ phase: 'failed' }); return; }
           await supervision.close();
+          if (${closeDelayMs} > 0) await new Promise(resolve => setTimeout(resolve, ${closeDelayMs}));
           process.send({ phase: 'closed' }, () => process.disconnect());
         }
       } catch (_) { process.send({ phase: 'failed' }); }
     });
     process.send({ phase: 'started' });
   `);
+  const bootId = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8');
   const child = fork(supervisorFile, [], { cwd: root, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-  const startedMessage = waitForChildMessage(child, { accept: value => value?.phase === 'started' });
-  await startedMessage;
-  const readyMessage = waitForChildMessage(child, { accept: value => ['ready', 'failed'].includes(value?.phase) });
-  child.send({ phase: 'start' });
-  const ready = await readyMessage;
-  if (ready.phase !== 'ready') throw new Error('Native proof fixture failed to start.');
-  async function terminate() {
-    const terminalMessage = waitForChildMessage(child, { accept: value => ['terminal', 'failed'].includes(value?.phase) });
-    child.send({ phase: 'terminate' });
-    const message = await terminalMessage;
-    if (message.phase !== 'terminal') throw new Error('Native proof fixture failed to terminate.');
-    return message;
+  const childClosed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
+  child.on('error', () => {}); // The guarded startup/request waits report errors while ownership stays reachable.
+  const groups = new Map(), members = [];
+  let ownershipUnknown = false, disposal, supervisor = null, disposalDeadline = null, workerRequested = false;
+  const requests = createFixtureRequests(child, {
+    remainingMs: () => disposalDeadline === null ? native.POLICY.startupMs : disposalDeadline - Date.now()
+  });
+  child.on('message', value => {
+    if (value?.phase === 'worker-started') groups.set(value.identity.pid, value.identity);
+    if (value?.phase === 'owned-groups') for (const record of value.groups || []) {
+      groups.set(record.pid, { ...record, group: record.pgid });
+    }
+    if (value?.phase === 'ready' && value.unregisteredPid) {
+      try { members.push(native.identity(value.unregisteredPid)); }
+      catch (_) { ownershipUnknown = true; }
+    }
+  });
+
+  function dispose() {
+    return disposal ||= (async () => {
+      const deadline = Date.now() + disposalTimeoutMs;
+      disposalDeadline = deadline;
+      try {
+        if (fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8') !== bootId) throw new Error('Fixture boot identity changed.');
+        if (child.exitCode === null && child.signalCode === null) {
+          try { await beforeCleanupDeadline(() => requests.terminate(), deadline); } catch (_) { /* Physical disposal does not create termination proof. */ }
+          try { await beforeCleanupDeadline(() => requests.close(), deadline); } catch (_) { /* Use the anchored supervisor fallback below. */ }
+          if (child.exitCode === null && child.signalCode === null) {
+            try {
+              if (!supervisor || native.identity(supervisor.pid).start !== supervisor.start) throw new Error('Supervisor identity unavailable or changed.');
+              child.kill('SIGTERM');
+            } catch (error) { if (!absent(error)) throw error; }
+          }
+        }
+        await settleFixtureGroups(groups, members, deadline);
+        if (ownershipUnknown) throw new Error('Fixture ownership unavailable.');
+        await beforeCleanupDeadline(() => childClosed, deadline);
+        return { cleanup: 'confirmed' };
+      } catch (error) {
+        error.cleanupUnknown = true;
+        throw error;
+      }
+    })();
   }
-  async function close() {
-    const closedMessage = waitForChildMessage(child, { accept: value => ['closed', 'failed'].includes(value?.phase) });
-    child.send({ phase: 'close' });
-    const message = await closedMessage;
-    if (message.phase !== 'closed') throw new Error('Native proof fixture failed to close.');
-    return message;
+
+  const api = { child, childClosed, ...requests, dispose };
+  try {
+    supervisor = native.identity(child.pid);
+    if (fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8') !== bootId) throw new Error('Fixture boot identity changed.');
+    await waitForChildMessage(child, { accept: value => value?.phase === 'started' });
+    const readyMessage = waitForChildMessage(child, { accept: value => ['ready', 'failed'].includes(value?.phase) });
+    workerRequested = true;
+    child.send({ phase: 'start' });
+    const ready = await readyMessage;
+    if (ready.phase !== 'ready') throw new Error('Native proof fixture failed to start.');
+    return Object.assign(api, { operation: ready.operation, workerPid: ready.workerPid, members: ready.members,
+      unregisteredPid: ready.unregisteredPid, distinctRolePids: ready.distinctRolePids });
+  } catch (error) {
+    if (workerRequested && !groups.size) ownershipUnknown = true;
+    Object.defineProperty(error, 'fixture', { value: api });
+    try { error.fixtureCleanup = await dispose(); }
+    catch (_) { error.cleanupUnknown = true; }
+    error.fixtureOwnedGroups = [...groups.keys()];
+    throw error;
   }
-  return { child, operation: ready.operation, workerPid: ready.workerPid, members: ready.members,
-    unregisteredPid: ready.unregisteredPid, distinctRolePids: ready.distinctRolePids, terminate, close };
 }
 
-module.exports = { startNativeProofFixture };
+module.exports = { createFixtureRequests, startNativeProofFixture };

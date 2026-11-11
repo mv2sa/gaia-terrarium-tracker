@@ -38,12 +38,13 @@ function details(key, title, content) {
 }
 
 function summaryStructure(metrics, sources, metricDetails, coverage, message = '') {
-  return `<div class="overview-mean-values">${metrics}</div><p class="evidence-meta overview-summary-progress" data-summary-phase>History summary</p><p class="evidence-meta overview-summary-progress${message === 'Loading selected-probe history…' ? ' visually-hidden' : ''}" data-summary-message${message ? '' : ' hidden'}>${e(message)}</p><div class="overview-summary-details">`
+  const pending = message === 'Loading selected-probe history…';
+  return `<div class="overview-mean-values">${metrics}</div><p class="evidence-meta overview-summary-progress" data-summary-phase>${pending ? 'Loading' : 'History checked'}</p><p class="evidence-meta overview-summary-progress${pending ? ' visually-hidden' : ''}" data-summary-message${message ? '' : ' hidden'}>${e(message)}</p><details class="photo-details overview-summary-history" data-overview-detail="history"><summary>History summary</summary><div class="overview-summary-details">`
     + details('sources', 'Sources &amp; timing', sources + '<p class="evidence-meta" data-summary-refresh-context hidden>Showing the previous calculation window while history refreshes.</p>')
     + details('temperature', 'Temperature details', metricDetails.temperature)
     + details('humidity', 'Humidity details', metricDetails.humidity)
     + details('methodology', 'Methodology', methodology)
-    + details('coverage', 'Probe coverage &amp; exclusions', coverage) + '</div>';
+    + details('coverage', 'Probe coverage &amp; exclusions', coverage) + '</div></details>';
 }
 
 function unsettledMarkup(state, message, latest = '') {
@@ -91,7 +92,7 @@ export function refreshingSummary(slot) {
 export function settleRefreshingSummary(slot, status) {
   slot.dataset.summaryState = status;
   slot.setAttribute('aria-busy', 'false');
-  slot.querySelector('[data-summary-phase]').textContent = 'History summary';
+  slot.querySelector('[data-summary-phase]').textContent = 'History checked';
   slot.querySelector('[data-summary-refresh-context]').hidden = true;
   slot.querySelector('[data-summary-message]').hidden = true;
 }

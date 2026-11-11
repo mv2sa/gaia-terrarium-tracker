@@ -35,12 +35,21 @@ test('resident lifecycle public routes cover authorization, forwarding, and dura
 });
 
 function baselineDeps(overrides = {}) {
-  return { fs, normalizeBaselineResidents: x => x, normalizeBaselineEnclosure: x => x, canonicalizeBaselineSchedules: x => x,
+  const deps = { fs, normalizeBaselineResidents: x => x, normalizeBaselineEnclosure: x => x, canonicalizeBaselineSchedules: x => x,
     emptyBaseline: () => ({}), sanitizeEnvironmentTargets: x => x, normalizeCareReconciliationAcceptances: x => x || [],
     writeBaselineFiles: jest.fn(), attachEnclosureChangeLog: x => x, syncRegistryPrimaryResident: jest.fn(),
     getLocalDateStr: () => '2026-08-13', observationJsonlPath: (d, date) => path.join(d, `${date}-observations.jsonl`),
     checkedAt: () => 'now', logger: logger(), baselineService: {}, observationLogStore: { appendObservationEntry: jest.fn() },
     withBaselineMutationLock: async (_file, fn) => fn(), ...overrides };
+  const baselineService = deps.baselineService || {};
+  if (typeof baselineService.prepareLegacyBaselineMutation !== 'function') {
+    deps.baselineService = {
+      ...baselineService,
+      prepareLegacyBaselineMutation: (current, submitted, canonicalize) =>
+        deps.normalizeBaselineResidents(canonicalize({ ...(current || {}), ...submitted }), { enforceActiveLimit: true })
+    };
+  }
+  return deps;
 }
 
 test('baseline public router covers empty reads, legacy save, missing input/date, and mutation failures', async () => {
@@ -52,10 +61,10 @@ test('baseline public router covers empty reads, legacy save, missing input/date
   bodyless.use((req, _res, next) => { req.tPaths = paths; next(); });
   bodyless.use(createBaselineRouter(deps));
   expect((await request(bodyless).post('/api/baseline')).status).toBe(400);
-  expect((await api.post('/api/baseline').send({ resident: { id: 'r' } })).status).toBe(200);
+  expect((await api.post('/api/baseline').send({ resident: { id: 'r', species: 'Species' } })).status).toBe(200);
   expect(deps.observationLogStore.appendObservationEntry).not.toHaveBeenCalled();
   const failing = baselineDeps({ observationJsonlPath: () => 'obs', writeBaselineFiles: () => { throw new Error('disk'); } });
-  expect((await client(createBaselineRouter(failing)).post('/api/baseline').send({ resident: {} })).status).toBe(500);
+  expect((await client(createBaselineRouter(failing)).post('/api/baseline').send({ resident: { species: 'Species' } })).status).toBe(500);
 });
 
 test('restore lifecycle adapter filters references and supports held locks, legacy epochs, and busy locks', async () => {
@@ -175,7 +184,7 @@ test('synchronous restore finalization verifies the exact raw registry target an
     expect(verifyRegistry('alpha', { ...target, has_sensors: false })).toBe(false);
   });
   const loadRegistry = jest.fn(options => {
-    if (options !== undefined) expect(options).toMatchObject({ raw: true, strict: true });
+    expect(options === undefined || (options.raw === true && options.strict === true)).toBe(true);
     return { terrariums: [
       target
     ] };

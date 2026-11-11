@@ -90,7 +90,9 @@ test('manual targets preserve bounds, legacy humidity and source; care factory e
     .toEqual({ temperatureUnit: 'c', overviewSensor: { mode: 'mean', selectedProbe: null, meanProbes: ['p1'] } });
   expect(service.generateCareSheet).toBeUndefined(); expect(service.buildCareReconciliation).toBeUndefined();
   for (const value of [null, undefined, '', 'bad']) expect(service.finiteOrNull(value)).toBeNull();
+  for (const value of ['   ', '\t\r\n', false, true, [], [2], {}, { value: 2 }]) expect(service.finiteOrNull(value)).toBeNull();
   expect(service.finiteOrNull('2')).toBe(2);
+  expect(service.finiteOrNull(' 0 ')).toBe(0);
   const targets = service.sanitizeEnvironmentTargets({ temperature_day: { min_c: 20.111, max_c: 25.666 }, humidity: { min_pct: 50, max_pct: 70 } });
   expect(targets.temperature_day).toEqual({ min_c: 20.11, max_c: 25.67 });
   expect(targets.humidity_day).toEqual({ min_pct: 50, max_pct: 70 }); expect(targets.humidity_night).toEqual(targets.humidity_day);

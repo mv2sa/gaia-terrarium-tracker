@@ -66,7 +66,7 @@ async function mount(page) {
 function measureCard(card) {
   return card.evaluate(element => {
     const bounds = selector => { const box = element.querySelector(selector).getBoundingClientRect(); return { top: box.top + scrollY, height: box.height }; };
-    return { summary: bounds('[data-overview-summary]'), disclosures: bounds('.overview-summary-details'),
+    return { summary: bounds('[data-overview-summary]'), disclosures: bounds('.overview-summary-history'),
       camera: bounds('.overview-camera'), links: bounds('.overview-card-links') };
   });
 }
@@ -115,7 +115,13 @@ for (const width of [320, 390, 820, 1440]) {
     await expect(region).not.toContainText('Unavailable');
     await expect(region).not.toContainText(/84|99%|Live probe/);
     await page.evaluate(value => { document.documentElement.style.fontSize = `${value}%`; }, scale);
-    const details = region.locator('details');
+    const history = region.locator('[data-overview-detail="history"]');
+    await expect(history).not.toHaveAttribute('open');
+    await expect(history.locator(':scope > summary')).toHaveText('History summary');
+    await expect(history.locator(':scope > summary')).toBeVisible();
+    await expect(region.locator('[data-summary-phase]')).toHaveText('Loading');
+    await expect(region.locator('[data-summary-phase]')).toBeVisible();
+    const details = history.locator('details');
     await expect(details).toHaveCount(5);
     await expect(details.locator('summary')).toHaveText(['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions']);
     for (const detail of await details.all()) await expect(detail).not.toHaveAttribute('open');
@@ -127,8 +133,13 @@ for (const width of [320, 390, 820, 1440]) {
     await expect(card.locator('.overview-probes')).toContainText('28°C');
     await expect(card.locator('.overview-camera')).toBeVisible();
     await expect(card.locator('.overview-targets summary')).toBeVisible();
+    await expect(history.locator('.overview-probe-disclosure, .overview-targets')).toHaveCount(0);
     await expect.poll(() => fixture.requests.length).toBe(2);
     await expect(page.locator('[data-enclosure="dune"] [data-overview-summary]')).toHaveAttribute('data-summary-state', 'unavailable');
+    const failed = page.locator('[data-enclosure="dune"] [data-overview-summary]');
+    await expect(failed.locator('[data-overview-detail="history"]')).not.toHaveAttribute('open');
+    await expect(failed.locator('[data-summary-message]')).toBeVisible();
+    await expect(failed.locator('[data-summary-retry]')).toBeVisible();
     await card.evaluate(element => { element.dataset.retainedCard = 'true'; });
     fixture.release();
     await expect(region).toHaveAttribute('data-summary-state', 'partial');
@@ -157,6 +168,7 @@ for (const width of [320, 390, 820, 1440]) {
     await settleGeometry(card);
     const refreshedGeometry = await measureCard(card);
     expectStableGeometry(settledGeometry, refreshedGeometry);
+    await card.screenshot({ path: info.outputPath(`overview-history-closed-${width}-${scale}.png`), animations: 'disabled' });
     const geometryPath = info.outputPath('overview-closed-geometry.json');
     await fs.writeFile(geometryPath, JSON.stringify({ width, scale, scaleSettlement,
       pendingGeometry, settledGeometry, refreshingGeometry, refreshedGeometry }, null, 2));
@@ -164,6 +176,10 @@ for (const width of [320, 390, 820, 1440]) {
     await expect(region).toContainText('2 of 3 selected probes contributing · 50% selected probe-time coverage');
     await expect(region).toContainText('lowest 20°C (Upper ledge); highest 28°C (Lower ledge)');
     await expect(region).toContainText('Different probes may cover different hours');
+    await expect(history).not.toHaveAttribute('open');
+    await history.locator(':scope > summary').focus(); await page.keyboard.press('Enter');
+    await expect(history).toHaveAttribute('open');
+    expect((await history.locator(':scope > summary').boundingBox()).height).toBeGreaterThanOrEqual(44);
     for (const key of ['sources', 'temperature', 'humidity', 'methodology', 'coverage']) {
       const detail = region.locator(`[data-overview-detail="${key}"]`), summary = detail.locator('summary');
       await expect(detail).not.toHaveAttribute('open');
@@ -203,6 +219,8 @@ test('same-context refresh keeps historical values, actual old window and disclo
   const fixture = await mount(page); fixture.release();
   const region = page.locator('[data-enclosure="fern"] [data-overview-summary]');
   await expect(region).toHaveAttribute('data-summary-state', 'partial');
+  const history = region.locator('[data-overview-detail="history"]');
+  await history.locator(':scope > summary').click();
   const sources = region.locator('[data-overview-detail="sources"]');
   const humidity = region.locator('[data-overview-detail="humidity"]');
   const coverage = region.locator('[data-overview-detail="coverage"]');
@@ -213,10 +231,12 @@ test('same-context refresh keeps historical values, actual old window and disclo
   await expect(region).toHaveAttribute('data-summary-state', 'refreshing');
   await expect(region.locator('dd')).toHaveText(['24°C', '70% RH']);
   await expect(region).toContainText('Refreshing');
+  await expect(history).toHaveAttribute('open');
   await expect(sources).toHaveAttribute('open'); await expect(humidity).toHaveAttribute('open');
   await expect(coverage).toHaveAttribute('open'); await expect(coverage.locator('summary')).toBeFocused();
   expect(await region.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
   fixture.release(); await expect(region).toHaveAttribute('data-summary-state', 'partial');
+  await expect(history).toHaveAttribute('open');
   await expect(coverage).toHaveAttribute('open'); await expect(coverage.locator('summary')).toBeFocused();
   fixture.holdSummary();
   await page.evaluate(async () => {

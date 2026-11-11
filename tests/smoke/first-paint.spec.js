@@ -48,6 +48,15 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable, tex
     window.scrollTo(0, 0);
   }, { textScale, date, status });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    // Measure settled enlarged text, not an intermediate frame of a finite header transition.
+    const header = document.querySelector('.app-header');
+    await Promise.all(header.getAnimations({ subtree: true })
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished.catch(() => {})));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   await expect(page.locator('.app-header')).toBeVisible();
   await expect(page.locator('#terrarium-logo-name')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('#terrarium-logo-name')).toHaveCSS('white-space', 'nowrap');
@@ -110,7 +119,11 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable, tex
   expect(layout.link.right).toBeLessThanOrEqual(layout.header.right);
   expect(layout.link.top).toBeGreaterThanOrEqual(layout.header.top);
   expect(layout.link.bottom).toBeLessThanOrEqual(layout.header.bottom);
-  expect(layout.switcherShell.left).toBeGreaterThan(layout.link.right);
+  // The centered enclosure context may reflow below the logo. Its native targets
+  // must remain separate, not obey a side-by-side-only horizontal ordering.
+  expect(rectanglesIntersect(layout.link, layout.switcherShell), `${viewport.name}: independent logo/enclosure shell`).toBe(false);
+  expect(rectanglesIntersect(layout.link, layout.switcher), `${viewport.name}: independent logo/enclosure targets`).toBe(false);
+  expect(layout.switcher.width).toBeGreaterThanOrEqual(44);
   expect(layout.switcher.height).toBeGreaterThanOrEqual(44);
   if (switchable) {
     expect(layout.switcher.left).toBeLessThanOrEqual(layout.title.left);

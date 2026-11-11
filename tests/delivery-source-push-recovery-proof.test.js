@@ -12,6 +12,9 @@ const { startNativeProofFixture } = require('./helpers/source-push-recovery-nati
 const { waitForChildClose } = require('./helpers/delivery-waits');
 const { ordinaryProcStat, terminalProcStat } = require('./helpers/native-proc-stat-fixture');
 
+// Every case and its hooks own real Git, Node and process-group fixtures.
+jest.setTimeout(15000);
+
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature',
   base: 'master', baseOid: 'c'.repeat(40) };
 const acceptance = { runId: 'run-1', fingerprint: 'f'.repeat(64), candidateTree: pin.tree,
@@ -46,29 +49,25 @@ async function setupRepo() {
 }
 async function stopFixture() {
   if (!fixture) return;
-  if (fixture.child.exitCode === null && fixture.child.signalCode === null) {
-    try { await fixture.terminate(); } catch (_) { /* Child cleanup below is bounded to this fixture. */ }
-    if (fixture.child.exitCode === null && fixture.child.signalCode === null) {
-      try { await fixture.close(); } catch (_) { /* Child cleanup below is bounded to this fixture. */ }
-    }
-    if (fixture.child.exitCode === null && fixture.child.signalCode === null) {
-      try { process.kill(fixture.child.pid, 'SIGKILL'); } catch (_) { /* Already reaped. */ }
-    }
-  }
-  if (fixture.unregisteredPid) {
-    try {
-      const { identity } = require('../scripts/local-ci/delivery-supervision');
-      if (identity(fixture.unregisteredPid).group === fixture.workerPid) process.kill(-fixture.workerPid, 'SIGKILL');
-    } catch (_) { /* The owned member exited or was already killed. */ }
-  }
+  await fixture.dispose();
   fixture = undefined;
 }
+
+async function startFixture(options) {
+  try { fixture = await startNativeProofFixture(options); return fixture; }
+  catch (error) { fixture = error.fixture; throw error; }
+}
+
 async function completeNativeFixture(extraGroups = 0, fixtureOptions = {}) {
-  fixture = await startNativeProofFixture({ root, requestId, pin, acceptance, extraGroups, ...fixtureOptions });
+  fixture = await startFixture({ root, requestId, pin, acceptance, extraGroups, ...fixtureOptions });
   const journal = createSourceJournal({ cwd: root });
   const predecessor = journal.inspectCurrentPush(fixture.operation.operationId);
   const terminal = await fixture.terminate();
-  expect(terminal.cleanup).toBe('confirmed');
+  try { expect(terminal.cleanup).toBe('confirmed'); }
+  catch (error) {
+    try { await fixture.dispose(); } catch (_) { /* afterEach retains ownership and reports unconfirmed disposal. */ }
+    throw error;
+  }
   const childClosed = waitForChildClose(fixture.child);
   await fixture.close();
   const closed = await childClosed;
@@ -102,7 +101,7 @@ async function transferredFixture(fixtureOptions = {}) {
   const successorAcceptance = { runId: 'successor-run', fingerprint: '1'.repeat(64),
     candidateTree: successorPin.tree, comparisonBase: successorPin.baseOid };
   const successorRequestId = '4'.repeat(32);
-  fixture = await startNativeProofFixture({ root, requestId: successorRequestId,
+  fixture = await startFixture({ root, requestId: successorRequestId,
     pin: successorPin, acceptance: successorAcceptance });
   const journal = createSourceJournal({ cwd: root });
   const successor = journal.read(fixture.operation.operationId);
@@ -144,15 +143,14 @@ function installProcView({ firstScanPids = [], secondScanPids = [], readScripts 
   const procPath = '/proc', bootPath = '/proc/sys/kernel/random/boot_id';
   const originalRead = fs.readFileSync.bind(fs), originalReadDir = fs.readdirSync.bind(fs);
   const originalBoot = originalRead(bootPath, 'utf8');
-  const injectedNames = new Set([...firstScanPids, ...secondScanPids].map(String));
   const readCounts = new Map();
   let procScans = 0, bootReads = 0;
   jest.spyOn(fs, 'readdirSync').mockImplementation((target, ...args) => {
-    const entries = originalReadDir(target, ...args);
-    if (target !== procPath) return entries;
+    if (target !== procPath) return originalReadDir(target, ...args);
     procScans++;
     const selected = procScans === 1 ? firstScanPids : procScans === 2 ? secondScanPids : [];
-    return [...entries.filter(entry => !injectedNames.has(String(entry))), ...selected.map(String)];
+    // This is a declared fault model, not an uncontrolled sample of unrelated host churn.
+    return selected.map(String);
   });
   jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
     if (file === bootPath) {
@@ -200,7 +198,7 @@ afterEach(async () => {
 });
 
 test('current PUSH proof binds the authentic current snapshot and requires the supervisor to be absent', async () => {
-  fixture = await startNativeProofFixture({ root, requestId, pin, acceptance });
+  fixture = await startFixture({ root, requestId, pin, acceptance });
   const journal = createSourceJournal({ cwd: root });
   const predecessor = journal.inspectCurrentPush(fixture.operation.operationId);
   expect(predecessor.operation.kind).toBe('push');
@@ -243,7 +241,7 @@ test('native manifest captures more than eight derived files in bounded per-file
 });
 
 test('strict proc scan catches an unregistered member after its recorded group leader is gone', async () => {
-  fixture = await startNativeProofFixture({ root, requestId, pin, acceptance, leaveUnregisteredMember: true,
+  fixture = await startFixture({ root, requestId, pin, acceptance, leaveUnregisteredMember: true,
     hideUnregisteredMember: true });
   const operationId = fixture.operation.operationId;
   expect((await fixture.terminate()).cleanup).toBe('confirmed');
@@ -328,6 +326,15 @@ test('transferred proof refuses when the committed successor is no longer curren
 
 describe('bounded terminal proc-stat disappearance proof', () => {
   const candidatePid = Number.MAX_SAFE_INTEGER;
+
+  test('the injected procfs enumeration contains only the declared fault-model entries', () => {
+    const secondPid = candidatePid - 1;
+    const scan = installProcView({ firstScanPids: [candidatePid], secondScanPids: [secondPid] });
+    expect(fs.readdirSync('/proc')).toEqual([String(candidatePid)]);
+    expect(fs.readdirSync('/proc')).toEqual([String(secondPid)]);
+    expect(fs.readdirSync('/proc')).toEqual([]);
+    expect(scan.procScans).toBe(3);
+  });
 
   function currentProof(native, signal) {
     return () => verifyCurrentPushTermination({ cwd: root, operationId: native.operation.operationId, signal });

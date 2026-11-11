@@ -151,7 +151,7 @@ export function renderResidentRoster(data = {}) {
           </div>
           <div class="form-group">
             <label${residentFieldId('species', index) ? ` for="${residentFieldId('species', index)}"` : ''}>Species</label>
-            <input type="text"${residentInputAttrs('species', index)} value="${escapeAttr(resident.species)}" required placeholder="e.g. Species">
+            <input type="text"${residentInputAttrs('species', index)} value="${escapeAttr(resident.species)}" placeholder="e.g. Species">
           </div>
           <div class="form-group">
             <label for="resident-care-profile-${index}">Care Profile</label>

@@ -14,6 +14,11 @@ const { startNativeRecoveryTransition, retainBaseFailureStage, setBaseFailureSta
   require('./helpers/source-push-recovery-native-transition-fixture');
 const { waitForChildClose } = require('./helpers/delivery-waits');
 
+// Every case builds durable Git/proof fixtures and starts real Node supervisors. Allow
+// integration headroom without changing the helpers' IPC or production cleanup deadlines.
+const INTEGRATION_TEST_TIMEOUT_MS = 15000;
+jest.setTimeout(INTEGRATION_TEST_TIMEOUT_MS);
+
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const randomId = () => crypto.randomBytes(16).toString('hex');
 const oid = value => value.repeat(40);

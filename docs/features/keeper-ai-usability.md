@@ -27,14 +27,14 @@ runtime evidence belong in the [Keeper AI tracker](../projects/project-keeper-ai
 - History pending, valid/partial history and terminal unavailability have distinct presentation.
   Pending values never claim Unavailable and never borrow latest readings as a historical mean.
 - Stable compact metric/disclosure regions precede acquisition. The two means and concise
-  metric-specific partial qualification stay visible. Supporting material uses four independent
-  native disclosures, closed on first entry: Sources & timing, Temperature details, Humidity
-  details, and Methodology.
+  metric-specific partial qualification stay visible. One native History summary disclosure,
+  closed on first entry, contains five independent closed disclosures: Sources & timing,
+  Temperature details, Humidity details, Methodology, and Probe coverage & exclusions.
 - Sources & timing retains separate latest-source/check provenance and the actual elapsed-24-hour
   historical window. Temperature/humidity contribution, coverage and extrema remain independent;
-  extrema are selected-probe means, not observation extremes. Existing All probes, Saved target
-  ranges and probe-exclusion access remain available.
-- Same-context refresh preserves open disclosures, focus and useful committed historical results,
+  extrema are selected-probe means, not observation extremes. All probes and Saved target ranges
+  stay outside History summary. Loading, refreshing, failure and retry remain visible when closed.
+- Same-context refresh preserves outer/inner disclosures, focus and useful committed historical results,
   with explicit refreshing state and their original window. Different workspace/view generation,
   enclosure or saved selection cannot inherit that state, including A-to-B-to-A transitions.
 - Overview thumbnails use the existing reserved frame with an intentional loading veil until the
@@ -44,9 +44,16 @@ runtime evidence belong in the [Keeper AI tracker](../projects/project-keeper-ai
 
 ## Header and acceptance
 
-Center the visible enclosure label/name/chevron composition within the text column beside the
-unchanged brand mark, and center the subtitle within its responsive row. Preserve native brand
-navigation, picker hit areas, long-name identity/ellipsis, dates, status and measured sticky geometry.
+Center the enclosure label, visible emoji/name/chevron composition and subtitle on the page's
+horizontal axis, independently of the brand mark and status widths. Reflow rather than overlap
+controls on constrained screens. Preserve native brand navigation, picker hit areas, long-name
+identity/ellipsis, dates, status and measured sticky geometry. Geometry tests measure the viewport
+midpoint, not the midpoint of the remaining text column.
+
+When the expanded picker reflows into the document on a short viewport, its readable frame is
+bounded by the viewport rather than the space left below the header. Opening does not force page
+scrolling; ordinary document/list scrolling must reach every wrapped line of the first and last
+options, with full-name identity, focus and touch targets preserved.
 
 Focused tests must exercise intermediate loading states, independent history/image completion,
 scope and selection changes, keyboard disclosures/picker use, closed section payloads, partial

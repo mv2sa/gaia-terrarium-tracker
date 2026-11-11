@@ -18,10 +18,16 @@ function client(router) {
   return request(app);
 }
 function baselineDeps(baselineService = {}, nullable = false) {
+  const normalizeBaselineResidents = value => value;
+  const canonicalizeBaselineSchedules = value => value;
+  const service = typeof baselineService.prepareLegacyBaselineMutation === 'function'
+    ? baselineService
+    : { ...baselineService, prepareLegacyBaselineMutation: (current, submitted, canonicalize) =>
+        normalizeBaselineResidents(canonicalize({ ...(current || {}), ...submitted }), { enforceActiveLimit: true }) };
   return { fs, normalizeBaselineResidents: value => value, normalizeBaselineEnclosure: value => value,
-    canonicalizeBaselineSchedules: value => value, emptyBaseline: () => ({}), sanitizeEnvironmentTargets: value => value,
+    canonicalizeBaselineSchedules, emptyBaseline: () => ({}), sanitizeEnvironmentTargets: value => value,
     writeBaselineFiles: jest.fn(), attachEnclosureChangeLog: value => value, syncRegistryPrimaryResident: jest.fn(),
-    logger: { log: jest.fn(), error: jest.fn() }, baselineService, capabilities: { nullable_wire_contract: nullable },
+    logger: { log: jest.fn(), error: jest.fn() }, baselineService: service, capabilities: { nullable_wire_contract: nullable },
     withBaselineMutationLock: jest.fn(async (_lock, fn) => fn()) };
 }
 beforeEach(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -88,7 +94,7 @@ test('enabled baseline save awaits repair fence inside the mutation lock', async
     mergeAuthority: () => { events.push('merge'); return { authority: baseline, envelope: { outcome: 'not_applicable', data: baseline } }; }
   }, true);
   deps.withBaselineMutationLock = async (_lock, fn) => { events.push('lock-enter'); await fn(); events.push('lock-exit'); };
-  expect((await client(createBaselineRouter(deps)).post('/api/baseline').send({})).status).toBe(200);
+  expect((await client(createBaselineRouter(deps)).post('/api/baseline').send({ bioactive: false })).status).toBe(200);
   expect(events).toEqual(['lock-enter', 'repair-clear', 'merge', 'lock-exit']);
 });
 
@@ -96,7 +102,7 @@ test.each([['LIFECYCLE_REPAIR_PENDING', 409, true], ['LIFECYCLE_LOCK_BUSY', 409,
   ['LIFECYCLE_DURABLE_STATE_CORRUPT', 503, undefined], ['LIFECYCLE_AUTHORITY_UNAVAILABLE', 503, undefined]])(
   'baseline repair failure %s maps to %s', async (code, status, retryable) => {
     const deps = baselineDeps({ assertRepairClear: async () => { throw Object.assign(new Error(code), { code }); } }, true);
-    const response = await client(createBaselineRouter(deps)).post('/api/baseline').send({});
+    const response = await client(createBaselineRouter(deps)).post('/api/baseline').send({ bioactive: false });
     expect(response.status).toBe(status);
     expect(response.body.code).toBe(code);
     expect(response.body.retryable).toBe(retryable);

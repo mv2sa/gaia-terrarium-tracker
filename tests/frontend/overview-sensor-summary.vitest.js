@@ -4,6 +4,7 @@ import { stopOverviewLivePoll } from '../../public/app/features/overview/live-po
 import { invalidateEvidenceViews } from '../../public/app/features/evidence/paging.js';
 import { summarySelection, validateSensorSummary, SUMMARY_DAY_MS as DAY } from '../../public/app/features/overview/summary-contract.js';
 import { summaryMarkup } from '../../public/app/features/overview/summary-markup.js';
+import { preserveDetails } from '../../public/app/features/overview/render-state.js';
 import { deferred, enclosure, evidenceFixture, response } from './evidence-fixture.js';
 
 const KEY = 'a'.repeat(64), NEXT_KEY = 'b'.repeat(64);
@@ -60,6 +61,69 @@ beforeEach(() => {
 afterEach(() => { invalidateEvidenceViews(ctx); stopOverviewLivePoll(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('deferred historical selected-probe means', () => {
+  it('keeps only the five independent history sections inside a closed native outer disclosure', async () => {
+    const pending = deferred(); summaryRead = () => pending.promise;
+    await loadOverview(ctx);
+    const slot = slots()[0], history = slot.querySelector('[data-overview-detail="history"]');
+    expect(history.tagName).toBe('DETAILS'); expect(history.open).toBe(false);
+    expect(history.querySelector(':scope > summary').textContent).toBe('History summary');
+    expect([...history.querySelectorAll('details')].map(detail => detail.dataset.overviewDetail))
+      .toEqual(['sources', 'temperature', 'humidity', 'methodology', 'coverage']);
+    expect(history.querySelector('.overview-probe-disclosure, .overview-targets, [data-summary-metric], [data-summary-phase], [data-summary-message], [data-summary-retry]')).toBeNull();
+    expect(slot.querySelector('[data-summary-phase]').textContent).toBe('Loading');
+    expect(slot.querySelector('[data-summary-phase]').hidden).toBe(false);
+    await frames(); pending.resolve(response(summary())); await vi.advanceTimersByTimeAsync(0);
+    expect(slot.querySelector('[data-overview-detail="history"]').open).toBe(false);
+    expect(slot.querySelector('[data-summary-phase]').textContent).toBe('History checked');
+    expect([...slot.querySelectorAll('.overview-mean-qualifier')].map(element => element.textContent)).toEqual(['Partial history', 'Partial history']);
+  });
+
+  it.each([true, false])('retains outer open=%s and independent child expansion across same-context refresh', async outerOpen => {
+    await loadOverview(ctx); await frames();
+    const slot = slots()[0], history = slot.querySelector('[data-overview-detail="history"]');
+    history.open = outerOpen;
+    slot.querySelector('[data-overview-detail="sources"]').open = true;
+    slot.querySelector('[data-overview-detail="humidity"]').open = true;
+    const focused = slot.querySelector(`[data-overview-detail="${outerOpen ? 'humidity' : 'history'}"] > summary`);
+    focused.focus();
+    const pending = deferred(); summaryRead = () => pending.promise;
+    await loadOverview(ctx, { background: true }); await frames();
+    expect(slots()[0].querySelector('[data-overview-detail="history"]').open).toBe(outerOpen);
+    expect(document.activeElement.parentElement.dataset.overviewDetail).toBe(outerOpen ? 'humidity' : 'history');
+    const changed = summary(); changed.metrics.temperature = metric(items[0], [22, 30, null], [DAY, DAY / 2, 0], 'C');
+    pending.resolve(response(changed)); await vi.advanceTimersByTimeAsync(0);
+    expect(slots()[0].querySelector('[data-overview-detail="history"]').open).toBe(outerOpen);
+    expect(slots()[0].querySelector('[data-overview-detail="sources"]').open).toBe(true);
+    expect(slots()[0].querySelector('[data-overview-detail="humidity"]').open).toBe(true);
+    expect(slots()[0].querySelector('[data-overview-detail="temperature"]').open).toBe(false);
+    expect(document.activeElement.parentElement.dataset.overviewDetail).toBe(outerOpen ? 'humidity' : 'history');
+  });
+
+  it.each(['scope', 'epoch', 'date', 'selection'])('starts outer and inner disclosures closed on changed %s', async change => {
+    await loadOverview(ctx); await frames();
+    for (const detail of document.querySelectorAll('details[data-overview-detail]')) detail.open = true;
+    slots()[0].querySelector('[data-overview-detail="humidity"] > summary').focus();
+    if (change === 'scope') ctx.state.activeTerrarium = 'different-context';
+    if (change === 'epoch') invalidateEvidenceViews(ctx);
+    if (change === 'date') ctx.state.selectedDate = '2026-07-11';
+    if (change === 'selection') items[0] = meanItem('arbitrary-a', NEXT_KEY);
+    await loadOverview(ctx); await frames();
+    expect([...document.querySelectorAll('details[data-overview-detail]')].every(detail => !detail.open)).toBe(true);
+    expect(document.activeElement.closest('[data-overview-detail]')).toBeNull();
+  });
+
+  it('does not restore focus into a child of a closed ancestor, even when the child stays expanded', () => {
+    const dto = summary(); document.body.innerHTML = summaryMarkup(ctx, dto, 'UTC');
+    const root = document.body;
+    root.querySelector('[data-overview-detail="humidity"]').open = true;
+    root.querySelector('[data-overview-detail="humidity"] > summary').focus();
+    const restore = preserveDetails(root);
+    root.innerHTML = summaryMarkup(ctx, dto, 'UTC'); restore(root);
+    expect(root.querySelector('[data-overview-detail="history"]').open).toBe(false);
+    expect(root.querySelector('[data-overview-detail="humidity"]').open).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('paints cards, targets, latest probes and cameras before acquiring one history read for both means', async () => {
     const pending = deferred(); summaryRead = () => pending.promise;
     await loadOverview(ctx);

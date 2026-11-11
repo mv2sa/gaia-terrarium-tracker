@@ -295,6 +295,13 @@ capacity, not a fixed application ceiling; it is unavailable when capability dat
 - **Request:** `{ "saved_at": "2026-10-15T08:00:00.000Z", "question": "Why did daytime humidity drop below target?", "include_notes": false }`
   - `saved_at` must match the completed report snapshot's ISO timestamp string from the server slot.
   - `question` is maximum 1,500 characters. Notes opt-in is chosen before prepare and fixed per review.
+- Preparation reads a validated, bounded evidence projection of that exact saved slot through the
+  supervised report worker. Complete artifact decoding and the shared projection builder stay off
+  the HTTP event loop. The compact result has its own whole-envelope byte bound; it is not the
+  public Reports streaming response. No Google request or new report generation occurs here.
+- Worker, descriptor and spool leases settle before the result is admitted. Missing, changed,
+  corrupt or oversized evidence cannot become a successful review. Actor, workspace, settings,
+  model and restore authority are rechecked after the asynchronous read and before context creation.
 - **Response:**
 
 ```json

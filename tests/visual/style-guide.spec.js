@@ -142,6 +142,14 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
   }
   await expect(mean.locator('.overview-mean-period, .overview-mean-range, .overview-mean-limitation')).toHaveCount(3);
   for (const copy of await mean.locator('.overview-mean-period, .overview-mean-range, .overview-mean-limitation').all()) await expect(copy).toBeHidden();
+  const history = mean.locator('[data-overview-detail="history"]');
+  const historySummary = history.locator(':scope > summary');
+  await expect(history).toHaveJSProperty('open', false);
+  await expect(historySummary).toHaveText('History summary');
+  expect((await historySummary.boundingBox()).height, 'History summary retains a 44px touch target').toBeGreaterThanOrEqual(44);
+  await historySummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(history).toHaveJSProperty('open', true);
   for (const detail of await meanDetails.all()) {
     const summary = detail.locator(':scope > summary');
     expect((await summary.boundingBox()).height, 'Overview disclosures retain 44px touch targets').toBeGreaterThanOrEqual(44);
@@ -179,6 +187,9 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
     await expect(detail).toHaveJSProperty('open', false);
     await expect(detail.locator('.overview-summary-detail-body')).toBeHidden();
   }
+  await historySummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(history).toHaveJSProperty('open', false);
   await expect(mean).not.toContainText('Live probe');
 }
 

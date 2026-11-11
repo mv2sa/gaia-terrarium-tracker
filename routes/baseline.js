@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { withFileMutationLock } = require('../lib/fs-mutation-lock');
-const { bioactiveState, mergeBaselineInventory } = require('../lib/bioactive');
+const { bioactiveState } = require('../lib/bioactive');
 
 function createBaselineRouter(deps) {
   const {
@@ -91,8 +91,11 @@ function createBaselineRouter(deps) {
     try {
       if (nullableEnabled) return res.json(baselineService.authorityRead(req.tPaths, fs));
       if (fs.existsSync(BASELINE_JSON_FILE)) {
-        const data = fs.readFileSync(BASELINE_JSON_FILE, 'utf8');
-        return res.json(normalizeBaselineResidents(canonicalizeBaselineSchedules(JSON.parse(data))));
+        const data = JSON.parse(fs.readFileSync(BASELINE_JSON_FILE, 'utf8'));
+        const normalized = typeof baselineService.normalizeBaselineForWire === 'function'
+          ? baselineService.normalizeBaselineForWire(data, canonicalizeBaselineSchedules)
+          : normalizeBaselineResidents(canonicalizeBaselineSchedules(data));
+        return res.json(normalized);
       }
       return res.json(emptyBaseline());
     } catch (err) {
@@ -106,7 +109,7 @@ function createBaselineRouter(deps) {
   router.post('/api/baseline', async (req, res) => {
     const BASELINE_JSON_FILE = req.tPaths.baselineJsonFile;
     const data = req.body;
-    if (!data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'Data is required' });
     }
     if (!bioactiveState(data).valid) return res.status(400).json({ error: 'Bioactive must be a boolean.', code: 'BASELINE_BIOACTIVE_INVALID' });
@@ -117,11 +120,9 @@ function createBaselineRouter(deps) {
       await withBaselineMutationLock(`${BASELINE_JSON_FILE}.mutation-lock`, async () => {
       if (nullableEnabled) await assertLifecycleRepairClear(req.tPaths);
       if (nullableEnabled) {
-        const sanitized = {
-          ...data,
-          enclosure: deps.normalizeBaselineEnclosure(data.enclosure),
-          environment_targets: sanitizeEnvironmentTargets(data.environment_targets || {})
-        };
+        const sanitized = { ...data };
+        if (Object.prototype.hasOwnProperty.call(data, 'enclosure')) sanitized.enclosure = deps.normalizeBaselineEnclosure(data.enclosure);
+        if (Object.prototype.hasOwnProperty.call(data, 'environment_targets')) sanitized.environment_targets = sanitizeEnvironmentTargets(data.environment_targets || {});
         const merged = baselineService.mergeAuthority(req.tPaths, fs, sanitized, new Date());
         responseBaseline = merged.envelope;
         writeBaselineFiles(req.tPaths, merged.authority, { lockHeld: true, authority: true });
@@ -138,40 +139,11 @@ function createBaselineRouter(deps) {
       }
       const now = new Date();
       if (previousBaseline && !bioactiveState(previousBaseline).valid) throw Object.assign(new Error('Invalid Bioactive flag'), { code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'invalid_bioactive' });
-      const inventoryMerged = mergeBaselineInventory(previousBaseline || {}, data);
-      const sanitizedData = {
-        ...data,
-        environment_targets: sanitizeEnvironmentTargets(data.environment_targets || {})
-      };
-      if (previousBaseline) {
-        if (!Object.prototype.hasOwnProperty.call(data, 'soil') && previousBaseline.soil) {
-          sanitizedData.soil = previousBaseline.soil;
-        } else if (Object.prototype.hasOwnProperty.call(data, 'soil')) {
-          sanitizedData.soil = inventoryMerged.soil;
-        }
-        if (!Object.prototype.hasOwnProperty.call(data, 'plants') && previousBaseline.plants) {
-          sanitizedData.plants = previousBaseline.plants;
-        } else if (Object.prototype.hasOwnProperty.call(data, 'plants')) {
-          sanitizedData.plants = inventoryMerged.plants;
-        }
-        if (!Object.prototype.hasOwnProperty.call(data, 'cleanup_crew') && previousBaseline.cleanup_crew) {
-          sanitizedData.cleanup_crew = previousBaseline.cleanup_crew;
-        } else if (Object.prototype.hasOwnProperty.call(data, 'cleanup_crew')) {
-          sanitizedData.cleanup_crew = inventoryMerged.cleanup_crew;
-        }
-        if (!Object.prototype.hasOwnProperty.call(data, 'bioactive') && Object.prototype.hasOwnProperty.call(previousBaseline, 'bioactive')) {
-          sanitizedData.bioactive = previousBaseline.bioactive;
-        }
-        for (const key of Object.keys(previousBaseline)) {
-          if (!Object.prototype.hasOwnProperty.call(sanitizedData, key) &&
-              !['resident', 'residents', 'primary_resident_id', 'care_profiles', 'care_sheet', 'schedules', 'enclosure', 'general_instructions', 'environment_targets', 'enclosure_change_log', 'schema_version', 'installation_timezone', 'periods', 'provenance', 'context_epoch'].includes(key)) {
-            sanitizedData[key] = previousBaseline[key];
-          }
-        }
-      }
-      const canonicalData = normalizeBaselineResidents(canonicalizeBaselineSchedules(sanitizedData), { enforceActiveLimit: true });
+      const canonicalData = baselineService.prepareLegacyBaselineMutation(previousBaseline || {}, data, canonicalizeBaselineSchedules);
       const previousForChangeLog = previousBaseline
-        ? normalizeBaselineResidents(canonicalizeBaselineSchedules(previousBaseline))
+        ? (typeof baselineService.normalizeBaselineForWire === 'function'
+          ? baselineService.normalizeBaselineForWire(previousBaseline, canonicalizeBaselineSchedules)
+          : normalizeBaselineResidents(canonicalizeBaselineSchedules(previousBaseline)))
         : null;
       const provenancePreserved = preserveResidentScoreProvenance(canonicalData, previousForChangeLog);
       const dataToSave = attachEnclosureChangeLog(provenancePreserved, previousForChangeLog, now.toISOString());
@@ -182,7 +154,7 @@ function createBaselineRouter(deps) {
       }
 
       try {
-        writeBaselineFiles(req.tPaths, dataToSave, { lockHeld: true });
+        writeBaselineFiles(req.tPaths, dataToSave, { lockHeld: true, prepared: true });
       } catch (writeError) {
         if (writeError.authoritativeCommitted !== true) throw writeError;
         logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
@@ -200,6 +172,7 @@ function createBaselineRouter(deps) {
       if (err?.code === 'BASELINE_TOPOLOGY_CONFLICT') return res.status(409).json({ outcome: 'conflict', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
+      if (err?.status === 400 && err?.code) return res.status(400).json({ error: err.message, code: err.code });
       if (/at most \d+ active residents/i.test(err.message || '')) {
         return res.status(400).json({ error: err.message });
       }

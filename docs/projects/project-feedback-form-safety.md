@@ -1,0 +1,570 @@
+---
+project: "Feedback and Form Safety"
+description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
+status: active
+availability: "partial"
+availability_note: "Existing features are available; these corrective behaviors are under implementation and are not deployed."
+current: "Reviewed corrections pass settled-source frontend, complete browser and visual stages. Frozen-candidate full acceptance and delivery remain."
+next: "Run the exact full gate, commit its identical accepted tree, then complete reviewed source delivery and immutable app-only deployment."
+updated: "2026-11-11"
+---
+
+# Feedback and Form Safety
+
+Source issue: [#1062](https://github.com/mv2sa/terrarium-tracker/issues/1062).
+
+## Objective and authority
+
+The Owner approved implementation, independent review, rebase, commit and deployment of the
+reported header, Reports/Keeper AI, empty-form and Overview disclosure corrections. A subsequent
+read-only form audit expands the form lane to its four confirmed findings below. Deployment is
+app-only after the required validation, review and source-merge chain; it does not activate a
+provider, generate a live report, replace the saved report slot or confer physical Owner acceptance.
+Existing backup/data, recovery, hardware, provider and broader roadmap holds remain unchanged.
+
+The parent session is the integration and final validation owner. The dedicated branch is
+`fix/feedback-form-audit`; the unrelated primary-checkout loading-splash test edit is excluded.
+No saved records are deleted, rewritten or migrated by this scope.
+
+## Fixed acceptance criteria
+
+- The enclosure label, visible emoji/name/chevron composition and subtitle center on the page's
+  horizontal axis, not the space left by the brand or status. Responsive reflow keeps controls,
+  long-name identity, focus, touch targets, picker navigation and measured sticky geometry intact.
+- Keeper AI preparation consumes the exact saved report through a bounded worker-produced evidence
+  projection. The full report remains outside the HTTP event loop and IPC payload. Preparation
+  makes no Google request. Scope, actor, saved timestamp, workspace, settings and restore fences
+  remain fail-closed; all worker/descriptor/spool ownership settles on success and failure.
+- A new or edited care profile requires species **or** common name. Care-sheet text and source
+  remain optional. Unchanged legacy incomplete records do not block unrelated saves; IDs alone
+  cannot authorize newly blank records or changed invalid profiles.
+- Whole-draft validation covers submitted fields in inactive Settings panels. Presentation-only
+  disabling cannot bypass required resident species. Resident-less enclosures, optional names,
+  canonical roster order and unchanged legacy records retain their existing semantics.
+- Empty/non-object baseline requests cannot erase saved settings. Supported partial authority
+  updates preserve omitted enclosure/target fields; explicit supported clearing remains valid.
+- Whitespace-only numeric target values stay missing rather than becoming zero. Inappropriate
+  types cannot be coerced into numbers; genuine zero and supported numeric strings remain valid.
+- One initially closed native **History summary** disclosure contains only Sources & timing,
+  Temperature details, Humidity details, Methodology and Probe coverage & exclusions. All probes
+  and Saved target ranges stay outside. Means, qualifiers and recovery remain visible. Refresh
+  preserves appropriate disclosure/focus state; changed context cannot inherit it.
+
+## Ownership and dependencies
+
+| Lane | Owned behavior | Integration boundary |
+| --- | --- | --- |
+| UI designer | Header partials/styles, Overview summary markup/state, affected focused browser/unit/visual evidence | No form or backend edits; generated artifacts and documentation belong to integration |
+| Form implementation | Baseline route/service write guards, numeric normalization, existing shared inline validation and focused regressions | No header, Overview or report-worker edits |
+| Keeper implementation | Diagnostic projection interface, supervised report worker/compact transport, Keeper preparation and focused regressions | Existing public Reports streaming and provider-consent contracts remain unchanged |
+| Integration owner | Documentation, generated assets, composition reconciliation, final gate/source/release/deployment | One integrated candidate and independent read-only review |
+
+## Steps
+
+- [x] Confirm the four reported behaviors and complete the source-level form audit.
+- [x] Preserve unrelated work and establish an isolated current-master baseline.
+- [x] Implement and independently reconcile all three writer lanes and their focused regressions.
+- [x] Update affected feature/design documentation and generated/visual artifacts.
+- [x] Rebase onto current master, independently review the integrated candidate and resolve findings.
+- [ ] Pass the exact complete local gate, commit with the required identity and deliver source.
+- [ ] Publish and independently review an immutable app-only release plan; deploy and verify health/revision.
+- [ ] Record evidence, provide concrete Owner checks and safely clean only this task's merged resources.
+
+## Evidence ledger
+
+- Baseline: `90fa34bb3559e00117d2337c0d4708e8c5e487b4`, matching `origin/master` when the branch
+  was created. This is a source identity, not acceptance for the corrections.
+- Before implementation, the parent ran five selected Jest suites: **37/37 passed**, exit 0.
+  They cover preparation errors, report executor integration, baseline routing, care/baseline
+  services and retained service contracts.
+- The parent ran the selected Overview-summary, care-profile and resident-roster Vitest suites:
+  **85/85 passed**, exit 0. Existing green tests do not establish the reported missing behaviors.
+- Independent source audit confirms the streaming/structured-report mismatch and retained wire
+  lease, blank care-profile persistence, cross-subpage validation bypass, empty/sparse baseline
+  clearing and whitespace-to-zero conversion. Runtime regressions remain owed.
+- Existing validation in other audited form families and intentional clearing/default semantics
+  are preserved. No general mandatory-field policy, auth redesign or backup scope is introduced.
+- The parent reconciled the UI lane's actual source/generated-HTML diff and independently passed
+  **96/96** Overview unit tests plus **24/24** focused header/history browser journeys (exit 0).
+  The matrix includes 320px, mobile, tablet, desktop/ultrawide, short landscape, 100/200% text,
+  date visibility, long/unbroken names, single-enclosure behavior, native keyboard interactions,
+  closed-history geometry and an authenticated composed synthetic-history endpoint. A parent-owned
+  nesting-selector assertion was corrected before the green run; no production fix or threshold
+  was weakened. Full generated CSS, visual inventories and integrated acceptance remain owed.
+- An independent visual observer inspected six retained parent-run screenshots (desktop 100/200%,
+  mobile 100%, 320px 200% and closed Overview cards). No material new visual defect was found;
+  the separate card-heading clipping follow-up below remains explicit. Screenshot inspection is
+  not a substitute for the full visual inventory or physical-device acceptance.
+- The parent regenerated the committed stylesheet from its 26 partials: **175,799 bytes**. The
+  selected style-guide visual file passed **13/13** tests with no baseline changes; only 11/29
+  inventory cases were executed (36 comparisons; complete false). Its exit-1 cause was subsequently
+  traced to unsafe owned scratch-directory permissions preventing private report writing, not a
+  screenshot mismatch. The partial selection remains diagnostic regardless; the complete standard
+  and other visual inventories are required in integrated acceptance.
+- The parent reconciled the initial form implementation and independently passed **48/48** backend
+  and **40/40** frontend checks. A strict focused three-module coverage probe still exited 1:
+  numeric sanitation reached 100%, while baseline route/service branches remained uncovered by that
+  restricted corpus. This is diagnostic evidence only. Independent review is resolving actual
+  authoritative-record mutation, persisted-extension preservation and resident-less candidate
+  concerns before further coverage or full-gate claims.
+- The configured reviewer terminated without a report because its Antigravity account pool was
+  unavailable. Native diagnostics confirmed the terminal error; an independent Oracle review was
+  routed through its existing configured chain, without provider/model-policy or quota changes.
+- The parent reconciled the worker-backed Keeper implementation and independently passed
+  **10 suites / 94 tests**, including the real-child saved-slot-to-prepare journey, zero provider
+  calls, opt-in notes/evidence/hash parity, concurrent notes choices, stale/authority/restore/
+  workspace/settings/abort fences, large prior-slot responsiveness and settled spool/job ownership.
+  The new compact transport helper also independently passed all four **100%** coverage metrics
+  in its six-test focused run; scoped production lint passed. Independent lifecycle/privacy review
+  and complete report-liveness/full-corpus acceptance remain owed.
+- Independent form review refused the first implementation despite focused passes: a sparse
+  care-sheet alias update could mutate the authoritative comparison snapshot; response-only
+  extension retention did not establish persistence preservation; malformed/duplicate profiles,
+  alias-only legacy guidance, resident-less persistence and identity blur/cross-subpage evidence
+  required correction. The same form lane owns the bounded correction and actual saved/reloaded
+  record assertions. No failed boundary is treated as accepted or deferred outside this scope.
+- Independent Keeper review confirmed production child projection, notes isolation, whole-DTO
+  bounding and authority fences, but refused two resource boundaries: admission ended at child exit
+  rather than parent-reader settlement, and failed descriptor closure could retire the spool owner.
+  The same worker lane owns retained admission/cleanup ownership and causal held-reader/genuinely
+  unclosed-descriptor regressions. Full integration and delivery remain unaccepted until corrected.
+- The parent reconciled the worker ownership correction and independently passed **10 suites /
+  99 tests**, followed by seven transport-helper tests at **100%** statements/branches/functions/
+  lines. The new causal witnesses hold two completed-child readers (four matching descriptor
+  inodes/two spools), fill eight queued jobs and require a definite busy refusal beyond capacity;
+  closure rejection before the real close retains ownership, with transient and persistent shutdown
+  outcomes distinguished. All five affected Keeper test files pass strict test hygiene; size and
+  architecture checks pass. Independent delta approval and complete acceptance remain owed.
+- Independent Oracle delta review approves the corrected Keeper ownership boundary: both original
+  findings are resolved, queued/active/post-exit cancellation and bounded shutdown ownership remain
+  explicit, and ordinary HTTP wire-decode permit behavior is unchanged. This source-delta approval
+  does not establish exact integrated-candidate, liveness-profile or deployment acceptance.
+- Independent form re-review identified two remaining same-contract gaps, so the parent took over
+  their bounded implementation: legacy wire normalization could invent a blank profile that an
+  unchanged POST then rejected, and omitted target normalization could drop extension fields.
+  Real-server red-to-green regressions now cover GET/unchanged-save, sparse resident-less state,
+  persisted/reloaded target metadata and explicit clearing. Read/write paths share synthetic-profile
+  handling; an unrepresented legacy care-sheet alias is retained by the frontend collector.
+- Three older EV fixture suites were aligned to the new preparation service boundary, valid
+  nonempty repair-fence requests and species-bearing identity edits, without weakening their
+  intended assertions. Parent rerun passes **40/40** cases. The final focused form corpus passes
+  **12 suites / 203 tests** with all four **100%** coverage metrics for the baseline route, service,
+  numeric sanitation and new validation helper. Five focused frontend files pass **140/140** cases.
+  The source build, bundle budgets, complexity, dead code, architecture, documentation and default
+  incremental test-hygiene checks pass. Final independent source review is active; no complete
+  local gate, source commit/merge, publication or deployment is claimed.
+- Final pre-gate Oracle source review approves the integrated form, header/Overview and previously
+  approved Keeper corrections, with no remaining material must-fix in scope. This is source approval
+  only. The exact candidate still requires current-base reconciliation, complete local acceptance,
+  final identity-bound review and the existing publication/deployment safeguards.
+- The parent fetched current master and rebased the fully staged task-owned candidate with an
+  automatically restored private stash. Master remained `90fa34bb3559e00117d2337c0d4708e8c5e487b4`;
+  the before/after candidate tree was identically `aa66d68d0eb7544bd4876bd50d5f55bb520dfa75`.
+  No source delta, conflict, unrelated primary-checkout edit or assertion was discarded.
+- The controlled browser-cohort preflight correctly stopped at the new tracker's unclassified
+  canonical issue URL. One retained-internal rename-inventory entry was added with the existing
+  current-repository/held-rename rationale; the checker and **97/97** rename tests pass unchanged.
+- The next controlled preflight passed the structure/lint barriers but stopped at five frontend
+  failures before any browser/visual command. Detailed reproduction isolated old fixture assumptions
+  in two files: save-path collection ports/row cells and unscoped five-disclosure selectors. Their
+  test-only alignment preserves no-write, exact error-ordering and live-camera lifecycle assertions.
+  Parent rerun passes **50/50** cases; incremental hygiene reports zero new violations. No production
+  code, deadline, threshold, baseline or assertion was weakened to resolve these integration failures.
+- The next controlled preflight passed the complete frontend stage and selected Node diagnostics,
+  then isolated one failed first-paint case among six browser cases. Replacing an obsolete
+  horizontal-only logo/title ordering assertion exposed a genuine 320px/200% compactness regression
+  (**431.16px >346px**). A reviewed CSS-only phone reflow retains content/fonts/targets and the
+  unchanged bound. Parent production-cascade acceptance passes **19/19** first-paint/header/idle
+  cases with a worst minimum-width header of **337.16px**; independent source and final screenshot
+  reviews approve. The regenerated CSS is **176,125 bytes**, within the unchanged budget.
+- The first complete four-command visual diagnostic reached all **49** case inventories and
+  **280** comparisons. It found three stale EX03 keyboard checks behind the new closed outer
+  disclosure and three Arcadia mobile baseline differences, now under scoped design reconciliation.
+  Evergreen and Settings image comparisons matched. Their reporting refusal was traced to this
+  task's mode-775 scratch directory; the verified owned directory was tightened to 0700 without
+  changing the reporter or any guard. No full visual or release acceptance is claimed yet.
+- Controlled-toolset preparation initially refused missing explicit ShellCheck/Hadolint inputs.
+  The task-owned incomplete installation was retained through the supported retirement command;
+  explicit trusted inputs then prepared successfully. Canonical hook preparation passed after
+  removing group/other-write bits from an enumerated set of newly created task-owned prerequisites.
+  No shared configuration, host privilege, gate or toolchain policy was changed.
+
+## Integrated visual acceptance (2026-11-11)
+
+The parent reconciled the final EX03 test-only change and the three approved Arcadia mobile
+goldens. Independent before/after inspection approves all three pairs: the compact centered header
+and 57px upward content shift preserve camera scenes/captions, trends/targets/legend and resident
+fields. All other five Arcadia goldens remain byte-identical; comparison tolerances are unchanged.
+Parent no-update acceptance passes EX03's three tests/three comparisons (partial Standard inventory)
+and Arcadia's two tests/all six comparisons (complete Arcadia inventory).
+
+The subsequent complete canonical visual stage exits 0: **109 tests**, **49/49 inventory cases**,
+and **280 comparisons**, with every inventory complete and zero failed comparisons:
+
+- Standard: 80 tests; 29 cases; 214 comparisons.
+- Arcadia: 2 tests; 1 case; 6 comparisons.
+- Evergreen: 13 tests; 6 cases; 12 comparisons.
+- Settings: 14 tests; 13 cases; 48 comparisons.
+
+This is complete visual-stage evidence, not a full-gate receipt. The final candidate is staged only
+after tracker/index metadata and generated assets are synchronized. Current fetched master remains
+`90fa34bb3559e00117d2337c0d4708e8c5e487b4`. The exact full gate, including all six report-liveness
+profiles, remains the next acceptance boundary; no commit, merge or deployment is claimed here.
+
+## Concrete Owner checks after deployment
+
+Use the existing installation and a non-destructive draft; do not generate or replace a report.
+
+1. At ordinary phone width and enlarged text, confirm the header identity/subtitle are page-centered,
+   status/date remain readable, the picker works by touch/keyboard, and returning from idle does not
+   trap navigation. Physical Android Firefox testing remains Owner verification, not browser-emulator proof.
+2. In Overview, confirm History summary begins closed, opens the five technical sections, and leaves
+   All probes and Saved target ranges outside. Refresh within the same enclosure should preserve
+   disclosure state; switching enclosure should not inherit it.
+3. Add a blank care-profile draft and try Save: verify associated identity feedback and preserved
+   draft. Enter species or common name without a care sheet/source and confirm the draft becomes valid.
+   Cancel the draft if no real record change is intended.
+4. In a disposable or intentionally edited resident draft, clear required species, switch Settings
+   panels, and try Save: verify the invalid field is revealed/focused and no save occurs. Restore the
+   original draft before leaving. Unrelated legacy/resident-less settings must remain usable.
+5. With an already saved report and existing Keeper configuration, open preparation only: confirm
+   its saved timestamp/evidence and notes opt-in. Do not send to Google; preparation alone is local
+   evidence handling and must not generate a new report or replace the saved slot.
+
+## First exact full-gate attempt (2026-11-11)
+
+The exact full gate ran against staged tree `60fcd45656159fa1ceef80eee8a8348e0b20ef9e`, run
+`db01d2f8-dd06-49dc-8630-fac1c7136d22`, and exited 1. Its Node corpus passed 1,169 suites and
+21,481 tests but failed two cases; no acceptance receipt was published. All other started commands
+passed, including all six report-liveness profiles (14/30/90/365/366-day evidence plus the controlled
+stall/off-process sensitivity witnesses). The eight browser/visual commands were not started by this
+full attempt. Native terminal inspection confirms no remaining owner and certain cleanup.
+
+- The brand HTML contract still assumed the logo link's immediate sibling was enclosure context.
+  Its test-only correction checks the reviewed direct-child brand, nested context and picker
+  containment/order without changing production/generated HTML or removing native accessibility guards.
+- The administrative exclusion-through-publication test failed on strict `Unavailable process
+  identity` during a host-wide `/proc` group scan after its fixture child exited. Read-only diagnosis
+  identifies a likely transient unrelated-process teardown race, not proven lost ownership. The
+  original focused case and entire unchanged administrative suite subsequently pass. No process
+  identity, unknown-liveness, lock or acceptance rule was relaxed; this remains a disclosed CI
+  reliability finding for a separately scoped causal investigation if it recurs.
+
+The parent inspected the brand diff and independently reran both complete files: **28/28 tests**
+pass; scoped hygiene is clean. A fresh exact full-gate run remains required for the revised candidate;
+passing reruns do not override the failed attempt or confer source/deployment acceptance.
+
+## Owner pause before further CI (2026-11-11)
+
+The second gate attempt was refused at admission before any checks: a separate live
+`ci-default-diagnostics` run owned the shared heavy-run lease. Its PID/start identity was verified
+read-only; no foreign process, lock, worktree or model configuration was changed. Independent review
+approves the final brand-test, EX03, counted rename reference and evidence-only deltas.
+
+The Owner then explicitly requested a pause before the next CI gates. The parent's queued,
+event-driven admission wait was terminated (exit 143) **before** its subsequent gate command ran.
+Both owned wait/shell processes are confirmed gone, and no third-run log was created. No automatic
+retry or watcher remains. All implementation, staged tests/goldens and private evidence are preserved;
+the last fully staged pre-pause tree is `82ab04a2cf520b0bdeb8deb59488ca7bb9d7cb76`.
+
+No source commit, push, PR, merge, reservation, publication or deployment has occurred. The remaining
+steps above stay incomplete. Resume requires an explicit Owner instruction before any new CI gate;
+the standing delivery authorization does not override this pause. The unrelated primary-checkout
+loading-splash edit and the other diagnostics run remain untouched.
+
+## Owner resume with pause-on-failure (2026-11-11)
+
+The Owner subsequently instructed: commit and deploy, pausing if it fails. This explicitly resumes
+the previously paused delivery, but requires stopping on a failed gate or delivery operation instead
+of automatically retrying or repairing it. Existing app-only scope and all unrelated holds remain.
+
+Read-only resumption checks confirm the staged work is preserved, no unstaged tracked changes,
+and fetched master still `90fa34bb3559e00117d2337c0d4708e8c5e487b4`. Controlled tools, hooks and
+scratch are ready; shared heavy-run admission is now clear. The doctor retains its previously
+disclosed conditional quota visibility (not a hard admission failure); no resource guarantee is
+inferred. The next step is a fresh exact full-gate run before any source commit or deployment.
+
+The Owner refined the failure boundary to permit repair but stop before the next gate, then
+explicitly selected **Run once, then pause**: run the pending gate once; if it fails, repair the
+failure and pause before any rerun. No new gate had started when this clarification was answered.
+Successful acceptance still permits the already authorized source/app-only delivery; no gate is
+waived and no failed result may be overwritten by a repair claim.
+
+## Authorized attempt and repair-before-pause (2026-11-11)
+
+The authorized exact full gate ran staged tree `532d596db32aca065b91031af97959fe02b933d7`, run
+`f35cc6d0-aebe-4381-8c0d-c23207e855e8`, and exited 1. Only the Node command failed: one native
+push-recovery test exceeded its 5,000ms test-body default, and two subsequent cases exceeded their
+5,000ms setup-hook defaults. The brand and administrative suites now pass. Overall, 1,170 suites
+and 21,480 tests passed; all six report-liveness profiles passed again. Eight browser/visual commands
+were not started by this attempt. Native terminal inspection confirms no owner and certain cleanup.
+
+Read-only fixture analysis finds real temporary Git repositories, durable journal/proof writes and
+multiple Node supervisor/worker lifecycles in every case; no specific deadlock is demonstrated.
+The affected complete file passes all six cases in a focused reproduction before the repair, so
+the precise slow syscall under full-gate load remains unproven. Follow-on require-after-teardown
+errors are consistent with Jest ending the environment while an already timed-out fixture continues.
+
+The bounded repair adds only a file-local **15,000ms integration framework budget** to
+`tests/delivery-source-push-recovery-native.test.js`, matching the existing integration class.
+Generic Git/Node fixture work does not justify the broader 300,000ms native-engine class. No test
+assertion, production code, helper IPC deadline, process proof, cleanup policy, coverage threshold,
+global timeout or baseline changed. Parent focused acceptance passes **6/6 tests**; scoped hygiene
+and strict ESLint pass. Independent repair review is requested separately from full acceptance.
+
+Per the Owner's explicit boundary, the task is paused **before any subsequent CI gate**. No next
+full/stage gate or automatic retry is queued. A successful full-gate receipt is still absent; no
+source commit, push, PR, merge, reservation, publication or deployment has occurred. The current
+repair does not certify performance under the complete gate; that verification awaits Owner resume.
+
+Independent Oracle review approves the exact five-line test-only repair as proportionate integration
+headroom with no assertion or operational-boundary weakening. Parent focused test/hygiene/lint
+evidence above is reconciled and remains valid. This review does not grant another gate run or
+establish full acceptance; the explicit pause remains in effect.
+
+## Subsequent Owner resume (2026-11-11)
+
+The Owner again authorized commit and deployment, with repair before the next gate if it fails.
+This resumes the repaired candidate for one exact full-gate attempt under the established
+repair-then-pause-before-rerun boundary. Fresh inspection confirms the complete staged work is
+preserved, no unstaged tracked changes, unchanged fetched master and clear shared admission.
+Controlled tools/hooks/scratch remain ready; quota visibility retains its disclosed conditional
+limitation. No failed receipt is reused and no deployment authority beyond the app-only scope is added.
+
+## Admission refusal after resume (2026-11-11)
+
+The next attempt selected staged tree `d274da1302c52fd6cccb0c76082b1dd25bcf6b11` but exited 1
+at resource admission **before any tests or new gate execution record**. A separate live
+`ci-default-diagnostics` run holds the shared heavy-run lease; read-only inspection matched its
+recorded PID/start identity to the live process. The previous terminal gate record remains the
+earlier failed test run and is not evidence that this refused attempt executed checks.
+
+This is scheduling contention, not a new application/test failure. No code repair is justified and
+no foreign lease, process, checkout or configuration was changed. The reviewed 15-second fixture
+repair remains staged and its focused evidence stands. Per the established failure boundary, the
+parent is paused before retrying; no event watcher or automatic gate launch is queued. A successful
+exact full-gate receipt, commit, source delivery and immutable app-only deployment remain outstanding.
+
+After the Owner asked whether another gate remained active, a fresh read-only check found no shared
+lease and no running gate processes. The Owner then instructed **Go ahead now**, authorizing the next
+exact attempt under the existing commit/app-only delivery and repair-then-pause failure boundary.
+
+## Trace qualification blocker and diagnostic checkpoint (2026-11-11)
+
+The exact attempt selected tree `4f3428b6708f816fdfaceb45e2afc04a5f0c72c3`, run
+`140b61e9-9bb2-4227-82c4-86e48c22431e`, and exited 1. Its sole failed case was
+`Root 7/11-byte reads coexist with independent nested 13-byte strace`: workflow execution succeeded,
+but qualification reported `INCOMPLETE` rather than `COMPLETE`. This was not a timeout. The earlier
+brand, administrative and reviewed fixture-budget repairs pass. Overall, 1,170 suites and 21,482
+tests passed, and all six report-liveness profiles passed again. Eight browser/visual commands were
+not started by this attempt; terminal inspection confirms no owner and certain cleanup.
+
+The original failing trace was removed by the test's fixture cleanup. Twelve bounded, retained
+synthetic workflow reproductions all produced complete measurements with zero unresolved,
+unfinished, unparsed or unknown-FD counters. The unchanged original Jest file also passed all six
+cases. These are **non-reproduction evidence, not proof of repair**. Independent review identified
+several conservative rejection branches but no source-confirmed cause of this failed run; indexed
+capture occurrences remain distinct. No measurement rule was relaxed or speculatively changed.
+
+A bounded test-only diagnostic improvement now preserves the original workflow/`COMPLETE` and
+exact 7/11/13-byte assertions. It attempts full analysis with the fixture's exact roles and declared
+phases, then retains failure-only fixed-allowlist artifacts outside the fixture in private temporary
+storage (0700 directories, 0600 files, size limits). A bounded allowlisted diagnostic reports the
+status/counter/exit/truncation evidence; raw traces, environment and arbitrary exception messages
+are not dumped into logs. Capture/logging failure cannot replace the original assertion error.
+Parent acceptance passes **2 suites / 10 tests**, including synthetic failure/privacy/refusal checks;
+scoped hygiene and strict ESLint pass. No production application or qualification-parser code changed.
+
+Raw artifacts survive the focused fixture's cleanup, **not necessarily full-gate snapshot disposal**.
+The parent-captured bounded log diagnostic is the surviving full-run evidence path. No global
+artifact-retention policy was changed or durable full-gate raw-trace retention claimed. The
+intermittent qualification failure remains **unrepaired and causally unproven**; the improvement
+repairs blind diagnostics only. Per the Owner's boundary, no subsequent CI gate is queued. A full
+acceptance receipt, source commit/delivery and immutable app-only deployment remain outstanding.
+
+Independent Oracle review approves the three-file observability change with no material must-fix:
+the original assertions/error identity, bounded safe logs and private retention limits are preserved.
+Parent focused **10-test**, hygiene and lint evidence is independently reconciled against the actual
+reviewed files. All specialist work is terminal. This closes the diagnostic improvement only, not
+the underlying tracing blocker. The task remains paused before any new CI gate and no automatic
+retry or watcher remains.
+
+## Standing deployment objective (2026-11-11)
+
+The Owner explicitly authorized continued work until deployment, including multiple corrective
+passes, without further authorization prompts. This supersedes the earlier pause-before-next-gate
+instructions for this task. Independent review, exact acceptance, source-delivery safeguards and all
+unrelated provider/data/hardware/operational holds remain binding. The parent stays the integration
+owner in this worktree and will continue through source delivery, immutable publication, reviewed
+app-only deployment, health/revision verification and safe owned cleanup.
+
+The unexplained trace failure is not retroactively called repaired: diagnostic improvements are
+approved and focused checks pass, but exact full acceptance is still required. A recurrence must be
+diagnosed from its new bounded evidence before changing qualification rules. No blind threshold,
+deadline, tracing or coverage relaxation is authorized by the standing objective.
+
+## Native proof fixture disposal correction (2026-11-11)
+
+The next exact run selected tree `34e26b2aa4ab2005b543490cb71107aa83806f9c`, run
+`86bcaf96-636c-43eb-a02b-79bbf8cebf4b`, and failed one native proof setup: terminal cleanup was
+`unknown` where the fixture required `confirmed`, followed by its teardown's 5,000ms hook timeout.
+The gate reported an outliving snapshot consumer; final native status subsequently confirmed no
+owner and certain cleanup. Its infrastructure-unknown summary is not a literal claim that none of
+the commands ran: the actual log records 1,171 passed suites, 21,486 passed tests and six passing
+report-liveness profiles. The previous tracing case passes in this run. No acceptance receipt exists.
+
+Independent review identified a deterministic secondary defect: after the failed terminal assertion,
+teardown resent a one-shot terminate request that the supervisor deliberately ignored. The client
+then waited on a response that could never arrive. The initial `unknown` cause is not proven, but
+the duplicate-IPC teardown cascade and lost-descendant risk are source-confirmed.
+
+The implementation specialist stopped at an inference/loop-safety boundary after partial edits.
+Native task state and session-idle evidence were checked; the partial bytes and exact pre-lane
+versions were preserved privately. Independent inspection found parse failures and unnecessary
+lifecycle-framework growth. The parent reconstructed only the owned fixture paths from their
+verified pre-lane bytes, without restarting the safety-paused chain, altering model policy or
+discarding any reviewed application change.
+
+The reviewed test-infrastructure correction now:
+
+- Memoizes terminate and supervisor-only close requests, preserving exact promises and unknown/
+  rejected outcomes. Physical disposal remains a separate operation and cannot mint successful proof.
+- Observes actual child closure, records owned process/group identities before readiness, and guards
+  post-fork setup. Failed startup retains a reachable, non-enumerable cleanup owner; callers retain
+  evidence instead of treating an unassigned fixture as absence.
+- Disposes only identity-anchored owned groups, retains unknown ownership, and waits for observed
+  settlement before deleting fixture roots. Existing hidden-member strict refusal remains intact.
+- Uses the existing 2s TERM/3s KILL fixture defaults, 15s file-local integration framework headroom,
+  and bounded IPC response margin within a single remaining disposal budget. Production identity,
+  cleanup proof and operational policies remain unchanged.
+- Checks remaining time before creating another IPC promise. A causal pre-fix regression reproduced
+  an unhandled rejection on first-termination exhaustion; the corrected thunk boundary passes while
+  retaining unknown disposal and requiring independent child/group settlement.
+
+Parent focused acceptance passes **4 suites / 88 tests**, including the existing strict proof and
+observation companions. A final mechanical condition-wait hygiene adjustment preserves observed-
+absence-only success and the existing bound; its complete **12-test** lifecycle file, scoped hygiene
+and strict lint pass. Independent three-pass source review approves the corrected ownership and
+budget deltas. One expanded Babel diagnostic also passed 57 affected cases with complete source/
+coverage inventory before the final causal regression; the final instrumented check remains owed.
+An earlier four-file diagnostic wrapper refused duplicate identities in an unchanged companion
+despite all child tests passing; it was not treated as diagnostic or full acceptance. The full gate
+continues to include every original suite. No commit, source delivery or deployment is claimed.
+
+## Strict backend coverage completion (2026-11-11)
+
+The final expanded fixture diagnostic passes all **58** selected cases with complete case inventory,
+Babel instrumentation, four workers/seed 42 and all **759** eligible source entries represented.
+It remains diagnostic-only, with no acceptance authority or receipt.
+
+The following exact full run selected tree `3b28f6aeb83bbb8526123b3220f1e8d15c762a67`, run
+`ecba6eda-b1ea-4bf1-ae56-4a734a103692`. All **1,173 executable Node suites / 21,499 tests** pass;
+the 36 existing skips remain separately reported. All six report-liveness profiles pass. The sole
+blocking command failure is the unchanged strict backend coverage requirement: 99.97% statements/
+lines and 99.98% branches/functions. Eight downstream browser/visual commands were not started;
+terminal cleanup is confirmed and no receipt is published.
+
+The retained full coverage map identifies only `lib/report-executor/supervisor.js`: 16 statements,
+nine branch arms and one queued-deadline function. A new test-only projection coverage file exercises
+pre-aborted/re-entrant admission, queued cancellation/deadlines/stale callbacks, post-exit abort during
+held descriptor consumption, ordinary wire-job shutdown and fail-closed retained-owner edge states.
+The parent inspects the actual test file and independently passes **3 suites / 19 tests**.
+
+The focused partial-module coverage command still exits 1 against unchanged whole-module thresholds,
+as expected when unrelated legacy paths are omitted. For a diagnostic completeness check only,
+the parent verifies unchanged production bytes against the exact gate tree, retained-map integrity,
+and identical source-location maps before merging that focused coverage with the full-run map.
+The resulting **559 backend/glue files** and the complete supervisor each reach **100%** statements,
+branches, functions and lines. This source-bound coverage union is **not** a full-gate receipt and
+never substitutes for the next exact integrated run. No production code, threshold, baseline,
+coverage ignore or full-suite selection changed.
+
+## Browser-preflight corrections (2026-11-11)
+
+The next exact attempt selected tree `6d56c5ea867ff6b7771f6ef46e4a8b9251f3acec`, run
+`d5c79b55-c2aa-430e-9b5c-d76a45a3df4b`. The retained actual full-run map now reaches **100%** in
+all four metrics across the 559 backend/glue files. One synthetic procfs assertion still failed:
+two directory scans but only one scripted candidate read. Independent review confirms that real
+host entries prepended to the fault list could consume the single anomaly allowance first. This
+is a source-backed mechanism consistent with the failure, not identification of its runtime PID.
+
+The test-only correction makes its declared procfs fault enumeration deterministic while retaining
+real protected-PID reads, ordinary filesystem passthrough, pre-injection native verification and
+the separate real surviving-member tests. The new isolation regression is deterministic red/green;
+all existing refusal, exact-proof and read/scan/boot assertions remain. Parent **89-test** focused
+acceptance and the expanded **59-case** Babel diagnostic pass with complete inventory. Diagnostic
+worker descriptions here and earlier refer to the configured maximum of four; observed worker-count
+provenance is not available in these reports. No production liveness policy changed.
+
+Front-loading the previously unstarted canonical browser stage found 13 smoke failures and one
+Evergreen failure, with 362 passed cases and two serial cases not reached. The corrected findings are:
+
+- **Short-landscape picker:** the tall expanded header was subtracted from an already in-flow
+  viewport bound, leaving a 34px readable frame. A one-property CSS correction preserves the
+  viewport/touch minimum and document flow: at 700×320/200% the inner frame is now **150px**,
+  without shrinking the unchanged row/name content. Opening retains document scroll zero; actual
+  user scrolling exposes every tested wrapped first/last-name line with successful hit tests and
+  no horizontal overflow. The closed 320px header remains **337.16px ≤346px**.
+- **History test contract:** three smoke files now open the initially closed outer disclosure before
+  interacting with children, count exactly five inner sections, and retain the original compact
+  capture before expansion. Parent acceptance passes **38/38** journeys; all data, source, refresh,
+  focus, keyboard and save assertions are preserved.
+- **Valid baseline saves:** a retained real resident-less reproduction showed an invented, unsaved,
+  blank `primary-care` card blocking inventory Save. Client normalization now respects explicit
+  arrays and omits the wholly empty legacy fallback, without filtering saved blank profiles or
+  bypassing validation for actual new/edited cards. Parent acceptance passes **50** focused unit
+  tests, both real setup/inventory journeys and all **eight** resident-context journeys, including
+  canonical order, archival, reactivation and succession persistence.
+
+Independent source review approves the CSS/model corrections and mechanical test changes;
+independent before/after image review approves the readable picker and unchanged closed header.
+The full frontend corpus passes **200 files / 3,659 tests**, with its existing coverage requirements
+unchanged. The picker test's cohesive reachability helper was moved byte-identically into a 76-line
+support module, reducing the spec from 1,225 to **1,153** lines under the unchanged hard limit.
+Parent extraction-hash verification and incremental hygiene confirm no lost behavior or new finding.
+No golden, deadline, budget, coverage baseline or production module other than the two reviewed UI
+sources was changed in this pass. Settled-source parent picker, complete browser and exact full-gate
+acceptance still remain before source delivery; no commit or deployment is claimed.
+
+## Settled-source preflight acceptance (2026-11-11)
+
+The parent reconciles the final mechanical extraction against the unchanged 72-line function hash,
+reads the actual helper and confirms the 1,153/76-line files remain below the hard limit. Effective
+strict ESLint checks both files with the project's six error-level rules and Node/browser globals;
+incremental hygiene reports zero new findings, with the three existing scoped hazards retained
+without an exemption or baseline change. Independent source/visual approvals stand.
+
+Against settled application source, the parent independently passes the exact **51-test** picker,
+first-paint and header acceptance set, then all four canonical browser commands: **354** smoke,
+**2** Arcadia, **15** Evergreen and **7** Owner journeys (**378** total). The complete visual stage
+also passes again: **109 tests**, all **49** case inventories and **280** comparisons, every inventory
+complete and zero failed comparisons. No additional golden changed. These stage runs are diagnostic
+acceptance evidence, not the exact full-run receipt.
+
+The integrated frontend build and unchanged artifact budgets pass: main JS **663,942 /710,656** bytes,
+CSS **176,098 /190,464**, and Chart.js **208,522 /229,376**. Size, complexity, zero dead-code findings,
+documentation and project-index checks pass. The controller's soft size advisory was explicitly
+reviewed as a cohesive implementation below the hard limit, not hidden by a baseline or ignore.
+Only final metadata/evidence is staged before the next exact full gate; no production change is
+made after this source freeze. Source commit, merge, publication and deployment still require the
+successful receipt and exact identity-bound review and are not claimed here.
+
+## Adjacent finding outside the correction
+
+The designer observed clipped Overview-card eyebrow/title content at 320px with 200% text in the
+focused screenshot. The changed historical-summary region is independently checked for overflow;
+the card-heading styling is outside this lane and was not changed. Retain this as a separate
+responsive follow-up, not permission to broaden the current correction or refresh unrelated goldens.
+
+## Verification and delivery limits
+
+Focused writer checks are diagnostic and must be rerun by integration against actual artifacts.
+New strict backend code requires complete branch coverage without ignores or new baselines. Header
+geometry and history disclosures require keyboard, 320px/mobile/tablet/desktop, enlarged-text and
+short-landscape evidence; mocked viewport checks do not certify physical Android or foldable UX.
+The integrated candidate must pass `npm run ci:all`, including every blocking browser/visual
+inventory and report-liveness profile. No deadline, tolerance, coverage or protected check is waived.
+
+Deployment must use the existing immutable-image delivery tooling, retain the previous image and
+private journal/approval evidence, and verify exact revision, health, mount boundary, non-root user
+and network MTU. No current deployment, live provider, live generation or Owner acceptance is claimed.

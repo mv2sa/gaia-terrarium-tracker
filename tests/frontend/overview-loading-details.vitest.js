@@ -12,7 +12,8 @@ const DAY = 86400000, KEY = 'a'.repeat(64);
 const detailNames = ['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions'];
 let ctx, item, readSummary;
 const slot = () => document.querySelector('[data-overview-summary]');
-const details = () => [...slot().querySelectorAll('details')];
+const history = () => slot().querySelector('[data-overview-detail="history"]');
+const details = () => [...slot().querySelectorAll('.overview-summary-details > details')];
 const frames = () => vi.advanceTimersByTimeAsync(40);
 
 function summary() {
@@ -37,19 +38,22 @@ beforeEach(() => {
 afterEach(() => { invalidateEvidenceViews(ctx); stopOverviewLivePoll(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('compact progressive Overview details', () => {
-  it('renders the four new independent native disclosures and retained coverage disclosure closed while pending and settled', async () => {
+  it('renders five independent details inside initially closed History summary while pending and settled', async () => {
     const held = deferred(); readSummary = () => held.promise;
     await loadOverview(ctx);
     expect(details().map(detail => detail.querySelector('summary').textContent)).toEqual(detailNames);
     expect(details().every(detail => !detail.open && detail.tagName === 'DETAILS')).toBe(true);
     expect(details()[4].dataset.overviewDetail).toBe('coverage');
     expect(details()[4].classList.contains('overview-mean-details')).toBe(true);
-    expect(slot().querySelectorAll('details details')).toHaveLength(0);
+    expect(history().open).toBe(false);
+    expect(history().querySelectorAll('details')).toHaveLength(5);
+    expect(details().flatMap(detail => [...detail.querySelectorAll('details')])).toHaveLength(0);
     expect(slot().querySelectorAll('[data-summary-metric]')).toHaveLength(2);
     expect(slot().textContent).toContain('Loading…');
     expect(slot().textContent).not.toContain('Unavailable');
     expect(slot().querySelector('[data-overview-detail="sources"]').textContent).toContain('Pi sensor source');
     await frames();
+    history().open = true;
     const temperature = details()[1]; temperature.querySelector('summary').focus(); temperature.querySelector('summary').click();
     expect(temperature.open).toBe(true); expect(details()[2].open).toBe(false);
     held.resolve(response(summary())); await vi.advanceTimersByTimeAsync(0);
@@ -73,6 +77,7 @@ describe('compact progressive Overview details', () => {
   it('retains the actual committed window and same-domain open/focus state across refresh, not new timestamps', async () => {
     await loadOverview(ctx); await frames();
     const historical = slot();
+    history().open = true;
     details()[0].open = true; details()[2].open = true; details()[4].open = true;
     document.querySelector('.overview-probe-disclosure').open = true;
     document.querySelector('.overview-targets').open = true;
@@ -122,7 +127,7 @@ describe('compact progressive Overview details', () => {
     expect(slot().dataset.summaryState).toBe('refreshing'); expect(slot().getAttribute('aria-busy')).toBe('true');
     held.resolve(response(summary())); await vi.advanceTimersByTimeAsync(0);
     expect(slot().dataset.summaryState).toBe('partial'); expect(slot().getAttribute('aria-busy')).toBe('false');
-    expect(slot().querySelector('[data-summary-phase]').textContent).toBe('History summary');
+    expect(slot().querySelector('[data-summary-phase]').textContent).toBe('History checked');
   });
 
   it.each(['refresh', 'append'])('never presents cancelled uncommitted history as unavailable during same-context %s reacquisition', async operation => {
@@ -131,7 +136,7 @@ describe('compact progressive Overview details', () => {
     ctx.deps.fetch.mockImplementation(url => url.includes('/sensor-summary?') ? readSummary()
       : response({ items: [item], timezone: 'UTC', next_cursor: 'next' }));
     await loadOverview(ctx); await frames();
-    const uncommitted = slot(); details()[4].open = true; details()[4].querySelector('summary').focus();
+    const uncommitted = slot(); history().open = true; details()[4].open = true; details()[4].querySelector('summary').focus();
     readSummary = () => nextBody.promise;
     ctx.deps.fetch.mockImplementation(url => url.includes('/sensor-summary?') ? readSummary() : fleet.promise);
     const next = loadOverview(ctx, operation === 'append' ? { append: true } : { background: true });
@@ -209,6 +214,7 @@ describe('compact progressive Overview details', () => {
     readSummary = () => response(summary()); retry.click(); await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement).toBe(retry); expect(retry.hidden).toBe(false);
     expect(retry.textContent).toBe('Summary updated'); expect(retry.getAttribute('aria-disabled')).toBe('true');
+    history().open = true;
     details()[4].querySelector('summary').focus();
     expect(retry.hidden).toBe(true); expect(document.activeElement).toBe(details()[4].querySelector('summary'));
     expect(slot().querySelector('dd').textContent).toBe('25°C');
@@ -223,7 +229,7 @@ describe('compact progressive Overview details', () => {
   });
 
   it.each(['epoch ABA', 'tab generation', 'selection'])('starts closed with no retained result after %s changes', async change => {
-    await loadOverview(ctx); await frames(); details().forEach(detail => { detail.open = true; });
+    await loadOverview(ctx); await frames(); history().open = true; details().forEach(detail => { detail.open = true; });
     if (change === 'selection') item.sensors.overview.summary_key = 'b'.repeat(64);
     else {
       invalidateEvidenceViews(ctx, { scopeChanged: change !== 'tab generation' });
@@ -231,6 +237,7 @@ describe('compact progressive Overview details', () => {
     }
     const held = deferred(); readSummary = () => held.promise;
     await loadOverview(ctx); await frames();
+    expect(history().open).toBe(false);
     expect(details().every(detail => !detail.open)).toBe(true);
     expect(slot().querySelector('dd').textContent).toBe('Loading…');
     expect(slot().textContent).not.toContain('25°C');

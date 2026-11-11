@@ -126,6 +126,7 @@ describe('Keeper AI Preparation Failures and Serialization', () => {
 
     let currentReqUser = ownerUser;
     let currentReqTPaths = { terrariumId: 'primary' };
+    let scopeWithoutPaths = false;
 
     const validReportSnapshot = {
       contract_version: 'keeper-report-latest-v1',
@@ -218,6 +219,7 @@ describe('Keeper AI Preparation Failures and Serialization', () => {
       localAuthEnabledFlag = true;
       currentReqUser = ownerUser;
       currentReqTPaths = { terrariumId: 'primary' };
+      scopeWithoutPaths = false;
 
       mockFetch = jest.fn();
 
@@ -233,6 +235,8 @@ describe('Keeper AI Preparation Failures and Serialization', () => {
           isBlocked: () => false
         },
         localAuthEnabled: () => localAuthEnabledFlag,
+        resolveCurrentScope: req => ({ canonicalTerrariumId: req.tPaths.terrariumId || req.tPaths.terrarium?.id,
+          workspaceKey: req.tPaths.workspaceKey || path.resolve(notesDir), ...(scopeWithoutPaths ? {} : { tPaths: req.tPaths }) }),
         getLocalAuthService: () => ({
           sessionFromRequest: (req) => {
             const user = req?.auth?.user || currentReqUser;
@@ -480,6 +484,47 @@ describe('Keeper AI Preparation Failures and Serialization', () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe(ERROR_CODES.SNAPSHOT_MISMATCH);
       expect(res.body.preparation).toEqual({ reason: 'saved_report_changed' });
+    });
+
+    test('invalid transported projection is rejected before context creation or provider work', async () => {
+      currentReqUser = keeperUser;
+      scopeWithoutPaths = true;
+      const releaseLease = jest.fn();
+      diagnosticService.getLatestReportProjection = jest.fn().mockResolvedValue({
+        status: 'saved', scope: { id: 'primary', kind: 'enclosure' }, saved_at: '2026-10-15T12:00:00.000Z',
+        projection: { snapshotId: 'snapshot-id', projectionText: 'bounded', evidenceMap: new Map(),
+          manifest: { snapshot_id: 'snapshot-id', model: { id: 'gemini-other', name: 'Other model' } } },
+        releaseLease
+      });
+
+      const res = await request(app).post('/api/keeper-ai/reviews/prepare?terrarium=primary').send({
+        saved_at: '2026-10-15T12:00:00.000Z', question: 'Are targets met?'
+      });
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ERROR_CODES.SNAPSHOT_MISMATCH);
+      expect(res.body.preparation).toEqual({ reason: 'saved_report_unavailable' });
+      expect(diagnosticService.getLatestReportProjection).toHaveBeenCalledWith(expect.anything(), 'primary', expect.objectContaining({
+        includeNotes: false, model: { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' }
+      }));
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(releaseLease).toHaveBeenCalledTimes(1);
+      scopeWithoutPaths = false;
+    });
+
+    test('unconfirmed executor descriptor closure cannot create a Keeper review', async () => {
+      currentReqUser = keeperUser;
+      diagnosticService.getLatestReportProjection = jest.fn().mockRejectedValue(
+        Object.assign(new Error('projection descriptor close is unconfirmed'), { code: 'REPORT_STREAM_FAILED' }));
+
+      const res = await request(app).post('/api/keeper-ai/reviews/prepare?terrarium=primary').send({
+        saved_at: '2026-10-15T12:00:00.000Z', question: 'Are targets met?'
+      });
+
+      expect(res.status).toBe(500);
+      expect(res.body.review_id).toBeUndefined();
+      expect(diagnosticService.getLatestReportProjection).toHaveBeenCalledTimes(1);
+      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     test('rejects auth diagnostic leak: auth and forbidden errors never return preparation', async () => {

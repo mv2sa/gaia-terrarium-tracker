@@ -513,7 +513,7 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
     residents: residentRoster.residents,
     primary_resident_id: residentRoster.primary_resident_id,
     care_profiles: careProfiles,
-    care_sheet: primaryCareProfile.care_sheet || '',
+    care_sheet: careProfiles.length ? primaryCareProfile.care_sheet || '' : previousBaseline?.care_sheet || '',
     care_reconciliation_acceptances: Array.isArray(previousBaseline?.care_reconciliation_acceptances)
       ? previousBaseline.care_reconciliation_acceptances
       : [],
@@ -582,9 +582,10 @@ export async function saveBaseline() {
     return;
   }
   clearBaselineValidationError();
+  const baselineData = collectBaselineDraftForSave(appState.currentBaseline);
   // Mark every invalid field (schedule rows first, so their richer guidance leads), then focus
   // the first and surface it in the existing toast.
-  const issues = [...baselineScheduleIssues(), ...baselineFieldIssues()];
+  const issues = [...baselineScheduleIssues(), ...baselineFieldIssues({ draftBaseline: baselineData, currentBaseline: appState.currentBaseline })];
   if (issues.length) {
     issues.forEach(({ field, message }) => applyFieldValidity(field, message));
     announceBaselineError(issues[0].message);
@@ -597,7 +598,6 @@ export async function saveBaseline() {
   const saveCtx = captureSettingsContext(['terrarium']);
   btnSave.disabled = true;
   btnSave.textContent = 'Saving...';
-  const baselineData = collectBaselineDraftForSave(appState.currentBaseline);
 
   try {
     const resp = await fetch(apiPathForTerrarium('/api/baseline', saveTerrarium), {

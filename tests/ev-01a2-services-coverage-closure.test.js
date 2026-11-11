@@ -26,8 +26,8 @@ afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 function authority() {
   const value = {
     schema_version: 1, primary_resident_id: 'r1',
-    resident: { id: 'r1', name: 'R1', active: true },
-    residents: [{ id: 'r1', name: 'R1', active: true }],
+    resident: { id: 'r1', name: 'R1', species: 'Species', active: true },
+    residents: [{ id: 'r1', name: 'R1', species: 'Species', active: true }],
     periods: [{ resident_id: 'r1', start_at: '2026-01-01T00:00:00.000Z', end_at: null, primary: true }],
     installation_timezone: 'UTC', provenance: { source: 'test' }
   };

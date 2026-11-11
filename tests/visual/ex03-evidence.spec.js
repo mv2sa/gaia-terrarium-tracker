@@ -51,6 +51,15 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     for (const detail of await means.locator('.overview-summary-detail').all()) await expect(detail).not.toHaveAttribute('open');
     await expect(means.locator('[data-summary-metric="temperature"]')).toContainText('Partial history');
     await expect(means.locator('[data-summary-metric="humidity"] dd')).toHaveText('Unavailable');
+    const history = means.locator('[data-overview-detail="history"]');
+    const historySummary = history.locator(':scope > summary');
+    await expect(history).not.toHaveAttribute('open');
+    await expect(historySummary).toHaveText('History summary');
+    await historySummary.focus();
+    await expect(historySummary).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(history).toHaveAttribute('open');
+    await expect(historySummary).toBeFocused();
     for (const key of ['sources', 'temperature', 'humidity', 'methodology', 'coverage']) {
       const detail = means.locator(`[data-overview-detail="${key}"]`);
       await detail.locator('summary').focus(); await page.keyboard.press('Enter');

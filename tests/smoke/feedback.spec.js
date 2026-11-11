@@ -124,6 +124,12 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await expect(humidity).toContainText('24 hrs Humidity Mean');
     await expect(humidity).toContainText('65%');
     await expect(humidity).toContainText(/partly available|partial/i);
+    const historyDetails = card.locator('[data-overview-detail="history"]');
+    const historySummary = historyDetails.locator(':scope > summary');
+    await expect(historyDetails).not.toHaveAttribute('open', '');
+    await historySummary.focus();
+    await page.keyboard.press('Enter');
+    await expect(historyDetails).toHaveAttribute('open', '');
     const temperatureDetails = card.locator('[data-overview-detail="temperature"]');
     await expect(temperatureDetails).not.toHaveAttribute('open', '');
     await temperatureDetails.locator('summary').click();
@@ -148,6 +154,8 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await card.locator('.overview-probe-disclosure summary').focus();
     await page.keyboard.press('Enter');
     await expect(card.locator('.overview-probe-disclosure')).toContainText('Lower shelter');
+    await historySummary.click();
+    await expect(historyDetails).not.toHaveAttribute('open', '');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('mean-overview.png'), animations: 'disabled' });

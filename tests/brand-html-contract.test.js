@@ -85,8 +85,20 @@ describe('Gaia browser identity contract', () => {
     expect(brandImg.getAttribute('alt')).toBe('');
     expect(brandImg.getAttribute('aria-hidden')).toBe('true');
 
-    // Independent in-flow columns: mark beside the complete enclosure context.
-    const context = overviewLink.nextElementSibling;
+    // The native brand link is a direct header child before the logo container, not part of
+    // the enclosure context or the picker. The context remains nested in the picker-bearing logo.
+    expect(overviewLink.parentElement).toBe(header);
+    const logoContainer = header.querySelector(':scope > .logo-container');
+    expect(logoContainer).not.toBeNull();
+    const headerChildren = [...header.children];
+    expect(headerChildren.indexOf(overviewLink)).toBeGreaterThanOrEqual(0);
+    expect(headerChildren.indexOf(logoContainer)).toBeGreaterThan(headerChildren.indexOf(overviewLink));
+    expect(logoContainer.contains(overviewLink)).toBe(false);
+    expect(overviewLink.closest('.header-enclosure-context')).toBeNull();
+    expect(overviewLink.closest('#terrarium-picker-panel')).toBeNull();
+
+    const context = logoContainer.querySelector('.header-enclosure-context');
+    expect(context).not.toBeNull();
     expect(context.classList.contains('header-enclosure-context')).toBe(true);
     const switcher = context.querySelector('.terrarium-switcher-shell');
     expect(switcher).not.toBeNull();

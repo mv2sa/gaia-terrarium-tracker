@@ -248,6 +248,12 @@ test('authenticated composed shared mean save reaches Overview; unavailable sour
   expect(Date.parse(summary.window.end_at) - Date.parse(summary.window.start_at)).toBe(86400000);
   expect(summary.metrics.temperature.expected).toBe(2);
   expect(summary.metrics.humidity.expected).toBe(2);
+  const historyDetails = card.locator('[data-overview-detail="history"]');
+  const historySummary = historyDetails.locator(':scope > summary');
+  await expect(historyDetails).not.toHaveAttribute('open', '');
+  await historySummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(historyDetails).toHaveAttribute('open', '');
   for (const [metric, name, label] of [
     [summary.metrics.temperature, 'temperature', '24 hrs Temperature Mean'],
     [summary.metrics.humidity, 'humidity', '24 hrs Humidity Mean']

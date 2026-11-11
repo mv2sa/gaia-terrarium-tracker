@@ -34,10 +34,10 @@ h3, h4 {
   --header-nav-inset: 0px;
   width: calc(min(100%, var(--content-max-width)) - 2 * (var(--header-shell-inset) + var(--header-nav-inset)));
   margin-inline: auto;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* Equal wings keep the context on the page axis, independent of status width. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--space-3) var(--space-6);
-  justify-content: space-between;
   align-items: center;
   padding: var(--space-3-5) var(--space-7);
   background: rgba(5, 13, 5, 0.6);
@@ -54,7 +54,12 @@ h3, h4 {
 }
 
 .logo-container {
-  flex: 1 1 24rem;
+  grid-column: 2;
+  grid-row: 1;
+  /* Geometry observes this context box: let it span the complete shared mark row. */
+  align-self: stretch;
+  display: grid;
+  align-content: center;
   min-width: 0;
   min-height: 0;
 }
@@ -65,21 +70,32 @@ h3, h4 {
 
 .header-enclosure-row {
   display: grid;
-  grid-template-columns: var(--header-brand-size) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
   align-items: center;
 }
 
-.header-enclosure-row > .app-header-brand-link { grid-row: 1 / span 2; }
-.header-enclosure-row > p { grid-column: 2; }
+.app-header-brand-link { grid-column: 1; grid-row: 1; }
+.header-enclosure-row > p { overflow-wrap: anywhere; }
+
+@media (max-width: 1024px) {
+  .app-header { grid-template-columns: var(--header-brand-size) minmax(0, 1fr); }
+  .logo-container { grid-column: 1 / -1; grid-row: 2; }
+  .app-header > .header-status { grid-column: 2; }
+  /* On small screens the date needs a full readable row, not the logo's remainder. */
+  .app-header:has(.date-picker-container:not([hidden])) > .header-status {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+}
 
 /* Mobile gives the subtitle its own full-width row, including enlarged text. */
 @media (max-width: 768px) {
   .app-header {
     --header-shell-inset: var(--space-3-75);
   }
-  .header-enclosure-row > .app-header-brand-link { grid-row: 1; }
-  .header-enclosure-row > p { grid-column: 1 / -1; }
 }
 
 .gaia-overview-link {
@@ -180,11 +196,14 @@ h3, h4 {
 }
 
 .header-status {
+  grid-column: 3;
+  grid-row: 1;
   display: flex;
   flex-wrap: wrap;
   min-width: 0;
   align-items: center;
-  gap: var(--space-7-5);
+  justify-content: flex-end;
+  gap: var(--space-3);
 }
 
 .status-item {
@@ -196,6 +215,8 @@ h3, h4 {
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-pill);
   border: 1px solid rgba(76, 175, 80, 0.1);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .status-label { overflow-wrap: anywhere; min-width: 0; }
@@ -225,6 +246,7 @@ h3, h4 {
   font-size: var(--text-base);
   flex-wrap: nowrap;
   white-space: nowrap;
+  max-width: 100%;
 }
 
 .demo-mode-ribbon {

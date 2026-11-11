@@ -16,6 +16,7 @@ describe('Enclosure Settings save validation', () => {
     appState.activeTerrarium = 'gaia';
     appState.currentConfigTerrarium = 'gaia';
     appState.baselineFormTerrarium = 'gaia';
+    appState.currentBaseline = null;
     appState.pendingSettingsWrites.clear();
     appState.pendingSettingsGenerators = 0;
   });
@@ -78,7 +79,11 @@ describe('Enclosure Settings save validation', () => {
     initBaseline({
       deps: {
         getTerrariumName: () => 'Gaia',
-        showToast
+        showToast,
+        temperatureUnit: () => 'c',
+        convertTempC: value => value,
+        collectResidentsForBaseline: () => ({ resident: null, residents: [], primary_resident_id: null }),
+        collectCareProfilesForBaseline: () => []
       },
       actions: {}
     });
@@ -100,7 +105,9 @@ describe('Enclosure Settings save validation', () => {
           <table id="table-fogger">
             <tbody>
               <tr>
+                <td><input class="input-label" value="Fog"></td>
                 <td><input class="input-start" value="08:00" required></td>
+                <td><input class="input-end" value=""></td>
                 <td><input class="input-desc" value="" required></td>
               </tr>
             </tbody>
@@ -115,7 +122,11 @@ describe('Enclosure Settings save validation', () => {
     initBaseline({
       deps: {
         getTerrariumName: () => 'Gaia',
-        showToast
+        showToast,
+        temperatureUnit: () => 'c',
+        convertTempC: value => value,
+        collectResidentsForBaseline: () => ({ resident: null, residents: [], primary_resident_id: null }),
+        collectCareProfilesForBaseline: () => []
       },
       actions: {}
     });

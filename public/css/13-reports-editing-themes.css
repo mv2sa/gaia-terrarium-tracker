@@ -37,7 +37,7 @@
   .app-header { padding-inline: var(--space-1-25); }
 }
 
-/* Center only the text column beside the mark; mobile's subtitle has its own row. */
+/* The context column and subtitle share the page's horizontal axis. */
 .header-enclosure-context,
 .header-enclosure-row > p {
   text-align: center;
@@ -51,6 +51,21 @@
   text-transform: uppercase;
   color: var(--text-secondary);
   margin-bottom: var(--space-1);
+}
+
+/* Small phones keep status/date beside the mark above the full-width context.
+   Preserve text sizes and native targets; tighter spacing and untracked labels
+   leave room for the enclosure name and wrapped subtitle at 200% text. */
+@media (max-width: 480px) {
+  .app-header { padding-block: var(--space-3); gap: var(--space-2); }
+  .app-header:has(.date-picker-container:not([hidden])) > .header-status {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .app-header .status-item { padding-inline: var(--space-2); }
+  .app-header .terrarium-switcher-label { letter-spacing: normal; }
 }
 
 .terrarium-switcher-shell {
@@ -165,8 +180,12 @@
   position: static;
   order: 2;
   flex: 1 1 100%;
+  grid-column: 1 / -1;
+  grid-row: auto;
   width: 100%;
-  max-height: max(var(--picker-option-height, var(--touch-target-min)), min(50dvh, calc(100dvh - var(--app-header-height) - var(--space-4))));
+  /* In-flow content extends the document: a tall header must not collapse its
+     readable list frame to the few pixels still visible below the header. */
+  max-height: max(var(--picker-option-height, var(--touch-target-min)), min(50dvh, calc(100dvh - var(--space-4))));
 }
 
 .terrarium-picker-list {

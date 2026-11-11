@@ -66,4 +66,19 @@ describe('resident feature model helpers', () => {
       source: 'keeper'
     });
   });
+
+  it('does not invent a care profile when profile authority or meaningful legacy profile data is absent', () => {
+    expect(normalizedCareProfilesForClient({ resident: null, residents: [] })).toEqual([]);
+    expect(normalizedCareProfilesForClient({ resident: { species: 'Legacy gecko' }, care_sheet: 'Legacy sheet', care_profiles: [] })).toEqual([]);
+    expect(normalizedCareProfilesForClient({ residents: [
+      { id: 'one', species: 'First species', active: true },
+      { id: 'two', species: 'Second species', active: true }
+    ] })).toEqual([]);
+
+    const savedBlank = normalizedCareProfilesForClient({ care_profiles: [{
+      id: 'saved-blank', species: '', common_name: '', care_sheet: 'Saved legacy text', source: 'missing'
+    }] });
+    expect(savedBlank).toHaveLength(1);
+    expect(savedBlank[0]).toMatchObject({ id: 'saved-blank', species: '', common_name: '', care_sheet: 'Saved legacy text' });
+  });
 });

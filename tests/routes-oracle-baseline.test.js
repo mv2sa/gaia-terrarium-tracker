@@ -22,6 +22,10 @@ function setup(overrides = {}, parseJson = true) {
       fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(data)); fs.writeFileSync(paths.baselineFile, JSON.stringify(data));
     }), attachEnclosureChangeLog: (next, prev) => ({ ...next, previous_present: !!prev }),
     syncRegistryPrimaryResident: jest.fn(), logger: { log: jest.fn(), error: jest.fn() }, baselineService: {}, ...overrides };
+  if (typeof deps.baselineService.prepareLegacyBaselineMutation !== 'function') {
+    deps.baselineService.prepareLegacyBaselineMutation = (current, submitted, canonicalize) =>
+      deps.normalizeBaselineResidents(canonicalize({ ...(current || {}), ...submitted }), { enforceActiveLimit: true });
+  }
   const app = express(); if (parseJson) app.use(express.json());
   app.use((req, res, next) => { req.tPaths = tPaths; next(); }); app.use(createBaselineRouter(deps));
   return { client: request(app), deps };
@@ -84,10 +88,140 @@ test('preserves only matching historical server-held score provenance, never cli
 
 test('maps absent data, active limit and write failures without fake success', async () => {
   const absent = await setup({}, false).client.post('/api/baseline'); expect(absent.status).toBe(400); expect(absent.body.error).toBe('Data is required');
-  const limit = await setup({ normalizeBaselineResidents: () => { throw new Error('at most 1 active residents allowed'); } }).client.post('/api/baseline').send({});
+  const limit = await setup({ normalizeBaselineResidents: () => { throw new Error('at most 1 active residents allowed'); } }).client.post('/api/baseline').send({ bioactive: true });
   expect(limit.status).toBe(400); expect(limit.body.error).toBe('at most 1 active residents allowed');
   for (const error of [new Error('markdown failed'), {}]) {
-    const response = await setup({ writeBaselineFiles: () => { throw error; } }).client.post('/api/baseline').send({});
+    const response = await setup({ writeBaselineFiles: () => { throw error; } }).client.post('/api/baseline').send({ bioactive: true });
     expect(response.status).toBe(500); expect(response.body.error).toBe(`Failed to save baseline: ${error.message}`);
   }
+});
+
+test.each([{}, [], null, 'invalid', 3])('rejects empty or non-object baseline bodies before writing (%j)', async body => {
+  const { client, deps } = setup();
+  write({ resident: { id: 'r', name: 'Resident', species: 'Species' }, residents: [{ id: 'r', name: 'Resident', species: 'Species', active: true }],
+    enclosure: { dimensions: '18x18x24' }, environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } } });
+  const before = fs.readFileSync(tPaths.baselineJsonFile);
+  const response = await client.post('/api/baseline').set('Content-Type', 'application/json').send(JSON.stringify(body));
+  expect(response.status).toBe(400);
+  expect(fs.readFileSync(tPaths.baselineJsonFile)).toEqual(before);
+  expect(deps.writeBaselineFiles).not.toHaveBeenCalled();
+});
+
+test('legacy sparse baseline writes retain omitted enclosure and environment targets', async () => {
+  const { client } = setup();
+  write({ resident: { id: 'r', name: 'Resident', species: 'Species', active: true }, residents: [{ id: 'r', name: 'Resident', species: 'Species', active: true }],
+    primary_resident_id: 'r', enclosure: { dimensions: '18x18x24', custom: 'retained' },
+    environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } }, bioactive: true });
+
+  const response = await client.post('/api/baseline').send({ bioactive: false });
+
+  expect(response.status).toBe(200);
+  expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile, 'utf8'))).toMatchObject({
+    enclosure: { dimensions: '18x18x24', custom: 'retained' },
+    environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } },
+    bioactive: false
+  });
+});
+
+test('nullable sparse baseline patch leaves omitted enclosure and target fields out of normalization', async () => {
+  const current = { schema_version: 2, primary_resident_id: 'r', residents: [{ id: 'r', active: true, name: 'Resident', species: 'Species' }],
+    enclosure: { dimensions: '18x18x24', custom: 'retained' }, environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } } };
+  let written;
+  const { client, deps } = setup({
+    capabilities: { nullable_wire_contract: true },
+    normalizeBaselineEnclosure: jest.fn(value => value),
+    sanitizeEnvironmentTargets: jest.fn(value => value),
+    baselineService: { mergeAuthority: (_paths, _fs, requested) => ({ authority: { ...current, ...requested }, envelope: { data: { ...current, ...requested } } }) },
+    writeBaselineFiles: jest.fn((_paths, value) => { written = value; fs.writeFileSync(tPaths.baselineJsonFile, JSON.stringify(value)); }),
+    syncRegistryPrimaryResident: jest.fn()
+  });
+
+  const response = await client.post('/api/baseline').send({ bioactive: false });
+
+  expect(response.status).toBe(200);
+  expect(written).toMatchObject({ enclosure: current.enclosure, environment_targets: current.environment_targets, bioactive: false });
+  expect(deps.normalizeBaselineEnclosure).not.toHaveBeenCalled();
+  expect(deps.sanitizeEnvironmentTargets).not.toHaveBeenCalled();
+});
+
+test('nullable baseline patches normalize only explicit enclosure and target fields', async () => {
+  let received;
+  const { client, deps } = setup({
+    capabilities: { nullable_wire_contract: true },
+    normalizeBaselineEnclosure: jest.fn(value => ({ ...value, normalized: true })),
+    sanitizeEnvironmentTargets: jest.fn(value => ({ ...value, normalized: true })),
+    baselineService: { mergeAuthority: (_paths, _fs, data) => {
+      received = data;
+      return { authority: { ...data, primary_resident_id: null, residents: [] }, envelope: { data } };
+    } }
+  });
+
+  const response = await client.post('/api/baseline').send({ enclosure: { dimensions: '18x18x24' }, environment_targets: { source: 'keeper' } });
+
+  expect(response.status).toBe(200);
+  expect(received.enclosure).toEqual({ dimensions: '18x18x24', normalized: true });
+  expect(received.environment_targets).toEqual({ source: 'keeper', normalized: true });
+  expect(deps.normalizeBaselineEnclosure).toHaveBeenCalledTimes(1);
+  expect(deps.sanitizeEnvironmentTargets).toHaveBeenCalledTimes(1);
+  expect((await client.post('/api/baseline').send({ environment_targets: null })).status).toBe(200);
+  expect(deps.sanitizeEnvironmentTargets).toHaveBeenLastCalledWith({});
+});
+
+test.each([
+  ['BASELINE_TOPOLOGY_CONFLICT', 409],
+  ['RESIDENT_CONTEXT_AMBIGUOUS', 503],
+  ['RESIDENT_CONTEXT_UNAVAILABLE', 503]
+])('maps nullable merge failure %s to %s', async (code, status) => {
+  const { client } = setup({ capabilities: { nullable_wire_contract: true },
+    baselineService: { mergeAuthority: () => { throw Object.assign(new Error(code), { code, reason: 'fixture' }); } } });
+  const response = await client.post('/api/baseline').send({ bioactive: true });
+  expect(response.status).toBe(status);
+  expect(response.body.code).toBe(code);
+});
+
+test.each([
+  ['LIFECYCLE_REPAIR_PENDING', 409],
+  ['LIFECYCLE_LOCK_BUSY', 409],
+  ['LIFECYCLE_DURABLE_STATE_CORRUPT', 503]
+])('maps lifecycle preparation failure %s to %s', async (code, status) => {
+  const { client } = setup({ baselineService: { prepareLegacyBaselineMutation: () => { throw Object.assign(new Error(code), { code }); } } });
+  const response = await client.post('/api/baseline').send({ bioactive: true });
+  expect(response.status).toBe(status);
+  expect(response.body.code).toBe(code);
+});
+
+test.each(['RESIDENT_CONTEXT_AMBIGUOUS', 'RESIDENT_CONTEXT_UNAVAILABLE'])('maps legacy baseline read failure %s', async code => {
+  const { client } = setup({ normalizeBaselineResidents: () => { throw Object.assign(new Error(code), { code, reason: 'fixture' }); } });
+  write({ resident: null, residents: [], primary_resident_id: null });
+  const response = await client.get('/api/baseline');
+  expect(response.status).toBe(503);
+  expect(response.body.code).toBe(code);
+});
+
+test('creates a missing notes directory and publishes both resident and resident-less registry aliases durably', async () => {
+  fs.rmSync(root, { recursive: true, force: true });
+  const registry = { terrariums: [null, { id: 'other', resident: 'Other', species: 'Other species' },
+    { id: 'arbitrary', resident: 'Old name', species: 'Old species' }] };
+  let published;
+  const mutateRegistryDurably = jest.fn(async build => {
+    const plan = build(registry);
+    await plan.publish(plan.registry, item => { published = item; });
+    return plan.registry;
+  });
+  const { client, deps } = setup({
+    withBaselineMutationLock: async (_lock, work) => work(),
+    mutateRegistryDurably
+  });
+
+  const active = await client.post('/api/baseline').send({ resident: { id: 'r', name: 'Resident', species: 'Species' } });
+  expect(active.status).toBe(200);
+  expect(fs.existsSync(tPaths.notesDir)).toBe(true);
+  expect(published).toMatchObject({ id: 'arbitrary', resident: 'Resident', species: 'Species' });
+  expect(mutateRegistryDurably).toHaveBeenCalledTimes(1);
+
+  const empty = await client.post('/api/baseline').send({ resident: null, residents: [], primary_resident_id: null });
+  expect(empty.status).toBe(200);
+  expect(published).toEqual({ id: 'arbitrary' });
+  expect(mutateRegistryDurably).toHaveBeenCalledTimes(2);
+  expect(deps.syncRegistryPrimaryResident).not.toHaveBeenCalled();
 });

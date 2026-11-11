@@ -144,9 +144,15 @@ function normalizeCareProfileForClient(raw = {}, index = 0, used = new Set()) {
 
 export function normalizedCareProfilesForClient(data = {}) {
   const used = new Set();
-  const source = Array.isArray(data.care_profiles) && data.care_profiles.length
+  const legacySpecies = data.resident?.species || '';
+  const legacyCareSheet = data.care_sheet || '';
+  const hasLegacyIdentity = typeof legacySpecies === 'string' && Boolean(legacySpecies.trim());
+  const hasLegacyGuidance = typeof legacyCareSheet === 'string' && Boolean(legacyCareSheet.trim());
+  const source = Array.isArray(data.care_profiles)
     ? data.care_profiles
-    : [{ id: 'primary-care', species: data.resident?.species || '', care_sheet: data.care_sheet || '', source: data.care_sheet ? 'keeper' : 'missing' }];
+    : (hasLegacyIdentity || hasLegacyGuidance
+      ? [{ id: 'primary-care', species: legacySpecies, care_sheet: legacyCareSheet, source: data.care_sheet ? 'keeper' : 'missing' }]
+      : []);
   return source.map((profile, index) => normalizeCareProfileForClient(profile, index, used));
 }
 

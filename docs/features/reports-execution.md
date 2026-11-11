@@ -29,6 +29,16 @@ or timer may invent scan position to make that assertion pass.
   budgets. No additional provider, Pi mutation or hardware operation is introduced.
 - The existing compiler is shared by the child and explicit injected factory tests. A failed child
   never silently substitutes an in-process production implementation.
+- Saved-report review preparation also uses the supervised child to decode/validate the artifact
+  and run the existing Keeper evidence projection. Only a separately bounded compact projection
+  crosses back through verified private files; public HTTP wire handles are not saved-record DTOs.
+  The parent does not decode the full report to repair a consumer mismatch. Every temporary result
+  has an owner through actual consumption/closure, including rejected or invalidated preparation.
+- Projection admission remains held through parent descriptor consumption and confirmed closure,
+  separately from child memory accounting, which ends only at actual child exit. A finished child
+  does not admit unbounded parent readers. Failed closure retains the exact FileHandle owner,
+  spool lease, job and permit. Shutdown makes one bounded cleanup retry; persistent failure is
+  explicit and never masquerades as settled cleanup or successful preparation.
 - Progress IPC carries bounded identity/sequence/stage/percentage/cursor metadata. Results cross
   the process boundary as private prepared files and bounded manifests, never a huge cloned object.
 - Child launch, actual exit, publication and response streams have explicit lifecycle owners.

@@ -35,7 +35,8 @@ describe('manual care profiles', () => {
     const raw = JSON.parse(fs.readFileSync(baselineFile));
     expect(raw.care_profiles).toEqual([{ ...data.care_profiles[0], care_sheet: text, source: 'keeper' }]);
     expect(raw.residents[0]).toEqual({ ...primary, care_profile_id: '' });
-    if (sharing !== 'sole') expect(raw.residents[1]).toEqual(other);
+      if (sharing !== 'sole') expect(raw.residents[1]).toEqual(other);
+      else expect(raw.residents).toHaveLength(1);
     expect(raw.custom).toEqual(data.custom); expect(raw.general_instructions).toBe(data.general_instructions); expect(raw.care_sheet).toBe('');
     const loaded = await load(); expect(loaded.status).toBe(200);
     expect(loaded.body.care_profiles.find(profile => profile.id === 'shared')).toMatchObject({ care_sheet: text, source: 'keeper' });
@@ -43,7 +44,8 @@ describe('manual care profiles', () => {
     const roundtrip = await load();
     expect(roundtrip.body.care_profiles.find(profile => profile.id === 'shared')).toMatchObject({ care_sheet: text, source: 'keeper' });
     expect(roundtrip.body.residents.find(r => r.id === primary.id).care_profile_id).toBe('');
-    if (sharing !== 'sole') expect(roundtrip.body.residents.find(r => r.id === other.id)).toMatchObject({ care_profile_id: 'shared', active: other.active });
+      if (sharing !== 'sole') expect(roundtrip.body.residents.find(r => r.id === other.id)).toMatchObject({ care_profile_id: 'shared', active: other.active });
+      else expect(roundtrip.body.residents.find(r => r.id === other.id)).toBeUndefined();
     expect(hashes()).toEqual(before);
   });
 
@@ -110,6 +112,221 @@ describe('manual care profiles', () => {
     expect(response.body.baseline.care_profiles[0].environment_targets.temperature_day).toEqual({ min_c: 21.11, max_c: 26.67 });
     expect(response.body.baseline.environment_targets.humidity_day).toEqual({ min_pct: 60.25, max_pct: 80.75 });
     expect(response.body.baseline.care_reconciliation).toBeUndefined();
+  });
+  test('rejects changed or new blank care profiles but permits an unchanged legacy profile', async () => {
+    const data = { primary_resident_id: 'picasso', resident: { ...resident, care_profile_id: 'legacy-profile', resident_extension: { retained: true } },
+      residents: [{ ...resident, care_profile_id: 'legacy-profile', resident_extension: { retained: true } }],
+      care_profiles: [{ id: 'legacy-profile', species: ' ', common_name: '', care_sheet: 'Legacy guidance.', source: 'missing', environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } }, notes: ['Historical note'], keeper_extension: { retained: true } }],
+      schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const loaded = await load();
+    expect(loaded.status).toBe(200);
+    const unchanged = await save(loaded.body);
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.body.baseline.care_profiles[0]).toMatchObject({ species: '', common_name: '', care_sheet: 'Legacy guidance.', keeper_extension: { retained: true } });
+    expect(unchanged.body.baseline.care_profiles[0]).toMatchObject({ environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } }, notes: ['Historical note'] });
+    expect(unchanged.body.baseline.residents[0].resident_extension).toEqual({ retained: true });
+
+    const beforeEdit = fs.readFileSync(baselineFile);
+    const changed = structuredClone(loaded.body);
+    changed.care_profiles[0].care_sheet = 'Changed guidance.';
+    const rejectedEdit = await save(changed);
+    expect(rejectedEdit.status).toBe(400);
+    expect(rejectedEdit.body.code).toBe('BASELINE_CARE_PROFILE_IDENTITY_REQUIRED');
+    expect(fs.readFileSync(baselineFile)).toEqual(beforeEdit);
+
+    const added = structuredClone(loaded.body);
+    added.care_profiles.push({ id: 'new-blank', species: '', common_name: '', care_sheet: '', source: 'keeper', environment_targets: {}, notes: [] });
+    const rejectedNew = await save(added);
+    expect(rejectedNew.status).toBe(400);
+    expect(rejectedNew.body.code).toBe('BASELINE_CARE_PROFILE_IDENTITY_REQUIRED');
+    expect(fs.readFileSync(baselineFile)).toEqual(beforeEdit);
+  });
+  test('validates a care-sheet alias edit against an immutable current snapshot', async () => {
+    const data = { primary_resident_id: 'picasso', resident: { ...resident, care_profile_id: 'legacy-profile' },
+      residents: [{ ...resident, care_profile_id: 'legacy-profile' }],
+      care_sheet: 'Old guidance',
+      care_profiles: [{ id: 'legacy-profile', species: '', common_name: ' ', care_sheet: 'Old guidance', source: 'keeper', notes: ['Keep'] }],
+      schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const files = [baselineFile, markdownFile, path.join(process.env.NOTES_DIR, 'terrariums.json')];
+    const before = files.map(file => fs.readFileSync(file));
+
+    const response = await save({ care_sheet: 'Changed guidance' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('BASELINE_CARE_PROFILE_IDENTITY_REQUIRED');
+    expect(files.map(file => fs.readFileSync(file))).toEqual(before);
+  });
+  test('accepts unchanged legacy guidance represented by the primary care-sheet alias', async () => {
+    const data = { primary_resident_id: 'picasso', resident: { ...resident, care_profile_id: 'legacy-profile' },
+      residents: [{ ...resident, care_profile_id: 'legacy-profile' }], care_sheet: 'Existing guidance',
+      care_profiles: [{ id: 'legacy-profile', species: '', common_name: '', care_sheet: '', source: 'missing', notes: [] }], schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+
+    const sparse = await save({ bioactive: false });
+    const loaded = await load();
+    const unchangedFormSave = await save(loaded.body);
+
+    expect(sparse.status).toBe(200);
+    expect(sparse.body.baseline.care_sheet).toBe('Existing guidance');
+    expect(sparse.body.baseline.care_profiles[0]).toMatchObject({ care_sheet: 'Existing guidance', source: 'keeper' });
+    expect(loaded.status).toBe(200);
+    expect(unchangedFormSave.status).toBe(200);
+  });
+  test('sparse resident patches persist and reload omitted media, notes, assignments, targets and extensions', async () => {
+    const data = { primary_resident_id: 'picasso', resident: { ...resident, care_profile_id: 'crestie',
+      photo: 'residents/picasso/profile.jpg', reference_photos: { head: 'residents/picasso/head.jpg' },
+      identity_notes: 'Keeper identity note', care_overrides: { health_notes: 'Monitor weight' }, resident_extension: { retained: true },
+      reference_photo_scores: { profile: { overall: 80, generation_source: 'keeper', recognition_namespace: 'server-owned' } } },
+      residents: [{ ...resident, care_profile_id: 'crestie', photo: 'residents/picasso/profile.jpg',
+        reference_photos: { head: 'residents/picasso/head.jpg' }, identity_notes: 'Keeper identity note',
+        care_overrides: { health_notes: 'Monitor weight' }, resident_extension: { retained: true },
+        reference_photo_scores: { profile: { overall: 80, generation_source: 'keeper', recognition_namespace: 'server-owned' } } }],
+      care_profiles: [{ id: 'crestie', species: resident.species, environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } }, notes: ['Profile note'], profile_extension: { retained: true } }],
+      environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } }, schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+
+    const response = await save({ residents: [{ id: 'picasso', name: 'Updated Picasso' }] });
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    const reloaded = await load();
+
+    expect(response.status).toBe(200);
+    expect(persisted.residents[0]).toMatchObject({
+      name: 'Updated Picasso', species: resident.species, photo: 'residents/picasso/profile.jpg',
+      reference_photos: { head: 'residents/picasso/head.jpg' }, identity_notes: 'Keeper identity note',
+      care_profile_id: 'crestie', care_overrides: { health_notes: 'Monitor weight' }, resident_extension: { retained: true }
+    });
+    expect(persisted.residents[0].reference_photo_scores.profile).toMatchObject({ overall: 80, recognition_namespace: 'server-owned' });
+    expect(persisted.care_profiles[0]).toMatchObject({ profile_extension: { retained: true }, notes: ['Profile note'], environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 } } });
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.body.residents[0]).toMatchObject({ photo: 'residents/picasso/profile.jpg', reference_photos: { head: 'residents/picasso/head.jpg' }, resident_extension: { retained: true } });
+    expect(reloaded.body.care_profiles[0]).toMatchObject({ profile_extension: { retained: true }, notes: ['Profile note'] });
+  });
+  test('rejects malformed or duplicate care-profile arrays before any persistent writes', async () => {
+    const data = { primary_resident_id: resident.id, resident, residents: [resident],
+      care_profiles: [{ id: 'p', species: '', common_name: '', care_sheet: 'Legacy', source: 'missing' }], schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const files = [baselineFile, markdownFile, path.join(process.env.NOTES_DIR, 'terrariums.json')];
+
+    for (const care_profiles of ['invalid', null, [{ id: 'bad', species: 'Species' }, null],
+      [{ id: 'p', species: '', common_name: '', care_sheet: 'Legacy', source: 'missing' },
+        { id: 'p', species: '', common_name: '', care_sheet: 'Legacy', source: 'missing' }]]) {
+      const before = files.map(file => fs.readFileSync(file));
+      const response = await save({ care_profiles });
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('BASELINE_CARE_PROFILES_INVALID');
+      expect(files.map(file => fs.readFileSync(file))).toEqual(before);
+    }
+  });
+  test('requires species when an active resident identity changes and leaves unchanged legacy records writable', async () => {
+    const legacy = { ...resident, species: '', name: '', care_profile_id: '' };
+    const data = { primary_resident_id: legacy.id, resident: legacy, residents: [legacy], care_profiles: [], schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const unchanged = await save({ ...data, general_instructions: 'Unrelated keeper note.' });
+    expect(unchanged.status).toBe(200);
+
+    const saved = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    const beforeEdit = fs.readFileSync(baselineFile);
+    const changed = { ...saved, residents: [{ ...saved.residents[0], name: 'Named resident' }], resident: { ...saved.resident, name: 'Named resident' } };
+    const rejected = await save(changed);
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.code).toBe('BASELINE_RESIDENT_SPECIES_REQUIRED');
+    expect(fs.readFileSync(baselineFile)).toEqual(beforeEdit);
+
+    const identified = { ...changed, residents: [{ ...changed.residents[0], species: 'Species' }], resident: { ...changed.resident, species: 'Species' } };
+    expect((await save(identified)).status).toBe(200);
+  });
+  test('keeps an explicit resident-less legacy save admissible', async () => {
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident: null, residents: [], primary_resident_id: null, care_profiles: [], schedules }));
+
+    const response = await save({ resident: null, residents: [], primary_resident_id: null, care_profiles: [], schedules });
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    const reloaded = await load();
+
+    expect(response.status).toBe(200);
+    expect(persisted).toMatchObject({ residents: [], resident: null, primary_resident_id: null });
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.body).toMatchObject({ residents: [], resident: null, primary_resident_id: null });
+  });
+  test('does not materialize a generated blank profile on an unrelated sparse save', async () => {
+    const legacy = { resident: { id: 'picasso', name: '', species: '', care_profile_id: 'historical-profile' } };
+    fs.writeFileSync(baselineFile, JSON.stringify(legacy));
+
+    const response = await save({ bioactive: false });
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+
+    expect(response.status).toBe(200);
+    expect(persisted.care_profiles).toEqual([]);
+    expect(persisted.resident).toMatchObject({ id: 'picasso', species: '', care_profile_id: 'historical-profile' });
+  });
+  test('round-trips an incomplete legacy resident without materializing a blank care profile', async () => {
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident: { id: 'picasso', name: '', species: '', care_profile_id: 'historical-profile' }, care_sheet: 'Existing legacy guidance.' }));
+
+    const reloaded = await load();
+    const response = await save(reloaded.body);
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+
+    expect(reloaded.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(reloaded.body.care_profiles).toEqual([]);
+    expect(persisted.care_profiles).toEqual([]);
+    expect(persisted.care_sheet).toBe('Existing legacy guidance.');
+    expect(persisted.resident).toMatchObject({ id: 'picasso', species: '', care_profile_id: 'historical-profile' });
+  });
+  test('preserves an existing resident-less roster on an unrelated sparse save', async () => {
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident: null, residents: [], primary_resident_id: null, care_profiles: [], schedules }));
+
+    const response = await save({ bioactive: false });
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    const reloaded = await load();
+
+    expect(response.status).toBe(200);
+    expect(persisted).toMatchObject({ bioactive: false, residents: [], resident: null, primary_resident_id: null });
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.body).toMatchObject({ bioactive: false, residents: [], resident: null, primary_resident_id: null });
+  });
+  test('preserves enclosure and target extensions through sparse save and unchanged reload-save', async () => {
+    const data = { resident: { ...resident, care_profile_id: '' }, residents: [{ ...resident, care_profile_id: '' }],
+      primary_resident_id: resident.id, care_profiles: [], schedules,
+      enclosure: { dimensions: '18x18x24', custom: { retained: true } },
+      environment_targets: { temperature_day: { min_c: 22, max_c: 26, custom: { retained: true } }, source: 'keeper', custom: { retained: true } } };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+
+    const response = await save({ bioactive: false });
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    const reloaded = await load();
+
+    expect(response.status).toBe(200);
+    expect(persisted.enclosure).toMatchObject(data.enclosure);
+    expect(persisted.environment_targets).toMatchObject(data.environment_targets);
+    expect(reloaded.body.enclosure).toMatchObject(data.enclosure);
+    expect(reloaded.body.environment_targets).toMatchObject(data.environment_targets);
+    expect((await save(reloaded.body)).status).toBe(200);
+    const roundTripped = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+    expect(roundTripped.enclosure).toMatchObject(data.enclosure);
+    expect(roundTripped.environment_targets).toMatchObject(data.environment_targets);
+    expect((await save({ environment_targets: null })).status).toBe(200);
+    const cleared = JSON.parse(fs.readFileSync(baselineFile, 'utf8')).environment_targets;
+    expect(cleared.temperature_day).toMatchObject({ min_c: null, max_c: null, custom: { retained: true } });
+    expect(cleared.custom).toEqual({ retained: true });
+  });
+  test('sanitizes false, arrays, objects and whitespace-only numeric target values at the persisted boundary', async () => {
+    const response = await save({ resident, residents: [resident], primary_resident_id: resident.id, schedules,
+      environment_targets: {
+        temperature_day: { min_c: false, max_c: 0 },
+        temperature_night: { min_c: [], max_c: {} },
+        temperature_basking: { min_c: '0', max_c: '1' },
+        humidity_day: { min_pct: '   ', max_pct: '0' },
+        humidity_night: { min_pct: 0, max_pct: 0 }
+      } });
+    expect(response.status).toBe(200);
+    const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8')).environment_targets;
+    expect(persisted.temperature_day).toEqual({ min_c: null, max_c: null });
+    expect(persisted.temperature_night).toEqual({ min_c: null, max_c: null });
+    expect(persisted.temperature_basking).toEqual({ min_c: 0, max_c: 1 });
+    expect(persisted.humidity_day).toEqual({ min_pct: null, max_pct: null });
+    expect(persisted.humidity_night).toEqual({ min_pct: 0, max_pct: 0 });
   });
   test('normalizes legacy humidity-only targets and preserves explicit no-profile residents', async () => {
     fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id,

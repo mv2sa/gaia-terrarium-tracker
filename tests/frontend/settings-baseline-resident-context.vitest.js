@@ -4,6 +4,7 @@ import { renderEmptyState, renderErrorState } from '../../public/components.js';
 import { captureRequestContext, requestContextIsCurrent } from '../../public/app/features/core/request-context.js';
 import {
   init as initBaseline,
+  collectBaselineDraftForSave,
   loadBaseline,
   saveBaseline
 } from '../../public/app/features/settings/baseline.js';
@@ -186,6 +187,13 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       appState.baselineFormTerrarium = 'gaia';
     });
 
+    it('preserves existing alias-only care guidance when no profile card represents it', () => {
+      appState.currentBaseline = { resident: null, residents: [], primary_resident_id: null,
+        care_profiles: [], care_sheet: 'Existing legacy guidance.' };
+
+      expect(collectBaselineDraftForSave().care_sheet).toBe('Existing legacy guidance.');
+    });
+
     it('reads the legacy nested `.baseline` response shape unchanged and syncs the switcher alias', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
         ok: true,
@@ -266,6 +274,68 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
 
       expect(showToast).toHaveBeenCalledWith(expect.stringContaining('no longer matches'), 'error');
     });
+
+    it('blocks save from another baseline panel and navigates to a cleared changed resident species', async () => {
+      const showToast = vi.fn();
+      const resident = { id: 'gaia-resident', name: 'Edited name', species: '', active: true };
+      appState.currentBaseline = { primary_resident_id: resident.id,
+        residents: [{ id: resident.id, name: 'Saved name', species: 'Species', active: true }] };
+      initBaseline({
+        deps: {
+          getTerrariumName: () => 'Gaia', showToast, renderErrorState, renderEmptyState,
+          apiPathForTerrarium: (apiPath, terrarium) => `${apiPath}?terrarium=${terrarium}`,
+          temperatureUnit: () => 'c', temperatureUnitLabel: () => '°C', convertTempC: value => value,
+          collectResidentsForBaseline: () => ({ resident, residents: [resident], primary_resident_id: resident.id }),
+          collectCareProfilesForBaseline: () => []
+        }, actions: {}
+      });
+      document.getElementById('baseline-form').insertAdjacentHTML('beforeend', `
+        <div id="settings-subpage-residents-care-baseline" hidden>
+          <section class="settings-section" id="settings-residents-section">
+            <div class="resident-card" data-resident-id="gaia-resident">
+              <input data-resident-field="name" value="Edited name">
+              <input data-resident-field="species" disabled data-hydra-panel-disabled="true" value="">
+            </div>
+          </section>
+        </div>`);
+      const { activateSettingsSubPage } = await import('../../public/app/features/settings/state.js');
+      activateSettingsSubPage('environmental-setup');
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      await saveBaseline();
+
+      const species = document.querySelector('[data-resident-field="species"]');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(species.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(species);
+      expect(species.disabled).toBe(false);
+      expect(document.getElementById('settings-subpage-residents-care-baseline').hidden).toBe(false);
+      expect(appState.activeSettingsSubPage).toBe('residents-care');
+      expect(species.value).toBe('');
+      expect(showToast).toHaveBeenCalledWith('Enter the resident species before saving this identity.', 'error');
+    });
+  });
+
+  it('validates Hydra-disabled presentation fields, marks every failure, reveals the owning subpage, and focuses the first', async () => {
+    document.getElementById('baseline-form').insertAdjacentHTML('beforeend', `
+      <div id="settings-subpage-environmental-setup-baseline" hidden>
+        <section class="settings-section" id="settings-environment-targets">
+          <input id="hidden-required-first" required disabled data-hydra-panel-disabled="true" value="">
+          <input id="hidden-required-second" required disabled data-hydra-panel-disabled="true" value="">
+          <input id="truly-disabled-required" required disabled value="">
+        </section>
+      </div>`);
+    const { validateBaselineFormFields } = await import('../../public/app/features/settings/baseline-validation.js');
+
+    const validation = validateBaselineFormFields({ focus: true });
+
+    expect(validation.ok).toBe(false);
+    expect(document.getElementById('hidden-required-first').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('hidden-required-second').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('truly-disabled-required').hasAttribute('aria-invalid')).toBe(false);
+    expect(document.getElementById('settings-subpage-environmental-setup-baseline').hidden).toBe(false);
+    expect(document.activeElement).toBe(document.getElementById('hidden-required-first'));
   });
 
   describe('schedule table add-row delegation', () => {
