@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C20-Fb rebase, required exact validation, commit and source-branch push are authorized after reviewed construction. No deployment or merge authority."
-next: "Integrate latest master, pass updated diagnostics and full gate, verify the pushed branch, then stop. Deployment, live data and numeric acceptance remain held."
+current: "C20-Fb source merged in PR #1071 after exact full-gate and independent approval; generated retained-point proof delivered. No deployment or activation."
+next: "Keep numeric envelope acceptance and full C20 F/I separate; select the next bounded card explicitly. No deployment, live-data use or operational activation."
 updated: "2026-11-11"
 ---
 
@@ -9241,3 +9241,69 @@ passing readiness: generic Fa/Fb helper/profile paths still lack a registered im
 does not manufacture coverage mapping or use the fixed native cohort to hide that classification.
 The authorized complete canonical gate will consume the exact integrated candidate; selected success
 and unchanged native evidence do not replace full acceptance.
+
+## C20-Fb verified source merge and retained-point proof delivery (2026-11-11)
+
+The Owner subsequently directs **“Get it merged.”** This extends the earlier source-branch push
+authorization to the reviewed source PR/merge, attributable merged-source verification,
+administrative tracker/index closeout and safe owned cleanup. The earlier **no deployment** direction
+remains explicit; no image release, restart, activation or live/private-data operation follows.
+
+Source **PR #1071** is merged as `20daf7a8aa59b343a1cb545dc51fbda264eafcf0`, with tree
+`94fede73d1a90f4bf66249d5d70625ebf11081f5` and sole parent
+`6a85ee2b5c596cb5b4a0188ffa4929169c8a1f83`. The squash tree exactly matches accepted feature head
+`c45ee2f688888e3957d6c2477df667899f11d5db`. The cumulative 18-path test/helper/documentation slice
+contains no production application, dependency-manifest or CI gate-policy change.
+
+### Complete acceptance and independent merge review
+
+The integrated full gate passes **all 43 canonical commands**, including **21,615 passing Node
+tests**, 36 retained skips, all blocking browser checks and four complete visual inventories totaling
+**49 cases / 280 comparisons**. The native acceptance is run
+`5a448845-37ba-466d-9e59-13464e3da95f`, fingerprint
+`e86ad4cfdc538f7d6e4ca90a2d7d136e098b141ed585e3e8de72371682803f4c`, bound to the exact tree/base
+above. Parent and independent reviewer each match all canonical command identities in order and every
+passing outcome; the accepted execution and subsequent reuse observations retain clean cleanup.
+
+The generated Fb proof report remains SHA-256
+`4e7bedaaeaf9d1ef8e933bf78fb89ac8b83d7445cddbee18d1d43a661c8949e6`: all 15 fixed cases, three
+completed-job reconstructions, 16 guarded reconstruction-port operations with zero source-access
+attempts, and certain child/group/resource settlement. Its verified 433-entry closure and all 177
+represented local source inputs match the integrated bytes. The affected Fa refresh remains SHA-256
+`a093237f704059fc4925e49b7ccc1f6f6d6a4c2343c396c592c3540337d64eb5`, with 415 verified entries and
+159 matching local inputs. Neither upstream diagnostic changes nor the literal test-resolver repair
+alter those represented execution inputs; valid component evidence is reused, not relabeled.
+
+A **fresh merge-scoped exact-head independent review** approves with no findings, rather than
+relabeling the earlier push-only approval. The actual terminal text is exported unchanged and
+packaged through the native interface; the used review artifact SHA-256 is
+`447605a67e96d1b6601e291c2fd0c3316ef5f60f9f2dfd3d617ffe2f34af679e`.
+
+Supported source push, PR creation and merge are verified operations
+`30910cb3de3625aaffb77e706e6e941f`, `6647210023ddf998705671ea0aafa4b4` and
+`aa06929aaf56b40f317cc4a48a14e1a7`. Merge uses explicit `local-independent-v1` review and fresh
+Owner assurance because protection/rules inspection returns HTTP 403. This is operator-only
+enforcement, not certified server protection or fabricated GitHub approval. Returned requirements
+are not discarded. Remote PR proof and local immutable objects corroborate the exact merged
+SHA/tree/parent, without base movement or a blocked release handoff.
+
+Administrative anchor
+`315443449ad82a469e4d2b8bbec8666fc4d83b1deec6544189687b4e59724096` is registered before advancing
+the originating comparison ref. Parent first fetches only the independently verified immutable
+squash object, preserving the accepted comparison base, then exports the native anchor. This
+append-only tracker lifecycle update and exact generated index use separate `project-closeout-v2`
+documentation acceptance and independent review, not another application receipt.
+
+### Preserved limits and cleanup boundary
+
+The updated controlled diagnostic's 859 selected cases and 49-file selected-source lint pass with a
+complete inventory. Helper/profile impact remains explicitly unassessed; it is not fabricated green
+readiness. The complete canonical gate above is authoritative. Prior failed native, expectation,
+CLI-decision and diagnostic attempts remain failures with retained evidence, not retroactive passes.
+
+This delivers the bounded **generated C20-Fb source proof**, not numeric-envelope acceptance or
+complete C20:F/I. Production-host/external-writer qualification, C03 private rehearsal, C09 destination
+qualification, scheduling, retention/GC, key/trust activation and unrelated downstream gates remain
+separate. No deployment, image release, activation, live-data operation or new production health
+claim is made. Cleanup is limited to provably merged owned branches and the clean owned worktree;
+stable private evidence and unrelated parallel primary-checkout/worktree edits must be preserved.
