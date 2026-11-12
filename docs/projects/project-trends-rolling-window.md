@@ -1,12 +1,12 @@
 ---
 project: "Trends Rolling Window"
 description: "Show the trailing 24 hours for current-day sensor Trends without changing historical dates."
-status: active
-availability: "partial"
-availability_note: "Implemented and Owner-preview-approved; exact full-CI acceptance, source delivery and deployment verification remain outstanding."
-current: "Approved UI is unchanged; independent provenance-test review and the complete 368-pass smoke suite are green. Final exact acceptance resumes."
-next: "Freeze the reviewed 64-path candidate, pass full CI, commit and review its exact head, then complete source/image/app delivery and closeout."
-updated: "2026-11-11"
+status: complete
+availability: "current"
+availability_note: "Owner-approved camera/header, rolling Trends and timelapse corrections are merged and deployed in verified 3.16.23; physical acceptance is separate."
+current: "3.16.23 is deployed healthy at source 506f4b5c after exact full CI, independent reviews and native runtime/asset verification."
+next: "Owner may perform the read-only UI checks below; physical Android Firefox acceptance and unrelated operational holds remain separate."
+updated: "2026-11-12"
 ---
 
 # Trends Rolling Window
@@ -346,3 +346,57 @@ applicable source/deployment authority. Production and issue closure remain unch
   default hygiene passed, followed by parent-run complete canonical smoke: **368 passed, one
   pre-existing skipped case, no failures**. Owner-approved product source and preserved preview
   hashes remain unchanged. The final candidate can now proceed through exact complete acceptance.
+
+## Verified integrated delivery closeout (2026-11-12)
+
+The Owner-approved integrated outcome is delivered: camera-first Overview with centered idle Play,
+bold red text-only Stop and LIVE/time in the Camera heading, no separate controls band or Photo
+details disclosure; the corrected constrained header; current-day rolling 24-hour Trends; and
+action-local Timelapse errors. Accessible source/lightbox provenance, visible source failures,
+44px targets, focus continuity, historical calendar/DST behavior and existing media recovery remain.
+
+| Delivery stage | Verified evidence |
+| --- | --- |
+| TW-04 Complete local acceptance | Run `a172698a-c571-478c-b873-f25c29056869`, all 43 exact commands passed; accepted tree `d6e9799e39d23d0dce060dd7db14bd2cd8fcb734`. Node 21,627 passed with existing exclusions unchanged; frontend 201 suites / 3,671 tests; smoke 368 passed / one pre-existing skip; all four visual inventories complete. |
+| Independent review and Owner acceptance | Source/harness/baseline reviews found no material must-fix findings. The Owner approved the actual independently reviewed final mobile/desktop heading-control previews before the accepted gate. Physical device acceptance was not inferred. |
+| Source delivery | PR #1073 squash `506f4b5cbdd3b71fa586b81205e656207af01de7` has the exact accepted tree and one parent equal to the accepted base. Exact-head independent review, required commit identity and native source-journal merge verification passed. |
+| Release reservation | Ledger-only PR #1074 squash `a09803dc5c6b686a6390dbdfd528dfae8a1bb853` reserves 3.16.23 at the merged app revision. Eight `release-reservation-v1` checks and a fresh exact-head review passed; this was administrative evidence, not a second application receipt. |
+| Immutable publication | Both supported namespaces resolve 3.16.23 to index `sha256:f907ac6517d74e4d0bb55d5e75676f5eadcf415e05d3a76a6439abfb85b2e739`, with verified amd64 and arm64 descriptors and metadata bound to the reserved revision. No repository/namespace cutover was activated. |
+| App-only deployment | The exact native image-only plan received independent safety review and Owner-attested authorization. Apply and a separate native verify passed for version 3.16.23, revision `506f4b5cbdd3b71fa586b81205e656207af01de7`, format 2, the expected index/platform/config identities and the unchanged runtime envelope. |
+| Runtime and asset checks | The app is healthy, runs as `10001:10001`, retains MTU 1280 and has Docker restart count zero after the authorized app recreation. Seven selected installed frontend/backend assets match the reviewed source hashes. Environment bytes match the bound target hash; only the image reference changed. |
+
+The source-stability guard first refused overlapping SQLite capture before any deployment write.
+Bounded stat-only observation found ordinary authority-WAL timestamp activity without identity,
+permission or parent changes. One unchanged read-only plan attempt then passed. A later apply
+precheck similarly refused before authorization consumption: the environment and old runtime were
+unchanged and no journal existed. The Owner explicitly authorized at most two guarded attempts;
+the first succeeded and consumed the one-use authorization exactly once. The second was discarded.
+No database repair, migration, live-sidecar deletion, extra producer-quiescence operation, safety
+guard change, hardware/provider activation or unrelated service restart was performed.
+
+The prior 3.16.22 image, source identity, environment backup and native operation evidence remain
+retained for reviewed rollback if ever needed; no rollback was executed. Detailed plans, source and
+deployment journals, actual terminal reviews, approvals and screenshot identities remain private.
+Hosted branch enforcement is unavailable on the current private-repository plan; the supported
+operator-attested independent-review policy and exact local acceptance were used honestly, not a
+fabricated GitHub approval or waived check.
+
+Merged remote app/reservation branches were removed after exact-head PR verification. Plain local
+branch deletion refused their squash-only heads, so those local heads were preserved without a
+force fallback. The three original dirty source worktrees remain preserved; no unrelated work was
+reset, deleted or committed merely to make cleanup appear complete.
+
+### Owner read-only acceptance checks
+
+1. Reload Overview in Android Firefox over the usual connection. Confirm camera-first ordering,
+   no Photo details or empty controls band, the logo/name header row and no server-status badge.
+2. In manual mode where live view is configured, check that Play starts only the chosen enclosure, LIVE/time and
+   the red text-only Stop stay in its Camera heading, and Stop leaves the footage unobstructed.
+   Photo activation and closing the lightbox should preserve keyboard focus and factual source time.
+3. Check today's 24-hour Trends includes the previous date's history; an explicitly selected
+   historical date should retain its civil-day boundaries. Missing data remains a visible gap.
+4. Inspect the Timelapse controls without generating new media solely for acceptance. Any naturally
+   occurring render error belongs immediately below Generate, with saved-video recovery unchanged.
+
+Physical browser/hardware acceptance and broader project roadmap work are not claimed by deployment
+health. Existing Blue Whale, operational-key, provider and repository-cutover holds remain unchanged.
