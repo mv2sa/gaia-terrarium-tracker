@@ -5,6 +5,7 @@ const path = require('path');
 const { git } = require('./candidate-inputs');
 const { bootId, processAlive, validateOwner, readPrivateJson } = require('./gate-receipt');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
+const { readGateTimings, projectGateTimings } = require('./gate-timings');
 
 const PHASES = new Set(['verifying', 'revoking', 'running', 'terminal']);
 const TERMINAL = new Set(['passed', 'failed', 'reused', 'aborted']);
@@ -60,8 +61,17 @@ function runRecord(value) {
 
 function gateStatus({ cwd = process.cwd(), currentBootId, fsImpl: io = fs } = {}) {
   try {
-    const directory = path.join(git(cwd, ['rev-parse', '--absolute-git-dir']).trim(), 'ex02-full-gate');
-    try { io.lstatSync(directory); } catch (error) { if (error.code === 'ENOENT') return empty(); throw error; }
+    const gitDir = path.resolve(git(cwd, ['rev-parse', '--absolute-git-dir']).trim());
+    const directory = path.join(gitDir, 'ex02-full-gate');
+    try { io.lstatSync(directory); } catch (error) {
+      if (error.code === 'ENOENT') {
+        const status = empty();
+        const timings = readGateTimings({ gitDir, fsImpl: io });
+        if (timings !== null) status.timings = projectGateTimings(timings);
+        return status;
+      }
+      throw error;
+    }
     safeDirectory(directory, io);
     let run = runRecord(optionalRecord(path.join(directory, 'run.json'), io));
     const receipt = optionalRecord(path.join(directory, 'current.json'), io);
@@ -110,6 +120,8 @@ function gateStatus({ cwd = process.cwd(), currentBootId, fsImpl: io = fs } = {}
         }
       } catch (_) { /* A historical or unsafe diagnostic never changes gate status. */ }
     }
+    const timings = readGateTimings({ gitDir, fsImpl: io });
+    if (timings !== null) status.timings = projectGateTimings(timings);
     return status;
   } catch (_) { return refused(); }
 }

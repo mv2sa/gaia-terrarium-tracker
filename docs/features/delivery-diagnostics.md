@@ -69,6 +69,12 @@ reclaims locks, deletes scratch, invalidates receipts or fabricates acceptance/t
 Historical receipts are evidence of a past run, not a fresh validity decision. A dead coordinator does
 not prove descendants stopped. Missing/malformed evidence remains explicit unknown or refused state.
 
+Optional timing history reads only the retained last-success/last-failure summaries. Bounded command
+rankings and paired observations preserve statuses, signals, null durations and candidate identity.
+Elapsed run time is separate from summed known command durations, which may overlap. Different or
+incomplete identities never produce a performance delta. Invalid/private-storage evidence becomes
+unknown without changing current liveness or receipt semantics; no timing collector is introduced.
+
 This command makes interrupted execution queryable; it does not promise notifications after every
 supervisor disappears. It does not modify the external agent/session runtime or its safety pauses.
 

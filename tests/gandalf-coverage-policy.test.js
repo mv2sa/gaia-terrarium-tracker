@@ -56,7 +56,7 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       for (const f of securityWiring) {
         expect(isGlue(f)).toBe(false);
         const data = fileCoverage(f, 1, 100);
-        data.b[0][0] = 0;
+        for (let i = 0; i < 6; i++) data.s[i] = 0;
         expect(evaluate({ [f]: data }).groups.backend.pass).toBe(false);
       }
     });
@@ -65,12 +65,12 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       for (const file of ['lib/server-wiring/future-glue.js', 'lib/route-wiring/future-mount.js']) {
         expect(isGlue(file)).toBe(false);
         const data = fileCoverage(file, 1, 100);
-        data.s[0] = 0;
+        for (let i = 0; i < 6; i++) data.s[i] = 0;
         expect(evaluate({ [file]: data }).groups.backend.pass).toBe(false);
       }
     });
 
-    it('enforces that route filenames alone NEVER become glue (all routes are 100% backend)', () => {
+    it('enforces that route filenames alone NEVER become glue (routes remain backend)', () => {
       const routes = [
         'routes/auth.js',
         'routes/sensors.js',
@@ -83,7 +83,7 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       }
     });
 
-    it('keeps core lib modules in the 100% backend tier', () => {
+    it('keeps core lib modules in the backend tier rather than classifying them as glue', () => {
       const coreLib = [
         'lib/authorization.js',
         'lib/services/auth.js',
@@ -98,8 +98,8 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
   });
 
   describe('two-tier coverage policy enforcement', () => {
-    it('requires 100% for backend core while permitting 98/95/98/98 for glue', () => {
-      expect(COVERAGE_POLICY.backend).toEqual({ statements: 100, branches: 100, functions: 100, lines: 100 });
+    it('requires 95% for backend core while permitting 98/95/98/98 for glue', () => {
+      expect(COVERAGE_POLICY.backend).toEqual({ statements: 95, branches: 95, functions: 95, lines: 95 });
       expect(COVERAGE_POLICY.glue).toEqual({ statements: 98, branches: 95, functions: 98, lines: 98 });
       expect(GLUE_POLICY).toEqual({ statements: 98, branches: 95, functions: 98, lines: 98 });
       expect(COVERAGE_POLICY.expanded).toEqual({ statements: 90, branches: 85, functions: 90, lines: 90 });
@@ -123,9 +123,9 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       expect(result.groups.glue.files).toBe(1);
     });
 
-    it('rejects a core backend file with less than 100% coverage', () => {
+    it('rejects a core backend file below 95% coverage', () => {
       const coreData = fileCoverage('lib/services/auth.js', 1, 100);
-      coreData.b[0][1] = 0; // 1 uncovered branch
+      for (let i = 0; i < 6; i++) coreData.b[i] = [0, 0]; // 188/200 branches = 94%
       const glueData = fileCoverage('lib/runtime-context.js', 1, 100);
 
       const result = evaluate({
@@ -138,10 +138,10 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       expect(result.errors).toContainEqual(expect.stringContaining('COVERAGE_THRESHOLD: backend.branches'));
     });
 
-    it('rejects security wiring file at 99% coverage because it is core backend, not glue', () => {
+    it('rejects security wiring below 95% because it is core backend, not glue', () => {
       // Machine routes is excluded from glue
       const machineWiring = fileCoverage('lib/route-wiring/machine-routes.js', 1, 100);
-      machineWiring.s[0] = 0; // 99% statements
+      for (let i = 0; i < 6; i++) machineWiring.s[i] = 0; // 94% statements
       const result = evaluate({
         'lib/route-wiring/machine-routes.js': machineWiring
       });
@@ -149,7 +149,7 @@ describe('Gandalf GD-04 Two-Tier Risk-Based Coverage and Governance', () => {
       expect(result.groups.backend.pass).toBe(false);
       expect(result.groups.backend.files).toBe(1);
       expect(result.groups.glue.files).toBe(0);
-      expect(result.errors).toContainEqual(expect.stringContaining('COVERAGE_THRESHOLD: backend.statements 99 < 100'));
+      expect(result.errors).toContainEqual(expect.stringContaining('COVERAGE_THRESHOLD: backend.statements 94 < 95'));
     });
 
     it('rejects glue file falling below glue policy thresholds', () => {

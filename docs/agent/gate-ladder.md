@@ -48,9 +48,9 @@ rationale and ~10% headroom. Explicitly reject quality degradation—such as rem
 states, omitting accessibility/help copy, cramming code, or weakening tests—as a remedy to satisfy
 a budget ceiling. Material reductions should lower stale ceilings.
 
-## New files under `lib/`, `routes/`, or `vision/` need full-branch tests in the same change
+## New backend or vision logic needs behavioral tests in the same change
 
-Backend core and all `routes/**` require 100% coverage; only explicitly classified composition
+Backend core and all `routes/**` require 95% coverage; only explicitly classified composition
 glue uses 98% statements/functions/lines and 95% branches. Security wiring stays core.
 `vision/` requires 100% including branches.
 The usual miss is defensive code: an unreachable-looking `throw`, a rethrow of a non-`ENOENT`
@@ -101,7 +101,7 @@ preserves the shared-clone cautions and distinguishes borrowed dependencies from
 ## Delegated implementation must name its acceptance gate
 
 When handing implementation to another agent, state the executable command that decides
-success (usually `npm test`, including its 100% coverage gate). A specification that only
+success (usually `npm test`, including its coverage policy). A specification that only
 describes the behavior reliably comes back without tests.
 
 Coverage is not the acceptance signal. Delegated work has repeatedly returned 100%

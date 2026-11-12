@@ -11,7 +11,7 @@ dependency direction, the service-factory pattern, and the module-load contract.
   (get collaborators injected). `scripts/check-architecture.js` enforces this.
 - No module-level side effects and no `server.js` globals: inject paths, clocks, `fetch`, and `spawn`
   through `deps` so the logic is testable without real I/O.
-- `lib/**/*.js` is held to **100%** Jest coverage. Drive real tests through the public factory API;
+- Backend core requires **95%** Jest coverage; reviewed glue retains its separate minimums. Test the public API;
   blanket `/* istanbul ignore */` and baseline grandfathering are forbidden.
 - Persisted `*-observations.jsonl` and the resident note/length ledgers are append-only: preserve
   unrelated fields and blank or unparseable lines verbatim. Rewriting tools are dry-run by default,

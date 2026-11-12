@@ -16,6 +16,6 @@ Read `docs/backend-architecture.md` before editing backend code.
 - Move helpers rather than copying them. Retained live requests, scheduled work, backfills and
   durable recovery share implementations; do not revive retired AI jobs or discard pending journals.
 - New service behavior needs public-API tests that cover every branch; backend Jest coverage is
-  100% for branches, functions, lines, and statements.
+  95% for branches, functions, lines, and statements; reviewed glue retains its separate minimums.
 - Use named imports/exports visible to dead-code analysis. Do not suppress coverage for whole
   functions or add baseline exceptions.

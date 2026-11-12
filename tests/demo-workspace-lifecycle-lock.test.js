@@ -24,7 +24,35 @@ const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
 afterAll(cleanupTempDirs);
 
 const ANCHOR = '2026-03-15';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function observeBusyLifecycleLockAttempt(lockDir) {
+  const busyAttempt = deferred();
+  const realMkdirSync = fs.mkdirSync.bind(fs);
+  const spy = jest.spyOn(fs, 'mkdirSync').mockImplementation((directory, options) => {
+    try {
+      return realMkdirSync(directory, options);
+    } catch (error) {
+      if (path.resolve(String(directory)) === lockDir && error.code === 'EEXIST') {
+        busyAttempt.resolve();
+      }
+      throw error;
+    }
+  });
+  return { busyAttempt: busyAttempt.promise, restore: () => spy.mockRestore() };
+}
+
+function waitForLockAttemptOrCompletion(busyAttempt, operation, label) {
+  return Promise.race([
+    busyAttempt,
+    operation.then(() => { throw new Error(`${label} completed before observing the held lifecycle lock.`); })
+  ]);
+}
 
 function makeRoots() {
   const base = trackTempDir(path.join(os.tmpdir(), 'demo-lifecycle-lock-'));
@@ -63,18 +91,44 @@ describe('demo workspace lifecycle lock (issue #238 acceptance)', () => {
     const workspaceKey = deriveWorkspaceKey('writer-wins');
     const first = await provisionSessionWorkspace({ demoNotesDir, notesDir, workspaceKey, scenario: buildDemoFixtures({ anchorDate: ANCHOR }) });
 
-    let released = false;
-    let resetFinishedBeforeRelease = false;
-    const hold = withWorkspaceLifecycleLock(first.workspaceRoot, async () => { await sleep(120); released = true; });
-    // The reset must not be able to complete until the held mutation releases the lifecycle lock.
-    const resetPromise = provisionSessionWorkspace({ demoNotesDir, notesDir, workspaceKey, scenario: buildDemoFixtures({ anchorDate: ANCHOR }) })
-      .then(result => { if (!released) resetFinishedBeforeRelease = true; return result; });
+    const entered = deferred();
+    const release = deferred();
+    const lockAttempt = observeBusyLifecycleLockAttempt(workspaceLifecycleLockDir(first.workspaceRoot));
+    const outstanding = [];
+    let hold;
+    let resetPromise;
+    let resetFinished = false;
+    try {
+      hold = withWorkspaceLifecycleLock(first.workspaceRoot, async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      outstanding.push(hold);
+      hold.catch(() => {});
+      await Promise.race([
+        entered.promise,
+        hold.then(() => { throw new Error('The lock holder completed before entering its guarded mutation.'); })
+      ]);
 
-    await hold;
-    const reset = await resetPromise;
-    expect(released).toBe(true);
-    expect(resetFinishedBeforeRelease).toBe(false);
-    expect(reset.workspaceRoot).toBe(first.workspaceRoot);
+      // Start the competing reset only after the holder's guarded mutation confirms acquisition.
+      resetPromise = provisionSessionWorkspace({ demoNotesDir, notesDir, workspaceKey, scenario: buildDemoFixtures({ anchorDate: ANCHOR }) })
+        .then(result => { resetFinished = true; return result; });
+      outstanding.push(resetPromise);
+      resetPromise.catch(() => {});
+      await waitForLockAttemptOrCompletion(lockAttempt.busyAttempt, resetPromise, 'Reset');
+
+      expect(resetFinished).toBe(false);
+      expect(sessionWorkspaceStatus({ demoNotesDir, notesDir, workspaceKey }).generation).toBe(first.generation);
+
+      release.resolve();
+      const [, reset] = await Promise.all([hold, resetPromise]);
+      expect(resetFinished).toBe(true);
+      expect(reset.workspaceRoot).toBe(first.workspaceRoot);
+    } finally {
+      release.resolve();
+      await Promise.allSettled(outstanding);
+      lockAttempt.restore();
+    }
   }, 15000);
 
   test('reset wins first: stale camera history fails closed without reading the replacement tree', async () => {
@@ -107,26 +161,56 @@ describe('demo workspace lifecycle lock (issue #238 acceptance)', () => {
     const { notesDir, demoNotesDir } = makeRoots();
     const workspaceKey = deriveWorkspaceKey('sweep-reactivated');
     const prov = await provisionSessionWorkspace({ demoNotesDir, notesDir, workspaceKey, scenario: buildDemoFixtures({ anchorDate: ANCHOR }) });
-    // Make it look expired relative to the sweep clock below.
-    touchWorkspaceActivity(prov.workspaceRoot, new Date('2026-03-13T00:00:00Z'));
+    const sweepNow = new Date('2026-03-15T00:30:00Z');
+    const idleTtlMs = 60 * 60 * 1000;
+    // At sweep start the workspace is already expired; activity is refreshed only after contention
+    // is observed, so the under-lock expiry recheck must be responsible for retaining it.
+    touchWorkspaceActivity(prov.workspaceRoot, new Date(sweepNow.getTime() - idleTtlMs - 1));
 
-    // Hold the lifecycle lock and, while the sweep is forced to wait for it, reactivate the workspace.
-    const hold = withWorkspaceLifecycleLock(prov.workspaceRoot, async () => {
-      touchWorkspaceActivity(prov.workspaceRoot, new Date('2026-03-15T00:29:30Z'));
-      await sleep(80);
-    });
-    const sweepPromise = sweepIdleSessionWorkspaces({
-      demoNotesDir,
-      notesDir,
-      idleTtlMs: 60 * 60 * 1000,
-      now: new Date('2026-03-15T00:30:00Z')
-    });
+    const entered = deferred();
+    const release = deferred();
+    const lockAttempt = observeBusyLifecycleLockAttempt(workspaceLifecycleLockDir(prov.workspaceRoot));
+    const outstanding = [];
+    let hold;
+    let sweepPromise;
+    let sweepFinished = false;
+    try {
+      hold = withWorkspaceLifecycleLock(prov.workspaceRoot, async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      outstanding.push(hold);
+      hold.catch(() => {});
+      await Promise.race([
+        entered.promise,
+        hold.then(() => { throw new Error('The lock holder completed before entering its guarded mutation.'); })
+      ]);
 
-    await hold;
-    const result = await sweepPromise;
-    // Re-read under the lock saw the fresh activity, so the workspace is NOT deleted.
-    expect(result.removed).toEqual([]);
-    expect(fs.existsSync(prov.workspaceRoot)).toBe(true);
+      sweepPromise = sweepIdleSessionWorkspaces({ demoNotesDir, notesDir, idleTtlMs, now: sweepNow })
+        .then(result => { sweepFinished = true; return result; });
+      outstanding.push(sweepPromise);
+      sweepPromise.catch(() => {});
+      await waitForLockAttemptOrCompletion(lockAttempt.busyAttempt, sweepPromise, 'Sweep');
+
+      expect(sweepFinished).toBe(false);
+      expect(sessionWorkspaceStatus({ demoNotesDir, notesDir, workspaceKey, idleTtlMs, now: sweepNow }).expired).toBe(true);
+      expect(fs.existsSync(prov.workspaceRoot)).toBe(true);
+
+      touchWorkspaceActivity(prov.workspaceRoot, new Date(sweepNow.getTime() - 30 * 1000));
+      expect(sessionWorkspaceStatus({ demoNotesDir, notesDir, workspaceKey, idleTtlMs, now: sweepNow }).expired).toBe(false);
+
+      release.resolve();
+      const [, result] = await Promise.all([hold, sweepPromise]);
+      expect(sweepFinished).toBe(true);
+      // Only a fresh expiry read after acquiring the lock can skip deletion: the workspace was
+      // expired when the sweep began and was reactivated while the sweep was demonstrably waiting.
+      expect(result.removed).toEqual([]);
+      expect(fs.existsSync(prov.workspaceRoot)).toBe(true);
+    } finally {
+      release.resolve();
+      await Promise.allSettled(outstanding);
+      lockAttempt.restore();
+    }
   }, 15000);
 
   test('releases the lifecycle lock even when the guarded mutation throws', async () => {

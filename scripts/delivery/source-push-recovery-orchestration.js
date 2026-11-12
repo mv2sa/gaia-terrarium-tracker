@@ -18,6 +18,17 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
   const same = (left, right) => {
     try { return canonicalBytes(left).equals(canonicalBytes(right)); } catch (_) { return false; }
   };
+  const sameCandidate = (left, right) => {
+    const authoritativeFields = candidate => {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
+          Object.getPrototypeOf(candidate) !== Object.prototype) throw new Error('Invalid candidate.');
+      const value = { ...candidate };
+      delete value.captureMetrics;
+      return value;
+    };
+    try { return canonicalBytes(authoritativeFields(left)).equals(canonicalBytes(authoritativeFields(right))); }
+    catch (_) { return false; }
+  };
   function trusted(name) {
     try {
       const method = require('./source-supervision-evidence')[name];
@@ -208,7 +219,7 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
         !same(finalNative.proof, initialNative.proof)) fail('local-state');
     checkLocal(operatorIdentity);
     const finalState = currentCandidate(pin, accepted);
-    if (!same(finalState.candidate, candidate)) fail('receipt');
+    if (!sameCandidate(finalState.candidate, candidate)) fail('receipt');
     const review = validateReview(pin, accepted, boundArtifact, descriptor, finalOwner);
     const implementationInput = { head: finalState.candidate.head, tree: finalState.candidate.candidateTree,
       sourceDigest: finalState.candidate.sourceDigest, policyDigest: finalState.candidate.policyDigest };

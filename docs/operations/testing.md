@@ -91,6 +91,58 @@ strict full checks, including conditional assertions inside loops. Default diagn
 failure emits a sanitized warning and does not change the test verdict; an explicitly requested
 unsafe ledger directory remains an error.
 
+## Advisory browser impact and retained timings
+
+```sh
+node scripts/delivery.js change impact --base BASE_COMMIT --commit CANDIDATE_COMMIT
+node scripts/delivery.js gate status
+```
+
+The impact report's optional `frontendAdvisory` maps a small reviewed set of frontend and test-contract
+paths to existing smoke/visual journeys and focused commands. It uses the pinned commit diff, not
+unstaged edits or a complete dependency graph. Shared CSS matches are deliberately broad; unmatched
+paths and budget-limited output remain incomplete. Suggestions never execute commands, change gate
+selection or waive the final gate. Smoke and visual suggestions retain their separate suite configs
+and worker policies.
+
+When retained evidence exists, gate status exposes historical `timings` from the last success and
+failure slots, including five slowest command observations and paired command durations. Each slot's
+`runWallDurationMs` is elapsed run time; `knownCommandDurationSumMs` adds known command observations
+which can overlap in parallel. It is neither elapsed time nor CPU time. Missing durations stay null;
+signals and skipped statuses stay visible. Deltas require complete matching candidate identities;
+different/unknown candidates are not performance-regression evidence. Unsafe or inconsistent history
+is unknown, not passing. This reads existing summaries only and changes no receipt, lock or run state.
+
+## Bounded visual-failure diagnosis
+
+Before changing a screenshot baseline, distinguish a real content/layout change from raster-origin
+noise. Keep the failed artifact and replay the exact failing spec and viewport with the same prepared
+browser, fonts, fixture data and font/animation settling procedure. For example:
+
+```sh
+npx --no-install playwright test --config=playwright.config.js \
+  tests/visual/style-guide.spec.js --grep 'Reports' --workers=1
+```
+
+1. Replay the baseline revision's HTML/CSS in a separate disposable checkout or isolated fixture;
+   never overwrite active source, point a preview at live data or infer old output from the new DOM.
+   Record both revisions and the exact browser/configuration so environmental differences stay visible.
+2. Compare the screenshot subject's content, computed styles, dimensions and relative descendant
+   geometry. Also measure its absolute document origin (`getBoundingClientRect().y + scrollY`),
+   including the fractional pixel component. Preceding examples can shift that origin without
+   changing the subject; a differing origin alone is not proof that the screenshot failure is noise.
+3. Only after reproducing the old baseline and establishing subject equivalence, consider the
+   existing test-only [capture-origin helper](../../tests/helpers/style-guide-capture-origin.js).
+   Supply the **measured old-source phase**, not a searched-for phase that happens to pass. Its
+   style-guide-only, subpixel adjustment checks unchanged HTML, computed styles, dimensions and
+   relative geometry. Restore it in `finally`; retain its before/after evidence. The existing
+   [Reports capture](../../tests/visual/style-guide.spec.js) demonstrates this bounded procedure.
+4. Rerun the affected captures and their behavioral assertions. A real product/layout change needs
+   design review and an intentional baseline decision, not normalization. Do not add automatic
+   alignment, mask/crop required content, relax tolerances, retry blindly or refresh unrelated goldens.
+
+This procedure does not waive any canonical visual command or replace the final complete gate.
+
 ## Owner mirror and delivery
 
 Gandalf's mirror milestone must establish a private, coherent, disposable snapshot before exposing

@@ -12,6 +12,10 @@ const {
   resolveCommitOid,
   CONTROLLED_GIT_ENV
 } = require('../scripts/delivery/change-impact');
+const {
+  frontendAdvisory,
+  projectFrontendAdvisory
+} = require('../scripts/delivery/frontend-journeys');
 
 const cleanupDirs = [];
 afterEach(() => {
@@ -193,6 +197,240 @@ describe('change-impact diagnostic lane', () => {
     expect(res.needsReview).toBe(true);
     expect(res.requiresFullGate).toBe(true);
     expect(res.waivesFullGate).toBe(false);
+    expect(res.frontendAdvisory).toMatchObject({
+      authority: false,
+      selectionComplete: false,
+      fullGateRequired: true,
+      journeys: [],
+      commands: []
+    });
+  });
+
+  test('presents the actual overview camera journey for changes on either side of a rename', () => {
+    const advisory = frontendAdvisory([
+      'public/app/features/overview/live-camera.js',
+      'public/app/features/overview/live-camera-renamed.js',
+      'tests/smoke/overview-live-camera.spec.js'
+    ]);
+
+    expect(advisory.journeys.map(journey => journey.id)).toEqual([
+      'overview-live-camera',
+      'overview-live-monitor-mode',
+      'ex03-overview-timeline',
+      'ex03-composed'
+    ]);
+    expect(advisory.journeys[0].sourcePaths).toEqual([
+      'public/app/features/overview/live-camera-renamed.js',
+      'public/app/features/overview/live-camera.js',
+      'tests/smoke/overview-live-camera.spec.js'
+    ]);
+    expect(advisory.commands[0].command).toContain('tests/smoke/overview-live-camera.spec.js');
+    expect(advisory.commands[0].command).toContain('--workers=4');
+    expect(advisory.commands[0].command).not.toContain('overview-live-camera-renamed.js');
+  });
+
+  test('keeps report, timelapse, and trends source families specific', () => {
+    const advisory = frontendAdvisory([
+      'public/app/features/reports/progress.js',
+      'public/html/11-tab-settings-sensors-sighting-timelapse.html',
+      'public/app/features/trends/sensor-charts.js'
+    ]);
+
+    expect(advisory.journeys.map(journey => journey.id)).toEqual([
+      'reports-progress',
+      'timelapse-error-placement',
+      'trends-rolling-window'
+    ]);
+    expect(advisory.journeys.find(journey => journey.id === 'reports-progress').sourcePaths).toContain('public/app/features/reports/progress.js');
+    expect(advisory.journeys.find(journey => journey.id === 'timelapse-error-placement').sourcePaths).toContain('public/html/11-tab-settings-sensors-sighting-timelapse.html');
+    expect(advisory.journeys.find(journey => journey.id === 'trends-rolling-window').sourcePaths).toContain('public/app/features/trends/sensor-charts.js');
+  });
+
+  test('maps shared shell and stylesheet dependencies broadly with explicit reasons and serial visual commands', () => {
+    const advisory = frontendAdvisory([
+      'public/html/02-body-loading-splash.html',
+      'public/index.css',
+      'public/index.html',
+      'public/style-guide.html'
+    ]);
+
+    expect(advisory.journeys.map(journey => journey.id)).toEqual([
+      'overview-live-camera',
+      'overview-live-monitor-mode',
+      'ex03-overview-timeline',
+      'ex03-composed',
+      'first-paint',
+      'reports-progress',
+      'timelapse-error-placement',
+      'trends-rolling-window',
+      'style-guide-visual',
+      'ex03-evidence-visual'
+    ]);
+    expect(advisory.matchedSources.filter(source => source.familyId === 'shared-dependency')).toHaveLength(2);
+    expect(advisory.matchedSources.find(source => source.familyId === 'shared-dependency').reason).toMatch(/shared|broad/i);
+    expect(advisory.commands).toHaveLength(2);
+    expect(advisory.commands[0].command).toMatch(/playwright\.smoke\.config\.js .* --workers=4$/);
+    expect(advisory.commands[1].command).toBe(
+      'npx --no-install playwright test --config=playwright.config.js tests/visual/style-guide.spec.js tests/visual/ex03-evidence.spec.js --workers=1'
+    );
+  });
+
+  test('maps CSS partial-only changes broadly without requiring generated index.css changes', () => {
+    for (const partial of [
+      'public/css/03-cards-header.css',
+      'public/css/22-overview-timeline.css',
+      'public/css/13-reports-editing-themes.css'
+    ]) {
+      const advisory = frontendAdvisory([partial]);
+      expect(advisory.journeys).toHaveLength(10);
+      expect(advisory.journeys.map(journey => journey.id)).toContain('reports-progress');
+      expect(advisory.journeys.map(journey => journey.id)).toContain('overview-live-camera');
+      expect(advisory.matchedSources[0]).toMatchObject({
+        path: partial,
+        familyId: 'shared-dependency'
+      });
+      expect(advisory.matchedSources[0].reason).toMatch(/shared stylesheet|broad match/i);
+      expect(advisory.matchedSources.some(source => source.path === 'public/index.css')).toBe(false);
+    }
+  });
+
+  test('maps the style guide page to both registered visual journeys', () => {
+    const advisory = frontendAdvisory(['public/style-guide.html']);
+
+    expect(advisory.journeys.map(journey => journey.id)).toEqual([
+      'style-guide-visual',
+      'ex03-evidence-visual'
+    ]);
+    expect(advisory.commands).toEqual([{
+      kind: 'visual',
+      journeyIds: ['style-guide-visual', 'ex03-evidence-visual'],
+      command: 'npx --no-install playwright test --config=playwright.config.js tests/visual/style-guide.spec.js tests/visual/ex03-evidence.spec.js --workers=1'
+    }]);
+  });
+
+  test('leaves unmapped frontend sources unassessed and selection explicitly incomplete', () => {
+    const path = 'public/app/features/unregistered/widget.js';
+    const advisory = frontendAdvisory([path]);
+
+    expect(advisory.authority).toBe(false);
+    expect(advisory.selectionComplete).toBe(false);
+    expect(advisory.fullGateRequired).toBe(true);
+    expect(advisory.unassessedFrontendPaths).toEqual([path]);
+    expect(advisory.journeys).toEqual([]);
+    expect(advisory.commands).toEqual([]);
+
+    const repo = createTempGitRepo();
+    const result = analyzeChangeImpact({
+      base: repo.baseOid,
+      commit: repo.headOid,
+      cwd: repo.dir,
+      changedFiles: [path]
+    });
+    expect(result.unassessedPaths).toContain(path);
+    expect(result.hasUnassessedImpact).toBe(true);
+    expect(result.frontendAdvisory.unassessedFrontendPaths).toEqual([path]);
+    expect(result.requiresFullGate).toBe(true);
+    expect(result.waivesFullGate).toBe(false);
+  });
+
+  test('deduplicates source paths and journey IDs in deterministic registry order', () => {
+    const paths = [
+      'public/html/06-tab-report.html',
+      'public/app/features/reports/progress.js',
+      'public/html/06-tab-report.html'
+    ];
+    const advisory = frontendAdvisory(paths);
+
+    expect(frontendAdvisory([...paths].reverse())).toEqual(advisory);
+    expect(advisory.matchedSources.map(source => source.path)).toEqual([
+      'public/app/features/reports/progress.js',
+      'public/html/06-tab-report.html'
+    ]);
+    expect(advisory.journeys.map(journey => journey.id)).toEqual(['reports-progress']);
+  });
+
+  test('projects only canonical journey IDs and trusted commands; malformed and fake commands are refused', () => {
+    const advisory = frontendAdvisory(['public/app/features/overview/live-camera.js']);
+    const projected = projectFrontendAdvisory(advisory);
+
+    expect(projected.valid).toBe(true);
+    expect(projected.value.journeys.map(journey => journey.id)).toContain('overview-live-camera');
+    expect(projected.value.commands[0].command).toContain('--workers=4');
+    expect(projected.value.matchedSources[0]).toEqual(expect.objectContaining({
+      path: 'public/app/features/overview/live-camera.js',
+      familyId: 'overview-camera-monitor'
+    }));
+
+    const fakeCommand = structuredClone(advisory);
+    fakeCommand.commands[0].command += ' ; echo unsafe';
+    expect(projectFrontendAdvisory(fakeCommand)).toEqual({ valid: false, error: 'malformed-frontend-advisory' });
+
+    const fakeJourney = structuredClone(advisory);
+    fakeJourney.journeys[0].id = 'unregistered-command';
+    expect(projectFrontendAdvisory(fakeJourney)).toEqual({ valid: false, error: 'malformed-frontend-advisory' });
+
+    expect(projectFrontendAdvisory({ ...advisory, arbitraryPayload: 'must not reflect' })).toEqual({
+      valid: false,
+      error: 'malformed-frontend-advisory'
+    });
+    expect(projectFrontendAdvisory(frontendAdvisory([]))).toMatchObject({ valid: true, value: { journeys: [], commands: [] } });
+  });
+
+  test('reports an explicit incomplete projection budget instead of treating truncation as malformed or complete', () => {
+    const paths = Array.from({ length: 101 }, (_, index) => `public/app/features/reports/report-${String(index).padStart(3, '0')}.js`);
+    const advisory = frontendAdvisory(paths);
+
+    expect(advisory.matchedSourceCount).toBe(101);
+    expect(advisory.matchedSources).toHaveLength(100);
+    expect(advisory.matchedSourcesTruncated).toBe(true);
+    expect(advisory.selectionComplete).toBe(false);
+    expect(projectFrontendAdvisory(advisory)).toEqual({
+      valid: false,
+      error: 'frontend-advisory-budget',
+      selectionComplete: false
+    });
+
+    const fakeCommand = structuredClone(advisory);
+    fakeCommand.commands[0].command += ' ; echo unsafe';
+    expect(projectFrontendAdvisory(fakeCommand)).toEqual({ valid: false, error: 'malformed-frontend-advisory' });
+  });
+
+  test('keeps every registered suggestion target and Playwright config present without running a browser', () => {
+    const advisory = frontendAdvisory(['public/index.css']);
+
+    for (const suggestedCommand of advisory.commands) {
+      const args = suggestedCommand.command.split(' ');
+      const config = args.find(argument => argument.startsWith('--config='));
+      expect(config).toBeDefined();
+      expect(fs.existsSync(path.resolve(__dirname, '..', config.slice('--config='.length)))).toBe(true);
+      for (const spec of args.filter(argument => argument.startsWith('tests/'))) {
+        expect(fs.existsSync(path.resolve(__dirname, '..', spec))).toBe(true);
+      }
+    }
+  });
+
+  test('pins base and commit OIDs before diff and preimage reads', () => {
+    const repo = createTempGitRepo();
+    const calls = [];
+    const recordingGit = (args, cwd, encoding) => {
+      calls.push([...args]);
+      return repo.git(args, cwd, encoding);
+    };
+
+    analyzeChangeImpact({
+      base: repo.baseOid,
+      commit: repo.headOid,
+      cwd: repo.dir,
+      git: recordingGit,
+      changedFiles: ['public/app/features/overview/live-camera.js']
+    });
+
+    expect(calls.slice(0, 2)).toEqual([
+      ['rev-parse', '--verify', `${repo.baseOid}^{commit}`],
+      ['rev-parse', '--verify', `${repo.headOid}^{commit}`]
+    ]);
+    expect(calls.some(args => args[0] === 'cat-file' && args[2] === `${repo.baseOid}:public/app/features/overview/live-camera.js`)).toBe(true);
+    expect(calls.some(args => args[0] === 'cat-file' && args[2] === `${repo.headOid}:public/app/features/overview/live-camera.js`)).toBe(true);
   });
 
   test('controlled git environment does not inherit host environment overrides', () => {

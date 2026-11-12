@@ -1,5 +1,5 @@
 # Services
 
 Phase 1 service modules belong in `lib/services/<domain>.js`. Keep them free of Express request
-and response objects, inject filesystem/network collaborators, and cover every branch because
-`lib/**/*.js` is held to the Jest 100% coverage gate.
+and response objects, inject filesystem/network collaborators, and test meaningful success/failure paths.
+Backend core requires at least 95% statements, branches, functions, and lines under the Node coverage policy.

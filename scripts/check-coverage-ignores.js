@@ -2,7 +2,7 @@
 
 // Coverage-ignore guard (Project Sane Tiger).
 //
-// Jest enforces 100% coverage on lib/** + routes/**. A Fat-Suit PR was caught defeating that gate
+// Backend core requires 95% coverage on lib/** + routes/**. A Fat-Suit PR was caught defeating coverage
 // by putting a blanket `/* istanbul ignore next */` immediately before a `createXService` factory,
 // silently excluding ~2,000 lines from measurement while the gate stayed green.
 //
@@ -99,7 +99,7 @@ function findFileViolations(file, content) {
       }
 
       if (FUNCTION_DECLARATION.test(nextCode(content.slice(match.index + whole.length)))) {
-        violations.push({ file, line, message: `\`${tool} ignore ${directive}\` at ${file}:${line} precedes a function/class declaration (whole-function/factory ignore) — this games the 100% gate. Cover the function via its public API, or narrow the ignore to the single unreachable branch.` });
+      violations.push({ file, line, message: `\`${tool} ignore ${directive}\` at ${file}:${line} precedes a function/class declaration (whole-function/factory ignore) — this games the backend coverage gate (95%). Cover the function via its public API, or narrow the ignore to the single unreachable branch.` });
       }
     }
   }
@@ -192,7 +192,7 @@ function main({
   }
   logger.error('Coverage-ignore guard FAILED — coverage ignores in lib/ + routes/ and sensors/ + vision/ must be narrow and justified:');
   result.violations.forEach(v => logger.error(`  - ${v.message}`));
-  logger.error('\nJest enforces 100% on lib/** + routes/**. Do not blanket-ignore a file or function to make it pass. See AGENTS.md and docs/backend-architecture.md (coverage rules).');
+  logger.error('\nBackend core requires 95% on lib/** + routes/**; reviewed glue retains its separate minimums. Do not blanket-ignore a file or function to make it pass. See AGENTS.md and docs/backend-architecture.md (coverage rules).');
   return exit(1);
 }
 

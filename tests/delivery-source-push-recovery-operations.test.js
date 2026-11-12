@@ -143,6 +143,77 @@ describe('source push recovery public-operation components', () => {
       endpoint.includes('/git/ref/heads/'))).toBe(true);
   });
 
+  test('ignores fractional observational capture metrics while preserving other candidate fields', async () => {
+    const value = fixture(); value.enter();
+    const captures = [];
+    const candidateFields = {
+      ...value.candidate,
+      execution: { path: '/usr/bin/node', entries: [{ path: 'source.js', digest: 'stable-source-entry' }] },
+      accounting: { sourceFiles: 3, inputBytes: 127 },
+      environment: { runtime: 'node', platform: 'linux' }
+    };
+    const capture = () => {
+      const captureIndex = captures.length + 1;
+      const captureMetrics = { durationMs: captureIndex + 0.125,
+        phases: { inventoryMs: captureIndex / 5, hashingMs: captureIndex / 7 }, reportId: `capture-${captureIndex}` };
+      captures.push(captureMetrics);
+      return { ...candidateFields, captureMetrics };
+    };
+    const commonEntries = fs.readdirSync(value.common).sort();
+    const registryEntries = fs.readdirSync(value.predecessor.journal.registry.path).sort();
+
+    const result = await value.orchestration(undefined, { capture }).recoveryPlan(value.planOptions());
+
+    expect(captures).toHaveLength(11);
+    expect(new Set(captures.map(metrics => metrics.reportId)).size).toBeGreaterThan(1);
+    expect(captures.every(metrics => !Number.isInteger(metrics.durationMs))).toBe(true);
+    expect(result).toMatchObject({ ok: true, authority: false, approvalRequired: true, journalReadOnly: true });
+    expect(fs.existsSync(value.outputPath)).toBe(true);
+    expect(fs.readdirSync(value.common).sort()).toEqual(commonEntries);
+    expect(fs.readdirSync(value.predecessor.journal.registry.path).sort()).toEqual(registryEntries);
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.store.path, `${value.predecessorId}.json`)))
+      .toEqual(value.oldFiles.operation);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.registry.path,
+      `${value.predecessorId}.locator`, 'binding.json'))).toEqual(value.oldFiles.locator);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.registry.path,
+      `${value.predecessor.journal.scopeId}.lock`, 'owner.json'))).toEqual(value.oldFiles.reservation);
+    expect(() => canonicalBytes({ authoritativeDurationMs: 1.25 })).toThrow('Invalid recovery encoding.');
+  });
+
+  test.each([
+    ['execution path', candidate => { candidate.execution.path = '/opt/other-node'; }],
+    ['execution entries', candidate => { candidate.execution.entries[0].path = 'other-source.js'; }],
+    ['accounting', candidate => { candidate.accounting.inputBytes += 1; }]
+  ])('refuses %s drift on the final candidate capture without writing a plan', async (_field, drift) => {
+    const value = fixture(); value.enter();
+    let captureCount = 0;
+    const capture = () => {
+      captureCount++;
+      const candidate = { ...value.candidate,
+        execution: { path: '/usr/bin/node', entries: [{ path: 'source.js', digest: 'stable-source-entry' }] },
+        accounting: { sourceFiles: 3, inputBytes: 127 },
+        environment: { runtime: 'node', platform: 'linux' } };
+      // Capture 11 is the planner's final candidate comparison, after the last remote/native fences.
+      if (captureCount === 11) drift(candidate);
+      return { ...candidate, captureMetrics: { durationMs: captureCount + 0.125,
+        phases: { inventoryMs: captureCount / 5, hashingMs: captureCount / 7 } } };
+    };
+
+    await expect(value.orchestration(undefined, { capture }).recoveryPlan(value.planOptions()))
+      .rejects.toMatchObject({ sourceCategory: 'receipt' });
+
+    expect(captureCount).toBe(11);
+    expect(fs.existsSync(value.outputPath)).toBe(false);
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.store.path, `${value.predecessorId}.json`)))
+      .toEqual(value.oldFiles.operation);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.registry.path,
+      `${value.predecessorId}.locator`, 'binding.json'))).toEqual(value.oldFiles.locator);
+    expect(fs.readFileSync(path.join(value.predecessor.journal.registry.path,
+      `${value.predecessor.journal.scopeId}.lock`, 'owner.json'))).toEqual(value.oldFiles.reservation);
+  });
+
   test('passes original private Bounds and fixed auth phases through the recovery operation seam', async () => {
     const value = fixture(); value.enter();
     const planner = value.orchestration();
@@ -229,10 +300,8 @@ describe('source push recovery public-operation components', () => {
     await expect(api.recoverPush({ planPath: value.outputPath,
       planInput: privateFileIdentity(value.outputPath, 262144), ...approvalFiles })).rejects.toBeDefined();
     expect(handoffCalls).toBe(0);
-    if (drift === 'hook') {
-      expect(value.getHookChecks()).toBeGreaterThan(0);
-      expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
-    }
+    expect(value.getHookChecks() > 0).toBe(drift !== 'review');
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
     expect(value.journal.inspectCurrentPush(value.predecessorId).operation.operationId).toBe(value.predecessorId);
   });
 

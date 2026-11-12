@@ -7,6 +7,7 @@ const { ALL_STAGE_COMMANDS } = require('../local-ci/command-manifest');
 const { EXECUTION_SOURCE_INVENTORY } = require('../../lib/source-ownership');
 const residentInventory = require('../local-ci/resident-consumer-manifest.json');
 const { sourceContractInventory } = require('../../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+const { frontendAdvisory } = require('./frontend-journeys');
 
 const CONTROLLED_GIT_ENV = Object.freeze({
   GIT_CONFIG_NOSYSTEM: '1',
@@ -280,6 +281,7 @@ function analyzeChangeImpact({
     base: resolvedBaseOid,
     commit: resolvedCommitOid,
     changedFiles: files,
+    frontendAdvisory: frontendAdvisory(files),
     impactedCategories: [...impactedCategoriesSet].sort(),
     bindings,
     unassessedPaths,

@@ -118,6 +118,7 @@ function realFixture(kind) {
   if (x > 7) s++; else s--;
   if (x > 8) s++; else s--;
   if (x === 42) s++; else s--;
+  if (x === 43) s++; else s--;
   return s;
 };`
     : 'module.exports = () => 1;';
@@ -172,7 +173,7 @@ test('real Jest ignored consequent leaves one synthetic else counter: uncovered 
   })]);
   expect(Object.values(data.b)).toEqual([[0]]);
   expect(failed.exitCode).toBe(1);
-  expect(failed.evaluation.errors).toContain('COVERAGE_THRESHOLD: backend.branches 0 < 100');
+  expect(failed.evaluation.errors).toContain('COVERAGE_THRESHOLD: backend.branches 0 < 95');
   expect(failed.evaluation.groups.backend.summary.branches).toMatchObject({ total: 1, covered: 0 });
   expect(failed.evaluation.groups.expanded.pass).toBe(false);
   expect(fs.existsSync(path.join(root, 'coverage/node-policy.json'))).toBe(false);

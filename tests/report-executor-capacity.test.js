@@ -161,61 +161,116 @@ describe('report-executor-capacity', () => {
   });
 
   test('ignored SIGTERM: grace expiry sends SIGKILL and slot is freed only after actual exit', async () => {
-    let killCalls = [];
-    let childInstance = null;
+    jest.useFakeTimers();
 
-    const mockFork = () => {
-      const child = new EventEmitter();
-      child.exitCode = null;
-      child.signalCode = null;
-      child.killed = false;
-      child.send = jest.fn();
-      child.kill = jest.fn((sig) => {
-        killCalls.push(sig);
-        child.killed = true;
-      });
-      childInstance = child;
-      return child;
+    const killCalls = [];
+    const children = [];
+    const settlements = [];
+    let supervisor;
+
+    const trackSettlement = (promise) => {
+      const state = { settled: false, value: undefined, error: undefined };
+      const settled = promise.then(
+        value => { state.settled = true; state.value = value; },
+        error => { state.settled = true; state.error = error; }
+      );
+      settlements.push(settled);
+      return state;
     };
 
-    const supervisor = createReportSupervisor({
-      fs,
-      path,
-      spoolRoot: tempDir,
-      fork: mockFork,
-      wallBudgetMs: 50,
-      gracePeriodMs: 100
-    });
+    try {
+      const mockFork = () => {
+        const child = new EventEmitter();
+        child.exitCode = null;
+        child.signalCode = null;
+        child.killed = false;
+        child.send = jest.fn();
+        child.kill = jest.fn((sig) => {
+          killCalls.push(sig);
+          child.killed = true;
+        });
+        children.push(child);
+        return child;
+      };
 
-    const jobPromise = supervisor.generateLatestReport({
-      scope: { id: 'scope-kill', kind: 'enclosure' },
-      reportId: 'rep-kill'
-    });
+      supervisor = createReportSupervisor({
+        fs,
+        path,
+        spoolRoot: tempDir,
+        fork: mockFork,
+        wallBudgetMs: 50,
+        gracePeriodMs: 100
+      });
 
-    // Wait past wall timeout (50ms)
-    // @hygiene-exempt: fixed-sleep (wall timeout timer expiration)
-    await new Promise((r) => setTimeout(r, 60));
-    expect(killCalls).toContain('SIGTERM');
+      const jobState = trackSettlement(supervisor.generateLatestReport({
+        scope: { id: 'scope-kill', kind: 'enclosure' },
+        reportId: 'rep-kill'
+      }));
+      const childInstance = children[0];
 
-    // Wait past grace period (100ms)
-    // @hygiene-exempt: fixed-sleep (grace period timer expiration for SIGKILL escalation)
-    await new Promise((r) => setTimeout(r, 120));
-    expect(killCalls).toContain('SIGKILL');
+      // The wall deadline is exact: no termination before 50ms.
+      await jest.advanceTimersByTimeAsync(49);
+      expect(killCalls).toEqual([]);
+      expect(jobState.settled).toBe(false);
 
-    // Slot is still locked because child hasn't exited!
-    await expect(
-      supervisor.generateLatestReport({
+      // At the deadline the supervisor sends SIGTERM, but grace has not elapsed.
+      await jest.advanceTimersByTimeAsync(1);
+      expect(killCalls).toEqual(['SIGTERM']);
+      expect(jobState.settled).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(99);
+      expect(killCalls).toEqual(['SIGTERM']);
+      expect(jobState.settled).toBe(false);
+
+      // The grace boundary escalates to SIGKILL without assuming process exit.
+      await jest.advanceTimersByTimeAsync(1);
+      expect(killCalls).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(jobState.settled).toBe(false);
+
+      // Neither scope lock nor generation capacity is released by signaling alone.
+      await expect(supervisor.generateLatestReport({
         scope: { id: 'scope-kill', kind: 'enclosure' },
         reportId: 'rep-new'
-      })
-    ).rejects.toMatchObject({ code: 'REPORT_GENERATION_IN_PROGRESS' });
+      })).rejects.toMatchObject({ code: 'REPORT_GENERATION_IN_PROGRESS' });
+      await expect(supervisor.generateLatestReport({
+        scope: { id: 'scope-other', kind: 'enclosure' },
+        reportId: 'rep-other'
+      })).rejects.toMatchObject({ code: 'REPORT_GENERATION_BUSY' });
 
-    // Child finally exits after SIGKILL
-    childInstance.exitCode = 137;
-    childInstance.signalCode = 'SIGKILL';
-    childInstance.emit('exit', 137, 'SIGKILL');
+      // SIGKILL is only a request: actual child exit settles the timeout and releases both locks.
+      childInstance.exitCode = 137;
+      childInstance.signalCode = 'SIGKILL';
+      childInstance.emit('exit', 137, 'SIGKILL');
+      await Promise.all(settlements);
+      expect(jobState.error).toMatchObject({ code: 'REPORT_TIMEOUT' });
 
-    await expect(jobPromise).rejects.toMatchObject({ code: 'REPORT_TIMEOUT' });
+      // Reacquiring the same scope starts a new worker, proving capacity and scope locks were freed.
+      const reacquiredState = trackSettlement(supervisor.generateLatestReport({
+        scope: { id: 'scope-kill', kind: 'enclosure' },
+        reportId: 'rep-reacquired'
+      }));
+      expect(children).toHaveLength(2);
+      const reacquiredChild = children[1];
+      reacquiredChild.exitCode = 1;
+      reacquiredChild.emit('exit', 1, null);
+      await Promise.all(settlements);
+      expect(reacquiredState.error).toMatchObject({ code: 'REPORT_PROCESS_CRASHED' });
+    } finally {
+      try {
+        // Ensure every child owned by this test exits before stopping the supervisor.
+        for (const child of children) {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.exitCode = 137;
+            child.signalCode = 'SIGKILL';
+            child.emit('exit', 137, 'SIGKILL');
+          }
+        }
+        await Promise.all(settlements);
+        if (supervisor) await supervisor.stop();
+      } finally {
+        jest.useRealTimers();
+      }
+    }
   });
 
   test('enforces scope presence and decode queue capacity limit', async () => {

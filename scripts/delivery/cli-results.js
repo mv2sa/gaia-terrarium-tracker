@@ -4,6 +4,8 @@ const path = require('path');
 const { projectAllocationStatus } = require('./source-allocation-guard');
 const { failureDiagnosticProperty, projectFailureDiagnostic } = require('./failure-diagnostic');
 const { resourceReadinessSummary, RESOURCE_REFUSAL_ACTIONS } = require('../local-ci/resource-readiness');
+const { projectGateTimingsResult } = require('../local-ci/gate-timings');
+const { projectFrontendAdvisory } = require('./frontend-journeys');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -236,6 +238,15 @@ function coordinatorDiagnostics(result) {
   }
   return safe;
 }
+
+function gateStatusTimings(result) {
+  let descriptor;
+  try { descriptor = Object.getOwnPropertyDescriptor(result, 'timings'); }
+  catch (_) { return projectGateTimingsResult(null); }
+  if (!descriptor) return undefined;
+  return projectGateTimingsResult(Object.hasOwn(descriptor, 'value') ? descriptor.value : null);
+}
+
 function gateStatusResult(result) {
   const flags = { authority: false, readOnly: true };
   if (!result || typeof result !== 'object' || result.status === 'refused') {
@@ -275,6 +286,8 @@ function gateStatusResult(result) {
     const summary = projectGateStatusFailureSummary(result.failureSummary, commandIds);
     if (summary) safe.failureSummary = summary;
   }
+  const timings = gateStatusTimings(result);
+  if (timings !== undefined) safe.timings = timings;
   return safe;
 }
 
@@ -360,6 +373,22 @@ function sanitizePreimageAvailability(proofs, comparisonRequired) {
   };
 }
 
+function frontendAdvisoryResult(result) {
+  if (!Object.hasOwn(result, 'frontendAdvisory')) return {};
+  const descriptor = Object.getOwnPropertyDescriptor(result, 'frontendAdvisory');
+  let projection;
+  try {
+    projection = descriptor && Object.hasOwn(descriptor, 'value')
+      ? projectFrontendAdvisory(descriptor.value) : null;
+  } catch (_) {
+    projection = null;
+  }
+  if (projection?.valid === true) return { frontendAdvisory: projection.value };
+  const error = projection?.error === 'frontend-advisory-budget'
+    ? 'frontend-advisory-budget' : 'malformed-frontend-advisory';
+  return { frontendAdvisory: { authority: false, selectionComplete: false, fullGateRequired: true, error } };
+}
+
 function changeImpactResult(result) {
   const flags = { authority: false, readOnly: true };
   if (!result || typeof result !== 'object') {
@@ -384,7 +413,8 @@ function changeImpactResult(result) {
     aggregateRequiredChecks: Array.isArray(result.aggregateRequiredChecks) ? [...result.aggregateRequiredChecks] : [],
     affectedCareSelections: result.affectedCareSelections || {},
     bindingRefreshRequired: Boolean(result.bindingRefreshRequired),
-    hasUnassessedImpact: Boolean(result.hasUnassessedImpact)
+    hasUnassessedImpact: Boolean(result.hasUnassessedImpact),
+    ...frontendAdvisoryResult(result)
   };
 }
 

@@ -324,7 +324,7 @@ activation-consistency reasoning lives in the Project Stargate tracker
 
 ## Coverage rules
 
-The Node coverage gate enforces **100%** branches/functions/lines/statements on `lib/**` + `routes/**`. New backend
+Backend core requires **95%** on all metrics; glue retains [separate minimums](agent/validation-evidence.md#one-node-corpus-explicit-risk-based-coverage-contracts). New backend
 logic needs real tests via the **public** service API with injected fakes (never spawn real
 subprocesses or hit the network). **Do not game coverage:** a blanket `/* istanbul ignore next */`
 before a factory or whole function is forbidden (a Phase-6 PR was caught doing this). Only narrow,

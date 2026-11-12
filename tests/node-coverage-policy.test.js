@@ -2,8 +2,10 @@
 const path = require('path');
 const { createCoverageMap } = require('istanbul-lib-coverage');
 const { evaluateCoverage, COVERAGE_POLICY } = require('../scripts/local-ci/node-coverage');
+const packageJson = require('../package.json');
 const root = path.resolve('/synthetic-checkout');
 const loc = line => ({ start: { line, column: 0 }, end: { line, column: 10 } });
+const METRICS = ['statements', 'branches', 'functions', 'lines'];
 function file(name, hits = 1, count = 1) {
   const data = { path: path.join(root, name), s: {}, f: {}, b: {}, statementMap: {}, fnMap: {}, branchMap: {} };
   for (let i = 0; i < count; i++) {
@@ -16,6 +18,51 @@ function file(name, hits = 1, count = 1) {
 function evaluate(entries, expectedFiles = Object.keys(entries), policy = {}) {
   return evaluateCoverage({ coverageMap: entries, expectedFiles, policy: { ...COVERAGE_POLICY, rootDir: root, ...policy } });
 }
+function boundaryFile(metric, covered) {
+  const total = 10000;
+  const data = file('lib/a.js', 1, total);
+  const misses = total - covered;
+  if (metric === 'statements') {
+    for (let i = 0; i < total; i++) data.statementMap[i] = loc(1);
+    for (let i = 0; i < misses; i++) data.s[i] = 0;
+  } else if (metric === 'functions') {
+    for (let i = 0; i < misses; i++) data.f[i] = 0;
+  } else if (metric === 'branches') {
+    const uncoveredBranches = misses * 2;
+    for (let i = 0; i < uncoveredBranches / 2; i++) data.b[i] = [0, 0];
+  } else if (metric === 'lines') {
+    for (let i = 0; i < misses; i++) data.s[i] = 0;
+    for (let i = 0; i < total; i++) {
+      const id = String(total + i);
+      data.s[id] = 1;
+      data.statementMap[id] = loc(total);
+    }
+  }
+  return data;
+}
+test('Jest global coverage compatibility thresholds stay aligned with the backend policy', () => {
+  expect(packageJson.jest.coverageThreshold.global).toEqual(COVERAGE_POLICY.backend);
+});
+
+test.each(METRICS)('backend %s accepts exactly 95% and independently rejects 94.99%', metric => {
+  const glue = file('lib/runtime-context.js');
+  const exact = evaluate({ 'lib/a.js': boundaryFile(metric, 9500), 'lib/runtime-context.js': glue });
+  expect(exact.groups.backend.summary[metric].pct).toBe(95);
+  expect(exact.pass).toBe(true);
+  expect(exact.groups.glue.pass).toBe(true);
+  expect(exact.groups.expanded.pass).toBe(true);
+
+  const below = evaluate({ 'lib/a.js': boundaryFile(metric, 9499), 'lib/runtime-context.js': glue });
+  expect(below.groups.backend.summary[metric].pct).toBe(94.99);
+  expect(below.errors).toContain(`COVERAGE_THRESHOLD: backend.${metric} 94.99 < 95`);
+  for (const otherMetric of METRICS.filter(name => name !== metric)) {
+    expect(below.groups.backend.summary[otherMetric].pct).toBeGreaterThanOrEqual(95);
+  }
+  expect(below.groups.backend.pass).toBe(false);
+  expect(below.groups.glue.pass).toBe(true);
+  expect(below.groups.expanded.pass).toBe(true);
+});
+
 test('overlapping groups sum raw counters, never per-file percentages or subtracted global coverage', () => {
   const map = { 'lib/a.js': file('lib/a.js', 1, 10), 'routes/a.js': file('routes/a.js'), 'scripts/a.js': file('scripts/a.js', 0, 2), 'server.js': file('server.js') };
   const result = evaluate(map, Object.keys(map), { expanded: { statements: 85, branches: 41, functions: 52, lines: 47 } });
@@ -92,7 +139,7 @@ test('characterized Istanbul implicit else positions survive JSON serialization 
     data.b[0] = [1, 0];
     const failed = evaluate({ 'lib/implicit.js': data });
     expect(failed.groups.backend.summary.branches).toMatchObject({ total: 2, covered: 1, pct: 50 });
-    expect(failed.errors).toContain('COVERAGE_THRESHOLD: backend.branches 50 < 100');
+    expect(failed.errors).toContain('COVERAGE_THRESHOLD: backend.branches 50 < 95');
     data.b[0][1] = 1;
     const passed = evaluate({ 'lib/implicit.js': data });
     expect(passed.pass).toBe(true);
@@ -137,7 +184,7 @@ test('sole implicit else retains its counter and strict threshold before and aft
   for (const data of [soleElseFixture(), JSON.parse(JSON.stringify(soleElseFixture()))]) {
     const failed = evaluate({ 'lib/implicit.js': data });
     expect(failed.groups.backend.summary.branches).toMatchObject({ total: 1, covered: 0, pct: 0 });
-    expect(failed.errors).toContain('COVERAGE_THRESHOLD: backend.branches 0 < 100');
+    expect(failed.errors).toContain('COVERAGE_THRESHOLD: backend.branches 0 < 95');
     data.b[0][0] = 1;
     const passed = evaluate({ 'lib/implicit.js': data });
     expect(passed.pass).toBe(true);

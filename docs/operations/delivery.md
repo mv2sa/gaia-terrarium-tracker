@@ -71,7 +71,10 @@ visual lanes. UI impact includes all canonical browser and visual commands; unkn
 is unassessed rather than green. Results identify selected tests, omitted stages and fixed non-authority
 flags. Failures retain bounded private summaries with exact command identities, pseudonymous test IDs,
 opaque evidence digests and cleanup certainty, never raw test errors or credentials. Read-only
-`gate status` exposes a failure summary only when it matches the selected terminal run.
+`gate status` exposes a failure summary only when it matches the selected terminal run. Its optional
+timing comparison reads retained historical success/failure summaries; it does not establish fresh
+acceptance or attribute command-duration sums to elapsed wall time. The impact report's frontend
+journey suggestions are likewise advisory; see [testing diagnostics](testing.md#advisory-browser-impact-and-retained-timings).
 
 Finish implementation, required tests, tracker/index metadata and generated artifacts before the
 full gate. Stage the complete intended candidate. Review the cumulative diff, then:

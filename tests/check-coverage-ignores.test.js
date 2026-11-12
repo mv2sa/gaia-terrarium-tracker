@@ -167,6 +167,8 @@ describe('coverage-ignore guard', () => {
       guard.main({ logger, exit, trackedFilesImpl: () => ['lib/services/x.js'], readFile: () => '/* istanbul ignore next -- r */\nfunction createXService(d) { return {}; }' });
       expect(exit).toHaveBeenCalledWith(1);
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('FAILED'));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('backend coverage gate (95%)'));
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Backend core requires 95%'));
     });
   });
 
