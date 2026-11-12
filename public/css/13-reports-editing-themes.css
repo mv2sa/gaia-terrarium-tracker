@@ -32,17 +32,6 @@
 }
 
 /* ─── Multi-Terrarium & Theming overrides ─── */
-@media (max-width: 768px) {
-  /* Preserve mobile content positions inside the shell-aligned header surface. */
-  .app-header { padding-inline: var(--space-1-25); }
-}
-
-/* The context column and subtitle share the page's horizontal axis. */
-.header-enclosure-context,
-.header-enclosure-row > p {
-  text-align: center;
-}
-
 .terrarium-switcher-label {
   display: block;
   font-size: var(--text-xs);
@@ -51,21 +40,6 @@
   text-transform: uppercase;
   color: var(--text-secondary);
   margin-bottom: var(--space-1);
-}
-
-/* Small phones keep status/date beside the mark above the full-width context.
-   Preserve text sizes and native targets; tighter spacing and untracked labels
-   leave room for the enclosure name and wrapped subtitle at 200% text. */
-@media (max-width: 480px) {
-  .app-header { padding-block: var(--space-3); gap: var(--space-2); }
-  .app-header:has(.date-picker-container:not([hidden])) > .header-status {
-    grid-column: 2;
-    grid-row: 1;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .app-header .status-item { padding-inline: var(--space-2); }
-  .app-header .terrarium-switcher-label { letter-spacing: normal; }
 }
 
 .terrarium-switcher-shell {
@@ -159,7 +133,7 @@
 }
 
 .terrarium-picker-panel {
-  /* Owned by the header, anchored below its complete context/status/date row. */
+  /* Owned by the header, anchored below its complete brand/context/date content. */
   position: absolute;
   top: calc(100% + var(--space-2));
   left: var(--space-5);

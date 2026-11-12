@@ -194,24 +194,9 @@
 }
 
 @media (max-width: 768px) {
-  .app-header {
-    padding: var(--space-3-75) var(--space-5);
-    gap: var(--space-3-75);
-    text-align: left;
-  }
-
-  .logo-text h1 { font-size: var(--text-lg); }
-
-  .header-status { flex-direction: column; align-items: stretch; gap: var(--space-3); }
-
-  .status-item { justify-content: center; padding: var(--space-1-5) var(--space-3); }
-
-  .date-picker-container { justify-content: center; }
-
   .glass-card { padding: var(--space-4); }
 
   .custom-date-input { flex-grow: 1; text-align: center; }
-  #date-select { min-height: var(--touch-target-min); }
 
   .app-layout {
     padding: var(--space-3-75);
@@ -266,22 +251,7 @@
   }
 }
 
-/* Short landscape keeps both global controls on one row when there is room for them. */
-@media (max-height: 500px) and (min-width: 480px) and (max-width: 768px) {
-  .header-status { flex-direction: row; align-items: center; }
-  .header-status .status-item { flex: 1 1 auto; }
-  .header-status .date-picker-container { flex: 1 1 auto; }
-}
-
 @media (max-width: 480px) {
-  .date-picker-container {
-    align-items: stretch;
-    flex-direction: column;
-    gap: var(--space-1-5);
-    width: 100%;
-    white-space: normal;
-  }
-
   .button-row {
     flex-direction: column;
     gap: var(--space-2);

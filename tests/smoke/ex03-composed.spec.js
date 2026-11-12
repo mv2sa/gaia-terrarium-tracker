@@ -71,11 +71,14 @@ test('composed fleet → paged timeline preserves every revision, real thumbnail
   const card = page.locator('[data-enclosure="fern-house"]');
   await expect(card).toContainText('27°C');
   await expect(card).toContainText('68%');
+  await expect(card.locator('.overview-camera .photo-details')).toHaveCount(0);
+  const overviewPhoto = card.locator('.overview-camera .evidence-image-button');
+  await expect(overviewPhoto).toHaveAccessibleName(/Open photo:.*File modified/);
+  await expect(overviewPhoto).toHaveAttribute('data-caption', /File modified/);
   await card.locator('.overview-probe-disclosure summary').click();
   await expect(card).toContainText('Forest floor');
   await card.locator('.overview-targets summary').click();
   await expect(card).toContainText('22°C');
-  await expect(card).toContainText('File modified');
   await expect(card.locator('img')).toHaveJSProperty('complete', true);
   await expect.poll(() => card.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   expect(await card.locator('img').evaluate(image => image.naturalWidth)).toBeLessThanOrEqual(512);

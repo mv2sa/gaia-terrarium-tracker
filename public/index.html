@@ -550,10 +550,6 @@
       <div id="terrarium-picker-list" class="terrarium-picker-list" role="listbox" aria-label="Choose enclosure"></div>
     </div>
     <div class="header-status">
-      <div class="status-item">
-        <span class="status-indicator online"></span>
-        <span class="status-label">Server Connected</span>
-      </div>
       <div class="date-picker-container" hidden>
         <input type="date" id="date-select" class="custom-date-input" aria-label="Select date" autocomplete="off" data-draft-policy="ignore">
       </div>
@@ -1183,6 +1179,7 @@
                   </details>
                   <div class="timelapse-actions-stack">
                     <button type="button" id="btn-generate-timelapse" class="btn primary full-width"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video</button>
+                    <span id="timelapse-render-status" class="timelapse-render-status" role="status" hidden></span>
                     <div id="timelapse-progress-container" class="data-report-progress-container" hidden>
                       <div class="data-report-progress-status">
                         <span class="data-report-progress-pct" id="timelapse-progress-pct">0%</span>
@@ -1234,9 +1231,6 @@
                     <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note"><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
                     <small id="timelapse-ffmpeg-note" class="section-desc">The file list uses original photos. Stabilization applies only to generated videos.</small>
                   </div>
-                </div>
-                <div class="timelapse-status-footer">
-                  <span id="timelapse-render-status" class="timelapse-render-status" role="status" hidden></span>
                 </div>
               </div>
             </div>

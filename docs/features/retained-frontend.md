@@ -52,8 +52,8 @@ Unzoned timestamps explicitly say **Timezone not recorded**. Manual-note cards a
 `features/observations/index.js` consumes neutral camera projections/manual notes;
 `features/uploads/index.js` consumes original media metadata without analysis polling.
 `features/settings/archive.js` owns the Owner-only bounded catalogue and scoped attachment links.
-Sensor Trends captures one request-time `as_of`, sends it to `/api/sensor-trends`, and uses the
-returned window as authority for environmental timing; it never requests retired `/api/trends`
+Sensor Trends captures one request-time `as_of`; [window semantics](trends-window.md) govern its
+`/api/sensor-trends` authority and environmental timing. It never requests retired `/api/trends`
 inference buckets. The old automated Reports, provider routing,
 vision review, detection, last-sighting and generated-care implementations are retired. Current
 deterministic Reports and optional Gemini review are separate capabilities. Former
@@ -120,9 +120,9 @@ reserve no space; render-state changes never stretch it. Its native summary reta
 visible keyboard focus and a 44px minimum tap target. Expanded fields keep their spacing; entered
 values survive close/reopen and remain part of generation requests even when closed. Blank fields
 keep the default selection.
-Timelapse uses spaced labelled switch rows, themed date/time fields, a contained video player, and
-one primary Generate action. Keeper uploads retain the gallery instruction without redundant
-analysis-status copy.
+Timelapse uses labelled switch rows, themed date/time fields, a contained player and one primary
+Generate action. One live status sits directly below Generate, before progress, player and
+downloads; hidden status leaves no gap. Uploads keep gallery instructions without analysis copy.
 
 The original EX-01 Data & Support placement was superseded by the
 [deterministic Reports workspace](reports-workspace.md). Its existing 3/7/14/30/90/365 presets,
@@ -140,10 +140,10 @@ only re-filter locally; nothing is saved to enclosure config or the browser. The
 Best floors, the per-filter All Photos gates, and the disposable quality cache that avoids
 re-decoding the same frames are specified in the
 [timelapse media quality contract](timelapse-media-quality.md).
-Rendering status distinguishes preparation from encoding and reports the server's additive quality
-counts, including unavailable frames omitted from output. While rendering is active, all timelapse
-generation inputs (source mode, output, downscale, crossfade, filter switches and sliders, and custom
-date/time fields) are locked (`disabled` and `aria-disabled="true"`) and the container exposes `aria-busy="true"`.
+Progress separates preparation/encoding; additive server quality counts include unavailable
+frames omitted from output. Active rendering locks all generation inputs (source mode, output,
+downscale, crossfade, filter switches/sliders and custom date/time) with `disabled` and
+`aria-disabled="true"`; the container exposes `aria-busy="true"`.
 A cancel action in the progress container allows keepers to abort in-flight rendering with a confirmation
 dialog, safely terminating the FFmpeg process, unlinking temporary scratch files, and resetting the UI to
 idle. Deleting a generated video uses `showConfirmDialog()` naming the specific file and confirming that

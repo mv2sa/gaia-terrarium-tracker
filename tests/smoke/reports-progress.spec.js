@@ -478,26 +478,36 @@ for (const fault of ['failed-progress', 'malformed-progress', 'failed-latest', '
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     await expect(page.locator('#reports-result')).toBeVisible();
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    let armed = false, failedReads = 0;
+    let armed = false, failedReads = 0, faultFlights = 0;
     const latestFault = fault.endsWith('latest');
     await page.route('**/api/reports/progress?**', async route => {
       if (!armed) return route.fallback();
-      if (!latestFault) {
-        if (fault.startsWith('failed')) await route.abort('failed');
-        else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
-        failedReads++;
-        return;
+      faultFlights++;
+      try {
+        if (!latestFault) {
+          if (fault.startsWith('failed')) await route.abort('failed');
+          else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
+          failedReads++;
+          return;
+        }
+        const url = new URL(route.request().url());
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ contract_version: 'keeper-report-progress-v2',
+          scope: { id: enclosure.id, kind: 'enclosure' }, report_id: url.searchParams.get('reportId'), status: 'saved' }) });
+      } finally {
+        faultFlights--;
       }
-      const url = new URL(route.request().url());
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ contract_version: 'keeper-report-progress-v2',
-        scope: { id: enclosure.id, kind: 'enclosure' }, report_id: url.searchParams.get('reportId'), status: 'saved' }) });
     });
     if (latestFault) await page.route('**/api/reports/latest?**', async route => {
       if (!armed) return route.fallback();
-      await new Promise(resolve => setTimeout(resolve, 300));
-      if (fault.startsWith('failed')) await route.abort('failed');
-      else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
-      failedReads++;
+      faultFlights++;
+      try {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        if (fault.startsWith('failed')) await route.abort('failed');
+        else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
+        failedReads++;
+      } finally {
+        faultFlights--;
+      }
     });
     await page.locator('#btn-generate-report').click();
     await page.locator('[data-tab="tab-overview"]').click();
@@ -535,6 +545,10 @@ for (const fault of ['failed-progress', 'malformed-progress', 'failed-latest', '
     expect(writes.hidden).toEqual([false]);
     expect(state.requests).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const manualCheckClock = new Date('2026-10-21T12:00:00Z');
+    await page.clock.install({ time: manualCheckClock });
+    await page.clock.pauseAt(new Date(manualCheckClock.getTime() + 1000));
+    await expect.poll(() => faultFlights).toBe(0);
     const generate = page.locator('#btn-generate-report');
     state.holdNextLatest();
     armed = false;

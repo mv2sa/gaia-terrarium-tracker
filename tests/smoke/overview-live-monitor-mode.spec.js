@@ -69,7 +69,13 @@ test('Overview live monitor mode starts the wall without a click', async ({ page
   for (const badge of await page.locator('[data-overview-live-badge]').all()) {
     await expect(badge).toBeVisible();
   }
-  await expect(page.locator('[data-overview-live]').first()).toHaveText('Stop live');
+  await expect(page.locator('[data-overview-live]').first()).toHaveText('Stop');
+  await expect(page.locator('.overview-camera-media [data-overview-live]:visible')).toHaveCount(0);
+  const stop = page.locator('[data-overview-live]').first();
+  await stop.focus(); await page.keyboard.press('Enter');
+  await expect(stop).toBeHidden();
+  await expect(page.locator('[data-overview-snapshot-frame] button').first()).toBeFocused();
+  await expect(page.locator('.overview-camera-media [data-overview-live]:visible')).toHaveCount(0);
   expect(fixture.liveRequests.length).toBeGreaterThanOrEqual(4);
   expect(fixture.errors).toEqual([]);
 });
@@ -100,7 +106,8 @@ test('Overview live monitor mode pauses from the indicator without breaking the 
   await expect(toggle).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveText('Resume');
-  await expect(page.locator('[data-overview-live]').first()).toHaveText('Go live');
+  await expect(page.locator('[data-overview-live]').first()).toHaveText('Play live view');
+  await expect(page.locator('[data-overview-live]:visible')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await toggle.click();

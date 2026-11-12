@@ -6,6 +6,8 @@
   --evidence-surface: rgba(5, 13, 5, 0.48);
   --evidence-loading-mark-size: 128px;
   --overview-preview-surface: #050d05;
+  --overview-play-size: 56px;
+  --overview-play-surface: rgba(5, 13, 5, 0.88);
 }
 
 .evidence-view-heading {
@@ -202,9 +204,22 @@
 }
 .overview-preview-placeholder[hidden],
 .overview-camera-snapshot [data-overview-preview-state] .evidence-thumbnail-error[hidden] { display: none; }
-.overview-live-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); min-height: var(--touch-target-min); }
-.overview-live-meta { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
-.overview-live-indicator { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); border: var(--space-hairline) solid color-mix(in srgb, var(--accent-neon) 60%, transparent); background: color-mix(in srgb, var(--accent-neon) 16%, transparent); color: var(--accent-neon); font: 700 var(--text-xs) var(--font-family); letter-spacing: 0.08em; flex: 0 0 auto; }
+.overview-camera-heading { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-target-min); margin-bottom: var(--space-2); }
+.overview-camera-heading h4 { flex: 0 0 auto; margin: 0; }
+.overview-camera-heading .evidence-source-state { display: block; margin-inline-start: 0; }
+.overview-camera-heading:has(.overview-live-bar:not([hidden])) [data-overview-camera-source="available"],
+.overview-camera-heading:has(.overview-live-bar:not([hidden])) [data-overview-camera-source="ok"] { display: none; }
+.overview-live-bar { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); flex: 1 1 auto; min-width: 0; min-height: var(--touch-target-min); }
+.overview-live-bar[hidden], .overview-live-toggle[hidden] { display: none; }
+.overview-camera-media > .overview-live-play { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: var(--overview-play-size); min-width: var(--touch-target-min); height: var(--overview-play-size); padding: 0; border-radius: var(--radius-circle); background: var(--overview-play-surface); border-color: var(--accent-cyan); color: var(--text-primary); }
+.overview-live-play .icon { font-size: var(--icon-lg); }
+.overview-live-play:hover { background: var(--overview-preview-surface); color: var(--accent-cyan); }
+.overview-camera-media:has(> .overview-live-play:not([hidden])) .evidence-thumbnail-error,
+.overview-camera-media:has(> .overview-live-play:not([hidden])) .overview-preview-placeholder { align-items: flex-end; }
+.overview-live-stop.btn.tertiary { min-width: var(--touch-target-min); min-height: var(--touch-target-min); padding: var(--space-1); border: 0; background: none; color: var(--accent-danger); font-weight: 700; }
+.overview-live-stop:hover { text-decoration: underline; }
+.overview-live-meta { display: flex; align-items: center; gap: var(--space-1); flex: 0 1 auto; min-width: 0; }
+.overview-live-indicator { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-neon); font: 700 var(--text-xs) var(--font-family); letter-spacing: 0.08em; flex: 0 0 auto; }
 .overview-live-indicator::before { content: '●'; }
 .overview-live-time { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Never wrap: the Owner's Settings shortcut only appears once the live badge/time are cleared, so
@@ -212,8 +227,8 @@
 .overview-live-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--space-2); flex: 0 0 auto; }
 /* The global `@media (max-width: 480px) .btn { width: 100% }` rule would stretch these into two
    overflowing full-width buttons; the live actions size to their content instead. */
-.overview-live-actions .btn { width: auto; }
-.overview-live-toggle, .overview-live-settings { flex: 0 0 auto; }
+.overview-live-actions .btn { width: auto; min-height: var(--touch-target-min); }
+.overview-live-toggle, .overview-live-settings { flex: 0 0 auto; min-height: var(--touch-target-min); }
 .overview-live-status { margin: var(--space-3) 0 0; padding: var(--space-3); border-radius: var(--radius-md); border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 45%, transparent); background: color-mix(in srgb, var(--accent-warning) 10%, transparent); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; max-width: 62ch; text-wrap: pretty; }
 .overview-live-status[hidden] { display: none; }
 /* IR-06 live monitor mode: the Overview wall indicator with a pause control. Cyan is the

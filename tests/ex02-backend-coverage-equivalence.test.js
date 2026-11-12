@@ -37,13 +37,19 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     expect(persistBaseline).not.toHaveBeenCalled();
   });
 
-  test('unbound trend resolver defaults to UTC civil boundaries, not the machine local timezone', () => {
+  test('unbound trend resolver defaults to UTC rolling and historical civil boundaries, not machine local time', () => {
     expect(resolveInstallationTimezone()).toBe('Etc/UTC');
     const resolver = createTrendWindowResolver({ now: () => Date.parse('2026-09-07T23:30:00.000Z') });
     expect(resolver.getTimezone()).toBe('Etc/UTC');
     expect(resolver.resolve({ range: '1d' })).toMatchObject({
       timezone: 'Etc/UTC', selected_date: '2026-09-07',
-      start_at: '2026-09-07T00:00:00.000Z', end_at: '2026-09-08T00:00:00.000Z', duration_ms: 86400000
+      start_at: '2026-09-06T23:30:00.000Z', end_at: '2026-09-07T23:30:00.000Z', duration_ms: 86400000,
+      mode: 'rolling_24h', is_rolling: true
+    });
+    expect(resolver.resolve({ range: '1d', date: '2026-09-06' })).toMatchObject({
+      timezone: 'Etc/UTC', selected_date: '2026-09-06',
+      start_at: '2026-09-06T00:00:00.000Z', end_at: '2026-09-07T00:00:00.000Z', duration_ms: 86400000,
+      mode: 'calendar_day', is_rolling: false
     });
   });
 

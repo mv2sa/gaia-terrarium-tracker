@@ -134,7 +134,7 @@ describe('sensors service loadRestoredCacheWindowAsync and yield pathways', () =
     let yieldCount = 0;
     // 1. With referenceZoneId present
     const withRef = await service.loadSensorHistoryWindow({
-      query: { as_of: '2026-06-19T12:00:00.000Z', range: '1d' },
+      query: { as_of: '2026-06-20T12:00:00.000Z', date: '2026-06-19', range: '1d' },
       tPaths: { terrarium: { id: 'no-sensor-encl', has_sensors: false } },
       referenceZoneId: 'ambient-room',
       yieldEventLoop: async () => { yieldCount++; }
@@ -150,7 +150,7 @@ describe('sensors service loadRestoredCacheWindowAsync and yield pathways', () =
 
     // 2. Without referenceZone (includeReference: false -> !refZoneId on lines 739, 742)
     const withoutRef = await service.loadSensorHistoryWindow({
-      query: { as_of: '2026-06-19T12:00:00.000Z', range: '1d' },
+      query: { as_of: '2026-06-20T12:00:00.000Z', date: '2026-06-19', range: '1d' },
       tPaths: { terrarium: { id: 'no-sensor-encl', has_sensors: false } },
       includeReference: false,
       yieldEventLoop: async () => {}

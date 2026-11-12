@@ -34,8 +34,19 @@ test('V2 uses captured sensor-window identity, overnight carry-in and canonical 
   const sensors = createSensorsService({ trendWindowResolver: resolver });
   expect(result.window).toEqual(sensors.serializeSensorWindow(window));
   expect(result.comparison.window).toEqual(sensors.serializeSensorWindow(window.comparison));
+  expect(result.window).toMatchObject({
+    mode: 'rolling_24h',
+    is_rolling: true,
+    selected_date: '2026-06-19',
+    start_at: '2026-06-18T14:30:00.000Z',
+    end_at: asOf
+  });
   expect(result.events.some(event => event.ends_at === '2026-06-19T04:00:00.000Z')).toBe(true);
   expect(result.comparison.events.length).toBeGreaterThan(0);
+
+  const explicitToday = service.environmentEvents({ query: v2({ date: '2026-06-19', comparison: 'previous_day' }), tPaths });
+  expect(explicitToday.window).toEqual(result.window);
+  expect(explicitToday.events).toEqual(result.events);
 });
 
 test.each([

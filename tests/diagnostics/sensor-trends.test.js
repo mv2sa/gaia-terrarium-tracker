@@ -116,20 +116,20 @@ describe('sensor-trends', () => {
       });
 
       const history = [
-        { timestamp: '2026-06-18T23:59:59.999Z', probes: { Top: { temp_c: 20 } } }, // before window
-        { timestamp: '2026-06-19T00:00:00.000Z', probes: { Top: { temp_c: 21 } }, }, // exact start (in)
-        { timestamp: '2026-06-19T18:00:00.000Z', probes: { Top: { temp_c: 22 } } }, // in
-        { timestamp: '2026-06-20T00:00:00.000Z', probes: { Top: { temp_c: 23 } } }  // exact end (out)
+        { timestamp: '2026-06-18T11:59:59.999Z', probes: { Top: { temp_c: 20 } } }, // before window
+        { timestamp: '2026-06-18T12:00:00.000Z', probes: { Top: { temp_c: 21 } } }, // exact start (in)
+        { timestamp: '2026-06-19T11:59:59.999Z', probes: { Top: { temp_c: 22 } } }, // in
+        { timestamp: '2026-06-19T12:00:00.000Z', probes: { Top: { temp_c: 23 } } }  // exact end (out)
       ];
 
       const filtered = sensorTrendsLib.filterSensorHistoryForWindow(history, window);
       expect(filtered).toHaveLength(2);
-      expect(filtered[0].timestamp).toBe('2026-06-19T00:00:00.000Z');
-      expect(filtered[1].timestamp).toBe('2026-06-19T18:00:00.000Z');
+      expect(filtered[0].timestamp).toBe('2026-06-18T12:00:00.000Z');
+      expect(filtered[1].timestamp).toBe('2026-06-19T11:59:59.999Z');
 
     });
 
-    test('aggregateSensorTrendsForWindow computes structured current-day calendar buckets', () => {
+    test('aggregateSensorTrendsForWindow computes structured current rolling-window buckets', () => {
       const window = resolveTrendWindow({
         range: '1d',
         asOf: '2026-06-19T12:00:00.000Z',
@@ -146,8 +146,8 @@ describe('sensor-trends', () => {
       ];
 
       const res = sensorTrendsLib.aggregateSensorTrendsForWindow(terr, ambient, window);
-      expect(res.window.is_rolling).toBe(false);
-      expect(res.window.mode).toBe('calendar_day');
+      expect(res.window.is_rolling).toBe(true);
+      expect(res.window.mode).toBe('rolling_24h');
       expect(res.buckets).toHaveLength(24);
 
       const firstBucket = res.buckets.find(b => b.starts_at === '2026-06-19T00:00:00.000Z');
@@ -170,16 +170,17 @@ describe('sensor-trends', () => {
         contract_version: 'sensor-history-v2',
         probe_series: [{ series_id: 'probe-top', recorded_label: 'Top', name: 'Top Basking' }],
         rows: [
+          { observed_at_utc: '2026-06-18T12:00:00.000Z', readings: { 'probe-top': { temp_c: 24, humidity_pct: 50 } } }, // exact start (in)
           { observed_at_utc: '2026-06-19T00:30:00.000Z', readings: { 'probe-top': { temp_c: 25, humidity_pct: 50 } } },
           { ts: '2026-06-19T11:00:00.000Z', readings: { 'probe-top': { temp_c: 27, humidity_pct: 45 } } },
-          { timestamp: '2026-06-20T00:00:00.000Z', readings: { 'probe-top': { temp_c: 28, humidity_pct: 40 } } } // out of window
+          { timestamp: '2026-06-19T12:00:00.000Z', readings: { 'probe-top': { temp_c: 28, humidity_pct: 40 } } } // exact end (out)
         ]
       };
 
       const filtered = sensorTrendsLib.filterSensorHistoryForWindow(envelope, window);
       expect(filtered.contract_version).toBe('sensor-history-v2');
       expect(filtered.probe_series).toEqual(envelope.probe_series);
-      expect(filtered.rows).toHaveLength(2);
+      expect(filtered.rows).toHaveLength(3);
 
       // filterSensorHistoryForWindow edge branches
       expect(sensorTrendsLib.filterSensorHistoryForWindow(null, null)).toBeNull();
@@ -260,7 +261,7 @@ describe('sensor-trends', () => {
 
       // format v2 without probe_series in terrarium payload
       const rawRows = [
-        { timestamp: '2026-06-19T12:30:00.000Z', probes: { Floor: { temp_c: 22 } } }
+        { timestamp: '2026-06-19T11:30:00.000Z', heater_active: false, probes: { Floor: { temp_c: 22 } } }
       ];
       const resDescMap = sensorTrendsLib.aggregateSensorTrendsForWindow(rawRows, [], window, {
         format: 'v2',

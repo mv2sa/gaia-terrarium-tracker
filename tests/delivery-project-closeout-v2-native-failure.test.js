@@ -8,6 +8,7 @@ const { createProjectCloseoutStore } = require('../scripts/delivery/project-clos
 const { PROFILE_COMMAND_IDS, PROFILE_FAILURE_RECORD_NAME } = require('../scripts/delivery/project-closeout-profile');
 const { createProjectCloseoutFixture } = require('./helpers/delivery-project-closeout-v2');
 const { closeoutFixtureSourceFiles } = require('./helpers/delivery-project-closeout-v2-source');
+const { preparedToolsetRepository } = require('./helpers/prepared-toolset-repository');
 
 jest.setTimeout(300000);
 
@@ -16,17 +17,6 @@ const roots = [];
 afterEach(() => {
   roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true }));
 });
-
-function preparedToolsetRepository() {
-  const toolRoot = path.resolve(process.execPath, '../../..');
-  const gitdirFile = path.join(path.dirname(toolRoot), 'gitdir');
-  const worktreeGitFile = fs.readFileSync(gitdirFile, 'utf8').trim();
-  if (!path.isAbsolute(worktreeGitFile) || path.normalize(worktreeGitFile) !== worktreeGitFile ||
-      path.basename(worktreeGitFile) !== '.git') throw new Error('Prepared toolset worktree binding is invalid.');
-  const root = path.dirname(worktreeGitFile);
-  if (fs.realpathSync(root) !== root) throw new Error('Prepared toolset repository is noncanonical.');
-  return root;
-}
 
 function closeoutWorkerSource({ workerModule, acceptanceModule, snapshotModule, snapshotProcessModule, privateModule,
   storeModule, profileModule, diagnosticModule, helperRoot }) {

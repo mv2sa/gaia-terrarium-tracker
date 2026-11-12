@@ -942,9 +942,12 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       const smokeSpecs = findSpecFiles('tests/smoke');
       const activeSmokeSpecs = smokeSpecs.filter(file => !file.endsWith('settings-followup.spec.js'));
 
-      // 42 active smoke specs include the seven browser-only UI specs: first-run-checklist, header-alignment,
-      // idle-return, overview-summary, reports-layout, settings-layout, and trends-layout.
-      expect(activeSmokeSpecs.length).toBe(42);
+      // 44 active smoke specs include the seven browser-only UI specs plus the rolling-window and
+      // timelapse-error-placement coverage.
+      expect(activeSmokeSpecs.length).toBe(44);
+      const activeSmokeSpecNames = activeSmokeSpecs.map(file => path.basename(file));
+      expect(activeSmokeSpecNames).toContain('trends-rolling-window.spec.js');
+      expect(activeSmokeSpecNames).toContain('timelapse-error-placement.spec.js');
 
       const browserExclusion = validateBrowserStageExclusion(repoRoot);
       expect(browserExclusion.ok).toBe(true);

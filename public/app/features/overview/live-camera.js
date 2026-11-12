@@ -1,7 +1,7 @@
 // Project Iris IR-03: the Overview card's opt-in live camera view.
 //
 // The live feed never autoplays. Each enclosure's card shows its existing saved snapshot and
-// makes no camera request until the keeper activates that card's Go live control, which starts a
+// makes no camera request until the keeper activates that card's play control, which starts a
 // bounded same-origin snapshot poll (`GET /api/cameras/:terrariumId/live`). Activation is per
 // enclosure: starting one card never touches another, and every session tears down on tab
 // blur/hidden/leave, modal switch, enclosure switch, and after an idle timeout. A failed live
@@ -9,6 +9,7 @@
 //
 // The browser never contacts the camera: the URL below is a same-origin `/api/...` proxy path.
 import { escapeAttr } from '../../domain/html-escape.js';
+import { renderIcon } from '../../../components.js';
 import { isAppIdle } from '../../core/idle-return.js';
 import { displayClockOptions } from '../../core/clock-preference.js';
 
@@ -126,24 +127,25 @@ function liveFailureCopy(code) {
 
 // ── Card markup ────────────────────────────────────────────────────────────────────────
 
+export function overviewLivePlayMarkup(ctx, item = {}) {
+  if (!liveCameraEnabled(ctx, item)) return '';
+  const { id, name } = item.terrarium;
+  return `<button type="button" class="btn secondary overview-live-toggle overview-live-play" data-overview-live data-terrarium="${escapeAttr(id)}" aria-pressed="false" aria-label="Play live view for ${escapeAttr(name || id)}"${monitorEnabled ? ' hidden' : ''}>${renderIcon('play')}<span class="visually-hidden">Play live view</span></button>`;
+}
+
 export function overviewLiveControlsMarkup(ctx, item = {}) {
   if (!liveCameraEnabled(ctx, item)) return '';
   const enclosure = item.terrarium || {};
   const id = enclosure.id;
   const title = enclosure.name || id;
-  // Monitor mode owns the auto-start: when it is on, the tile offers no Go live control (the wall
-  // starts it), and the bar stays out of the way until the tile is live or has an honest fallback.
-  // The hidden button stays in the DOM because eligible-tile discovery and re-render sync key on
-  // `[data-overview-live]`.
-  const monitorOwned = monitorEnabled ? ' hidden' : '';
-  return `<div class="overview-live-bar" data-overview-live-bar${monitorOwned} data-terrarium="${escapeAttr(id)}">
+  // Share the Camera heading's existing space; idle tiles never reserve a controls band.
+  return `<div class="overview-live-bar" data-overview-live-bar hidden data-terrarium="${escapeAttr(id)}">
     <div class="overview-live-meta"><span class="overview-live-indicator" data-overview-live-badge hidden>LIVE</span><span class="overview-live-time evidence-meta" data-overview-live-time></span></div>
-    <div class="overview-live-actions"><button type="button" class="btn secondary overview-live-toggle" data-overview-live data-terrarium="${escapeAttr(id)}" aria-pressed="false" aria-label="Go live for ${escapeAttr(title)}"${monitorOwned}>Go live</button>${isOwner(ctx) ? `<button type="button" class="btn secondary small overview-live-settings" data-overview-live-settings data-terrarium="${escapeAttr(id)}" data-terrarium-name="${escapeAttr(title)}" aria-label="Open camera settings for ${escapeAttr(title)}" hidden>Camera settings</button>` : ''}</div>
+    <div class="overview-live-actions">${isOwner(ctx) ? `<button type="button" class="btn secondary small overview-live-settings" data-overview-live-settings data-terrarium="${escapeAttr(id)}" data-terrarium-name="${escapeAttr(title)}" aria-label="Open camera settings for ${escapeAttr(title)}" hidden>Camera settings</button>` : ''}</div>
   </div>`;
 }
 
-// The status copy is an overlay on the media slot rather than a flow element, so an honest
-// fallback message can never shift the card or the rows beneath it.
+// Honest fallback copy stays below the image and controls, never covering camera evidence.
 export function overviewLiveStatusMarkup() {
   return '<p class="overview-live-status" data-overview-live-status role="status" aria-live="polite" hidden></p>';
 }
@@ -165,6 +167,9 @@ function parts(ctx, id) {
   const camera = card.querySelector('[data-overview-camera]') || card;
   return {
     card,
+    camera,
+    media: camera.querySelector('.overview-camera-media'),
+    actions: camera.querySelector('.overview-live-actions'),
     snapshot: camera.querySelector('[data-overview-snapshot-frame]'),
     liveFrame: camera.querySelector('[data-overview-live-frame]'),
     image: camera.querySelector('[data-overview-live-image]'),
@@ -187,21 +192,33 @@ function renderSession(ctx, session) {
   const fallback = fallbacks.get(session.id);
   const settingsVisible = session.settingsVisible
     || (!session.active && fallback?.settingsVisible === true);
+  const focusedToggle = docOf(ctx)?.activeElement === el.toggle;
 
   if (el.liveFrame) el.liveFrame.hidden = !showing;
   if (el.snapshot) el.snapshot.hidden = showing;
   if (el.badge) el.badge.hidden = !showing;
   if (el.time) el.time.textContent = showing ? session.timeText : '';
   if (el.toggle) {
-    const label = session.active ? 'Stop live view' : 'Go live';
-    el.toggle.textContent = session.active ? 'Stop live' : 'Go live';
+    const label = session.active ? 'Stop live view' : 'Play live view';
+    const destination = session.active ? el.actions : el.media;
+    // Keep one native control (never inside the photo button). Moving it can blur focus in browsers,
+    // so restore focus after the move only if the keeper was already using this control.
+    if (destination && el.toggle.parentElement !== destination) destination.append(el.toggle);
+    el.toggle.classList.toggle('overview-live-play', !session.active);
+    el.toggle.classList.toggle('overview-live-stop', session.active);
+    el.toggle.classList.toggle('tertiary', session.active);
+    el.toggle.classList.toggle('secondary', !session.active);
+    el.toggle.innerHTML = session.active ? 'Stop' : `${renderIcon('play')}<span class="visually-hidden">Play live view</span>`;
     el.toggle.setAttribute('aria-pressed', session.active ? 'true' : 'false');
     el.toggle.setAttribute('aria-label', `${label} for ${session.title}`);
-    // Monitor mode auto-starts every eligible tile, so it never offers Go live: the control shows
-    // only while the tile is live, as Stop. Manual mode (monitor off) keeps Go live always.
+    // Monitor mode owns starting; paused, queued, failed and hand-stopped tiles never offer play.
     el.toggle.hidden = monitorEnabled && !session.active;
   }
-  if (el.bar) el.bar.hidden = monitorEnabled && !session.active && !settingsVisible;
+  if (el.bar) el.bar.hidden = !session.active && !settingsVisible;
+  if (focusedToggle) {
+    const focusTarget = el.toggle.hidden ? el.snapshot?.querySelector('button') || el.camera : el.toggle;
+    focusTarget?.focus({ preventScroll: true });
+  }
   if (el.status) {
     el.status.textContent = session.statusText || '';
     el.status.hidden = !session.statusText;
@@ -460,7 +477,7 @@ function monitorBar(ctx) {
 
 // Keep every rendered tile's live controls consistent with monitor mode. `renderSession` owns the
 // cards that have a session; this covers the tiles that do not (queued, hand-stopped, or freshly
-// rendered) so a monitor toggle never leaves a stale Go live or an empty bar behind. A tile whose
+// rendered) so a monitor toggle never leaves a stale play control behind. A tile whose
 // session already stopped with a fixable failure keeps its fallback affordance via `fallbacks`.
 function applyMonitorTileState(ctx = activeCtx) {
   const doc = docOf(ctx);
@@ -478,8 +495,12 @@ function applyMonitorTileState(ctx = activeCtx) {
     const settingsVisible = Boolean(session?.settingsVisible)
       || (!session && fallback?.settingsVisible === true);
     const hide = monitorEnabled && !live;
-    if (toggle) toggle.hidden = hide;
-    if (bar) bar.hidden = hide && !settingsVisible;
+    if (toggle) {
+      const focused = doc.activeElement === toggle;
+      toggle.hidden = hide;
+      if (hide && focused) (card.querySelector('[data-overview-snapshot-frame] button') || card.querySelector('[data-overview-camera]'))?.focus({ preventScroll: true });
+    }
+    if (bar) bar.hidden = !live && !settingsVisible;
     if (settings) settings.hidden = !settingsVisible;
     // A fallback outlived its session: re-assert its honest status so a grid re-render or a monitor
     // re-sync never drops the reason the tile is not live.

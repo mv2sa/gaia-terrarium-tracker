@@ -8,6 +8,30 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const page = (items, next_cursor = null) => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor });
 
 describe('fleet overview', () => {
+  it('keeps stale and missing camera evidence visible without a replacement metadata disclosure', () => {
+    const ctx = evidenceFixture();
+    const item = enclosure();
+    item.camera.freshness = 'stale';
+    const card = document.createElement('div');
+    card.innerHTML = overviewCard(ctx, item, 'UTC');
+    const camera = card.querySelector('.overview-camera');
+    expect(camera.textContent).toContain('Older source time');
+    expect(camera.querySelector('details')).toBeNull();
+    expect(camera.querySelector('[data-evidence-original]').getAttribute('aria-label')).toContain('File modified');
+    item.camera = { status: 'unavailable', freshness: 'missing' };
+    card.innerHTML = overviewCard(ctx, item, 'UTC');
+    expect(card.querySelector('.overview-camera').textContent).toContain('Unavailable');
+    expect(card.querySelector('.overview-camera').textContent).toContain('No camera preview available');
+    expect(card.querySelector('.overview-camera').textContent).toContain('Not recorded');
+    expect(card.querySelector('.overview-camera details')).toBeNull();
+  });
+  it('places the camera first after the enclosure heading in reading and keyboard order', () => {
+    const ctx = evidenceFixture();
+    const card = document.createElement('div');
+    card.innerHTML = overviewCard(ctx, enclosure(), 'UTC');
+    expect([...card.querySelector('.overview-card-body').children].map(section => section.className)).toEqual(['overview-camera', 'overview-sensors']);
+    expect(card.querySelector('.overview-card-heading').nextElementSibling).toBe(card.querySelector('.overview-card-body'));
+  });
   it('shows branding only for pending foreground loads, never background refresh or pagination', async () => {
     const ctx = evidenceFixture();
     const pendingResponse = deferred();
@@ -170,7 +194,14 @@ describe('fleet overview', () => {
     ctx.deps.fetch.mockResolvedValue(response(page([item])));
     await loadOverview(ctx);
     expect(document.body.textContent).toContain('28°C');
-    expect(document.body.textContent).toContain('File modified');
+    const camera = document.querySelector('.overview-camera');
+    const photo = camera.querySelector('[data-evidence-original]');
+    expect(camera.querySelector('details')).toBeNull();
+    expect(camera.textContent).not.toContain('Photo details');
+    expect(camera.textContent).toContain('Time unknown');
+    expect(photo.getAttribute('aria-label')).toContain('File modified');
+    expect(photo.dataset.caption).toContain('File modified');
+    expect(document.querySelector('.overview-targets')).not.toBeNull();
     expect(document.body.textContent).not.toContain('Captured');
     const image = document.querySelector('#overview-grid img');
     image.dispatchEvent(new Event('error'));

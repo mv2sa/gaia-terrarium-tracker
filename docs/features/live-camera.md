@@ -126,7 +126,7 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
 
 - **Off by default, never autoplay.** Each camera-enclosure card opens on its existing saved
   snapshot and makes **zero** requests to the live endpoint until the keeper activates that card's
-  real **Go live** control. A regression test asserts the zero-request guarantee; there is no
+  real **Play** button centered over the idle preview. Tests assert zero requests before activation; no
   automatic start from URL state, date change, or a page reload.
 - **Offered only where a live camera is configured.** The control appears on enclosures whose
   Overview payload reports `has_live_camera: true` (a stored live-camera configuration), independent
@@ -141,7 +141,7 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
   it. When disabled (default) live view stays strictly manual per enclosure and the no-autoplay guarantee
   above still holds exactly. When enabled by the Owner, the Overview auto-starts live view for **every
   eligible camera card** (`liveCameraEnabled`: `has_live_camera` true and non-demo) without a click, and each
-  tile keeps its own `LIVE` badge, frame time, and `Stop live`.
+  tile keeps its own `LIVE` indicator, frame time, and text-only `Stop` control in the Camera heading.
   - **Bounded ramp.** Starts are queued, capped at **3 simultaneous first-frame requests**, and staggered by
     **400 ms**, so ten-plus cameras never all sign in at once. The cap is a ramp, not a ceiling: as each first
     frame settles the next tile starts, until the whole wall is live.
@@ -153,24 +153,24 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
     set up yet`) and hides the Pause control instead of implying a live wall exists. Pausing stops the auto-started
     tiles and suppresses restarts; a tile the keeper stops by hand stays stopped until monitor mode is toggled or
     resumed.
-  - **Auto-start owns the tile.** While the setting is on, a tile never renders a **Go live** control (the wall
+  - **Auto-start owns the tile.** While the setting is on, a tile never offers a **Play** button (the wall
     starts it), so there is no manual/monitor start conflict: a live tile keeps its **Stop** control, and a tile
     that is not live (queued, hand-stopped, paused, or failed) shows only its saved snapshot and any honest
-    fallback. Turning the setting off returns the exact IR-03 manual behavior (saved snapshot + **Go live**).
+    fallback. Turning the setting off returns manual behavior (saved snapshot + **Play**).
   - **Honest per-tile fallback.** An unconfigured or unreachable camera falls back to its saved snapshot with
     the same honest copy as manual view while the rest of the wall keeps running, and is not retried on a
     re-render. Demo scope never auto-starts, and Keeper users honor whatever the Owner configured.
   - **Teardown unchanged.** Tab hidden/blur/leave, tab or enclosure switch, and disabling the setting tear the
     wall down exactly as IR-03; closing a modal resumes it.
-- **Activation.** `Go live` requests `GET /api/cameras/:terrariumId/live` with a per-frame
+- **Activation.** `Play` requests `GET /api/cameras/:terrariumId/live` with a per-frame
   cache-busting query parameter and `no-store` caching, then polls one frame at a time on a bounded
   cadence (a frame is only requested after the previous one settled). The preview transitions from
   the saved snapshot to the live frame in the same fixed-geometry slot.
 - **Live state.** A visible **LIVE** badge (neon token, word not colour alone) is shown with the
-  active frame time while live. A `Stop live` control returns to the saved snapshot. When not live,
-  the saved snapshot and its existing caption are shown unchanged.
+  active frame time while live. Bold red text-only `Stop` in the Camera heading returns to the saved snapshot; no
+  playback control covers active footage. The idle Play overlay is separate from the photo button.
 - **Honest fallback.** A failed live path keeps the saved snapshot fully visible and shows an
-  explicit message **below the controls** — never an overlay on the preview: `Live feed unavailable
+  explicit message **below the preview** — never an overlay on the preview: `Live feed unavailable
   · Showing last saved snapshot`, or a specific state for `CAMERA_NOT_CONFIGURED`,
   `CAMERA_CREDENTIAL_MISSING`, `CAMERA_PIN_NOT_CONFIGURED`, `CAMERA_CONFIG_UNAVAILABLE`,
   `CAMERA_CERTIFICATE_CHANGED`, `CAMERA_LOCKED`, `CAMERA_AUTH_REJECTED`, and `CAMERA_HOST_INVALID`.
@@ -200,12 +200,14 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
   polite live region.
 - Verified at 320px and 390px widths with no layout break. The live frame and the saved snapshot
   fill one fixed **16:10** media slot, so the preview never changes height between idle, live, and
-  fallback. The control row is a single, non-wrapping row: the source time truncates rather than
+  fallback. Controls share the existing Camera heading rather than add a separate row; source time truncates rather than
   wrapping, and the Owner's **Camera settings** action only appears once the badge/time are cleared,
   so revealing it causes no reflow. Only the honest fallback callout adds height, and it does so
   below the preview instead of covering it.
-- The live control is a real button with a persistent visible label and a state-aware accessible
-  name (`Go live` / `Stop live view` for the named enclosure) plus `aria-pressed`.
+- Play uses a recognizable triangle; bold red text-only Stop shares the Camera heading with live status. Real buttons retain
+  enclosure-specific accessible names, visible focus, 44px targets and focus continuity when changing state.
+- Overview omits the Photo details disclosure; saved source-time provenance remains in the existing
+  accessible photo/lightbox caption. Keep visible stale, missing and failed-source states.
 
 ## 6. Non-goals
 

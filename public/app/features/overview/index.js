@@ -11,6 +11,7 @@ import {
   bindLiveCamera,
   liveCameraEnabled,
   overviewLiveControlsMarkup,
+  overviewLivePlayMarkup,
   overviewLiveStatusMarkup,
   pauseLiveMonitorMode,
   scheduleMonitorFromGrid,
@@ -81,19 +82,20 @@ export function overviewCard(ctx, item, timezone) {
   const readingKey = JSON.stringify([sensors.overview?.mode || 'legacy', sensors.overview?.selected_probe || sensors.probes?.[0]?.recorded_label || sensors.probes?.[0]?.label]);
   return `<article class="glass-card overview-card theme-${theme}" data-enclosure="${escapeAttr(enclosure.id)}" data-reading-key="${escapeAttr(readingKey)}">
     <header class="overview-card-heading"><span class="overview-enclosure-icon" aria-hidden="true">${e(enclosure.icon || '🏡')}</span><div><p class="evidence-eyebrow">Enclosure</p><h3>${e(title)}</h3></div></header>
-    <div class="overview-card-body"><section class="overview-sensors" aria-label="${escapeAttr(title)} sensors"><h4>Sensor readings <span class="evidence-source-state">${e(sourceLabel(sensors.status))}</span></h4>
-    ${sensors.overview?.mode === 'mean' ? '' : `<p class="evidence-meta">${e(sourceLabel(sensors.source))} · ${e(factualTime(sensors.checked_at, 'checked', timezone))}</p>`}
-    ${sensorReadings(ctx, sensors, timezone)}
-    ${['unavailable', 'error', 'partial'].includes(item.targets?.status) ? `<p class="evidence-meta">Saved target ranges ${item.targets.status === 'partial' ? 'partly available' : 'unavailable'}.</p>` : ''}
-    ${targetMarkup(ctx, item.targets)}</section>
-    <section class="overview-camera" aria-label="${escapeAttr(title)} camera" data-overview-camera><h4>Camera <span class="evidence-source-state">${e(sourceLabel(camera.status))}</span></h4>
+    <div class="overview-card-body">
+    <section class="overview-camera" aria-label="${escapeAttr(title)} camera" tabindex="-1" data-overview-camera><div class="overview-camera-heading"><h4>Camera <span class="evidence-source-state" data-overview-camera-source="${escapeAttr(camera.status || '')}">${e(sourceLabel(camera.status))}</span></h4>${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}</div>
     <div class="overview-camera-media">
       <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
       ${liveEnabled ? `<div class="overview-camera-frame overview-camera-live" data-overview-live-frame hidden><button type="button" class="evidence-media evidence-image-button" aria-label="${escapeAttr(title)} live camera frame"><img class="overview-live-image" data-overview-live-image alt="${escapeAttr(title)} live camera frame" decoding="async"><span class="evidence-thumbnail-error" hidden>Live frame unavailable · Open photo</span></button></div>` : ''}
+      ${liveEnabled ? overviewLivePlayMarkup(ctx, item) : ''}
     </div>
-    ${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}
     ${liveEnabled ? overviewLiveStatusMarkup() : ''}
-    ${camera.freshness !== 'fresh' ? `<p class="evidence-meta">${e(sourceLabel(camera.freshness))}</p>` : ''}<details class="photo-details" data-overview-detail="photo"><summary>Photo details</summary><p class="evidence-meta">${e(cameraTime)} · ${e(sourceLabel(camera.freshness))}</p><p class="evidence-meta">${e(factualTime(camera.checked_at, 'checked', timezone))}</p></details></section></div>
+    ${camera.freshness !== 'fresh' ? `<p class="evidence-meta">${e(sourceLabel(camera.freshness))}</p>` : ''}</section>
+    <section class="overview-sensors" aria-label="${escapeAttr(title)} sensors"><h4>Sensor readings <span class="evidence-source-state">${e(sourceLabel(sensors.status))}</span></h4>
+    ${sensors.overview?.mode === 'mean' ? '' : `<p class="evidence-meta">${e(sourceLabel(sensors.source))} · ${e(factualTime(sensors.checked_at, 'checked', timezone))}</p>`}
+    ${sensorReadings(ctx, sensors, timezone)}
+    ${['unavailable', 'error', 'partial'].includes(item.targets?.status) ? `<p class="evidence-meta">Saved target ranges ${item.targets.status === 'partial' ? 'partly available' : 'unavailable'}.</p>` : ''}
+    ${targetMarkup(ctx, item.targets)}</section></div>
     <footer class="overview-card-links"><a class="btn secondary" href="?${escapeAttr(reportQuery)}" data-scoped-view="tab-reports" data-terrarium="${escapeAttr(enclosure.id)}">Reports<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-timeline&amp;${escapeAttr(query)}" data-scoped-view="tab-timeline" data-terrarium="${escapeAttr(enclosure.id)}">Timeline<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-trends&amp;${escapeAttr(query)}" data-scoped-view="tab-trends" data-terrarium="${escapeAttr(enclosure.id)}">Trends<span class="visually-hidden"> for ${e(title)}</span> →</a>${failed ? `<button type="button" class="btn secondary" data-overview-source-retry aria-label="Retry unavailable sources for ${escapeAttr(title)}">Retry</button>` : ''}</footer></article>`;
 }
 

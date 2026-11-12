@@ -5,7 +5,7 @@ const { createSensorsService } = require('../lib/services/sensors');
 const { legacySeriesId } = require('../lib/sensor-series-adapters');
 const { createTrendWindowResolver } = require('../lib/trend-window');
 
-const AS_OF = '2026-08-24T12:00:00.000Z';
+const AS_OF = '2026-08-25T12:00:00.000Z';
 const READING_AT = '2026-08-24T13:00:00.000Z';
 const HUMIDITY_READING_AT = '2026-08-24T13:15:00.000Z';
 const REFERENCE_ID = 'reference';
@@ -77,7 +77,7 @@ function harness({ schema, selectedSource = 'server', terrariumId = 'primary', r
 
 function compile(h) {
   return h.service.compileSensorTrendWindow({
-    query: { range: '1d', as_of: AS_OF },
+    query: { range: '1d', date: '2026-08-24', as_of: AS_OF },
     tPaths: { terrarium: { id: h.terrariumId, has_sensors: true } },
     referenceZoneId: REFERENCE_ID,
     isReferenceZone: () => false

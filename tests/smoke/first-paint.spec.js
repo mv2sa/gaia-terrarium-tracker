@@ -37,16 +37,15 @@ async function setHeaderSwitcherState(page, { name, switchable }) {
   }, { enclosureName: name, isSwitchable: switchable });
 }
 
-async function expectHeaderBrandGeometry(page, viewport, { name, switchable, textScale = 1, date = false, status = true }) {
+async function expectHeaderBrandGeometry(page, viewport, { name, switchable, textScale = 1, date = false }) {
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await setHeaderSwitcherState(page, { name, switchable });
-  await page.evaluate(({ textScale, date, status }) => {
+  await page.evaluate(({ textScale, date }) => {
     document.documentElement.style.fontSize = `${textScale * 100}%`;
     document.querySelector('.date-picker-container').hidden = !date;
-    document.querySelector('.status-item').hidden = !status;
     window.scrollTo(0, 0);
-  }, { textScale, date, status });
+  }, { textScale, date });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -77,7 +76,7 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable, tex
       switcher: rect('#terrarium-picker-trigger'),
       switcherShell: rect('.terrarium-switcher-shell'),
       branding: rect('.logo-container'),
-      content: ['.terrarium-switcher-label', '.logo-emoji', '#terrarium-logo-name', '.terrarium-picker-chevron', '.logo-text p', '.status-item', '#date-select']
+      content: ['.terrarium-switcher-label', '.logo-emoji', '#terrarium-logo-name', '.terrarium-picker-chevron', '.logo-text p', '#date-select']
         .filter(selector => document.querySelector(selector).getClientRects().length).map(rect),
       nameWidth: document.querySelector('#terrarium-logo-name').clientWidth,
       nameScrollWidth: document.querySelector('#terrarium-logo-name').scrollWidth,
@@ -221,11 +220,11 @@ test('mobile app keeps a dark canvas while index.css is delayed', async ({}, tes
     for (const viewport of HEADER_VIEWPORTS) {
       const scenarios = [
         { name: SHORT_ENCLOSURE_NAME, switchable: true, date: true },
-        { name: SHORT_ENCLOSURE_NAME, switchable: false, status: false },
+        { name: SHORT_ENCLOSURE_NAME, switchable: false },
         { name: LONG_ENCLOSURE_NAME, switchable: true, date: true },
         { name: LONG_ENCLOSURE_NAME, switchable: false },
         { name: 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenName', switchable: true, textScale: 2, date: true },
-        { name: LONG_ENCLOSURE_NAME, switchable: false, textScale: 2, status: false, date: true }
+        { name: LONG_ENCLOSURE_NAME, switchable: false, textScale: 2, date: true }
       ];
       for (const scenario of scenarios) {
         geometryResults.push({

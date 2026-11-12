@@ -259,8 +259,8 @@ undated uploads stay visibly labeled instead of disappearing under the selected 
 Navigation preserves one row of 48px tabs with single-line, whole-word labels at 320–600px; at 320px with 200% text it reflows into two readable rows without horizontal overflow or targets below 44px. A word breaks only if it exceeds a full-width tab.
 
 The layouts use the existing Outfit display typography, body face, tokens, native focus rings,
-and forest/glass components. Narrow cards stack their media, controls wrap, long record text wraps
-without truncation, and touch controls keep 44px targets. Single-enclosure cards place probes and camera side by side from tablet width;
+and forest/glass components. Narrow cards stack camera before sensors in DOM and visual order; long record text wraps
+without truncation, and touch controls keep 44px targets. Single-enclosure cards place camera left and probes right from tablet width;
 short landscape viewports use a scrolling header rather than a sticky header obscuring the page.
 A short entrance reveal is disabled under
 reduced motion. While an enclosure resolves, the Overview loading state shows the large Gaia full
@@ -288,8 +288,8 @@ retire open media and remove that retry action. Close, Escape and browser histor
 Opening the viewer clears any previously rendered original and shows a neutral, unannounced loading
 state until the new original loads, so a stale photo can never paint into a new open.
 Timeline source toggles, Retry and source recovery controls retain a 44px minimum hit area.
-Routine camera metadata lives in native Photo details, retaining the explicit “File modified” basis
-and separate source/check clocks. Stale/missing/failed sources stay visible outside it. The selected
+Overview has no Photo details disclosure; source-time provenance remains in the photo's accessible
+name and lightbox caption. Timeline retains its metadata disclosure. Stale/missing/failed sources stay visible. The selected
 enclosure themes the shell/header; fleet cards independently retain their own themes.
 
 The user-reviewed polish keeps metadata concise: date in the card header, actual local clock or

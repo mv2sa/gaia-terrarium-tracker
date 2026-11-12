@@ -1,11 +1,11 @@
 ---
 project: "Feedback and Form Safety"
 description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
-status: complete
+status: paused
 availability: "current"
 availability_note: "Reviewed corrections are merged and deployed in 3.16.22 with exact image, revision, health and runtime verification."
-current: "3.16.22 is deployed healthy after exact full acceptance, independent review and verified immutable app-only delivery."
-next: "Owner may perform the non-destructive checks below; physical acceptance and unrelated operational holds remain separate."
+current: "Owner approved the reviewed heading/red-text camera controls and resumed combined CI-to-deployment work; production remains unchanged."
+next: "Follow combined visual diagnostics, exact full CI, independent source review, immutable image delivery and app-only deployment verification."
 updated: "2026-11-11"
 ---
 
@@ -27,6 +27,9 @@ The parent session is the integration and final validation owner. The dedicated 
 No saved records are deleted, rewritten or migrated by this scope.
 
 ## Fixed acceptance criteria
+
+The mobile-header correction below supersedes page-axis centering on constrained widths only;
+the original delivered acceptance and evidence remain historical records.
 
 - The enclosure label, visible emoji/name/chevron composition and subtitle center on the page's
   horizontal axis, not the space left by the brand or status. Responsive reflow keeps controls,
@@ -71,6 +74,74 @@ No saved records are deleted, rewritten or migrated by this scope.
 - [ ] Record evidence, provide concrete Owner checks and safely clean only this task's merged resources.
 
 ## Evidence ledger
+
+### Combined pre-CI integration (2026-11-11)
+
+The Owner authorized importing this frozen header patch into the primary camera-first Overview
+candidate alongside #1063 and #1068, while retaining the hold on the full gate. The source worktree,
+independent review and historical evidence below remain preserved. The
+[combined checkpoint](project-trends-rolling-window.md#combined-integration-checkpoint-2026-11-11)
+owns integration provenance, combined diagnostics and readiness blockers. No source commit,
+publication, deployment or new live acceptance is claimed by this integration.
+
+The Owner subsequently authorized full CI and deployment completion for this combined candidate;
+the [authorized delivery ledger](project-trends-rolling-window.md#authorized-integrated-delivery-2026-11-11)
+owns subsequent gate, source, image and runtime evidence. Earlier holds remain historical, not a
+current prohibition on this explicitly authorized app delivery.
+
+### Mobile header regression correction (2026-11-11)
+
+- Authority: implement the approved header-only plan in a new worktree and stop before the full
+  CI gate. No commit, push, PR, merge, release or deployment is included in this continuation.
+- Baseline: `ce11572801b03f14f1369940fafda969a5e8332a` (`master` and `origin/master` at creation).
+  The unrelated primary-checkout loading-splash test edit remains untouched.
+- Integration owner: parent session. Designer owns header HTML and header-only CSS; the test lane
+  owns focused header smoke/markup regressions. Documentation and generated assets stay with
+  integration; independent read-only review follows writer reconciliation.
+- Required outcome: logo and complete enclosure text share a row at constrained widths; remove the
+  entire server-status badge; put the date below both on a full-width mobile row before navigation.
+  Preserve desktop centering, tab-specific date visibility, accessible identity, keyboard access,
+  touch targets, shell edges, measured sticky offsets and short-screen picker reflow.
+- Before implementation, parent-run structural diagnostics pass **3 suites / 24 tests**, and all
+  **13 header browser tests** pass. Those tests encode the regressed mobile arrangement and are
+  not evidence that the requested behavior already works.
+- Focused diagnostics borrow the unchanged baseline dependency installation; they do not establish
+  controlled-toolset or full-gate acceptance. Synthetic browser sizes do not establish physical
+  phone, tablet or foldable acceptance. Final correction evidence will be recorded after review.
+- Parent reconciled both source/test writers and rebuilt the served assets: CSS is **174,655 bytes**
+  (down from 176,125); HTML is **194,153 bytes**. Build and unchanged bundle budgets pass; the parent
+  independently reran **3 suites / 24 structural tests**, CSS/HTML lint, design/docs-size/project
+  checks, file-size ratchet and diff checks successfully.
+- Incremental hygiene reports zero new violations; the two focused header test files also pass
+  strict hygiene. A strict check including first-paint reports its unchanged conditional assertion
+  near line 484; the comparison-base policy correctly retains it without a new baseline or waiver.
+- Independent read-only code review approves the correction with no must-fix findings. Its shell
+  permission was unavailable, so the parent independently ran the requested diff/design/docs checks.
+  Browser and screenshot evidence remain separate from that source approval.
+- Parent-run focused style-guide and EX03 visuals pass **16/16 tests / 39 comparisons**, with no
+  baseline changes. This covers **12/29 Standard inventory cases**, explicitly not the full suite.
+- Independent screenshot review inspected desktop and all three mobile Arcadia before/after pairs:
+  no material mobile clipping, overlap or content loss. Tiny desktop scroll-through fragments outside
+  the sticky shell are a separate non-blocking follow-up; this correction does not change desktop
+  shell-width rules. Physical Firefox, tablet and foldable acceptance remains unverified.
+- Arcadia's initial no-update run reproduced exactly three intentional mobile comparison failures.
+  Only observation, Trends and residents mobile PNGs were refreshed; all desktop and both Reports
+  PNGs remain byte-identical to `HEAD`. Parent pixel comparison confirms each changed PNG exactly
+  matches the independently inspected pre-refresh actual image.
+- Parent independently reran `npm run test:arcadia:visual -- --workers=1` without snapshot updates:
+  **2/2 tests / 6 comparisons**, complete Arcadia inventory, exit 0. No thresholds, comparison
+  registrations or test configuration changed. This is focused visual evidence, not full CI acceptance.
+- Parent-run integrated browser selection passes **52/52 tests**, exit 0: header alignment (14),
+  first paint (4), and EX03 Overview/Timeline/navigation/picker/draft journeys (34). The matrix covers
+  320–2560px, both sides of responsive breakpoints, short landscape, 100/200% text, long/unbroken
+  names, single/multiple enclosures, real tab date visibility and native keyboard/touch targets.
+- Requested stopping point reached: implementation, generated assets, focused regressions,
+  independent code/screenshot review and three intentional mobile baselines are reconciled.
+  The candidate remains uncommitted on `fix/mobile-header-regression`. **No `ci:all`, CI stage,
+  commit, push, PR, merge, release or deployment was performed.** Existing operational holds remain.
+- Continuation: qualify the exact candidate with the repository's complete local gate before any
+  source delivery. Borrowed diagnostic dependencies are not controlled-toolset acceptance. Retain
+  physical-device checks separately; do not infer owner acceptance from these synthetic viewports.
 
 - Baseline: `90fa34bb3559e00117d2337c0d4708e8c5e487b4`, matching `origin/master` when the branch
   was created. This is a source identity, not acceptance for the corrections.

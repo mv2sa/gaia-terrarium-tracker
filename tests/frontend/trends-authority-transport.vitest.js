@@ -12,7 +12,7 @@ beforeEach(() => {
   ctx = { state: { ...createInitialAppState(), activeTerrarium: 'custom', selectedDate: '2026-09-06', currentConfig: { temperatureUnit: 'c' }, currentConfigTerrarium: 'custom' }, deps: { document, importSensorCharts: async () => ({ renderSensorTrendCharts: render }) }, actions: { showToast: vi.fn() } };
   vi.stubGlobal('fetch', vi.fn(async url => ({ ok: true, json: async () => url.startsWith('/api/sensor-trends') ? payload() : url.startsWith('/api/environment-events') ? { window: windowData, events: [] } : {} })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('uses sensor authority and forwards its anchor to timing without inference requests', async () => {
   await loadTrends(ctx);
@@ -22,6 +22,44 @@ it('uses sensor authority and forwards its anchor to timing without inference re
   ]);
   expect(render).toHaveBeenCalledTimes(1);
   expect(ctx.state.currentTrendWindow).toEqual(windowData);
+});
+it('captures one request instant before config settles and keeps the returned non-hour window authoritative', async () => {
+  vi.useFakeTimers();
+  const requestedAt = '2026-09-06T14:37:42.123Z';
+  vi.setSystemTime(new Date(requestedAt));
+  const authorityWindow = {
+    ...windowData, id: 'opaque-server-window',
+    start_at: '2026-09-05T14:37:40.000Z', end_at: '2026-09-06T14:37:40.000Z',
+    anchor_at: '2026-09-06T14:37:40.000Z'
+  };
+  const buckets = [{ starts_at: authorityWindow.start_at, local_time: '14:37', window_offset_ms: 0 }];
+  fetch.mockImplementation(async url => ({ ok: true, json: async () => url.startsWith('/api/sensor-trends')
+    ? { ...payload(), window: authorityWindow, buckets }
+    : url.startsWith('/api/environment-events') ? { window: authorityWindow, events: [] } : {} }));
+  ctx.state.currentConfig = null;
+  let settleConfig;
+  ctx.deps.fetchConfig = () => new Promise(resolve => { settleConfig = () => {
+    ctx.state.currentConfig = { temperatureUnit: 'c' };
+    resolve();
+  }; });
+
+  const pending = loadTrends(ctx);
+  expect(fetch).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date('2026-09-06T14:42:42.123Z'));
+  settleConfig();
+  await pending;
+
+  const [sensorUrl, timingUrl] = fetch.mock.calls.map(([url]) => new URL(url, 'https://test.invalid'));
+  expect(Object.fromEntries(sensorUrl.searchParams)).toEqual({
+    format: 'v2', terrarium: 'custom', range: '1d', date: '2026-09-06', as_of: requestedAt
+  });
+  expect(timingUrl.searchParams.get('as_of')).toBe(authorityWindow.anchor_at);
+  expect(timingUrl.searchParams.get('date')).toBe('2026-09-06');
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(ctx.state.currentTrendWindow).toBe(authorityWindow);
+  expect(ctx.state.currentTrendBuckets).toBe(buckets);
+  expect(render.mock.calls[0][1].window).toBe(authorityWindow);
+  expect(render.mock.calls[0][4].token.asOf).toBe(requestedAt);
 });
 it('waits for matching unit configuration before requesting sensor data', async () => {
   ctx.state.currentConfig = null;

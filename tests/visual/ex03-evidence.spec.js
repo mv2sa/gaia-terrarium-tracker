@@ -20,7 +20,19 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     await expect(section).toContainText('28.2°C');
     await expect(section).toContainText('67%');
     await expect(section).toContainText('Earlier revision');
-    await expect(section).toContainText('File modified');
+    const card = section.locator('.overview-card');
+    await expect(card.locator('.overview-card-body > section').first()).toHaveClass('overview-camera');
+    const play = card.getByRole('button', { name: 'Play live view for Example savannah' });
+    await expect(play.locator('.ph-play')).toBeVisible();
+    await expect(card.locator('.evidence-image-button button')).toHaveCount(0);
+    expect((await play.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    const liveExample = page.locator('[aria-labelledby="sg-live-camera-title"]');
+    await expect(liveExample.locator('.overview-camera-media .overview-live-toggle')).toHaveCount(0);
+    const stop = liveExample.getByRole('button', { name: 'Stop live view for Example live enclosure' });
+    await expect(stop).toHaveText('Stop');
+    await expect(stop.locator('.icon')).toHaveCount(0);
+    await expect(liveExample.locator('.overview-camera-heading .overview-live-stop')).toHaveCount(1);
+    await expect(liveExample.locator('.overview-live-controls')).toHaveCount(0);
     const loadingMark = section.locator('.evidence-loading-mark');
     await expect(loadingMark).toHaveAttribute('src', '/assets/brand/gaia-full.svg');
     await expect(loadingMark).toHaveCSS('width', '128px');
@@ -33,17 +45,12 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     }
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expectVisualComparison(section, 'visual:ex03-evidence:section', `ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
-    // The approved baseline is the quiet collapsed state. Prove the temporal truth
-    // is still reachable by keyboard without introducing another screenshot baseline.
-    const details = section.locator('.overview-camera > .photo-details');
-    await expect(details.locator('p').first()).toBeHidden();
+    // Overview has no routine metadata disclosure; the original-photo action retains provenance.
+    await expect(card.locator('.overview-camera details')).toHaveCount(0);
+    const photo = card.getByRole('button', { name: /Open example camera photo/ });
+    await expect(photo).toHaveAccessibleName(/File modified · 10 Jul 2026, 11:42 AM UTC/);
+    await expect(photo).toHaveAttribute('data-caption', /File modified/);
     await expect(section.getByText('Older source time', { exact: true })).toBeVisible();
-    await details.locator('summary').focus();
-    await page.keyboard.press('Enter');
-    await expect(details.locator('summary')).toBeFocused();
-    await expect(details.locator('p').first()).toBeVisible();
-    await expect(details).toContainText('File modified');
-    await expect(details).toContainText('Checked · 10 Jul 2026, 12:00 PM UTC');
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     const means = page.locator('[data-style-guide-overview-mean]');
     await expect(means.locator('.overview-summary-detail')).toHaveCount(5);

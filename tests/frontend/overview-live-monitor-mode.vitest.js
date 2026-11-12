@@ -113,7 +113,7 @@ describe('live monitor mode — autostart', () => {
     await sleep(30);
     expect(fixture.liveCalls()).toBe(0);
     expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(true);
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect($('#overview-monitor-bar').hidden).toBe(true);
   });
 
@@ -127,7 +127,7 @@ describe('live monitor mode — autostart', () => {
     await vi.waitFor(() => expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false));
     for (const id of ['cam-0', 'cam-1', 'cam-2']) {
       expect(cardFor(id).querySelector('[data-overview-live-badge]').textContent).toBe('LIVE');
-      expect(cardFor(id).querySelector('[data-overview-live]').textContent).toBe('Stop live');
+      expect(cardFor(id).querySelector('[data-overview-live]').textContent).toBe('Stop');
     }
     expect($('#overview-monitor-bar').hidden).toBe(false);
     expect($('#overview-monitor-text').textContent).toContain('Live monitor mode');
@@ -240,6 +240,20 @@ describe('live monitor mode — bounded concurrency and staggering', () => {
 });
 
 describe('live monitor mode — honest states, teardown, and pause', () => {
+  it('keeps focus on the named camera region when monitor Stop disappears without a saved photo', async () => {
+    const item = cameraItem('live-only');
+    item.camera.media = null;
+    const fixture = monitorFixture({ items: [item], max: 1 });
+    await boot(fixture);
+    fixture.releaseAll();
+    const card = cardFor('live-only'), stop = card.querySelector('[data-overview-live]');
+    await vi.waitFor(() => expect(card.querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    stop.focus(); stop.click();
+    expect(stop.hidden).toBe(true);
+    expect(document.activeElement).toBe(card.querySelector('[data-overview-camera]'));
+    expect(document.activeElement.getAttribute('aria-label')).toBe('Enclosure live-only camera');
+  });
+
   it('falls one unreachable tile back to its snapshot while the rest of the wall keeps running, and does not retry it on a re-render', async () => {
     // cam-1 is unconfigured; the others succeed.
     const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], max: 3 });
@@ -277,8 +291,8 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
 
-    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
-    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     const settled = fixture.liveCalls();
     await sleep(40);
     expect(fixture.liveCalls()).toBe(settled);
@@ -292,7 +306,7 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
     await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     $('#btn-overview-monitor-toggle').click();
-    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     expect($('#overview-monitor-text').textContent).toContain('paused');
     expect($('#btn-overview-monitor-toggle').textContent).toBe('Resume');
     expect($('#btn-overview-monitor-toggle').getAttribute('aria-pressed')).toBe('true');
@@ -311,26 +325,30 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
     await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     // Hand-stop cam-0: the monitor bookkeeping must remember it.
-    cardFor('cam-0').querySelector('[data-overview-live]').click();
-    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    const stop = cardFor('cam-0').querySelector('[data-overview-live]');
+    stop.focus(); stop.click();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
+    expect(stop.hidden).toBe(true);
+    expect(document.activeElement).toBe(cardFor('cam-0').querySelector('[data-overview-snapshot-frame] button'));
 
     // A grid re-render must not restart the hand-stopped tile.
     await loadOverview(fixture.ctx);
     await sleep(20);
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').hidden).toBe(true);
     expect(fixture.liveCallsFor('cam-0')).toBe(1);
 
     // A fresh Overview activation with the same setting must not restart it either (contract:
     // a hand-stopped tile stays stopped until monitor mode is toggled or resumed).
     await startLiveMonitorMode(fixture.ctx);
     await sleep(20);
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect(fixture.liveCallsFor('cam-0')).toBe(1);
 
     // Resuming clears the hand-stop and starts it again.
     resumeLiveMonitorMode();
     await vi.waitFor(() => expect(fixture.liveCallsFor('cam-0')).toBe(2));
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop');
   });
 
   it('disabling the setting stops only the auto-started tiles and leaves a manually opened tile running', async () => {
@@ -350,10 +368,10 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
     expect(fixture.liveCallsFor('cam-2')).toBe(1);
 
     syncLiveMonitorMode(false);
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
-    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     // The manually opened tile survives.
-    expect(cardFor('cam-2').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    expect(cardFor('cam-2').querySelector('[data-overview-live]').textContent).toBe('Stop');
     expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false);
     expect($('#overview-monitor-bar').hidden).toBe(true);
   });
@@ -371,7 +389,7 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
     syncLiveMonitorMode(true);
     await vi.waitFor(() => expect(fixture.liveCalls()).toBe(4));
     expect($('#overview-monitor-bar').hidden).toBe(false);
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop');
   });
 
   it('releases the ramp slot and starts the next tile when a stalled first frame times out', async () => {
@@ -480,10 +498,10 @@ describe('live monitor mode — setting reads and wiring guards', () => {
     await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     document.body.classList.add('modal-open');
-    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     document.body.classList.remove('modal-open');
     await vi.waitFor(() => expect(fixture.liveCalls()).toBe(4));
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop');
   });
 
   it('opens camera settings from a tile shortcut and tears that tile down', async () => {
@@ -498,7 +516,7 @@ describe('live monitor mode — setting reads and wiring guards', () => {
     settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     await vi.waitFor(() => expect(fixture.ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('cam-0'));
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
   });
 
   it('ignores a settings shortcut without an id, a wired switch, or an accepted switch', async () => {
@@ -518,14 +536,14 @@ describe('live monitor mode — setting reads and wiring guards', () => {
     cam1Settings.setAttribute('data-terrarium', 'cam-1');
     fixture.ctx.deps.switchActiveTerrarium = undefined;
     cam1Settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Play live view');
 
     // switchActiveTerrarium declines: navigation stops.
     fixture.ctx.deps.switchActiveTerrarium = vi.fn(async () => false);
     cardFor('cam-0').querySelector('[data-overview-live-settings]')
       .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(fixture.ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('cam-0'));
-    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect(fixture.ctx.deps.switchTab).not.toHaveBeenCalled();
   });
 
@@ -537,7 +555,7 @@ describe('live monitor mode — setting reads and wiring guards', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
 
-    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     const settled = fixture.liveCalls();
     await sleep(30);
     expect(fixture.liveCalls()).toBe(settled);
@@ -605,7 +623,7 @@ describe('live monitor mode — IR-08 gating', () => {
     expect($('#overview-monitor-bar').hidden).toBe(false);
   });
 
-  it('hides the per-tile Go live control while monitor mode is on and keeps Stop on live tiles', async () => {
+  it('hides the per-tile Play live view control while monitor mode is on and keeps Stop on live tiles', async () => {
     const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
     await boot(fixture);
     await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
@@ -614,31 +632,31 @@ describe('live monitor mode — IR-08 gating', () => {
 
     // A live auto-started tile keeps its Stop control.
     const toggle = cardFor('cam-0').querySelector('[data-overview-live]');
-    expect(toggle.textContent).toBe('Stop live');
+    expect(toggle.textContent).toBe('Stop');
     expect(toggle.hidden).toBe(false);
 
-    // Pausing stops the wall; the auto-start owns the tile, so no Go live control surfaces.
+    // Pausing stops the wall; the auto-start owns the tile, so no Play live view control surfaces.
     pauseLiveMonitorMode();
     await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').hidden).toBe(true));
     expect(cardFor('cam-1').querySelector('[data-overview-live]').hidden).toBe(true);
     expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(true);
 
-    // Turning monitor mode off returns the manual snapshot + Go live behaviour.
+    // Turning monitor mode off returns the manual snapshot + Play live view behaviour.
     syncLiveMonitorMode(false);
     const restored = cardFor('cam-0').querySelector('[data-overview-live]');
     expect(restored.hidden).toBe(false);
-    expect(restored.textContent).toBe('Go live');
-    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(false);
+    expect(restored.textContent).toBe('Play live view');
+    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(true);
   });
 
-  it('keeps the manual Go live control visible when monitor mode is off', async () => {
+  it('keeps the manual Play live view control visible when monitor mode is off', async () => {
     const fixture = monitorFixture({ enabled: false });
     await boot(fixture);
 
     const toggle = cardFor('cam-0').querySelector('[data-overview-live]');
     expect(toggle.hidden).toBe(false);
-    expect(toggle.textContent).toBe('Go live');
-    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(false);
+    expect(toggle.textContent).toBe('Play live view');
+    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(true);
   });
 });
 

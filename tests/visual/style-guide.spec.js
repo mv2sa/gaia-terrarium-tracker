@@ -438,13 +438,22 @@ async function expectReportsGuide(page, name) {
   expect(await reports.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   // Complete named widget: saved snapshot, waiting/confirmed/saved progress, safety, targets and limited comparisons.
   // No viewport crop, mask, relaxed pixel threshold or unrelated golden update is used.
-  await expectVisualComparison(reports, 'visual:style-guide:reports', `style-guide-reports-${name}.png`, {
-    animations: 'disabled',
-    maxDiffPixelRatio: 0.005
-  });
-  const finalCapture = test.info().outputPath(`reports-final-${name}.png`);
-  await reports.screenshot({ path: finalCapture, animations: 'disabled' });
-  await test.info().attach(`reports-final-${name}`, { path: finalCapture, contentType: 'image/png' });
+  // The added camera example changes Reports' document origin, not its contents or geometry.
+  // Replaying a2cd4c1c06f9 HTML/CSS with this font/freeze procedure reproduced all three
+  // existing goldens pixel-for-pixel at these measured phases. Preserve that raster origin with
+  // the same subject-invariance check used for Data Protection and Keeper, then restore flow.
+  const phase = { desktop: 3 / 64, mobile: 57 / 64, tablet: 2 / 64 }[name];
+  const capture = await stabilizeStyleGuideCaptureOrigin(reports, phase);
+  try {
+    await test.info().attach(`reports-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await expectVisualComparison(reports, 'visual:style-guide:reports', `style-guide-reports-${name}.png`, {
+      animations: 'disabled',
+      maxDiffPixelRatio: 0.005
+    });
+    const finalCapture = test.info().outputPath(`reports-final-${name}.png`);
+    await reports.screenshot({ path: finalCapture, animations: 'disabled' });
+    await test.info().attach(`reports-final-${name}`, { path: finalCapture, contentType: 'image/png' });
+  } finally { await capture.restore(); }
 }
 
 async function expectKeeperGuide(page, name) {

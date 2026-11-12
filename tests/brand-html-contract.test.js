@@ -114,6 +114,15 @@ describe('Gaia browser identity contract', () => {
     expect(panel.parentElement).toBe(header);
     expect(panel.previousElementSibling.classList.contains('logo-container')).toBe(true);
     expect(panel.nextElementSibling.classList.contains('header-status')).toBe(true);
+    const headerStatus = header.querySelector('.header-status');
+    expect(headerStatus).not.toBeNull();
+    expect([...headerStatus.children].map(child => child.className)).toEqual(['date-picker-container']);
+    expect(header.querySelector('.status-item, .status-label, .status-indicator')).toBeNull();
+    const datePicker = headerStatus.querySelector('.date-picker-container');
+    expect(datePicker).not.toBeNull();
+    const dateInput = datePicker.querySelector('input#date-select[type="date"]');
+    expect(dateInput).not.toBeNull();
+    expect(dateInput.getAttribute('aria-label')).toBe('Select date');
     expect(panel.querySelector('#terrarium-picker-list').getAttribute('role')).toBe('listbox');
     expect(panel.hidden).toBe(true);
   });

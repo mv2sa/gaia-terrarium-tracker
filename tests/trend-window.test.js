@@ -265,22 +265,22 @@ describe('lib/trend-window', () => {
   describe('resolveTrendWindow', () => {
     const NOW_ISO = '2026-06-19T15:30:00.000Z';
 
-    test('omitted date or today selected in installation timezone resolves to calendar_day', () => {
+    test('omitted date or today selected in installation timezone resolves to rolling_24h', () => {
       const currentOmitted = resolveTrendWindow({
         range: '1d',
         asOf: NOW_ISO,
         timezone: 'Etc/UTC'
       });
 
-      expect(currentOmitted.mode).toBe('calendar_day');
-      expect(currentOmitted.is_rolling).toBe(false);
+      expect(currentOmitted.mode).toBe('rolling_24h');
+      expect(currentOmitted.is_rolling).toBe(true);
       expect(currentOmitted.range).toBe('1d');
-      expect(currentOmitted.start_at).toBe('2026-06-19T00:00:00.000Z');
-      expect(currentOmitted.end_at).toBe('2026-06-20T00:00:00.000Z');
+      expect(currentOmitted.start_at).toBe('2026-06-18T15:30:00.000Z');
+      expect(currentOmitted.end_at).toBe(NOW_ISO);
       expect(currentOmitted.duration_ms).toBe(86400000);
       expect(currentOmitted.anchor_at).toBe(NOW_ISO);
       expect(currentOmitted.selected_date).toBe('2026-06-19');
-      expect(currentOmitted.intersecting_dates).toEqual(['2026-06-19']);
+      expect(currentOmitted.intersecting_dates).toEqual(['2026-06-18', '2026-06-19']);
 
       const currentExplicitDate = resolveTrendWindow({
         range: '24h',
@@ -288,9 +288,11 @@ describe('lib/trend-window', () => {
         asOf: NOW_ISO,
         timezone: 'Etc/UTC'
       });
-      expect(currentExplicitDate.mode).toBe('calendar_day');
-      expect(currentExplicitDate.start_at).toBe('2026-06-19T00:00:00.000Z');
-      expect(currentExplicitDate.end_at).toBe('2026-06-20T00:00:00.000Z');
+      expect(currentExplicitDate.mode).toBe('rolling_24h');
+      expect(currentExplicitDate.is_rolling).toBe(true);
+      expect(currentExplicitDate.selected_date).toBe('2026-06-19');
+      expect(currentExplicitDate.start_at).toBe('2026-06-18T15:30:00.000Z');
+      expect(currentExplicitDate.end_at).toBe(NOW_ISO);
     });
 
     test('historical selected date resolves to calendar_day from local midnight to next midnight', () => {
@@ -578,21 +580,22 @@ describe('lib/trend-window', () => {
   });
 
   describe('generateHourlyBucketSlots', () => {
-    test('generates 24 sequential hourly slots for a current calendar day with stable ISO starts_at keys', () => {
-      const calendarDay = resolveTrendWindow({
+    test('generates 24 sequential hourly slots for a current rolling window with stable ISO starts_at keys', () => {
+      const rollingWindow = resolveTrendWindow({
         range: '1d',
         asOf: '2026-06-19T15:30:00.000Z',
         timezone: 'Etc/UTC'
       });
-      const slots = generateHourlyBucketSlots(calendarDay);
+      const slots = generateHourlyBucketSlots(rollingWindow);
       expect(slots).toHaveLength(24);
-      expect(slots[0].key).toBe('2026-06-19T00:00:00.000Z');
-      expect(slots[0].starts_at).toBe('2026-06-19T00:00:00.000Z');
-      expect(slots[0].ends_at).toBe('2026-06-19T01:00:00.000Z');
+      expect(slots[0].key).toBe('2026-06-18T15:30:00.000Z');
+      expect(slots[0].starts_at).toBe('2026-06-18T15:30:00.000Z');
+      expect(slots[0].ends_at).toBe('2026-06-18T16:30:00.000Z');
       expect(slots[0].window_offset_index).toBe(0);
-      expect(slots[23].starts_at).toBe('2026-06-19T23:00:00.000Z');
-      expect(slots[23].ends_at).toBe('2026-06-20T00:00:00.000Z');
+      expect(slots[23].starts_at).toBe('2026-06-19T14:30:00.000Z');
+      expect(slots[23].ends_at).toBe('2026-06-19T15:30:00.000Z');
       expect(slots[23].window_offset_index).toBe(23);
+      expect(slots.reduce((duration, slot) => duration + slot.ends_ms - slot.starts_ms, 0)).toBe(86400000);
       expect(slots[0].is_dst).toBeUndefined(); // removed per contract
     });
 
@@ -670,7 +673,8 @@ describe('lib/trend-window', () => {
       expect(callCount).toBe(1);
       expect(window1.anchor_at).toBe('2026-06-19T15:30:00.000Z');
       expect(window1.timezone).toBe('America/New_York');
-      expect(window1.mode).toBe('calendar_day');
+      expect(window1.mode).toBe('rolling_24h');
+      expect(window1.is_rolling).toBe(true);
 
       const explicitWindow = resolver.resolve({ range: '1d', asOf: '2026-06-10T12:00:00.000Z' });
       expect(callCount).toBe(1);
@@ -708,8 +712,8 @@ describe('lib/trend-window', () => {
 
       const window = utcResolver.resolve({ range: '1d' });
       expect(window.timezone).toBe('Etc/UTC');
-      expect(window.start_at).toBe('2026-06-19T00:00:00.000Z');
-      expect(window.end_at).toBe('2026-06-20T00:00:00.000Z');
+      expect(window.start_at).toBe('2026-06-18T15:30:00.000Z');
+      expect(window.end_at).toBe('2026-06-19T15:30:00.000Z');
 
       const slots = utcResolver.generateHourlyBucketSlots(window);
       expect(slots[0].utc_offset).toBe('+00:00');

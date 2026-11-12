@@ -96,11 +96,15 @@ async function headerMetrics(page) {
     const centerX = box => (box.left + box.right) / 2;
     const header = rect('.app-header');
     const mark = rect('.app-header-brand-mark');
+    const logoContainer = rect('.logo-container');
+    const contextBlock = rect('.header-enclosure-row');
     const label = visible('.terrarium-switcher-label') ? rect('.terrarium-switcher-label') : null;
     const name = rect('#terrarium-logo-name');
     const emoji = rect('.logo-emoji');
     const subtitle = rect('.logo-text p');
     const chevron = visible('.terrarium-picker-chevron') ? rect('.terrarium-picker-chevron') : null;
+    const datePicker = visible('.date-picker-container') ? rect('.date-picker-container') : null;
+    const dateField = visible('#date-select') ? rect('#date-select') : null;
     // The name's clipped box is its visible extent, unlike a Range that includes
     // the hidden suffix. Include the caret, never the absolute trigger's padding.
     const heading = [emoji, name, chevron].filter(Boolean);
@@ -108,16 +112,25 @@ async function headerMetrics(page) {
     const headerStyle = getComputedStyle(element('.app-header'));
     const rootStyle = getComputedStyle(document.documentElement);
     const nameStyle = getComputedStyle(element('#terrarium-logo-name'));
-    const contents = ['.app-header-brand-mark', '#terrarium-logo-name', '.logo-emoji', '.terrarium-picker-chevron', '.logo-text p', '.terrarium-switcher-label', '.status-item', '#date-select']
+    const contents = ['.app-header-brand-mark', '#terrarium-logo-name', '.logo-emoji', '.terrarium-picker-chevron', '.logo-text p', '.terrarium-switcher-label', '#date-select']
       .filter(visible).map(selector => ({ selector, ...rect(selector) }));
     const nav = rect('.sidebar-nav');
     return {
-      header, nav, mark, name, emoji, label, subtitle, contents,
+      header, nav, mark, logoContainer, contextBlock, name, emoji, label, subtitle, contents, datePicker, dateField,
       trigger: rect('#terrarium-picker-trigger'),
       headingCenterOffset: headingCenter - window.innerWidth / 2,
       labelCenterOffset: label ? centerX(copyRect('.terrarium-switcher-label')) - window.innerWidth / 2 : null,
       subtitleCenterOffset: centerX(copyRect('.logo-text p')) - window.innerWidth / 2,
+      headingColumnCenterOffset: headingCenter - centerX(logoContainer),
+      labelColumnCenterOffset: label ? centerX(copyRect('.terrarium-switcher-label')) - centerX(logoContainer) : null,
+      subtitleColumnCenterOffset: centerX(copyRect('.logo-text p')) - centerX(logoContainer),
       headerPosition: headerStyle.position,
+      headerPaddingLeft: parseFloat(headerStyle.paddingLeft),
+      headerPaddingRight: parseFloat(headerStyle.paddingRight),
+      headerPaddingBottom: parseFloat(headerStyle.paddingBottom),
+      headerBorderBottom: parseFloat(headerStyle.borderBottomWidth),
+      hiddenDateTrailingSpace: header.bottom - parseFloat(headerStyle.paddingBottom)
+        - parseFloat(headerStyle.borderBottomWidth) - Math.max(mark.bottom, logoContainer.bottom),
       stickyTop: parseFloat(getComputedStyle(element('.control-panel')).top),
       measuredHeight: parseFloat(rootStyle.getPropertyValue('--app-header-height')),
       space2: parseFloat(rootStyle.getPropertyValue('--space-2')),
@@ -155,11 +168,36 @@ function expectAlignment(metrics, viewport, label) {
   expect(Math.abs(metrics.header.right - metrics.nav.right), `${label}: right shell edge`).toBeLessThanOrEqual(0.5);
   expect(Math.abs(metrics.header.left + metrics.header.right - viewport.width), `${label}: centered header`).toBeLessThanOrEqual(0.5);
   expect(metrics.header.width, `${label}: header no wider than visible navigation`).toBeLessThanOrEqual(metrics.nav.width + 0.5);
-  expect(Math.abs(metrics.headingCenterOffset), `${label}: visible emoji/name/chevron centered on viewport`).toBeLessThanOrEqual(1);
-  if (metrics.label) {
-    expect(Math.abs(metrics.labelCenterOffset), `${label}: actual label copy centered on viewport`).toBeLessThanOrEqual(1);
+  if (viewport.width <= 1024) {
+    expect(metrics.logoContainer.left, `${label}: text column beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
+    expect(metrics.contextBlock.left, `${label}: complete text block beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
+    expect(metrics.contextBlock.top, `${label}: complete text block shares the logo row vertically`).toBeLessThan(metrics.mark.bottom);
+    expect(metrics.contextBlock.bottom, `${label}: complete text block shares the logo row vertically`).toBeGreaterThan(metrics.mark.top);
+    expect(metrics.subtitle.top, `${label}: subtitle shares the logo row vertically`).toBeLessThan(metrics.mark.bottom);
+    expect(metrics.subtitle.bottom, `${label}: subtitle shares the logo row vertically`).toBeGreaterThan(metrics.mark.top);
+    expect(Math.abs(metrics.headingColumnCenterOffset), `${label}: visible emoji/name/chevron centered in the logo column`).toBeLessThanOrEqual(1);
+    if (metrics.label) {
+      expect(Math.abs(metrics.labelColumnCenterOffset), `${label}: actual label copy centered in the logo column`).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(metrics.subtitleColumnCenterOffset), `${label}: actual subtitle copy centered in the logo column`).toBeLessThanOrEqual(1);
+    if (metrics.datePicker) {
+      const contentLeft = metrics.header.left + metrics.headerPaddingLeft;
+      const contentRight = metrics.header.right - metrics.headerPaddingRight;
+      expect(metrics.datePicker.top, `${label}: date field below the complete logo/text row`).toBeGreaterThanOrEqual(Math.max(metrics.mark.bottom, metrics.contextBlock.bottom));
+      expect(Math.abs(metrics.datePicker.left - contentLeft), `${label}: date container starts at the header content edge`).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.datePicker.right - contentRight), `${label}: date container spans header content width`).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.dateField.left - contentLeft), `${label}: date field starts at the header content edge`).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.dateField.right - contentRight), `${label}: date field spans header content width`).toBeLessThanOrEqual(1);
+    } else {
+      expect(metrics.hiddenDateTrailingSpace, `${label}: hidden picker leaves no empty status row`).toBeLessThanOrEqual(1);
+    }
+  } else {
+    expect(Math.abs(metrics.headingCenterOffset), `${label}: visible emoji/name/chevron centered on viewport`).toBeLessThanOrEqual(1);
+    if (metrics.label) {
+      expect(Math.abs(metrics.labelCenterOffset), `${label}: actual label copy centered on viewport`).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(metrics.subtitleCenterOffset), `${label}: actual subtitle copy centered on viewport`).toBeLessThanOrEqual(1);
   }
-  expect(Math.abs(metrics.subtitleCenterOffset), `${label}: actual subtitle copy centered on viewport`).toBeLessThanOrEqual(1);
   expect(metrics.contextTransform).toBe('none');
   expect(metrics.titleTransform).toBe('none');
   expect(metrics.mark.width).toBeGreaterThanOrEqual(72);
@@ -287,6 +325,28 @@ test('header-owned picker remains below all content and keyboard reachable at mo
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await expect(page.locator('#terrarium-switcher')).toHaveValue(ENCLOSURES[0].id);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('tab navigation shows the date picker only on Timeline, Trends and Settings', async ({ page }) => {
+  const errors = await openHeader(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const datePicker = page.locator('.date-picker-container');
+  await expect(datePicker).toBeHidden();
+  expectAlignment(await headerMetrics(page), { width: 390, height: 844 }, 'Overview tab with hidden date picker');
+
+  for (const [tab, visible] of [
+    ['tab-timeline', true],
+    ['tab-trends', true],
+    ['tab-settings', true],
+    ['tab-reports', false],
+    ['tab-overview', false]
+  ]) {
+    await page.locator(`.tab-btn[data-tab="${tab}"]`).click();
+    if (visible) await expect(datePicker).toBeVisible();
+    else await expect(datePicker).toBeHidden();
+    expectAlignment(await headerMetrics(page), { width: 390, height: 844 }, `${tab} tab date visibility`);
   }
   expect(errors).toEqual([]);
 });

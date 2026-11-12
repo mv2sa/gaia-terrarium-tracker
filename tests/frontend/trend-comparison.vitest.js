@@ -115,4 +115,28 @@ describe('features/trend-comparison', () => {
     expect(series[0].data).toEqual([70, 72]);
     expect(series[0].compactLabel).toBe('-1d Green %');
   });
+
+  it('keeps independent rolling gaps at their offsets rather than matching clock labels or array positions', () => {
+    const currentBuckets = [0, 1, 2, 3].map(index => ({
+      label: `2026-11-01 ${['00', '01', '01', '02'][index]}:37`,
+      window_offset_ms: index * 3600000,
+      value: index === 1 ? null : 80 + index
+    }));
+    const comparison = {
+      key: 'previous_day', label: 'Previous day',
+      buckets: [
+        { label: '2026-10-31 03:37', window_offset_ms: 3 * 3600000, value: null },
+        { label: '2026-10-31 02:37', window_offset_ms: 2 * 3600000, value: 72 },
+        { label: '2026-10-31 00:37', window_offset_ms: 0, value: 70 },
+        { label: '2026-10-31 01:37', window_offset_ms: 3600000, value: 71 }
+      ]
+    };
+
+    const [series] = comparisonSeriesForBuckets(currentBuckets, comparison, 'Temperature', bucket => bucket.value, '#a3b8a3');
+    expect(series.data).toEqual([70, 71, 72, null]);
+    expect(currentBuckets.map(bucket => bucket.value)).toEqual([80, null, 82, 83]);
+    expect(comparisonBucketForCurrentBucket(comparison, currentBuckets[1])).toBe(comparison.buckets[3]);
+    expect(comparisonBucketForCurrentBucket(comparison, currentBuckets[2])).toBe(comparison.buckets[1]);
+    expect(series).toMatchObject({ comparison: true, fill: false, borderDash: [6, 4], compactLabel: '-1d Temperature' });
+  });
 });

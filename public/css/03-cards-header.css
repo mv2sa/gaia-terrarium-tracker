@@ -35,7 +35,7 @@ h3, h4 {
   width: calc(min(100%, var(--content-max-width)) - 2 * (var(--header-shell-inset) + var(--header-nav-inset)));
   margin-inline: auto;
   display: grid;
-  /* Equal wings keep the context on the page axis, independent of status width. */
+  /* Equal wings keep the context on the page axis, independent of date width. */
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--space-3) var(--space-6);
   align-items: center;
@@ -78,24 +78,10 @@ h3, h4 {
 .app-header-brand-link { grid-column: 1; grid-row: 1; }
 .header-enclosure-row > p { overflow-wrap: anywhere; }
 
-@media (max-width: 1024px) {
-  .app-header { grid-template-columns: var(--header-brand-size) minmax(0, 1fr); }
-  .logo-container { grid-column: 1 / -1; grid-row: 2; }
-  .app-header > .header-status { grid-column: 2; }
-  /* On small screens the date needs a full readable row, not the logo's remainder. */
-  .app-header:has(.date-picker-container:not([hidden])) > .header-status {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    flex-direction: row;
-    justify-content: flex-end;
-  }
-}
-
-/* Mobile gives the subtitle its own full-width row, including enlarged text. */
-@media (max-width: 768px) {
-  .app-header {
-    --header-shell-inset: var(--space-3-75);
-  }
+/* On desktop this column is on the page axis; on mobile it sits beside the mark. */
+.header-enclosure-context,
+.header-enclosure-row > p {
+  text-align: center;
 }
 
 .gaia-overview-link {
@@ -206,37 +192,8 @@ h3, h4 {
   gap: var(--space-3);
 }
 
-.status-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-base);
-  background: rgba(0, 0, 0, 0.25);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(76, 175, 80, 0.1);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.status-label { overflow-wrap: anywhere; min-width: 0; }
-
-.status-indicator {
-  flex-shrink: 0;
-  width: var(--space-2-5);
-  height: var(--space-2-5);
-  border-radius: var(--radius-circle);
-  display: inline-block;
-}
-
-.status-indicator.online {
-  background-color: var(--accent-neon);
-  box-shadow: 0 0 10px var(--accent-neon);
-}
-
-.status-indicator.offline {
-  background-color: var(--accent-danger);
-  box-shadow: 0 0 10px var(--accent-danger);
+.header-status:has(.date-picker-container[hidden]) {
+  display: none;
 }
 
 .date-picker-container {
@@ -247,6 +204,31 @@ h3, h4 {
   flex-wrap: nowrap;
   white-space: nowrap;
   max-width: 100%;
+}
+
+@media (max-width: 1024px) {
+  .app-header { grid-template-columns: var(--header-brand-size) minmax(0, 1fr); }
+  .logo-container { grid-column: 2; grid-row: 1; }
+  /* The date owns a row below the complete brand/context pair, never beside the mark. */
+  .header-status { grid-column: 1 / -1; grid-row: 2; }
+  .date-picker-container { width: 100%; }
+  #date-select { flex: 1 1 auto; min-width: 0; min-height: var(--touch-target-min); }
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    --header-shell-inset: var(--space-3-75);
+    padding: var(--space-3-75) var(--space-1-25);
+    gap: var(--space-3-75);
+  }
+
+  .logo-text h1 { font-size: var(--text-lg); }
+}
+
+/* Keep readable copy and full-size targets at 200% text without stacking the mark. */
+@media (max-width: 480px) {
+  .app-header { padding-block: var(--space-3); gap: var(--space-2); }
+  .app-header .terrarium-switcher-label { letter-spacing: normal; }
 }
 
 .demo-mode-ribbon {

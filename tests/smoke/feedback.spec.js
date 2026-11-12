@@ -210,7 +210,7 @@ test('setup retest toast and refreshed row agree on warning, unavailable and OK 
 });
 
 for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 1440, height: 900 }]) {
-  test(`feedback themed photo details and clock controls ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
+  test(`feedback themed photo provenance and clock controls ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const { errors } = await fixture(page);
@@ -222,14 +222,21 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     for (const theme of themes) {
       const card = page.locator(`.overview-card.theme-${theme}`);
       colors.push(await card.evaluate(el => getComputedStyle(el).getPropertyValue('--forest-light').trim()));
-      await expect(card.locator('.photo-details p').first()).toBeHidden();
+      await expect(card.locator('.overview-camera .photo-details')).toHaveCount(0);
+      const photo = card.locator('.overview-camera .evidence-image-button');
+      await expect(photo).toHaveAccessibleName(/Open photo:.*File modified/);
+      await expect(photo).toHaveAttribute('data-caption', /File modified/);
     }
     expect(new Set(colors).size).toBe(4);
     await expect(page.locator('.overview-card.theme-savannah .overview-camera > .evidence-meta')).toHaveText('Older source time');
-    const details = page.locator('.overview-card').first().locator('.photo-details summary');
-    await details.focus(); await page.keyboard.press('Enter');
-    await expect(details).toBeFocused();
-    await expect(page.locator('.overview-card').first().locator('.photo-details')).toContainText('File modified');
+    const photo = page.locator('.overview-card').first().locator('.overview-camera .evidence-image-button');
+    await photo.focus(); await expect(photo).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#lightbox')).toBeVisible();
+    await expect(page.locator('#lightbox-caption')).toContainText('File modified');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await expect(photo).toBeFocused();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('feedback-overview.png'), animations: 'disabled' });
     await page.locator('[data-tab="tab-settings"]').click();

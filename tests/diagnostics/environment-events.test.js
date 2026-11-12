@@ -216,7 +216,8 @@ describe('environment-events', () => {
     test('buildEnvironmentOccurrencesForWindow keeps events within the selected calendar day', () => {
       const window = resolveTrendWindow({
         range: '1d',
-        asOf: '2026-06-19T15:30:00.000Z',
+        date: '2026-06-19',
+        asOf: '2026-06-20T15:30:00.000Z',
         timezone: 'Etc/UTC'
       });
 

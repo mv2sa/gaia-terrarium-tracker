@@ -58,6 +58,32 @@ describe('trends view model', () => {
     expect(trendTooltipTitle(legacyBucket)).toBe('08:00');
   });
 
+  it('preserves server bucket order and nonzero minutes through a rolling midnight transition', () => {
+    const start = Date.parse('2026-06-18T14:37:42.123Z');
+    const buckets = Array.from({ length: 24 }, (_, index) => {
+      const iso = new Date(start + index * 3600000).toISOString();
+      return {
+        starts_at: iso,
+        local_date: iso.slice(0, 10),
+        local_time: iso.slice(11, 16),
+        local_hour: Number(iso.slice(11, 13)),
+        local_minute: 37,
+        utc_offset: '+00:00'
+      };
+    });
+    const original = structuredClone(buckets);
+
+    const labels = trendLabels(buckets);
+    expect(labels).toHaveLength(24);
+    expect(labels[0]).toBe('2:37 PM');
+    expect(labels[9]).toBe('11:37 PM');
+    expect(labels[10]).toBe('Jun 19 12:37 AM');
+    expect(labels[23]).toBe('1:37 PM');
+    expect(trendTooltipTitle(buckets[9], 'Etc/UTC')).toBe('2026-06-18 11:37 PM (+00:00) · Etc/UTC');
+    expect(trendTooltipTitle(buckets[10], 'Etc/UTC')).toBe('2026-06-19 12:37 AM (+00:00) · Etc/UTC');
+    expect(buckets).toEqual(original);
+  });
+
   it('formats labels and sensor meta without touching DOM or Chart instances', () => {
     expect(trendLabels([{ date: '2026-07-10' }, { date: '2026-07' }])[1]).toBe('2026-07');
     expect(sensorMetaText({ range: '30d', aggregation: 'daily' }, { usable_rows: 42, source_policy: 'local_sensor_cache' }, '7d')).toBe('30d · daily · 42 usable rows · restored local cache');

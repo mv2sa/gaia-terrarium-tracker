@@ -52,6 +52,7 @@ afterAll(() => {
   for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
 });
 
+// Cold-server fixture budget: helpers-only app import, real owner password hashing, and HTTP checks under parallel gate load.
 test('private no-store is established before mutation guard, scope resolution, authorization, and HEAD handling', async () => {
   const { app, root } = makeServer();
   const ownerCookie = await setupOwner(app, root);
@@ -72,4 +73,4 @@ test('private no-store is established before mutation guard, scope resolution, a
   const head = await request(app).head('/api/reports/latest?terrarium=primary').set('Cookie', ownerCookie);
   expect(head.status).toBe(200);
   expect(head.headers['cache-control']).toBe('private, no-store');
-});
+}, 30000);

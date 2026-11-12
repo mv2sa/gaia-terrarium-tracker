@@ -122,8 +122,13 @@ describe('overview live camera — no autoplay', () => {
     expect(card.querySelector('[data-overview-live-badge]').hidden).toBe(true);
     const toggle = card.querySelector('[data-overview-live]');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(toggle.textContent).toBe('Go live');
-    expect(toggle.getAttribute('aria-label')).toContain('Go live');
+    expect(toggle.textContent).toBe('Play live view');
+    expect(toggle.getAttribute('aria-label')).toContain('Play live view');
+    expect(toggle.closest('.overview-camera-media')).not.toBeNull();
+    expect(toggle.closest('.evidence-image-button')).toBeNull();
+    expect(toggle.querySelector('.ph-play')).not.toBeNull();
+    expect(toggle.querySelector('.visually-hidden').textContent).toBe('Play live view');
+    expect(card.textContent).not.toContain('Go live');
   });
 
   it('only offers the live control when a live camera is configured', () => {
@@ -132,24 +137,24 @@ describe('overview live camera — no autoplay', () => {
     item.terrarium.has_live_camera = false;
     const html = overviewCard(ctx, item, 'UTC');
     expect(html).not.toContain('overview-live-bar');
-    expect(html).not.toContain('>Go live</button>');
+    expect(html).not.toContain('<span class="visually-hidden">Play live view</span></button>');
   });
 
-  it('offers Go live for a configured live camera even when the FTP has_camera flag is false', () => {
+  it('offers Play live view for a configured live camera even when the FTP has_camera flag is false', () => {
     const ctx = liveFixture();
     const item = cameraItem();
     item.terrarium.has_camera = false;
     item.terrarium.has_live_camera = true;
     const html = overviewCard(ctx, item, 'UTC');
     expect(html).toContain('overview-live-bar');
-    expect(html).toContain('>Go live</button>');
+    expect(html).toContain('<span class="visually-hidden">Play live view</span></button>');
   });
 
   it('renders no Owner settings shortcut for a non-Owner session', () => {
     const ctx = liveFixture({ role: 'keeper' });
     const html = overviewCard(ctx, cameraItem(), 'UTC');
     expect(html).toContain('overview-live-bar');
-    expect(html).toContain('>Go live</button>');
+    expect(html).toContain('<span class="visually-hidden">Play live view</span></button>');
     expect(html).not.toContain('data-overview-live-settings');
   });
 
@@ -167,6 +172,52 @@ describe('overview live camera — no autoplay', () => {
 });
 
 describe('overview live camera — activate and stop', () => {
+  it('keeps focus on one native control as play becomes text-only Stop in the Camera heading during the pending first frame', async () => {
+    let release;
+    const ctx = liveFixture({ intervalMs: 60000, live: () => new Promise(resolve => { release = resolve; }) });
+    bindOverview(ctx);
+    await loadOverview(ctx);
+    const card = cardFor('arbitrary-a');
+    const toggle = card.querySelector('[data-overview-live]');
+    toggle.focus();
+    toggle.click();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.textContent).toBe('Stop');
+    expect(toggle.closest('.overview-camera-media')).toBeNull();
+    expect(toggle.closest('.overview-live-actions')).not.toBeNull();
+    expect(toggle.closest('.overview-camera-heading')).not.toBeNull();
+    expect(toggle.querySelector('.icon')).toBeNull();
+    expect(card.querySelector('.overview-live-controls')).toBeNull();
+    expect(card.querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
+    expect(card.querySelector('[data-overview-live-frame]').hidden).toBe(true);
+    expect(card.querySelector('[data-overview-live-badge]').hidden).toBe(true);
+    expect(card.querySelector('[data-overview-live-status]').textContent).toBe('Starting live view…');
+    expect(ctx.actions.openImageLightbox).not.toHaveBeenCalled();
+    release(okFrame());
+    await vi.waitFor(() => expect(card.querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    expect(document.activeElement).toBe(toggle);
+    expect(card.querySelector('.overview-camera-media [data-overview-live]')).toBeNull();
+    toggle.click();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.closest('.overview-camera-media')).not.toBeNull();
+    expect(toggle.getAttribute('aria-label')).toBe('Play live view for Enclosure arbitrary-a');
+  });
+
+  it('restores focused play after a failed first frame without opening the original photo', async () => {
+    const ctx = liveFixture({ live: () => errFrame('CAMERA_CERTIFICATE_CHANGED', 502) });
+    bindOverview(ctx);
+    await loadOverview(ctx);
+    const card = cardFor('arbitrary-a'), toggle = card.querySelector('[data-overview-live]');
+    toggle.focus(); toggle.click();
+    await vi.waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'));
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.closest('.overview-camera-media')).not.toBeNull();
+    expect(card.querySelector('[data-overview-live-settings]').hidden).toBe(false);
+    expect(ctx.actions.openImageLightbox).not.toHaveBeenCalled();
+    card.querySelector('[data-overview-snapshot-frame] [data-evidence-original]').click();
+    expect(ctx.actions.openImageLightbox).toHaveBeenCalledOnce();
+  });
+
   it('activates on demand with a cache-busted frame, LIVE badge and source time', async () => {
     const ctx = liveFixture();
     await activate(ctx);
@@ -182,7 +233,7 @@ describe('overview live camera — activate and stop', () => {
     expect(card.querySelector('[data-overview-live-image]').getAttribute('src')).toBe('blob:frame');
     const toggle = card.querySelector('[data-overview-live]');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.textContent).toBe('Stop live');
+    expect(toggle.textContent).toBe('Stop');
     expect(toggle.getAttribute('aria-label')).toContain('Stop live view');
   });
 
@@ -203,7 +254,7 @@ describe('overview live camera — activate and stop', () => {
     await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     cardFor('arbitrary-a').querySelector('[data-overview-live]').click();
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
 
     const settled = ctx.deps.fetch.liveCalls();
     const card = cardFor('arbitrary-a');
@@ -225,7 +276,7 @@ describe('overview live camera — activate and stop', () => {
 
     expect(ctx.deps.fetch.liveUrls().every(url => url.includes('/api/cameras/a/live'))).toBe(true);
     expect(cardFor('b').querySelector('[data-overview-live-badge]').hidden).toBe(true);
-    expect(cardFor('b').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('b').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect(cardFor('b').querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
   });
 
@@ -302,7 +353,7 @@ describe('overview live camera — honest fallback states', () => {
     expect(card.querySelector('[data-overview-live-frame]').hidden).toBe(true);
     expect(card.querySelector('[data-overview-live-badge]').hidden).toBe(true);
     expect(card.querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
-    expect(card.querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(card.querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect(card.querySelector('[data-overview-live]').getAttribute('aria-pressed')).toBe('false');
   });
 
@@ -339,7 +390,7 @@ describe('overview live camera — honest fallback states', () => {
     expect(card.querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
     // Bounded retries stop on their own, and every stalled request is aborted by its window
     // or by teardown, so no request is left hanging.
-    await vi.waitFor(() => expect(card.querySelector('[data-overview-live]').textContent).toBe('Go live'), { timeout: 1000 });
+    await vi.waitFor(() => expect(card.querySelector('[data-overview-live]').textContent).toBe('Play live view'), { timeout: 1000 });
     expect(requests).toHaveLength(3);
     expect(new Set(requests.map(request => request.signal)).size).toBe(requests.length);
     expect(requests.every(request => request.signal.aborted)).toBe(true);
@@ -350,7 +401,7 @@ describe('overview live camera — honest fallback states', () => {
     await activate(ctx);
 
     await vi.waitFor(() => expect(ctx.deps.fetch.liveCalls()).toBe(3), { timeout: 1000 });
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     expect(cardFor('arbitrary-a').querySelector('[data-overview-live-status]').textContent).toMatch(/could not be reached/i);
     await sleep(40);
     expect(ctx.deps.fetch.liveCalls()).toBe(3);
@@ -395,7 +446,7 @@ describe('overview live camera — lifecycle teardown', () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
 
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     const settled = ctx.deps.fetch.liveCalls();
     await sleep(40);
     expect(ctx.deps.fetch.liveCalls()).toBe(settled);
@@ -408,7 +459,7 @@ describe('overview live camera — lifecycle teardown', () => {
     await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     window.dispatchEvent(new Event('blur'));
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
   });
 
   it('stops polling when a modal opens', async () => {
@@ -417,7 +468,7 @@ describe('overview live camera — lifecycle teardown', () => {
     await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     document.body.classList.add('modal-open');
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
   });
 
   it('stops polling after an idle timeout and says why', async () => {
@@ -426,7 +477,7 @@ describe('overview live camera — lifecycle teardown', () => {
 
     await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live-status]').textContent).toMatch(/inactivity/i));
     expect(cardFor('arbitrary-a').querySelector('[data-overview-live-badge]').hidden).toBe(true);
-    expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view');
   });
 
   it('stopLiveCameraFeeds tears every active feed down (tab switch / enclosure switch)', async () => {
@@ -438,8 +489,8 @@ describe('overview live camera — lifecycle teardown', () => {
     await vi.waitFor(() => expect(cardFor('a').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     stopLiveCameraFeeds();
-    expect(cardFor('a').querySelector('[data-overview-live]').textContent).toBe('Go live');
-    expect(cardFor('b').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('a').querySelector('[data-overview-live]').textContent).toBe('Play live view');
+    expect(cardFor('b').querySelector('[data-overview-live]').textContent).toBe('Play live view');
     expect(cardFor('a').querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
   });
 
@@ -449,7 +500,7 @@ describe('overview live camera — lifecycle teardown', () => {
     await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live-badge]').hidden).toBe(false));
 
     window.dispatchEvent(new Event('pagehide'));
-    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    await vi.waitFor(() => expect(cardFor('arbitrary-a').querySelector('[data-overview-live]').textContent).toBe('Play live view'));
     const settled = ctx.deps.fetch.liveCalls();
     await sleep(40);
     expect(ctx.deps.fetch.liveCalls()).toBe(settled);
@@ -473,7 +524,7 @@ describe('overview live camera — lifecycle teardown', () => {
 
     card.querySelector('[data-overview-live]').click();
     expect(abortSignal.aborted).toBe(true);
-    expect(card.querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(card.querySelector('[data-overview-live]').textContent).toBe('Play live view');
   });
 
   it('clears "Starting live view…" status on teardown during the initial fetch', async () => {

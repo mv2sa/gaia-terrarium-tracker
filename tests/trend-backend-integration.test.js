@@ -177,7 +177,10 @@ describe('Trend backend integration: sensor sources in V2', () => {
       contract_version: 'sensor-telemetry-v2',
       probe_series: [{ series_id: 'probe-top', name: 'Top Basking', recorded_label: 'Top' }],
       rows: [
-        { observed_at_utc: '2026-06-19T16:00:00.000Z', readings: { 'probe-top': { temp_c: 26, humidity_pct: 55 } } }
+        { observed_at_utc: '2026-06-18T14:29:59.999Z', readings: { 'probe-top': { temp_c: 20 } } },
+        { observed_at_utc: '2026-06-18T14:30:00.000Z', readings: { 'probe-top': { temp_c: 24 } } },
+        { observed_at_utc: '2026-06-19T14:29:59.999Z', readings: { 'probe-top': { temp_c: 26, humidity_pct: 55 } } },
+        { observed_at_utc: '2026-06-19T14:30:00.000Z', readings: { 'probe-top': { temp_c: 30 } } }
       ]
     });
 
@@ -187,25 +190,33 @@ describe('Trend backend integration: sensor sources in V2', () => {
       logicalSeriesResolver: { resolveDescriptor: () => ({ series_id: 'probe-top' }) }
     }));
 
-    const res = await app.get('/api/sensor-trends?format=v2&range=1d&as_of=2026-06-19T14:30:00.000Z');
+    const res = await app.get('/api/sensor-trends?format=v2&range=24h&date=2026-06-19&as_of=2026-06-19T14:30:00.000Z');
 
     expect(res.status).toBe(200);
     expect(res.body.contract_version).toBe('sensor-telemetry-v2');
     expect(res.body.metadata.source_policy).toBe('server_sensor_authority');
     expect(fetchAllCanonicalHistory).toHaveBeenCalledWith(
       'primary',
-      '2026-06-19T00:00:00.000Z',
-      '2026-06-20T00:00:00.000Z',
+      '2026-06-18T14:30:00.000Z',
+      '2026-06-19T14:30:00.000Z',
       expect.objectContaining({ format: 'v2' })
     );
+    expect(res.body.window).toMatchObject({
+      mode: 'rolling_24h',
+      is_rolling: true,
+      selected_date: '2026-06-19',
+      start_at: '2026-06-18T14:30:00.000Z',
+      end_at: '2026-06-19T14:30:00.000Z'
+    });
+    expect(res.body.buckets.reduce((count, bucket) => count + (bucket.samples || 0), 0)).toBe(2);
   }, 15000);
 
   test('Pi history request widens civil-date envelope and Node exact-filters telemetry', async () => {
     const piRows = [
-      { timestamp: '2026-06-18T23:59:59.999Z', probes: { Top: { temp_c: 20 } } }, // out
-      { timestamp: '2026-06-19T00:00:00.000Z', probes: { Top: { temp_c: 25 } } }, // in
-      { timestamp: '2026-06-19T10:00:00.000Z', probes: { Top: { temp_c: 27 } } }, // in
-      { timestamp: '2026-06-20T00:00:00.000Z', probes: { Top: { temp_c: 30 } } }  // out
+      { timestamp: '2026-06-18T14:29:59.999Z', probes: { Top: { temp_c: 20 } } }, // before window
+      { timestamp: '2026-06-18T14:30:00.000Z', probes: { Top: { temp_c: 25 } } }, // exact start
+      { timestamp: '2026-06-19T14:29:59.999Z', probes: { Top: { temp_c: 27 } } }, // in
+      { timestamp: '2026-06-19T14:30:00.000Z', probes: { Top: { temp_c: 30 } } }  // exact end
     ];
 
     const fetchPiHistoryRange = jest.fn().mockResolvedValue(piRows);
@@ -214,17 +225,20 @@ describe('Trend backend integration: sensor sources in V2', () => {
     const res = await app.get('/api/sensor-trends?format=v2&range=1d&as_of=2026-06-19T14:30:00.000Z');
 
     expect(res.status).toBe(200);
-    expect(fetchPiHistoryRange).toHaveBeenCalledWith('pi-primary', '2026-06-19T00:00:00', '2026-06-20T00:00:00');
+    expect(fetchPiHistoryRange).toHaveBeenCalledWith('pi-primary', '2026-06-18T00:00:00', '2026-06-20T00:00:00');
 
     const inWindowSamples = res.body.buckets.reduce((acc, b) => acc + (b.samples || 0), 0);
     expect(inWindowSamples).toBe(2);
   }, 15000);
 
   test('restored cache reads all intersecting dates and exact-filters aliases', async () => {
+    fs.writeFileSync(path.join(sensorsDir, '2026-06-18-sensors.jsonl'), [
+      JSON.stringify({ observed_at_utc: '2026-06-18T14:29:59.999Z', probes: { Top: { temp_c: 22 } } }), // before window
+      JSON.stringify({ observed_at_utc: '2026-06-18T14:30:00.000Z', probes: { Top: { temp_c: 24 } } }) // exact start
+    ].join('\n') + '\n');
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
-      JSON.stringify({ observed_at_utc: '2026-06-19T00:00:00.000Z', probes: { Top: { temp_c: 24 } } }),
-      JSON.stringify({ ts: '2026-06-18T23:59:59.999Z', probes: { Top: { temp_c: 22 } } }), // out
-      JSON.stringify({ timestamp: '2026-06-19T08:00:00.000Z', probes: { Top: { temp_c: 28 } } })
+      JSON.stringify({ timestamp: '2026-06-19T08:00:00.000Z', probes: { Top: { temp_c: 28 } } }),
+      JSON.stringify({ timestamp: '2026-06-19T14:30:00.000Z', probes: { Top: { temp_c: 30 } } }) // exact end
     ].join('\n') + '\n');
 
     const app = mountRouter(setupSensorTrendsRouter(), {
@@ -242,8 +256,11 @@ describe('Trend backend integration: sensor sources in V2', () => {
   }, 15000);
 
   test('demo scope preserves descriptors and reads session cache across window', async () => {
+    fs.writeFileSync(path.join(sensorsDir, '2026-06-18-sensors.jsonl'), [
+      JSON.stringify({ timestamp: '2026-06-18T20:00:00.000Z', probes: { Canopy: { temp_c: 24, humidity_pct: 61 } } })
+    ].join('\n') + '\n');
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
-      JSON.stringify({ timestamp: '2026-06-19T16:00:00.000Z', probes: { Canopy: { temp_c: 25, humidity_pct: 60 } } })
+      JSON.stringify({ timestamp: '2026-06-19T10:00:00.000Z', probes: { Canopy: { temp_c: 25, humidity_pct: 60 } } })
     ].join('\n') + '\n');
 
     const app = mountRouter(setupSensorTrendsRouter(), {
@@ -258,6 +275,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(res.body.contract_version).toBe('sensor-telemetry-v2');
     expect(res.body.metadata.source_policy).toBe('demo_session_cache');
     expect(res.body.buckets).toBeDefined();
+    expect(res.body.buckets.reduce((count, bucket) => count + (bucket.samples || 0), 0)).toBe(2);
   }, 15000);
 
   test('reference zone or missing terrarium returns empty V2 envelope with matching window', async () => {
@@ -287,8 +305,11 @@ describe('Trend backend integration: sensor sources in V2', () => {
   }, 15000);
 
   test('live Pi failure falls back to restored cache with sanitized error metadata', async () => {
+    fs.writeFileSync(path.join(sensorsDir, '2026-06-18-sensors.jsonl'), [
+      JSON.stringify({ timestamp: '2026-06-18T20:00:00.000Z', probes: { Top: { temp_c: 24 } } })
+    ].join('\n') + '\n');
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
-      JSON.stringify({ timestamp: '2026-06-19T16:00:00.000Z', probes: { Top: { temp_c: 24 } } })
+      JSON.stringify({ timestamp: '2026-06-19T10:00:00.000Z', probes: { Top: { temp_c: 25 } } })
     ].join('\n') + '\n');
 
     const app = mountRouter(setupSensorTrendsRouter({
@@ -300,6 +321,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(res.body.metadata.source_policy).toBe('restored_sensor_cache');
     expect(res.body.metadata.live_pi_unavailable).toBe(true);
     expect(res.body.metadata.live_pi_error).toBe('SENSOR_HISTORY_UNAVAILABLE');
+    expect(res.body.buckets.reduce((count, bucket) => count + (bucket.samples || 0), 0)).toBe(2);
     expect(JSON.stringify(res.body)).not.toContain('hub unreachable');
   }, 15000);
 });
@@ -500,7 +522,7 @@ describe('Trend backend integration: successful sensor comparison envelopes', ()
   }, 15000);
 
   test('Pi failure cache fallback exact-filters and returns nested comparison data', async () => {
-    for (const [date, timestamp] of [['2026-06-18', '2026-06-18T16:00:00.000Z'], ['2026-06-19', '2026-06-19T16:00:00.000Z']]) {
+    for (const [date, timestamp] of [['2026-06-18', '2026-06-18T14:00:00.000Z'], ['2026-06-19', '2026-06-19T14:00:00.000Z']]) {
       fs.writeFileSync(path.join(sensorsDir, `${date}-sensors.jsonl`), `${JSON.stringify({ timestamp, probes: { Top: { temp_c: 24 } } })}\n`);
     }
     const app = mountRouter(setupSensorTrendsRouter({ fetchPiHistoryRange: jest.fn().mockRejectedValue(new Error('offline')) }));
