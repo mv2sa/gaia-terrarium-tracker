@@ -3,10 +3,10 @@ project: "Feedback and Form Safety"
 description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
 status: paused
 availability: "current"
-availability_note: "Reviewed corrections are merged and deployed in 3.16.22 with exact image, revision, health and runtime verification."
-current: "Owner approved the reviewed heading/red-text camera controls and resumed combined CI-to-deployment work; production remains unchanged."
-next: "Follow combined visual diagnostics, exact full CI, independent source review, immutable image delivery and app-only deployment verification."
-updated: "2026-11-11"
+availability_note: "Original corrections and the Owner-approved mobile-header follow-up are retained in verified 3.16.23; physical browser acceptance is separate."
+current: "3.16.23 is deployed and verified; the constrained header follow-up is delivered with the combined camera/Trends/Timelapse corrections."
+next: "Retain the existing portfolio lifecycle pause; Owner read-only device checks and any later lifecycle decision remain separate from delivered software."
+updated: "2026-11-12"
 ---
 
 # Feedback and Form Safety
@@ -737,3 +737,34 @@ Documentation-only closeout is delivered through fresh `project-closeout-v2` che
 content review, not a second application receipt. The final session handoff records its merge and
 safe task-owned cleanup. Dirty/unmerged unrelated worktrees are excluded, and the primary checkout's
 unrelated loading-splash edit is preserved by byte identity throughout synchronization and cleanup.
+
+## Verified mobile-header follow-up delivery (2026-11-12)
+
+The original 3.16.22 delivery history above remains unchanged. The later constrained-header
+correction is now part of the Owner-approved, fully qualified and deployed 3.16.23 source, alongside
+camera-first Overview, current-day rolling Trends and action-local Timelapse errors. The
+[combined verified closeout](project-trends-rolling-window.md#verified-integrated-delivery-closeout-2026-11-12)
+owns the complete source, image, guarded-capture and runtime evidence rather than duplicating it.
+
+- The complete header text stays beside the logo at constrained widths; the server-status badge
+  is removed, and the date keeps its own full-width row when the current view needs it. Desktop
+  alignment, long-name access, measured sticky offsets and 44px controls remain.
+- Source PR #1073 is merged as `506f4b5cbdd3b71fa586b81205e656207af01de7`, with exact accepted
+  tree `d6e9799e39d23d0dce060dd7db14bd2cd8fcb734`. The actual final mobile/desktop previews
+  received independent review and explicit Owner approval before the accepted full local gate.
+- Run `a172698a-c571-478c-b873-f25c29056869` passed all 43 canonical commands, including complete
+  browser and visual inventories. Reservation PR #1074 binds 3.16.23 to that merged app source;
+  both supported image namespaces and architectures were verified at immutable publication.
+- Native image-only apply and a separate native verification confirm healthy 3.16.23, the exact
+  source revision and expected image identities, format 2, non-root `10001:10001`, unchanged
+  runtime boundaries and MTU 1280. Seven selected installed assets, including the header source,
+  match the reviewed source hashes. The earlier image and private environment backup remain
+  retained; no rollback, migration, database repair, extra producer pause or unrelated restart ran.
+- The source and runtime outcome is complete. These documentation-only lifecycle updates do not
+  rerun the application gate, redeploy, lift unrelated project holds or claim physical-device
+  acceptance. Owner read-only Android Firefox/header/date/picker checks remain separate.
+
+The pre-existing project lifecycle pause is retained. The delivered follow-up and current feature
+availability above are verified independently of that portfolio status; this administrative update
+does not resume a paused project. Any later lifecycle transition follows its separately authorized
+path rather than weakening the closeout classifier or repeating application rollout for a label.
