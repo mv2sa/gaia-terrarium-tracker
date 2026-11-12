@@ -1,11 +1,11 @@
 ---
 project: "Test Reliability"
 description: "Deterministic contention and timeout proofs, with an explicit 95% backend coverage minimum."
-status: active
+status: complete
 availability: "not-applicable"
 availability_note: "Contributor-test and coverage-policy changes only; no application behavior or deployment is included."
-current: "Full CI and exact-head review pass; an interrupted push exposed a separately authorized narrow recovery-planner telemetry repair."
-next: "Verify and independently review the narrow repair, pass new full CI, then obtain exact-operation approval for supported recovery."
+current: "Test reliability, backend 95% policy, CI feedback and the authorized recovery-planner repair are reviewed, full-gated and merged in PR #1077."
+next: "No implementation work remains; retain the separate CI-observability follow-up. Deployment and unrelated operational holds remain unchanged."
 updated: "2026-11-12"
 ---
 
@@ -295,3 +295,56 @@ project-documentation checks pass. A broader direct recovery-fixture selection a
 unhandled recovery refusal outside the controlled snapshot; it is not counted as passing evidence
 and is left for verification under the complete qualified gate. No production fixture or guard is
 relaxed in response. New independent repair review and full-candidate acceptance remain required.
+
+## Completed source delivery (2026-11-12)
+
+The earlier unchecked steps and pending-review statements above describe historical checkpoints.
+The following evidence closes the approved implementation and authorized repair without rewriting
+those records:
+
+- [x] Deterministic lifecycle contention and executor deadline proofs retain the original safety
+  assertions and production deadlines. All existing tests are preserved.
+- [x] Backend core/routes require 95% statements, branches, functions and lines. Glue, expanded Node,
+  frontend, Python and vision policy tiers are unchanged.
+- [x] Pinned-diff browser advisories, existing retained timing reporting and the bounded visual-failure
+  playbook are delivered without collectors, gate-selection changes or screenshot-policy changes.
+- [x] The five source-binding pins reflect only the proved package-policy byte transition; historical
+  fixtures and rejection controls are retained. All 15 reviewed selection tuples remain valid.
+- [x] The separately authorized planner repair excludes only top-level observational `captureMetrics`
+  at the final candidate comparison. Every other field and all native, receipt, review, remote,
+  approval and canonical-encoding checks remain enforced.
+- [x] Fresh authoritative full CI passes on tree
+  `27865f5cb0addccc0b69d076fbc6bc39d8a231d7`, including all Node, browser and visual commands.
+  Run: `cbfc43cc-0c50-4dd7-b471-7a7ccc55c99d`.
+  Fingerprint: `56bb9f9b9f86ff592d5515a39896582325b908740949d394a5b05c43b85b0654`.
+- [x] Independent exact-head review approves commit
+  `d3e2cb090b1538712439e3f69e1ee08e543e03f8` with no material findings. The actual terminal review
+  message is preserved and packaged; supported source inspection verifies the acceptance binding.
+- [x] Exact-operation Owner approval authorizes one successor push. Recovery operation
+  `9a03f9768f102e08f8440a6187c1be9f` verifies the reviewed remote head, consumes its one-use approval
+  and releases its reservation with certain cleanup. The predecessor's unknown outcome/attribution
+  and original evidence remain unchanged; it is neither replayed nor relabeled successful.
+- [x] PR #1077 merges as
+  `ae2c52cdfed1043c792137fc3f96d0abb79c5f68`, whose tree exactly equals the accepted tree above.
+  The supported merge verifies no base movement and no release-handoff block. Native qualification
+  evidence is exported before advancing the originating comparison ref.
+
+The repository's private GitHub plan reports branch protection unavailable (HTTP 403); no hosted
+checks are returned for this PR. The established `local-independent-v1` policy is explicitly selected
+with actual independent review and Owner assurance. This is operator-only enforcement, not a claim
+of GitHub approval, CODEOWNERS enforcement or passing inaccessible checks.
+
+One stale runtime lease from the interrupted push is archived only after explicit Owner approval,
+inode/content checks and authentic same-boot proof that its coordinator and all registered processes
+terminated. Source reservations, journals and native evidence are not cleared or edited. No automatic
+reclamation policy is introduced. Cleanup preserves unrelated work and any unmerged/uncertain local
+checkpoint; only clean worktrees and provably merged branch refs are eligible for removal.
+
+The unexplained earlier Node failures and missing bounded Jest failure detail remain a separately
+recorded CI-observability/flakiness follow-up, not unfinished feature scope or permission to relax a
+gate. Documentation closeout uses its explicitly selected, independently reviewed administrative
+acceptance class; that evidence is not a new application full-gate receipt.
+
+No deployment, image publication, live-data operation, configuration change or Blue Whale milestone
+advancement is performed or authorized. This project's source deliverables are complete; all unrelated
+operational and Owner-acceptance holds remain in force.
