@@ -12,6 +12,10 @@ const job = (extra = {}) => ({ id: 'restore-completion', sha256: hash, status: '
 const response = (data, ok = true) => ({ ok, json: async () => data });
 const warning = { files_written: ['notes/fern/config.json'], persistence_warning: {
   code: 'RESTORE_APPLY_PERSIST_FAILED', message: 'ENOSPC /private/synthetic-host-path', path: '/private/synthetic-host-path' } };
+const keyAccountingWarning = { code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' };
+const combinedWarning = { ...warning, completion_pending: true, key_accounting_warning: keyAccountingWarning };
+const combinedStatus = { status: 'applied', mode: 'overwrite', files_written_count: 1, completion_pending: true,
+  persistence_warning: warning.persistence_warning, key_accounting_warning: keyAccountingWarning };
 const saved = (extra = {}) => ({ id: 'restore-completion', sha256: hash, mode: 'overwrite', completion_pending: true, ...extra });
 let dispose;
 
@@ -21,27 +25,31 @@ function fixture() {
   const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false),
     confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
-    isProtectedActive: vi.fn(() => false), syncExport: vi.fn() };
+    isProtectedActive: vi.fn(() => false), syncExport: vi.fn(), getManagedRestoreSelections: vi.fn(() => []),
+    confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
   const controller = createStagedRestoreController(ctx, ports);
   dispose = controller.bind();
   const ids = { file: 'restore-archive-file', mode: 'restore-mode', apply: 'btn-restore-apply', cancel: 'btn-staged-restore-cancel',
-    refresh: 'btn-staged-restore-refresh', output: 'restore-preview-output', recovery: 'staged-restore-recovery' };
+    refresh: 'btn-staged-restore-refresh', output: 'restore-preview-output', recovery: 'staged-restore-recovery',
+    accountingWarning: 'restore-key-accounting-warning' };
   const elements = Object.fromEntries(Object.entries(ids).map(([name, id]) => [name, document.getElementById(id)]));
   return { ctx, ports, controller, ...elements };
 }
 
-async function stagePending(f) {
+async function stagePending(f, applyWarning = warning) {
   Object.defineProperty(f.file, 'files', { value: [new File(['synthetic zip'], 'synthetic.zip')], configurable: true });
   f.controller.sync();
   f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'uploaded' }))).mockResolvedValueOnce(response(job({ preview })));
   await f.controller.preview();
   f.mode.value = 'overwrite'; f.ports.showToast.mockClear();
-  f.ports.fetch.mockResolvedValueOnce(response(warning)); await f.controller.apply();
+  f.ports.fetch.mockResolvedValueOnce(response(applyWarning)); await f.controller.apply();
 }
 
-function statusAndPreview(f, status = {}) {
-  f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', completion_pending: true, mode: 'overwrite', ...status })))
-    .mockResolvedValueOnce(response(job({ preview })));
+function statusOnly(f, status = {}) {
+  f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', completion_pending: true, mode: 'overwrite', ...status })));
+}
+function previewResponse(f, extra = {}) {
+  f.ports.fetch.mockResolvedValueOnce(response(job({ preview, ...extra })));
 }
 
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
@@ -54,7 +62,7 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
     expect(f.mode.disabled).toBe(true); expect(f.file.disabled).toBe(true); expect(f.cancel.hidden).toBe(true);
     expect(f.refresh.hidden).toBe(false); expect(f.recovery.hidden).toBe(false);
-    expect(f.output.textContent).toContain('Files were restored, but completion could not be recorded. Care entries remain paused. Free space, then finish this restore.');
+    expect(f.output.textContent).toContain('Restore files are applied, but completion is not recorded. Care entries remain paused.');
     expect(f.output.textContent).toContain('Selective backup · format 2');
     expect(document.body.textContent).not.toContain('/private/');
     expect(f.ports.showToast).not.toHaveBeenCalled(); expect(f.ports.onApplied).not.toHaveBeenCalled();
@@ -83,21 +91,127 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.ports.showToast).toHaveBeenCalledOnce(); await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
   });
 
-  it('refreshes an applied pending job through its cached preview without clearing recovery or refreshing care', async () => {
-    const f = fixture(); await stagePending(f); statusAndPreview(f); f.refresh.click();
-    await vi.waitFor(() => { expect(f.ports.fetch).toHaveBeenCalledTimes(5); expect(f.controller.model.busy).toBe(false); });
+  it('keeps key-accounting and completion warnings independent when apply reports both', async () => {
+    const f = fixture(); await stagePending(f, combinedWarning);
+    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
+      files_written: warning.files_written, completion_pending: true, key_accounting_warning: keyAccountingWarning,
+      persistence_warning: warning.persistence_warning });
+    expect(f.controller.model.preview).toEqual(preview); expect(f.controller.active()).toBe(true);
     expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
-    expect(f.controller.model.job.status).toBe('applied'); expect(f.controller.model.preview).toEqual(preview);
+    expect(f.mode.disabled).toBe(true); expect(f.file.disabled).toBe(true); expect(f.cancel.hidden).toBe(true);
+    expect(f.accountingWarning.hidden).toBe(false);
+    expect(f.accountingWarning.textContent).toContain('The restored files remain applied');
+    expect(f.output.textContent).toContain('Care entries remain paused');
+    expect(f.output.textContent).toContain('does not upload, decrypt, or reapply');
+    expect(f.output.textContent).not.toContain('/private/');
+    expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
+    expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(f.ports.refreshKeyStatus).toHaveBeenCalledOnce();
+    expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
+    const applyCalls = f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'));
+    expect(applyCalls).toHaveLength(1);
+    expect(JSON.parse(applyCalls[0][1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
+  });
+
+  it('retains both warnings and the original completion pointer after a combined-warning GET refresh', async () => {
+    const f = fixture(); await stagePending(f, combinedWarning);
+    statusOnly(f, combinedStatus); f.refresh.click();
+    await vi.waitFor(() => { expect(f.ports.fetch).toHaveBeenCalledTimes(4); expect(f.controller.model.busy).toBe(false); });
+    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
+      files_written_count: 1, completion_pending: true, key_accounting_warning: keyAccountingWarning,
+      persistence_warning: warning.persistence_warning });
+    expect(f.controller.model.preview).toBeNull(); expect(f.controller.active()).toBe(true);
+    expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.accountingWarning.hidden).toBe(false); expect(f.accountingWarning.textContent).toContain('key accounting is uncertain');
+    expect(f.output.textContent).toContain('Care entries remain paused');
+    expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
+    expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(f.ports.refreshKeyStatus).toHaveBeenCalledTimes(2);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/preview'))).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.filter(([, options]) => options?.body instanceof FormData)).toHaveLength(1);
+  });
+
+  it('reloads a combined-warning applied job as Finish-only without re-upload, preview, or key confirmation', async () => {
+    window.localStorage.setItem(key, JSON.stringify(saved()));
+    const f = fixture(); statusOnly(f, combinedStatus); await f.controller.recover();
+    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
+      files_written_count: 1, completion_pending: true, key_accounting_warning: keyAccountingWarning,
+      persistence_warning: warning.persistence_warning });
+    expect(f.controller.model.preview).toBeNull(); expect(f.controller.active()).toBe(true);
+    expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.accountingWarning.hidden).toBe(false); expect(f.output.textContent).toContain('Care entries remain paused');
+    expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
+    expect(f.ports.fetch).toHaveBeenCalledOnce(); expect(f.ports.fetch.mock.calls[0][0]).toBe('/api/backup/restore/jobs/restore-completion');
+    expect(f.ports.fetch.mock.calls.some(([, options]) => options?.body instanceof FormData)).toBe(false);
+    expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
+    expect(f.ports.refreshKeyStatus).toHaveBeenCalledOnce();
+  });
+
+  it('keeps malformed combined completion status fenced and displays the independent key warning', async () => {
+    window.localStorage.setItem(key, JSON.stringify(saved()));
+    const f = fixture(); statusOnly(f, { ...combinedStatus, completion_pending: 'true' }); await f.controller.recover();
+    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
+      completion_pending: true, key_accounting_warning: keyAccountingWarning });
+    expect(f.controller.active()).toBe(true); expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(true);
+    expect(f.cancel.hidden).toBe(true); expect(f.file.disabled).toBe(true);
+    expect(f.accountingWarning.hidden).toBe(false); expect(f.accountingWarning.textContent).toContain('The restored files remain applied');
+    expect(f.output.textContent).toContain('completion could not be verified');
+    expect(f.output.textContent).toContain('Care entries may remain paused');
+    expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
+    await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledOnce(); expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
+  });
+
+  it('replays completion only, keeps the key warning, and resumes care only after a clean Finish response', async () => {
+    const f = fixture(); await stagePending(f, combinedWarning);
+    const managedSelection = { mode: 'managed-key', modelId: 'synthetic-model', keyId: 'synthetic-key',
+      fingerprint: 'b'.repeat(64), expectedRevision: 7 };
+    f.ports.getManagedRestoreSelections.mockReturnValue([{ selection: managedSelection, generation: 1,
+      role: 'decrypt-only', fingerprint: managedSelection.fingerprint }]);
+    const managedSource = document.querySelector('[name="restore-material-source"][value="managed-key"]');
+    managedSource.checked = true; managedSource.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('restore-managed-key').value = managedSelection.keyId;
+    let complete;
+    f.ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const finish = f.controller.apply();
+    await vi.waitFor(() => expect(complete).toBeTypeOf('function'));
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
+    const finishCall = f.ports.fetch.mock.lastCall;
+    expect(finishCall[0]).toBe('/api/backup/restore/jobs/restore-completion/apply');
+    expect(JSON.parse(finishCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
+    expect(JSON.parse(finishCall[1].body)).not.toHaveProperty('keyConfirmation');
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/preview'))).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.filter(([, options]) => options?.body instanceof FormData)).toHaveLength(1);
+    complete(response({ completion_pending: false, files_written: ['notes/fern/config.json'] }));
+    await finish;
+    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
+      completion_pending: false, key_accounting_warning: keyAccountingWarning });
+    expect(f.controller.active()).toBe(false); expect(window.localStorage.getItem(key)).toBeNull();
+    expect(f.output.textContent).toContain('Restore completion recorded');
+    expect(f.accountingWarning.hidden).toBe(false); expect(f.accountingWarning.textContent).toContain('The restored files remain applied');
+    expect(f.ports.onApplied).toHaveBeenCalledOnce(); expect(f.ports.refreshKeyStatus).toHaveBeenCalledTimes(2);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(2);
+  });
+
+  it('refreshes applied completion status without resending restore material or re-previewing the terminal job', async () => {
+    const f = fixture(); await stagePending(f); statusOnly(f); f.refresh.click();
+    await vi.waitFor(() => { expect(f.ports.fetch).toHaveBeenCalledTimes(4); expect(f.controller.model.busy).toBe(false); });
+    expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.controller.model.job.status).toBe('applied'); expect(f.controller.model.preview).toBeNull();
     expect(f.mode.value).toBe('overwrite'); expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
-    expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(f.ports.fetch).toHaveBeenLastCalledWith('/api/backup/restore/jobs/restore-completion/preview', { method: 'POST' });
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.ports.fetch.mock.calls.some(([url]) => url.endsWith('/preview') && url !== '/api/backup/restore/jobs')).toBe(true);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/preview'))).toHaveLength(1);
   });
 
   it('recovers a page reload with no file and persists no care content, filenames or paths', async () => {
     window.localStorage.setItem(key, JSON.stringify(saved({ private_preview: preview, host_path: '/private/synthetic' })));
-    const f = fixture(); statusAndPreview(f); await f.controller.recover();
+    const f = fixture(); Object.defineProperty(f.file, 'files', { value: [], configurable: true }); statusOnly(f); await f.controller.recover();
     expect(f.file.files).toHaveLength(0); expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
-    expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.ports.fetch.mock.calls[0][0]).toBe('/api/backup/restore/jobs/restore-completion');
+    expect(f.ports.fetch).toHaveBeenCalledTimes(1); expect(f.ports.fetch.mock.calls[0][0]).toBe('/api/backup/restore/jobs/restore-completion');
     expect(f.ports.fetch.mock.calls.some(([, options]) => options?.body instanceof FormData)).toBe(false);
+    expect(f.ports.fetch.mock.calls.some(([url]) => url.endsWith('/preview'))).toBe(false);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved()); expect(f.ports.onApplied).not.toHaveBeenCalled();
   });
 
@@ -105,9 +219,9 @@ describe('staged restore terminal-record recovery', () => {
     window.localStorage.setItem(key, JSON.stringify(saved())); const f = fixture(); let complete;
     f.ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     const recovery = f.controller.recover(); f.ctx.state.evidenceEpoch = 1;
-    statusAndPreview(f); complete(response(job({ status: 'applied', completion_pending: true, mode: 'overwrite' }))); await recovery;
-    expect(f.ports.fetch).toHaveBeenCalledTimes(3); expect(f.apply.disabled).toBe(false);
-    expect(f.controller.model.epoch).toBe(1); expect(f.controller.model.preview).toEqual(preview);
+    statusOnly(f); complete(response(job({ status: 'applied', completion_pending: true, mode: 'overwrite' }))); await recovery;
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.apply.disabled).toBe(false);
+    expect(f.controller.model.epoch).toBe(1); expect(f.controller.model.preview).toBeNull();
     expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(0);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
   });
@@ -123,9 +237,10 @@ describe('staged restore terminal-record recovery', () => {
 
   it('uses the restarted server interrupted state and original mode for the existing Resume flow', async () => {
     window.localStorage.setItem(key, JSON.stringify(saved())); const f = fixture();
-    statusAndPreview(f, { status: 'interrupted', completion_pending: undefined }); await f.controller.recover();
+    statusOnly(f, { status: 'interrupted', completion_pending: undefined }); await f.controller.recover();
     expect(f.apply.textContent).toBe('Resume restore'); expect(f.mode.value).toBe('overwrite'); expect(f.mode.disabled).toBe(true);
-    expect(f.output.textContent).toContain('without rolling back'); expect(f.cancel.hidden).toBe(false);
+    expect(f.output.textContent).toContain('does not roll them back'); expect(f.cancel.hidden).toBe(false); expect(f.apply.disabled).toBe(true);
+    previewResponse(f, { status: 'interrupted' }); await f.controller.preview(); expect(f.apply.disabled).toBe(false);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual({ id: 'restore-completion', sha256: hash, mode: 'overwrite' });
     f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply();
     expect(JSON.parse(f.ports.fetch.mock.lastCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
@@ -134,10 +249,11 @@ describe('staged restore terminal-record recovery', () => {
 
   it.each([undefined, false])('does not auto-complete a known pending restore when refreshed status has completion_pending=%s', async flag => {
     window.localStorage.setItem(key, JSON.stringify(saved())); const f = fixture();
-    statusAndPreview(f, { completion_pending: flag }); await f.controller.recover();
+    statusOnly(f, { completion_pending: flag }); await f.controller.recover();
     expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved()); expect(f.ports.onApplied).not.toHaveBeenCalled();
     expect(f.ports.fetch.mock.calls.some(([url]) => url.endsWith('/apply'))).toBe(false);
+    expect(f.ports.fetch.mock.calls.some(([url]) => url.endsWith('/preview'))).toBe(false);
   });
 
   it.each([null, '', 'true', 1, {}, []])('fails closed for a malformed completion_pending status marker %j', async flag => {
@@ -153,7 +269,7 @@ describe('staged restore terminal-record recovery', () => {
     const f = fixture(); window.localStorage.setItem(key, JSON.stringify({ id: 'restore-completion', sha256: hash }));
     f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', completion_pending: true, mode: 'invalid' })));
     await f.controller.recover(); expect(f.apply.disabled).toBe(true); expect(f.controller.active()).toBe(true);
-    expect(f.ports.fetch).toHaveBeenCalledOnce(); statusAndPreview(f); await f.controller.refresh();
+    expect(f.ports.fetch).toHaveBeenCalledOnce(); statusOnly(f, { mode: 'overwrite', completion_pending: true }); await f.controller.refresh();
     expect(f.apply.disabled).toBe(false); expect(f.mode.value).toBe('overwrite');
   });
 
@@ -164,7 +280,7 @@ describe('staged restore terminal-record recovery', () => {
       expect(f.controller.active()).toBe(true); expect(f.apply.disabled).toBe(true); expect(f.cancel.hidden).toBe(true);
       expect(f.output.textContent).not.toContain('/private/'); expect(window.localStorage.getItem(key)).not.toBeNull();
     }
-    statusAndPreview(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false);
+    statusOnly(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false);
   });
 
   it('keeps Finish retryable after a transport error without exposing host-error content', async () => {
@@ -177,7 +293,8 @@ describe('staged restore terminal-record recovery', () => {
 
   it.each([{ persistence_warning: { code: 'UNKNOWN', message: '/private/synthetic' } }, { completion_pending: null }, { completion_pending: 'true' }])('never treats an unverified 200 completion response %j as clean success', async data => {
     const f = fixture(); await stagePending(f); f.ports.fetch.mockResolvedValueOnce(response(data)); await f.controller.apply();
-    expect(f.controller.active()).toBe(true); expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.controller.active()).toBe(true); expect(f.apply.textContent).toBe('Finish restore');
+    expect(f.apply.disabled).toBe(Object.prototype.hasOwnProperty.call(data, 'completion_pending'));
     expect(f.output.textContent).toContain('completion could not be verified'); expect(f.output.textContent).not.toContain('/private/');
     expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(window.localStorage.getItem(key)).not.toBeNull();
   });
@@ -207,7 +324,7 @@ describe('staged restore terminal-record recovery', () => {
     const f = fixture(); await stagePending(f); f.ctx.state.evidenceEpoch = 1; f.controller.sync();
     expect(f.apply.disabled).toBe(true); expect(f.recovery.textContent).toContain('context changed');
     await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(3);
-    statusAndPreview(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false); expect(f.ports.onApplied).not.toHaveBeenCalled();
+    statusOnly(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false); expect(f.ports.onApplied).not.toHaveBeenCalled();
   });
 
   it.each(['keeper', 'demo', 'unknown-availability', 'active-demo', 'protected-job'])('makes no pending recovery requests for %s', async unavailable => {

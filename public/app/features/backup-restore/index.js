@@ -10,9 +10,11 @@ import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { createStagedRestoreController } from './staged-restore.js';
+import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
 let activeCtx = null;
 let selectiveExport;
 let stagedRestore;
+let backupKeyWorkflow;
 const dataProtectionBindings = new WeakMap();
 let protectedRestoreFeaturePromise;
 let protectedRestoreFeature;
@@ -142,8 +144,10 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   setDemoGlobalSurfaceAvailability(state().demoModeActive);
   selectiveExport?.reset();
   stagedRestore?.reset();
+  backupKeyWorkflow?.reset();
   selectiveExport?.sync();
   stagedRestore?.sync();
+  backupKeyWorkflow?.sync();
   if (!active && availabilityKnown) void stagedRestore?.recover();
   // Owner-only change-review validation (issue #388) must never fetch or display live replay
   // state in Demo Mode. Entering Demo: its own availability check hides/resets the card, stops
@@ -672,9 +676,17 @@ async function refreshAfterStagedRestore(data) {
 
 function setupSelectiveBackupControls(signal) {
   const ctx = activeCtx;
+  backupKeyWorkflow = createBackupKeyOwnerWorkflow(ctx, {
+    document: doc(), window: ctx.deps.window || window,
+    fetch: (...args) => fetch(...args), currentRole,
+    onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
+  });
+  backupKeyWorkflow?.bind({ signal });
   selectiveExport = createSelectiveExportController(ctx, {
     document: doc(), window: ctx.deps.window || window,
     fetch: (...args) => fetch(...args), currentRole, showToast,
+    getManagedSelection: () => backupKeyWorkflow?.getManagedSelection() || null,
+    getManagedSelectionSummary: () => backupKeyWorkflow?.getManagedSelectionSummary() || null,
     isRestoreActive: () => Boolean(stagedRestore?.active() || protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
     syncRestore: () => stagedRestore?.sync(),
     navigateProtectedProfile: async () => {
@@ -687,6 +699,10 @@ function setupSelectiveBackupControls(signal) {
     fetch: (...args) => fetch(...args), currentRole, showToast, showConfirmDialog,
     anySettingsFormDirty, confirmDiscardSettingsChanges,
     onApplied: refreshAfterStagedRestore,
+    getManagedRestoreSelections: () => backupKeyWorkflow?.getManagedRestoreSelections() || [],
+    confirmRestoreMaterial: options => backupKeyWorkflow?.confirmRestoreMaterial(options),
+    cancelRestoreMaterial: () => backupKeyWorkflow?.cancelRestoreMaterial(),
+    refreshKeyStatus: () => backupKeyWorkflow?.refresh(),
     isProtectedActive: () => Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
     adoptProtectedJob: async job => {
       const feature = await loadProtectedRestoreFeature();

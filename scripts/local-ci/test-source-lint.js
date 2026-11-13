@@ -5,7 +5,11 @@ const path = require('node:path');
 const { isBuiltin } = require('node:module');
 
 const acorn = require('acorn');
-const { createSourceLintEngine, effectiveConfigIsSafe } = require('./test-source-lint-config');
+const { createSourceLintEngine } = require('./test-source-lint-config');
+const {
+  deriveBrowserRealmPlan,
+  lintCollectedSources,
+} = require('./test-source-lint-browser-realms');
 const { resolveFixtureCopyEdges } = require('./test-source-lint-fixture-edges');
 
 const MAX_SELECTED_TESTS = 123;
@@ -30,6 +34,7 @@ const DIAGNOSTIC_MESSAGES = Object.freeze({
   'ignored-file': 'ESLint ignored or omitted a selected source file.',
   'config-invalid': 'The explicit test-source ESLint configuration is unavailable.',
   'lint-output-invalid': 'ESLint did not return one result for every selected source.',
+  'browser-realm-invalid': 'A reviewed Playwright browser callback could not be classified safely.',
   'lint-failed': 'The selected source contains an undefined identifier.',
   'internal-error': 'Test-source linting could not be completed safely.',
 });
@@ -681,7 +686,6 @@ async function lintSelectedTestSources(selectedPaths, options = {}) {
 
   const pending = [...normalizedSelection];
   const sources = new Map();
-  const failures = [];
   let totalBytes = 0;
   while (pending.length > 0) {
     const relativePath = pending.shift();
@@ -725,57 +729,19 @@ async function lintSelectedTestSources(selectedPaths, options = {}) {
     if (fixtureFailure) return fixtureFailure;
   }
 
-  let eslint;
-  try {
-    eslint = createSourceLintEngine(root, options.ESLintClass || undefined);
-  } catch {
-    return reportFailure('config-invalid', '<selection>');
-  }
-
-  const lintedPaths = [];
+  // Realm classification is deliberately downstream of the complete original-source closure.
+  const realmPlans = new Map();
   for (const [relativePath, item] of sources) {
-    let effectiveConfig;
-    try {
-      effectiveConfig = await eslint.calculateConfigForFile(item.absolutePath);
-    } catch {
-      return reportFailure('config-invalid', relativePath);
-    }
-    if (!effectiveConfig) return reportFailure('ignored-file', relativePath);
-    if (!effectiveConfigIsSafe(effectiveConfig)) return reportFailure('config-invalid', relativePath);
-
-    let results;
-    try {
-      results = await eslint.lintText(item.source, { filePath: item.absolutePath });
-    } catch {
-      return reportFailure('lint-output-invalid', relativePath);
-    }
-    if (!Array.isArray(results) || results.length !== 1) return reportFailure('lint-output-invalid', relativePath);
-    const result = results[0];
-    if (!result || path.resolve(result.filePath) !== item.absolutePath) {
-      return reportFailure('lint-output-invalid', relativePath);
-    }
-    if (result.messages.some((message) => message.messageId === 'file-ignored')) {
-      return reportFailure('ignored-file', relativePath);
-    }
-    lintedPaths.push(relativePath);
-
-    for (const message of result.messages) {
-      if (failures.length >= MAX_DIAGNOSTICS) break;
-      const code = message.fatal ? 'source-parse-failed' : 'lint-failed';
-      failures.push(makeDiagnostic(code, relativePath, {
-        line: message.line,
-        column: message.column,
-        rule: message.ruleId === 'no-undef' ? 'no-undef' : undefined,
-      }));
-    }
+    const plan = deriveBrowserRealmPlan(relativePath, item.source);
+    if (plan.error) return reportFailure(plan.error === 'over-limit' ? 'over-limit' : 'browser-realm-invalid', relativePath);
+    realmPlans.set(relativePath, plan);
   }
 
-  if (lintedPaths.length !== sources.size) return reportFailure('lint-output-invalid', '<selection>');
-  return {
-    ok: failures.length === 0,
-    files: lintedPaths,
-    diagnostics: failures,
-  };
+  return lintCollectedSources(sources, realmPlans, root, options, {
+    reportFailure,
+    makeDiagnostic,
+    maxDiagnostics: MAX_DIAGNOSTICS,
+  });
 }
 
 module.exports = {

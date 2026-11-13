@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fsyncDirectory } = require('../lib/atomic-write');
-const registryData = require('./visual-comparison-registry.json');
+const registryData = JSON.parse(fs.readFileSync(path.join(__dirname, 'visual-comparison-registry.json'), 'utf8'));
 const { validateComparisonExecutions, VISUAL_REPORT_ROLES } = require('../scripts/local-ci/visual-comparison-results');
 
 const KNOWN_COMMAND_IDS = new Set([

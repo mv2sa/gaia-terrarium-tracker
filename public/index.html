@@ -1576,20 +1576,82 @@
                     <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
                     <details class="backup-coverage-details">
                       <summary>What stays outside this archive?</summary>
-                      <p>Auth, accounts, credentials, setup tokens and local consent are never included. This ZIP is not encrypted; anyone with the file can read it.</p>
+                      <p>Auth, accounts, credentials, setup tokens and local consent are never included. A plain ZIP is not encrypted; anyone with the file can read it. Managed encrypted ZIPs use only the explicitly selected active key. Keep that key’s separate plaintext recovery file available for restore.</p>
                       <p>Raw camera frames, raw videos and generated timelapses are excluded. Keep raw media separately; timelapses can be regenerated from it.</p>
                       <p>Protected archived-resident profiles and keeper continuity are separate export scopes, not part of this backup. Use the protected export in <a id="backup-protected-profile-link" href="?tab=tab-settings&amp;settings=residents-care">Residents &amp; Care</a> for archived profiles. Keeper continuity requires its separate export.</p>
                     </details>
                     <p id="backup-size-limits" class="section-desc backup-size-limits"></p>
-                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary" disabled>Create &amp; download backup</button><span class="section-desc">Unencrypted ZIP · source records stay unchanged.</span></div>
+                    <fieldset id="backup-encryption-choice" class="backup-encryption-choice" data-draft-policy="ignore">
+                      <legend>Encryption</legend>
+                      <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="plain" data-dirty-ignore="true" checked><span><strong>Unencrypted ZIP</strong><small>Anyone who has the file can read it. This remains the default.</small></span></label>
+                      <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Encrypt with the active managed key</strong><small>Available only after a recovery key is active and its recovery file is acknowledged.</small></span></label>
+                      <p id="backup-encryption-summary" class="backup-encryption-summary" role="status" aria-live="polite" aria-atomic="true">Managed encryption is unavailable until an Owner configures and activates a key. Plain export remains available.</p>
+                    </fieldset>
+                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup</button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
                     <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
                   </div>
+                  <section id="backup-key-workflow" class="backup-key-workflow" data-draft-policy="ignore" aria-labelledby="backup-key-workflow-title">
+                    <div class="backup-key-heading">
+                      <div>
+                        <p class="backup-key-eyebrow">Installation-wide · Owner only</p>
+                        <h4 id="backup-key-workflow-title"><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys</h4>
+                      </div>
+                      <button type="button" id="backup-key-refresh" class="btn secondary small">Refresh key status</button>
+                    </div>
+                    <p class="backup-key-safety"><strong>Recovery files contain plaintext key material.</strong> Anyone who obtains a file can decrypt backups made with that key. Keep each recovery file separately from its backups and away from this server. A browser download does not prove that the file was saved; acknowledgement records your confirmation, not verified custody.</p>
+                    <p id="backup-key-status" class="backup-key-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">Checking managed backup-key availability. This read does not initialize storage or create a key.</p>
+                    <div id="backup-key-inventory" class="backup-key-inventory" role="group" aria-label="Managed key generations"></div>
+                    <div id="backup-key-actions" class="backup-key-actions"></div>
+                    <form id="backup-key-confirmation" class="backup-key-confirmation" data-draft-policy="ignore" hidden aria-labelledby="backup-key-confirmation-title">
+                      <h5 id="backup-key-confirmation-title">Confirm this action</h5>
+                      <p id="backup-key-confirmation-copy" class="section-desc"></p>
+                      <div class="form-group">
+                        <label for="backup-key-password" class="form-label">Owner password</label>
+                        <input type="password" id="backup-key-password" class="form-control" autocomplete="current-password" data-dirty-ignore="true" data-preserve-whitespace="true">
+                      </div>
+                      <label id="backup-key-ack-row" class="form-check backup-key-ack-row" hidden>
+                        <input type="checkbox" id="backup-key-ack-check" data-dirty-ignore="true">
+                        <span>I have kept this recovery file separately from its backup and away from this server. The app cannot verify where it is stored.</span>
+                      </label>
+                      <p id="backup-key-confirmation-error" class="backup-key-confirmation-error" role="alert" aria-live="assertive" hidden></p>
+                      <div class="backup-key-confirmation-actions">
+                        <button type="submit" id="backup-key-confirm-submit" class="btn primary">Confirm</button>
+                        <button type="button" id="backup-key-confirm-cancel" class="btn secondary">Cancel</button>
+                      </div>
+                    </form>
+                  </section>
                   <div class="setup-check-row data-protection-row info">
                     <div>
                       <strong>Review a restore</strong>
                       <p>Upload once, review the staged archive, then confirm those exact bytes. Additive restore refuses conflicts; explicit overwrite may replace listed files. Earlier files can remain restored after an interruption.</p>
                       <label for="restore-archive-file" class="form-label">Backup ZIP</label>
                       <input type="file" id="restore-archive-file" accept=".zip,application/zip" class="custom-file-input">
+                      <fieldset id="restore-material-fields" class="restore-material-fields" data-draft-policy="ignore">
+                        <legend>Encrypted backup material</legend>
+                        <p id="restore-material-help" class="section-desc">Choose “Unencrypted backup” only for a plain ZIP. If the archive is encrypted, choose one source below. Keys are never guessed and there is no plaintext fallback.</p>
+                        <div class="restore-material-options">
+                          <label class="form-check"><input type="radio" name="restore-material-source" value="none" data-dirty-ignore="true" checked><span>Unencrypted backup · no key</span></label>
+                          <label class="form-check"><input type="radio" name="restore-material-source" value="passphrase" data-dirty-ignore="true"><span>Passphrase</span></label>
+                          <label class="form-check"><input type="radio" name="restore-material-source" value="managed-key" data-dirty-ignore="true"><span>Managed key on this installation</span></label>
+                          <label class="form-check"><input type="radio" name="restore-material-source" value="recovery-file" data-dirty-ignore="true"><span>Recovery file</span></label>
+                        </div>
+                        <div id="restore-passphrase-panel" class="restore-material-panel" hidden>
+                          <label for="restore-passphrase" class="form-label">Backup passphrase</label>
+                          <!-- html-validate-disable-next autocomplete-password -- Owner-approved one-element exception: an existing archive passphrase is not a site credential; retain autocomplete="off" without claiming every password manager honors it. -->
+                          <input type="password" id="restore-passphrase" class="form-control" autocomplete="off" data-dirty-ignore="true" data-preserve-whitespace="true">
+                          <p class="section-desc">This is the passphrase that encrypted the archive, not your Owner password. Whitespace is kept exactly as entered (maximum 1 KiB in UTF-8). Re-enter it for every preview, apply, or resume.</p>
+                        </div>
+                        <div id="restore-managed-key-panel" class="restore-material-panel" hidden>
+                          <label for="restore-managed-key" class="form-label">Choose one key generation</label>
+                          <select id="restore-managed-key" class="custom-select" data-dirty-ignore="true" disabled><option value="">No decryptable managed key is available</option></select>
+                          <p id="restore-managed-key-summary" class="section-desc">The selected key and current revision are bound to this restore request. No other key is tried automatically.</p>
+                        </div>
+                        <div id="restore-recovery-file-panel" class="restore-material-panel" hidden>
+                          <label for="restore-recovery-file" class="form-label">Canonical recovery file · maximum 8 KiB</label>
+                          <input type="file" id="restore-recovery-file" accept=".json,application/json" class="custom-file-input" data-dirty-ignore="true" data-preserve-whitespace="true">
+                          <p class="section-desc">The recovery file is plaintext key material. Anyone who obtains it can decrypt the matching backups. The file is read only for the selected preview/apply and then cleared; it is not imported as a managed key.</p>
+                        </div>
+                      </fieldset>
                     </div>
                     <div class="setup-check-actions restore-actions">
                       <select id="restore-mode" class="custom-select" aria-label="Restore mode">
@@ -1602,6 +1664,7 @@
                   </div>
                 </div>
                 <pre id="restore-preview-output" class="restore-preview-output" aria-live="polite" tabindex="0">No restore preview run yet.</pre>
+                <p id="restore-key-accounting-warning" class="restore-key-accounting-warning" role="alert" aria-live="assertive" hidden></p>
                 <p id="staged-restore-recovery" class="section-desc" role="status" hidden></p>
                 <div class="restore-audit-actions"><button type="button" id="btn-staged-restore-refresh" class="btn secondary small" hidden>Refresh restore status</button><button type="button" id="btn-staged-restore-cancel" class="btn tertiary small" hidden>Cancel staged restore</button></div>
                 <div id="restore-audit-actions" class="restore-audit-actions" hidden></div>

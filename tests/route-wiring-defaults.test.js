@@ -23,14 +23,19 @@ describe('route wiring sensor-history defaults', () => {
     jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup }));
     const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
     const registerApp = registerSpy();
+    const Database = jest.fn(() => { throw new Error('Disabled key management must not open storage.'); });
+    const crypto = { randomBytes: jest.fn(), randomUUID: jest.fn(), createHash: jest.fn() };
     const deps = {
-      core: { fs: {}, path: require('path'), crypto: {} }, observability: { backupLogger: {}, diagnosticLogger: {} },
+      core: { fs: {}, path: require('path'), crypto }, Database, observability: { backupLogger: {}, diagnosticLogger: {} },
       paths: { NOTES_DIR: '', TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
       constants: { DIAGNOSTIC_MIN_DAYS: 1, DIAGNOSTIC_TIMEOUT_MS: 1, DIAGNOSTIC_ID_RE: /.*/, REFERENCE_ZONE_ID: 'ambient' },
       infrastructure: {}, registry: {}, helpers: {},
       services: { piClient: {}, sensorsService: {}, baselineService: { persistBaseline: jest.fn() } }, observations: {}
     };
     mountBackupDiagnosticsRoutes(deps, registerApp);
+    expect(Database).not.toHaveBeenCalled();
+    expect(crypto.randomBytes).not.toHaveBeenCalled();
+    expect(crypto.randomUUID).not.toHaveBeenCalled();
     expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
     expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
     expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ reportExecutor }));

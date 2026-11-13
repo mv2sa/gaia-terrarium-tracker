@@ -3,11 +3,12 @@
 const {
   assertExportStagingDirSafe,
   resolveExportStagingDir,
-  ensureExportStagingDir,
   sweepExportStagingDir,
   removeScratchDir,
-  unlinkExportJobFile
+  unlinkExportJobFile,
+  isBackupExportDiskFullError
 } = require('../../lib/backup-export-jobs');
+const { createBackupManagedExportStaging } = require('../../lib/backup-managed-export-staging');
 const { createRestoreApplyEngine, restoreLegacyPathRewritesFromRequest } = require('../../lib/restore-apply');
 const { writeFileAtomicFromStream } = require('../../lib/atomic-write');
 const {
@@ -32,6 +33,77 @@ const {
 const { registerRestoreJobRoutes } = require('../../lib/restore-job-routes');
 const { classifyRestoreManifest, buildProtectedRestorePreview } = require('../../lib/restore-protected-preview');
 const { sweepRestoreAttempts } = require('../../lib/restore-job-attempts');
+
+const BACKUP_EXPORT_JOB_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving', 'ready', 'failed']);
+const BACKUP_EXPORT_ACTIVE_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving']);
+
+function sanitizeBackupArchiveItem(value) {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  const normalized = value.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || normalized.includes('../') || normalized.includes('/..') || normalized === '..') {
+    return '[redacted]';
+  }
+  if (normalized === 'backup-manifest.json' || normalized.startsWith('notes/')) return normalized;
+  return '[redacted]';
+}
+
+function sanitizeBackupRelativeName(value) {
+  if (typeof value !== 'string' || value.length === 0) return '[redacted]';
+  const normalized = value.replace(/\\/g, '/');
+  if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('/') || normalized.includes('../') ||
+      normalized.includes('/..') || normalized === '..') return '[redacted]';
+  return normalized;
+}
+
+function sanitizeExcludedRoots(excludedRoots) {
+  if (!Array.isArray(excludedRoots)) return [];
+  return excludedRoots.map(item => ({
+    root: sanitizeBackupRelativeName(item?.root),
+    reason: typeof item?.reason === 'string' ? item.reason : 'excluded'
+  }));
+}
+
+function createBackupExportJob(crypto, nowFn) {
+  const now = nowFn();
+  return {
+    id: crypto.randomUUID(),
+    status: 'queued',
+    phase: 'queued',
+    counts: { files_processed: 0, files_total: 0 },
+    bytes: { processed: 0, total: 0, archive: 0 },
+    currentItem: null,
+    excludedRoots: [],
+    createdAt: now,
+    startedAt: null,
+    finishedAt: null,
+    filename: null,
+    sha256: null,
+    path: null,
+    error: null,
+    pendingCleanupPaths: []
+  };
+}
+
+function updateBackupExportJobProgress(job, event = {}) {
+  if (BACKUP_EXPORT_JOB_PHASES.has(event.phase) && event.phase !== 'ready' && event.phase !== 'failed') {
+    job.phase = event.phase;
+    job.status = event.phase === 'queued' ? 'queued' : 'running';
+  }
+  job.counts = {
+    files_processed: Math.max(0, Number(event.filesProcessed) || 0),
+    files_total: Math.max(0, Number(event.filesTotal) || 0)
+  };
+  job.bytes = {
+    processed: Math.max(0, Number(event.bytesProcessed) || 0),
+    total: Math.max(0, Number(event.bytesTotal) || 0),
+    archive: job.bytes.archive
+  };
+  job.currentItem = sanitizeBackupArchiveItem(event.currentItem);
+  job.excludedRoots = sanitizeExcludedRoots(event.excludedRoots);
+  if (event.preflight) job.preflight = event.preflight;
+}
+
+function isBackupExportJobActive(phase) { return BACKUP_EXPORT_ACTIVE_PHASES.has(phase); }
 
 function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   const {
@@ -150,6 +222,7 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
     // controlled). When absent, the flag stays off and no port is threaded, so a sensor-authority
     // archive is refused before any write.
     sensorAuthorityArchiveEnabled: Boolean(deps.sensorRecoveryConfig?.archiveEnabled),
+    backupKeys: deps.backupKeys,
     ...(deps.sensorRecoveryConfig?.recoveryPort ? { sensorRecoveryPort: deps.sensorRecoveryConfig.recoveryPort } : {}),
     ...(deps.sensorRecoveryConfig?.Database ? { Database: deps.sensorRecoveryConfig.Database } : {})
   });
@@ -170,13 +243,17 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   };
 }
 
-function initializeBackupExportStaging({ env, notesDir }) {
+function initializeBackupExportStaging({ env, notesDir, fs: fsImpl = require('node:fs'), nowFn = Date.now,
+  managedExportStagingFactory = createBackupManagedExportStaging }) {
   const exportStagingDir = resolveExportStagingDir({ env, notesDir });
   assertExportStagingDirSafe(exportStagingDir, notesDir);
-  ensureExportStagingDir(exportStagingDir);
+  const configuredTtl = Number(env?.BACKUP_EXPORT_JOB_TTL_MS);
+  const ttlMs = Number.isFinite(configuredTtl) && configuredTtl >= 0 ? configuredTtl : 15 * 60 * 1000;
+  const managedExportStaging = managedExportStagingFactory({ stagingDir: exportStagingDir, fs: fsImpl, nowFn, ttlMs });
+  managedExportStaging.initialize();
   assertExportStagingDirSafe(exportStagingDir, notesDir);
   sweepExportStagingDir(exportStagingDir);
-  return exportStagingDir;
+  return { exportStagingDir, managedExportStaging };
 }
 
 function createExportDispatcher({ runtimeLifecycle, setImmediateFn, logger }) {
@@ -254,13 +331,15 @@ function startBackupExportCleanupTimer({ setIntervalFn, cleanupBackupExportJobs,
 }
 
 function attachBackupExportProperties(router, {
-  backupExportJobs, backupExportState, backupExportCleanupTimer, cleanupBackupExportJobs, exportStagingDir
+  backupExportJobs, backupExportState, backupExportCleanupTimer, cleanupBackupExportJobs, exportStagingDir,
+  managedExportStaging
 }) {
   router.backupExportJobs = backupExportJobs;
   router.backupExportState = backupExportState;
   router.backupExportCleanupTimer = backupExportCleanupTimer;
   router.cleanupBackupExportJobs = cleanupBackupExportJobs;
   router.backupExportStagingDir = exportStagingDir;
+  router.managedExportStaging = managedExportStaging;
 }
 
 function markExportJobFailed(job, err, failureClassifier, now) {
@@ -274,7 +353,116 @@ function markExportJobFailed(job, err, failureClassifier, now) {
   job.finishedAt = now;
 }
 
+function sanitizeRegistryPointer(pointer) {
+  // A JSON pointer is structural metadata, not a value; admit only bounded `~0`/`~1`-escaped segments.
+  if (typeof pointer !== 'string' || pointer.length > 512) return null;
+  if (pointer !== '' && !/^(?:\/(?:[^/~]|~0|~1)*)*$/.test(pointer)) return null;
+  return pointer;
+}
+
+function backupExportJobFailure(err) {
+  if (isBackupExportDiskFullError(err)) {
+    return { code: 'BACKUP_EXPORT_DISK_FULL', message: 'Backup export failed because the disk is full.' };
+  }
+  // Preserve measured details from the aggregate wrapper or its cause without conflating
+  // uncompressed capture bytes with the compressed archive-size limit.
+  const source = (err && typeof err.details === 'object' && err.details) ||
+    (err && err.cause && typeof err.cause.details === 'object' ? err.cause.details : null) || {};
+  if (err?.code === 'BACKUP_V2_LIMIT_EXCEEDED' || err?.cause?.code === 'BACKUP_V2_LIMIT_EXCEEDED') {
+    const details = {
+      total_bytes: Number.isSafeInteger(source.total_bytes) ? source.total_bytes : 0,
+      category_totals: typeof source.category_totals === 'object' && source.category_totals ? { ...source.category_totals } : {},
+      terrarium_totals: typeof source.terrarium_totals === 'object' && source.terrarium_totals ? { ...source.terrarium_totals } : {}
+    };
+    if (Number.isSafeInteger(source.archive_bytes)) details.archive_bytes = source.archive_bytes;
+    const limit = typeof (err.limit || err.cause?.limit) === 'string' ? (err.limit || err.cause.limit) : null;
+    const result = { code: 'BACKUP_V2_LIMIT_EXCEEDED',
+      message: err.message || 'Backup selection exceeds archive limits.', details };
+    if (limit) result.limit = limit;
+    return result;
+  }
+  if (err?.code === 'REGISTRY_NUMBER_NOT_REPRESENTABLE') {
+    const pointer = sanitizeRegistryPointer(err.pointer);
+    return { code: 'REGISTRY_NUMBER_NOT_REPRESENTABLE',
+      message: 'A registry number cannot be restored without changing its value.',
+      ...(pointer !== null ? { pointer } : {}) };
+  }
+  return { code: 'BACKUP_EXPORT_FAILED', message: 'Failed to create backup archive.' };
+}
+
+function markExportJobAccountingUncertain(job, archive, readyPath, now) {
+  job.status = 'failed';
+  job.phase = 'failed';
+  job.currentItem = null;
+  job.path = typeof archive?.path === 'string' ? archive.path : readyPath;
+  job.sha256 = typeof archive?.sha256 === 'string' ? archive.sha256 : null;
+  if (Number.isSafeInteger(archive?.size) && archive.size >= 0) {
+    job.bytes = { ...job.bytes, archive: archive.size };
+  }
+  job.error = {
+    code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN',
+    message: 'Encrypted backup creation completed, but key accounting is uncertain. Download is withheld.'
+  };
+  job.preserveArtifactEvidence = true;
+  job.pendingCleanupPaths = [];
+  job.finishedAt = now;
+}
+
+function markExportJobCompletionUncertain(job, archive, readyPath, now) {
+  job.status = 'failed';
+  job.phase = 'failed';
+  job.currentItem = null;
+  job.path = typeof archive?.path === 'string' ? archive.path : readyPath;
+  job.sha256 = typeof archive?.sha256 === 'string' ? archive.sha256 : null;
+  if (Number.isSafeInteger(archive?.size) && archive.size >= 0) job.bytes = { ...job.bytes, archive: archive.size };
+  job.error = { code: 'BACKUP_EXPORT_COMPLETION_UNCERTAIN',
+    message: 'Encrypted backup completion could not be durably verified. Download is withheld.' };
+  job.preserveArtifactEvidence = true;
+  job.pendingCleanupPaths = [];
+  job.finishedAt = now;
+}
+
+function markExportJobPreservedFailure(job, err, failureClassifier, artifactPath, now) {
+  const pf = err?.preflight || err?.cause?.preflight;
+  if (pf) job.preflight = pf;
+  job.status = 'failed';
+  job.phase = 'failed';
+  job.currentItem = null;
+  job.path = artifactPath;
+  job.error = failureClassifier(err);
+  job.preserveArtifactEvidence = true;
+  job.pendingCleanupPaths = [];
+  job.finishedAt = now;
+}
+
+function serializeBackupExportJob(job, nowFn = Date.now) {
+  const result = {
+    job_id: job.id,
+    status: job.status,
+    phase: job.phase,
+    counts: job.counts,
+    bytes: job.bytes,
+    current_item: job.currentItem,
+    excluded_roots: job.excludedRoots,
+    elapsed_ms: Math.max(0, (job.finishedAt || nowFn()) - job.createdAt),
+    error: job.error
+  };
+  if (job.archiveScope) Object.assign(result, { archive_scope: job.archiveScope, subject: job.subject, omissions: job.omissions });
+  if (job.archiveScope === 'selective') {
+    if (job.selection) result.selection = job.selection;
+    if (job.categories) result.categories = job.categories;
+    if (job.exclusionsSummary) result.exclusions_summary = job.exclusionsSummary;
+    if (job.unclassifiedCounts) result.unclassified_counts = job.unclassifiedCounts;
+    if (job.preflight) result.preflight = job.preflight;
+    if (job.encryption) result.encryption = job.encryption;
+  }
+  return result;
+}
+
 module.exports = {
+  createBackupExportJob,
+  updateBackupExportJobProgress,
+  isBackupExportJobActive,
   initializeRestoreJobsInfrastructure,
   attachRestoreJobRoutes,
   initializeBackupExportStaging,
@@ -283,5 +471,10 @@ module.exports = {
   attemptExportJobCleanup,
   startBackupExportCleanupTimer,
   attachBackupExportProperties,
-  markExportJobFailed
+  markExportJobFailed,
+  markExportJobAccountingUncertain,
+  serializeBackupExportJob,
+  backupExportJobFailure,
+  markExportJobCompletionUncertain,
+  markExportJobPreservedFailure
 };

@@ -162,7 +162,9 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
           return;
         }
         if (!resp.ok) throw new Error('Failed to save note');
-        if (!noteScopeCurrent()) return;
+        // A successful status acknowledges the append; drain its body without delaying UI.
+        void resp.arrayBuffer().catch(() => {});
+        if (signal?.aborted || !noteScopeCurrent()) return;
         showToast('Caretaker note saved.', 'success');
         if (noteInput) noteInput.dataset.noteDirty = 'false';
         if (ctx?.state) ctx.state.caretakerNoteSaving = false;

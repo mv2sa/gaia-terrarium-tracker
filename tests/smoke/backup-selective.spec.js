@@ -164,10 +164,13 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await page.locator('#restore-archive-file').setInputFiles({ name: 'synthetic.zip', mimeType: 'application/zip', buffer: Buffer.from('synthetic response fixture') });
       await page.locator('#btn-restore-dry-run').click();
       await expect(page.locator('#restore-preview-output')).toContainText('Checksum verification: passed');
+      expect(calls.filter(call => call.path.endsWith('/preview'))).toEqual([
+        { path: `/api/backup/restore/jobs/${id}/preview`, method: 'POST', body: null }
+      ]);
       await page.locator('#restore-mode').selectOption('overwrite');
       await page.locator('#btn-restore-apply').click(); await page.locator('#system-dialog-confirm').click();
       const output = page.locator('#restore-preview-output'), finish = page.getByRole('button', { name: 'Finish restore', exact: true });
-      await expect(output).toContainText('Files were restored, but completion could not be recorded. Care entries remain paused. Free space, then finish this restore.');
+      await expect(output).toContainText('Restore files are applied, but completion is not recorded. Care entries remain paused. Finish this same restore to record completion.');
       await expect(finish).toBeEnabled(); await expect(page.locator('#restore-mode')).toBeDisabled();
       await expect(page.locator('#restore-archive-file')).toBeDisabled(); await expect(page.locator('#btn-staged-restore-cancel')).toBeHidden();
       await expect(page.locator('#btn-download-backup')).toBeDisabled(); await expect(page.locator('body')).not.toContainText('/private/');
@@ -184,20 +187,33 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       // element capture. Reload also removes the earlier preview-ready toast.
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: info.outputPath(`backup-completion-pending-${name}.png`), animations: 'disabled', fullPage: true });
+      // Files are already applied. Finish retries only terminal-record persistence,
+      // not archive preview/decryption or another dataset apply (selective backup contract).
+      expect(calls.filter(call => call.path.endsWith('/preview'))).toHaveLength(1);
+      const firstFinishStart = calls.length;
       await finish.focus(); await finish.press('Enter');
       await expect(page.getByRole('dialog', { name: 'Finish this restore?' })).toBeVisible();
       await expect(page.locator('#system-dialog-modal')).toContainText(`Archive confirmation: ${hash}`);
       await expect(page.locator('#system-dialog-modal')).toContainText('original overwrite mode');
       await page.locator('#system-dialog-confirm').click(); await expect(output).toContainText('Care entries remain paused');
       await expect(finish).toBeEnabled();
+      expect(calls.slice(firstFinishStart).filter(call => call.path.endsWith('/preview'))).toHaveLength(0);
+      expect(calls.slice(firstFinishStart).filter(call => call.path.endsWith('/apply'))).toEqual([
+        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } }
+      ]);
+      const secondFinishStart = calls.length;
       await finish.click(); await page.locator('#system-dialog-confirm').click();
-      await expect(output).toContainText('Restore applied:'); await expect(page.locator('#btn-restore-apply')).toBeDisabled();
+      await expect(output).toContainText('Restore completion recorded: 1 file(s) written.'); await expect(page.locator('#btn-restore-apply')).toBeDisabled();
+      expect(calls.slice(secondFinishStart).filter(call => call.path.endsWith('/preview'))).toHaveLength(0);
+      expect(calls.slice(secondFinishStart).filter(call => call.path.endsWith('/apply'))).toEqual([
+        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } }
+      ]);
       expect(await page.evaluate(() => localStorage.getItem('terrarium_selective_restore_job_v2'))).toBeNull();
       expect(calls.filter(call => call.path === '/api/backup/restore/jobs')).toHaveLength(1);
       const applied = calls.filter(call => call.path.endsWith('/apply'));
       expect(applied).toHaveLength(3);
       for (const call of applied) expect(call).toEqual({ path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } });
-      expect(calls.filter(call => call.path.endsWith('/preview'))).toHaveLength(3);
+      expect(calls.filter(call => call.path.endsWith('/preview'))).toHaveLength(1);
       expect(calls.filter(call => call.path.endsWith('/abort'))).toHaveLength(0);
       expect(consoleErrors).toEqual([]);
     } finally { await cleanup(); }

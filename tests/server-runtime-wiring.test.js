@@ -145,7 +145,9 @@ describe('Server route wiring restore mutation handling and session revocation',
     const registeredTerrariums = [{ id: 'orchard', name: 'Orchard', role: 'animal' }];
     const lifecycle = createRuntimeLifecycle();
     return {
-      core: { fs: require('fs'), path: require('path'), spawn: jest.fn() },
+      core: { fs: require('fs'), path: require('path'), crypto: require('crypto'), spawn: jest.fn() },
+      Database: require('better-sqlite3'),
+      env: { BACKUP_KEY_MANAGEMENT_ENABLED: '0' },
       paths: {
         NOTES_DIR: '/tmp/notes',
         DEMO_NOTES_DIR: '/tmp/demo',

@@ -26,7 +26,7 @@ function response() {
   return res;
 }
 function setup({ job: providedJob, ...overrides } = {}) {
-  const active = new Set(), logger = { error: jest.fn() }, persistJobSafely = jest.fn();
+  const active = new Set(), logger = { error: jest.fn() }, persistJobSafely = overrides.persistJobSafely || jest.fn();
   const restoreJobs = new Map();
   const job = providedJob || { id: 'generated', status: 'previewed', sha256: fixture.options.expectedSha256, size: fixture.options.expectedSize };
   restoreJobs.set(job.id, job);
@@ -69,6 +69,49 @@ test('cleanup refusal is separate from an authoritative callback result, with pr
   expect(t.manager.pending.get(t.job.id).root).toContain('restore-attempt-');
   expect(JSON.stringify(t.res.body)).not.toContain(root); expect(JSON.stringify(t.job)).not.toContain(root);
   expect(t.active.size).toBe(0); expect(t.persistJobSafely).toHaveBeenCalledTimes(1);
+});
+
+test('a failed external-hold clear checkpoint retains the atomic hold until a durable retry succeeds', async () => {
+  let rejectClear = true;
+  const persistJobSafely = jest.fn((_job, operation) => {
+    if (operation === 'clearing external atomic hold' && rejectClear) return new Error('generated checkpoint fault');
+    return undefined;
+  });
+  const t = setup({ persistJobSafely });
+  await t.manager.run(t.req, t.res, t.job, false, async (_source, res, { runAtomicWrite }) => {
+    await runAtomicWrite(async () => ({ written: true }));
+    t.job.status = 'applied';
+    t.job.result = { success: true };
+    res.json(t.job.result);
+  });
+  expect(t.res.body).toMatchObject({ success: true,
+    cleanup_warning: { code: 'RESTORE_DATASET_CLEANUP_FAILED' } });
+  expect(t.job.externalAtomicHold).toEqual({ attempt: path.basename(t.manager.pending.get(t.job.id).root) });
+  expect(t.job.encryptedCleanupPending.code).toBe('RESTORE_DATASET_CLEANUP_FAILED');
+  expect(fs.existsSync(path.join(fixture.scratchParent, t.job.externalAtomicHold.attempt))).toBe(true);
+  rejectClear = false;
+  await t.manager.reconcile();
+  expect(t.manager.hasPending(t.job.id)).toBe(false);
+  expect(t.job.externalAtomicHold).toBeUndefined();
+  expect(t.job.encryptedCleanupPending).toBeUndefined();
+  expect(t.job.status).toBe('applied');
+  expect(fs.readdirSync(fixture.scratchParent)).toEqual([]);
+});
+
+test('a rehydrated external atomic hold cannot be cleared as an orphaned warning', async () => {
+  const attemptName = `restore-attempt-${process.pid}-aBc123`;
+  const job = { id: 'generated-rehydrated-hold', status: 'interrupted',
+    sha256: fixture.options.expectedSha256, size: fixture.options.expectedSize,
+    externalAtomicHold: { attempt: attemptName }, encryptedCleanupPending: {
+      code: 'RESTORE_DATASET_UNSETTLED', attempts: [{ name: attemptName, quiescent: false }]
+    } };
+  const t = setup({ job });
+  const inspectAttempt = jest.spyOn(fs, 'lstatSync');
+  await t.manager.reconcile();
+  expect(job.externalAtomicHold).toEqual({ attempt: attemptName });
+  expect(job.encryptedCleanupPending).toMatchObject({ code: 'RESTORE_DATASET_UNSETTLED' });
+  expect(inspectAttempt).not.toHaveBeenCalledWith(path.join(fixture.scratchParent, attemptName));
+  expect(t.manager.hasPending(job.id)).toBe(true);
 });
 
 test('identity failure marks ordinary work failed but never erases interrupted recovery', async () => {
@@ -199,6 +242,85 @@ test('unknown SDK settlement retains the attempt and guard without overwriting i
   expect(t.manager.pending.get(t.job.id).quiescent).toBe(false);
 });
 
+test('real encrypted consumer failure forwards its classification while an unsettled dataset close adds a warning', async () => {
+  const realOpen = fs.openSync.bind(fs), realClose = fs.closeSync.bind(fs);
+  let captureOpen = false, failTargetClose = false, targetFd, targetFile;
+  jest.spyOn(fs, 'openSync').mockImplementation((file, ...args) => {
+    const fd = realOpen(file, ...args);
+    if (captureOpen && targetFd === undefined) { targetFd = fd; targetFile = String(file); }
+    return fd;
+  });
+  jest.spyOn(fs, 'closeSync').mockImplementation(fd => {
+    if (failTargetClose && fd === targetFd) {
+      failTargetClose = false;
+      throw Object.assign(new Error('generated held descriptor close failure'), { code: 'EIO' });
+    }
+    return realClose(fd);
+  });
+
+  const originalError = Object.assign(new Error('generated original operation failure'), {
+    code: 'RESTORE_AUTHENTICATION_FAILED'
+  });
+  const warningPersistError = Object.assign(new Error('generated warning checkpoint failure'), { code: 'EIO' });
+  const persistJobSafely = jest.fn((_job, operation) => operation === 'recording managed key accounting uncertainty'
+    ? warningPersistError : undefined);
+  let initialSettlement, forwardedError, observedSettlement, notifications = 0;
+  const backupKeys = {
+    async withRestoreMaterial(_req, _binding, use, settlement) {
+      initialSettlement = settlement.readSettlement();
+      const material = Buffer.from(fixture.passphrase);
+      try { await use(material); }
+      catch (error) { forwardedError = error; }
+      finally { material.fill(0); }
+      observedSettlement = settlement.readSettlement();
+      if (observedSettlement?.quiescent !== true || observedSettlement?.cleanupComplete !== true) {
+        notifications++;
+        settlement.onAccountingUncertain({ code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' });
+      }
+      throw forwardedError;
+    }
+  };
+  const t = setup({ backupKeys, persistJobSafely });
+  t.job.status = 'previewed';
+  t.req.body = { recoveryFile: 'generated-recovery-source', keyConfirmation: { request: {}, grant: 'generated' } };
+  try {
+    await t.manager.run(t.req, t.res, t.job, false, async source => {
+      const entry = source.entries.find(item => !item.isDirectory);
+      captureOpen = true;
+      try { await source.openEntryReadStream(entry.name); }
+      finally { captureOpen = false; }
+      if (!Number.isInteger(targetFd)) throw Object.assign(new Error('held entry descriptor was not captured'), { code: 'C07_OWNER_TEST_FD_MISSING' });
+      failTargetClose = true;
+      throw originalError;
+  });
+  expect(initialSettlement).toBeUndefined();
+  expect(forwardedError).toBe(originalError);
+    expect(observedSettlement).toEqual({ quiescent: false, cleanupComplete: false });
+    expect(notifications).toBe(1);
+    expect(t.res.statusCode).toBe(400);
+    expect(t.res.body.code).toBe('RESTORE_AUTHENTICATION_FAILED');
+  expect(t.res.body).toMatchObject({
+    cleanup_warning: { code: 'RESTORE_DATASET_UNSETTLED' },
+    key_accounting_warning: { code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' },
+    persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' }
+  });
+    expect(t.job.status).toBe('previewed');
+  expect(t.job.encryptedCleanupPending.code).toBe('RESTORE_DATASET_UNSETTLED');
+  expect(t.job.keyAccountingWarning.code).toBe('BACKUP_KEY_ACCOUNTING_UNCERTAIN');
+  expect(t.job.keyAccountingWarningPersistPending).toBe(true);
+    expect(t.req.body).toEqual({});
+    expect(t.active.has(t.job.id)).toBe(true);
+    expect(t.manager.pending.get(t.job.id).quiescent).toBe(false);
+  } finally {
+    if (Number.isInteger(targetFd)) {
+      try {
+        const current = fs.realpathSync(`/proc/self/fd/${targetFd}`);
+        if (targetFile && current === fs.realpathSync(targetFile)) realClose(targetFd);
+      } catch (_) { /* the instrumented reader may already have released it */ }
+    }
+  }
+});
+
 test('root identity change at cleanup is retained, never removed through the replacement', async () => {
   let calls = 0;
   const t = setup({ fs: { ...fs, lstatSync(file) {
@@ -305,10 +427,14 @@ test.each(['missing', 'permission', 'invalid-name', 'invalid-list', 'quiet'])('d
     expect(t.manager.hasPending(job.id)).toBe(true);
     const callback = jest.fn(); await t.manager.run(t.req, t.res, job, false, callback);
     expect(t.res.statusCode).toBe(409); expect(callback).not.toHaveBeenCalled();
-    if (mode === 'permission') {
-      blocked = false; await t.manager.reconcile();
-      expect(t.active.has(job.id)).toBe(false); expect(job.encryptedCleanupPending).toBeUndefined();
-    }
+    const permissionCase = mode === 'permission';
+    blocked = false;
+    if (permissionCase) await t.manager.reconcile();
+    const permissionResult = permissionCase ? {
+      active: t.active.has(job.id),
+      warningCleared: job.encryptedCleanupPending === undefined
+    } : null;
+    expect(permissionResult).toEqual(permissionCase ? { active: false, warningCleared: true } : null);
   }
   expect(job.status).toBe('interrupted');
 });

@@ -580,6 +580,8 @@ describe('Context dump live telemetry', () => {
         const { mountBackupDiagnosticsRoutes: mountFn } = require('../lib/route-wiring/backup-diagnostics-routes');
         const deps = {
           core: { fs: require('fs'), path: require('path'), crypto: require('crypto') },
+          Database: jest.fn(() => { throw new Error('Disabled key management must not open storage.'); }),
+          env: {},
           observability: { backupLogger: {}, diagnosticLogger: {} },
           paths: { NOTES_DIR: '/tmp/notes', TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
           constants: { REFERENCE_ZONE_ID: 'ambient' },
@@ -620,6 +622,7 @@ describe('Context dump live telemetry', () => {
         };
 
         mountFn(deps, jest.fn());
+        expect(deps.Database).not.toHaveBeenCalled();
       });
       return capturedOptions;
     }

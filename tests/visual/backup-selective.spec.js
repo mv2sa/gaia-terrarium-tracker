@@ -24,7 +24,7 @@ async function expectAlignedScreenshot(locator, name) {
 
 // Focused new baselines only. The examples contain synthetic metadata, never live care records.
 for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
-  test(`selective backup normal, unavailable, empty and limit states at ${name}`, async ({ page }) => {
+  test(`selective backup normal, unavailable, empty and limit states at ${name}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
     await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
@@ -40,5 +40,38 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(normal).toContainText('Unavailable in this version');
     await expect(normal.locator('input:checked:disabled')).toHaveCount(1);
     await expect(page.locator('[data-style-guide-backup="empty"] button')).toBeDisabled();
+    for (const state of ['ready', 'awaiting-ack', 'recovery-required']) {
+      const workflow = page.locator(`[data-style-guide-backup-key="${state}"]`);
+      await workflow.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+      expect(await workflow.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expectAlignedScreenshot(workflow, `backup-key-${state}-${name}.png`);
+      await workflow.screenshot({ path: info.outputPath(`backup-key-rendered-${state}-${name}.png`), animations: 'disabled' });
+    }
+    const dataProtection = page.getByRole('region', { name: 'Data Protection', exact: true });
+    await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+    expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expectAlignedScreenshot(dataProtection, `backup-data-protection-${name}.png`);
+    await dataProtection.screenshot({ path: info.outputPath(`backup-data-protection-rendered-${name}.png`), animations: 'disabled' });
   });
 }
+
+test('managed backup-key state examples fit a 768px tablet viewport', async ({ page }, info) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+  await page.goto('/style-guide', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
+  for (const state of ['ready', 'awaiting-ack', 'recovery-required']) {
+    const workflow = page.locator(`[data-style-guide-backup-key="${state}"]`);
+    await workflow.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+    expect(await workflow.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expectAlignedScreenshot(workflow, `backup-key-${state}-768.png`);
+    await workflow.screenshot({ path: info.outputPath(`backup-key-rendered-${state}-768.png`), animations: 'disabled' });
+  }
+  const dataProtection = page.getByRole('region', { name: 'Data Protection', exact: true });
+  await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+  expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expectAlignedScreenshot(dataProtection, 'backup-data-protection-768.png');
+  await dataProtection.screenshot({ path: info.outputPath('backup-data-protection-rendered-768.png'), animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

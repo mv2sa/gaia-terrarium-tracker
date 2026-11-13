@@ -37,6 +37,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+function successResponse() {
+  return new Response('', { status: 200 });
+}
+
 describe('bindCaretakerControls', () => {
   let controller;
   let ports;
@@ -422,7 +426,7 @@ describe('bindCaretakerControls', () => {
 
     it('proceeds with general save when caretakerResidentEditor is null', async () => {
       ctx.state.caretakerResidentEditor = null;
-      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })));
+      vi.stubGlobal('fetch', vi.fn(async () => successResponse()));
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
       const saveBtn = document.getElementById('btn-save-note');
@@ -456,7 +460,7 @@ describe('bindCaretakerControls', () => {
     });
 
     it('shifts focus away to cancel button when save button was active element', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })));
+      vi.stubGlobal('fetch', vi.fn(async () => successResponse()));
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
       const saveBtn = document.getElementById('btn-save-note');
@@ -471,7 +475,7 @@ describe('bindCaretakerControls', () => {
     });
 
     it('does not shift focus if active element is not save button', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })));
+      vi.stubGlobal('fetch', vi.fn(async () => successResponse()));
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
       const saveBtn = document.getElementById('btn-save-note');
@@ -489,7 +493,7 @@ describe('bindCaretakerControls', () => {
 
     it('handles save when noteInput element is missing from DOM', async () => {
       document.getElementById('txt-caretaker-note').remove();
-      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })));
+      vi.stubGlobal('fetch', vi.fn(async () => successResponse()));
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
       const saveBtn = document.getElementById('btn-save-note');
@@ -601,7 +605,7 @@ describe('bindCaretakerControls', () => {
 
   describe('Save Note - Successful Save, Draft Deletion and Timeline Refresh', () => {
     it('successfully saves note, deletes draft, updates dirty state, and refreshes timeline', async () => {
-      const fetchSpy = vi.fn(async () => ({ ok: true, status: 200 }));
+      const fetchSpy = vi.fn(async () => successResponse());
       vi.stubGlobal('fetch', fetchSpy);
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
@@ -658,7 +662,7 @@ describe('bindCaretakerControls', () => {
 
       // User navigates to next day while POST in flight
       ctx.state.selectedDate = '2026-05-11';
-      d.resolve({ ok: true, status: 200 });
+      d.resolve(successResponse());
       await vi.waitFor(() => expect(saveBtn.innerHTML).toBe('Save Note'));
 
       expect(ports.showToast).not.toHaveBeenCalled();

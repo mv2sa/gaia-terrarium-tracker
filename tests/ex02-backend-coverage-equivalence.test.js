@@ -55,7 +55,8 @@ describe('timezone fallback behavior independent of the gate environment', () =>
 
   function dependencies() {
     return {
-      core: { fs: {}, path, crypto: {} }, observability: {},
+      core: { fs: {}, path, crypto: { randomBytes: jest.fn(), randomUUID: jest.fn(), createHash: jest.fn() } }, observability: {},
+      Database: jest.fn(() => { throw new Error('Disabled key management must not open storage.'); }), env: {},
       paths: { NOTES_DIR: '/synthetic', REGISTRY_FILE: '/synthetic/terrariums.json' },
       constants: {}, infrastructure: {}, registry: {}, helpers: {}, timelapse: {}, uploads: {},
       services: { sensorsService: {} }
@@ -82,8 +83,11 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     const deps = dependencies();
     deps.services.lifecycleService = {};
     const result = mountBackupDiagnosticsRoutes(deps, register => register(app));
+    expect(deps.Database).not.toHaveBeenCalled();
+    expect(deps.core.crypto.randomBytes).not.toHaveBeenCalled();
+    expect(deps.core.crypto.randomUUID).not.toHaveBeenCalled();
     expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC', lifecycleRestoreHooks }));
-    expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC' }));
+    expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC', crypto: deps.core.crypto }));
     expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ reportExecutor }));
     expect(createRestoreLifecycleAdapter.mock.calls[0][0].getTerrariumPathsStrict('fern-room')).toEqual({
       terrariumId: 'fern-room', terrarium: { id: 'fern-room' }, notesDir: '/synthetic/fern-room',

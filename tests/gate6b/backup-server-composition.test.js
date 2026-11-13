@@ -113,6 +113,7 @@ describe('BW07 backup through actual server composition', () => {
       SENSOR_AUTHORITY_ARCHIVE_ENABLED: '1',
       SENSOR_RECOVERY_ROOT: recoveryRoot,
       SENSOR_HISTORY_SOURCE: 'pi',
+      BACKUP_KEY_MANAGEMENT_ENABLED: '0',
       BACKUP_EXPORT_STAGING_DIR: makeDirectory(root, 'export-staging'),
       BACKUP_RESTORE_STAGING_DIR: makeDirectory(root, 'restore-staging'),
       PORT: '0'

@@ -60,7 +60,11 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       onApplied: vi.fn(),
       adoptProtectedJob: vi.fn(),
       isProtectedActive: vi.fn(() => false),
-      syncExport: vi.fn()
+      syncExport: vi.fn(),
+      getManagedRestoreSelections: vi.fn(() => []),
+      confirmRestoreMaterial: vi.fn().mockResolvedValue(null),
+      cancelRestoreMaterial: vi.fn(),
+      refreshKeyStatus: vi.fn()
     };
     const controller = createStagedRestoreController(ctx, ports);
     dispose = controller.bind();

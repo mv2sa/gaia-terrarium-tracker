@@ -476,7 +476,9 @@ describe('Draft policy inventory and classification (#969)', () => {
         showToast: vi.fn(),
         isRestoreActive: vi.fn(() => false),
         syncRestore: vi.fn(),
-        navigateProtectedProfile: vi.fn()
+        navigateProtectedProfile: vi.fn(),
+        getManagedSelection: vi.fn(() => null),
+        getManagedSelectionSummary: vi.fn(() => null)
       };
 
       const controller = createSelectiveExportController(ctx, ports);
@@ -515,7 +517,11 @@ describe('Draft policy inventory and classification (#969)', () => {
         onApplied: vi.fn(),
         adoptProtectedJob: vi.fn(),
         isProtectedActive: vi.fn(() => false),
-        syncExport: vi.fn()
+        syncExport: vi.fn(),
+        getManagedRestoreSelections: vi.fn(() => []),
+        confirmRestoreMaterial: vi.fn().mockResolvedValue(null),
+        cancelRestoreMaterial: vi.fn(),
+        refreshKeyStatus: vi.fn()
       };
 
       const controller = createStagedRestoreController(ctx, ports);

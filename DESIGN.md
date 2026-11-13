@@ -310,7 +310,7 @@ Grouped Settings controls retain independent save/dirty boundaries; [setup simpl
 covers unit configuration and expanded Timelapse Configuration with its optional custom range closed.
 Readiness follows current-scope saved data: stale responses cannot repaint, skipped loads resume after pending writes,
 and failed reloads offer recovery without silently discarding drafts; discard requires a separate confirmation.
-See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation, Demo Mode/Arcadia, unsaved-edit protection, and the retained notification surfaces.
+See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation, Demo Mode/Arcadia, unsaved-edit protection, and retained notification surfaces. Backup & Restore keeps plain export the default and makes plaintext recovery-file custody explicit.
 
 ## Responsive intent
 

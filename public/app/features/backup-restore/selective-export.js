@@ -4,10 +4,25 @@ import { authoritySelectionValid, syncAuthorityChoice } from './sensor-authority
 
 const bindings = new WeakMap();
 
+function safeExportError(code, status) {
+  if (status === 401 || status === 403) return 'Your Owner session or permission changed. Sign in again before creating a backup.';
+  if (status === 429) return 'The backup service is receiving too many requests. Wait before trying again.';
+  if (code === 'BACKUP_V2_LIMIT_EXCEEDED') return 'This selection exceeds the archive limits. Review the selected scope and create smaller archives.';
+  if (code === 'BACKUP_EXPORT_DISK_FULL') return 'There is not enough free space to complete this backup. No plaintext fallback was attempted.';
+  if (code === 'BACKUP_KEY_SELECTION_UNAVAILABLE') return 'The selected managed key is unavailable. Refresh key status; no plaintext fallback was attempted.';
+  if (code === 'BACKUP_KEY_MANAGEMENT_UNAVAILABLE') return 'Managed encryption is unavailable on this installation. No plaintext fallback was attempted.';
+  return 'The backup could not be completed. Refresh status before trying again; no plaintext fallback was attempted.';
+}
+
+function safeJobError(job) {
+  const code = typeof job?.error?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(job.error.code) ? job.error.code : '';
+  return job?.error ? { code, message: safeExportError(code, job.error.status) } : undefined;
+}
+
 export function createSelectiveExportController(ctx, capabilities) {
-  const ports = Object.freeze({ ...requirePorts('selective-backup', capabilities, ['fetch', 'currentRole', 'showToast', 'isRestoreActive', 'syncRestore', 'navigateProtectedProfile']), document: capabilities.document, window: capabilities.window });
+  const ports = Object.freeze({ ...requirePorts('selective-backup', capabilities, ['fetch', 'currentRole', 'showToast', 'isRestoreActive', 'syncRestore', 'navigateProtectedProfile', 'getManagedSelection', 'getManagedSelectionSummary']), document: capabilities.document, window: capabilities.window });
   const d = ports.document;
-  const el = Object.fromEntries(Object.entries({ root: 'backup-selective', enclosures: 'backup-enclosures', categories: 'backup-categories', status: 'backup-options-status', retry: 'backup-options-retry', summary: 'backup-selection-summary', limits: 'backup-size-limits', button: 'btn-download-backup', progress: 'backup-export-progress', choices: 'backup-selection-fields' }).map(([key, id]) => [key, d.getElementById(id)]));
+  const el = Object.fromEntries(Object.entries({ root: 'backup-selective', enclosures: 'backup-enclosures', categories: 'backup-categories', status: 'backup-options-status', retry: 'backup-options-retry', summary: 'backup-selection-summary', limits: 'backup-size-limits', button: 'btn-download-backup', progress: 'backup-export-progress', choices: 'backup-selection-fields', encryption: 'backup-encryption-choice', encryptionSummary: 'backup-encryption-summary' }).map(([key, id]) => [key, d.getElementById(id)]));
   if (!el.root) return null;
   const model = ctx.state.selectiveBackup = { metadata: null, terrariums: new Set(), categories: new Set(), generation: 0, status: 'idle', operation: null, registry: null };
   let controller;
@@ -18,7 +33,22 @@ export function createSelectiveExportController(ctx, capabilities) {
 
   function render() {
     const busy = Boolean(ctx.state.dataProtectionBusy) || ports.isRestoreActive();
-    el.button.disabled = !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy;
+    const encryptionMode = el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
+    const managedSelection = encryptionMode === 'managed-key' ? ports.getManagedSelection() : null;
+    const managedAvailable = Boolean(ports.getManagedSelection());
+    const managedRadio = el.encryption?.querySelector('[name="backup-encryption-mode"][value="managed-key"]');
+    if (managedRadio) managedRadio.disabled = !managedAvailable || busy;
+    if (el.encryptionSummary) {
+      const keySummary = ports.getManagedSelectionSummary();
+      if (encryptionMode === 'managed-key') {
+        el.encryptionSummary.textContent = managedSelection && keySummary
+          ? `Selected: encrypted ZIP · key generation ${keySummary.generation} · fingerprint ${keySummary.fingerprint} · key state revision ${managedSelection.expectedRevision}. No other key or plaintext fallback will be used.`
+          : 'Managed encryption is selected but no current acknowledged active key is available. No request will be sent and the backup will not fall back to plaintext. Refresh key status or explicitly choose unencrypted export.';
+      } else {
+        el.encryptionSummary.textContent = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
+      }
+    }
+    el.button.disabled = !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
     el.choices.disabled = !model.metadata || busy;
     el.root.setAttribute('aria-busy', String(model.status === 'loading' || model.operation === 'export'));
     el.summary.textContent = selectionSummary(model);
@@ -83,8 +113,8 @@ export function createSelectiveExportController(ctx, capabilities) {
   }
 
   async function read(response) {
-    const data = await response.json();
-    if (!response.ok) throw Object.assign(new Error(data.error || 'Backup export could not be completed.'), { code: data.code, details: data.details });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(safeExportError(data.code, response.status)), { code: data.code, details: data.details });
     return data;
   }
 
@@ -121,17 +151,24 @@ export function createSelectiveExportController(ctx, capabilities) {
     el.button.textContent = 'Preparing backup…'; render();
     ports.syncRestore();
     try {
-      const response = await ports.fetch('/api/backup/export/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format_version: 2, terrariums: [...model.terrariums], categories: [...model.categories] }), signal });
-      const data = await response.json();
+      const request = { format_version: 2, terrariums: [...model.terrariums], categories: [...model.categories] };
+      const encryptionMode = el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
+      if (encryptionMode === 'managed-key') {
+        const encryption = ports.getManagedSelection();
+        if (!encryption) throw new Error('Managed encryption is no longer available. No archive was started and no plaintext fallback was sent. Refresh key status or explicitly choose unencrypted export.');
+        request.encryption = encryption;
+      }
+      const response = await ports.fetch('/api/backup/export/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
+      const data = await response.json().catch(() => ({}));
       if (!current(generation)) return;
-      if (!response.ok && !(response.status === 409 && data.active_job_id)) throw Object.assign(new Error(data.error || 'Backup could not be started.'), { code: data.code, details: data.details });
+      if (!response.ok && !(response.status === 409 && data.active_job_id)) throw Object.assign(new Error(safeExportError(data.code, response.status)), { code: data.code, details: data.details });
       let job = response.ok ? data : { job_id: data.active_job_id, status: 'running', phase: 'existing' };
       const attachedNotice = response.ok ? '' : 'Following the backup already in progress. Its selection may differ from these choices.\n';
-      if (!job.job_id) throw new Error('The server did not return a backup job. Retry before downloading.');
+      if (!job.job_id) throw new Error('The server did not return a backup job. Refresh status before continuing.');
       if (!response.ok) el.progress.textContent = 'Following the backup already in progress. Its selection may differ from these choices.';
       while (current(generation)) {
-        if (job.status === 'failed' || job.phase === 'failed') throw Object.assign(new Error(job.error?.message || 'Backup export failed.'), { code: job.error?.code, details: job.error?.details });
-        el.progress.textContent = attachedNotice + exportProgress(job);
+        if (job.status === 'failed' || job.phase === 'failed') throw Object.assign(new Error(safeExportError(job.error?.code, job.error?.status)), { code: job.error?.code, details: job.error?.details });
+        el.progress.textContent = attachedNotice + exportProgress({ ...job, error: safeJobError(job) });
         if (job.status === 'ready') break;
         await pause(signal);
         job = await read(await ports.fetch(`/api/backup/export/jobs/${encodeURIComponent(job.job_id)}`, { signal }));
@@ -140,13 +177,13 @@ export function createSelectiveExportController(ctx, capabilities) {
       el.button.textContent = 'Downloading…';
       await download(job.job_id, signal, generation);
       if (!current(generation)) return;
-      el.progress.textContent = attachedNotice + exportProgress(job, true);
+      el.progress.textContent = attachedNotice + exportProgress({ ...job, error: safeJobError(job) }, true);
       ports.showToast('Backup download started.', 'success');
     } catch (error) {
       if (!current(generation)) return;
       el.progress.textContent = error.code === 'BACKUP_V2_LIMIT_EXCEEDED'
         ? limitFailureSummary(error.details, model.metadata, model.categories)
-        : `Backup unavailable. ${error.message} You can try creating the backup again.`;
+        : `Backup unavailable. ${error?.message && !String(error.message).includes('/') ? error.message : 'Refresh key status and try again. No plaintext fallback was attempted.'}`;
       el.progress.classList.add('backup-status-error');
       ports.showToast('Backup could not be downloaded. Review the backup status.', 'error');
     } finally {
@@ -178,6 +215,7 @@ export function createSelectiveExportController(ctx, capabilities) {
       if (input.checked) set.add(tid || cid); else set.delete(tid || cid);
       render();
     }, options);
+    el.encryption?.addEventListener('change', render, options);
     observer = new ports.window.MutationObserver(sync);
     observer.observe(d.getElementById('tab-settings') || el.root.parentElement, { attributes: true, attributeFilter: ['hidden', 'class'], subtree: true });
     const dispose = () => { reset(); disposed = true; binding.abort(); observer.disconnect(); bindings.delete(el.root); };

@@ -25,6 +25,8 @@
     "tests/visual/**/*.spec.js",
     "tests/profiles/**/*.profile.js",
     "tests/helpers/report-liveness-server.js",
+    // The profile launches this generated Owner workflow worker with node and an explicit script path.
+    "tests/helpers/backup-managed-owner-workflow-worker.js",
     // Only the dynamically-imported ESM adapter is an entrypoint; do not treat every lib/*.mjs as one.
     "lib/auth-v2/auth-v2-adapter.mjs"
   ],

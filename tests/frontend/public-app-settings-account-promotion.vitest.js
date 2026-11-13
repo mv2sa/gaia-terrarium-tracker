@@ -143,11 +143,13 @@ describe('Evergreen EV-03A account promotion modal', () => {
   });
 
   describe('explicit credential lifecycle (#969)', () => {
-    it('ships zero live password controls and explicit policies for every control in HTML14', async () => {
+    it('keeps account re-auth passwords template-only and applies explicit policies to HTML14 controls', async () => {
       await boot('?terrarium=gaia');
       const fragment = document.createElement('div');
       fragment.innerHTML = readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
-      expect(fragment.querySelectorAll('input[type="password"], input[autocomplete="current-password"]')).toHaveLength(0);
+      const accountFlows = fragment.querySelectorAll('#account-promotion-modal, #account-owner-action-modal, #account-reenable-modal');
+      expect(accountFlows).toHaveLength(3);
+      expect([...accountFlows].flatMap(flow => [...flow.querySelectorAll('input[type="password"], input[autocomplete="current-password"]')])).toHaveLength(0);
       const templates = fragment.querySelectorAll('template');
       expect(templates).toHaveLength(3);
       for (const template of templates) {

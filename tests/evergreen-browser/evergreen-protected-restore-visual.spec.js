@@ -32,6 +32,37 @@ function disableAnimations(page) {
   return page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
 }
 
+async function withProtectedRestoreCapture(panel, compare) {
+  const page = panel.page();
+  await panel.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const capture = await panel.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const original = { position: node.style.position, top: node.style.top };
+    const documentTop = rect.top + scrollY;
+    // Fractional upstream heights can change a locator crop by one row. Keep its original
+    // outward-rounded footprint, but paint this unchanged panel on the next device pixel.
+    const x = Math.floor(rect.x), y = Math.floor(rect.y);
+    const clip = { x, y, width: Math.ceil(rect.right) - x, height: Math.ceil(rect.bottom) - y };
+    node.style.position = 'relative';
+    node.style.top = `${Math.ceil(documentTop * devicePixelRatio) / devicePixelRatio - documentTop}px`;
+    const aligned = node.getBoundingClientRect();
+    return { original, clip, bottom: aligned.bottom,
+      headerBottom: document.querySelector('.app-header').getBoundingClientRect().bottom,
+      viewportWidth: innerWidth, viewportHeight: innerHeight };
+  });
+  try {
+    // Capture every heading, summary line and action, without the sticky header covering them.
+    expect(capture.clip.x).toBeGreaterThanOrEqual(0);
+    expect(capture.clip.y).toBeGreaterThanOrEqual(capture.headerBottom);
+    expect(capture.clip.x + capture.clip.width).toBeLessThanOrEqual(capture.viewportWidth);
+    expect(capture.clip.y + capture.clip.height).toBeLessThanOrEqual(capture.viewportHeight);
+    expect(capture.bottom).toBeLessThanOrEqual(capture.clip.y + capture.clip.height);
+    await compare(page, capture.clip);
+  } finally {
+    await panel.evaluate((node, original) => Object.assign(node.style, original), capture.original);
+  }
+}
+
 async function openDataSupportSettings(page) {
   await page.locator('.tab-btn[data-tab="tab-settings"]').click();
   await page.locator('#settings-subpage-chip-data-support').click();
@@ -95,12 +126,14 @@ for (const [name, viewport] of [
     await expect(page.locator('#btn-protected-restore-abort')).toBeHidden();
     await disableAnimations(page);
 
-    await expectVisualComparison(
-      page.locator('#protected-restore-panel'),
-      'visual:evergreen:protected-restore-preview',
-      `evergreen-protected-restore-preview-${name}.png`,
-      { animations: 'disabled', maxDiffPixelRatio: 0.02 }
-    );
+    await withProtectedRestoreCapture(page.locator('#protected-restore-panel'), async (target, clip) => {
+      await expectVisualComparison(
+        target,
+        'visual:evergreen:protected-restore-preview',
+        `evergreen-protected-restore-preview-${name}.png`,
+        { animations: 'disabled', maxDiffPixelRatio: 0.02, clip }
+      );
+    });
   });
 
   test(`@visual Protected restore interrupted recovery ${name}`, async ({ page }) => {
@@ -140,11 +173,13 @@ for (const [name, viewport] of [
     await expect(page.locator('#btn-protected-restore-abort')).toBeInViewport();
     await disableAnimations(page);
 
-    await expectVisualComparison(
-      page.locator('#protected-restore-panel'),
-      'visual:evergreen:protected-restore-interrupted',
-      `evergreen-protected-restore-interrupted-${name}.png`,
-      { animations: 'disabled', maxDiffPixelRatio: 0.02 }
-    );
+    await withProtectedRestoreCapture(page.locator('#protected-restore-panel'), async (target, clip) => {
+      await expectVisualComparison(
+        target,
+        'visual:evergreen:protected-restore-interrupted',
+        `evergreen-protected-restore-interrupted-${name}.png`,
+        { animations: 'disabled', maxDiffPixelRatio: 0.02, clip }
+      );
+    });
   });
 }

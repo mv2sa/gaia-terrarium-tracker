@@ -196,8 +196,12 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
 async function expectSelectiveBackupGuide(page, name) {
   const protection = page.getByRole('region', { name: 'Data Protection', exact: true });
   await expect(protection.locator('[data-style-guide-backup]')).toHaveCount(4);
+  await expect(protection.locator('[data-style-guide-backup-key]')).toHaveCount(3);
   await expect(protection).toContainText('Restore preview');
   await expect(protection).toContainText('2 rows could not be classified and were kept as-is');
+  await expect(protection.locator('[data-style-guide-backup-key="ready"]')).toContainText('Recovery files contain plaintext key material');
+  await expect(protection.locator('[data-style-guide-backup-key="awaiting-ack"]')).toContainText('awaiting the Owner’s explicit acknowledgement');
+  await expect(protection.locator('[data-style-guide-backup-key="recovery-required"]')).toContainText('No key is guessed');
   // Capture the whole section, including the restore evidence below the four
   // choice/state examples; top-of-page and chart baselines remain independent.
   // Exact ab377aac HTML/CSS, prepared Chromium and this freeze procedure measured these phases.

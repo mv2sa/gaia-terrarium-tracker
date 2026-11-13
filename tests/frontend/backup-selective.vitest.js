@@ -13,7 +13,7 @@ let dispose;
 function fixture(metadata = options()) {
   document.body.innerHTML = source;
   const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
-  const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn() };
+  const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) };
   const controller = createSelectiveExportController(ctx, ports);
   dispose = controller.bind();
   return { ctx, ports, controller, button: document.getElementById('btn-download-backup'), status: document.getElementById('backup-options-status') };
@@ -27,7 +27,7 @@ afterEach(() => {
 describe('selective backup choices and scope', () => {
   it('requires explicit ports and safely skips surfaces without the new markup', () => {
     expect(() => createSelectiveExportController({ state: {} }, {})).toThrow('missing required port fetch');
-    expect(createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn() })).toBeNull();
+    expect(createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) })).toBeNull();
   });
   it('defaults to every registered ID, locks core and marks canonical history unavailable', async () => {
     const { ports, controller, button } = fixture(); await controller.load();
@@ -179,7 +179,7 @@ describe('explicit format-2 export lifecycle', () => {
     const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
     expect(ports.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
-  it.each([['BACKUP_V2_LIMIT_EXCEEDED', 'separate backups'], ['BACKUP_EXPORT_DISK_FULL', 'try creating']])('explains %s without claiming a downloaded archive', async (code, copy) => {
+  it.each([['BACKUP_V2_LIMIT_EXCEEDED', 'separate backups'], ['BACKUP_EXPORT_DISK_FULL', 'free space']])('explains %s without claiming a downloaded archive', async (code, copy) => {
     const { ctx, ports, controller } = fixture(); await controller.load();
     ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'failed', error: { code, message: 'Synthetic failure' } }));
     await controller.start(); expect(document.getElementById('backup-export-progress').textContent).toContain(copy);
@@ -188,13 +188,13 @@ describe('explicit format-2 export lifecycle', () => {
   it('handles start failures, missing job id, failed polling and download failure', async () => {
     const { ports, controller } = fixture(); await controller.load();
     ports.fetch.mockResolvedValueOnce(response({ error: 'No job' }, false)); await controller.start();
-    expect(document.getElementById('backup-export-progress').textContent).toContain('No job');
+    expect(document.getElementById('backup-export-progress').textContent).toContain('The backup could not be completed');
     ports.fetch.mockResolvedValueOnce(response({})); await controller.start(); expect(document.getElementById('backup-export-progress').textContent).toContain('did not return');
     vi.useFakeTimers(); ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued' })).mockResolvedValueOnce(response({ error: 'Refresh failed' }, false));
     const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
-    expect(document.getElementById('backup-export-progress').textContent).toContain('Refresh failed');
+    expect(document.getElementById('backup-export-progress').textContent).toContain('The backup could not be completed');
     ports.fetch.mockResolvedValueOnce(response(ready())).mockResolvedValueOnce(response({ error: 'Download failed' }, false)); await controller.start();
-    expect(document.getElementById('backup-export-progress').textContent).toContain('Download failed');
+    expect(document.getElementById('backup-export-progress').textContent).toContain('The backup could not be completed');
   });
   it('stops pending polling and stale downloads after reset without stale success', async () => {
     const { ctx, ports, controller } = fixture(); await controller.load(); vi.useFakeTimers();

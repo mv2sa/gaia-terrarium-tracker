@@ -15,8 +15,9 @@ const {
   EXPECTED_REVIEWED_DIGEST_TUPLES,
   REVIEWED_SELECTION_FLAGS
 } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
-const FROZEN_E590 = require('./fixtures/bw-c20-source-contract-e590.json');
-const CURRENT_INVENTORY_FIXTURE = require('./fixtures/bw-c20-care-executable-suffix-current.json');
+const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant');
+const FROZEN_E590 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-source-contract-e590.json'), 'utf8'));
+const CURRENT_INVENTORY_FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-care-executable-suffix-current.json'), 'utf8'));
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DURABLE_ROOT = path.resolve(REPO_ROOT, 'tools/blue-whale/bw-c20-durable-admission');
@@ -146,6 +147,10 @@ const PREVIOUS_8614_SOURCE_HASHES = Object.freeze({
   'lib/arcadia-contract.json': '38e7a0fdb3b129e0ba3b2b2431b81a90bd2d6122adb94486e57256b48d3c6069'
 });
 
+const C07_AUTH_DESCENDANT = JSON.parse(fs.readFileSync(path.resolve(__dirname,
+  'fixtures/bw-c20-c07-authorization-source-descendant.json'), 'utf8'));
+const AUTH_SOURCE_RELATIVE = '../../../lib/authorization.js';
+
 const PRIOR_CARE_DIGESTS = Object.freeze({
   v7: '755f6477d7bf604dca3d503b872b792b99508d6f370705560ee13a1e0072b8cd',
   v8: '4bd8d8a2ba57e91aea201d967e9aaf54a357ce9808e344ec3492c7e8652f6ded',
@@ -242,14 +247,52 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       CURRENT_INVENTORY_FIXTURE.approvedDescendant.relativePath
     ]);
 
-    const changedTupleFields = [];
+    expect(C07_AUTH_DESCENDANT.reviewId).toBe(REVIEWED_AUTH_SOURCE_DESCENDANT.reviewId);
+    expect(C07_AUTH_DESCENDANT.affectedSelections).toEqual(REVIEWED_AUTH_SOURCE_DESCENDANT.affectedSelections);
+    expect(C07_AUTH_DESCENDANT.affectedTupleFields).toEqual([
+      'v6.authContractDigest', 'v6_birth.authContractDigest',
+      'v7.careContractDigest', 'v8.careContractDigest', 'v9.careContractDigest',
+      'v10.careContractDigest', 'v11_weight_preference.careContractDigest'
+    ]);
+    const baselineSource = C07_AUTH_DESCENDANT.reviewScope;
+    const baselineAuthBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show',
+      `${baselineSource.baselineCommit}:${baselineSource.baselineFile}`], {
+      cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+    });
+    const currentAuthBytes = fs.readFileSync(path.resolve(REPO_ROOT, baselineSource.currentFile));
+    const gitBlob = bytes => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'hash-object', '--stdin'], {
+      cwd: REPO_ROOT, input: bytes, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: GIT_ENV
+    }).trim();
+    expect(baselineAuthBytes.length).toBe(baselineSource.baselineSize);
+    expect(sha256Bytes(baselineAuthBytes)).toBe(baselineSource.baselineSourceSha256);
+    expect(gitBlob(baselineAuthBytes)).toBe(baselineSource.baselineGitBlob);
+    expect(currentAuthBytes.length).toBe(baselineSource.currentSize);
+    expect(sha256Bytes(currentAuthBytes)).toBe(baselineSource.currentSourceSha256);
+    expect(gitBlob(currentAuthBytes)).toBe(baselineSource.currentGitBlob);
+    const insertion = C07_AUTH_DESCENDANT.authorizedPolicyAddition.exactSourceInsertion;
+    const insertionOffset = currentAuthBytes.indexOf(Buffer.from(insertion));
+    expect(insertionOffset).toBeGreaterThanOrEqual(0);
+    expect(currentAuthBytes.indexOf(Buffer.from(insertion), insertionOffset + 1)).toBe(-1);
+    expect(Buffer.concat([currentAuthBytes.subarray(0, insertionOffset),
+      currentAuthBytes.subarray(insertionOffset + Buffer.byteLength(insertion))])).toEqual(baselineAuthBytes);
+
+    const changedTupleFields = [], historicalStreamFields = [], distinctInputs = new Set();
     for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
       const options = Object.fromEntries(flags.map(flag => [flag, true]));
       const expectedInventory = frozenCurrentInventory(key);
       expect(sourceContractInventory(options)).toEqual(expectedInventory);
+      Object.values(expectedInventory).flat().forEach(relative => distinctInputs.add(relative));
+      const preC07Digests = contractDigestsFromInventory(expectedInventory, relative => relative === AUTH_SOURCE_RELATIVE
+        ? baselineAuthBytes
+        : fs.readFileSync(path.resolve(REPO_ROOT, inventoryPathToRepoRelative(relative))));
+      const preC07Tuple = { contractVersion: FROZEN_E590.selections[key].tuple.contractVersion, ...preC07Digests };
+      expect(preC07Tuple).toEqual(EXPECTED_REVIEWED_DIGEST_TUPLES[key]);
+      for (const field of Object.keys(preC07Tuple).filter(name => name !== 'contractVersion')) {
+        if (preC07Tuple[field] !== FROZEN_E590.selections[key].tuple[field]) historicalStreamFields.push(`${key}.${field}`);
+      }
       const currentDigests = contractDigestsFromInventory(expectedInventory, relative =>
         fs.readFileSync(path.resolve(REPO_ROOT, inventoryPathToRepoRelative(relative))));
-      const expectedTuple = EXPECTED_REVIEWED_DIGEST_TUPLES[key];
+      const expectedTuple = C07_AUTH_DESCENDANT.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];
       const oracleTuple = { contractVersion: FROZEN_E590.selections[key].tuple.contractVersion, ...currentDigests };
       expect(oracleTuple).toEqual(expectedTuple);
 
@@ -262,7 +305,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(computedTuple).toEqual(oracleTuple);
 
       for (const field of Object.keys(oracleTuple).filter(name => name !== 'contractVersion')) {
-        if (oracleTuple[field] !== FROZEN_E590.selections[key].tuple[field]) changedTupleFields.push(`${key}.${field}`);
+        if (oracleTuple[field] !== preC07Tuple[field]) changedTupleFields.push(`${key}.${field}`);
       }
 
       const audit = auditWriterDispositions({ options });
@@ -271,6 +314,9 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(audit.selection.contractDigests).toEqual(Object.fromEntries(
         Object.entries(expectedTuple).filter(([field]) => field.endsWith('ContractDigest'))
       ));
+      expect(audit.selection.matchedReviewBasis).toEqual(C07_AUTH_DESCENDANT.affectedSelections[key]
+        ? { label: 'reviewed-source-descendant', reviewId: C07_AUTH_DESCENDANT.reviewId }
+        : { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' });
       expect(audit.issues).toEqual([]);
       expect(audit.unknownClaims).toEqual([]);
       expect(audit.evidenceLevel).toBe('static-source-audit');
@@ -280,9 +326,11 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(careFacets.every(facet => options.careEnabled || facet.selected === false)).toBe(true);
     }
 
-    const expectedChangedTupleFields = Object.entries(CURRENT_INVENTORY_FIXTURE.selectionCategories).flatMap(([key, categories]) =>
+    const retainedStreamFields = Object.entries(CURRENT_INVENTORY_FIXTURE.selectionCategories).flatMap(([key, categories]) =>
       Object.keys(categories).map(category => `${key}.${STREAM_CONTRACT_FIELD(category)}`));
-    expect(changedTupleFields.sort()).toEqual(expectedChangedTupleFields.sort());
+    expect(historicalStreamFields.sort()).toEqual(retainedStreamFields.sort());
+    expect(changedTupleFields.sort()).toEqual(C07_AUTH_DESCENDANT.affectedTupleFields.slice().sort());
+    expect(distinctInputs.size).toBe(334);
   });
 
   test('stream-byte tampering mismatches each selected current category binding and no unrelated digest', () => {
@@ -322,6 +370,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       { continuityEnabled: true, reservedPublication: true, authOutboxEnabled: true },
       { continuityEnabled: true, reservedPublication: true, authOutboxEnabled: true, birthEnabled: true }
     ];
+    const originalDigests = new Map();
     for (const options of v6Options) {
       const positiveRes = auditWriterDispositions({ options });
       expect(positiveRes.valid).toBe(true);
@@ -329,7 +378,11 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(positiveRes.issues).toHaveLength(0);
       const key = options.birthEnabled ? 'v6_birth' : 'v6';
       expect(positiveRes.selection.contractDigests.authContractDigest)
-        .toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[key].authContractDigest);
+        .toBe(C07_AUTH_DESCENDANT.affectedSelections[key].authContractDigest);
+      expect(positiveRes.selection.matchedReviewBasis).toEqual({
+        label: 'reviewed-source-descendant', reviewId: C07_AUTH_DESCENDANT.reviewId
+      });
+      originalDigests.set(key, positiveRes.selection.contractDigests);
     }
     const originalReadFileSync = fs.readFileSync.bind(fs);
     const readSpy = jest.spyOn(fs, 'readFileSync').mockImplementation((targetPath, ...args) => {
@@ -347,9 +400,10 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
         expect(res.selection.reviewed).toBe(false);
         expect(res.issues).toContainEqual(expect.stringMatching(/Contract selection or complete digest tuple is not the reviewed baseline/));
         const bindings = computeSourceContractBindings(options);
+        const key = options.birthEnabled ? 'v6_birth' : 'v6';
         expect(res.selection.contractDigests.authContractDigest).toBe(bindings.authContractDigest);
         expect(res.selection.contractDigests.authContractDigest)
-          .not.toBe(PREVIOUS_REVIEWED_DIGESTS.v6.authContractDigest);
+          .not.toBe(originalDigests.get(key).authContractDigest);
         expect(res.selection.contractDigests.projectionContractDigest).toBe(bindings.projectionContractDigest);
         expect(res.selection.contractDigests.ledgerContractDigest).toBe(bindings.ledgerContractDigest);
         expect(res.selection.contractDigests.writersContractDigest).toBe(bindings.writersContractDigest);
@@ -383,7 +437,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(positiveRes.selection.reviewed).toBe(true);
       expect(positiveRes.issues).toHaveLength(0);
       expect(positiveRes.selection.contractDigests.careContractDigest)
-        .toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[sel.key].careContractDigest);
+        .toBe(C07_AUTH_DESCENDANT.affectedSelections[sel.key].careContractDigest);
       originalDigests.set(sel.key, positiveRes.selection.contractDigests);
     }
 
@@ -411,7 +465,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
           const bindings = computeSourceContractBindings(sel.options);
           expect(res.selection.contractDigests.careContractDigest).toBe(bindings.careContractDigest);
           expect(res.selection.contractDigests.careContractDigest)
-            .not.toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[sel.key].careContractDigest);
+            .not.toBe(originalDigests.get(sel.key).careContractDigest);
           for (const [field, digest] of Object.entries(originalDigests.get(sel.key)).filter(([field]) => field !== 'careContractDigest')) {
             expect(res.selection.contractDigests[field]).toBe(digest);
           }

@@ -197,6 +197,20 @@
   font-size: var(--text-sm);
 }
 
+.restore-key-accounting-warning {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 45%, var(--card-border));
+  border-radius: var(--radius-md);
+  background: rgba(255, 193, 7, 0.08);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.restore-key-accounting-warning[hidden] { display: none; }
+
 .restore-audit-actions {
   display: flex;
   flex-wrap: wrap;
@@ -321,4 +335,176 @@
     max-width: none;
     white-space: normal;
   }
+}
+
+/* Owner recovery-key workflow: a calm, installation-wide lane inside Backup & Restore. */
+.backup-encryption-choice {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: var(--space-4) 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(3, 12, 8, 0.34);
+}
+
+.backup-encryption-choice > legend,
+.restore-material-fields > legend {
+  padding-inline: var(--space-1);
+  color: var(--section-heading-color);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.backup-encryption-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.backup-encryption-option > input { flex: 0 0 auto; margin-top: var(--space-fine); }
+.backup-encryption-option > span { min-width: 0; overflow-wrap: anywhere; }
+.backup-encryption-option strong { display: block; color: var(--text-primary); font-size: var(--text-sm); }
+.backup-encryption-option small { display: block; margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
+.backup-encryption-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+
+.backup-key-workflow {
+  --backup-key-column-min: 17rem;
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(145deg, rgba(28, 54, 35, 0.58), rgba(4, 13, 9, 0.78));
+  box-shadow: 0 var(--space-2) var(--space-4) rgba(0, 0, 0, 0.18);
+}
+
+.backup-key-heading,
+.backup-key-record-heading,
+.backup-key-confirmation-actions,
+.backup-key-actions,
+.backup-key-record-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.backup-key-heading { align-items: flex-start; }
+.backup-key-eyebrow { margin: 0 0 var(--space-1); color: var(--forest-light); font-size: var(--text-xs); font-weight: 700; letter-spacing: var(--tracking-heading); text-transform: uppercase; }
+.backup-key-heading h4 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--section-heading-color); }
+.backup-key-heading .icon { color: var(--forest-light); }
+.backup-key-heading .btn { flex: 0 0 auto; }
+
+.backup-key-safety {
+  margin: 0;
+  padding: var(--space-3);
+  border-inline-start: var(--space-1) solid var(--accent-warning);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 193, 7, 0.08);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.backup-key-status {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.backup-key-inventory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--backup-key-column-min)), 1fr)); gap: var(--space-2); min-width: 0; }
+.backup-key-record {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.backup-key-record-heading { align-items: flex-start; flex-wrap: wrap; }
+.backup-key-record-heading strong { min-width: 0; color: var(--section-heading-color); font-size: var(--text-sm); }
+.backup-key-record-mark { color: var(--text-secondary); font-size: var(--text-xs); }
+.backup-key-record-active { border-color: color-mix(in srgb, var(--forest-light) 42%, var(--card-border)); background: color-mix(in srgb, var(--forest-light) 7%, transparent); }
+.backup-key-record-pending { border-style: dashed; border-color: color-mix(in srgb, var(--accent-warning) 45%, var(--card-border)); }
+.backup-key-record-retired { opacity: 0.84; }
+.backup-key-export-state { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.backup-key-fingerprint { display: grid; gap: var(--space-1); margin: 0; color: var(--text-secondary); font-size: var(--text-xs); }
+.backup-key-fingerprint code { display: block; min-width: 0; color: var(--text-primary); font-size: var(--text-code-scale); overflow-wrap: anywhere; }
+.backup-key-record-actions { justify-content: flex-start; flex-wrap: wrap; }
+.backup-key-actions { justify-content: flex-start; flex-wrap: wrap; }
+.backup-key-actions .btn { max-width: 100%; white-space: normal; }
+
+.backup-key-confirmation {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 34%, var(--card-border));
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.backup-key-confirmation[hidden],
+.backup-key-ack-row[hidden],
+.restore-material-panel[hidden] { display: none; }
+.backup-key-confirmation h5 { margin: 0; color: var(--section-heading-color); font-size: var(--text-md); }
+.backup-key-confirmation > p { margin: 0; }
+.backup-key-confirmation .form-group { margin: 0; }
+.backup-key-ack-row { align-items: flex-start; min-width: 0; color: var(--text-primary); line-height: 1.5; }
+.backup-key-ack-row input { flex: 0 0 auto; margin-top: var(--space-fine); }
+.backup-key-confirmation-error { color: var(--accent-danger); font-size: var(--text-sm); line-height: 1.5; }
+.backup-key-confirmation-actions { justify-content: flex-start; flex-wrap: wrap; }
+.backup-key-confirmation-actions .btn { min-width: 10rem; }
+
+.restore-material-fields {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.restore-material-fields > p { margin: 0; }
+.restore-material-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); }
+.restore-material-options .form-check { min-width: 0; align-items: flex-start; overflow-wrap: anywhere; }
+.restore-material-options .form-check input { flex: 0 0 auto; margin-top: var(--space-fine); }
+.restore-material-panel { display: grid; gap: var(--space-2); min-width: 0; padding-top: var(--space-2); border-top: var(--space-hairline) solid var(--card-border); }
+.restore-material-panel > p { margin: 0; }
+.restore-material-panel .custom-file-input { width: 100%; }
+.restore-material-panel .custom-select,
+.restore-material-panel .form-control { width: 100%; min-width: 0; }
+
+@media (max-width: 768px) {
+  .backup-key-workflow { padding: var(--space-3); }
+  .backup-key-heading { align-items: stretch; flex-direction: column; }
+  .backup-key-heading .btn { align-self: flex-start; }
+  .backup-key-actions,
+  .backup-key-confirmation-actions { align-items: stretch; flex-direction: column; }
+  .backup-key-actions .btn,
+  .backup-key-confirmation-actions .btn { width: 100%; }
+  .restore-material-options { grid-template-columns: minmax(0, 1fr); }
 }

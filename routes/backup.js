@@ -14,12 +14,26 @@ const {
   attemptExportJobCleanup,
   startBackupExportCleanupTimer,
   attachBackupExportProperties,
-  markExportJobFailed
+  markExportJobFailed,
+  markExportJobAccountingUncertain,
+  markExportJobCompletionUncertain,
+  markExportJobPreservedFailure,
+  serializeBackupExportJob: serializeBackupExportJobRecord,
+  backupExportJobFailure,
+  createBackupExportJob,
+  updateBackupExportJobProgress,
+  isBackupExportJobActive
 } = require('./backup/helpers');
 const {
+  parseManagedExportRequest,
+  detachedSelectionMatches,
+  createManagedExportArchive,
+  isBackupKeyAccountingUncertain,
+  managedSelectionFailure
+} = require('./backup/managed-export');
+const {
   exportJobFilePaths,
-  unlinkExportJobFile,
-  isBackupExportDiskFullError
+  unlinkExportJobFile
 } = require('../lib/backup-export-jobs');
 const { restoreLegacyPathRewritesFromRequest } = require('../lib/restore-apply');
 const {
@@ -62,6 +76,8 @@ function createBackupRouter(deps) {
     authorizeOwner = null,
     sensorRecoveryConfig = null
   } = deps;
+  const backupKeys = deps.backupKeys;
+  const serializeBackupExportJob = job => serializeBackupExportJobRecord(job, nowFn);
   const continuityService = injectedContinuityService || deps.keeperContinuityService;
   const createProtectedArchive = injectedProtectedArchive || protectedResidentProfileGroup?.exportService?.createArchive;
   // Server-composed sensor-authority recovery capability. Only a real, operational configuration
@@ -73,126 +89,48 @@ function createBackupRouter(deps) {
   const router = (deps.createRouter || express.Router)();
   const operation = (method, route, ...handlers) => registerBackupOperation(router, method, route, runtimeLifecycle, ...handlers);
   const dispatchExport = createExportDispatcher({ runtimeLifecycle, setImmediateFn, logger });
-  const exportStagingDir = initializeBackupExportStaging({ env, notesDir });
+  const { exportStagingDir, managedExportStaging } = initializeBackupExportStaging({
+    env, notesDir, fs, nowFn, managedExportStagingFactory: deps.managedExportStagingFactory
+  });
 
   const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } =
     initializeRestoreJobsInfrastructure(deps, { notesDir });
-
-  const BACKUP_EXPORT_JOB_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving', 'ready', 'failed']);
-  const BACKUP_EXPORT_ACTIVE_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving']);
 
   function backupExportJobTtlMs() {
     const configured = Number(env.BACKUP_EXPORT_JOB_TTL_MS);
     return Number.isFinite(configured) && configured >= 0 ? configured : 15 * 60 * 1000;
   }
 
-  function sanitizeBackupArchiveItem(value) {
-    if (typeof value !== 'string' || value.length === 0) return null;
-    const normalized = value.replace(/\\/g, '/');
-    if (normalized.startsWith('/') || normalized.includes('../') || normalized.includes('/..') || normalized === '..') {
-      return '[redacted]';
-    }
-    if (normalized === 'backup-manifest.json' || normalized.startsWith('notes/')) {
-      return normalized;
-    }
-    return '[redacted]';
-  }
-
-  function sanitizeBackupRelativeName(value) {
-    if (typeof value !== 'string' || value.length === 0) return '[redacted]';
-    const normalized = value.replace(/\\/g, '/');
-    if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('/') || normalized.includes('../') || normalized.includes('/..') || normalized === '..') {
-      return '[redacted]';
-    }
-    return normalized;
-  }
-
-  function sanitizeExcludedRoots(excludedRoots) {
-    if (!Array.isArray(excludedRoots)) return [];
-    return excludedRoots.map(item => ({
-      root: sanitizeBackupRelativeName(item?.root),
-      reason: typeof item?.reason === 'string' ? item.reason : 'excluded'
-    }));
-  }
-
-  function newBackupExportJob() {
-    const now = nowFn();
-    return {
-      id: crypto.randomUUID(),
-      status: 'queued',
-      phase: 'queued',
-      counts: { files_processed: 0, files_total: 0 },
-      bytes: { processed: 0, total: 0, archive: 0 },
-      currentItem: null,
-      excludedRoots: [],
-      createdAt: now,
-      startedAt: null,
-      finishedAt: null,
-      filename: null,
-      sha256: null,
-      path: null,
-      error: null,
-      // Internal-only (never surfaced by serializeBackupExportJob() below): still-pending cleanup
-      // targets left over from a failed job's tmp/ready/scratch artifacts. See
-      // pendingExportCleanupPathsForFailure()/attemptExportJobCleanup() below.
-      pendingCleanupPaths: []
-    };
-  }
-
-  function updateBackupExportJobProgress(job, event = {}) {
-    if (BACKUP_EXPORT_JOB_PHASES.has(event.phase) && event.phase !== 'ready' && event.phase !== 'failed') {
-      job.phase = event.phase;
-      job.status = event.phase === 'queued' ? 'queued' : 'running';
-    }
-    job.counts = {
-      files_processed: Math.max(0, Number(event.filesProcessed) || 0),
-      files_total: Math.max(0, Number(event.filesTotal) || 0)
-    };
-    job.bytes = {
-      processed: Math.max(0, Number(event.bytesProcessed) || 0),
-      total: Math.max(0, Number(event.bytesTotal) || 0),
-      archive: job.bytes.archive
-    };
-    job.currentItem = sanitizeBackupArchiveItem(event.currentItem);
-    job.excludedRoots = sanitizeExcludedRoots(event.excludedRoots);
-    if (event.preflight) job.preflight = event.preflight;
-  }
-
-  function backupExportElapsedMs(job, now = nowFn()) {
-    return Math.max(0, (job.finishedAt || now) - job.createdAt);
-  }
-
-  function serializeBackupExportJob(job) {
-    const result = {
-      job_id: job.id,
-      status: job.status,
-      phase: job.phase,
-      counts: job.counts,
-      bytes: job.bytes,
-      current_item: job.currentItem,
-      excluded_roots: job.excludedRoots,
-      elapsed_ms: backupExportElapsedMs(job),
-      error: job.error
-    };
-    if (job.archiveScope) Object.assign(result, { archive_scope: job.archiveScope, subject: job.subject, omissions: job.omissions });
-    if (job.archiveScope === 'selective') {
-      if (job.selection) result.selection = job.selection;
-      if (job.categories) result.categories = job.categories;
-      if (job.exclusionsSummary) result.exclusions_summary = job.exclusionsSummary;
-      if (job.unclassifiedCounts) result.unclassified_counts = job.unclassifiedCounts;
-      if (job.preflight) result.preflight = job.preflight;
-    }
-    return result;
+  async function hasBackupExportAuthority(req) {
+    const demoScope = req.tPaths?.demo === true;
+    if (demoScope) return false;
+    if (!req.auth?.user) return true;
+    if (typeof authorizeOwner !== 'function') return false;
+    return Boolean(await authorizeOwner(req));
   }
 
   function cleanupBackupExportJobs(now = nowFn()) {
     const ttlMs = backupExportJobTtlMs();
     for (const [id, job] of backupExportJobs.entries()) {
+      if (job.preserveArtifactEvidence) continue;
       if (job.downloadStream) continue;
-      if (BACKUP_EXPORT_ACTIVE_PHASES.has(job.phase)) continue;
+      if (isBackupExportJobActive(job.phase)) continue;
       if (job.finishedAt === null || now - job.finishedAt < ttlMs) continue;
       let readyCleanupOk = true;
-      if (job.path) {
+      if (job.managedExport && job.path) {
+        try {
+          if (!managedExportStaging.cleanupJob(job.id)) {
+            markExportJobCompletionUncertain(job, { path: job.path, sha256: job.sha256,
+              size: job.bytes?.archive }, job.path, now);
+            readyCleanupOk = false;
+          }
+        } catch (_) {
+          logger.error('[backup/export/jobs] Managed archive cleanup remains uncertain.');
+          markExportJobCompletionUncertain(job, { path: job.path, sha256: job.sha256,
+            size: job.bytes?.archive }, job.path, now);
+          readyCleanupOk = false;
+        }
+      } else if (job.path && !job.managedExport) {
         try {
           unlinkExportJobFile(job.path);
         } catch (err) {
@@ -205,78 +143,33 @@ function createBackupRouter(deps) {
       // references -- is only ever deleted once *both* this ready-path unlink and every pending
       // cleanup target have actually succeeded, so nothing on disk is silently abandoned and the
       // next timer tick keeps retrying exactly what is still left.
-      const pendingCleanupOk = attemptExportJobCleanup(job, logger);
+      const pendingCleanupOk = job.managedExport ? true : attemptExportJobCleanup(job, logger);
       if (!readyCleanupOk || !pendingCleanupOk) continue;
       backupExportJobs.delete(id);
       if (backupExportState.activeJobId === id) backupExportState.activeJobId = null;
     }
+    try {
+      if (!managedExportStaging.cleanupExpired()) logger.error('[backup/export/jobs] Managed orphan cleanup remains uncertain.');
+    } catch (_) { logger.error('[backup/export/jobs] Managed orphan cleanup remains uncertain.'); }
   }
 
   function activeBackupExportJob() {
     if (!backupExportState.activeJobId) return null;
     const job = backupExportJobs.get(backupExportState.activeJobId);
-    if (job && BACKUP_EXPORT_ACTIVE_PHASES.has(job.phase)) return job;
+    if (job && isBackupExportJobActive(job.phase)) return job;
     backupExportState.activeJobId = null;
     return null;
   }
 
-  // A JSON pointer identifies WHERE in the archived registry an unrepresentable number sits (e.g.
-  // `/terrariums/0/metrics~1max`). It is structural, not a value: accept only a bounded, well-formed
-  // pointer (segments of `~0`/`~1`-escaped, slash-delimited tokens with no control characters) and
-  // never echo anything else that may have been attached to the error.
-  function sanitizeRegistryPointer(pointer) {
-    if (typeof pointer !== 'string' || pointer.length > 512) return null;
-    if (pointer !== '' && !/^(?:\/(?:[^/~]|~0|~1)*)*$/.test(pointer)) return null;
-    return pointer;
-  }
-
-  function backupExportJobFailure(err) {
-    if (isBackupExportDiskFullError(err)) {
-      return { code: 'BACKUP_EXPORT_DISK_FULL', message: 'Backup export failed because the disk is full.' };
-    }
-    // combineExportFailures() wraps a classified primary failure in an AggregateError whose `.cause`
-    // is the classified primary, and makeQuotaError() now sets `details` directly. Read both so the
-    // real measured breakdown survives the wrapper instead of degrading to zeros.
-    const source = (err && typeof err.details === 'object' && err.details) ||
-      (err && err.cause && typeof err.cause.details === 'object' ? err.cause.details : null) ||
-      {};
-    if (err?.code === 'BACKUP_V2_LIMIT_EXCEEDED' || (err?.cause && err.cause.code === 'BACKUP_V2_LIMIT_EXCEEDED')) {
-      const details = {
-        total_bytes: Number.isSafeInteger(source.total_bytes) ? source.total_bytes : 0,
-        category_totals: typeof source.category_totals === 'object' && source.category_totals ? { ...source.category_totals } : {},
-        terrarium_totals: typeof source.terrarium_totals === 'object' && source.terrarium_totals ? { ...source.terrarium_totals } : {}
-      };
-      // total_bytes is always the actual UNCOMPRESSED captured total; when the failure is the
-      // post-write archive_size cap, surface the actual COMPRESSED archive size separately so the
-      // two are never conflated.
-      if (Number.isSafeInteger(source.archive_bytes)) details.archive_bytes = source.archive_bytes;
-      const limit = typeof (err.limit || err.cause?.limit) === 'string' ? (err.limit || err.cause.limit) : null;
-      const result = {
-        code: 'BACKUP_V2_LIMIT_EXCEEDED',
-        message: err.message || 'Backup selection exceeds archive limits.',
-        details
-      };
-      if (limit) result.limit = limit;
-      return result;
-    }
-    if (err?.code === 'REGISTRY_NUMBER_NOT_REPRESENTABLE') {
-      const pointer = sanitizeRegistryPointer(err.pointer);
-      return {
-        code: 'REGISTRY_NUMBER_NOT_REPRESENTABLE',
-        message: 'A registry number cannot be restored without changing its value.',
-        ...(pointer !== null ? { pointer } : {})
-      };
-    }
-    return { code: 'BACKUP_EXPORT_FAILED', message: 'Failed to create backup archive.' };
-  }
-
-  async function runBackupExportJob(jobId, selectionPlan) {
+  async function runBackupExportJob(jobId, selectionPlan, managedExport) {
     const job = backupExportJobs.get(jobId);
     if (!job) return;
     job.startedAt = nowFn();
-    const { tmpPath, readyPath, scratchDir } = exportJobFilePaths(exportStagingDir, jobId);
+    const managedPaths = managedExport ? managedExport.paths : null;
+    const { tmpPath, readyPath, scratchDir } = managedPaths || exportJobFilePaths(exportStagingDir, jobId);
+    let archive;
     try {
-      const archive = await createExportArchiveFile({
+      const archiveOptions = {
         notesDir,
         registry: loadRegistry(),
         selectionPlan,
@@ -294,7 +187,24 @@ function createBackupRouter(deps) {
           } : {}),
           ...(deps.effectiveUid ? { effectiveUid: deps.effectiveUid } : {})
         }
-      });
+      };
+      if (managedExport) {
+        await createManagedExportArchive({
+          backupKeys,
+          authority: managedExport.authority,
+          selection: managedExport.selection,
+          expectedSelection: managedExport.expectedSelection,
+          jobId,
+          createExportArchiveFile,
+          options: archiveOptions,
+          captureArchive: result => { archive = result; },
+          publishCompletion: result => managedExportStaging.publishCompletion({
+            jobId, selection: managedExport.selection, archive: result, completedAt: nowFn()
+          })
+        });
+      } else {
+        archive = await createExportArchiveFile(archiveOptions);
+      }
       job.status = 'ready';
       job.phase = 'ready';
       job.currentItem = null;
@@ -321,13 +231,30 @@ function createBackupRouter(deps) {
         job.unclassifiedCounts = unclassified_counts;
       }
     } catch (err) {
-      logger.error('[backup/export/jobs] Failed to create backup archive:', err.message);
-      job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(err, tmpPath, readyPath, scratchDir);
-      // Best-effort first attempt now; anything that still fails stays on job.pendingCleanupPaths
-      // for cleanupBackupExportJobs() to retry once this job is past its TTL (see above). Either
-      // way, cleanup outcome never blocks reaching terminal 'failed' status below.
-      attemptExportJobCleanup(job, logger);
-      markExportJobFailed(job, err, backupExportJobFailure, nowFn());
+      if (managedExport && isBackupKeyAccountingUncertain(err)) {
+        logger.error('[backup/export/jobs] Managed key accounting is uncertain; retaining encrypted archive evidence.');
+        managedExportStaging.failJob(jobId, true);
+        markExportJobAccountingUncertain(job, archive, readyPath, nowFn());
+      } else if (managedExport && err?.code === 'BACKUP_EXPORT_COMPLETION_UNCERTAIN') {
+        logger.error('[backup/export/jobs] Managed backup completion is uncertain; retaining encrypted archive evidence.');
+        managedExportStaging.failJob(jobId, true);
+        markExportJobCompletionUncertain(job, archive, readyPath, nowFn());
+      } else if (managedExport) {
+        logger.error('[backup/export/jobs] Managed backup export failed safely.');
+        const resourceUnsettled = err?.resourceUnsettled === true || err?.publicationPending === true ||
+          Boolean(err?.backupExportOwnedTempPath || err?.backupExportOwnedArchivePath || err?.backupExportOwnedScratchDir);
+        const settled = managedExportStaging.failJob(jobId, resourceUnsettled);
+        if (settled) markExportJobFailed(job, err, backupExportJobFailure, nowFn());
+        else markExportJobPreservedFailure(job, err, backupExportJobFailure, readyPath, nowFn());
+      } else {
+        logger.error('[backup/export/jobs] Failed to create backup archive:', err.message);
+        job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(err, tmpPath, readyPath, scratchDir);
+        // Best-effort first attempt now; anything that still fails stays on job.pendingCleanupPaths
+        // for cleanupBackupExportJobs() to retry once this job is past its TTL (see above). Either
+        // way, cleanup outcome never blocks reaching terminal 'failed' status below.
+        attemptExportJobCleanup(job, logger);
+        markExportJobFailed(job, err, backupExportJobFailure, nowFn());
+      }
     } finally {
       if (backupExportState.activeJobId === jobId) backupExportState.activeJobId = null;
       cleanupBackupExportJobs();
@@ -390,12 +317,46 @@ function createBackupRouter(deps) {
     if (backupExportJobs.size) throw new Error('Backup export cleanup remains incomplete');
   });
 
-  operation('post', '/api/backup/export/jobs', (req, res) => {
-    const parseResult = parseSelectionRequest(req.body, loadRegistry(), { sensorAuthorityArchiveEnabled: sensorAuthorityAvailable });
+  operation('post', '/api/backup/export/jobs', async (req, res) => {
+    if (!await hasBackupExportAuthority(req)) {
+      return res.status(403).json({ error: 'Owner authorization is required.', code: 'OWNER_AUTHORITY_REQUIRED' });
+    }
+    const managedRequest = parseManagedExportRequest(req.body);
+    if (!managedRequest.ok) {
+      return res.status(400).json({ error: 'Invalid managed backup encryption selection.', code: managedRequest.code });
+    }
+    const parseResult = parseSelectionRequest(managedRequest.selectionBody, loadRegistry(), { sensorAuthorityArchiveEnabled: sensorAuthorityAvailable });
     if (!parseResult.ok) {
       return res.status(400).json({ error: 'Invalid backup selection request.', code: parseResult.code });
     }
     const selectionPlan = parseResult.selection;
+    let managedExport = null;
+    if (managedRequest.encryption) {
+      try { managedExportStaging.assertAvailable(); }
+      catch (_) {
+        return res.status(503).json({ error: 'Managed backup completion is uncertain; new encrypted exports are fenced.',
+          code: 'BACKUP_EXPORT_COMPLETION_UNCERTAIN' });
+      }
+      if (!backupKeys || typeof backupKeys.selectExport !== 'function') {
+        return res.status(503).json({ error: 'Managed backup encryption is not available on this installation.', code: 'BACKUP_KEY_MANAGEMENT_UNAVAILABLE' });
+      }
+      try {
+        const selected = await backupKeys.selectExport(req, managedRequest.encryption);
+        if (!selected || typeof selected !== 'object' || Array.isArray(selected) ||
+            !Object.hasOwn(selected, 'authority') || selected.authority === undefined || selected.authority === null ||
+            !detachedSelectionMatches(selected.selection, managedRequest.encryption)) {
+          return res.status(409).json({ error: 'The selected managed backup key is not available for encryption.', code: 'BACKUP_KEY_SELECTION_UNAVAILABLE' });
+        }
+        managedExport = {
+          authority: selected.authority,
+          selection: { ...selected.selection },
+          expectedSelection: managedRequest.encryption
+        };
+      } catch (error) {
+        const failure = managedSelectionFailure(error);
+        return res.status(failure.status).json(failure.body);
+      }
+    }
     cleanupBackupExportJobs();
     const active = activeBackupExportJob();
     if (active) {
@@ -405,12 +366,22 @@ function createBackupRouter(deps) {
         active_job_id: active.id
       });
     }
-    const job = newBackupExportJob();
+    const job = createBackupExportJob(crypto, nowFn);
     job.archiveScope = 'selective';
     job.selection = selectionPlan;
+    if (managedExport) {
+      try {
+        managedExport.paths = managedExportStaging.reserve(job.id, managedExport.selection);
+      } catch (_) {
+        return res.status(503).json({ error: 'Managed backup completion is uncertain; new encrypted exports are fenced.',
+          code: 'BACKUP_EXPORT_COMPLETION_UNCERTAIN' });
+      }
+      job.managedExport = true;
+      job.encryption = managedExport.selection;
+    }
     backupExportJobs.set(job.id, job);
     backupExportState.activeJobId = job.id;
-    dispatchExport(() => runBackupExportJob(job.id, selectionPlan));
+    dispatchExport(() => runBackupExportJob(job.id, selectionPlan, managedExport));
     return res.status(202).json(serializeBackupExportJob(job));
   });
 
@@ -436,7 +407,7 @@ function createBackupRouter(deps) {
     cleanupBackupExportJobs();
     const active = activeBackupExportJob();
     if (active) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.', active_job_id: active.id });
-    const job = newBackupExportJob();
+    const job = createBackupExportJob(crypto, nowFn);
     job.archiveScope = 'protected_resident_profile';
     job.subject = { terrarium_id: body.terrarium_id, resident_id: body.resident_id, source_context_epoch: null };
     job.omissions = [];
@@ -456,7 +427,7 @@ function createBackupRouter(deps) {
     }
     cleanupBackupExportJobs();
     if (activeBackupExportJob()) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.' });
-    const job = newBackupExportJob();
+    const job = createBackupExportJob(crypto, nowFn);
     job.archiveScope = 'keeper_continuity';
     job.subject = { event_count: ids.length };
     backupExportJobs.set(job.id, job); backupExportState.activeJobId = job.id;
@@ -504,18 +475,37 @@ function createBackupRouter(deps) {
         job: serializeBackupExportJob(job)
       });
     }
+    let managedDownloadHeld = false;
+    if (job.managedExport) {
+      try {
+        managedExportStaging.acquireDownload(job.id, job.encryption);
+        managedDownloadHeld = true;
+      } catch (_) {
+        return res.status(503).json({ error: 'Managed backup completion is uncertain; download is withheld.',
+          code: 'BACKUP_EXPORT_COMPLETION_UNCERTAIN' });
+      }
+    }
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${job.filename}"`);
     res.setHeader('X-Backup-SHA256', job.sha256);
     job.status = 'downloaded';
     job.phase = 'downloaded';
-    const stream = fs.createReadStream(job.path);
-    let closed;
-    if (runtimeLifecycle) closed = new Promise(resolve => {
+    let stream;
+    try { stream = fs.createReadStream(job.path); }
+    catch (error) {
+      if (managedDownloadHeld) managedExportStaging.releaseDownload(job.id);
+      throw error;
+    }
+      let closeDownload;
+    const closed = new Promise(resolve => { closeDownload = resolve; });
+    const disconnect = () => stream.destroy();
       job.downloadStream = stream;
-      const disconnect = () => stream.destroy();
       res.once('close', disconnect);
-      stream.once('close', () => { delete job.downloadStream; res.removeListener('close', disconnect); resolve(); });
+      stream.once('close', () => {
+        delete job.downloadStream;
+      res.removeListener('close', disconnect);
+      if (managedDownloadHeld) managedExportStaging.releaseDownload(job.id);
+      closeDownload();
     });
     stream.on('error', err => {
       logger.error('[backup/export/jobs] Failed to stream backup export archive:', err.message);
@@ -782,7 +772,8 @@ function createBackupRouter(deps) {
     backupExportState,
     backupExportCleanupTimer,
     cleanupBackupExportJobs,
-    exportStagingDir
+    exportStagingDir,
+    managedExportStaging
   });
 
   attachRestoreJobRoutes(router, deps, { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState });
