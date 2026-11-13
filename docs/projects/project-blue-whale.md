@@ -4,9 +4,9 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "All diagnosed application and visual issues are closed by focused checks and independent review; the final exact CI candidate is being frozen."
-next: "Run the required full gate, commit its exact accepted tree, package head-bound review, publish/merge, verify remote master and clean up safely."
-updated: "2026-11-12"
+current: "C07 Owner recovery-key workflow is merged into master with full-gate and exact-head review evidence; operational activation remains held."
+next: "Owner acceptance and separately authorized C08, destination and operational work remain; no deployment or live-key use is implied."
+updated: "2026-11-13"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -10362,3 +10362,42 @@ qualification, scheduling, retention/GC, key/trust activation and unrelated down
 separate. No deployment, image release, activation, live-data operation or new production health
 claim is made. Cleanup is limited to provably merged owned branches and the clean owned worktree;
 stable private evidence and unrelated parallel primary-checkout/worktree edits must be preserved.
+
+## C07 Owner workflow — verified source delivery (2026-11-13)
+
+The complete Owner recovery-key workflow lands through PR #1079.
+Reviewed source head `4dbf039c53d51f17a1a939d2dd752b0ce97fe631` is squashed into remote master as
+`5ffd79a83d3d55319df083929b454abd1233358a`, with one parent
+`7756342242bee546e1c54ca5d291f0019b8f142a`. Both source and squash have exact tree
+`59d4cd5f3394b8604566ee5ad811126598c9815b`; remote PR/commit records and local immutable objects
+corroborate that binding.
+
+Canonical full gate `929366e1-9fac-498b-bf1a-712da4136cfb` passes **all 43 commands**, including
+21,994 Node tests (36 skips), frontend/Python coverage, all four browser commands and all four visual
+commands. Fingerprint `cf81562b7ad394e50d3455246e2d30ecce0701940af523ce20cb150d9bdff311`
+and all 4,034 source hashes remain unchanged through supported receipt reuse and the exact-tree
+commit. Prior failed runs retain their original outcomes and evidence.
+
+Independent exact-head review is retained and packaged through the repository CLI; review artifact
+SHA-256 is `1206340e37ffe9d5bb19f9d183ce749ddd4b117b6d956167bb5556a112f1b988`.
+Verified source push, PR and merge operations are `966144e195471f50f109a0a58f2dc939`,
+`0e132f478af00f8e36617965f83d54f3` and `baace7cc3920a6d902bbb4b5349ffc28`.
+Merge uses explicit `local-independent-v1` review and the established Owner assurance because remote
+protection inspection returns HTTP 403. This is operator-only enforcement, not a fabricated GitHub
+approval or a claim of server-enforced branch protection. The PR reports no hosted checks; the complete
+local gate remains authoritative and no returned mandatory requirement is discarded.
+
+Before advancing the originating comparison ref, parent obtains the independently verified immutable
+squash object and exports administrative anchor
+`114c2378a4220bbb2f5228f1084a4b31f707493045bb6dc7512a7cdac54e86a3`.
+This append-only tracker lifecycle update and its exact generated index use the separately selected
+`project-closeout-v1` class and fresh independent review, not another application receipt. No accepted
+application byte changes in this closeout.
+
+This completes **C07 source delivery**, not production activation or Owner acceptance. Deployment,
+image release, live restart, real keys/care data, production configuration, C08 adoption, scheduling,
+C20 F/I operational or numerical qualification and unrelated holds remain separate. Generated browser
+and Chromium accessibility evidence does not establish physical-device, Firefox, screen-reader or
+off-host recovery-file custody acceptance. Cleanup is limited to provably merged owned branches and
+clean worktrees; original dirty checkpoints, required dependency consumers and failed/uncertain private
+evidence remain preserved. No key destruction, archive rewriting or forced cleanup is authorized.
