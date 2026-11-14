@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Default-off destination-copy code is source-merged and 3.16.24 is published; deployment, activation and later recovery milestones remain held."
-current: "C09/header source is merged and 3.16.24 is published; two pre-write SQLite refusals leave runtime delivery incomplete."
-next: "Resolve the scoped deployment diagnostic blocker before any further apply; retain live destination, key, adoption and unrelated operational holds."
+availability_note: "Default-off destination-copy code is deployed in verified 3.16.24; live targets, adoption and later recovery milestones remain held."
+current: "C09/header code is deployed in healthy 3.16.24 with destinations disabled; native verification and exact running asset hashes pass."
+next: "Owner read-only header acceptance; keep destination configuration, live keys, adoption and unrelated operational holds pending separate approval."
 updated: "2026-11-14"
 ---
 
@@ -10948,3 +10948,53 @@ The combined permission does not activate destinations, use keys, adopt engines/
 unrelated provider/hardware/data changes. These holds and physical Owner acceptance remain binding.
 The build reports **22 inherited npm advisories, including two critical**; target review does not
 clear that debt. Sequential visual-output retention is separately recorded as a pipeline follow-up.
+
+## Combined image-only runtime delivery verified (2026-11-14)
+
+This delivery supersedes the earlier runtime-blocked checkpoint for the combined code image only.
+All preceding refusals, unused approvals and inconclusive diagnostic evidence remain historical
+records; none is relabeled successful or removed.
+
+After the Owner authorizes a private capture repair, **19 generated controls** and independent review
+qualify its bounded observation. Batch `f0f30d82-5020-481c-b139-1f094d03307b` captures a source-side
+final authority-WAL metadata mismatch: `mtimeNs` and `ctimeNs` change within approximately **1,322ms**,
+well below the unchanged **110,000ms** limit. The later target observation has no refusal. Both
+diagnostic children settle and their exact containers are absent. This identifies the fence failure
+in that observation interval, not a writer identity, either earlier apply's cause or a repaired
+condition. No stability field, time limit, permission or operational hold is weakened.
+
+The Owner subsequently authorizes at most **two fresh guarded deployment chains**. The first new
+native plan passes; its only difference from the earlier reviewed plan is its private state directory.
+Actual plan `156ecdd1562ff3d5ffc759f5e26675fbc57ae96f43745bf7681d39cc634ae417` retains implementation
+`63044b60b39a8265e83a6dfdc206b62ad7669a6e4d41956a9b4f8b307c743dc8`, unchanged source/target identities,
+mount/ACL/profile/environment envelope and compatible read-only format-2 semantic evidence. A new
+independent plan-bound review and new native approval precede **one ordinary apply**. Native apply
+and separate native verify both return **verified**; the journal is verified and that approval is
+consumed. The second authorized chain is unnecessary and is not run.
+
+Independent runtime verification at **2026-11-14T14:48:50Z** confirms **3.16.24**, application revision
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`, immutable index
+`sha256:634a57764e180fbf666341d98518cea3b38a7ec6a5431ad0a2d69c51bc824c2e`, amd64 child
+`sha256:d2a8187ec01f9d0f14f55b6e809ed622608a213b7f920d09b834e4e2b478303a` and configuration
+`sha256:81d16bcb32d351d8891bd1b6e24bf18c296563e76614de656cb1610a5cd4b0d0`.
+The container is healthy, non-root **10001:10001**, with all **nine** existing mounts unchanged and
+network **MTU 1280**. Format remains **2** and destinations remain **disabled**. An exact opaque
+preimage comparison proves that the immutable image assignment is the **only environment-byte
+change**; ownership and mode are preserved. Native source-image/preimage/journal evidence is retained
+for controlled recovery, not an automatic rollback or another deployment authorization.
+
+All six fixed asset files inside the running container match the independently checked image and
+accepted Git bytes. Unauthenticated requests to the six corresponding HTTP paths return **302 to
+`/login`**, as required by the existing Local Auth gate. Those redirects do not prove authenticated
+HTTP response bytes. Authentication is not bypassed and no credentials, care, photo, provider or key
+API is used; authenticated HTTP-path checks and physical browser acceptance remain unexercised.
+This limitation is distinct from verified image/runtime identity and in-container code-byte identity.
+
+The accepted **43-command** application run, source PR **#1081**, reservation PR **#1082** and immutable
+publication remain the unchanged application evidence. Earlier delivery-state closeouts **#1083**
+and **#1084** remain truthful historical checkpoints. This runtime documentation update uses its own
+documentation-only acceptance; it does not rerun or mint application qualification.
+
+C09 code delivery is now verified **default-off**. It does not configure or adopt a live destination,
+use real keys, prove an off-host backup or independent physical fault domain, authorize provider or
+hardware operations, migrate records, lift later C08/C20 holds or establish physical Owner acceptance.
