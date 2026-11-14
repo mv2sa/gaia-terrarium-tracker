@@ -3,9 +3,9 @@ project: "Feedback and Form Safety"
 description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
 status: paused
 availability: "current"
-availability_note: "Page-centered follow-up is source-merged and packaged in 3.16.24 but undeployed; verified 3.16.23 and physical acceptance remain separate."
-current: "Page-centered follow-up source is merged and 3.16.24 published; runtime delivery remains blocked by pre-write SQLite refusals."
-next: "Resolve the bounded deployment diagnostic decision; after verified rollout perform read-only physical header acceptance. Broader portfolio stays paused."
+availability_note: "The approved page-centered follow-up is deployed in verified 3.16.24; authenticated HTTP and physical browser acceptance remain separate."
+current: "Combined page-centered header/C09 code is deployed in healthy 3.16.24; physical Owner acceptance and authenticated HTTP checks remain."
+next: "Owner read-only header checks at 320/390px normal and 200% text; preserve the broader portfolio pause and unrelated operational holds."
 updated: "2026-11-14"
 ---
 
@@ -945,3 +945,42 @@ the target observation. Exact-CID reconciliation confirms the diagnostic contain
 automatic termination; the original app and environment remain unchanged. No classified fence cause
 is obtained. The inconclusive diagnostic neither explains the earlier failures nor authorizes another
 apply; further live work needs a separately bounded diagnostic/remedy decision.
+
+## Combined header runtime delivery verified (2026-11-14)
+
+The earlier deployment-blocked checkpoint is superseded for this combined code image; its failures
+and diagnostic limits remain historical records. The Owner subsequently authorizes at most two
+fresh guarded chains. The first new plan, actual independent plan-bound review, new approval,
+ordinary native apply and separate native verify succeed. The journal is verified and the approval
+is consumed; no second chain is run and no guard, writer, permission or database state is relaxed.
+
+Native plan `156ecdd1562ff3d5ffc759f5e26675fbc57ae96f43745bf7681d39cc634ae417` binds the unchanged
+implementation and published immutable target. Independent runtime verification at
+**2026-11-14T14:48:50Z** confirms **3.16.24**, application revision
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`, index
+`sha256:634a57764e180fbf666341d98518cea3b38a7ec6a5431ad0a2d69c51bc824c2e`, amd64 child
+`sha256:d2a8187ec01f9d0f14f55b6e809ed622608a213b7f920d09b834e4e2b478303a` and configuration
+`sha256:81d16bcb32d351d8891bd1b6e24bf18c296563e76614de656cb1610a5cd4b0d0`.
+The runtime is healthy and non-root **10001:10001**, with **nine** unchanged mounts, **MTU 1280**,
+format **2** and destinations **disabled**. Exact opaque preimage comparison proves the immutable
+image assignment is the only environment-byte change; owner and mode are preserved.
+
+All six fixed asset files inside the actual running container match the accepted image and Git
+bytes, including the header CSS sources and generated CSS/HTML. The approved page-axis centering,
+320/390px ordinary side-by-side layout, logo-above/full-width-copy behavior at 200% text, unchanged
+name font sizes and date/picker/navigation/target behavior are the same fully qualified source.
+Unauthenticated HTTP requests to the six corresponding paths return **302 to `/login`** through the
+normal Local Auth gate. Those redirects do not establish authenticated HTTP-response-byte identity.
+No authentication bypass, credential, care, photo, provider or key API is used; authenticated HTTP
+checks and physical browser acceptance remain **unexercised**, not waived or reported successful.
+
+The original **43-command** application acceptance, actual source PR **#1081**, reservation **#1082**
+and dual-architecture publication remain the unchanged app evidence. Earlier state closeouts
+**#1083** and **#1084** remain historical. This update has separate documentation-only acceptance;
+it neither reruns the application gate nor lifts operational holds.
+
+The broader portfolio remains **paused**. Owner read-only acceptance after login should confirm
+3.16.24, 320/390px normal and 200%-text header layout, page-axis centering, date/picker/navigation and
+the >=44px targets. Live destination configuration, adoption, keys, provider/hardware/data changes,
+migrations and unrelated roadmap work remain held. Verified deployment is not physical Owner
+acceptance; the preserved header lane remains under its parent's cleanup ownership.
