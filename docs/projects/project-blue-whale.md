@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "Combined C09/header focused checks and independent reviews pass; the exact full gate precedes reviewed source and app-only delivery."
-next: "Review and fully validate the combined candidate, merge source, publish/deploy one immutable app image, then close trackers; live destination holds remain."
+availability_note: "Default-off destination-copy code is source-merged and 3.16.24 is published; deployment, activation and later recovery milestones remain held."
+current: "C09/header source is merged and 3.16.24 is published; two pre-write SQLite refusals leave runtime delivery incomplete."
+next: "Resolve the scoped deployment diagnostic blocker before any further apply; retain live destination, key, adoption and unrelated operational holds."
 updated: "2026-11-14"
 ---
 
@@ -10882,3 +10882,69 @@ same-tree identity-scoped commit, actual exact-head terminal review, supported p
 remote-tree verification, narrow tracker/index closeout and non-forced owned cleanup. A terminal
 consumer requires its own explicit consent before termination; dirty/unmerged/uncertain resources
 are retained. No published backup is automatically deleted and no HOLD is silently cleared.
+
+## Combined C09/header source and image publication (2026-11-14)
+
+The repaired combined candidate obtains actual canonical acceptance: run
+`1e802fa1-12ba-48a6-87f8-a82fede176bb`, fingerprint
+`4afbcdcd01f898c95736de3fdf468733a987f1971b0207493c3a8d214badc9e0`, accepted tree
+`152872cbb304a0bce0d1a1d8a49ed6572bcecdd5`. All **43 exact blocking commands pass**, including
+**1,228 executable Node suites / 22,342 tests**, browser/frontend/Python checks, six report-liveness
+profiles and all four complete visual inventories: **50 cases / 300 comparisons**. Nine skipped
+suites/36 skipped cases remain separately reported. Parent independently reconciles the native
+receipt, executable command identities, candidate bytes and clean terminal ownership.
+
+The same-tree commit `089c96d135adbc18685590e3b28938c8cddab83a` receives actual independent exact-head
+approval with no findings. Supported source delivery merges
+**PR #1081** as
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`, with that exact accepted tree and the expected base.
+The root anchor is exported before advancing the comparison reference. Earlier aborted, refused and
+failed runs remain historical records, not promoted acceptance.
+
+Ledger-only **PR #1082** reserves **3.16.24** for
+the verified app squash `c6db33e4c8a3766acade9bf2351227f664c4fb07`. Its eight-check
+`release-reservation-v1` run `03bea14d-8a05-4062-aa43-ed7ea95af8cc` and separate exact-head review
+pass; merge `9c933114fb7364fc66ac811be4a2eb7e64e9089d` preserves all prior ledger bytes. This is
+administrative acceptance, not another application full gate.
+
+The stock publisher completes both **linux/amd64** and **linux/arm64** builds and publishes both GHCR
+namespaces. Independent index/metadata verification confirms version **3.16.24**, app revision
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`, and immutable index
+`sha256:634a57764e180fbf666341d98518cea3b38a7ec6a5431ad0a2d69c51bc824c2e`.
+Platform children are `sha256:d2a8187ec01f9d0f14f55b6e809ed622608a213b7f920d09b834e4e2b478303a`
+(amd64) and `sha256:ecb5356f79f001ca8f02dd903e074ea4ecc38f55cf09868e9792e1edfe7e8ff3`
+(arm64). The target remains in the historical namespace; no namespace cutover is implied.
+Six public assets extracted without network or live data mounts match accepted Git bytes exactly.
+
+### Deployment not completed: repeated pre-write final-fence refusal
+
+Two native plans pass read-only compatibility with format **2**, no pending migration, and equal
+source/target semantic evidence. Each plan receives a separate actual independent review and its own
+native approval. Ordinary apply attempts refuse at `sqlite-final-verification` /
+`final-revalidation-failed`, runs `29a09089-5ba9-47b4-bbbf-31ffe1838dbd` and
+`992962c5-ae9b-47f8-b743-91eec4ff2938`. Both stop **before approval consumption, journal/preimage
+creation or environment/runtime mutation**. Plans, unused approvals and failure evidence are retained.
+
+The fresh plan differs only in its private state directory. A successful fresh cut neither explains
+the earlier failure nor establishes a repair. The final fence follows semantic construction and
+private-copy cleanup; which probe/member/field changed is unproven. Further apply attempts are
+stopped for bounded metadata-only diagnosis, not retried until one happens to pass. No guard,
+timeout, permission, lock, approval or database state is relaxed or reset.
+
+After the second refusal the source app remains **healthy 3.16.23**, revision
+`506f4b5cbdd3b71fa586b81205e656207af01de7`, format **2**, with the original immutable image and
+unchanged environment bytes. No target startup, successful deployment or served-header acceptance
+is claimed. Image publication is complete; runtime delivery remains incomplete.
+
+An independently reviewed private observational harness passes **18 generated controls** before its
+single bounded read-only batch. The source observation then reports **execution unknown** with no
+classified fence result; the target observation is not started. A separate exact-CID check confirms
+the diagnostic container is absent, without automatic termination, and the original app/environment
+are unchanged. This diagnostic is inconclusive, grants no acceptance or further apply authority,
+and does not establish a writer, budget or metadata cause for either earlier refusal. Its evidence
+is retained; further live work needs a separately bounded diagnostic/remedy decision.
+
+The combined permission does not activate destinations, use keys, adopt engines/formats or authorize
+unrelated provider/hardware/data changes. These holds and physical Owner acceptance remain binding.
+The build reports **22 inherited npm advisories, including two critical**; target review does not
+clear that debt. Sequential visual-output retention is separately recorded as a pipeline follow-up.
