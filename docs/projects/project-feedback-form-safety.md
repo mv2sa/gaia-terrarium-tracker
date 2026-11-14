@@ -3,9 +3,9 @@ project: "Feedback and Form Safety"
 description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
 status: paused
 availability: "current"
-availability_note: "Original corrections and the Owner-approved mobile-header follow-up are retained in verified 3.16.23; physical browser acceptance is separate."
-current: "Combined header/C09 browser and visual diagnostics and independent reviews pass; exact acceptance and app-only delivery remain."
-next: "Complete combined browser/visual checks and exact gate, source merge and immutable app deployment; physical Owner acceptance remains separate."
+availability_note: "Page-centered follow-up is source-merged and packaged in 3.16.24 but undeployed; verified 3.16.23 and physical acceptance remain separate."
+current: "Page-centered follow-up source is merged and 3.16.24 published; runtime delivery remains blocked by pre-write SQLite refusals."
+next: "Resolve the bounded deployment diagnostic decision; after verified rollout perform read-only physical header acceptance. Broader portfolio stays paused."
 updated: "2026-11-14"
 ---
 
@@ -899,3 +899,49 @@ Independent review then approves all four bounded fixture changes; parent-reconc
 execution, lint and hygiene remain valid. Production/header/visual bytes are unchanged. The next
 canonical attempt must establish new exact acceptance; neither previous failures nor diagnostic
 passes are called a receipt or source/deployment completion.
+
+## Combined source and publication verified; runtime delivery incomplete (2026-11-14)
+
+The combined C09/header candidate passes actual canonical full run
+`1e802fa1-12ba-48a6-87f8-a82fede176bb`: **43 exact blocking commands**, **1,228 executable Node
+suites / 22,342 tests**, all browser/frontend/Python checks, six report-liveness profiles and
+**50 complete visual cases / 300 comparisons**. Nine skipped suites/36 skipped cases are retained
+separately. Parent verifies the native receipt, exact command identities, candidate bytes and clean
+terminal ownership; earlier failed or aborted records are not relabeled successful.
+
+Independent exact-head review approves `089c96d135adbc18685590e3b28938c8cddab83a` on accepted tree
+`152872cbb304a0bce0d1a1d8a49ed6572bcecdd5`. Supported
+**PR #1081** merges the same tree as
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`. The approved page-axis centering, ordinary 320/390px
+side-by-side identity and logo-above/full-width-copy behavior at 200% text remain unchanged, together
+with the name font sizes, native target minimum, date, picker and navigation behavior.
+
+Reviewed ledger-only **PR #1082** reserves
+**3.16.24** for that app squash after eight-check administrative validation; it is not another
+application gate. Stock dual-architecture publication and independent metadata checks pass in both
+namespaces at index `sha256:634a57764e180fbf666341d98518cea3b38a7ec6a5431ad0a2d69c51bc824c2e`.
+Six image public assets match accepted Git source exactly; this is image-content proof, not currently
+served HTTP/header proof.
+
+Two separately reviewed native plan-bound applies refuse at the final SQLite stability fence before
+consuming approval or writing a deployment journal, environment preimage or image-reference change.
+Diagnostic runs are `29a09089-5ba9-47b4-bbbf-31ffe1838dbd` and
+`992962c5-ae9b-47f8-b743-91eec4ff2938`. The old **3.16.23** app remains healthy with unchanged
+environment bytes and format **2**. A fresh successful read-only plan does not explain the earlier
+refusal; the changed fence and failing image side remain unproven. Further apply attempts are stopped
+pending bounded metadata-only diagnosis. No successful 3.16.24 deployment or physical acceptance is
+claimed, and no guard or operational hold is weakened.
+
+The broader Feedback/Form Safety portfolio remains **paused**. Live destination configuration,
+adoption, keys, provider/hardware/data operations and migrations remain held. Once safe runtime
+delivery is separately established, Owner read-only device checks should cover 320/390px ordinary
+and 200%-text identity layout, page-axis centering, date/picker/navigation and the >=44px targets.
+Image publication alone is neither that runtime delivery nor Owner acceptance. The frozen header
+lane remains preserved for its parent-owned cleanup.
+
+The subsequent independently reviewed private observational harness passes **18 generated controls**.
+Its single bounded read-only batch produces an **execution-unknown** source result and does not start
+the target observation. Exact-CID reconciliation confirms the diagnostic container is absent without
+automatic termination; the original app and environment remain unchanged. No classified fence cause
+is obtained. The inconclusive diagnostic neither explains the earlier failures nor authorizes another
+apply; further live work needs a separately bounded diagnostic/remedy decision.
