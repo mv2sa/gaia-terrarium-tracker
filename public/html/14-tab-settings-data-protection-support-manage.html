@@ -44,8 +44,72 @@
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Encrypt with the active managed key</strong><small>Available only after a recovery key is active and its recovery file is acknowledged.</small></span></label>
                       <p id="backup-encryption-summary" class="backup-encryption-summary" role="status" aria-live="polite" aria-atomic="true">Managed encryption is unavailable until an Owner configures and activates a key. Plain export remains available.</p>
                     </fieldset>
-                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup</button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
+                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup</button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination</button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
+                    <p id="backup-destination-preparation-help" class="backup-destination-preparation-help">Prepare one archive without starting a browser download, then choose one registered target below.</p>
                     <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
+                    <section id="backup-destinations" class="backup-destinations" aria-labelledby="backup-destinations-title" hidden>
+                      <div class="backup-destinations-heading">
+                        <div>
+                          <p class="backup-destinations-eyebrow">One archive · one destination</p>
+                          <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive</h4>
+                        </div>
+                      </div>
+                      <p class="backup-destinations-intro">Copy one settled archive as-is. No automatic download or per-target export.</p>
+                      <p id="backup-destination-status" class="backup-destination-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">Owner-only destination status is available when Data &amp; Support is open.</p>
+                      <div class="backup-destination-source-card">
+                        <div class="backup-destination-source-heading"><h5>Prepared source</h5></div>
+                        <p id="backup-destination-source-status" class="backup-destination-source-status" role="status" aria-live="polite" aria-atomic="true">No prepared source yet. Prepare one above; Create &amp; download remains unchanged.</p>
+                        <details id="backup-destination-source-details" class="backup-destination-source-details" hidden>
+                          <summary>Exact archive details</summary>
+                          <dl class="backup-destination-source-facts">
+                            <div><dt>Source job</dt><dd><code id="backup-destination-source-job"></code></dd></div>
+                            <div><dt>Archive size</dt><dd id="backup-destination-source-bytes"></dd></div>
+                            <div><dt>SHA-256</dt><dd><code id="backup-destination-source-hash"></code></dd></div>
+                            <div><dt>Encryption</dt><dd id="backup-destination-source-encryption"></dd></div>
+                          </dl>
+                        </details>
+                      </div>
+                      <div class="backup-destination-controls">
+                        <div class="form-group">
+                          <label for="backup-destination-select" class="form-label">Registered destination</label>
+                          <select id="backup-destination-select" class="custom-select" aria-describedby="backup-destination-status backup-destination-risk" disabled>
+                            <option value="">Choose one registered destination</option>
+                          </select>
+                        </div>
+                        <p id="backup-destination-risk" class="backup-destination-risk" data-condition="unavailable">Choose an available destination to see its filesystem relationship.</p>
+                      </div>
+                      <p id="backup-destination-caution" class="backup-destination-caution"><strong>Independence remains unverified.</strong> Readback and your acknowledgement do not prove an independent fault domain.</p>
+                      <label class="form-check backup-destination-ack"><input type="checkbox" id="backup-destination-risk-ack" data-dirty-ignore="true" aria-describedby="backup-destination-risk backup-destination-caution" disabled><span>I acknowledge this exact copy's filesystem relationship; fault-domain independence is unverified.</span></label>
+                      <div class="backup-destination-actions">
+                        <button type="button" id="backup-destination-copy" class="btn primary" aria-describedby="backup-destination-source-status backup-destination-risk backup-destination-caution" disabled>Copy this archive</button>
+                        <button type="button" id="backup-destinations-refresh" class="btn secondary">Refresh destinations</button>
+                      </div>
+                      <section id="backup-destination-attempt" class="backup-destination-attempt" aria-labelledby="backup-destination-attempt-title" hidden>
+                        <div class="backup-destination-attempt-heading"><h5 id="backup-destination-attempt-title">Latest attempt</h5></div>
+                        <p id="backup-destination-attempt-status" class="backup-destination-attempt-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                        <div id="backup-destination-progress" class="backup-destination-progress" hidden>
+                          <label for="backup-destination-progress-bar">Archive bytes copied</label>
+                          <progress id="backup-destination-progress-bar" max="1" value="0">0%</progress>
+                          <p id="backup-destination-progress-text"></p>
+                        </div>
+                        <div class="backup-destination-actions backup-destination-attempt-actions">
+                          <button type="button" id="backup-destination-attempt-refresh" class="btn secondary" hidden>Refresh attempt status</button>
+                          <button type="button" id="backup-destination-cancel" class="btn secondary" hidden>Request cancellation</button>
+                        </div>
+                        <p class="backup-destination-poll-note">Browser status checks do not cancel server work. Request cancellation when available; published archives are not removed.</p>
+                        <details id="backup-destination-attempt-inspection" class="backup-destination-attempt-inspection">
+                          <summary>Show copy details and receipt</summary>
+                          <dl class="backup-destination-attempt-details">
+                            <div><dt>Destination</dt><dd id="backup-destination-attempt-target"></dd></div>
+                            <div><dt>Current step</dt><dd id="backup-destination-attempt-phase"></dd></div>
+                            <div><dt>Source binding</dt><dd id="backup-destination-attempt-source"></dd></div>
+                            <div><dt>Copied</dt><dd id="backup-destination-attempt-copied"></dd></div>
+                          </dl>
+                          <p id="backup-destination-attempt-receipt" class="backup-destination-attempt-receipt"></p>
+                        </details>
+                      </section>
+                      <div id="backup-destination-pending-attempts" class="backup-destination-pending-attempts" hidden></div>
+                    </section>
                   </div>
                   <section id="backup-key-workflow" class="backup-key-workflow" data-draft-policy="ignore" aria-labelledby="backup-key-workflow-title">
                     <div class="backup-key-heading">

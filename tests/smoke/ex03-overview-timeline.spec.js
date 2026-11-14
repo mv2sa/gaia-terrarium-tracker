@@ -738,7 +738,7 @@ test('header Gaia link preserves context, native new tabs, draft cancellation, p
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const box = await link.boundingBox();
-    expect(box.width).toBeGreaterThan(48); expect(box.height).toBeCloseTo(box.width, 2);
+    expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeCloseTo(box.width, 2);
     await page.locator('#terrarium-picker-trigger').click();
     await expect(page.locator('#terrarium-picker-panel')).toBeVisible();
     await link.focus();
@@ -845,7 +845,7 @@ test.describe('header long-name touch geometry', () => {
           }) };
         });
         measurements.push({ viewport, ...scenario, ...geometry });
-        expect(geometry.width).toBeGreaterThan(48); expect(geometry.height).toBeCloseTo(geometry.width, 2);
+        expect(geometry.width).toBeGreaterThanOrEqual(44); expect(geometry.height).toBeCloseTo(geometry.width, 2);
         expect(geometry.points.every(point => point.hitsLink), JSON.stringify(measurements.at(-1))).toBe(true);
         await page.screenshot({ path: info.outputPath(`header-${scenario.count}-${scenario.name === 'Fern' ? 'short' : 'long'}-${scenario.scale || 1}.png`), animations: 'disabled' });
         if (canSwitch) {

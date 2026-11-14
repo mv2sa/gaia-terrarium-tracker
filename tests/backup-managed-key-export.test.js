@@ -206,6 +206,10 @@ test('authenticated managed export sends the exact 43-byte material to C06 insid
   const job = router.backupExportJobs.get(accepted.body.job_id);
   expect(job).toBeDefined();
   expect(job.status).toBe('ready');
+  expect(job.exportArtifactEvidence).toMatchObject({ jobId: job.id, archiveScope: 'selective',
+    archiveVersion: 2, kind: 'managed', sha256: job.sha256, bytes: job.bytes.archive });
+  expect(router.backupExportArtifacts.managedExportStaging).toBe(router.managedExportStaging);
+  expect(JSON.stringify(job.exportArtifactEvidence)).not.toContain(router.backupExportStagingDir);
   expect(keys.state.calls.selectExport).toHaveLength(1);
   expect(keys.state.calls.withExportMaterial).toEqual([{ selection, jobId: job.id }]);
   expect(writer).toHaveBeenCalledTimes(1);
@@ -215,6 +219,8 @@ test('authenticated managed export sends the exact 43-byte material to C06 insid
 
   const status = await client.get(`/api/backup/export/jobs/${job.id}`);
   expect(status.status).toBe(200);
+  expect(status.body.sha256).toBe(job.sha256);
+  expect(status.body).not.toHaveProperty('path');
   expect(status.body.encryption).toEqual(selection);
   expect(JSON.stringify(status.body)).not.toContain(passphrase.toString('utf8'));
   expect(JSON.stringify(deps.logger.error.mock.calls)).not.toContain(passphrase.toString('utf8'));

@@ -4,9 +4,9 @@ description: "Page-centered headers, working saved-report review, compact histor
 status: paused
 availability: "current"
 availability_note: "Original corrections and the Owner-approved mobile-header follow-up are retained in verified 3.16.23; physical browser acceptance is separate."
-current: "3.16.23 is deployed and verified; the constrained header follow-up is delivered with the combined camera/Trends/Timelapse corrections."
-next: "Retain the existing portfolio lifecycle pause; Owner read-only device checks and any later lifecycle decision remain separate from delivered software."
-updated: "2026-11-12"
+current: "Combined header/C09 browser and visual diagnostics and independent reviews pass; exact acceptance and app-only delivery remain."
+next: "Complete combined browser/visual checks and exact gate, source merge and immutable app deployment; physical Owner acceptance remains separate."
+updated: "2026-11-14"
 ---
 
 # Feedback and Form Safety
@@ -768,3 +768,134 @@ The pre-existing project lifecycle pause is retained. The delivered follow-up an
 availability above are verified independently of that portfolio status; this administrative update
 does not resume a paused project. Any later lifecycle transition follows its separately authorized
 path rather than weakening the closeout classifier or repeating application rollout for a label.
+
+## Page-axis header correction (2026-11-13)
+
+The Owner's physical-browser screenshots show that the constrained 3.16.23 layout still shifts the
+copy right of the page axis. This new header-only correction supersedes the earlier constrained
+column-centering rule, not its retained delivery history or unrelated portfolio lifecycle pause.
+The Owner authorized implementation, independent review, commit, deployment and scoped merged-lane
+cleanup; visual preview approval still precedes expensive complete validation.
+
+- Keep the logo and complete text beside each other at every width. Center the label, visible
+  emoji/name/chevron group and subtitle on the page axis, not the space remaining beside the logo.
+- The Owner explicitly permits shrinking the logo only where the screen width/text scale needs it.
+  Shrink the reserved slot with the artwork, retaining a 44px minimum native target and the existing
+  72–88px size elsewhere. Never shrink text, stack it below the logo or use a compensating offset.
+- Use equal outer columns at constrained widths; a shared rem-based copy allowance adapts mark/slot
+  size without selected-name jitter. Preserve the date row, accessible identity, picker and measured
+  sticky geometry. The minimum-width/200%-text compactness and independent touch targets remain.
+- Base: `e04c7c5cbef6b00591ad52a336f8d6687b309fb7`. The corrected production-cascade browser assertion
+  fails on the unchanged layout by **40 CSS pixels** at 390px/100% text, directly reproducing the
+  reported defect. The former mobile assertion checked the shifted column instead of the page.
+- Initial diagnostics pass **3 structural suites / 24 tests**, frontend generation/build, scoped CSS
+  lint, unchanged bundle/docs/file-size budgets and incremental hygiene with zero new findings.
+  These diagnostics are not a full-gate receipt, visual approval or deployment acceptance.
+- Focused browser checks, independent source/screenshot review, affected no-update visuals, Owner
+  preview approval, exact full acceptance and source/image/runtime handoff remain required.
+- The first complete focused header/first-paint matrix passes **19/19 tests**; source and screenshot
+  reviews approve with intentional enlarged-text name ellipsis disclosed. The Owner withheld preview
+  approval to request less name clipping. The follow-up reclaims phone-only emoji/caret/inset space
+  without shrinking title text, moving the page axis, stacking the text or reducing touch targets.
+- The first four-command visual diagnostic found two style-guide copy baselines and three Arcadia
+  mobile header baselines requiring review; Evergreen and Settings comparisons pass unchanged. No
+  golden was refreshed, tolerance changed or full-gate receipt claimed from this diagnostic.
+- The phone name-space refinement passes the complete **19/19** focused matrix and independent
+  source/visual review. The visible 320px/200% prefix improves from `F…` to `Fern…`; 390px/200% improves
+  from `Fern …` to `Fern Clo…`. Independent review approves the five intentional baseline differences.
+- The Owner then explicitly superseded the always-same-row constraint **only for the smallest
+  enlarged-text layout**: center the logo above the copy and give enclosure identity a full row.
+  Other widths retain the side-by-side design. This pressure-based exception preserves text size,
+  full targets, date/picker behavior and the unchanged half-height compactness bound. Renewed
+  focused checks, independent review and Owner preview approval remain required before full CI.
+- The Owner clarified that **390px/200%** also needs the logo above full-width copy. The query now
+  uses the existing 14rem preferred-copy allowance, covering comparable cramped enlarged-text
+  layouts rather than a single device width. Normal phone text and roomier layouts stay beside the
+  mark; new 487/488/489px cases bracket the 200%-text transition. Final preview approval is pending.
+- The final 14rem layout passes **19/19** focused browser journeys and **3 structural suites / 25
+  tests**, with independent source and screenshot approval. The Owner explicitly approved the actual
+  final 320/390px previews before complete CI, commit or deployment. Approved served-CSS SHA-256:
+  `75d9963ec3ff93aec1d0a449dba739f6e735250b23dda59aed0d6b4e724566bf`.
+- Native container-query syntax exposed a media-only structural assertion that matched all CSS
+  contexts. Its reviewed correction retains the original legacy-media regression, restricts the
+  shipped-media guard to media preludes and adds a mixed native-container/legacy-media build case.
+  Browser targets, compiler settings, media compatibility and all gate thresholds remain unchanged.
+- Exactly five reviewed PNGs were refreshed: style-guide mobile/tablet and Arcadia observation,
+  Trends and residents mobile. Each generated PNG is byte-identical to its independently reviewed
+  pre-refresh actual capture; all other goldens are unchanged. No-update acceptance passes **2/2**
+  focused style-guide tests (**9/29** Standard cases, **14** comparisons; partial) and **2/2** Arcadia
+  tests (all **6** comparisons; complete). The exact full gate remains the next acceptance boundary.
+- First complete acceptance attempt: run `0bea6e38-7305-4b55-bf74-b6e604f2850b`, staged tree
+  `98b51c62eafde797f638ac4258224776c2fb5227`, fails without publishing acceptance. The Node corpus
+  passes **1,207 suites / 21,995 tests** (nine suites/36 cases skipped separately); other started
+  commands pass except smoke's two legacy `>48px` logo expectations in the EX03 integration file.
+  Smoke reports **368 passed / 2 failed / 1 skipped**; all four visual commands are not started.
+  Native terminal status confirms no live owner and certain cleanup. The parent owns this omitted
+  test alignment: only those two expectations change to the explicitly approved **≥44px** target;
+  full hit-testing, dimensions, focus, picker, navigation and draft assertions stay intact.
+  Approved UI/CSS bytes and the five reviewed PNGs remain unchanged. Broader focused integration,
+  independent delta review and a fresh exact complete run are required; the failed run is retained.
+- The complete EX03/alignment/first-paint integration selection now passes **53/53 tests** with the
+  canonical four-worker browser entrypoint. Independent review approves the two expectation changes;
+  incremental hygiene reports zero new findings. Approved header CSS/source hashes remain unchanged.
+- Complete final visual diagnostics pass Standard (**81 tests / 230 comparisons**), Arcadia
+  (**2 / 6**) and Settings (**14 / 48**). Two Evergreen mobile restore crops initially differ by one
+  image row after the header reflow. Independent comparison confirms preserved summary/actions and
+  improved interrupted-state heading visibility; only those two additional PNGs are refreshed.
+  All **seven** changed PNGs exactly match their independently reviewed actual captures. Capture
+  helpers, masks, comparison tolerances and product code are unchanged. Complete no-update Evergreen
+  acceptance and fresh exact full-gate acceptance remain the next boundaries.
+- Complete no-update Evergreen acceptance passes **13/13 tests / 12 comparisons**. Together with the
+  unchanged successful Standard, Arcadia and Settings runs, final diagnostics cover all **49** visual
+  inventory cases and **296** comparisons across **110** tests. This is diagnostic visual evidence,
+  not a substitute for the fresh exact complete gate on the final staged candidate.
+
+## Combined delivery under C09 integration (2026-11-14)
+
+The Owner selects **Combine under C09 integration**, explicitly authorizing one integration owner
+to combine the frozen header patch with C09 code before renewed full validation, reviewed source
+delivery and one immutable app deployment. This does not authorize live destination configuration,
+adoption, key use, data migration or unrelated hardware/provider operations. The broader portfolio
+pause and physical-browser Owner acceptance remain separate from this approved follow-up.
+
+The header lane's second qualification is refused at admission because C09 owns the shared slot;
+it starts no tests and grants no acceptance. The integration owner preserves both frozen candidates,
+verifies all 21 header handoff files and stops only its own qualification through native cancellation.
+That C09-only run ends **aborted**, with no live owner and certain cleanup, not as successful evidence.
+The original header checkout and its qualified context remain preserved for its parent to close out.
+
+The combined checkout retains the exact approved header partials and seven reviewed PNGs while
+merging design/style-guide content with C09. Generated CSS is rebuilt from all 26 partials rather
+than copying either lane's monolithic file. Parent checks pass **29 structural cases**, the build,
+unchanged bundle ceilings and design checks. Combined CSS measures **192,400 bytes / 210,944**;
+the existing ceiling is retained rather than raised merely to reset headroom. Complete combined
+browser and four-command visual diagnostics, independent integration review and one fresh exact
+full gate remain required; neither earlier lane's failed/refused/interrupted run is promoted.
+
+Combined parent acceptance passes the complete header/first-paint/EX03 matrix plus real C09/C07 Owner
+workflows: **55 tests**, CI mode and four workers. Independent source review confirms byte-preserved
+header partials and unaffected C09 code; independent review approves all eight combined header renders.
+The initial visual diagnostic finds finite style-guide extent guards exceeded by required C09
+examples and two one-row mobile restore crop differences. Measured finite headroom is reviewed;
+actual capture/freeze geometry and comparison tolerances remain unchanged. Both combined restore
+actuals are independently compared with base and header captures before exact-byte reconciliation.
+
+Final no-update visual diagnostics pass **114 tests / 300 comparisons**, covering all **50** combined
+inventory cases: Standard **85 / 234**, Arcadia **2 / 6**, Evergreen **13 / 12**, Settings **14 / 48**.
+All 27 structural/lint commands pass. These retain the failed evidence and do not mint a full-gate
+receipt. The combined candidate now advances to its one exact full qualification, then actual
+head-bound review, source merge, immutable publication and scoped app deployment. The unrelated
+portfolio pause, live destination/key/provider/data holds and physical Owner acceptance remain.
+
+The first combined canonical run, `c3a3af13-98e9-426d-8273-93c719185c62`, fails four Node fixture
+assertions rather than obtaining acceptance. Three need enrollment of C09's added visual case;
+one timezone-only fixture must isolate the new filesystem-backed composition factories. Parent
+focused repair acceptance passes **97 cases**, preserving strict inventory refusals, genuine timezone
+fallback checks and the separate real integration tests. No production, header, capture, tolerance,
+registry or gate policy changes. The failed run and its certain cleanup remain recorded; the combined
+delivery objective continues through independent correction review and a fresh exact full gate.
+
+Independent review then approves all four bounded fixture changes; parent-reconciled 97-case
+execution, lint and hygiene remain valid. Production/header/visual bytes are unchanged. The next
+canonical attempt must establish new exact acceptance; neither previous failures nor diagnostic
+passes are called a receipt or source/deployment completion.

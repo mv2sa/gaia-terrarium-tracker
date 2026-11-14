@@ -117,21 +117,25 @@ function selectionFrom(options, issues) {
   }
   try {
     const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-c07-source-descendant');
+    const { C09_AUTH_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-c09-source-descendant');
     const bindings = computeSourceContractBindings(Object.freeze(options));
     const digests = Object.fromEntries(Object.entries(bindings).filter(([key]) => key.endsWith('ContractDigest')));
     const trueFlags = Object.keys(options).filter(key => options[key]).sort();
     const selectionKey = Object.keys(REVIEWED_SELECTION_FLAGS).find(key =>
       equalData([...REVIEWED_SELECTION_FLAGS[key]].sort(), trueFlags)) || null;
     const expected = selectionKey && EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey];
-    const descendant = selectionKey && REVIEWED_AUTH_SOURCE_DESCENDANT.affectedSelections[selectionKey];
+    const c07Descendant = selectionKey && REVIEWED_AUTH_SOURCE_DESCENDANT.affectedSelections[selectionKey];
+    const c09Descendant = selectionKey && C09_AUTH_SOURCE_DESCENDANT.affectedSelections[selectionKey];
     const matchesTuple = tuple => Boolean(tuple && tuple.contractVersion === bindings.contractVersion && equalData(tuple, {
       contractVersion: bindings.contractVersion, ...digests
     }));
     const matchedReviewBasis = matchesTuple(expected)
       ? { label: 'retained-reviewed-baseline', reviewId: REVIEWED_BASE }
-      : matchesTuple(descendant)
+      : matchesTuple(c07Descendant)
         ? { label: 'reviewed-source-descendant', reviewId: REVIEWED_AUTH_SOURCE_DESCENDANT.reviewId }
-        : null;
+        : matchesTuple(c09Descendant)
+          ? { label: 'reviewed-source-descendant', reviewId: C09_AUTH_SOURCE_DESCENDANT.reviewId }
+          : null;
     const reviewed = matchedReviewBasis !== null;
     if (!reviewed) issue(issues, 'Contract selection or complete digest tuple is not the reviewed baseline or authorized source descendant');
     return { options, contractVersion: bindings.contractVersion, writerEnvelope: bindings.writerEnvelope,

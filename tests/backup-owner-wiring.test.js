@@ -16,6 +16,26 @@ function fixture({ env, runtimeLifecycle, persistentRoots, rootDir, actualConfig
   jest.doMock('../lib/services/backup', () => ({ createBackupService: () => ({ parseRestoreArchiveUpload: jest.fn() }) }));
   jest.doMock('../lib/services/diagnostic', () => ({ createDiagnosticService: () => ({}) }));
   jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup: () => ({}) }));
+  const destinationJournal = { loadBeforeCleanup: jest.fn() };
+  const backupExportArtifacts = { initialize: jest.fn() };
+  const destinationService = {};
+  const destinationRouter = {};
+  jest.doMock('../lib/backup-destination-journal', () => ({
+    createBackupDestinationJournal: jest.fn(() => destinationJournal)
+  }));
+  jest.doMock('../lib/backup-export-artifacts', () => ({
+    createBackupExportArtifacts: jest.fn(() => backupExportArtifacts)
+  }));
+  jest.doMock('../lib/backup-destination-config', () => ({
+    createBackupDestinationConfig: jest.fn(() => ({}))
+  }));
+  jest.doMock('../lib/backup-capacity-preflight', () => ({ assessFutureAllocations: jest.fn() }));
+  jest.doMock('../lib/services/backup-destinations', () => ({
+    createBackupDestinationService: jest.fn(() => destinationService)
+  }));
+  jest.doMock('../routes/backup-destinations', () => ({
+    createBackupDestinationRouter: jest.fn(() => destinationRouter)
+  }));
   const deps = {
     core: { fs: {}, path, crypto: {} }, observability: { backupLogger: {}, diagnosticLogger: {} },
     paths: { NOTES_DIR: '/generated/notes', TIMELAPSE_DIR: '/generated/camera', PUBLIC_DIR: '/source/public',

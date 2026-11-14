@@ -508,3 +508,282 @@
   .backup-key-confirmation-actions .btn { width: 100%; }
   .restore-material-options { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* C09: a manual, source-bound copy lane. Readback is evidence of bytes, not fault-domain independence. */
+.backup-destination-preparation-help {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.backup-destinations {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 27%, var(--card-border));
+  border-inline-start: var(--space-1) solid var(--forest-light);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(139, 195, 74, 0.1), transparent 38%),
+    linear-gradient(145deg, rgba(22, 46, 30, 0.66), rgba(4, 13, 9, 0.88) 72%);
+  box-shadow: 0 var(--space-2) var(--space-4) rgba(0, 0, 0, 0.2);
+}
+
+.backup-destinations[hidden],
+.backup-destination-source-details[hidden],
+.backup-destination-attempt[hidden],
+.backup-destination-progress[hidden],
+.backup-destination-pending-attempts[hidden] { display: none; }
+
+.backup-destinations-heading,
+.backup-destination-source-heading,
+.backup-destination-attempt-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.backup-destinations-heading h4,
+.backup-destination-source-heading h5,
+.backup-destination-attempt-heading h5 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--section-heading-color);
+}
+
+.backup-destinations-heading .icon { color: var(--forest-light); }
+
+.backup-destinations-eyebrow {
+  margin: 0 0 var(--space-1);
+  color: var(--forest-light);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-heading);
+  text-transform: uppercase;
+}
+
+.backup-destinations-intro,
+.backup-destination-poll-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-status,
+.backup-destination-source-card,
+.backup-destination-attempt,
+.backup-destination-pending-attempts {
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.backup-destination-status {
+  margin: 0;
+  padding: var(--space-2);
+  border-inline-start: var(--space-1) solid var(--accent-info);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-status[data-tone="warning"] {
+  border-inline-start-color: var(--accent-warning);
+  background: rgba(255, 193, 7, 0.06);
+}
+
+.backup-destination-source-card { display: grid; gap: var(--space-2); }
+.backup-destination-source-heading { align-items: center; flex-wrap: wrap; }
+.backup-destination-source-status,
+.backup-destination-attempt-status,
+.backup-destination-attempt-receipt { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
+
+.backup-destination-source-details,
+.backup-destination-attempt-inspection {
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: var(--space-hairline) solid var(--card-border);
+}
+
+.backup-destination-source-details[open],
+.backup-destination-attempt-inspection[open] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.backup-destination-source-details > summary,
+.backup-destination-attempt-inspection > summary,
+.backup-destination-state-guide > summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.backup-destination-source-details > summary::marker,
+.backup-destination-attempt-inspection > summary::marker,
+.backup-destination-state-guide > summary::marker { color: var(--forest-light); }
+
+.backup-destination-source-facts,
+.backup-destination-attempt-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-1);
+}
+
+.backup-destination-source-facts > div,
+.backup-destination-attempt-details > div {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) 0;
+  border-top: var(--space-hairline) solid var(--card-border);
+}
+
+.backup-destination-source-facts dt,
+.backup-destination-attempt-details dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.backup-destination-source-facts dd,
+.backup-destination-attempt-details dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-source-facts code,
+.backup-destination-attempt-details code {
+  color: var(--text-primary);
+  font-size: var(--text-code-scale);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.backup-destination-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.backup-destination-controls .form-group { min-width: 0; margin: 0; }
+.backup-destination-controls .custom-select { width: 100%; min-width: 0; }
+
+.backup-destination-risk {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 32%, var(--card-border));
+  border-radius: var(--radius-md);
+  background: rgba(255, 193, 7, 0.06);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-risk[data-condition="same-filesystem"] { border-color: color-mix(in srgb, var(--accent-warning) 52%, var(--card-border)); }
+.backup-destination-risk[data-condition="different-filesystem-unverified"] { border-color: color-mix(in srgb, var(--accent-info) 42%, var(--card-border)); }
+
+.backup-destination-caution {
+  margin: 0;
+  padding-inline: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-caution strong { color: var(--text-primary); }
+
+.backup-destination-ack {
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--space-2) var(--space-1);
+  color: var(--text-primary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.backup-destination-ack input { flex: 0 0 auto; margin-top: var(--space-fine); }
+.backup-destination-ack:has(input:focus-visible) { outline: 2px solid var(--control-focus-color); outline-offset: var(--space-fine); }
+
+.backup-destination-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.backup-destination-actions .btn { max-width: 100%; white-space: normal; }
+.backup-destination-attempt { display: grid; gap: var(--space-3); border-color: color-mix(in srgb, var(--forest-light) 30%, var(--card-border)); }
+.backup-destination-attempt-status { color: var(--text-primary); }
+.backup-destination-attempt-receipt { padding-top: var(--space-2); border-top: var(--space-hairline) solid var(--card-border); }
+.backup-destination-attempt-actions { justify-content: flex-start; }
+
+.backup-destination-progress {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) 0;
+}
+
+.backup-destination-progress label { color: var(--text-secondary); font-size: var(--text-xs); font-weight: 600; }
+.backup-destination-progress progress { width: 100%; min-height: var(--space-2); accent-color: var(--forest-light); }
+.backup-destination-progress p { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+
+.backup-destination-pending-attempts { display: grid; gap: var(--space-2); border-color: color-mix(in srgb, var(--accent-warning) 38%, var(--card-border)); }
+.backup-destination-pending-attempts h5 { margin: 0; color: var(--section-heading-color); font-size: var(--text-sm); }
+.backup-destination-pending-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.backup-destination-pending-item { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.035); }
+.backup-destination-pending-item strong { color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.backup-destination-pending-item p,
+.backup-destination-pending-note { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; word-break: break-all; }
+.backup-destination-pending-item .btn { justify-self: start; }
+
+@media (max-width: 768px) {
+  .backup-destinations { padding: var(--space-3); }
+  .backup-destinations-heading { align-items: stretch; flex-direction: column; }
+  .backup-destination-controls { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .backup-destination-actions { align-items: stretch; flex-direction: column; }
+  .backup-destination-actions .btn { width: 100%; }
+  .backup-destination-pending-item .btn { justify-self: stretch; }
+}
+
+.backup-destination-state-guide {
+  display: block;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--space-hairline) solid var(--card-border);
+}
+
+.backup-destination-state-guide > summary { color: var(--section-heading-color); }
+.backup-destination-state-guide[open] { display: grid; gap: var(--space-2); }
+.backup-destination-state-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-2);
+}

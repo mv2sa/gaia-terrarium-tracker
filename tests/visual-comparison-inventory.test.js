@@ -77,40 +77,48 @@ describe('Visual comparison inventory and declared registry contracts', () => {
   const registry = loadRegistry();
   const inventory = getVisualComparisonInventory({ registry });
 
-  test('canonical registry contains exactly 49 declared visual comparison cases', () => {
-    expect(registry).toHaveLength(49);
-    expect(inventory.totalCases).toBe(49);
+  test('canonical registry contains exactly 50 declared visual comparison cases', () => {
+    expect(registry).toHaveLength(50);
+    expect(inventory.totalCases).toBe(50);
 
     const ids = registry.map(c => c.caseId);
     const uniqueIds = new Set(ids);
-    expect(uniqueIds.size).toBe(49);
+    expect(uniqueIds.size).toBe(50);
   });
 
-  test('inventory surface breakdown matches policy: 29 style-guide and 20 application', () => {
-    expect(inventory.bySurface['style-guide']).toHaveLength(29);
+  test('inventory surface breakdown matches policy: 30 style-guide and 20 application', () => {
+    expect(inventory.bySurface['style-guide']).toHaveLength(30);
     expect(inventory.bySurface['application']).toHaveLength(20);
+  });
+
+  test('C09 destination comparison is registered once to its style-guide spec', () => {
+    expect(registry).toContainEqual({ caseId: 'visual:style-guide:backup-destinations',
+      specFile: 'tests/visual/backup-destinations.spec.js', commandId: 'test-visual', surface: 'style-guide' });
+    expect(registry.filter(entry => entry.specFile === 'tests/visual/backup-destinations.spec.js'))
+      .toEqual([{ caseId: 'visual:style-guide:backup-destinations',
+        specFile: 'tests/visual/backup-destinations.spec.js', commandId: 'test-visual', surface: 'style-guide' }]);
   });
 
   test('inventory command breakdown matches visual command manifest ownership', () => {
     // 4 visual command IDs
-    expect(inventory.byCommand['test-visual']).toHaveLength(29);
+    expect(inventory.byCommand['test-visual']).toHaveLength(30);
     expect(inventory.byCommand['test-arcadia-visual']).toHaveLength(1);
     expect(inventory.byCommand['test-evergreen-visual']).toHaveLength(6);
     expect(inventory.byCommand['test-settings-visual']).toHaveLength(13);
 
-    // Sum equals 49
+    // Sum equals 50
     const sum =
       inventory.byCommand['test-visual'].length +
       inventory.byCommand['test-arcadia-visual'].length +
       inventory.byCommand['test-evergreen-visual'].length +
       inventory.byCommand['test-settings-visual'].length;
-    expect(sum).toBe(49);
+    expect(sum).toBe(50);
   });
 
   test('browser stage commands contain zero visual comparison registrations', () => {
     const browserExclusion = validateBrowserStageExclusion(repoRoot, { registry });
     expect(browserExclusion.ok).toBe(true);
-    expect(browserExclusion.activeBrowserSmokeCount).toBe(45);
+    expect(browserExclusion.activeBrowserSmokeCount).toBe(46);
   });
 });
 

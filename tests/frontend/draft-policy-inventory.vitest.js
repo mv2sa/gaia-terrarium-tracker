@@ -485,7 +485,7 @@ describe('Draft policy inventory and classification (#969)', () => {
       controller.bind();
       await controller.load();
 
-      const exportCheckboxes = Array.from(document.querySelectorAll('#backup-selective input[type="checkbox"]'));
+      const exportCheckboxes = Array.from(document.querySelectorAll('#backup-selection-fields input[type="checkbox"]'));
       expect(exportCheckboxes.length).toBeGreaterThan(0);
       for (const cb of exportCheckboxes) {
         const result = validateControlClassification(cb);
@@ -499,6 +499,10 @@ describe('Draft policy inventory and classification (#969)', () => {
       for (const cb of exportCheckboxes) {
         expect(resolveDraftPolicy(cb).policy).toBe('fields');
       }
+      const destinationAcknowledgement = document.getElementById('backup-destination-risk-ack');
+      expect(destinationAcknowledgement).not.toBeNull();
+      expect(validateControlClassification(destinationAcknowledgement).valid).toBe(true);
+      expect(resolveDraftPolicy(destinationAcknowledgement).policy).toBe('ignore');
     });
 
     it('classifies controls managed by actual staged restore controller', () => {

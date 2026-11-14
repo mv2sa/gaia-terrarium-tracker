@@ -14,15 +14,15 @@ const VisualComparisonReporter = require('./visual-comparison-reporter');
 describe('Visual comparison pure validation contract (visual-comparison-results.js)', () => {
   const registry = loadRegistry();
 
-  test('canonical registry contains exactly 49 declared cases across 4 visual commands', () => {
-    expect(registry).toHaveLength(49);
+  test('canonical registry contains exactly 50 declared cases across 4 visual commands', () => {
+    expect(registry).toHaveLength(50);
     const byCommand = {
       'test-visual': registry.filter(c => c.commandId === 'test-visual'),
       'test-arcadia-visual': registry.filter(c => c.commandId === 'test-arcadia-visual'),
       'test-evergreen-visual': registry.filter(c => c.commandId === 'test-evergreen-visual'),
       'test-settings-visual': registry.filter(c => c.commandId === 'test-settings-visual')
     };
-    expect(byCommand['test-visual']).toHaveLength(29);
+    expect(byCommand['test-visual']).toHaveLength(30);
     expect(byCommand['test-arcadia-visual']).toHaveLength(1);
     expect(byCommand['test-evergreen-visual']).toHaveLength(6);
     expect(byCommand['test-settings-visual']).toHaveLength(13);

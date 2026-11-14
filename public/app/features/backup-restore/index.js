@@ -11,10 +11,12 @@ import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { createStagedRestoreController } from './staged-restore.js';
 import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
+import { createBackupDestinationsController } from './destinations.js';
 let activeCtx = null;
 let selectiveExport;
 let stagedRestore;
 let backupKeyWorkflow;
+let backupDestinations;
 const dataProtectionBindings = new WeakMap();
 let protectedRestoreFeaturePromise;
 let protectedRestoreFeature;
@@ -145,9 +147,11 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   selectiveExport?.reset();
   stagedRestore?.reset();
   backupKeyWorkflow?.reset();
+  backupDestinations?.reset();
   selectiveExport?.sync();
   stagedRestore?.sync();
   backupKeyWorkflow?.sync();
+  backupDestinations?.sync();
   if (!active && availabilityKnown) void stagedRestore?.recover();
   // Owner-only change-review validation (issue #388) must never fetch or display live replay
   // state in Demo Mode. Entering Demo: its own availability check hides/resets the card, stops
@@ -682,9 +686,20 @@ function setupSelectiveBackupControls(signal) {
     onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
   });
   backupKeyWorkflow?.bind({ signal });
+  backupDestinations = createBackupDestinationsController(ctx, {
+    document: doc(), window: ctx.deps.window || window,
+    fetch: (...args) => fetch(...args), currentRole,
+    onStateChange: () => selectiveExport?.sync()
+  });
+  backupDestinations?.bind({ signal });
   selectiveExport = createSelectiveExportController(ctx, {
     document: doc(), window: ctx.deps.window || window,
     fetch: (...args) => fetch(...args), currentRole, showToast,
+    isDestinationPreparationBlocked: () => backupDestinations?.isSourcePreparationBlocked() !== false,
+    onDestinationPreparationState: state => state === 'preparing'
+      ? backupDestinations?.beginSourcePreparation() === true
+      : (backupDestinations?.failSourcePreparation(), true),
+    onSettledDestinationSource: source => backupDestinations?.setSource(source),
     getManagedSelection: () => backupKeyWorkflow?.getManagedSelection() || null,
     getManagedSelectionSummary: () => backupKeyWorkflow?.getManagedSelectionSummary() || null,
     isRestoreActive: () => Boolean(stagedRestore?.active() || protectedRestoreFeature?.hasActiveProtectedRestoreJob()),

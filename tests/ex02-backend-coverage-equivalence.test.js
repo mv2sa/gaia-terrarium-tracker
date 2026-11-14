@@ -63,9 +63,43 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     };
   }
 
-  test('backup wiring passes Etc/UTC to the backup router when installation and environment timezones are omitted', () => {
-    const router = { backupExportJobs: new Map(), cleanupBackupExportJobs: jest.fn() };
-    const createBackupRouter = jest.fn(() => router);
+  test('backup wiring passes Etc/UTC and hands off initialized disabled C09 ports without storage access', () => {
+    const events = [];
+    const destinationJournal = { loadBeforeCleanup: jest.fn(() => events.push('journal-load')) };
+    const backupExportArtifacts = { initialize: jest.fn(() => events.push('artifact-provider-initialize')) };
+    const destinationConfig = { enabled: false };
+    const destinationService = { kind: 'disabled-destination-service' };
+    const destinationRouter = { kind: 'destination-router' };
+    const runtimeLifecycle = { kind: 'runtime-lifecycle', registerResource: jest.fn(),
+      registerProducer: jest.fn(), registerCancellation: jest.fn() };
+    let destinationConfigOptions;
+    const createBackupDestinationJournal = jest.fn(() => {
+      events.push('journal-create');
+      return destinationJournal;
+    });
+    const createBackupExportArtifacts = jest.fn(() => {
+      events.push('artifact-provider-create');
+      return backupExportArtifacts;
+    });
+    const createBackupDestinationConfig = jest.fn(options => {
+      events.push('destination-config-create');
+      destinationConfigOptions = options;
+      return destinationConfig;
+    });
+    const createBackupDestinationService = jest.fn(() => {
+      events.push('destination-service-create');
+      return destinationService;
+    });
+    const createBackupDestinationRouter = jest.fn(() => {
+      events.push('destination-router-create');
+      return destinationRouter;
+    });
+    let router;
+    const createBackupRouter = jest.fn(options => {
+      events.push('legacy-backup-router-create');
+      router = { backupExportJobs: options.backupExportJobs, cleanupBackupExportJobs: jest.fn() };
+      return router;
+    });
     const diagnosticService = {};
     const createDiagnosticService = jest.fn(() => diagnosticService);
     const lifecycleRestoreHooks = { preflightRestore: jest.fn() };
@@ -78,15 +112,44 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     const createReportExecutionGroup = jest.fn(() => reportExecutor);
     jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup }));
     jest.doMock('../lib/restore-lifecycle-adapter', () => ({ createRestoreLifecycleAdapter }));
+    jest.doMock('../lib/backup-destination-journal', () => ({ createBackupDestinationJournal }));
+    jest.doMock('../lib/backup-export-artifacts', () => ({ createBackupExportArtifacts }));
+    jest.doMock('../lib/backup-destination-config', () => ({ createBackupDestinationConfig }));
+    jest.doMock('../lib/services/backup-destinations', () => ({ createBackupDestinationService }));
+    jest.doMock('../routes/backup-destinations', () => ({ createBackupDestinationRouter }));
     const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
     const app = { locals: {}, use: jest.fn() };
     const deps = dependencies();
     deps.services.lifecycleService = {};
+    deps.runtimeLifecycle = runtimeLifecycle;
     const result = mountBackupDiagnosticsRoutes(deps, register => register(app));
     expect(deps.Database).not.toHaveBeenCalled();
     expect(deps.core.crypto.randomBytes).not.toHaveBeenCalled();
     expect(deps.core.crypto.randomUUID).not.toHaveBeenCalled();
-    expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC', lifecycleRestoreHooks }));
+    expect(deps.core.crypto.createHash).not.toHaveBeenCalled();
+    expect(events.slice(0, 8)).toEqual(['journal-create', 'journal-load', 'artifact-provider-create',
+      'artifact-provider-initialize', 'destination-config-create', 'destination-service-create',
+      'destination-router-create', 'legacy-backup-router-create']);
+    expect(destinationJournal.loadBeforeCleanup).toHaveBeenCalledTimes(1);
+    expect(backupExportArtifacts.initialize).toHaveBeenCalledTimes(1);
+    expect(createBackupExportArtifacts).toHaveBeenCalledWith(expect.objectContaining({
+      env: deps.env, notesDir: deps.paths.NOTES_DIR, fs: deps.core.fs, path: deps.core.path,
+      backupExportJobs: router.backupExportJobs, destinationJournal
+    }));
+    expect(destinationConfigOptions).toMatchObject({
+      env: {}, fs: deps.core.fs, path: deps.core.path, crypto: deps.core.crypto
+    });
+    expect(createBackupDestinationService).toHaveBeenCalledWith(expect.objectContaining({
+      artifactProvider: backupExportArtifacts, journal: destinationJournal, config: destinationConfig
+    }));
+    expect(createBackupDestinationRouter).toHaveBeenCalledWith(expect.objectContaining({
+      runtimeLifecycle, service: destinationService
+    }));
+    expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({
+      installationTimezone: 'Etc/UTC', lifecycleRestoreHooks,
+      runtimeLifecycle, backupExportJobs: router.backupExportJobs,
+      backupExportArtifacts, backupDestinationJournal: destinationJournal
+    }));
     expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC', crypto: deps.core.crypto }));
     expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ reportExecutor }));
     expect(createRestoreLifecycleAdapter.mock.calls[0][0].getTerrariumPathsStrict('fern-room')).toEqual({
@@ -97,6 +160,7 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     expect(app.locals.backupExportJobs).toBe(router.backupExportJobs);
     expect(app.locals.cleanupBackupExportJobs).toBe(router.cleanupBackupExportJobs);
     expect(app.use).toHaveBeenCalledWith(router);
+    expect(app.use).toHaveBeenCalledWith(destinationRouter);
     expect(result.diagnosticService).toBe(diagnosticService);
   });
 

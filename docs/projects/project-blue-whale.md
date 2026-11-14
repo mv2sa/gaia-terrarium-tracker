@@ -4,9 +4,9 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C07 Owner recovery-key workflow is merged into master with full-gate and exact-head review evidence; operational activation remains held."
-next: "Owner acceptance and separately authorized C08, destination and operational work remain; no deployment or live-key use is implied."
-updated: "2026-11-13"
+current: "Combined C09/header focused checks and independent reviews pass; the exact full gate precedes reviewed source and app-only delivery."
+next: "Review and fully validate the combined candidate, merge source, publish/deploy one immutable app image, then close trackers; live destination holds remain."
+updated: "2026-11-14"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -10401,3 +10401,484 @@ and Chromium accessibility evidence does not establish physical-device, Firefox,
 off-host recovery-file custody acceptance. Cleanup is limited to provably merged owned branches and
 clean worktrees; original dirty checkpoints, required dependency consumers and failed/uncertain private
 evidence remain preserved. No key destruction, archive rewriting or forced cleanup is authorized.
+
+## C09 manual registered destinations — source execution admitted (2026-11-13)
+
+The Owner explicitly requested a new Build execution session after planning, selected
+**Server-registered destinations** and **Full source delivery**, and authorized isolated C09
+implementation, generated/focused tests, independent review, full CI, commit, PR/merge and safe
+cleanup. The approved manual scope consumes one existing settled portable artifact per attempt,
+selects one registered destination ID from a multiple-root catalog, independently verifies copied
+bytes, and records durable delivery evidence. The
+[C09 feature contract](../features/blue-whale-bw-c09-verified-destinations.md) freezes registry,
+source eligibility, DTOs, filesystem/mount identity, phase graph, idempotency, risk acknowledgement,
+default-off behavior and evidence limits before independent backend/UI construction.
+
+This authorization includes only a narrowly reviewed **C09 AUTH-SOURCE-ONLY descendant** if proper
+new Owner routes change frozen shared authorization fingerprints. Preserve original complete tuples,
+historical fixtures, C07's reviewed descendant and operational holds. No unrelated frozen source
+input may be silently resealed. C08-b's shared `assessFutureAllocations` implementation and delivered
+pooling/future-phase/advisory/unknown policy are reused rather than replaced. Gate G remains a
+delivered specification prerequisite, not C20 operational authority.
+
+### Isolation and ownership
+
+Primary `master` is clean at inspected/fetched baseline
+`e04c7c5cbef6b00591ad52a336f8d6687b309fb7`, identical to current `origin/master`; no fast-forward
+is needed at kickoff. The configured private external worktree root is caller-owned mode 0700 on
+the ext4 SSD, with approximately 22.9 GB free at inspection. Branch/path collision checks pass.
+The authorized C09 lane is created with command-scoped umask 022; this same execution session moves
+into it through the official native API. Primary master is not used for feature edits.
+
+Original dirty C07 owner/qualification and validator checkpoints, failed evidence, original proof
+and required dependency consumers remain untouched. One parent integration owner owns production
+composition/auth, inventories, documentation and final validation. The source-seam specialist alone
+owns provider/journal/export cleanup/router/helper edits and source/restart tests. Disjoint backend
+and designer lanes own publication/configuration/service/thin delivery routes and the Owner interface
+respectively after contract freeze. Their summaries are not acceptance; parent replay and independent
+settled-source/filesystem/auth/UI review remain required.
+
+### Initial source preservation proof, not completed C09
+
+The first source seam moves staging construction into a shared provider around the existing job
+singleton and one managed manager. Durable attempt/source fences load before managed initialization
+and the legacy startup sweep, then participate in route TTL, explicit failed-job cleanup and managed
+cleanup. Public SHA metadata is limited to settled jobs and exposes no host path. Both explicitly
+chosen plain selective-v2 and managed artifacts are eligible; protected-profile, continuity and
+native/incremental engine scopes remain excluded.
+
+Parent focused replay passes **156 tests across eight suites**, including a real terminated-child
+plain/managed pending-source restart-before-cleanup, explicit expiry preservation and concurrent
+HTTP/destination-source leases. This is diagnostic evidence using identified borrowed qualified
+tools, not the C09 full gate, native Owner delivery, strict final coverage or whole-feature approval.
+An initial wrong-mask run and intermediate fixture/source-binding failures remain failures, not
+retroactive passes. Source closure/journal hardening, fault coverage and actual destination publication
+remain under construction. No successful final source, UI, review, CI or delivery outcome is preclaimed.
+
+The worktree's own controlled toolset is prepared separately through the existing pinned preparer;
+its source/dependency/tool identities must be verified before canonical acceptance. No extra generic
+diagnostic framework or per-module release loop is introduced. Front-load actual native Owner,
+lease/restart and affected visual evidence plus the complete cheap structure/lint barrier before
+freezing one integrated full-gate candidate.
+
+Preparation subsequently completes. Parent's independent resolver verifies **55,726 files /
+2,293,816,591 bytes**, with toolchain digest
+`465f80924ec4c6a036e91417e29d09fd3ac2662d6fac11c0c9361920e98044c1` and dependency digest
+`46ea8e28dd85979fe2b4d22f9856dd9be8a4cbc1fcdb604143d145d66620b6e4`. Supported checkout preparation
+verifies canonical hooks. Doctor reports tools/hooks/scratch ready and heavy admission clear, while
+remaining explicitly conditional/nonzero for unknown quota visibility despite sufficient SSD blocks
+and inodes. That limitation is not a strict resource guarantee, a failing product test, or a gate
+waiver. Existing dependency deprecation/security warnings are retained without unapproved upgrades.
+
+Read-only frozen-inventory discovery is independently reproduced: `lib/backup-export-jobs.js` also
+belongs to five C20 care selections. The auth-only allowance does not cover changed bytes there.
+Provider-level conservative startup fencing with byte-identical frozen helpers is queued to the
+source owner's terminal handoff; no unrelated tuple is resealed. A separate bounded writer owns
+only C09's exact four-route authorization descendant and its tests/provenance, preserving original
+C07/stream/historical records. All current-source checks must pass after these integration seams
+settle; no static or operational acceptance is inferred from this discovery.
+
+Source correction subsequently preserves the frozen helper byte-for-byte (Git blob
+`1ab340b323a54e1ae2d43c5e56c9ec752feef5ac`) by conservatively suppressing the legacy startup sweep
+at the unfrozen provider boundary whenever holds or uncertainty exist. Parent independently passes
+**246 tests across 12 source/auth suites**, including all **59 real-current authorization tests**.
+No unrelated C20 tuple is resealed. Journal pending listing, immutable verification time and preserved
+reconciliation progress are present; independent filesystem/recovery review remains in progress,
+including late closure/persistence faults and unpublished reconciliation terminal states. Passing
+component tests do not waive those recovery acceptance boundaries or establish full-CI acceptance.
+
+Production composition is inspected and independently passes **25 focused wiring tests**: one shared
+provider/manager/journal, proper native Owner ports, C08 assessment and the four delivery routes.
+A separate parent-rerun generated cold-server probe observes native Owner setup HTTP 200 and
+authenticated catalog HTTP 200 with the exact five-field JSON DTO, then confirmed drained removal.
+That GET-only instance has C09 disabled and performs no export/copy or key effect. Its earlier probe
+failure remains failed and retained; it is not evidence that the route was absent.
+
+Exact visual/smoke inventories pass parent replay: **41 inventory/runtime tests plus two focused
+Gandalf cases** (24 unrelated cases explicitly skipped). The registry has 50 IDs, split 30 style-guide
+and 20 application, with all four blocking command owners unchanged; both smoke inventories require
+46 active specs and exact C09 membership. Parent also passes the plan's literal eight-file frontend
+selection, **137 tests**, with every referenced file present. These focused results are not the full
+corpus, release gate, or physical-device evidence.
+
+Independent rendered review approves four frozen synthetic specimens at desktop, tablet and narrow
+phone widths; parent verifies their exact PNG hashes. The Owner sees the actual approved captures
+and requests visual changes: **“It is a bit overloaded, can we simplify a bit?”** The same designer
+continues a calmer progressive-disclosure/concise-copy revision without dropping safety, state,
+binding or accessibility requirements. Old render approval is not Owner approval of the revised UI.
+Fresh affected rendering/interaction checks, independent image review and another Owner preview
+precede costly full CI; independent backend/recovery work continues rather than pausing globally.
+
+Independent recovery review then reproduces must-fix gaps that the passing focused corpus did not
+exercise. Parent executes the retained generated probes against hash-stable source: an automatic
+reader-close error leaves the descriptor open while reporting release and allowing source cleanup;
+a late release-index readback/root-close error loses its preservation state after restart; and proven
+unpublished cleanup cannot finish through the real journal. Milestone 2 is reopened for correction,
+not accepted by test counts alone. A separate positive control confirms immutable receipt time and
+monotonic update-time validation are already correct.
+
+The bounded repair retains destination truth while deriving restart cleanup barriers from indexed,
+exact source families, with fresh Owner same-attempt reconciliation and an actual identity-bound
+cleanup exit. It introduces no archive engine or automatic destination retention/deletion. A verified
+copy remains verified; local source cleanup can still require reconciliation. A source that genuinely
+completed but survived an abrupt restart receives the same conservative barrier until its release is
+proved. Unknown ownership, other consumers and independent C07 holds remain protected.
+
+Backend review also requires corrections to trusted private ancestry, unpublished-state routing,
+verified/HOLD replay, actual known future copy demand, public refusal-code interoperability, combined
+fsync/close uncertainty and cancellation after failed root closure. The independent reviewer is
+file-inspection-only because shell permission is denied; parent separately verifies unchanged source
+hashes, reruns the 69-case focused command, and executes native/pure causal controls for the disputed
+boundaries. Passing tests are not relabeled proof of those defects' absence. The source and backend
+owners continue disjoint corrections, with real-journal/restart/closure tests and the new service
+test's size violation still owed. No full CI, commit, source publication or operational effect follows
+from this in-progress review checkpoint.
+
+### Simplified visual approval and correction checkpoint
+
+The Owner approves the simplified C09 visuals without conditions after fresh independent rendered
+review. The four approved captures retain the primary source/target/risk/action flow while moving
+exact bindings, receipts and the 12-state catalog into native disclosures. Parent verifies their
+hashes and passes the exact nine-file frontend selection: **164 tests**. This approval concerns the
+visual slice only, not unresolved backend recovery, NAS behavior or physical-device acceptance.
+
+Parent independently verifies the reader-close correction with **55 focused tests** and the original
+causal fault replay: uncertain closure now reports `closed:false` / `released:false`, retains HOLD
+and refuses actual source cleanup while the deliberately injected descriptor remains open. The
+harness closes its known descriptor after evidence capture. Restart release barriers, real-journal
+unpublished terminal reconciliation and backend review corrections remain active work; final
+independent recovery re-review is still required.
+
+The official CSS builder measures **191,100 bytes**, versus **182,756** in the pinned base artifact.
+The measured allowance is **210,944 bytes**, the next KiB boundary above 10% headroom; the prior
+rationale is retained verbatim and JS/Chart.js ceilings are unchanged. Parent passes all **11 bundle
+checker tests**. This budget check is not a final frontend build or canonical full-gate receipt;
+final JS integration and remeasurement still follow the active controller changes.
+
+The bounded backend correction then reaches terminal handoff. Parent inspects the actual seven
+modules, corrected config/publication/closure/DTO/reconciliation paths and split test artifacts, and
+passes the explicit **six-suite / 83-test** focused command. Independent correction review proceeds
+against those stable backend bytes while source R2/R3 and UI recovery-action writers retain disjoint
+ownership. Global focused coverage passes, but execution/service per-module branch coverage remains
+below 95%; neither that global result nor the memory-port tests establish final full-corpus coverage
+or real provider/journal restart acceptance. The source-owned hygiene finding remains queued for its
+terminal handoff.
+
+A second independent backend review confirms earlier corrections but identifies remaining lifecycle,
+typed-cleanup-result and ambiguous-mount boundaries. Parent reproduces them against unchanged backend
+hashes using generated files and controlled ports, without importing active source/UI implementations.
+Async reconciliation and invalid-handle cleanup can escape drain accounting; an additional real-root
+probe confirms constructor-level close uncertainty also needs a retained failed-drain condition.
+Deferred/malformed cleanup results must not clear current or subsequent GET reconciliation flags,
+and equally specific mount witnesses must refuse in either order. These bounded corrections return
+to the existing backend owner; full acceptance remains open rather than treating the focused pass as
+evidence that those failure modes are safe.
+
+The JS-only recovery-action follow-up reaches terminal handoff with the approved visual source
+unchanged. Parent inspects strict nonce/release DTO validation, original-request reconstruction and
+explicit actions, passes **169 tests**, and independently measures five-module frontend coverage at
+**94.40% statements / 88.86% branches / 97.26% functions / 97.59% lines**. This passes the configured
+global frontend thresholds, not a per-file coverage assertion. Official build, bundle and design
+checks pass with **753,425-byte app JS**, **191,100-byte CSS** and **208,522-byte Chart.js** artifacts.
+Independent functional UI review proceeds; final native Owner/visual checks still await settled
+server writers. Existing large-chunk/module-type advisories remain visible and unsuppressed.
+
+Functional UI review requires two corrections within the same recovery slice: preserve each known
+attempt's original immutable binding through remote/catalog refresh, and expose explicit cancellation
+for restored cancellable attempts without first sending reconciliation. Parent confirms the static
+paths and stable UI hashes; the designer owns bounded JS/tests corrections with no approved normal
+layout changes. Static review limitations remain explicit; focused regressions and settled native
+Owner acceptance must establish the corrected behavior before source delivery.
+
+Parent subsequently verifies the U1/U2 correction artifacts and passes **207 tests across ten frontend
+files**. The regressions retain each original binding across status/catalog reads and exercise direct
+pending cancellation without a create/reconcile/export request. A six-module report including the
+five destination modules and selective export measures **95.03% statements / 90.29% branches /
+97.48% functions / 97.95% lines**, passing configured global thresholds. Official build, bundle and
+design checks pass at **759,094-byte JS / 191,100-byte CSS / 208,522-byte Chart.js**. The approved normal
+HTML/CSS hashes remain unchanged; independent correction re-review and native server integration
+remain required.
+
+Independent U1/U2 correction review then approves both fixes with no material findings in that scope.
+Parent rechecks unchanged implementation/test hashes and reuses the already-valid **207-test**,
+coverage and build evidence. Reviewer execution is static/read-only and explicitly distinct from
+parent-executed checks. Frontend correction construction/review is complete; native product checks
+and integrated acceptance remain open while the two server writer lanes settle.
+
+Source R2/R3 then reaches terminal handoff. Parent verifies the declared source hashes and frozen
+export-helper blob, inspects the actual provider/journal/fence/managed cleanup artifacts, passes
+**228 tests across 12 suites**, and runs the full hygiene audit: **1,515 files, zero new violations**;
+422 unchanged comparison-base findings remain reported. The previous conditional-assertion finding
+is resolved without suppression.
+
+Parent independently replays the original reader-close and both late release-persistence faults.
+Reader uncertainty remains fenced; after either late persistence fault, restart now retains the
+source and lists its cleanup barrier. Adapted two-stage unpublished failed/cancelled reconciliation
+also reaches terminal cleanup successfully with an empty destination. Independent recovery re-review
+is in progress. The stricter negative-terminal journal port still needs compatibility resolution
+with live backend failure/cancellation paths; source-only success does not waive that integration.
+
+Independent source closure review confirms the original R1/R2 fault repairs but does **not** approve
+the source seam. Parent reproduces attempt-batching that clears another unvalidated barrier, including
+mixed plain/managed families; whole-manager startup deferral also bypasses unrelated C07 orphan checks
+and prevents valid pending managed reacquisition. Normal live negative outcomes have no legal journal
+port after the stricter change. These remain must-fix now, not a basis for weakening C07 or accepting
+source-only test counts. The existing source owner restores validated live transitions while a bounded
+read-only advisory resolves per-attempt shared cleanup and retained C07 discovery; no new archive
+engine, persisted protocol, approval gate or operational authority is introduced.
+
+Backend C1–C3 correction reaches terminal handoff. Parent inspects the actual lifecycle owner,
+lease/coordinator/config paths, passes **110 focused tests**, and independently replays the adapted
+descriptor gates and root-constructor fault. Same-attempt cleanup coalesces, drain stays pending until
+owned descriptors settle, uncertain closure refuses drain, deferred/malformed results retain their
+flags and ambiguous mount ordering refuses. Independent closure review remains in progress. The
+unit helper's memory-journal default is not accepted as replacement for the earlier durable-journal
+positive evidence; real journal/provider regression coverage remains an explicit integration gate.
+
+The auth-only metadata closure also passes parent replay, **59/59**, with unchanged exact
+authorization bytes, tuples and historical/core records. Its review label now records the completed
+independent static audit while explicitly excluding integrated recovery/lifecycle and operational
+acceptance. This administrative truth update grants no further authority.
+
+Independent backend closure approves lifecycle ownership and mount refusal plus the original typed
+false-clear repair, while requiring one shared-family projection correction. Parent confirms native
+runtime ordering drains correctly with a real descriptor; a separate A→B control shows A's local flag
+remaining stale after B's validated successful cleanup. The backend owner corrects only eligible
+previously validated/deferred projections, preserving malformed/unknown holds and read-only GETs.
+
+Parent also verifies restoration of ordinary live negative journal transitions: **61 focused tests**,
+real owned-temp cleanup, durable terminal-HOLD-before-release snapshots and restart/fault cases, with
+full hygiene clean. Source work now advances to the chosen per-attempt/family cleanup algorithm and
+original C07 startup validation. Normal live transitions are not migrated through fabricated
+uncertainty; independent recovery and integrated durable acceptance remain required.
+
+Parent replay of the first shared-projection patch passes its **153 unit cases** but still reproduces
+the original released-restart variant: the positive fixtures use HOLD=true, whereas persisted released
+records have HOLD=false with a derived barrier. This is returned for bounded correction rather than
+accepted by coverage. Own-family completion must also remain distinct from another namespace's
+job-wide hold. A separate copy-only review corrects the empty-source instruction from “below” to
+“above,” rebuilds generated HTML and passes **70 focused UI tests**, without changing the approved
+normal visual structure.
+
+The released-restart projection correction then passes parent acceptance, **156 unit cases**, and
+the unchanged faithful A→B replay: A becomes clear after B succeeds, the catalog is empty, the source
+is absent and both destination pairs remain intact. Independent P2 closure review is pending. The
+backend owner advances a separate test-only lane restoring actual durable-journal regression
+coverage and real provider/journal/service integration; unit evidence remains explicitly limited
+until the active source correction settles.
+
+Independent review approves the exact shared-projection correction with no material findings in
+that scope. Parent verifies unchanged helper/test and backend core hashes and reuses the already-run
+156-case acceptance and faithful released-barrier replay. C1/C3 closure stands; no further P2 design
+iteration is required before integration. Real journal/provider, native Owner and canonical full-gate
+acceptance remain separate outstanding requirements.
+
+The attempt-scoped source/C07 correction reaches terminal handoff with **258 parent-passed tests**
+across fourteen suites. Parent verifies actual source artifacts and the unchanged frozen helper,
+then replays the prior fault bodies with explicit assertions: one attempt cannot clear an unvalidated
+sibling; plain-family absence leaves managed evidence preserved; unknown C07 orphans still block;
+pending managed reacquisition works; coarse uncertain results stay deferred; and earlier reader-close,
+late-persistence and startup-close protections remain intact. Two handoff-summary hash typos are
+replaced by observed disk identities in the private execution record, not treated as source changes.
+
+Final independent source closure is in progress. Production modules are now stable, so parent starts
+the required generated native Owner smoke and affected visual checks while the disjoint test-only
+lane restores durable regression coverage. Neither this checkpoint nor component approval is the
+canonical full-gate receipt, source merge or operational acceptance.
+
+Final independent source correction review approves the exact stable snapshot with no remaining
+material findings in the identified P1/R2/R3/coarse-outcome scope. Reviewer executes **29 focused
+native tests**; parent verifies hashes and independently passes the same cohort, retaining the
+258-test and causal replay evidence. Source construction/proof is complete; real-service integration
+remains an independent acceptance requirement.
+
+Parent native validation passes build/bundle and the **C07 Owner workflow**, but the C09 case fails
+**before copy** on its responsive reverse-wheel observation. The retained sanitized trace identifies
+a harness race: a 2-pixel layout shift satisfies the first movement check before the 200-pixel wheel
+event settles, making the reverse baseline invalid. The same designer owns a test-only, stronger
+observation correction without relaxing real scrolling, keyboard checks or deadlines. Failure roots
+and trace remain retained; the original chained run did not reach visuals. A separate affected visual
+run and durable integration continue independently. No failing native case is relabeled accepted.
+
+The independent affected visual run then passes **8 tests / 32 comparisons** across C09 and existing
+selective/key examples. Parent checks its passed terminal report and all four C09 PNG hashes: each is
+byte-identical to the independently reviewed and Owner-approved capture. This closes affected visual
+regression evidence without another preview or baseline change; the canonical full gate still owes
+all four blocking visual commands. The separate native C09 measurement repair remains open.
+
+The test-only wheel repair is parent-replayed: all four viewport measurements are exactly ±200 pixels
+with zero drift, and keyboard/disclosure/acknowledgement/focus checks pass. The native case reaches
+its copy, receipt and source-integrity assertions, then **fails runtime teardown**. Overall C09 native
+acceptance remains unconfirmed. Both failures retain their generated roots/evidence; a read-only
+diagnosis now identifies the failing lifecycle owner rather than weakening fixture cleanup.
+
+The restored real-journal test boundary also reaches parent execution: **165 cases pass, six fail**.
+Parent isolates fixture defects and memory-era expectations, including a fault predicate colliding
+with journal temp files, undefined tracker, closing before the intended fault boundary and future
+seed timestamps relative to a fixed clock. The same test owner repairs these without changing
+production, reverting to blanket memory defaults or relaxing durable/closure assertions. Source
+component approval is retained within its scope; integrated acceptance remains open.
+
+Native diagnosis identifies one exact resource failure: the legacy `backup:export-cleanup` hook
+requires an empty job Map although C09 correctly preserves a settled source under a durable barrier.
+C09 hooks succeed, its unsafe/operation state is empty, and no generated descriptors remain open.
+Parent independently reproduces that label with the required umask; an initial wrong-mask diagnostic
+fails earlier and remains explicitly a harness failure. The source owner corrects only the distinction
+between positively idle durable retention and unsettled/unknown I/O, without clearing holds or
+relaxing lifecycle gates.
+
+Real durable recovery also exposes a genuine negative-checkpoint port mismatch. Parent applies a
+small service-only correction: persist negative outcome/HOLD first, honor durable cancellation intent,
+then let exact same-request reconciliation perform validated release. The focused real cases advance
+past that contract failure and reveal a remaining test helper reference typo. Test repair, full
+durable acceptance and independent integration review remain open; no failed case is marked passed.
+
+Parent completes the remaining helper reference and explicitly asserts retained source HOLD when a
+controlled unit provider lacks cleanup capability. The full restored nine-suite boundary passes
+**171 cases**; an added original-POST durable cancellation case brings the separately passed durable
+cohort to **16 cases**, with full hygiene clean. Independent R3/restoration review approves the exact
+service/test snapshot. Reviewer and parent each execute four real-journal/service causal controls:
+terminal HOLD is persisted before release, temp removal/root closure and monotonic bytes are proved,
+cancel-only retains source, exact POST releases, and missing capability/wrong binding never clears
+evidence. The separate retained-source shutdown correction remains open; final combined/native/full
+gate acceptance is still required.
+
+Parent verifies the retained-shutdown repair with **297 tests across 16 suites** and full hygiene
+clean. The standard **uninstrumented native C09** case then passes, including exact-byte managed
+delivery, receipt/source-integrity checks, four-width real wheel/keyboard observations and successful
+fixture shutdown/removal. This is native software acceptance, not real NAS or physical-device
+qualification. Independent classifier closure and final integrated structural/lint/regression/full
+gates remain in progress; there is still no source commit, PR, merge or deployment.
+
+The common native path is green, but final classifier review identifies two localized proof guards:
+revalidate the pinned staging root after final plain-source metadata checks, and reject oversized
+receipts through the existing bounded reader before hashing them. Parent reproduces both without
+descriptor leaks or destructive effects. The same source owner corrects those two guards while
+preserving the working native behavior. The 85 owned candidate paths are staged provisionally;
+final restaging and full CI wait for these counterexamples and independent closure.
+
+Both final guards then pass parent replay. The expanded source cohort passes **300 tests across
+17 suites**; the unchanged root-substitution and oversized-receipt probes now reject correctly,
+read **zero bytes** from the 65,536-byte receipt, preserve displaced source evidence and leak no
+descriptors. The bounded reader also retains same-size digest checking and buffer zeroing. Final
+independent guard closure is pending; all writers are terminal, so candidate restaging and cheap
+gates can proceed without overlapping edits. No full CI or publication is preclaimed.
+
+Final independent guard review approves the exact correction, with **24 focused cases** executed
+independently and parent-replayed. Parent retains the original two counterexamples with their corrected
+outcomes; previous component approvals stand. No further guard design iteration is needed. The
+quiescent corrected candidate now advances to structural/lint and integrated regression checks,
+followed only then by canonical exact full-gate acceptance and reviewed source delivery.
+
+### Final source candidate qualification checkpoint (2026-11-14)
+
+Mechanical structural repairs remove only unused export visibility, declare actual child-worker
+dependencies with literal `require.resolve`, and register the exact retained archive-format literal.
+No dead-code baseline, format identifier, gate, coverage ignore or historical source tuple changes.
+Parent verifies **zero Knip findings**, the exact rename inventory, **166 focused Node tests** and
+**220 focused frontend tests**. The broader regression selection passes **303 backend/auth/capacity/
+wiring cases**, **466 backup/restore cases**, its intentional filtered **24-case** selection and
+**8 server-wiring cases**. The first full frontend run exposes one overly broad inventory selector;
+its focused repair scopes actual export choices and separately proves C09 acknowledgement remains
+ignored. A fresh complete frontend result remains part of canonical acceptance.
+
+A final real cancellation control confirms that terminal HOLD=true is preserved data, not active
+I/O: the service closes with zero generated descriptors and leaves the source intact. The one-line
+classifier adjustment accepts either boolean HOLD only after all existing terminal, identity,
+quiescence, journal, bounded-receipt and root-pin guards pass. Independent review approves the exact
+delta; parent passes **91 affected cases** and independently confirms no release, acknowledgement,
+deletion or Map mutation is introduced.
+
+The entire structural stage and all eight lint commands pass. An initial lint preflight omitted the
+already-prepared launcher directory from diagnostic PATH; rerunning with the qualified tools passes
+without installing tools or changing host configuration. Remote master remains the pinned base.
+All component review corrections are closed; the final same-tree canonical full run, actual exact-head
+review, publication/merge and narrow tracker closeout remain required. No deployment is authorized.
+
+### Combined header/C09 delivery authority and qualification interruption (2026-11-14)
+
+The Owner explicitly selects **Combine under C09 integration** in the header lane. One integration
+owner will combine the frozen, independently reviewed header patch with this C09 candidate before
+the next exact full gate, then complete reviewed source delivery, fresh immutable dual-architecture
+publication and one image-only app deployment. This supersedes the earlier C09 **no-deployment** hold
+only for shipping its code in this combined app candidate. Live destination configuration, adoption,
+key use and all unrelated hardware, provider, data and roadmap holds remain unchanged; deployment
+does not activate C09 or establish physical-device acceptance.
+
+Before integration, the parent preserves both frozen candidates and verifies the header's 21-file
+manifest and binary patch. The C09-only qualification is stopped through its supported SIGINT
+handler after matching its lease PID/start identity, executable and working directory. Native status
+records run `591e2bfa-0a48-49b6-b63e-c4f8326c41b5` as **aborted**, terminal, no live owner and certain
+cleanup; shared admission is clear. Logs and accounting remain retained. Started passing commands
+are historical diagnostic observations, not successful canonical acceptance or a reusable receipt.
+No locks, guards or accounting are reset and no foreign process is interrupted.
+
+The header source lane stays frozen and preserved. Integration must retain its approved page-axis
+centering, pressure-based 320/390px enlarged-text reflow, native target minimum and complete name/date/
+picker behavior. Shared generated CSS and the project index are rebuilt from both sources; overlapping
+design/style-guide changes and visual specimens are reconciled rather than overwriting either lane.
+Combined render/focused checks and independent review precede one new expensive exact full gate.
+
+Combined acceptance then passes **55 browser cases** through the canonical four-worker entrypoint:
+the complete 53-case header/first-paint/EX03 selection plus both real C09/C07 Owner workflows.
+Independent review approves all eight generated phone/desktop header captures and the cumulative
+combined source, with unchanged unrelated C09 bytes, header partials and remaining operational holds.
+
+The first combined visual diagnostic identifies obsolete finite whole-guide height guards and two
+one-row Evergreen mobile crop differences. The measured guide extent is **34,892 / 50,531 / 39,040px**
+at desktop/mobile/tablet. Independently reviewed finite headroom becomes **38,400 / 52,300 / 43,000px**;
+the raw-height assertion, actual settled-height freeze, viewports, capture geometry, masks and visual
+comparison tolerances remain unchanged. Required content is not removed. The two combined restore
+captures receive independent three-way visual approval before exact-byte golden reconciliation;
+headings, summaries, warnings and all actions remain intact. Failure evidence is retained separately.
+
+Parent no-update acceptance completes Standard **85 tests / 234 comparisons**, Arcadia **2 / 6**,
+Evergreen **13 / 12** and Settings **14 / 48**: **114 tests, all 50 inventory cases, 300 comparisons**,
+zero failed comparisons. Full structural and lint diagnostics pass all **27 commands**. These are
+component/diagnostic results, not a canonical acceptance receipt. One final combined exact full run,
+same-tree commit, actual exact-head review and supported source/image/runtime handoff remain owed.
+
+The first combined canonical attempt, run `c3a3af13-98e9-426d-8273-93c719185c62` on tree
+`ce567a4d30666289b42ff7136ee32ede4c04195f`, fails four Node fixture assertions and publishes no
+acceptance. **1,224 executable suites / 22,338 tests pass**, with four failed tests and the existing
+nine skipped suites/36 skipped cases separately reported. Every other started command passes,
+including the six liveness profiles; eight downstream browser/visual commands are not started.
+Native terminal status confirms no live owner and certain cleanup. Earlier diagnostic success is
+not promoted into a receipt.
+
+Three fixtures retain old visual counts after the C09 case was added: Standard becomes 30 cases,
+the full registry 50, and their independently generated synthetic comparison cohort 285 rather than
+280. The correction retains exact enrollment and missing/duplicate/unknown/refusal checks and adds
+an explicit C09 case assertion. The fourth fixture is a timezone unit using `fs:{}`; it now explicitly
+isolates the adjacent C09 factories and asserts initialization order and shared-instance handoffs,
+while retaining genuinely absent TZ, `Etc/UTC`, restore hooks and no-database/no-entropy checks.
+Production wiring, real C09 integration, validators, registry, policies and thresholds are unchanged.
+Parent focused acceptance passes **97 tests across nine suites**, including a four-worker/seed-42
+run; lint and full hygiene pass. Independent delta review and renewed exact full acceptance remain.
+
+Independent review approves the exact four test-only changes, confirming explicit C09 enrollment,
+the 285-execution synthetic arithmetic, unchanged native zero-comparison refusal and the intended
+timezone unit boundary. Parent verifies those hashes against the passing 97-case run. No production
+or reviewed visual bytes changed; the shared slot is clear and remote master is unchanged. The
+repaired candidate proceeds to a fresh canonical attempt, not reuse of failed acceptance.
+
+### Authority retained and remaining outcome
+
+Default-off source merge does not provision or activate a target. Production roots/configuration,
+real NAS/private records, live keys, deployment/image release/restarts, mounting/credentials/cloud,
+schedules, automatic retention/deletion, C08 engine/format adoption, C20 F/I operational or numerical
+qualification, sensor/hardware trust and physical-device acceptance remain held. Generated records,
+disposable keys and private test roots are the only admitted data. A receipt, acknowledgement, second
+directory or different filesystem device never proves an independent physical fault domain.
+
+The explicit combined-delivery approval above is the sole exception to the earlier image/deployment
+hold: it permits shipping this combined code through reviewed immutable image-only tooling, not
+enabling a destination, using a live key, adopting a provider or migrating keeper data.
+
+Complete C09 still requires the approved failure/cancellation/reconciliation matrix, native Owner
+managed-ciphertext journey, independent destination readback and durable receipt with unchanged JSONL,
+honest responsive UI/fetch lifecycle, raw coverage and independent reviews, exact canonical full gate,
+same-tree identity-scoped commit, actual exact-head terminal review, supported push/PR/merge,
+remote-tree verification, narrow tracker/index closeout and non-forced owned cleanup. A terminal
+consumer requires its own explicit consent before termination; dirty/unmerged/uncertain resources
+are retained. No published backup is automatically deleted and no HOLD is silently cleared.

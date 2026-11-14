@@ -3,14 +3,23 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
 const { assertSourceContractBindings, computeSourceContractBindings } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
-const { AUDIT_LIMITS, EXPECTED_REVIEWED_DIGEST_TUPLES, REVIEWED_SELECTION_FLAGS } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
+const { EXPECTED_REVIEWED_DIGEST_TUPLES, REVIEWED_SELECTION_FLAGS } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
 const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const C07 = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/bw-c20-c07-authorization-source-descendant.json'), 'utf8'));
+const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
 const sha256Json = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function gitBlob(bytes) {
+  return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'hash-object', '--stdin'], {
+    cwd: REPO_ROOT, input: bytes, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: GIT_ENV
+  }).trim();
+}
 
 function v6Options(key = 'v6') {
   return Object.fromEntries(REVIEWED_SELECTION_FLAGS[key].map(flag => [flag, true]));
@@ -34,13 +43,23 @@ function auditWithAuthBytes(options, transform) {
 function auditWithReviewTuple(candidate) {
   const saved = REVIEWED_AUTH_SOURCE_DESCENDANT;
   const mocked = { ...saved, affectedSelections: { ...saved.affectedSelections, v6: candidate } };
+  const authFile = path.resolve(REPO_ROOT, 'lib/authorization.js');
+  const c07AuthBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+    C07.reviewScope.currentGitBlob], {
+    cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+  });
+  const originalRead = fs.readFileSync.bind(fs);
   jest.resetModules();
   jest.doMock('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant',
     () => ({ REVIEWED_AUTH_SOURCE_DESCENDANT: mocked }));
+  const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) =>
+    typeof target === 'string' && path.resolve(target) === authFile ? c07AuthBytes : originalRead(target, ...args));
   try {
     return require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions')
       .auditWriterDispositions({ options: v6Options() });
   } finally {
+    spy.mockRestore();
     jest.dontMock('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant');
     jest.resetModules();
   }
@@ -75,30 +94,51 @@ describe('BW-C20 C07 authorization static source descendant', () => {
     expect(C07.limitations).toContain('No operational, numerical, resource, live C20, adoption, scheduling, key-policy, deployment, or configuration qualification.');
   });
 
-  test('all 15 public selections use only a complete retained tuple or exact reviewed descendant tuple', () => {
+  test('historical C07 authorization bytes remain pinned and remove to their own baseline', () => {
+    const baseline = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show',
+      `${C07.reviewScope.baselineCommit}:${C07.reviewScope.baselineFile}`], {
+      cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+    });
+    const descendant = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+      C07.reviewScope.currentGitBlob], {
+      cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+    });
+    const insertion = Buffer.from(C07.authorizedPolicyAddition.exactSourceInsertion, 'utf8');
+    const offset = descendant.indexOf(insertion);
+
+    expect(baseline.length).toBe(C07.reviewScope.baselineSize);
+    expect(crypto.createHash('sha256').update(baseline).digest('hex')).toBe(C07.reviewScope.baselineSourceSha256);
+    expect(gitBlob(baseline)).toBe(C07.reviewScope.baselineGitBlob);
+    expect(descendant.length).toBe(C07.reviewScope.currentSize);
+    expect(crypto.createHash('sha256').update(descendant).digest('hex')).toBe(C07.reviewScope.currentSourceSha256);
+    expect(gitBlob(descendant)).toBe(C07.reviewScope.currentGitBlob);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(descendant.indexOf(insertion, offset + 1)).toBe(-1);
+    expect(Buffer.concat([descendant.subarray(0, offset), descendant.subarray(offset + insertion.length)]))
+      .toEqual(baseline);
+  });
+
+  test('all 15 selections retain distinct historical C07-or-baseline tuple data', () => {
     const selectionKeys = Object.keys(REVIEWED_SELECTION_FLAGS);
     expect(selectionKeys).toHaveLength(15);
     expect(Object.keys(C07.affectedSelections)).toHaveLength(7);
     expect(C07.unaffectedSelections).toHaveLength(8);
 
-    for (const [selectionKey, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
-      const options = Object.fromEntries(flags.map(flag => [flag, true]));
-      const audit = auditWriterDispositions({ options });
+    for (const selectionKey of selectionKeys) {
       const tuple = C07.affectedSelections[selectionKey] || EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey];
-      const basis = C07.affectedSelections[selectionKey]
-        ? { label: 'reviewed-source-descendant', reviewId: C07.reviewId }
-        : { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' };
-      expect(audit.valid).toBe(true);
-      expect(audit.selection.reviewed).toBe(true);
-      expect(audit.selection.selectionKey).toBe(selectionKey);
-      expect(audit.selection.matchedReviewBasis).toEqual(basis);
-      expect({ contractVersion: audit.selection.contractVersion, ...audit.selection.contractDigests }).toEqual(tuple);
-      expect(audit.evidenceLevel).toBe('static-source-audit');
-      expect(audit.issues).toEqual([]);
-      expect(audit.unknownClaims).toEqual([]);
-      expect(audit.limits).toEqual(AUDIT_LIMITS);
-      expect(audit.rows.flatMap(row => row.facets).every(facet =>
-        !['native-admitted', 'native-supported', 'adopted', 'qualified'].includes(facet.status))).toBe(true);
+      const historicalFields = C07.affectedTupleFields.filter(field => field.startsWith(`${selectionKey}.`))
+        .map(field => field.slice(selectionKey.length + 1));
+      expect(tuple.contractVersion).toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey].contractVersion);
+      expect(Object.keys(tuple).sort()).toEqual(Object.keys(EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey]).sort());
+      for (const field of Object.keys(tuple).filter(name => name !== 'contractVersion')) {
+        if (historicalFields.includes(field)) {
+          expect(tuple[field]).not.toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey][field]);
+        } else {
+          expect(tuple[field]).toBe(EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey][field]);
+        }
+      }
     }
   });
 
@@ -115,6 +155,13 @@ describe('BW-C20 C07 authorization static source descendant', () => {
         code: 'SOURCE_CONTRACT_MISMATCH'
       }));
       expect(() => assertSourceContractBindings(oldEnrollment)).toThrow(/Source contract mismatch: (auth|care)ContractDigest/);
+
+      const c07Enrollment = selectionKey.startsWith('v6')
+        ? withValidAuthCustody({ ...current, ...REVIEWED_AUTH_SOURCE_DESCENDANT.affectedSelections[selectionKey] })
+        : { ...current, ...REVIEWED_AUTH_SOURCE_DESCENDANT.affectedSelections[selectionKey] };
+      expect(() => assertSourceContractBindings(c07Enrollment)).toThrow(expect.objectContaining({
+        code: 'SOURCE_CONTRACT_MISMATCH'
+      }));
     }
   });
 

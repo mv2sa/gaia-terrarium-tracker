@@ -32,14 +32,18 @@ h3, h4 {
   /* Follow the visible nav inside the shared shell, including its desktop inset. */
   --header-shell-inset: var(--space-8);
   --header-nav-inset: 0px;
+  --header-padding-inline: var(--space-7);
+  --header-column-gap: var(--space-6);
   width: calc(min(100%, var(--content-max-width)) - 2 * (var(--header-shell-inset) + var(--header-nav-inset)));
   margin-inline: auto;
   display: grid;
+  container-type: inline-size;
+  container-name: app-header;
   /* Equal wings keep the context on the page axis, independent of date width. */
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-3) var(--space-6);
+  gap: var(--space-3) var(--header-column-gap);
   align-items: center;
-  padding: var(--space-3-5) var(--space-7);
+  padding: var(--space-3-5) var(--header-padding-inline);
   background: rgba(5, 13, 5, 0.6);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(76, 175, 80, 0.1);
@@ -56,7 +60,7 @@ h3, h4 {
 .logo-container {
   grid-column: 2;
   grid-row: 1;
-  /* Geometry observes this context box: let it span the complete shared mark row. */
+  /* Geometry observes this context box: let it span its complete grid row. */
   align-self: stretch;
   display: grid;
   align-content: center;
@@ -78,7 +82,7 @@ h3, h4 {
 .app-header-brand-link { grid-column: 1; grid-row: 1; }
 .header-enclosure-row > p { overflow-wrap: anywhere; }
 
-/* On desktop this column is on the page axis; on mobile it sits beside the mark. */
+/* Equal outer columns keep every text row on the page axis beside the mark. */
 .header-enclosure-context,
 .header-enclosure-row > p {
   text-align: center;
@@ -207,7 +211,12 @@ h3, h4 {
 }
 
 @media (max-width: 1024px) {
-  .app-header { grid-template-columns: var(--header-brand-size) minmax(0, 1fr); }
+  .app-header {
+    /* Reduce both wings only when the preferred mark would crowd readable copy.
+       The rem-based copy allowance also responds to enlarged text, not names. */
+    --header-brand-size: clamp(var(--touch-target-min), calc((100vw - 2 * (var(--header-shell-inset) + var(--header-nav-inset) + var(--header-padding-inline) + var(--header-column-gap)) - var(--header-copy-min-width)) / 2), var(--header-brand-preferred-size));
+    grid-template-columns: var(--header-brand-size) minmax(0, 1fr) var(--header-brand-size);
+  }
   .logo-container { grid-column: 2; grid-row: 1; }
   /* The date owns a row below the complete brand/context pair, never beside the mark. */
   .header-status { grid-column: 1 / -1; grid-row: 2; }
@@ -218,17 +227,49 @@ h3, h4 {
 @media (max-width: 768px) {
   .app-header {
     --header-shell-inset: var(--space-3-75);
-    padding: var(--space-3-75) var(--space-1-25);
-    gap: var(--space-3-75);
+    --header-padding-inline: var(--space-1-25);
+    --header-column-gap: var(--space-3-75);
+    padding: var(--space-3-75) var(--header-padding-inline);
+    row-gap: var(--space-3-75);
   }
 
   .logo-text h1 { font-size: var(--text-lg); }
 }
 
-/* Keep readable copy and full-size targets at 200% text without stacking the mark. */
+/* Compact phone spacing favors readable names and full-size targets. */
 @media (max-width: 480px) {
-  .app-header { padding-block: var(--space-3); gap: var(--space-2); }
+  .app-header {
+    --header-column-gap: var(--space-2);
+    --header-compact-chevron-size: min(var(--text-base), var(--space-4));
+    padding-block: var(--space-3);
+    row-gap: var(--space-2);
+  }
   .app-header .terrarium-switcher-label { letter-spacing: normal; }
+  /* Spend the narrow center column on the name, not decorative insets. The
+     overlay trigger still spans the whole row and retains its 44px target. */
+  .app-header .terrarium-switcher-shell:not(.no-switch) {
+    padding-inline: 0 calc(var(--header-compact-chevron-size) + var(--space-1));
+  }
+  .app-header .terrarium-logo-title { gap: var(--space-1); }
+  .app-header .logo-emoji { font-size: min(var(--text-xl), var(--space-5)); }
+  .app-header .terrarium-picker-chevron {
+    right: 0;
+    font-size: var(--header-compact-chevron-size);
+  }
+}
+
+/* Root-relative pressure keeps ordinary phone layouts beside the mark. When
+   the full row cannot fit the 14rem preferred copy allowance, put the mark above. */
+@container app-header (width < 14rem) {
+  .app-header-brand-link {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: center;
+    width: var(--header-brand-preferred-size);
+    height: var(--header-brand-preferred-size);
+  }
+  .logo-container { grid-column: 1 / -1; grid-row: 2; }
+  .header-status { grid-row: 3; }
 }
 
 .demo-mode-ribbon {

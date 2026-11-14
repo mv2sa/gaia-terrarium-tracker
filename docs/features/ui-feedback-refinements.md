@@ -16,10 +16,10 @@ capability/help/save regions may span the field row. Add / Remove Terrarium pane
 columns and stack consistently when narrow. A hidden panel stays hidden and does not reserve an
 empty column. Destructive distinction, Preserve data default and dirty confirmations are unchanged.
 
-The header stays centered within navigation width. Desktop copy centers on the page axis; at ≤1024px
-the complete text block sits beside the 72–88px logo, centered in its column, with the date full-width
-below both. No server-status badge or empty date row. Preserve 44px targets, long-name identity,
-header-owned picker, measured sticky offsets and short-landscape reflow. Avoid fixed text offsets.
+Keep header/nav widths and page-centered copy. Beside-logo equal wings are default; when enlarged
+text crowds a narrow header, center the mark above full-width copy. Date stays full-width below.
+Shrink 72–88px mark/slot only where needed; compact phone emoji/caret/insets, not text or 44px targets.
+No status/empty date row; retain name access, picker, measured sticky/short-screen reflow; no nudges.
 
 All four Trends graphs occupy their own full-width rows. Insights occupy a separate full-width
 responsive grid. Chart calculations, exclusions, gaps, controls, stable loading shells, timing tracks

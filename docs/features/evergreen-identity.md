@@ -15,7 +15,7 @@ these three canonical sources:
 | Source | SHA-256 | Contract |
 | --- | --- | --- |
 | `brand/gaia/full.svg` | `cc2613b59b48029f19fccb6de03d80d8449a690c14bcf9fd35c89a5b02bc7e43` | 51,402 bytes; 151 paths; exact eight-color palette; 1024 viewBox/path geometry; generic full-mark role at 96px and larger |
-| `brand/gaia/compact.svg` | `58519ea286bb9f45afb0db70a81348056e3f79e8094774ffb9ab20f3d6542f66` | 51,410 bytes; same palette, 151 paths, and geometry; compact at 72–88px in the app header and 160px on the splash (previously 108px); Auth remains 40px, with the historical 64px discrepancy below |
+| `brand/gaia/compact.svg` | `58519ea286bb9f45afb0db70a81348056e3f79e8094774ffb9ab20f3d6542f66` | 51,410 bytes; same palette, 151 paths, and geometry; header 72–88px (44px minimum when cramped), splash 160px (previously 108px); Auth 40px, with the historical 64px discrepancy below |
 | `brand/gaia/micro.svg` | `bbefd424b1c2fd07c9b1ab9cb8c007fbb44ae0edf9371206b58ab5d845c02403` | 51,408 bytes; same palette, 151 paths, and geometry; micro role at 16px |
 
 The corrected full, compact, and micro marks share the owner's `new_v2.svg` viewBox/path geometry; each has 151 paths and the approved eight-color palette. They are not curve-for-curve identical to the former `new.svg` (152-path) or human v9 artwork. The prior `new.svg` family is preserved byte-exact in [`brand/snapshots/new-v1/`](../../brand/snapshots/new-v1/README.md), the human v9 production family is preserved in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md), and the earlier [calico family](../../brand/snapshots/calico/README.md) and v6 restore at [`brand/snapshots/v6/`](../../brand/snapshots/v6/README.md) remain historical records.
@@ -53,8 +53,8 @@ repository rename, signing, quarantine, Pi, migration, data, or credential holds
   with zero resize in this scope. Both remain request-free and do not relax Auth CSP. The splash
   deliberately uses compact above the generic 96px full-mark threshold because this first-paint placement
   must reuse the strict-CSP-safe generated inline mark rather than make an image request.
-- The main app header loads the generated compact asset in a responsive 72–88px native **Gaia — Overview** link.
-  The decorative image and entire target occupy an in-flow column beside enclosure context. The header
+- The header's native **Gaia — Overview** link uses the compact mark at 72–88px, shrinking only when cramped (44px minimum).
+  The decorative target is in-flow beside context, except above full-width copy at cramped enlarged-text sizes. The header
   ellipsizes long names without shortening the trigger's accessible name; subtitle/status stay readable.
   Its header-owned picker sits below all header content. Short screens reflow it into the document,
   without forced scrolling on open. Focus-return closes restore its opening viewport; outside clicks keep current scroll.

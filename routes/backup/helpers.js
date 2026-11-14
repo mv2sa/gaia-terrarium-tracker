@@ -1,14 +1,11 @@
 'use strict';
 
 const {
-  assertExportStagingDirSafe,
-  resolveExportStagingDir,
-  sweepExportStagingDir,
   removeScratchDir,
   unlinkExportJobFile,
   isBackupExportDiskFullError
 } = require('../../lib/backup-export-jobs');
-const { createBackupManagedExportStaging } = require('../../lib/backup-managed-export-staging');
+const { createBackupExportArtifacts } = require('../../lib/backup-export-artifacts');
 const { createRestoreApplyEngine, restoreLegacyPathRewritesFromRequest } = require('../../lib/restore-apply');
 const { writeFileAtomicFromStream } = require('../../lib/atomic-write');
 const {
@@ -243,17 +240,14 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   };
 }
 
-function initializeBackupExportStaging({ env, notesDir, fs: fsImpl = require('node:fs'), nowFn = Date.now,
-  managedExportStagingFactory = createBackupManagedExportStaging }) {
-  const exportStagingDir = resolveExportStagingDir({ env, notesDir });
-  assertExportStagingDirSafe(exportStagingDir, notesDir);
-  const configuredTtl = Number(env?.BACKUP_EXPORT_JOB_TTL_MS);
-  const ttlMs = Number.isFinite(configuredTtl) && configuredTtl >= 0 ? configuredTtl : 15 * 60 * 1000;
-  const managedExportStaging = managedExportStagingFactory({ stagingDir: exportStagingDir, fs: fsImpl, nowFn, ttlMs });
-  managedExportStaging.initialize();
-  assertExportStagingDirSafe(exportStagingDir, notesDir);
-  sweepExportStagingDir(exportStagingDir);
-  return { exportStagingDir, managedExportStaging };
+function initializeBackupExportStaging({ env, notesDir, fs: fsImpl = require('node:fs'), path,
+  nowFn = Date.now, backupExportJobs = new Map(), managedExportStagingFactory,
+  backupExportArtifacts = null, destinationJournal = null }) {
+  const artifacts = backupExportArtifacts || createBackupExportArtifacts({ env, notesDir, fs: fsImpl, path,
+    nowFn, backupExportJobs, managedExportStagingFactory, destinationJournal });
+  artifacts.initialize();
+  return { exportStagingDir: artifacts.exportStagingDir, managedExportStaging: artifacts.managedExportStaging,
+    backupExportArtifacts: artifacts };
 }
 
 function createExportDispatcher({ runtimeLifecycle, setImmediateFn, logger }) {
@@ -295,7 +289,9 @@ function pendingExportCleanupPathsForFailure(err, tmpPath, readyPath, scratchDir
 // the immediate best-effort attempt right after a job fails, or a later cleanupBackupExportJobs()
 // timer tick -- only ever re-attempts whatever is genuinely still left. Returns whether the
 // job's pending-cleanup list is now empty.
-function attemptExportJobCleanup(job, logger) {
+function attemptExportJobCleanup(job, logger, { isSourcePreserved = () => false } = {}) {
+  try { if (isSourcePreserved(job.id) !== false) return false; }
+  catch (_) { return false; }
   const remaining = [];
   for (const entry of job.pendingCleanupPaths || []) {
     try {
@@ -332,7 +328,7 @@ function startBackupExportCleanupTimer({ setIntervalFn, cleanupBackupExportJobs,
 
 function attachBackupExportProperties(router, {
   backupExportJobs, backupExportState, backupExportCleanupTimer, cleanupBackupExportJobs, exportStagingDir,
-  managedExportStaging
+  managedExportStaging, backupExportArtifacts
 }) {
   router.backupExportJobs = backupExportJobs;
   router.backupExportState = backupExportState;
@@ -340,6 +336,7 @@ function attachBackupExportProperties(router, {
   router.cleanupBackupExportJobs = cleanupBackupExportJobs;
   router.backupExportStagingDir = exportStagingDir;
   router.managedExportStaging = managedExportStaging;
+  router.backupExportArtifacts = backupExportArtifacts;
 }
 
 function markExportJobFailed(job, err, failureClassifier, now) {
@@ -447,6 +444,11 @@ function serializeBackupExportJob(job, nowFn = Date.now) {
     elapsed_ms: Math.max(0, (job.finishedAt || nowFn()) - job.createdAt),
     error: job.error
   };
+  if ((job.status === 'ready' || job.status === 'downloaded') && job.phase === job.status &&
+      Number.isSafeInteger(job.finishedAt) &&
+      typeof job.sha256 === 'string' && /^[0-9a-f]{64}$/.test(job.sha256)) {
+    result.sha256 = job.sha256;
+  }
   if (job.archiveScope) Object.assign(result, { archive_scope: job.archiveScope, subject: job.subject, omissions: job.omissions });
   if (job.archiveScope === 'selective') {
     if (job.selection) result.selection = job.selection;

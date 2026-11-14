@@ -89,8 +89,11 @@ function createBackupRouter(deps) {
   const router = (deps.createRouter || express.Router)();
   const operation = (method, route, ...handlers) => registerBackupOperation(router, method, route, runtimeLifecycle, ...handlers);
   const dispatchExport = createExportDispatcher({ runtimeLifecycle, setImmediateFn, logger });
-  const { exportStagingDir, managedExportStaging } = initializeBackupExportStaging({
-    env, notesDir, fs, nowFn, managedExportStagingFactory: deps.managedExportStagingFactory
+  const { exportStagingDir, managedExportStaging, backupExportArtifacts } = initializeBackupExportStaging({
+    env, notesDir, fs, path: deps.path, nowFn, backupExportJobs,
+    managedExportStagingFactory: deps.managedExportStagingFactory,
+    backupExportArtifacts: deps.backupExportArtifacts,
+    destinationJournal: deps.backupDestinationJournal
   });
 
   const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } =
@@ -112,6 +115,7 @@ function createBackupRouter(deps) {
   function cleanupBackupExportJobs(now = nowFn()) {
     const ttlMs = backupExportJobTtlMs();
     for (const [id, job] of backupExportJobs.entries()) {
+      if (backupExportArtifacts.isSourcePreserved(id)) continue;
       if (job.preserveArtifactEvidence) continue;
       if (job.downloadStream) continue;
       if (isBackupExportJobActive(job.phase)) continue;
@@ -143,7 +147,8 @@ function createBackupRouter(deps) {
       // references -- is only ever deleted once *both* this ready-path unlink and every pending
       // cleanup target have actually succeeded, so nothing on disk is silently abandoned and the
       // next timer tick keeps retrying exactly what is still left.
-      const pendingCleanupOk = job.managedExport ? true : attemptExportJobCleanup(job, logger);
+       const pendingCleanupOk = job.managedExport ? true : attemptExportJobCleanup(job, logger,
+         { isSourcePreserved: backupExportArtifacts.isSourcePreserved });
       if (!readyCleanupOk || !pendingCleanupOk) continue;
       backupExportJobs.delete(id);
       if (backupExportState.activeJobId === id) backupExportState.activeJobId = null;
@@ -205,6 +210,7 @@ function createBackupRouter(deps) {
       } else {
         archive = await createExportArchiveFile(archiveOptions);
       }
+      backupExportArtifacts.registerSettled(job, archive);
       job.status = 'ready';
       job.phase = 'ready';
       job.currentItem = null;
@@ -252,7 +258,7 @@ function createBackupRouter(deps) {
         // Best-effort first attempt now; anything that still fails stays on job.pendingCleanupPaths
         // for cleanupBackupExportJobs() to retry once this job is past its TTL (see above). Either
         // way, cleanup outcome never blocks reaching terminal 'failed' status below.
-        attemptExportJobCleanup(job, logger);
+        attemptExportJobCleanup(job, logger, { isSourcePreserved: backupExportArtifacts.isSourcePreserved });
         markExportJobFailed(job, err, backupExportJobFailure, nowFn());
       }
     } finally {
@@ -293,7 +299,7 @@ function createBackupRouter(deps) {
     } catch (error) {
       logger.error('[backup/export/jobs/protected-resident-profile] Failed to create protected archive:', error.message);
       job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(error, tmpPath, readyPath, scratchDir);
-      attemptExportJobCleanup(job, logger);
+      attemptExportJobCleanup(job, logger, { isSourcePreserved: backupExportArtifacts.isSourcePreserved });
       job.status = 'failed';
       job.phase = 'failed';
       job.currentItem = null;
@@ -314,7 +320,11 @@ function createBackupRouter(deps) {
   });
   runtimeLifecycle?.registerResource('backup:export-cleanup', () => {
     cleanupBackupExportJobs(Infinity);
-    if (backupExportJobs.size) throw new Error('Backup export cleanup remains incomplete');
+    for (const jobId of backupExportJobs.keys()) {
+      if (backupExportArtifacts.canRetainSourceAtShutdown(jobId) !== true) {
+        throw new Error('Backup export cleanup remains incomplete');
+      }
+    }
   });
 
   operation('post', '/api/backup/export/jobs', async (req, res) => {
@@ -442,7 +452,7 @@ function createBackupRouter(deps) {
       } catch (error) {
         job.status = 'failed'; job.phase = 'failed'; job.error = { code: error.code || 'BACKUP_EXPORT_FAILED', message: error.message }; job.finishedAt = nowFn();
         job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(error, tmpPath, readyPath, scratchDir);
-        attemptExportJobCleanup(job, logger);
+        attemptExportJobCleanup(job, logger, { isSourcePreserved: backupExportArtifacts.isSourcePreserved });
       } finally {
         if (backupExportState.activeJobId === job.id) backupExportState.activeJobId = null;
         cleanupBackupExportJobs();
@@ -772,8 +782,9 @@ function createBackupRouter(deps) {
     backupExportState,
     backupExportCleanupTimer,
     cleanupBackupExportJobs,
-    exportStagingDir,
-    managedExportStaging
+     exportStagingDir,
+     managedExportStaging,
+     backupExportArtifacts
   });
 
   attachRestoreJobRoutes(router, deps, { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState });

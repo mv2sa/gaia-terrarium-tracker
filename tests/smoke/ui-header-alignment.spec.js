@@ -5,7 +5,7 @@ const { expect, test } = require('./smoke-server-fixture');
 
 const LONG_NAME = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
 const UNBROKEN_NAME = 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenEnclosureName';
-const NAMES = [LONG_NAME, UNBROKEN_NAME, 'Meadow'];
+const NAMES = [LONG_NAME, UNBROKEN_NAME, 'Fern Cloud Forest', 'Meadow'];
 const ENCLOSURES = [
   { id: 'header-cloud-forest', name: LONG_NAME, icon: '🌿', has_camera: false, has_sensors: false },
   { id: 'header-meadow', name: 'Meadow', icon: '🌱', has_camera: false, has_sensors: false }
@@ -117,13 +117,11 @@ async function headerMetrics(page) {
     const nav = rect('.sidebar-nav');
     return {
       header, nav, mark, logoContainer, contextBlock, name, emoji, label, subtitle, contents, datePicker, dateField,
+      brandLink: rect('#gaia-overview-link'),
       trigger: rect('#terrarium-picker-trigger'),
       headingCenterOffset: headingCenter - window.innerWidth / 2,
       labelCenterOffset: label ? centerX(copyRect('.terrarium-switcher-label')) - window.innerWidth / 2 : null,
       subtitleCenterOffset: centerX(copyRect('.logo-text p')) - window.innerWidth / 2,
-      headingColumnCenterOffset: headingCenter - centerX(logoContainer),
-      labelColumnCenterOffset: label ? centerX(copyRect('.terrarium-switcher-label')) - centerX(logoContainer) : null,
-      subtitleColumnCenterOffset: centerX(copyRect('.logo-text p')) - centerX(logoContainer),
       headerPosition: headerStyle.position,
       headerPaddingLeft: parseFloat(headerStyle.paddingLeft),
       headerPaddingRight: parseFloat(headerStyle.paddingRight),
@@ -159,7 +157,7 @@ function intersects(first, second) {
     && first.top < second.bottom && second.top < first.bottom;
 }
 
-function expectAlignment(metrics, viewport, label) {
+function expectAlignment(metrics, viewport, label, stacked = false) {
   expect(metrics.overflow, `${label}: page overflow`).toBe(false);
   if (viewport.width === 320) {
     expect(metrics.header.height, `${label}: at least half the viewport remains for navigation/content`).toBeLessThanOrEqual(viewport.height / 2);
@@ -168,18 +166,27 @@ function expectAlignment(metrics, viewport, label) {
   expect(Math.abs(metrics.header.right - metrics.nav.right), `${label}: right shell edge`).toBeLessThanOrEqual(0.5);
   expect(Math.abs(metrics.header.left + metrics.header.right - viewport.width), `${label}: centered header`).toBeLessThanOrEqual(0.5);
   expect(metrics.header.width, `${label}: header no wider than visible navigation`).toBeLessThanOrEqual(metrics.nav.width + 0.5);
+  expect(Math.abs(metrics.headingCenterOffset), `${label}: visible emoji/name/chevron centered on viewport`).toBeLessThanOrEqual(1);
+  if (metrics.label) {
+    expect(Math.abs(metrics.labelCenterOffset), `${label}: actual label copy centered on viewport`).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(metrics.subtitleCenterOffset), `${label}: actual subtitle copy centered on viewport`).toBeLessThanOrEqual(1);
   if (viewport.width <= 1024) {
-    expect(metrics.logoContainer.left, `${label}: text column beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
-    expect(metrics.contextBlock.left, `${label}: complete text block beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
-    expect(metrics.contextBlock.top, `${label}: complete text block shares the logo row vertically`).toBeLessThan(metrics.mark.bottom);
-    expect(metrics.contextBlock.bottom, `${label}: complete text block shares the logo row vertically`).toBeGreaterThan(metrics.mark.top);
-    expect(metrics.subtitle.top, `${label}: subtitle shares the logo row vertically`).toBeLessThan(metrics.mark.bottom);
-    expect(metrics.subtitle.bottom, `${label}: subtitle shares the logo row vertically`).toBeGreaterThan(metrics.mark.top);
-    expect(Math.abs(metrics.headingColumnCenterOffset), `${label}: visible emoji/name/chevron centered in the logo column`).toBeLessThanOrEqual(1);
-    if (metrics.label) {
-      expect(Math.abs(metrics.labelColumnCenterOffset), `${label}: actual label copy centered in the logo column`).toBeLessThanOrEqual(1);
+    if (stacked) {
+      expect(metrics.contextBlock.top, `${label}: cramped enlarged text gets a row below the logo`).toBeGreaterThanOrEqual(metrics.mark.bottom);
+      expect(metrics.contextBlock.left, `${label}: enlarged copy starts at the full content edge`).toBeCloseTo(metrics.header.left + metrics.headerPaddingLeft, 1);
+      expect(metrics.contextBlock.right, `${label}: enlarged copy spans the full content row`).toBeCloseTo(metrics.header.right - metrics.headerPaddingRight, 1);
+      expect(metrics.mark.left + metrics.mark.right, `${label}: stacked logo centers on the page`).toBeCloseTo(viewport.width, 1);
+    } else {
+      expect(metrics.logoContainer.left, `${label}: text column beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
+      expect(metrics.contextBlock.left, `${label}: complete text block beside the left logo`).toBeGreaterThanOrEqual(metrics.mark.right);
+      expect(metrics.contextBlock.top, `${label}: complete text block shares the logo row vertically`).toBeLessThan(metrics.mark.bottom);
+      expect(metrics.contextBlock.bottom, `${label}: complete text block shares the logo row vertically`).toBeGreaterThan(metrics.mark.top);
+      expect(Math.abs(metrics.mark.top + metrics.mark.bottom - metrics.contextBlock.top - metrics.contextBlock.bottom),
+        `${label}: smaller logo stays vertically centered beside the complete text row`).toBeLessThanOrEqual(1);
     }
-    expect(Math.abs(metrics.subtitleColumnCenterOffset), `${label}: actual subtitle copy centered in the logo column`).toBeLessThanOrEqual(1);
+    expect(metrics.subtitle.top, `${label}: subtitle stays in the shared text row`).toBeGreaterThanOrEqual(metrics.contextBlock.top);
+    expect(metrics.subtitle.bottom, `${label}: subtitle stays in the shared text row`).toBeLessThanOrEqual(metrics.contextBlock.bottom);
     if (metrics.datePicker) {
       const contentLeft = metrics.header.left + metrics.headerPaddingLeft;
       const contentRight = metrics.header.right - metrics.headerPaddingRight;
@@ -191,18 +198,17 @@ function expectAlignment(metrics, viewport, label) {
     } else {
       expect(metrics.hiddenDateTrailingSpace, `${label}: hidden picker leaves no empty status row`).toBeLessThanOrEqual(1);
     }
-  } else {
-    expect(Math.abs(metrics.headingCenterOffset), `${label}: visible emoji/name/chevron centered on viewport`).toBeLessThanOrEqual(1);
-    if (metrics.label) {
-      expect(Math.abs(metrics.labelCenterOffset), `${label}: actual label copy centered on viewport`).toBeLessThanOrEqual(1);
-    }
-    expect(Math.abs(metrics.subtitleCenterOffset), `${label}: actual subtitle copy centered on viewport`).toBeLessThanOrEqual(1);
   }
   expect(metrics.contextTransform).toBe('none');
   expect(metrics.titleTransform).toBe('none');
-  expect(metrics.mark.width).toBeGreaterThanOrEqual(72);
+  expect(metrics.mark.width).toBeGreaterThanOrEqual(44);
   expect(metrics.mark.width).toBeLessThanOrEqual(88);
   expect(metrics.mark.height).toBe(metrics.mark.width);
+  expect(metrics.brandLink.width).toBeGreaterThanOrEqual(44);
+  expect(metrics.brandLink.height).toBeGreaterThanOrEqual(44);
+  if (viewport.width >= 700) {
+    expect(metrics.mark.width, `${label}: unchanged logo outside constrained widths`).toBeCloseTo(Math.min(88, Math.max(72, viewport.width * 0.08)), 1);
+  }
   expect(metrics.trigger.height).toBeGreaterThanOrEqual(44);
   expect(metrics.trigger.width).toBeGreaterThanOrEqual(44);
   expect(intersects(metrics.trigger, metrics.mark), `${label}: separate logo and enclosure targets`).toBe(false);
@@ -223,7 +229,7 @@ function expectAlignment(metrics, viewport, label) {
       expect(intersects(box, next), `${label}: ${box.selector} does not overlap ${next.selector}`).toBe(false);
     }
   }
-  if (viewport.width <= 768) expect(metrics.mark.left, `${label}: unchanged mobile content inset`).toBe(20);
+  if (viewport.width <= 768 && !stacked) expect(metrics.mark.left, `${label}: unchanged mobile content inset`).toBe(20);
   if (viewport.height <= 500) expect(metrics.headerPosition).toBe('static');
   if (viewport.width >= 1025 && metrics.headerPosition === 'sticky') {
     expect(Math.abs(metrics.stickyTop - metrics.header.height - metrics.space2), `${label}: nav follows measured header`).toBeLessThanOrEqual(0.5);
@@ -247,9 +253,10 @@ for (const viewport of VIEWPORTS) {
         for (const date of [false, true]) {
           await settleHeader(page, scale, date, name);
           const metrics = await headerMetrics(page);
-          expectAlignment(metrics, viewport, `${viewport.width}px, ${scale * 100}% text, date=${date}, name=${name}`);
+          expectAlignment(metrics, viewport, `${viewport.width}px, ${scale * 100}% text, date=${date}, name=${name}`,
+            viewport.width < 488 && scale === 2);
           await expect(page.locator('#terrarium-picker-trigger')).toHaveAccessibleName(`${date ? 'Current enclosure' : 'Timeline & Settings enclosure'} ${name}`);
-          expect(name === 'Meadow' || viewport.width > 1280 || metrics.nameOverflow,
+          expect(![LONG_NAME, UNBROKEN_NAME].includes(name) || viewport.width > 1280 || metrics.nameOverflow,
             'at widths up to 1280px long names are ellipsized without losing their accessible identity').toBe(true);
           if (name === LONG_NAME && [320, 390, 1280, 2560].includes(viewport.width) && date) {
             await page.locator('.app-header').screenshot({ path: info.outputPath(`header-${viewport.width}-${scale * 100}.png`), animations: 'disabled' });
@@ -309,7 +316,7 @@ test('header-owned picker remains below all content and keyboard reachable at mo
     await expect(page.locator('#terrarium-switcher')).toHaveValue(ENCLOSURES[1].id);
     await expect(page.locator('#terrarium-logo-name')).toHaveText(ENCLOSURES[1].name);
     await settleHeader(page, viewport.width === 320 ? 2 : 1, true);
-    expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px keyboard-selected enclosure`);
+    expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px keyboard-selected enclosure`, viewport.width === 320);
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('option', { selected: true })).toBeFocused();
     await page.keyboard.press('ArrowUp');
@@ -362,7 +369,55 @@ test('single enclosure keeps its name balanced and exposes no switch action', as
         await expect(page.locator('.terrarium-switcher-label')).toBeHidden();
         await expect(page.locator('.terrarium-picker-chevron')).toBeHidden();
         await expect(page.locator('#terrarium-picker-panel')).toBeHidden();
-        expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px single enclosure, ${scale * 100}% text, date=${date}`);
+        expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px single enclosure, ${scale * 100}% text, date=${date}`,
+          viewport.width < 488 && scale === 2);
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('logo shrinks only where width and text scale require it, without moving the text axis', async ({ page }, info) => {
+  const errors = await openHeader(page);
+  // Independent expected sizes bracket the 424px/100% and 662px/200% cutoffs.
+  // The remaining widths exercise the existing 480px and 768px spacing changes.
+  const cases = [
+    { width: 320, sizes: [44, 72] },
+    { width: 359, sizes: [44, 72] },
+    { width: 360, sizes: [44, 72] },
+    { width: 361, sizes: [44, 72] },
+    { width: 390, sizes: [55, 72] },
+    { width: 423, sizes: [71.5, 72] },
+    { width: 424, sizes: [72, 72] },
+    { width: 425, sizes: [72, 72] },
+    { width: 480, sizes: [72, 72] },
+    { width: 481, sizes: [72, 72] },
+    { width: 487, sizes: [72, 72] },
+    { width: 488, sizes: [72, 44] },
+    { width: 489, sizes: [72, 44] },
+    { width: 661, sizes: [72, 71.5] },
+    { width: 662, sizes: [72, 72] },
+    { width: 663, sizes: [72, 72] },
+    { width: 700, sizes: [72, 72] },
+    { width: 768, sizes: [72, 72] },
+    { width: 769, sizes: [72, 72] },
+    { width: 1280, sizes: [88, 88] }
+  ];
+  for (const { width, sizes } of cases) {
+    const viewport = { width, height: 900 };
+    await page.setViewportSize(viewport);
+    for (const scale of [1, 2]) {
+      await settleHeader(page, scale, false, 'Fern Cloud Forest');
+      const metrics = await headerMetrics(page);
+      expectAlignment(metrics, viewport, `${width}px responsive logo, ${scale * 100}% text`, width < 488 && scale === 2);
+      expect(metrics.mark.width, `${width}px logo, ${scale * 100}% text`).toBeCloseTo(sizes[scale - 1], 1);
+      expect(metrics.name.width, `${width}px: retain a meaningful phone name prefix without shrinking text`).toBeGreaterThanOrEqual(3 * metrics.nameFontSize);
+      if ([320, 390, 700, 1280].includes(width)) {
+        await page.screenshot({
+          path: info.outputPath(`centered-header-${width}-${scale * 100}.png`),
+          clip: { x: 0, y: 0, width, height: Math.ceil(metrics.nav.bottom + 8) },
+          animations: 'disabled'
+        });
       }
     }
   }

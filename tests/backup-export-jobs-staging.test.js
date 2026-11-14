@@ -327,6 +327,27 @@ describe('sweepExportStagingDir', () => {
     expect(fs.readdirSync(dir)).toEqual(['unrelated.txt']);
   });
 
+  test('the legacy startup sweep keeps its original all-orphan cleanup behavior without C09 holds', () => {
+    const dir = freshDir('sweep-no-c09-holds');
+    const legacy = path.join(dir, 'backup-export-legacy.zip');
+    const legacyTemp = path.join(dir, 'backup-export-legacy.zip.tmp');
+    const legacyScratch = path.join(dir, 'backup-export-legacy.d');
+    const unrelated = path.join(dir, 'unrelated.txt');
+    fs.writeFileSync(legacy, 'generated legacy archive');
+    fs.writeFileSync(legacyTemp, 'generated legacy temp');
+    fs.mkdirSync(legacyScratch);
+    fs.writeFileSync(path.join(legacyScratch, 'owned.part'), 'generated scratch');
+    fs.writeFileSync(unrelated, 'keep');
+
+    expect(sweepExportStagingDir(dir).sort()).toEqual([
+      'backup-export-legacy.d', 'backup-export-legacy.zip', 'backup-export-legacy.zip.tmp'
+    ]);
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(fs.existsSync(legacyTemp)).toBe(false);
+    expect(fs.existsSync(legacyScratch)).toBe(false);
+    expect(fs.readFileSync(unrelated, 'utf8')).toBe('keep');
+  });
+
   test('does not report a matched scratch-dir name as removed if it was already gone by removal time', () => {
     const dir = freshDir('sweep-scratch-race');
     const readdirSpy = jest.spyOn(fs, 'readdirSync').mockImplementation(() => ['backup-export-ghost.d']);

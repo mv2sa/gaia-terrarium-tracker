@@ -80,8 +80,28 @@ describe('CSS bundle drift guard', () => {
   it('ships the committed stylesheet without range-syntax media queries', () => {
     const committed = fs.readFileSync(path.join(repoRoot, DEFAULT_OUTPUT), 'utf8');
 
-    expect(committed).not.toMatch(/width\s*[<>]=?/);
+    // Container queries have their own supported grammar; this compatibility
+    // guard is specifically for the legacy media-query syntax described above.
+    expect(committed).not.toMatch(/@media\b[^{]*\bwidth\s*[<>]=?/);
     expect(committed).toContain('@media (max-width:');
+  });
+
+  it('keeps font-relative container reflow alongside legacy media-query syntax', () => {
+    const cssDir = path.join(scratchDir, 'css');
+    fs.mkdirSync(cssDir, { recursive: true });
+    fs.writeFileSync(path.join(cssDir, '01-container.css'), [
+      '.header { container-type: inline-size; container-name: sample; }',
+      '@media (max-width: 768px) { .name { color: red; } }',
+      '@container sample (width < 10rem) { .name { grid-row: 2; } }'
+    ].join('\n'));
+
+    bundleCss({ rootDir: scratchDir, cssDir: 'css', outFile: 'bundle.css' });
+
+    const output = fs.readFileSync(path.join(scratchDir, 'bundle.css'), 'utf8');
+    expect(output).toContain('@media (max-width:768px)');
+    expect(output).not.toMatch(/@media\b[^{]*\bwidth\s*[<>]=?/);
+    expect(output).toContain('@container sample (width<10rem)');
+    expect(output).toContain('.name{grid-row:2}');
   });
 
   it('does not replace the existing output when transform fails', () => {

@@ -21,6 +21,18 @@ describe('route wiring sensor-history defaults', () => {
     const reportExecutor = {};
     const createReportExecutionGroup = jest.fn(() => reportExecutor);
     jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup }));
+    const destinationJournal = { loadBeforeCleanup: jest.fn() };
+    const backupExportArtifacts = { initialize: jest.fn() };
+    jest.doMock('../lib/backup-destination-journal', () => ({
+      createBackupDestinationJournal: jest.fn(() => destinationJournal)
+    }));
+    jest.doMock('../lib/backup-export-artifacts', () => ({
+      createBackupExportArtifacts: jest.fn(() => backupExportArtifacts)
+    }));
+    jest.doMock('../lib/backup-destination-config', () => ({ createBackupDestinationConfig: jest.fn(() => ({})) }));
+    jest.doMock('../lib/backup-capacity-preflight', () => ({ assessFutureAllocations: jest.fn() }));
+    jest.doMock('../lib/services/backup-destinations', () => ({ createBackupDestinationService: jest.fn(() => ({})) }));
+    jest.doMock('../routes/backup-destinations', () => ({ createBackupDestinationRouter: jest.fn(() => ({})) }));
     const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
     const registerApp = registerSpy();
     const Database = jest.fn(() => { throw new Error('Disabled key management must not open storage.'); });

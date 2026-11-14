@@ -11,9 +11,17 @@ const { expectVisualComparison } = require('../visual-comparison-helper');
 // UI Feedback's reviewed Overview coverage and Reports switches add legitimate content:
 // mobile now measures 47,541px, exceeding 47,000px by 541px (1.15%).
 // ceil(47,541 * 1.10 / 100) * 100 = 52,300px retains ~10% measurement headroom.
-// Desktop/tablet bounds and the computed settledHeight/capture regions remain unchanged.
+// At that point, desktop/tablet bounds and the computed settledHeight/capture regions remained unchanged.
 // No capture cropping or screenshot-diff threshold changes.
-const captureBounds = { desktop: 34_800, mobile: 52_300, tablet: 38_900 };
+// The combined C09/header guide intentionally adds one Owner destination-copy showcase, its
+// twelve-state closed disclosure, and the revised header identity guidance. The showcase and
+// state disclosure each occur once; the source-details disclosure also remains closed by default.
+// With the same prepared browser/font/freeze procedure, the combined page measures 34,892px
+// desktop, 50,531px mobile and 39,040px tablet. Preserve the raw full-page guard and ~10% finite
+// headroom for the newly measured desktop/tablet content:
+// ceil(34,892 * 1.10 / 100) * 100 = 38,400px; ceil(39,040 * 1.10 / 100) * 100 = 43,000px.
+// Mobile remains at its existing 52,300px bound because the 50,531px page fits.
+const captureBounds = { desktop: 38_400, mobile: 52_300, tablet: 43_000 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

@@ -542,6 +542,33 @@ test('expired verified orphan cleanup durably removes archive before receipt', (
   } finally { staging.cleanup(); }
 });
 
+test('durable C09 source fences prevent managed TTL cleanup during initialize and explicit cleanup', () => {
+  const staging = privateStaging('managed-c09-source-fence', { ttlMs: 500 });
+  const jobId = '00000000-0000-4000-8000-000000000845';
+  const preserved = new Set([jobId]);
+  try {
+    const create = () => createBackupManagedExportStaging({ stagingDir: staging.stagingDir,
+      nowFn: () => staging.now.value, ttlMs: 500, isSourcePreserved: id => preserved.has(id) });
+    const initial = create();
+    initial.initialize();
+    const { paths } = seedSettledReceipt(initial, jobId);
+    staging.now.value = 1500;
+
+    const restarted = create();
+    expect(restarted.initialize()).toMatchObject({ blocked: false, settledJobs: 1 });
+    expect(fs.existsSync(paths.archivePath)).toBe(true);
+    expect(fs.existsSync(paths.receiptPath)).toBe(true);
+    expect(restarted.cleanupJob(jobId)).toBe(false);
+    expect(restarted.cleanupExpired()).toBe(true);
+    expect(fs.existsSync(paths.archivePath)).toBe(true);
+
+    preserved.delete(jobId);
+    expect(restarted.cleanupJob(jobId)).toBe(true);
+    expect(fs.existsSync(paths.archivePath)).toBe(false);
+    expect(fs.existsSync(paths.receiptPath)).toBe(false);
+  } finally { staging.cleanup(); }
+});
+
 test('public TTL cleanup removes an expired settled pair successfully', () => {
   const staging = privateStaging('managed-receipt-public-ttl', { ttlMs: 500 });
   try {

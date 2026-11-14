@@ -1,18 +1,98 @@
 'use strict';
 
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { once } = require('node:events');
 const path = require('node:path');
+const fs = require('node:fs');
 const express = require('express');
 const request = require('supertest');
 const { createBackupArchiveToFile } = require('../lib/backup-export');
+const { createBackupExportArtifacts } = require('../lib/backup-export-artifacts');
 const { createBackupManagedExportStaging } = require('../lib/backup-managed-export-staging');
+const { exportJobFilePaths } = require('../lib/backup-export-jobs');
 const { createBackupRouter } = require('../routes/backup');
 const backupRouteHelpers = require('../routes/backup/helpers');
 const { createStrictManagedBackupKeys, mountOwnerBackup, selectionFor } = require('./helpers/backup-managed-owner-test-harness');
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
+const { createPrivateFixtureRoot, createPrivateDirectory, removeOwnedFixture, destinationAttemptRecord } =
+  require('./helpers/backup-destination-fixtures');
 
 const fixtures = createRoutesBackupFixtures('backup_managed_export_route_guards');
 const passphrase = Buffer.from('A'.repeat(43), 'utf8');
 const selection = selectionFor(passphrase);
+const REGISTRY = Object.freeze({ default_terrarium: 'habitat-1', terrariums: [
+  { id: 'habitat-1', name: 'Generated habitat', role: 'animal', has_camera: false, has_sensors: false }
+] });
+const JOB_ID = '00000000-0000-4000-8000-000000000901';
+const CONSUMER_ID = '00000000-0000-4000-8000-000000000902';
+
+function prepareRoots(label) {
+  const root = createPrivateFixtureRoot(label);
+  const sourceRoot = createPrivateDirectory(root, 'generated-source');
+  const notesDir = createPrivateDirectory(sourceRoot, 'notes');
+  const stagingDir = createPrivateDirectory(root, 'export-staging');
+  const destinationRoot = createPrivateDirectory(root, 'registered-destination');
+  const terrariumDir = createPrivateDirectory(notesDir, 'habitat-1');
+  fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify(REGISTRY), { mode: 0o600 });
+  fs.writeFileSync(path.join(terrariumDir, 'config.json'), '{"generated":true}', { mode: 0o600 });
+  return { root, notesDir, stagingDir, destinationRoot, terrariumDir };
+}
+
+async function createPortableV2Archive(roots, jobId = JOB_ID) {
+  const paths = exportJobFilePaths(roots.stagingDir, jobId);
+  const archive = await createBackupArchiveToFile({ notesDir: roots.notesDir, registry: REGISTRY,
+    generatedAt: '2026-11-13T12:00:00.000Z',
+    selectionPlan: { terrariums: ['habitat-1'], categories: ['core'] },
+    tmpPath: paths.tmpPath, destPath: paths.readyPath, scratchDir: paths.scratchDir });
+  return { paths, archive };
+}
+
+function makeJob(jobId, archive) {
+  return { id: jobId, status: 'ready', phase: 'ready', archiveScope: 'selective', managedExport: false,
+    selection: archive.manifest.selection,
+    counts: { files_processed: 2, files_total: 2 }, bytes: { processed: 0, total: 0, archive: archive.size },
+    currentItem: null, excludedRoots: [], createdAt: 1, startedAt: 2, finishedAt: 2000,
+    filename: 'generated-backup.zip', sha256: archive.sha256, path: archive.path, error: null,
+    pendingCleanupPaths: [], exportArtifactEvidence: null };
+}
+
+function createRouter(roots, artifacts, jobs) {
+  const deps = fixtures.backupDeps({ notesDir: roots.notesDir,
+    env: { BACKUP_EXPORT_STAGING_DIR: roots.stagingDir, BACKUP_EXPORT_JOB_TTL_MS: '0' },
+    backupExportJobs: jobs, backupExportState: { activeJobId: null }, backupExportArtifacts: artifacts,
+    loadRegistry: () => REGISTRY, saveRegistry: jest.fn(), getRegistryTerrariums: registry => registry.terrariums });
+  const router = createBackupRouter(deps);
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+  return { app, router, client: request(app) };
+}
+
+function pauseHttpAfterFirstChunk(url) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, response => {
+      const chunks = [];
+      let paused = false;
+      response.on('data', chunk => {
+        chunks.push(chunk);
+        if (!paused) { paused = true; response.pause(); resolve({ response, chunks }); }
+      });
+      response.once('error', reject);
+      response.once('aborted', () => reject(new Error('Generated HTTP download was aborted.')));
+    });
+    req.once('error', reject);
+  });
+}
+
+async function drainPausedHttp(response, chunks) {
+  if (!response.readableEnded) {
+    const ended = once(response, 'end');
+    response.resume();
+    await ended;
+  }
+  return Buffer.concat(chunks);
+}
 
 beforeEach(() => fixtures.resetFixtures());
 afterEach(() => jest.restoreAllMocks());
@@ -82,6 +162,18 @@ test('backup route bookkeeping helpers preserve safe failure metadata and stagin
   const serialized = backupRouteHelpers.serializeBackupExportJob({ id: 'generated-job', status: 'failed', phase: 'failed',
     counts: {}, bytes: {}, currentItem: null, excludedRoots: [], createdAt: 1, finishedAt: null, error: null });
   expect(Number.isFinite(serialized.elapsed_ms)).toBe(true);
+});
+
+test('explicit failed-job cleanup remains fenced while a durable destination source hold exists', () => {
+  const file = path.join(fixtures.testDir, 'generated-held-export.zip');
+  fs.writeFileSync(file, 'generated-source');
+  const job = { id: 'generated-job', pendingCleanupPaths: [{ kind: 'file', path: file }] };
+  expect(backupRouteHelpers.attemptExportJobCleanup(job, { error: jest.fn() }, {
+    isSourcePreserved: () => true
+  })).toBe(false);
+  expect(fs.existsSync(file)).toBe(true);
+  expect(backupRouteHelpers.attemptExportJobCleanup(job, { error: jest.fn() })).toBe(true);
+  expect(fs.existsSync(file)).toBe(false);
 });
 
 test.each(['returned false', 'threw'])('scheduled cleanup reports managed orphan cleanup when it %s', outcome => {
@@ -271,3 +363,226 @@ test('Owner export authority guard fails closed for an authenticated request wit
   expect(keys.state.calls.selectExport).toHaveLength(0);
   expect(router.backupExportJobs.size).toBe(0);
 });
+
+
+test('route TTL and explicit failed-job cleanup honor a durable source hold', async () => {
+  const roots = prepareRoots('route-durable-source-hold');
+  let safeToRemove = false;
+  try {
+    const jobs = new Map();
+    const artifacts = createBackupExportArtifacts({ env: { BACKUP_EXPORT_STAGING_DIR: roots.stagingDir,
+      BACKUP_EXPORT_JOB_TTL_MS: '0' }, notesDir: roots.notesDir, backupExportJobs: jobs, nowFn: () => 10_000 });
+    artifacts.initialize();
+    const { archive } = await createPortableV2Archive(roots, JOB_ID);
+    const job = makeJob(JOB_ID, archive);
+    const evidence = artifacts.registerSettled(job, archive);
+    jobs.set(JOB_ID, job);
+    const destinationStat = fs.lstatSync(roots.destinationRoot);
+    artifacts.destinationJournal.createAttempt(destinationAttemptRecord({ attemptId: CONSUMER_ID,
+      idempotencyKey: '00000000-0000-4000-8000-000000000907', sourceJobId: JOB_ID,
+      sourceSha256: archive.sha256, sourceBytes: archive.size, sourceIdentity: evidence.identity,
+      destinationIdentity: { dev: destinationStat.dev, ino: destinationStat.ino,
+        uid: destinationStat.uid, mode: destinationStat.mode & 0o7777, mountFingerprint: null } }));
+    job.pendingCleanupPaths = [{ kind: 'file', path: archive.path }];
+    expect(backupRouteHelpers.attemptExportJobCleanup(job, { error: jest.fn() }, {
+      isSourcePreserved: artifacts.isSourcePreserved
+    })).toBe(false);
+    expect(fs.existsSync(archive.path)).toBe(true);
+
+    const { router } = createRouter(roots, artifacts, jobs);
+    router.cleanupBackupExportJobs(Infinity);
+    expect(jobs.has(JOB_ID)).toBe(true);
+    expect(fs.existsSync(archive.path)).toBe(true);
+    safeToRemove = true;
+  } finally {
+    removeOwnedFixture(roots.root, { allConsumersClosed: safeToRemove });
+  }
+});
+
+test('multiple provider consumers release independently and keep TTL cleanup fenced until the final close', async () => {
+  const roots = prepareRoots('multiple-provider-consumers');
+  let safeToRemove = false;
+  let first;
+  let second;
+  try {
+    const jobs = new Map();
+    const artifacts = createBackupExportArtifacts({ env: { BACKUP_EXPORT_STAGING_DIR: roots.stagingDir,
+      BACKUP_EXPORT_JOB_TTL_MS: '0' }, notesDir: roots.notesDir, backupExportJobs: jobs, nowFn: () => 10_000 });
+    artifacts.initialize();
+    const { archive } = await createPortableV2Archive(roots, JOB_ID);
+    const job = makeJob(JOB_ID, archive);
+    artifacts.registerSettled(job, archive);
+    jobs.set(JOB_ID, job);
+    const { router } = createRouter(roots, artifacts, jobs);
+    first = artifacts.acquire({ jobId: JOB_ID, expectedSha256: archive.sha256,
+      expectedBytes: archive.size, consumerId: CONSUMER_ID });
+    second = artifacts.acquire({ jobId: JOB_ID, expectedSha256: archive.sha256,
+      expectedBytes: archive.size, consumerId: '00000000-0000-4000-8000-000000000905' });
+    await first.release();
+    expect(artifacts.isSourcePreserved(JOB_ID)).toBe(true);
+    router.cleanupBackupExportJobs(Infinity);
+    expect(fs.existsSync(archive.path)).toBe(true);
+    await second.release();
+    expect(artifacts.isSourcePreserved(JOB_ID)).toBe(false);
+    router.cleanupBackupExportJobs(Infinity);
+    expect(jobs.has(JOB_ID)).toBe(false);
+    expect(fs.existsSync(archive.path)).toBe(false);
+    safeToRemove = true;
+  } finally {
+    if (first) { try { await first.release(); } catch (_) { /* Keep the generated root if close is uncertain. */ } }
+    if (second) { try { await second.release(); } catch (_) { /* Keep the generated root if close is uncertain. */ } }
+    removeOwnedFixture(roots.root, { allConsumersClosed: safeToRemove });
+  }
+});
+
+test('HTTP download, destination lease, and TTL cleanup retain one archive until both readers close', async () => {
+  const roots = prepareRoots('concurrent-readers');
+  let safeToRemove = false;
+  let server;
+  let response;
+  let lease;
+  try {
+    const largeGeneratedBytes = crypto.randomBytes(2 * 1024 * 1024);
+    fs.writeFileSync(path.join(roots.terrariumDir, 'generated-payload.bin'), largeGeneratedBytes, { mode: 0o600 });
+    const jobs = new Map();
+    const artifacts = createBackupExportArtifacts({
+      env: { BACKUP_EXPORT_STAGING_DIR: roots.stagingDir, BACKUP_EXPORT_JOB_TTL_MS: '0' },
+      notesDir: roots.notesDir, backupExportJobs: jobs, nowFn: () => 10_000
+    });
+    artifacts.initialize();
+    const { archive } = await createPortableV2Archive(roots);
+    const job = makeJob(JOB_ID, archive);
+    job.finishedAt = 20_000;
+    artifacts.registerSettled(job, archive);
+    jobs.set(job.id, job);
+    const { app, router } = createRouter(roots, artifacts, jobs);
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+
+    const port = server.address().port;
+    const paused = await pauseHttpAfterFirstChunk(`http://127.0.0.1:${port}/api/backup/export/jobs/${JOB_ID}/download`);
+    response = paused.response;
+    router.cleanupBackupExportJobs(Infinity);
+    expect(fs.existsSync(archive.path)).toBe(true);
+    expect(job.status).toBe('downloaded');
+    expect(job.downloadStream).toBeTruthy();
+    const downloadClosed = once(job.downloadStream, 'close');
+
+    lease = artifacts.acquire({ jobId: JOB_ID, expectedSha256: archive.sha256,
+      expectedBytes: archive.size, consumerId: CONSUMER_ID });
+    lease.stream.pause();
+    expect(archive.size).toBeGreaterThan(1024 * 1024);
+    expect(lease.stream.readableHighWaterMark).toBe(128 * 1024);
+    const downloaded = await drainPausedHttp(response, paused.chunks);
+    expect(downloaded.length).toBe(archive.size);
+    expect(crypto.createHash('sha256').update(downloaded).digest('hex')).toBe(archive.sha256);
+    await downloadClosed;
+    router.cleanupBackupExportJobs(Infinity);
+    expect(fs.existsSync(archive.path)).toBe(true);
+
+    const transferHash = crypto.createHash('sha256');
+    let transferBytes = 0;
+    lease.stream.resume();
+    for await (const chunk of lease.stream) { transferHash.update(chunk); transferBytes += chunk.length; }
+    await lease.closed;
+    await lease.release();
+    expect(transferBytes).toBe(archive.size);
+    expect(transferHash.digest('hex')).toBe(archive.sha256);
+    router.cleanupBackupExportJobs(Infinity);
+    expect(fs.existsSync(archive.path)).toBe(false);
+    safeToRemove = true;
+  } finally {
+    if (response && !response.destroyed && !response.readableEnded) response.destroy();
+    if (lease) {
+      try { await lease.release(); } catch (_) { /* Retain the generated fixture if closure is uncertain. */ }
+    }
+    if (server) await new Promise(resolve => server.close(resolve));
+    removeOwnedFixture(roots.root, { allConsumersClosed: safeToRemove });
+  }
+}, 20_000);
+
+test('reader close callback EIO retains the source descriptor and refuses every cleanup path', async () => {
+  const roots = prepareRoots('reader-close-eio');
+  let safeToRemove = false;
+  let readerFd;
+  let expectedSourceIdentity;
+  try {
+    let closeCalls = 0;
+    let closeFd;
+    const failClose = (fd, callback) => {
+      closeCalls++;
+      closeFd = fd;
+      setImmediate(() => callback(Object.assign(new Error('generated reader close fault'), { code: 'EIO' })));
+    };
+    const apiFs = Object.create(fs);
+    apiFs.close = failClose;
+    apiFs.read = (fd, buffer, offset, length, position, callback) => {
+      readerFd = fd;
+      return fs.read(fd, buffer, offset, length, position, callback);
+    };
+    apiFs.createReadStream = (name, options) => {
+      readerFd = options.fd;
+      if (options.fs) return fs.createReadStream(name, options);
+      const streamFs = Object.create(fs);
+      streamFs.close = failClose;
+      return fs.createReadStream(name, { ...options, fs: streamFs });
+    };
+    const jobs = new Map();
+    const artifacts = createBackupExportArtifacts({ env: { BACKUP_EXPORT_STAGING_DIR: roots.stagingDir,
+      BACKUP_EXPORT_JOB_TTL_MS: '0' }, notesDir: roots.notesDir, fs: apiFs, backupExportJobs: jobs,
+      nowFn: () => 10_000 });
+    artifacts.initialize();
+    const { archive } = await createPortableV2Archive(roots, JOB_ID);
+    const job = makeJob(JOB_ID, archive);
+    const evidence = artifacts.registerSettled(job, archive);
+    expectedSourceIdentity = evidence.identity;
+    jobs.set(JOB_ID, job);
+    const destinationStat = fs.lstatSync(roots.destinationRoot);
+    artifacts.destinationJournal.createAttempt(destinationAttemptRecord({ attemptId: CONSUMER_ID,
+      idempotencyKey: '00000000-0000-4000-8000-000000000907', sourceJobId: JOB_ID,
+      sourceSha256: archive.sha256, sourceBytes: archive.size, sourceIdentity: evidence.identity,
+      destinationIdentity: { dev: destinationStat.dev, ino: destinationStat.ino,
+        uid: destinationStat.uid, mode: destinationStat.mode & 0o7777, mountFingerprint: null } }));
+    const { router } = createRouter(roots, artifacts, jobs);
+    const lease = artifacts.acquire({ jobId: JOB_ID, expectedSha256: archive.sha256,
+      expectedBytes: archive.size, consumerId: CONSUMER_ID });
+    lease.stream.pause();
+    const streamClosed = new Promise(resolve => lease.stream.once('close', resolve));
+    let bytesRead = 0;
+    lease.stream.on('data', chunk => { bytesRead += chunk.length; });
+    lease.stream.resume();
+    await streamClosed;
+    const closed = await lease.closed;
+    const releasePromise = lease.release();
+    expect(lease.release()).toBe(releasePromise);
+    const released = await releasePromise;
+    const actual = fs.fstatSync(readerFd);
+    const stillOpen = actual.isFile() && actual.dev === evidence.identity.dev && actual.ino === evidence.identity.ino;
+    job.pendingCleanupPaths = [{ kind: 'file', path: archive.path }];
+    const explicitCleanup = backupRouteHelpers.attemptExportJobCleanup(job, { error: jest.fn() }, {
+      isSourcePreserved: artifacts.isSourcePreserved
+    });
+    router.cleanupBackupExportJobs(Infinity);
+    const observed = { closeCalls, closeFdMatches: closeFd === readerFd, bytesRead, closed, released, stillOpen,
+      hold: artifacts.isSourcePreserved(JOB_ID), explicitCleanup,
+      jobStillPresent: jobs.has(JOB_ID), sourceExists: fs.existsSync(archive.path) };
+    expect(observed).toEqual({ closeCalls: 1, closeFdMatches: true, bytesRead: archive.size,
+      closed: { closed: false }, released: { closed: false, released: false }, stillOpen: true,
+      hold: true, explicitCleanup: false, jobStillPresent: true, sourceExists: true });
+    expect(artifacts.state().sourceConsumers).toBe(1);
+    expect(artifacts.destinationJournal.holdsSourceJob(JOB_ID)).toBe(true);
+    safeToRemove = true;
+  } finally {
+    if (readerFd !== undefined) {
+      try {
+        const current = fs.fstatSync(readerFd);
+        if (expectedSourceIdentity && current.isFile() && current.dev === expectedSourceIdentity.dev &&
+            current.ino === expectedSourceIdentity.ino) {
+          fs.closeSync(readerFd);
+          safeToRemove = true;
+        }
+      } catch (error) { if (error?.code !== 'EBADF') throw error; }
+    }
+    removeOwnedFixture(roots.root, { allConsumersClosed: safeToRemove });
+  }
+}, 20_000);

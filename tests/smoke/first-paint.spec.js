@@ -88,7 +88,7 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable, tex
   });
 
   expect(layout.viewportWidth, `${viewport.name}: viewport width`).toBe(viewport.width);
-  expect(layout.mark.width, `${viewport.name}: noticeably larger mark`).toBeGreaterThan(48);
+  expect(layout.mark.width, `${viewport.name}: responsive mark retains its touch target`).toBeGreaterThanOrEqual(44);
   expect(layout.mark.height).toBeCloseTo(layout.mark.width, 2);
   expect(layout.link.width).toBeCloseTo(layout.mark.width, 2);
   expect(layout.link.height).toBeCloseTo(layout.mark.height, 2);
@@ -118,8 +118,15 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable, tex
   expect(layout.link.right).toBeLessThanOrEqual(layout.header.right);
   expect(layout.link.top).toBeGreaterThanOrEqual(layout.header.top);
   expect(layout.link.bottom).toBeLessThanOrEqual(layout.header.bottom);
-  // The centered enclosure context may reflow below the logo. Its native targets
-  // must remain separate, not obey a side-by-side-only horizontal ordering.
+  // Cramped enlarged-text layouts put the mark above full-width copy.
+  if (viewport.width < 488 && textScale === 2) {
+    expect(layout.branding.top, `${viewport.name}: enlarged copy gets a full row below the logo`).toBeGreaterThanOrEqual(layout.link.bottom);
+    expect(layout.link.left + layout.link.right, `${viewport.name}: stacked mark centers on the page`).toBeCloseTo(viewport.width, 1);
+  } else {
+    expect(layout.branding.left, `${viewport.name}: text stays beside the logo`).toBeGreaterThanOrEqual(layout.link.right);
+    expect(layout.branding.top, `${viewport.name}: shared logo/text row`).toBeLessThan(layout.link.bottom);
+    expect(layout.branding.bottom, `${viewport.name}: shared logo/text row`).toBeGreaterThan(layout.link.top);
+  }
   expect(rectanglesIntersect(layout.link, layout.switcherShell), `${viewport.name}: independent logo/enclosure shell`).toBe(false);
   expect(rectanglesIntersect(layout.link, layout.switcher), `${viewport.name}: independent logo/enclosure targets`).toBe(false);
   expect(layout.switcher.width).toBeGreaterThanOrEqual(44);

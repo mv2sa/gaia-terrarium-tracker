@@ -903,23 +903,26 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         .map(name => path.join(fullDir, name));
     }
 
-    test('active Playwright corpus declares 49 executed comparison identities across all surfaces', () => {
+    test('active Playwright corpus declares 50 executed comparison identities across all surfaces', () => {
       const registry = loadRegistry();
       const inventory = getVisualComparisonInventory({ registry });
 
-      expect(registry).toHaveLength(49);
-      expect(inventory.totalCases).toBe(49);
+      expect(registry).toHaveLength(50);
+      expect(inventory.totalCases).toBe(50);
 
       // Verify each case has a unique stable ID
       const ids = registry.map(c => c.caseId);
-      expect(new Set(ids).size).toBe(49);
+      expect(new Set(ids).size).toBe(50);
+      expect(ids).toContain('visual:style-guide:backup-destinations');
+      expect(inventory.bySpecFile['tests/visual/backup-destinations.spec.js']).toHaveLength(1);
 
-      // 29 Style-guide surfaces (0.005 policy in playwright.config.js):
-      // backup-selective (1), setup-simplification (1), resident-notes (2), tooltip-help (2),
-      // resident-length-review (2), resident-notes-day-timeline (2), keeper-settings-accordion (2),
-      // style-guide (11), ex03-evidence (1), resident-weight-review (4), neutral-ui-theme (1) = 29
-      expect(inventory.bySurface['style-guide']).toHaveLength(29);
-      expect(inventory.byCommand['test-visual']).toHaveLength(29);
+      // 30 Style-guide surfaces (0.005 policy in playwright.config.js):
+      // backup-selective (1), backup-destinations (1), setup-simplification (1), resident-notes (2),
+      // tooltip-help (2), resident-length-review (2), resident-notes-day-timeline (2),
+      // keeper-settings-accordion (2), style-guide (11), ex03-evidence (1),
+      // resident-weight-review (4), neutral-ui-theme (1) = 30
+      expect(inventory.bySurface['style-guide']).toHaveLength(30);
+      expect(inventory.byCommand['test-visual']).toHaveLength(30);
 
       // 20 Application surfaces (0.02 policy in arcadia, evergreen, and settings-visual configs):
       // arcadia-visual (1), evergreen-protected-restore-visual (2), evergreen-visual (2),
@@ -942,10 +945,11 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       const smokeSpecs = findSpecFiles('tests/smoke');
       const activeSmokeSpecs = smokeSpecs.filter(file => !file.endsWith('settings-followup.spec.js'));
 
-      // 45 active smoke specs retain the 44 upstream cases plus the C07 Owner workflow.
-      expect(activeSmokeSpecs.length).toBe(45);
+      // 46 active smoke specs retain the 44 upstream cases plus C07 and C09 Owner workflows.
+      expect(activeSmokeSpecs.length).toBe(46);
       const activeSmokeSpecNames = activeSmokeSpecs.map(file => path.basename(file));
       expect(activeSmokeSpecNames).toContain('backup-key-owner-workflow.spec.js');
+      expect(activeSmokeSpecNames).toContain('backup-destinations.spec.js');
       expect(activeSmokeSpecNames).toContain('trends-rolling-window.spec.js');
       expect(activeSmokeSpecNames).toContain('timelapse-error-placement.spec.js');
 

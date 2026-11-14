@@ -215,7 +215,7 @@ retain cards rather than show a branding screen. Browser regression evidence che
 successful request, decoded natural dimensions, 128px rendered bounds and unobstructed paint while
 the foreground request remains pending at desktop, 390px and 320px.
 
-The header's independent responsive 72–88px **Gaia — Overview** native anchor preserves selected date and active
+The header's independent **Gaia — Overview** anchor (72–88px; 44px minimum when cramped) preserves selected date and active
 enclosure, removes Settings/Timeline-only URL parameters, and shares sidebar report-generation and
 dirty-Settings confirmation. Cancellation changes neither URL nor draft/state. Modified/new-tab
 activation remains native; successful same-tab navigation focuses the Overview heading. An open

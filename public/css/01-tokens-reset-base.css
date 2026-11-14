@@ -25,7 +25,9 @@
      fine-pointer height of the small tier. The default tier reuses --touch-target-min. */
   --line-height-button: 1.2;
   --control-height-small: 36px;
-  --header-brand-size: clamp(72px, 8vw, 88px);
+  --header-brand-preferred-size: clamp(72px, 8vw, 88px);
+  --header-brand-size: var(--header-brand-preferred-size);
+  --header-copy-min-width: 14rem;
   /* Header geometry is measured by the enclosure controls, not a fixed nav offset. */
   --navigation-sticky-top: calc(var(--app-header-height, 0px) + var(--space-2));
   --navigation-tab-min-width: 3.5rem;
