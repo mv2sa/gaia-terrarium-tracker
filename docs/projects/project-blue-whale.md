@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Default-off destination-copy code is deployed in verified 3.16.24; live targets, adoption and later recovery milestones remain held."
-current: "C08-a's reviewed combined-failure correction is integrated with Timelapse Storage and test maintenance for one release candidate."
-next: "Complete combined focused checks, independent review and one exact full gate before source delivery and the approved app-only rollout."
-updated: "2026-11-14"
+availability_note: "Default-off destination-copy code remains on verified 3.16.24; C08-a correction is source-delivered but rollout is held."
+current: "C08-a correction is merged and its 3.16.25 artifact verified; native cutover remains blocked before mutation."
+next: "Complete only C08-a's reviewed rollout with fresh authority; keep C08-b, live data/key/destination, scheduling and retention holds."
+updated: "2026-11-15"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11213,3 +11213,41 @@ commands are unstarted. The C08-a source and its capacity/lock assertions are no
 address those unrelated guard failures. Both guard repairs pass their complete focused suites
 and independent review, with identical ordered/generated CSS bytes. The failed run is retained;
 the corrected combined candidate requires fresh complete exact acceptance before delivery.
+
+## C08-a source/release verified; rollout and operational holds retained (2026-11-15)
+
+The combined application source merges in PR #1091 as
+`7699060a1a250b9b70656f820386719122e75996`, tree `e2c92824b0eb711f9ceea9085a60916ff2b32b7d`.
+Exact run `94270bf7-9c19-4b3d-a245-8c2bcd4dfb83` passes all 43 commands, including every blocking
+browser/visual command, with actual independent review of the accepted source. The C08-a correction
+and its existing capacity/lock/combined-failure contracts are not weakened to obtain acceptance.
+Earlier failed or aborted evidence remains preserved.
+
+PR #1092 reserves **3.16.25** for that application revision. Both registry namespaces and runnable
+architectures are independently verified at immutable index
+`sha256:3132a296a471f8b02c567a11963859380b51bd7dd32b5f1146b17944260c72a9`.
+This is source and release evidence, not application deployment. Host diagnostic source in PR #1094
+does not replace the application revision or imply a new image/version.
+
+One qualified read-only deployment plan receives positive source/target compatibility evidence,
+independent review and fresh app-only authorization. Its first apply refuses before authority
+consumption, environment replacement or app start. Run `2696826f-89c6-47b4-b352-8d4fe86fd01d` reports
+target-leg final revalidation, `metadata-mtime-mismatch`, role `authority-wal`. That is an existing
+stability-predicate refusal, not a writer/corruption diagnosis or a failure of C08-a backup logic.
+Parent verifies unused approval, no journal/preimage, unchanged environment and the original healthy
+**3.16.24** runtime. The conditionally permitted additional attempt is not admitted after approval
+expiry; no second native apply, authorization extension, state deletion or replacement is performed.
+
+| C08-a delivery boundary | Latest state |
+| --- | --- |
+| Combined source acceptance and review | Complete for the exact accepted application source; earlier failures are retained. |
+| Source merge and immutable release | Complete: attributable PR #1091, canonical reservation and independently verified 3.16.25 artifact. |
+| C08-a application rollout | Blocked and unperformed; the correction is not claimed deployed. |
+| Remaining C08 and operational cards | Unchanged holds; C08-b and later data/key/destination/scheduling/retention work are not reopened. |
+
+Availability remains **partial**: default-off destination-copy code was already deployed in verified
+3.16.24, while the newly source-delivered correction awaits a fresh reviewed rollout path. This does
+not make all of C08 or Blue Whale complete. No live destination activation/adoption, recovery/rehearsal,
+key operation, scheduling, destructive retention, writer pause or database/WAL repair is performed.
+All live-data and C20 operational holds remain binding. Documentation-only closeout is neither an
+application receipt nor deployment, backup/restore or keeper-acceptance authority.
