@@ -2,11 +2,11 @@
 project: "Timelapse Storage"
 description: "Earlier storage refusal and explicit smaller-render recovery without losing source photos."
 status: active
-availability: "unimplemented"
-availability_note: "Existing storage guards remain; earlier assessment and smaller-render recovery are not delivered."
-current: "The reviewed, Owner-preview-approved storage change is integrated with BW-C08-a and test maintenance for one release candidate."
-next: "Complete combined focused checks, exact full acceptance and independent review, then source delivery and the approved app-only rollout."
-updated: "2026-11-14"
+availability: "current"
+availability_note: "Approved storage feedback and smaller-render recovery are source-merged; rollout remains held on healthy 3.16.24."
+current: "The approved Timelapse storage change is source-merged; immutable 3.16.25 is published but deployment remains blocked."
+next: "Obtain fresh reviewed rollout authority, then separate Owner UI checks; keep #1087 open and preserve originals and the prior video."
+updated: "2026-11-15"
 ---
 
 # Timelapse Storage — execution tracker
@@ -334,3 +334,46 @@ identical; no UI behavior, rule, copy, cascade, baseline or budget changes. Pare
 58 cases in the three complete guard suites plus build/bundle, CSS/JS lint, size and hygiene.
 Independent review approves the repairs; the Owner-approved preview remains applicable to the
 unchanged rendered bytes. Complete revised-candidate acceptance remains required.
+
+### TS-04 source delivered, rollout held (2026-11-15)
+
+The combined application source merges in PR #1091 as
+`7699060a1a250b9b70656f820386719122e75996`, tree `e2c92824b0eb711f9ceea9085a60916ff2b32b7d`.
+Exact combined run `94270bf7-9c19-4b3d-a245-8c2bcd4dfb83` passes all 43 commands, including every
+browser/visual command, and actual independent source review approves the accepted tree. The
+Owner-preview-approved Timelapse bytes remain unchanged; source qualification is not physical acceptance.
+
+PR #1092 reserves **3.16.25** for that application revision. Both registry namespaces and runnable
+architectures are independently verified at immutable index
+`sha256:3132a296a471f8b02c567a11963859380b51bd7dd32b5f1146b17944260c72a9`.
+The later host deployment-diagnostic source in PR #1094 does not change this image's version or
+application revision, and no new build or version is implied by that tooling refinement.
+
+A newly qualified read-only deployment plan establishes positive source/target compatibility and
+receives independent review and fresh app-only authorization. Its first apply refuses before
+authority consumption, environment replacement or app start: target-leg final verification reports
+`metadata-mtime-mismatch`, role `authority-wal`, in run `2696826f-89c6-47b4-b352-8d4fe86fd01d`.
+This names a failed stability predicate, not a corruption or writer-identity diagnosis. The original
+healthy **3.16.24** application and environment remain unchanged. The conditionally permitted
+additional attempt is not admitted because the unused approval has expired; no second apply runs
+and no authorization/state workaround is performed.
+
+| Delivery milestone | Latest state |
+| --- | --- |
+| TS-03 exact source acceptance and review | Complete for the combined accepted source, without changing approved UI or preservation contracts. |
+| TS-04 source and immutable release | Complete: attributable application merge, canonical reservation and verified 3.16.25 artifact. |
+| TS-04 application rollout | Blocked and unperformed; live remains 3.16.24 pending a fresh reviewed authorization path. |
+| TS-05 keeper acceptance | Pending separate Owner checks after an authorized, verified rollout; #1087 remains open. |
+
+Implementation availability in the index is source-backed **current**, explicitly not a deployment
+claim. After a future verified rollout, the Owner's read-only checks remain:
+
+1. Confirm the approved Timelapse panel ends at **Storage details** with the intended guidance.
+2. Passively open the existing mode/date controls and confirm no render begins automatically.
+3. Confirm existing source photos and the prior successful video remain accessible without deleting,
+   replacing or rendering anything.
+4. Confirm the running release identity, then record separate UI acceptance or an explicit issue disposition.
+
+No automatic daily job, scheduling, live disk-filling fault, retention change, migration or source
+photo/video deletion is performed. Original selection controls, earlier refusal and preservation
+contracts remain fixed; unrelated backup/key/adoption and C08-b holds are not lifted.
