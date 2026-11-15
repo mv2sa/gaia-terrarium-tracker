@@ -3,9 +3,9 @@ project: "Timelapse Storage"
 description: "Earlier storage refusal and explicit smaller-render recovery without losing source photos."
 status: active
 availability: "current"
-availability_note: "Approved storage feedback and smaller-render recovery are source-merged; rollout remains held on healthy 3.16.24."
-current: "The approved Timelapse storage change is source-merged; immutable 3.16.25 is published but deployment remains blocked."
-next: "Obtain fresh reviewed rollout authority, then separate Owner UI checks; keep #1087 open and preserve originals and the prior video."
+availability_note: "Approved storage feedback and smaller-render recovery are deployed in verified 3.16.25; physical Owner UI acceptance remains."
+current: "3.16.25 rollout is verified healthy; approved Timelapse storage feedback and recovery are deployed, with Owner UI checks pending."
+next: "Owner read-only panel, mode/date and photo/video checks plus issue disposition; keep #1087 open and preserve all original-media and operational holds."
 updated: "2026-11-15"
 ---
 
@@ -377,3 +377,36 @@ claim. After a future verified rollout, the Owner's read-only checks remain:
 No automatic daily job, scheduling, live disk-filling fault, retention change, migration or source
 photo/video deletion is performed. Original selection controls, earlier refusal and preservation
 contracts remain fixed; unrelated backup/key/adoption and C08-b holds are not lifted.
+
+### TS-04 deployed and verified; TS-05 Owner checks remain (2026-11-15)
+
+The separately authorized fresh guarded cycle preserves every earlier plan/state/failure byte and
+the original qualified implementation, mount/ACL, environment/render, image and compatibility
+boundaries. Its new exact plan receives actual independent review before fresh app-only consent.
+Native approval, the first apply and a separate verify all exit 0; the permitted second attempt is
+not used. No earlier failed or expired operation is relabeled successful, extended or replayed.
+
+Parent verifies the current application is healthy on **3.16.25**, revision
+`7699060a1a250b9b70656f820386719122e75996`, data format **2**, immutable index
+`sha256:3132a296a471f8b02c567a11963859380b51bd7dd32b5f1146b17944260c72a9`.
+The verified journal, consumed approval and native verification match the exact retained plan and
+platform/config identities. Runtime remains non-root `10001:10001`, with nine unchanged bind mappings,
+host port 3003 and MTU 1280. Only the image reference changes in the environment; the actual prior
+3.16.24 image/config and private environment preimage are retained as separately authorized rollback
+evidence. All old failure and expiry records remain intact.
+
+The approved storage feedback and smaller-render recovery are now deployed. The existing panel,
+mode/date controls and source-media preservation behavior have not been altered since their accepted
+source and preview. No automatic render, live storage-filling fault, source photo/video deletion,
+retention/scheduling change, migration or unrelated backup/key/adoption action is performed.
+
+| Final feature boundary | State |
+| --- | --- |
+| TS-04 source/release/application rollout | Complete: accepted source, verified immutable artifact, fresh reviewed authorization, native apply and separate verification. |
+| TS-05 physical/UI acceptance | Pending the Owner's read-only panel/control/original-media checks above; deployment health does not substitute for them. |
+| Issue #1087 | Remains open until Owner acceptance or an explicit alternate disposition. |
+| Broader operational work | Original-media, backup/key/adoption, C08-b, scheduling and retention holds remain unchanged. |
+
+Project status remains active solely for those separate Owner checks/disposition; source-backed
+current availability now also has verified deployment evidence. The primary peer checkout remains
+explicitly untouched. No new render is needed to perform the passive acceptance checks.
