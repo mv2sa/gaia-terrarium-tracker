@@ -1,12 +1,12 @@
 ---
 project: "Test Artifact Lifecycle"
 description: "Owned fixture teardown, bounded integration scheduling, and startup-failure diagnostics."
-status: active
+status: complete
 availability: "not-applicable"
 availability_note: "Test-fixture maintenance only; no application, host configuration, or automatic artifact collector changes."
-current: "Teardown and scoped scheduling fixes are implemented; bounded startup diagnostics await final combined acceptance."
-next: "Complete the revised combined full gate and reviewed source/app delivery; preserve operational holds."
-updated: "2026-11-14"
+current: "Reviewed fixture teardown, bounded diagnostics and scheduling fixes passed complete acceptance and merged in combined PR #1091."
+next: "Normal maintenance only; retain failure evidence and the qualified delivery context until the remaining combined release work settles."
+updated: "2026-11-15"
 ---
 
 # Project Test Artifact Lifecycle
@@ -129,3 +129,31 @@ recovery spec. A cohesive CSS suffix moves into a consecutive partial without ch
 bytes, cascade order or generated stylesheet. Parent passes all **58 cases in the three complete
 guard suites**, build/bundle, CSS/JS lint, size and hygiene checks; independent review approves the
 bounded corrections. The revised candidate still requires its own complete exact gate.
+
+## Maintenance closeout (2026-11-15)
+
+The final combined candidate `385df4f2c48182764c48dc6df77cc845e2c6f3a9`, tree
+`e2c92824b0eb711f9ceea9085a60916ff2b32b7d`, passes all **43 canonical commands**, including
+all four browser and all four visual commands, in exact run
+`94270bf7-9c19-4b3d-a245-8c2bcd4dfb83`. Node reports **22,410 passing tests** and 1,231 passing
+suites, with 36 existing test skips and nine skipped suites disclosed. The conditional native-engine
+case remains outside this qualification; no skip or earlier failed run is relabeled as a pass.
+
+Independent review approves the actual final source and its protected receipt without material
+findings. Normal source delivery then merges **PR #1091**
+as application revision `7699060a1a250b9b70656f820386719122e75996`, with the exact accepted tree
+and sole parent `d597a8ed1aeeaa711fda9323eb64caa590d49907`. The fixture regression, scoped
+scheduling envelopes and bounded diagnostics are delivered; this source-only maintenance project
+requires no separate application rollout.
+
+| Maintenance milestone | Final state | Evidence |
+| --- | --- | --- |
+| Await owned fixture shutdown | Complete | Public harness regressions and complete exact acceptance pass; failed shutdown retains its roots. |
+| Bounded integration scheduling and diagnostics | Complete | Assertions, product timing contracts and native exclusions remain unchanged; pending/rejected probe cases pass. |
+| Integration, review and source delivery | Complete | Exact 43-command run, independent receipt-bound review and verified PR #1091 merge. |
+
+The related Timelapse Storage and Blue Whale trackers own their application rollout and remaining
+acceptance; this closeout does not claim that deployment has occurred. Retained failure artifacts,
+receipts, qualified delivery context and dirty or unmerged peer checkpoints remain preserved.
+No automatic shared-cache collector, Docker image deletion, operational hold removal, or broader
+test-producer cleanup is introduced or claimed.
