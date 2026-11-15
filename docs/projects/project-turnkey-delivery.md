@@ -1,11 +1,11 @@
 ---
 project: "Turnkey Delivery"
 description: "Reliable, efficient repository-owned validation, source delivery and image-only rollout tooling."
-status: active
+status: complete
 availability: "current"
 availability_note: "Repository-owned setup, receipt-aware source delivery, release identity planning and image-only deployment commands are implemented."
-current: "Diagnostic source is merged and qualified; the target authority-WAL guard refused cutover before mutation."
-next: "Obtain fresh Owner-approved planning and authorization for 3.16.25; preserve guard fidelity, expired state and all unrelated holds."
+current: "Fresh guarded 3.16.25 rollout succeeded on its first attempt and passed separate native verification; delivery tooling and diagnostics are complete."
+next: "Owner read-only Timelapse checks remain in the feature tracker; retain rollback/evidence and all unrelated operational holds."
 updated: "2026-11-15"
 ---
 
@@ -386,3 +386,36 @@ extension, deletion or a substituted authorization.
 No writer pause, database/WAL repair, guard relaxation, new image/version, automatic Timelapse render
 or source-media deletion is performed. Backup/key/adoption, C08-b, scheduling, retention and other
 operational holds remain unchanged. Source-only tracker delivery is not deployment or keeper acceptance.
+
+### TD-04 complete: fresh guarded 3.16.25 rollout (2026-11-15)
+
+The Owner authorizes one separate fresh plan/review cycle while preserving the expired earlier state.
+New plan `b0043a7d163745ca9320ef4964ab490c1aebf78267fa93a635ee9341b8bcc4dc` retains the unchanged
+qualified implementation and every original daemon/tooling, profile, mount/ACL, environment/render,
+image, semantic-compatibility and health boundary; only its private state directory differs.
+Actual new independent review approves the exact retained plan without rebinding the earlier report.
+
+Fresh just-in-time app-only consent explicitly bounds normal attempts before issuing a new approval.
+Native approval, the **first apply**, and a **separate verify** all exit 0. No second attempt runs.
+Parent inspects the consumed approval, verified journal, exact plan/implementation/image identities,
+private environment preimage and current runtime rather than relying on a process summary.
+
+The application is healthy on **3.16.25**, revision
+`7699060a1a250b9b70656f820386719122e75996`, data format **2**. Runtime user remains `10001:10001`;
+all nine bind mappings, host port 3003 and MTU 1280 remain unchanged. Native verification enforces
+actual mounted-root and envelope checks. The environment replacement changes only the immutable
+image reference; every other byte is preserved. The actual **3.16.24** source image/config and private
+preimage remain rollback evidence, not a new-image namespace alias or automatic rollback permission.
+
+| Final delivery boundary | State |
+| --- | --- |
+| TD-04 repository-owned source/release/application handoff | Complete: reviewed/gated source, verified immutable artifact, explicit fresh authorization, native apply and separate verification. |
+| Snapshot diagnostic refinement | Complete: qualified/source-delivered and exercised at the real target-WAL refusal boundary without changing the guard. |
+| Earlier refused/expired cycle | Preserved byte-for-byte; it remains failed/unadmitted, not rewritten as successful or refunded authority. |
+| Physical feature acceptance | Separate Owner work in Timelapse Storage; healthy deployment does not close #1087. |
+
+The earlier WAL-mtime refusal and Reports timing spike remain historical observations, not invented
+writer/corruption diagnoses. No guard, workload, timing requirement, writer schedule, live key/data,
+destination/adoption, C08-b or retention hold is changed to obtain success. The primary peer checkout
+is explicitly preserved. This delivery project is complete; feature acceptance and unrelated held
+operations retain their own authority boundaries.
