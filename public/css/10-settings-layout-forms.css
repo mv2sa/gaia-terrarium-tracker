@@ -270,7 +270,8 @@
   justify-content: space-between;
   gap: var(--space-4);
 }
-.timelapse-controls-panel > div:first-child { display: grid; gap: var(--space-4); min-width: 0; }
+#timelapse-settings-section .settings-section-title { min-width: 0; overflow-wrap: anywhere; }
+.timelapse-controls-panel > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 /* These are native links with button chrome. Leave ordinary text links untouched. */
 .timelapse-controls-panel a.btn { text-decoration: none; }
 .timelapse-intro { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
@@ -287,7 +288,7 @@
   background: var(--card-bg);
   cursor: pointer;
 }
-.timelapse-toggle-copy { display: grid; gap: var(--space-1); min-width: 0; }
+.timelapse-toggle-copy { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .timelapse-toggle-copy strong { font-size: var(--text-sm); color: var(--text-primary); }
 .timelapse-toggle-copy small,
 .timelapse-range > small { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
@@ -302,9 +303,9 @@
 .timelapse-range-grid input,
 .timelapse-controls-panel select { min-width: 0; width: 100%; min-height: var(--touch-target-min); }
 .timelapse-range-grid input { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--card-border); border-radius: var(--radius-input); padding: var(--space-2); color: var(--text-primary); font: inherit; }
-.timelapse-actions-stack { display: grid; gap: var(--space-4); min-width: 0; }
+.timelapse-actions-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 .timelapse-actions-stack > .btn { white-space: normal; text-align: center; }
-.timelapse-player-card { display: grid; gap: var(--space-3); min-width: 0; }
+.timelapse-player-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .timelapse-player-shell { aspect-ratio: 16 / 9; background: #050d05; border: 1px solid var(--card-border); border-radius: var(--radius-md); overflow: hidden; }
 .timelapse-player { display: block; width: 100%; height: 100%; }
 .timelapse-player-details { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -345,20 +346,32 @@
     min-width: var(--touch-target-min);
   }
 }
-.timelapse-threshold-controls { display: grid; gap: var(--space-3); padding: var(--space-3); background: rgba(0, 0, 0, 0.15); border: 1px solid var(--card-border); border-radius: var(--radius-md); }
-.timelapse-slider-row { display: grid; gap: var(--space-1); }
+.timelapse-threshold-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); background: rgba(0, 0, 0, 0.15); border: 1px solid var(--card-border); border-radius: var(--radius-md); }
+.timelapse-slider-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .timelapse-filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .timelapse-filter-name { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); cursor: pointer; }
 .timelapse-slider-row > label { font-size: var(--text-xs); color: var(--text-primary); display: flex; justify-content: space-between; align-items: baseline; }
+.timelapse-slider-row > label > span:first-child { min-width: 0; }
 .timelapse-slider-val { font-weight: 600; color: var(--forest-light); font-variant-numeric: tabular-nums; }
 .timelapse-slider-row small { font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.4; }
 .custom-range { width: 100%; accent-color: var(--forest-light); cursor: pointer; min-height: 28px; }
 .custom-range:disabled { cursor: not-allowed; opacity: 0.5; }
-.timelapse-saved-videos-row { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
-.timelapse-video-select-group { display: flex; gap: var(--space-2); align-items: center; width: 100%; }
-.timelapse-video-select-group select { flex: 1; min-width: 0; width: auto; }
-.timelapse-video-select-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
+.timelapse-saved-videos-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.timelapse-video-select-group { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; width: 100%; }
+.timelapse-video-select-group select { flex: 1 1 10rem; min-width: 0; width: auto; }
+.timelapse-video-select-group .btn { width: auto; max-width: 100%; flex-shrink: 0; white-space: normal; }
 .timelapse-render-status { display: inline-flex; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.timelapse-storage-recovery { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-4); background: var(--card-bg); border: 1px solid var(--card-border); border-left: 3px solid var(--accent-warning); border-radius: var(--radius-md); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.timelapse-storage-recovery p, .timelapse-storage-recovery dl { margin: 0; }
+.timelapse-storage-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-3); }
+.timelapse-storage-recovery dt { color: var(--text-secondary); font-size: var(--text-xs); }
+.timelapse-storage-recovery dd { margin: var(--space-1) 0 0; font-variant-numeric: tabular-nums; }
+.timelapse-storage-details { border-top: 1px solid var(--card-border); }
+.timelapse-storage-details summary { display: list-item; min-height: var(--touch-target-min); padding: var(--space-3) 0; cursor: pointer; }
+.timelapse-storage-details dl { display: grid; gap: var(--space-2); }
+.timelapse-storage-details dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+.timelapse-storage-details dd { margin: 0; }
+.timelapse-storage-details p { margin-top: var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); }
 .timelapse-source-coverage { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--card-bg); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .timelapse-source-coverage > strong { color: var(--forest-light); }
 .timelapse-source-coverage p, .timelapse-source-coverage dl { margin: 0; }
@@ -718,82 +731,4 @@
 .form-group .custom-select:focus {
   border-color: var(--control-focus-color);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--control-focus-color) 15%, transparent);
-}
-
-/* PB-02c follow-up: single-line Settings form controls truncate over-long values with an
-   ellipsis instead of hard-clipping mid-word. Scoped to input/select elements only, so
-   textareas and multi-line description fields (which share the `.form-group textarea` rule and
-   the `.form-control.tall`/`.compact-area` variants) keep wrapping. A focused input still
-   scrolls to the caret, so the full value stays editable. */
-.form-group input[type="text"],
-.form-group input[type="date"],
-.form-group input[type="number"],
-.custom-select,
-input.form-control,
-input.form-control-sm,
-select.form-control,
-select.form-control-sm {
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.settings-check-row {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
-.support-diagnostics-note {
-  margin-top: var(--space-3);
-}
-
-.add-terrarium-panel {
-  border: 1px solid rgba(76, 175, 80, 0.22);
-  border-radius: 12px;
-  background: rgba(76, 175, 80, 0.05);
-  padding: var(--space-3-5);
-}
-
-.add-terrarium-panel h4 {
-  color: var(--forest-light);
-  margin: 0 0 var(--space-2-5);
-}
-
-.sensor-assignment-actions {
-  display: flex;
-  margin-top: var(--space-3-5);
-  gap: var(--space-2-5);
-  flex-wrap: wrap;
-}
-
-.terrarium-remove-panel {
-  margin-top: var(--space-4-5);
-  max-width: 420px;
-}
-
-/* Project Redline — shared accessible form-validation indication (issue #286).
-   The form-validation utility (public/app/core/form-validation.js) adds `.field-invalid`
-   + aria-invalid="true" to a failing control and renders an inline `.field-error` message.
-   The danger indication uses `!important` (like `.hidden`) so it wins over per-field focus
-   and border rules; keyboard focus stays visible via a layered focus ring. */
-.field-invalid {
-  border-color: var(--accent-danger) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-danger) 30%, transparent) !important;
-}
-
-.field-invalid:focus-visible {
-  outline: 2px solid var(--accent-danger);
-  outline-offset: 2px;
-}
-
-.field-error {
-  display: block;
-  margin-top: var(--space-1);
-  color: var(--accent-danger);
-  font-size: var(--text-xs);
-  line-height: 1.35;
 }

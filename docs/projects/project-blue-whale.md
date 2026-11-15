@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Default-off destination-copy code is deployed in verified 3.16.24; live targets, adoption and later recovery milestones remain held."
-current: "C09/header code is deployed in healthy 3.16.24 with destinations disabled; native verification and exact running asset hashes pass."
-next: "Owner read-only header acceptance; keep destination configuration, live keys, adoption and unrelated operational holds pending separate approval."
+current: "C08-a's reviewed combined-failure correction is integrated with Timelapse Storage and test maintenance for one release candidate."
+next: "Complete combined focused checks, independent review and one exact full gate before source delivery and the approved app-only rollout."
 updated: "2026-11-14"
 ---
 
@@ -10998,3 +10998,218 @@ documentation-only acceptance; it does not rerun or mint application qualificati
 C09 code delivery is now verified **default-off**. It does not configure or adopt a live destination,
 use real keys, prove an off-host backup or independent physical fault domain, authorize provider or
 hardware operations, migrate records, lift later C08/C20 holds or establish physical Owner acceptance.
+
+## C08-a requalification: combined-failure correction checkpoint (2026-11-14)
+
+The Owner confirms the bounded verification-first C08-a plan and switches to Build, explicitly
+requiring a stop **before commit and full CI**. The clean isolated branch
+`plan/blue-whale-c08a-restore-capacity` starts at
+`d597a8ed1aeeaa711fda9323eb64caa590d49907`. Existing C08-a delivery in 3.15.0 and C08-b delivery in
+3.16.21 remain delivered; the older bounded-session document's first-implementation recommendation
+is historical. This checkpoint does not rebuild either card or dispatch a successor.
+
+The Owner separately **reports header validation passed**. No authenticated-HTTP response-byte,
+physical device, browser, viewport or screen-reader procedure is inferred from that report. Earlier
+runtime/image evidence and its original limitations above remain unchanged. Live destination
+configuration, real keys/data, adoption, scheduling and unrelated operational holds remain.
+
+Parent baseline acceptance passes **175 capacity tests across nine suites**, then **62 cleanup,
+resource and materializer tests across four suites**, with raw resource-module 100% S/B/F/L.
+An independent source review identifies a combined-failure defect: payload-copy `ENOSPC` plus
+owned-partial cleanup failure becomes an unclassified `AggregateError`, so the interrupted journal
+records `RESTORE_FAILED` and the managed capacity lock is released despite remaining partial output.
+Parent independently reproduces those exact classification/lock outcomes with generated files;
+source and unrelated sentinel bytes remain unchanged in that probe.
+
+The only production correction is in `lib/backup-recovery/resources.js`: existing source-read/close
+and copy/cleanup aggregate errors now preserve the original primary error as `cause` and retain its
+`code`, while retaining all secondary error objects. Single failures retain their original identity.
+The capacity adapter, shared assessor, service, materializer, ownership checks, quotas, uncertainty
+policy and phase-pool accounting remain unchanged. A secondary cleanup `ENOSPC` cannot promote an
+unrelated `EIO` or cancellation primary into a disk-full failure.
+
+Before the correction, **seven selected regression cases fail** on the unchanged production source,
+including the generated profile and media copy paths. After correction, the integrated focused
+command passes **243 tests across 13 suites, zero skips**, with raw **100% statements, branches,
+functions and lines** for `backup-capacity-preflight.js`, `backup-recovery/capacity.js` and the changed
+`backup-recovery/resources.js`. Profile/media cases retain the exact owned lock, interrupted
+disk-full journal and four-byte partial, preserve every extracted source file and an unrelated
+sentinel, then complete an explicit same-job retry and release the lock. Resource cases cover nested
+source-close/cleanup faults, unrelated primary failures and a falsey primary cause.
+
+The exact focused selection and coverage policy are:
+
+```sh
+"$NODE" "$JEST" --rootDir "$PWD" --runInBand --no-cache --coverage \
+  --coverageDirectory="$EVIDENCE/integrated-coverage" \
+  --coverageReporters=text --coverageReporters=json \
+  --collectCoverageFrom=lib/backup-capacity-preflight.js \
+  --collectCoverageFrom=lib/backup-recovery/capacity.js \
+  --collectCoverageFrom=lib/backup-recovery/resources.js \
+  --coverageThreshold='{"global":{"statements":100,"branches":100,"functions":100,"lines":100}}' \
+  --json --outputFile="$EVIDENCE/integrated-results.json" --runTestsByPath \
+  tests/backup-capacity-preflight.test.js tests/backup-capacity-preflight-identity.test.js \
+  tests/routes-backup-capacity-preflight.test.js tests/backup-capacity-pools.test.js \
+  tests/backup-recovery-restore-capacity.test.js \
+  tests/backup-recovery-restore-capacity-accounting.test.js \
+  tests/backup-recovery-restore-capacity-service.test.js \
+  tests/backup-recovery-restore-capacity-failures.test.js \
+  tests/backup-recovery-restore-capacity-regressions.test.js \
+  tests/backup-recovery-resources.test.js tests/backup-recovery-resources-safety.test.js \
+  tests/backup-recovery-materialize.test.js tests/backup-recovery-materialize-files-safety.test.js
+```
+
+Here `NODE` is the borrowed pinned Node **22.22.1**, `JEST` is borrowed Jest **30.4.2**, and
+`NODE_PATH` points to that borrowed dependency tree. Candidate/borrowed lockfile SHA-256 matches
+`def67d6607356b82c30b5c157e506f9a7eb2b7cde93e3a663745de653f330afc`; generated SQLite fixtures use
+better-sqlite3 **12.11.1**. Commands run under umask 022 with a private generated `TMPDIR`; private
+reports retain exact invocations, exit statuses, source hashes and raw coverage. These are borrowed-
+dependency focused diagnostics, **not an exact full-gate receipt**. No native Restic or physical
+storage acceptance is claimed; no qualified generated-test engine was established in bounded recon.
+
+The first reviewer could not start because its provider pool was unavailable; the independent oracle
+supplied the actual source review. Fixer dispatch was rejected before a writer started because its
+configured variant was unavailable; parent made the bounded correction directly. No model chain,
+provider configuration, cooldown or safety budget was changed. Independent correction review and
+cheap source/document checks remain pending at this entry's construction checkpoint.
+
+One nonblocking test follow-up is retained: the existing progress-key accounting case does not
+exercise a failed copy whose partial cleanup succeeds before a low-space retry. The review does not
+establish that this conservative lower bound violates policy; no demand-policy change is included.
+No C08-b, encryption, scheduling, C09 writes/activation, live database/credentials/data, host operation,
+commit, full CI, PR/merge, publication, deployment or new delivery acceptance is authorized or claimed.
+
+### Final focused verification and independent correction approval
+
+Independent correction review **approves with no material findings**. It inspects actual production,
+regression and documentation diffs plus the retained RED/GREEN artifacts; it does not execute tests
+or claim native/physical acceptance. Parent then verifies the complete final source manifest and
+the already completed final-byte focused rerun: **243/243 tests across 13 suites, zero skips, exit 0**,
+with raw **100% S/B/F/L** in each of the three declared modules. The final rerun includes the small
+test-hygiene correction: record continuity presence at every actual media write, then assert all
+observations are false outside the callback, retaining the nonzero-write assertion. No premise,
+deadline, quota, coverage denominator, assertion requirement or gate policy is weakened.
+
+Final raw resource source SHA-256 is
+`15d04e7b2183116998f125c0a53364195009ae58ccff3f1f0e760dc7c7f0de9d`;
+final focused results SHA-256 is
+`1d56b69e4baf739fc3770e09ed2a9d3296d7616f4227404c82643cf30e6d2172`;
+final raw coverage SHA-256 is
+`ea9787a0b9fb11294899089ebe5af3cb30705397d46c5b76ed44f1bd7b81483e`.
+The final invocation uses the command above with `final-coverage` and `final-results.json` report
+names instead of the earlier `integrated` names; all selection and coverage flags remain identical.
+
+Focused source ESLint passes with the candidate's byte-identical config, and selected test-source
+lint passes both changed tests and their static helper closure (five files total) with zero diagnostics. File size,
+complexity, architecture, observation-write protection, coverage-ignore and explicit test-hygiene
+checks pass. No changed file introduces a size warning; unrelated existing soft warnings are not
+new exceptions. Documentation metadata/index and size checks pass, and historical tracker body
+preservation is checked separately. Final documentation refresh is source-only; it does not change
+the tested production/test bytes or create a release receipt.
+
+**Stopped at the Owner-requested uncommitted checkpoint before commit/full CI.** All five changed
+paths remain on the same isolated branch for inspection. No commit, full gate, source publication,
+merge, deploy, live operation or further card is performed. The next delivery phase requires separate
+Owner approval and its normal exact-candidate gate/review/source-delivery checks; extensive Owner
+and physical acceptance remain separate from this focused outcome.
+
+## C08-a source delivery authorized (2026-11-14)
+
+The Owner subsequently requests **"Get it merged"**, superseding the preceding stop-before-commit/
+full-CI hold for this exact bounded correction. Normal worktree-private preparation, the complete
+exact-candidate local gate, identity-scoped commit/push, independent exact-head review, PR/merge,
+remote merged-source verification and safe owned cleanup are authorized. This is source delivery
+only: no release reservation, image publication, deployment, live restart, real keys/data, destination
+activation, scheduling or successor card is included.
+
+Parent preserves the five-path uncommitted checkpoint and refreshes the remote comparison ref;
+both source HEAD and `origin/master` remain `d597a8ed1aeeaa711fda9323eb64caa590d49907`. The primary
+checkout is clean on `master`. The existing independent correction review and final 243-case focused
+evidence remain reusable within their actual source/tooling limits, not as a full-gate receipt.
+One parent integration owner owns preparation, candidate freeze, delivery and tracker/index state.
+No application acceptance, commit, PR, merge or deployment is claimed by this authorization record.
+
+### First exact gate fails in one first-paint smoke case
+
+Run `4094d8fe-4b86-46ba-9154-df20f7c8cfce` on candidate tree
+`a33086b23ad04e5bfe075bfe9acb0c82de876b6e` **fails**, with 38 commands passing, one failing and all
+four visual commands unstarted. All **22,348 Node tests** pass with 36 skips; structure, lint,
+frontend, Python, liveness and the other three browser commands pass. Smoke reports 370 passed,
+one skipped and one failed: the existing delayed-`index.css` first-paint case exceeds its unchanged
+45,000ms test deadline and also reports a truncated/invalid ZIP diagnostic. That observation does
+not establish the timeout's cause or a restore-archive defect.
+
+Native terminal status confirms no live gate owner and certain cleanup. Parent preserves all 20
+retained failure artifacts and the full log before any further run; log SHA-256 is
+`ace82eaaa0dd18e6c83cb5591c4484809425379777845d6bf573dfea1a1e01ed`.
+An isolated designer lane owns diagnosis and any demonstrated test-only correction in the existing
+first-paint spec. No product layout, timeout, assertion requirement, baseline or gate is relaxed.
+The failed full run remains failed; no commit, source delivery or deployment follows from its
+otherwise passing commands. Complete exact acceptance and exact-head independent review remain owed.
+
+The bounded first-paint investigation subsequently completes **without source changes**. The
+original delayed-CSS test passes unchanged, then four concurrent original executions pass with no
+retries, and the complete original first-paint spec passes all four cases. The retained failure
+snapshot places the original timeout after startup, in the existing 42-scenario geometry matrix;
+isolated timing places approximately 2,481ms before geometry and 9,542ms in the matrix/final checks.
+Neither that measurement nor the passing concurrency control establishes the exact timeout or ZIP
+diagnostic cause. No speculative split, UI change, deadline increase or retry policy is included.
+
+Parent independently passes all **four unchanged first-paint cases in 17.1 seconds**, with the
+original 45,000ms per-test deadline, zero retries and the prepared private browser/toolset. The spec
+remains byte-identical to master, SHA-256
+`a1ff5f5358d0c6a7a2c9ea2164eb6a1de9d9bbf5ae34625da76f9e3081248a66`.
+All 20 copied original failure artifacts are verified against their retained-source hashes. A new
+remote refresh still resolves both HEAD and `origin/master` to `d597a8ed1aeeaa711fda9323eb64caa590d49907`.
+The next step is a fresh exact gate, not relabeling the failed run or substituting focused evidence.
+
+### Owner pause supersedes the source-delivery continuation
+
+The Owner subsequently requests **"Lets pause before full ci"**. This supersedes the preceding
+"Get it merged" continuation for further gate/source execution. Attempt two was already running;
+parent verifies its native alive owner and exact enrolled controller before sending one graceful
+`SIGINT`. Run `b8175408-d401-4eab-bb17-17db7d11329f`, on tree
+`277daed990d9f4b45f3a37e87a06edad7e4a84c2`, reaches native terminal **aborted**, with no live owner
+and **cleanupUnknown:false**. The interrupted log is retained with SHA-256
+`3f3b264de9707086cd5cecfbf666d22a7c08828f20dc22e3a8248dc6a68a8b31`.
+
+No successful full-gate receipt, commit, push, PR, merge, release or deployment is claimed.
+The reviewed correction, five-path source/document checkpoint, prepared private toolset and both
+failed/interrupted gate records remain preserved. The unchanged first-paint focused controls do not
+resolve the first gate's timeout or replace full acceptance. Do not restart full CI, continue source
+delivery or select another card without fresh Owner direction. All live-data, destination, key,
+scheduling, deployment and unrelated operational holds remain unchanged.
+
+## C08-a combined application delivery authorized (2026-11-14)
+
+The Owner now explicitly requests combining **Daily Timelapse issue**, test-artifact maintenance
+and **bw-c08-a** into one candidate through full CI and deployment. This supersedes the preceding
+pause only for the bounded C08-a correction and its normal source/application delivery. C08-b is
+not reopened; live recovery or rehearsal, real keys/data, destination activation/adoption,
+scheduling, destructive retention and C20 operational holds remain unchanged.
+
+One parent integration owner verifies the five-file staged checkpoint against its saved patch and
+tree `970f290d0ef8b38203b8f1cb6e9cf2644319b758`, preserving the source worktree and previous failed/
+aborted evidence. The production resource helper and both test files enter the combined candidate
+byte-for-byte; only the shared generated project index and current delivery records are recomposed.
+The original 243-case focused acceptance and independent correction review retain their stated
+limits. Combined focused verification, the complete exact gate including all four visual commands,
+and final candidate-bound independent review remain required; no fresh acceptance or deployment is
+claimed by this integration record.
+
+Combined-candidate focused verification passes **245 tests across the same 13 suites, zero skips**,
+with raw **100% S/B/F/L in all three declared modules**. The first private-SSD replay passed every
+assertion but exposed incidental coverage of the root-owned sticky-directory guard through the old
+`/tmp` ancestry. Two explicit public-API tests now simulate root/non-root sticky ancestry for only
+the owned fixture root, preserve actual bytes and `0700` permissions, and make that coverage
+independent of scratch location. Production code and the 100% threshold are unchanged. Independent
+review approves both the integrated production source and this test-only correction; complete
+exact-candidate acceptance remains pending.
+
+The first combined exact run, `14ce9131-8c8d-418f-a8ec-3365d10e0462`, subsequently fails only two
+Node integration guards: a stale smoke inventory count and a CSS partial over its existing line
+cap. It records 22,408 passing Node cases, two failures and 36 existing skips; browser/visual
+commands are unstarted. The C08-a source and its capacity/lock assertions are not changed to
+address those unrelated guard failures. Both guard repairs pass their complete focused suites
+and independent review, with identical ordered/generated CSS bytes. The failed run is retained;
+the corrected combined candidate requires fresh complete exact acceptance before delivery.

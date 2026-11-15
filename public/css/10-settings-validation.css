@@ -1,0 +1,78 @@
+
+/* PB-02c follow-up: single-line Settings form controls truncate over-long values with an
+   ellipsis instead of hard-clipping mid-word. Scoped to input/select elements only, so
+   textareas and multi-line description fields (which share the `.form-group textarea` rule and
+   the `.form-control.tall`/`.compact-area` variants) keep wrapping. A focused input still
+   scrolls to the caret, so the full value stays editable. */
+.form-group input[type="text"],
+.form-group input[type="date"],
+.form-group input[type="number"],
+.custom-select,
+input.form-control,
+input.form-control-sm,
+select.form-control,
+select.form-control-sm {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.settings-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.support-diagnostics-note {
+  margin-top: var(--space-3);
+}
+
+.add-terrarium-panel {
+  border: 1px solid rgba(76, 175, 80, 0.22);
+  border-radius: 12px;
+  background: rgba(76, 175, 80, 0.05);
+  padding: var(--space-3-5);
+}
+
+.add-terrarium-panel h4 {
+  color: var(--forest-light);
+  margin: 0 0 var(--space-2-5);
+}
+
+.sensor-assignment-actions {
+  display: flex;
+  margin-top: var(--space-3-5);
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.terrarium-remove-panel {
+  margin-top: var(--space-4-5);
+  max-width: 420px;
+}
+
+/* Project Redline — shared accessible form-validation indication (issue #286).
+   The form-validation utility (public/app/core/form-validation.js) adds `.field-invalid`
+   + aria-invalid="true" to a failing control and renders an inline `.field-error` message.
+   The danger indication uses `!important` (like `.hidden`) so it wins over per-field focus
+   and border rules; keyboard focus stays visible via a layered focus ring. */
+.field-invalid {
+  border-color: var(--accent-danger) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-danger) 30%, transparent) !important;
+}
+
+.field-invalid:focus-visible {
+  outline: 2px solid var(--accent-danger);
+  outline-offset: 2px;
+}
+
+.field-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--accent-danger);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}

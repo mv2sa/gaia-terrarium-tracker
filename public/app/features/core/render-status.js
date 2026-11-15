@@ -5,6 +5,7 @@ import { setTimelapsePlayerVisible, updateTimelapsePlayer } from './timelapse-pl
 import { buildTimelapseQualityText } from './timelapse.js';
 import { requirePorts } from '../../core/ports.js';
 import { formatTimelapseStabilization, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
+import { clearTimelapseStorageRecovery, showTimelapseStorageRecovery } from './timelapse-storage-recovery.js';
 
 const REQUIRED_PORTS = [
   'apiPathForTerrarium',
@@ -46,6 +47,7 @@ function state() {
 export function init(ctx, ports, { signal } = {}) {
   const services = requirePorts('render-status', ports, REQUIRED_PORTS);
   if (signal?.aborted) return ctx;
+  if (currentBinding) clearTimelapseStorageRecovery(currentBinding.ctx?.state || defaultAppState);
   featureCtx = ctx;
   featurePorts = services;
   const binding = { ctx, services, signal, request: 0, terrarium: null };
@@ -55,6 +57,7 @@ export function init(ctx, ports, { signal } = {}) {
     signal.addEventListener('abort', () => {
       if (currentBinding !== binding) return;
       currentBinding = null;
+      clearTimelapseStorageRecovery(ctx?.state || defaultAppState);
       clearTimelapseRenderBlock(ctx?.state || defaultAppState);
       setTimelapseControlsLocked(false, ctx?.state);
       attachedDeleteBtn = null;
@@ -113,6 +116,7 @@ export function init(ctx, ports, { signal } = {}) {
 
   if (timelapseVideoSelect && timelapseVideoSelect !== attachedVideoSelect) {
     timelapseVideoSelect.addEventListener('change', () => {
+      clearTimelapseStorageRecovery(state());
       const selectedOption = timelapseVideoSelect.selectedOptions?.[0];
       const selectedFilename = timelapseVideoSelect.value;
       const appState = state();
@@ -251,8 +255,10 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
   if (timelapseRenderStatus) {
     if (statusData.status === 'error') {
       timelapseRenderStatus.hidden = false;
-      timelapseRenderStatus.style.color = 'var(--accent-danger)';
-      timelapseRenderStatus.textContent = `Error: ${statusData.error}`;
+      timelapseRenderStatus.style.color = statusData.storage ? 'var(--accent-warning)' : 'var(--accent-danger)';
+      timelapseRenderStatus.textContent = statusData.storage
+        ? showTimelapseStorageRecovery(statusData.storage, appState) || 'Timelapse generation stopped. Choose Generate to check server space again.'
+        : `Error: ${statusData.error}`;
     } else if (['cancelled', 'canceled'].includes(statusData.status) || statusData.action === 'Generation cancelled.') {
       timelapseRenderStatus.hidden = false;
       timelapseRenderStatus.textContent = 'Generation cancelled. Any previous video is unchanged.';
@@ -294,6 +300,7 @@ export async function checkRenderStatus() {
   syncTimelapseStabilizationPreference(appState);
   const renderStatusTerrarium = appState.activeTerrarium;
   if (binding.terrarium !== renderStatusTerrarium) {
+    if (binding.terrarium !== null) clearTimelapseStorageRecovery(appState, { retire: false });
     binding.terrarium = renderStatusTerrarium;
     syncTimelapseFfmpegLink(binding.services, appState);
     setTimelapsePlayerVisible(false);
@@ -306,6 +313,7 @@ export async function checkRenderStatus() {
   }
   const renderStatusTerrariumEntry = binding.services.getActiveTerrarium();
   if (renderStatusTerrariumEntry?.has_camera === false && !renderStatusTerrariumEntry?.camera_prefix) {
+    clearTimelapseStorageRecovery(appState);
     clearTimelapseRenderBlock(appState);
     setTimelapseControlsLocked(false, appState);
     if (btnGenerateTimelapse) {
@@ -328,7 +336,10 @@ export async function checkRenderStatus() {
     const currentT = binding.services.getActiveTerrarium();
     if (currentT?.has_camera === false && !currentT?.camera_prefix) return;
 
-    if (timelapseDownscaleHd) {
+    if (statusData.status !== 'error' || !statusData.storage) clearTimelapseStorageRecovery(appState, { retire: statusData.status !== 'rendering' });
+    // A previous attempt's settings must not overwrite next-render drafts or recovery choices.
+    const hydrateControls = statusData.status !== 'error' && appState.timelapseEditedScope !== renderStatusTerrarium;
+    if (timelapseDownscaleHd && hydrateControls) {
       timelapseDownscaleHd.checked = Boolean(statusData.downscaleHd);
     }
     const filterSwitches = [
@@ -338,14 +349,14 @@ export async function checkRenderStatus() {
     ];
     for (const [id, key] of filterSwitches) {
       const el = document.getElementById(id);
-      if (el && statusData[key] !== undefined && statusData.mode !== 'daily-best') {
+      if (el && hydrateControls && statusData[key] !== undefined && statusData.mode !== 'daily-best') {
         el.checked = Boolean(statusData[key]);
       }
     }
     // Always resync: this both applies the switches above and guarantees the block stays hidden
     // in Daily Best even while a render status poll is in flight.
     syncFilterControls(appState);
-    if (timelapseCrossfade && statusData.crossfade !== undefined) {
+    if (timelapseCrossfade && hydrateControls && statusData.crossfade !== undefined) {
       timelapseCrossfade.checked = Boolean(statusData.crossfade);
     }
     syncTimelapseFfmpegLink(binding.services, appState);
@@ -380,6 +391,7 @@ export async function checkRenderStatus() {
     // Fail open. A render status we cannot confirm must never pin the unload guard or keep a
     // request in flight forever; the render continues server-side and re-syncs on next visit.
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
+    clearTimelapseStorageRecovery(appState);
     setTimelapsePlayerVisible(false);
     clearTimelapseRenderBlock(appState);
     setTimelapseControlsLocked(false, appState);

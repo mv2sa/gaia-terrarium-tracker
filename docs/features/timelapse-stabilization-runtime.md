@@ -65,7 +65,7 @@ before accepting results and encoding. Unsafe ownership, changed snapshots, and 
 closed rather than rendering from suspect files.
 
 Original and derived allocations share one staging factory and reservation counter. The aggregate
-4 GiB cap and available-space reserve of max(1 GiB, 10%) apply before derived allocation. A lease
+4 GiB cap and [bounded available-space reserve](timelapse-storage.md#bounded-reserve-policy) apply before derived allocation. A lease
 retains its charge until its owned directory is actually removed. Original cleanup owns all child
 leases; repeated or differently ordered cleanup must not release a charge twice.
 

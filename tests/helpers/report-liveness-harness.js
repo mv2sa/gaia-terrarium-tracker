@@ -41,17 +41,7 @@ async function createLivenessHarness(options = {}) {
   const asOfMs = options.asOfMs || Date.now();
   const asOf = new Date(asOfMs).toISOString();
 
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reports-v10-liveness-'));
-  fs.chmodSync(root, 0o700);
-
-  const notesDir = path.join(root, 'notes');
-  fs.mkdirSync(notesDir, { recursive: true, mode: 0o700 });
-  const spoolRoot = path.join(root, 'spool');
-  fs.mkdirSync(spoolRoot, { recursive: true, mode: 0o700 });
-  const authDir = path.join(notesDir, 'auth');
-  fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
-  const encDir = path.join(notesDir, terrariumId);
-  fs.mkdirSync(encDir, { recursive: true, mode: 0o700 });
+  let root = null;
 
   const metrics = {
     opens: 0,
@@ -102,9 +92,42 @@ async function createLivenessHarness(options = {}) {
   let server = null;
   let group = null;
   let mainDb = null;
+  let reportExecutor = null;
   let releaseHeldLatest = null;
 
+  async function cleanupOwnedResources() {
+    if (server?.listening) {
+      server.closeAllConnections();
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+      });
+    }
+    if (reportExecutor) {
+      if (typeof reportExecutor.stop !== 'function') {
+        throw new Error('Report executor stop is unavailable; retaining liveness harness resources.');
+      }
+      await reportExecutor.stop();
+    }
+    if (typeof group?.close === 'function') await group.close();
+    else if (mainDb?.open) await mainDb.close();
+
+    if (v9Fixture?.tempDir) fs.rmSync(v9Fixture.tempDir, { recursive: true, force: true });
+    if (root) fs.rmSync(root, { recursive: true, force: true });
+  }
+
   try {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'reports-v10-liveness-'));
+    fs.chmodSync(root, 0o700);
+
+    const notesDir = path.join(root, 'notes');
+    fs.mkdirSync(notesDir, { recursive: true, mode: 0o700 });
+    const spoolRoot = path.join(root, 'spool');
+    fs.mkdirSync(spoolRoot, { recursive: true, mode: 0o700 });
+    const authDir = path.join(notesDir, 'auth');
+    fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+    const encDir = path.join(notesDir, terrariumId);
+    fs.mkdirSync(encDir, { recursive: true, mode: 0o700 });
+
     v9Fixture = createAuthorityFixture(backingHistoryDays, {
       terrariumId,
       probes,
@@ -235,7 +258,6 @@ async function createLivenessHarness(options = {}) {
 
     const store = createReportLatestStore({ fs, path, notesDir });
 
-    let reportExecutor = null;
     if (options.useRealExecutor !== false) {
       reportExecutor = createReportExecutionGroup({
         fs,
@@ -248,8 +270,8 @@ async function createLivenessHarness(options = {}) {
         dbPath: v9Fixture.dbPath,
         referenceZoneId: includeReference ? referenceId : null,
         dateFactory: () => new Date(asOfMs),
-        fork: trackingFork
-        , heapMb: options.heapMb
+        fork: trackingFork,
+        heapMb: options.heapMb
       });
     }
 
@@ -356,29 +378,14 @@ async function createLivenessHarness(options = {}) {
           releaseHeldLatest = null;
         }
       },
-      async cleanup() {
-        if (server?.listening) {
-          server.closeAllConnections();
-          await new Promise(resolve => server.close(resolve));
-        }
-        if (reportExecutor?.stop) {
-          try { await reportExecutor.stop(); } catch (_) {}
-        }
-        try { if (mainDb?.open) mainDb.close(); } catch (_) {}
-        try { group?.close?.(); } catch (_) {}
-        if (v9Fixture?.tempDir) fs.rmSync(v9Fixture.tempDir, { recursive: true, force: true });
-        try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {}
-      }
+      cleanup: cleanupOwnedResources
     };
   } catch (err) {
-    if (server?.listening) {
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
+    try {
+      await cleanupOwnedResources();
+    } catch (cleanupError) {
+      throw new AggregateError([err, cleanupError], 'Liveness harness setup and teardown failed.', { cause: err });
     }
-    try { if (mainDb?.open) mainDb.close(); } catch (_) {}
-    try { group?.close?.(); } catch (_) {}
-    if (v9Fixture?.tempDir) fs.rmSync(v9Fixture.tempDir, { recursive: true, force: true });
-    try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {}
     throw err;
   }
 }

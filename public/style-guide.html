@@ -419,6 +419,24 @@
         </div>
       </div></div>
     </section>
+    <section class="style-guide-section glass-card" aria-label="Timelapse storage recovery">
+      <h2>Timelapse storage recovery</h2>
+      <p class="section-desc">Synthetic storage checks stay below Generate, separate from saved-video details. The diagnostic ends with Storage details; source mode, custom range and Generate keep their existing controls.</p>
+      <div class="timelapse-actions-stack">
+        <button type="button" class="btn primary full-width"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video</button>
+        <p class="timelapse-render-status">This selection needs more temporary storage.</p>
+        <div class="timelapse-storage-recovery" role="region" aria-label="Example selection storage recovery">
+          <p>Free temporary storage on the server, or choose fewer photos before generating again.</p>
+          <dl class="timelapse-storage-metrics"><div><dt>Available at check</dt><dd>3 GiB</dd></div><div><dt>Free-space reserve</dt><dd>1 GiB</dd></div></dl>
+          <details class="timelapse-storage-details"><summary>Storage details</summary><dl><div><dt>Storage</dt><dd>Temporary storage</dd></div><div><dt>Stopped during</dt><dd>Selecting photos</dd></div><div><dt>Requested temporary allocation</dt><dd>5 GiB</dd></div><div><dt>Logical reservations (not allocated)</dt><dd>0 B</dd></div><div><dt>Temporary staging limit</dt><dd>4 GiB</dd></div></dl><p>Available space is a point-in-time check, not a completion guarantee. Requested bytes describe temporary allocation, not an estimated video size.</p></details>
+        </div>
+        <details class="timelapse-storage-details"><summary>Operator recovery examples</summary>
+          <div class="timelapse-storage-recovery"><strong>Temporary storage needs more free space.</strong><p>Ask the server operator to free temporary storage before trying again. A smaller selection cannot fix the minimum free-space requirement.</p><dl class="timelapse-storage-metrics"><div><dt>Available at check</dt><dd>512 MiB</dd></div><div><dt>Free-space reserve</dt><dd>1 GiB</dd></div></dl></div>
+          <div class="timelapse-storage-recovery"><strong>Video storage could not be checked.</strong><p>Try Generate again to recheck. If this continues, ask the server operator to check storage access. This does not mean the disk is full.</p><dl class="timelapse-storage-metrics"><div><dt>Available at check</dt><dd>Unknown</dd></div><div><dt>Free-space reserve</dt><dd>Unknown</dd></div></dl></div>
+          <div class="timelapse-storage-recovery"><strong>Timelapse cleanup needs attention.</strong><p>Ask the server operator to resolve pending timelapse cleanup before trying again. Changing the photo selection will not resolve cleanup.</p></div>
+        </details>
+      </div>
+    </section>
     <section class="style-guide-section glass-card" aria-label="Timelapse source coverage">
       <h2>Timelapse source coverage</h2>
       <p class="section-desc">Photo selection and encoded video frames are separate. Camera filename clocks preserve their precision without timezone conversion. Available counts are an observed inventory; missing inventory does not erase known video coverage.</p>

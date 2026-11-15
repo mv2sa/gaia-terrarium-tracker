@@ -12,6 +12,9 @@ const { pythonLauncher } = require('../scripts/local-ci/toolset-prepare');
 const { createRequire } = require('module');
 const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
+// Composite real-Git/process/fsync work needs scheduling headroom; this Jest budget is not a product latency contract.
+jest.setTimeout(30000);
+
 let root, toolRoot, dependencyRoot, scratch;
 function installedNpmCli({ selected = process.env.npm_execpath, node = process.execPath } = {}) {
   // npm is a host tool, not a project dependency. npm/npx expose their absolute CLI

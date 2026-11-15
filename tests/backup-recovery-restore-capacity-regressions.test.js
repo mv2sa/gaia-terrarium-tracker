@@ -148,6 +148,70 @@ test('an actual notes atomic-write ENOSPC retains publication and same-job recov
   for (const [relative, bytes] of original) expect(fs.readFileSync(path.join(common.destinationRoot, relative))).toEqual(bytes);
 });
 
+test.each(['resident-profile-authority', 'timelapse'])('combined %s copy and cleanup failure retains the exact capacity lock for same-job recovery', async rootName => {
+  const { common, apply, fixture } = await scenario();
+  const sources = [...fixture.appInspection.nodes.filter(node => node.type === 'file')
+    .map(node => path.join(fixture.appStagingDir, node.relativePath)),
+  ...fixture.mediaInspection.nodes.filter(node => node.type === 'file')
+    .map(node => path.join(fixture.mediaStagingDir, node.relativePath))];
+  const sourceBytes = new Map(sources.map(file => [file, fs.readFileSync(file)]));
+  const sentinelPath = path.join(path.dirname(common.destinationRoot), 'foreign-sentinel');
+  const sentinelBytes = Buffer.from('unrelated sentinel\r\n\nmalformed retained bytes\n');
+  fs.writeFileSync(sentinelPath, sentinelBytes, { mode: 0o600 });
+  const primary = Object.assign(new Error('generated payload disk full'), { code: 'ENOSPC' });
+  const cleanup = Object.assign(new Error('generated owned-partial cleanup failure'), { code: 'EACCES' });
+  const lockPath = restoreLockPath(common.restoreStagingDir);
+  const io = Object.create(fs);
+  let partialPath, partialFd, expectedLock, writes = 0;
+  io.openSync = (file, flags, ...rest) => {
+    const fd = fs.openSync(file, flags, ...rest);
+    if (String(file).startsWith(path.join(common.destinationRoot, rootName) + path.sep) &&
+        String(file).endsWith('.partial') && (flags & fs.constants.O_CREAT)) {
+      partialPath = file;
+      partialFd = fd;
+      expectedLock = readRestoreLock(lockPath);
+    }
+    return fd;
+  };
+  io.writeSync = (fd, buffer, offset, length, ...rest) => {
+    if (fd === partialFd) {
+      if (++writes === 1) return fs.writeSync(fd, buffer, offset, Math.min(4, length), ...rest);
+      throw primary;
+    }
+    return fs.writeSync(fd, buffer, offset, length, ...rest);
+  };
+  io.closeSync = fd => {
+    fs.closeSync(fd);
+    if (fd === partialFd) partialFd = undefined;
+  };
+  io.unlinkSync = file => {
+    if (file === partialPath) throw cleanup;
+    return fs.unlinkSync(file);
+  };
+  const failure = await apply({ fsImpl: io }).catch(error => error);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.code).toBe('ENOSPC');
+  expect(failure.cause).toBe(primary);
+  expect(failure.errors).toEqual([primary, cleanup]);
+  expect(capacity.isRestoreDiskFull(failure)).toBe(true);
+  expect(writes).toBe(2);
+  expect(expectedLock).toMatchObject({ jobId: common.jobId });
+  expect(readRestoreLock(lockPath)).toEqual(expectedLock);
+  const recordPath = restoreJobPaths(common.restoreStagingDir, common.jobId).recordPath;
+  const interrupted = readRestoreJobRecord(recordPath);
+  expect(interrupted.status).toBe('interrupted');
+  expect(interrupted.error.code).toBe('ENOSPC');
+  expect(interrupted.categoryCopyInProgress).toMatchObject({ size: expect.any(Number) });
+  expect(fs.statSync(partialPath).size).toBe(4);
+  for (const [file, bytes] of sourceBytes) expect(fs.readFileSync(file)).toEqual(bytes);
+  expect(fs.readFileSync(sentinelPath)).toEqual(sentinelBytes);
+  await expect(apply()).resolves.toMatchObject({ job: { id: common.jobId, status: 'applied' } });
+  expect(readRestoreLock(lockPath)).toBeNull();
+  expect(fs.existsSync(partialPath)).toBe(false);
+  for (const [file, bytes] of sourceBytes) expect(fs.readFileSync(file)).toEqual(bytes);
+  expect(fs.readFileSync(sentinelPath)).toEqual(sentinelBytes);
+});
+
 test('retained token mismatch refuses adoption even when the operation token is unchanged', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'c08a-token-'));
   roots.push(root);
@@ -277,18 +341,20 @@ test('continuity scratch and later media are separate peaks, not concurrent allo
     Object.assign(fixture, mutateStagedMediaFile(fixture, media.relativePath, bytes));
   });
   let currentScratch, mediaWrites = 0;
+  const continuityStatesAtMediaWrite = [];
   const io = Object.create(fs);
   io.statfsSync = () => ({ bsize: 1n, blocks: 1024n * BigInt(mib), bavail: budget });
   io.openSync = (target, flags, ...rest) => {
     if (String(target).startsWith(path.join(common.destinationRoot, 'timelapse/')) && (flags & fs.constants.O_CREAT)) {
       mediaWrites++;
-      expect(fs.existsSync(path.join(currentScratch, `restore-job-${common.jobId}-continuity.zip`))).toBe(false);
+      continuityStatesAtMediaWrite.push(fs.existsSync(path.join(currentScratch, `restore-job-${common.jobId}-continuity.zip`)));
     }
     return fs.openSync(target, flags, ...rest);
   };
   await expect(apply({ fsImpl: io, onOperation: operation => { currentScratch = operation.dir; } }))
     .resolves.toMatchObject({ job: { status: 'applied' } });
   expect(mediaWrites).toBeGreaterThan(0);
+  expect(continuityStatesAtMediaWrite).toEqual(Array(mediaWrites).fill(false));
   function bytesAt(directory) {
     return fs.readdirSync(directory).reduce((sum, name) => {
       const file = path.join(directory, name), stat = fs.lstatSync(file);

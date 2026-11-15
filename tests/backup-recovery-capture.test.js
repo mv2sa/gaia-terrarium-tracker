@@ -13,6 +13,8 @@ const { createSensorAuthorityService } = require('../lib/services/sensor-authori
 const { createKeeperContinuityService } = require('../lib/services/keeper-continuity');
 const { setupTestInstallation } = require('./helpers/backup-recovery-installation');
 const { makeProfile } = require('../lib/resident-profile-schema');
+// Composite SQLite backup plus hash/fsync work needs scheduling headroom; this Jest budget is not a product latency contract.
+jest.setTimeout(30000);
 
 const tempRoots = [];
 function tempDir() {

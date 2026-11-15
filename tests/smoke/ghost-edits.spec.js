@@ -7,6 +7,7 @@ const {
   auditRuntimeGuards,
   tryNavigateTab,
   tryReloadWithDialogCheck,
+  expectShellReadyWithDiagnostics,
   syntheticV8MapPadded,
   ensureSectionExpanded,
   createDeferredQueue
@@ -340,7 +341,7 @@ test.describe('Issue #969 Ghost Edits Browser Regressions', () => {
         const { mutations, errors, consoleErrors } = await setupGhostEditsFixture(page);
 
         await page.goto('/?tab=tab-settings&settings=timelapse-capture');
-        await expect(page.locator('#app-loading-splash')).toBeHidden();
+        await expectShellReadyWithDiagnostics(page, { errors, consoleErrors }, 'initial timelapse settings load');
 
         const select = page.locator('#timelapse-video-select');
         await expect(select).toBeVisible();
@@ -369,7 +370,7 @@ test.describe('Issue #969 Ghost Edits Browser Regressions', () => {
 
         // POSITIVE CONTROL: Genuine timelapse output/mode/range edit remains protected
         await page.goto('/?tab=tab-settings&settings=timelapse-capture');
-        await expect(page.locator('#app-loading-splash')).toBeHidden();
+        await expectShellReadyWithDiagnostics(page, { errors, consoleErrors }, 'positive-control timelapse settings reload');
 
         const modeSelect = page.locator('#timelapse-mode');
         await expect(modeSelect).toBeVisible();
@@ -540,5 +541,112 @@ test.describe('Issue #969 Ghost Edits Browser Regressions', () => {
 
     });
   }
+
+  test('shell readiness failure diagnostics are bounded and preserve the original assertion', async ({ page }) => {
+    // Controlled failed markup exercises the diagnostic only; it does not explain the intermittent app startup.
+    await page.setContent('<div id="app-loading-splash" data-state="failed">Synthetic startup failure</div>');
+    await expect(page.locator('#app-loading-splash')).toBeVisible();
+    const errors = Array.from({ length: 7 }, (_, index) => `synthetic-page-error-${index}`);
+    const consoleErrors = Array.from({ length: 8 }, (_, index) => `synthetic-console-error-${index}`);
+    errors[1] = 'synthetic-page-error-1\ninjected-line';
+    errors[6] = 'P'.repeat(500);
+    consoleErrors[7] = 'C'.repeat(500);
+    let failure;
+
+    try {
+      await expectShellReadyWithDiagnostics(page, { errors, consoleErrors }, 'controlled failed shell startup');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.message).toMatch(/^Application shell readiness failed: /);
+    expect(failure.message.length).toBeLessThan(5000);
+    expect(failure.cause).toBeInstanceOf(Error);
+    expect(failure.cause.message).toMatch(/toBeHidden/);
+
+    const diagnostics = JSON.parse(failure.message.slice('Application shell readiness failed: '.length));
+    expect(diagnostics.phase).toBe('controlled failed shell startup');
+    expect(diagnostics.shell.splashDataState).toBe('failed');
+    expect(diagnostics.shell.documentReadyState).toBe('complete');
+    expect(Number.isFinite(diagnostics.shell.performanceNowMs)).toBe(true);
+    expect(Number.isInteger(diagnostics.shell.performanceNowMs)).toBe(true);
+    expect(diagnostics.pageErrors).toMatchObject({ totalCount: 7, includedCount: 6, omittedCount: 1, truncatedItemCount: 1 });
+    expect(diagnostics.pageErrors.items).not.toContain('synthetic-page-error-0');
+    expect(diagnostics.pageErrors.items).toContain('synthetic-page-error-1\\u000ainjected-line');
+    expect(diagnostics.pageErrors.items).toContain('P'.repeat(300));
+    expect(diagnostics.pageErrors.items.every(item => item.length <= 300)).toBe(true);
+    expect(diagnostics.consoleErrors).toMatchObject({ totalCount: 8, includedCount: 6, omittedCount: 2, truncatedItemCount: 1 });
+    expect(diagnostics.consoleErrors.items).not.toContain('synthetic-console-error-0');
+    expect(diagnostics.consoleErrors.items).toContain('synthetic-console-error-2');
+    expect(diagnostics.consoleErrors.items).toContain('C'.repeat(300));
+    expect(diagnostics.consoleErrors.items.every(item => item.length <= 300)).toBe(true);
+  });
+
+  test('shell readiness diagnostics bound a pending snapshot probe without masking the assertion', async ({ page }) => {
+    test.setTimeout(15000);
+    await page.setContent('<div id="app-loading-splash" data-state="failed">Synthetic startup failure</div>');
+    await expect(page.locator('#app-loading-splash')).toBeVisible();
+
+    let rejectPendingProbe;
+    let probeStartedAt;
+    const pendingProbe = new Promise((_resolve, reject) => { rejectPendingProbe = reject; });
+    const pageWithPendingProbe = {
+      locator: page.locator.bind(page),
+      evaluate: () => {
+        probeStartedAt = process.hrtime.bigint();
+        return pendingProbe;
+      }
+    };
+    let failure;
+    try {
+      await expectShellReadyWithDiagnostics(pageWithPendingProbe,
+        { errors: ['synthetic page error'], consoleErrors: ['synthetic console error'] }, 'pending probe control');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.cause).toBeInstanceOf(Error);
+    expect(failure.cause.message).toMatch(/toBeHidden/);
+    expect(probeStartedAt).toBeDefined();
+    expect(Number(process.hrtime.bigint() - probeStartedAt) / 1e6).toBeLessThan(2500);
+    expect(JSON.parse(failure.message.slice('Application shell readiness failed: '.length))).toMatchObject({
+      phase: 'pending probe control',
+      shell: { splashDataState: null, documentReadyState: null, performanceNowMs: null }
+    });
+
+    rejectPendingProbe(new Error('late synthetic probe rejection'));
+  });
+
+  test('shell readiness diagnostics fall back when a snapshot probe rejects', async ({ page }) => {
+    test.setTimeout(15000);
+    await page.setContent('<div id="app-loading-splash" data-state="failed">Synthetic startup failure</div>');
+    await expect(page.locator('#app-loading-splash')).toBeVisible();
+    let probeCalls = 0;
+    const pageWithRejectedProbe = {
+      locator: page.locator.bind(page),
+      evaluate: () => {
+        probeCalls++;
+        return Promise.reject(new Error('synthetic snapshot probe failure'));
+      }
+    };
+    let failure;
+    try {
+      await expectShellReadyWithDiagnostics(pageWithRejectedProbe,
+        { errors: ['synthetic page error'], consoleErrors: ['synthetic console error'] }, 'rejected probe control');
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.cause).toBeInstanceOf(Error);
+    expect(failure.cause.message).toMatch(/toBeHidden/);
+    expect(probeCalls).toBe(1);
+    expect(JSON.parse(failure.message.slice('Application shell readiness failed: '.length))).toMatchObject({
+      phase: 'rejected probe control',
+      shell: { splashDataState: null, documentReadyState: null, performanceNowMs: null }
+    });
+  });
 
 });

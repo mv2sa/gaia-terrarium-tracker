@@ -105,6 +105,7 @@ test('composition shares one captured scratch allocator for frame and concat out
     const { createTimelapseServiceGroup } = require('../lib/server-wiring/timelapse-service-group');
     const service = createTimelapseServiceGroup({ fs: { ...fs, statfsSync: spaciousStatfs }, path, rootDir: root, spawn: jest.fn(),
       stagingForbiddenRoots: [notes], timelapseDir: path.join(root, 'ftp'),
+      getTerrariumTimelapseVideoPath: id => path.join(root, 'output', id, 'timelapse.mp4'),
       loadRegistry: () => ({ terrariums: [{ id: 'arbitrary', camera_prefix: 'cam' }] }),
       isWithinPath: (parent, child) => child === parent || child.startsWith(parent + path.sep)
     });
@@ -116,6 +117,8 @@ test('composition shares one captured scratch allocator for frame and concat out
     expect(path.dirname(concat)).toBe(scratch);
     expect(fs.readdirSync(notes)).toEqual([]);
     expect(fs.readdirSync(scratch)).toHaveLength(2);
+    expect(fs.existsSync(path.join(root, 'output'))).toBe(false);
+    expect(service.checkOutputStorage).toEqual(expect.any(Function));
     result.cleanup(); fs.rmSync(concat, { recursive: true });
   } finally {
     tmpdir.mockRestore();

@@ -23,7 +23,8 @@ async function assertStatusPlacement(page, message) {
     const stack = el.parentElement;
     return {
       followsGenerate: generate.nextElementSibling === el,
-      beforeProgress: el.nextElementSibling.id === 'timelapse-progress-container',
+      beforeProgress: el.nextElementSibling.id === 'timelapse-storage-recovery'
+        && el.nextElementSibling.nextElementSibling.id === 'timelapse-progress-container',
       gap: box.top - button.bottom,
       expectedGap: parseFloat(getComputedStyle(stack).rowGap),
       left: box.left, right: box.right,

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const {
   normalizeRecoveryLimits, createOperationContext, createTemporaryBudget,
   readBoundedFile, hashBoundedFile, copyBoundedFile, assertSafeContainedPath,
@@ -161,6 +162,60 @@ test('read failure plus close failure preserves both errors including a falsey c
   expect(failure).toBeInstanceOf(AggregateError);
   expect(failure.errors[0]).toBeUndefined();
   expect(failure.errors[1].message).toBe('close failed');
+  expect(Object.hasOwn(failure, 'cause')).toBe(true);
+  expect(failure.cause).toBeUndefined();
+  expect(failure.code).toBeUndefined();
+});
+
+test.each([
+  ['ENOSPC', 'EACCES'],
+  ['EIO', 'ENOSPC'],
+  ['ABORT_ERR', 'ENOSPC']
+])('copy cleanup preserves primary classification %s over secondary %s', (primaryCode, cleanupCode) => {
+  const parameters = source('original source bytes');
+  const primary = Object.assign(new Error('generated copy failure'), { code: primaryCode });
+  const cleanup = Object.assign(new Error('generated unlink failure'), { code: cleanupCode });
+  const injected = Object.create(fs);
+  injected.writeSync = () => { throw primary; };
+  injected.unlinkSync = () => { throw cleanup; };
+  let failure;
+  try { copyBoundedFile({ ...parameters, fs: injected }); } catch (error) { failure = error; }
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.code).toBe(primaryCode);
+  expect(failure.cause).toBe(primary);
+  expect(failure.errors).toEqual([primary, cleanup]);
+  expect(fs.readFileSync(path.join(root, 'source'), 'utf8')).toBe('original source bytes');
+  expect(fs.existsSync(path.join(root, 'output'))).toBe(true);
+});
+
+test('nested source-close and copy-cleanup failures preserve primary classification and every cause', () => {
+  const parameters = source('unchanged source');
+  const primary = Object.assign(new Error('generated disk full'), { code: 'ENOSPC' });
+  const sourceClose = Object.assign(new Error('generated source-close failure'), { code: 'EIO' });
+  const cleanup = Object.assign(new Error('generated unlink failure'), { code: 'EACCES' });
+  const injected = Object.create(fs);
+  let sourceFd;
+  injected.openSync = (candidate, ...args) => {
+    const fd = fs.openSync(candidate, ...args);
+    if (candidate === path.join(root, 'source')) sourceFd = fd;
+    return fd;
+  };
+  injected.writeSync = () => { throw primary; };
+  injected.closeSync = fd => {
+    fs.closeSync(fd);
+    if (fd === sourceFd) { sourceFd = undefined; throw sourceClose; }
+  };
+  injected.unlinkSync = () => { throw cleanup; };
+  let failure;
+  try { copyBoundedFile({ ...parameters, fs: injected }); } catch (error) { failure = error; }
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(failure.code).toBe('ENOSPC');
+  expect(failure.errors).toEqual([failure.cause, cleanup]);
+  expect(failure.cause).toBeInstanceOf(AggregateError);
+  expect(failure.cause.code).toBe('ENOSPC');
+  expect(failure.cause.cause).toBe(primary);
+  expect(failure.cause.errors).toEqual([primary, sourceClose]);
+  expect(fs.readFileSync(path.join(root, 'source'), 'utf8')).toBe('unchanged source');
 });
 
 test('unknown paths, byte limits and missing no-follow support fail closed', () => {
@@ -173,6 +228,64 @@ test('unknown paths, byte limits and missing no-follow support fail closed', () 
   const injected = Object.create(fs);
   Object.defineProperty(injected, 'constants', { value: { ...fs.constants, O_NOFOLLOW: undefined } });
   expect(() => readBoundedFile({ root, relativePath: 'source', maxBytes: 100, fs: injected })).toThrow(expect.objectContaining({ code: 'PLATFORM_UNSUPPORTED' }));
+});
+
+test('root-owned sticky writable ancestor allows bounded reads and hashing without changing source bytes', () => {
+  const content = 'synthetic sticky-root source bytes';
+  source(content);
+  const rootModeBefore = fs.statSync(root).mode & 0o7777;
+  expect(rootModeBefore).toBe(0o700);
+  const injected = Object.create(fs);
+  let rootStatCalls = 0;
+  let rootStatOptions;
+  injected.lstatSync = (candidate, options) => {
+    const stat = fs.lstatSync(candidate, options);
+    if (candidate !== root) return stat;
+    rootStatCalls++;
+    rootStatOptions = options;
+    return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+      mode: (BigInt(stat.mode) & ~0o7777n) | 0o1777n,
+      uid: 0n
+    });
+  };
+
+  const bytes = readBoundedFile({ root, relativePath: 'source', maxBytes: 100, fs: injected });
+  const hash = hashBoundedFile({ root, relativePath: 'source', maxBytes: 100, fs: injected });
+
+  expect(rootStatCalls).toBeGreaterThan(0);
+  expect(rootStatOptions).toEqual({ bigint: true });
+  expect(bytes.toString('utf8')).toBe(content);
+  expect(hash.size).toBe(Buffer.byteLength(content));
+  expect(hash.sha256).toBe(crypto.createHash('sha256').update(content).digest('hex'));
+  expect(fs.readFileSync(path.join(root, 'source'), 'utf8')).toBe(content);
+  expect(fs.statSync(root).mode & 0o7777).toBe(rootModeBefore);
+});
+
+test('non-root-owned sticky writable ancestor remains unsafe without changing source bytes', () => {
+  const content = 'synthetic non-root sticky source bytes';
+  source(content);
+  const rootModeBefore = fs.statSync(root).mode & 0o7777;
+  expect(rootModeBefore).toBe(0o700);
+  const injected = Object.create(fs);
+  let rootStatCalls = 0;
+  let rootStatOptions;
+  injected.lstatSync = (candidate, options) => {
+    const stat = fs.lstatSync(candidate, options);
+    if (candidate !== root) return stat;
+    rootStatCalls++;
+    rootStatOptions = options;
+    return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+      mode: (BigInt(stat.mode) & ~0o7777n) | 0o1777n,
+      uid: 1n
+    });
+  };
+
+  expect(() => readBoundedFile({ root, relativePath: 'source', maxBytes: 100, fs: injected }))
+    .toThrow(expect.objectContaining({ code: 'PATH_UNSAFE' }));
+  expect(rootStatCalls).toBeGreaterThan(0);
+  expect(rootStatOptions).toEqual({ bigint: true });
+  expect(fs.readFileSync(path.join(root, 'source'), 'utf8')).toBe(content);
+  expect(fs.statSync(root).mode & 0o7777).toBe(rootModeBefore);
 });
 
 test('protection resolves existing symlink ancestors without requiring missing source directories', () => {

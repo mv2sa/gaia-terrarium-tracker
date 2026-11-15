@@ -5,6 +5,10 @@ const { expect, test } = require('./smoke-server-fixture');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const sampleVideoPath = path.join(repoRoot, 'public', 'demo', 'arcadia', 'media', 'arcadia-timelapse-clip.mp4');
+const SHELL_DIAGNOSTIC_MAX_ITEMS = 6;
+const SHELL_DIAGNOSTIC_MAX_TEXT = 300;
+const SHELL_DIAGNOSTIC_MAX_PHASE = 120;
+const SHELL_SNAPSHOT_MAX_WAIT_MS = 750; // Best-effort diagnostic ceiling, not a readiness timeout.
 
 const SYNTHETIC_ENCLOSURE = {
   id: 'example-treebark',
@@ -161,6 +165,92 @@ function createDeferredQueue() {
     },
     pendingCount: () => queue.length
   };
+}
+
+function escapeDiagnosticText(value, maxLength) {
+  const text = typeof value === 'string' ? value : '[non-string diagnostic omitted]';
+  let escaped = '';
+  let consumed = 0;
+  for (const character of text) {
+    const encoded = /[\u0000-\u001f\u007f\u2028\u2029]/.test(character)
+      ? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
+      : character;
+    if (escaped.length + encoded.length > maxLength) break;
+    escaped += encoded;
+    consumed += character.length;
+  }
+  return { text: escaped, truncated: consumed < text.length };
+}
+
+function summarizeShellErrors(values) {
+  const all = Array.isArray(values) ? values : [];
+  const recent = all.slice(-SHELL_DIAGNOSTIC_MAX_ITEMS);
+  let truncatedItemCount = 0;
+  const items = recent.map(value => {
+    const escaped = escapeDiagnosticText(value, SHELL_DIAGNOSTIC_MAX_TEXT);
+    if (escaped.truncated) truncatedItemCount++;
+    return escaped.text;
+  });
+  return {
+    totalCount: all.length,
+    includedCount: items.length,
+    omittedCount: all.length - items.length,
+    truncatedItemCount,
+    items
+  };
+}
+
+async function collectShellSnapshot(page) {
+  let timer;
+  // Catch before racing so a probe that rejects after the fallback is still consumed.
+  const evaluation = Promise.resolve().then(() => page.evaluate(stateLimit => {
+    const splashElement = document.querySelector('#app-loading-splash');
+    const dataState = splashElement?.getAttribute('data-state');
+    const elapsedMs = performance.now();
+    return {
+      splashDataState: typeof dataState === 'string' ? dataState.slice(0, stateLimit) : null,
+      documentReadyState: document.readyState,
+      performanceNowMs: Number.isFinite(elapsedMs) ? Math.round(elapsedMs) : null
+    };
+  }, SHELL_DIAGNOSTIC_MAX_TEXT)).catch(() => null);
+
+  try {
+    return await Promise.race([
+      evaluation,
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), SHELL_SNAPSHOT_MAX_WAIT_MS); })
+    ]);
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function expectShellReadyWithDiagnostics(page, { errors, consoleErrors } = {}, phase = 'shell readiness') {
+  const splash = page.locator('#app-loading-splash');
+  try {
+    await expect(splash).toBeHidden();
+  } catch (assertionError) {
+    let shell = { splashDataState: null, documentReadyState: null, performanceNowMs: null };
+    shell = await collectShellSnapshot(page) || shell;
+    shell = {
+      splashDataState: typeof shell.splashDataState === 'string'
+        ? escapeDiagnosticText(shell.splashDataState, SHELL_DIAGNOSTIC_MAX_TEXT).text : null,
+      documentReadyState: typeof shell.documentReadyState === 'string'
+        ? escapeDiagnosticText(shell.documentReadyState, 32).text : null,
+      performanceNowMs: Number.isFinite(shell.performanceNowMs) ? Math.round(shell.performanceNowMs) : null
+    };
+
+    const diagnostics = {
+      phase: escapeDiagnosticText(phase, SHELL_DIAGNOSTIC_MAX_PHASE).text,
+      shell,
+      pageErrors: summarizeShellErrors(errors),
+      consoleErrors: summarizeShellErrors(consoleErrors)
+    };
+    const diagnosticError = new Error(`Application shell readiness failed: ${JSON.stringify(diagnostics)}`);
+    diagnosticError.cause = assertionError;
+    throw diagnosticError;
+  }
 }
 
 async function setupGhostEditsFixture(page, options = {}) {
@@ -539,6 +629,7 @@ module.exports = {
   expect,
   test,
   setupGhostEditsFixture,
+  expectShellReadyWithDiagnostics,
   auditRuntimeGuards,
   tryNavigateTab,
   tryReloadWithDialogCheck,

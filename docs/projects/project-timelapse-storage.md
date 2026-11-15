@@ -1,0 +1,336 @@
+---
+project: "Timelapse Storage"
+description: "Earlier storage refusal and explicit smaller-render recovery without losing source photos."
+status: active
+availability: "unimplemented"
+availability_note: "Existing storage guards remain; earlier assessment and smaller-render recovery are not delivered."
+current: "The reviewed, Owner-preview-approved storage change is integrated with BW-C08-a and test maintenance for one release candidate."
+next: "Complete combined focused checks, exact full acceptance and independent review, then source delivery and the approved app-only rollout."
+updated: "2026-11-14"
+---
+
+# Timelapse Storage — execution tracker
+
+## Objective and authority
+
+Issue #1087 requests earlier low-storage feedback, an explicit smaller-render recovery action,
+and an assessment of whether the storage requirements are proportionate. The Owner chose earlier
+warnings and smaller-render recovery rather than automatic daily scheduling, then authorized
+in-depth planning, implementation, verification, independent review, source delivery and deployment.
+The Owner also authorized an isolated feature branch/worktree and safe cleanup of that clean,
+provably merged lane. Existing unrelated projects and operational holds remain unchanged.
+
+The observable outcome is a storage-constrained keeper seeing actionable feedback before avoidable
+photo evaluation, using the existing explicit mode/range controls without silent changes to the
+requested selection. Originals and the previous successful video survive refused/failed attempts.
+
+App-only deployment follows reviewed, gated source delivery and an approved visual preview. The
+parent will confirm the live restart immediately before applying it. Deployment health is distinct
+from physical Owner acceptance. No migration, raw-photo deletion, retention policy, new scheduler,
+hardware/provider activation, platform modification or unrelated cleanup is authorized.
+
+## Investigation and requirements assessment
+
+- Daily Best is one qualifying photo per date, not an automatic daily generation job.
+- Private snapshot staging currently follows full quality selection. It uses the temporary-storage
+  filesystem, which may differ from both original-photo and saved-video filesystems.
+- The existing shared staging cap is 4 GiB. Available-space checks retain
+  `max(1 GiB, 10% of filesystem capacity)` and deliberately over-reserve during copying.
+- Generating a video adds temporary/output bytes; it does not reclaim originals. Deleting an
+  existing generated video is not a guaranteed remedy for temporary-storage pressure.
+- Earlier checks must not estimate Daily Best from unfiltered All Photos bytes. Exact selected-source
+  checks and write-time checks remain necessary even after an early storage-floor probe.
+- Measurement unavailability, actual insufficient headroom, quota/write errors and cleanup failures
+  must not be presented as interchangeable operational diagnoses.
+- Defaults and safety accounting are not weakened merely to suppress the error. Any proposed change
+  requires measured justification and independent review.
+
+### Read-only deployed storage observations
+
+The healthy running application identifies version **3.16.24**, revision
+`c6db33e4c8a3766acade9bf2351227f664c4fb07`. A bounded, read-only Node `statfsSync` query
+inside that application observed temporary storage with **489,997,189,120 total bytes** and
+**47,182,659,584 available bytes**. The existing percentage rule requires
+**48,999,718,912 reserve bytes**, already greater than available space before any snapshots.
+Consequently a smaller date range or Daily Best cannot pass that observed storage floor.
+
+Original-photo storage had **7,937,302,376,448 total bytes** and
+**3,959,372,460,032 available bytes**. The output filesystem reported the same capacity as
+temporary storage, with **47,182,532,608 available bytes**. Distinct device identities do not
+establish independent underlying capacity (container overlay and bind mounts can share storage).
+These are instantaneous observations, not quota visibility or guaranteed future headroom.
+No photo contents, private names, environment values or credentials were collected or changed.
+
+This is concrete evidence for reviewing the unbounded percentage reserve, not authorization to
+discard safety headroom. Independent advice must incorporate the observation before the contract
+is frozen. Retain both the former rule and the rationale/evidence for any reviewed replacement.
+
+### Final measurement-informed policy decision
+
+Independent advice reconsidered its initial keep-default recommendation after the deployed
+measurements. The accepted candidate policy is
+`max(1 GiB, min(ceil(10% capacity), 4 GiB))` for scratch and output floor checks.
+The ceiling applies only to the percentage component; preserve existing explicitly injected
+absolute floors, the aggregate staging cap, conservative double accounting and write-time checks.
+No new environment/configuration knob or unwritten-allocation counter is introduced.
+
+The observed former floor exceeded available bytes by **1,817,059,328 bytes**. The proposed
+floor is **4,294,967,296 bytes**, leaving **42,887,692,288 bytes** above it. Even the conservative
+8 GiB double charge for the entire shared staging budget leaves another approximately 31.94 GiB
+at that observation. This arithmetic does not cover arbitrary output growth, quotas or external
+writers. Parent independently recomputed the exact byte comparisons and 2/8/10/16/32/40/64/256/1024
+GiB capacity transitions, exit 0.
+
+The policy intentionally reduces protected headroom above 40 GiB capacity; below that capacity
+the former default is unchanged. The 4 GiB ceiling is tied to the existing aggregate permitted
+snapshot/derived allocation, not a per-enclosure budget. This bounded tradeoff resolves demonstrated
+complete refusal without redesigning concurrency accounting.
+
+The shared public contract is [Timelapse storage](../features/timelapse-storage.md): failure-only,
+attempt-scoped allowlisted diagnostics, no fit guarantees, no auto-render and no silent setting
+changes. Below-floor, quota, unavailable-probe and cleanup failures lead with their real remedy,
+not a smaller-selection promise.
+
+Evidence references: `lib/timelapse-frame-staging.js`, `lib/timelapse-stabilization-status.js`,
+`lib/services/timelapse.js`, `lib/server-wiring/timelapse-service-group.js` and `routes/timelapse.js`.
+Related #1068 owns action-local accessible error placement; preserve that behavior.
+
+## Dependency-aware execution brief
+
+The parent is the sole integration, shared-contract, documentation and acceptance owner.
+
+1. **TS-00 — contract and baseline.** Independent read-only storage-risk advice and UI/test/delivery
+   reconnaissance establish the additive diagnostic shape, refusal timing and recovery semantics.
+   Source baseline: `d597a8ed1aeeaa711fda9323eb64caa590d49907`.
+2. **TS-01 — backend.** A bounded implementation lane owns staging/preparation helpers, timelapse
+   service/wiring, route diagnostic projection and their backend tests. Preserve one render engine.
+3. **TS-02 — UI.** After the shared contract is frozen, a designer lane owns browser controls,
+   render-status recovery, required fragments/styles, affected frontend/browser tests and previews.
+   It may run in parallel with TS-01 because writer scopes do not overlap.
+4. **TS-03 — integration and review.** Reconcile actual diffs and focused evidence; inspect the
+   synthetic storage-measurement results. Obtain independent code and visual review. Show the actual
+   reviewed preview to the Owner before the expensive full gate.
+5. **TS-04 — delivery.** Finish feature contract, tracker/index and generated artifacts; run the
+   repository's exact integrated full gate, then reviewed PR/merge, immutable app-only release and
+   authorized deployment. Verify revision, health and rollback evidence.
+6. **TS-05 — closeout.** Retain meaningful evidence and Owner checks. Use the supported documentation
+   closeout policy if applicable; remove only this clean, provably merged branch/worktree.
+
+Every writer receives concrete owned paths and focused acceptance commands. Reviewers are
+independent and read-only. Terminal summaries are claims until the parent inspects artifacts and
+runs acceptance. Native completion notifications drive reconciliation; no polling sessions,
+configuration changes or provider-chain overrides are introduced.
+
+## Verification plan and current evidence
+
+The smallest existing backend baseline is:
+
+```sh
+npx --no-install jest --runTestsByPath tests/timelapse-frame-staging.test.js \
+  tests/timelapse-staging-derived.test.js tests/server/timelapse.test.js \
+  --coverage=false --runInBand
+```
+
+Parent execution on the baseline passed: **3 suites, 160 tests, exit 0**. Borrowed checkout
+dependencies provide focused diagnostic evidence only, not authoritative full-gate acceptance.
+
+Required new evidence includes early rejection before quality work, exact selection admission,
+safe/public diagnostics, unchanged source/old-video bytes, concurrent/falling-space behavior,
+unavailable measurement and quota errors, cancellation/cleanup ownership, confirmed alternative
+submission, preserved drafts/range, stale-scope suppression and keyboard/mobile recovery.
+Use controlled synthetic inputs and injected filesystem statistics; never fill live disks or
+mutate real photos to reproduce pressure.
+
+Final acceptance is `npm run ci:all` with the repository's qualified worktree-private toolset and
+verified private SSD scratch. All blocking browser/visual commands remain required.
+Initial read-only doctor reports missing worktree toolset/hooks and an active shared heavy-run
+admission; do not clear another run's locks. These preparation concerns do not stop planning or
+focused implementation.
+
+### Implementation and focused evidence
+
+The backend implements the shared bounded reserve, non-allocating early scratch/output probes,
+selected-source admission, failure-only sanitized diagnostics and actual-directory pre-encode
+recheck. Copy-time accounting and the 4 GiB shared cap remain unchanged. Output floor checks
+conservatively include outstanding scratch commitments because device identities alone cannot
+prove independent backing storage.
+
+Narrow Node write boundaries distinguish scratch concat-list, output directory/publication,
+quota and exhausted-space faults without interpreting arbitrary FFmpeg errors as an errno.
+The concat scratch directory is captured immediately for cleanup even if writing its list fails.
+Failed concat cleanup retains a per-enclosure retry handle and blocks a replacement for that
+enclosure until the retained cleanup succeeds. Failed cleanup after publication does not claim
+the previous video was the only artifact retained.
+
+Parent acceptance passed **12 suites / 398 tests**, exit 0: existing staging, derived, isolation,
+stabilization status/integration/runner, route/controller/demo/server tests plus the two new storage
+and HTTP-storage suites. A later focused rerun of those two new suites passed **56 tests**, exit 0.
+Server wiring passed **8 tests**; architecture, complexity, file-size and zero-finding dead-code
+checks passed. Explicit test-hygiene inspection of the two new test files found zero violations.
+These are focused diagnostics, not a full-gate receipt.
+
+Synthetic evidence includes the exact observed filesystem geometry, rounded reserve transitions,
+floor/selection separation, unknown observations, actual write quota/exhaustion, output-specific
+failure/recheck, retained-video bytes, after-publication cleanup, and selection-mode isolation:
+four eight-byte candidate photos exceed a 20-byte cap as All Photos, while Daily Best stages
+two eight-byte winners. A decreasing-availability model admits a 150,000-byte lease but refuses
+after 65,536 bytes are copied when conservative remaining headroom fails; the reservation is
+not silently discounted for materialized bytes.
+
+### Runtime/delegation limitations
+
+The fixer launch was rejected before admitting a writer because its selected model did not
+support the configured preset variant. No child execution or overlapping fallback writer
+was enrolled. The parent completed the bounded backend scope without changing model policy.
+The standard independent-review lane subsequently exhausted its provider account quota without
+usable review. Retained-session continuation also encountered a location-mismatch rejection;
+the independent storage/data-integrity replacement exhausted the same account pool without
+usable review. The retained advisor was moved into the approved worktree through the official
+session API to reconcile the location mismatch; native lifecycle now marks it running, but no
+terminal backend review is yet available. Do not send another live prompt or treat that bookkeeping
+as proof that a review instruction was accepted. These runtime failures are not successful review
+evidence and do not waive review or acceptance.
+
+Native read-only specialist status capability is unavailable on this host; terminal notifications
+and explicit error evidence are available. No periodic monitoring coverage is claimed. Host/client
+code, model chains, cooldowns, user configuration and retries remain unmodified.
+The client currently exposes no native external-gate wait source. Shared heavy-run admission
+belongs to another live validation process; do not reclaim it or launch competing heavy work.
+
+### Initial UI qualification and independent review
+
+The parent inspected the designer's actual UI/artifact diff and independently passed **153 tests**
+across six focused Vitest files, **12 tests** across the existing error-placement and new storage
+browser specifications, frontend build, unchanged bundle budgets, design and documentation-size
+checks. The routed DESIGN pointer was consolidated without adding a ratchet exception.
+Measured main JS is **766,618 / 782,336 bytes**, CSS **194,350 / 210,944 bytes** and Chart runtime
+**208,522 / 229,376 bytes**. This evidence covers the initial preview, not later amendments.
+
+The Owner explicitly authorized a one-off Azure GPT-6.1 Sol override for independent review after
+the configured review providers were quota-blocked. Saved model policy and budgets remain unchanged.
+Independent code review approved the integrated precommit candidate with no material findings;
+its attempted Jest rerun was permission-denied, so the parent executions above remain the test
+evidence. Independent visual review inspected eight actual synthetic desktop/phone/enlarged-text
+images, found no must-fix issue and noted that screenshots alone cannot establish scrolling or
+saved-video separation. Parent browser tests separately established those interactions.
+Neither review grants full-gate, committed-head, deployment or physical-device acceptance.
+
+### Owner preview amendment
+
+The Owner reviewed the actual independently inspected preview and requested removal of everything
+after the Storage details disclosure because source mode and date controls are already available.
+This supersedes the initial duplicated Use Daily Best / Adjust date range actions, sampling
+qualification paragraph and trailing saved-video note. Retain action-local guidance, available/
+reserve observations and expandable details; use the existing explicit controls rather than
+another mode-confirmation workflow. Safety, data preservation, honest operator guidance and
+no-auto-render requirements remain unchanged.
+
+The same designer session owns this bounded amendment and its focused tests/previews. Initial
+visual approval was not granted; obtain approval of the amended preview before the expensive gate.
+Retain the earlier qualification as historical evidence, not acceptance of the revised UI.
+
+### Amended preview accepted and delivery preparation
+
+The parent reconciled the minimal-panel implementation and independently passed **155 tests**
+in six focused Vitest files, **13 tests** in the two scoped browser specifications, frontend build,
+bundle, design and documentation-size checks. The panel ends at the native Storage details
+disclosure; the duplicated actions, trailing notes and confirmation scaffolding are absent.
+Measured main JS is **764,455 / 782,336 bytes**, CSS **194,060 / 210,944 bytes** and Chart runtime
+**208,522 / 229,376 bytes**. No budget was raised or unrelated baseline refreshed.
+
+Fresh independent source review approved the amended precommit candidate without material findings.
+Independent visual review inspected eight fresh desktop/phone/enlarged-text images and approved
+the revision for Owner inspection, with screenshot scope limits explicitly retained. The Owner
+then approved the actual minimal preview. This completes the visual dependency before full CI;
+it is not physical-device, live storage, committed-head, release or deployment acceptance.
+
+Shared heavy-run admission became clear and upstream remained at the original base. The first
+setup wrapper refused unsafe optional-tool input ancestry before provisioning; task-owned private
+copies allowed the documented controlled-toolset preparation to complete. Hook verification then
+exceeded a foreground timeout before writing generated shims. Process/artifact inspection confirmed
+no remaining Node consumer and no generated shim directory; a bounded-background continuation
+completed with hooks and dependencies independently verified ready. No user configuration,
+tracked hook source, dependency manifest or gate policy was changed.
+
+Structural preflight passed architecture, complexity, zero-finding dead-code and project-doc checks.
+Explicit new-test hygiene identified three conditional assertions in the UI tests; the same
+designer owns a test-only correction preserving the approved production UI. These findings are
+must-fix before the full gate, not a reason to grandfather or bypass it.
+
+The test-only correction is now reconciled: immediate enclosure hiding, cancellation completion
+and new-attempt completion have isolated unconditional witnesses; stale-poll cases use fresh
+parameterized fixture state. The parent independently passed explicit four-file test hygiene
+with **zero violations** and the six-file Vitest selection with **158 tests**, exit 0.
+Production/visual bytes remain unchanged, so the Owner's minimal-preview approval and browser
+evidence remain valid. Architecture, complexity, zero-finding dead-code, source lint, file-size,
+project-doc and whitespace preflights pass. Final acceptance and immutable-head review remain
+the source-delivery boundaries, not these focused checks.
+
+The pinned dependency installation emitted inherited deprecation/security warnings, including
+Multer 1.x. No dependency upgrade is included here; retain that warning as a separate follow-up
+for a scoped dependency/security assessment rather than silently widening this storage change.
+
+### Exact-gate admission and local checkpoint
+
+The first integrated `npm run ci:all` invocation refused snapshot admission because a different
+live local-CI run acquired shared heavy-run ownership. Available disk/inodes and SSD classification
+were sufficient, but shared admission was active. **No application test commands ran and no
+full-gate acceptance receipt was produced.** This is an admission refusal, not a test pass or an
+application regression. Authoritative process identity confirmed another validation lane owns it;
+do not steal or remove its lease, cancel its work or weaken admission.
+
+The reviewed, focused-verified and Owner-preview-approved source can be retained as a local
+checkpoint while final acceptance waits. Commit checks and immutable-head review do not authorize
+push, merge, image publication or deployment without the mandatory exact full gate. Keep all those
+delivery boundaries pending; continue the remaining unblocked checkpoint/review work.
+
+## Milestone ledger
+
+| Milestone | State | Evidence / next step |
+| --- | --- | --- |
+| TS-00 contract and baseline | Complete | 160 baseline tests passed; deployed measurements and independent advice establish bounded reserve policy. |
+| TS-01 backend | Focused verified | Parent implemented after rejected fixer admission; 398 tests pass; independent review pending. |
+| TS-02 UI | Focused verified | Approved minimal UI; 158 final Vitest tests, 13 browser cases and explicit test hygiene pass. |
+| TS-03 integration and review | Integrated candidate | Frozen reviewed source is composed with BW-C08-a and test maintenance; combined focused checks and final candidate-bound review remain. |
+| TS-04 source/release/deployment | In progress | One combined full gate, normal reviewed source delivery and immutable app-only rollout remain; no separate lane gate is claimed. |
+| TS-05 closeout and cleanup | Pending | Final evidence and safe owned cleanup follow verified delivery. |
+
+## Combined delivery handoff (2026-11-14)
+
+The Owner requests one combined full-CI candidate with test-artifact maintenance and BW-C08-a,
+followed through application deployment. The parent verifies clean source commit
+`f2479d197011ea76e60e50cb23ad164c3c2ff155`, tree `7f20b77c65eb689d3d06d73f5959aea2c80543a7`,
+on the shared `d597a8ed` base, then imports all production, UI and test bytes unchanged. The only
+shared conflict is the generated project index; it is regenerated from the composed trackers.
+The approved minimal panel still ends at Storage details, with existing mode/date controls and
+all preservation/no-auto-render requirements intact.
+
+Existing exact-source code review, visual review and Owner preview approval remain evidence for
+those unchanged bytes, not a combined full-gate receipt. The source worktree remains frozen while
+the parent performs combined focused checks, complete acceptance and final independent review.
+Deployment uses a new immutable combined artifact after reviewed/gated source delivery, with fresh
+cutover approval and retained rollback evidence. Live disk-filling, automatic scheduling, photo
+deletion and unrelated backup/key/adoption operations remain outside this authorization.
+
+The parent independently passes the combined focused selection under verification umask `022`:
+**398 Timelapse Node cases plus four fixture-cleanup cases**, **158 frontend cases**, and **32 browser
+cases** covering both Timelapse specifications, Ghost Edits and unchanged first-paint controls.
+Build and bundle checks pass at the previously measured 764,455-byte JS / 194,060-byte CSS output;
+no budget is raised and all imported production/UI bytes remain unchanged. Independent integrated
+source review approves without material findings. The smoke inventory expectation is synchronized
+to the one added recovery spec, retaining the zero-browser-visual-comparison requirement.
+The one complete combined gate and normal reviewed source/release/deployment chain remain owed.
+
+### Combined gate guard corrections
+
+Combined run `14ce9131-8c8d-418f-a8ec-3365d10e0462` fails two Node integration guards before browser
+and visual execution: a second inventory still expected 46 smoke specs, and the settings CSS
+partial had reached 812 lines against its unchanged 800-line cap. The run is not acceptance.
+
+The inventory now expects exactly 47 and explicitly includes the storage-recovery specification.
+Designer extracts the exact native-control/validation suffix into a consecutive CSS partial,
+leaving 734 and 78 lines. Ordered source bytes and the 194,060-byte generated stylesheet remain
+identical; no UI behavior, rule, copy, cascade, baseline or budget changes. Parent passes all
+58 cases in the three complete guard suites plus build/bundle, CSS/JS lint, size and hygiene.
+Independent review approves the repairs; the Owner-approved preview remains applicable to the
+unchanged rendered bytes. Complete revised-candidate acceptance remains required.

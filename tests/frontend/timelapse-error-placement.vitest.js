@@ -16,7 +16,7 @@ function expectActionLocalStatus(message) {
   expect(region.hidden).toBe(false);
   expect(region.textContent).toBe(message);
   expect(element('btn-generate-timelapse').nextElementSibling).toBe(region);
-  expect(region.nextElementSibling).toBe(element('timelapse-progress-container'));
+  expect(region.nextElementSibling).toBe(element('timelapse-storage-recovery'));
   expect(document.querySelectorAll('#timelapse-render-status')).toHaveLength(1);
   expect(region.getAttribute('role')).toBe('status');
 }
@@ -58,7 +58,7 @@ describe('Timelapse errors in the actual Settings fragment', () => {
     expect(region.getAttribute('role')).toBe('status');
     expect(document.querySelectorAll('#timelapse-render-status')).toHaveLength(1);
     expect([...document.querySelector('.timelapse-actions-stack').children].map(node => node.id)).toEqual([
-      'btn-generate-timelapse', 'timelapse-render-status', 'timelapse-progress-container',
+      'btn-generate-timelapse', 'timelapse-render-status', 'timelapse-storage-recovery', 'timelapse-progress-container',
       'timelapse-player-card', 'link-ffmpeg-list', 'timelapse-ffmpeg-note'
     ]);
     expect(document.querySelector('.timelapse-status-footer')).toBeNull();

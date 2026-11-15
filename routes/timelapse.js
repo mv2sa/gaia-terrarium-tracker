@@ -14,6 +14,7 @@ const {
 } = require('../lib/timelapse-stabilization-status');
 const { encodeTimelapseVideo, expectedEncodedFrames } = require('../lib/timelapse-encoder');
 const { normalizeRange, TIMELAPSE_RANGE_INVALID } = require('../lib/timelapse-coverage');
+const { sanitizeStorageDiagnostic, createStorageError, formatStorageFailure } = require('../lib/timelapse-storage-budget');
 
 // Public, bounded names for the field that made a requested range invalid.
 const RANGE_FIELDS = { startMinute: 'startTime', endMinute: 'endTime' };
@@ -40,6 +41,8 @@ function encodeFfmpegVideo({ totalVideoFrames, expectedFrames = totalVideoFrames
 }
 
 function formatTimelapseRenderError(err) {
+  const storageMessage = formatStorageFailure(err.storage);
+  if (storageMessage) return storageMessage;
   if (err.code === 'TIMELAPSE_FRAMES_UNAVAILABLE') {
     return 'The camera photos for this period could not be read or are missing. The previous timelapse video was kept.';
   }
@@ -67,6 +70,13 @@ function formatTimelapseRenderError(err) {
   return 'Timelapse preparation or encoding failed.';
 }
 
+function storageWriteFailure(error, target) {
+  if (error.code === 'ENOSPC' || error.code === 'EDQUOT') {
+    return createStorageError({ target, stage: 'encoding', reason: error.code.toLowerCase() });
+  }
+  return error;
+}
+
 function stageRenderConcatList({
   photos,
   encodingPhotos,
@@ -75,24 +85,28 @@ function stageRenderConcatList({
   timelapseOutputFps,
   crossfade,
   createScratchDirectory,
+  onScratchCreated,
   buildFfmpegConcatList,
   fs,
   path
 }) {
-  const tempDir = createScratchDirectory();
-  const listPath = path.join(tempDir, 'ffmpeg_timelapse_list.txt');
-  const effectiveDuration = frameDuration || allPhotosFrameDurationSeconds;
-  const totalVideoFrames = expectedEncodedFrames(photos.length, effectiveDuration, timelapseOutputFps);
-  const listContent = buildFfmpegConcatList(encodingPhotos, effectiveDuration, { crossfade });
-  fs.writeFileSync(listPath, listContent, 'utf8');
-  return { tempDir, listPath, totalVideoFrames };
+  try {
+    const tempDir = createScratchDirectory();
+    onScratchCreated?.(tempDir);
+    const listPath = path.join(tempDir, 'ffmpeg_timelapse_list.txt');
+    const effectiveDuration = frameDuration || allPhotosFrameDurationSeconds;
+    const totalVideoFrames = expectedEncodedFrames(photos.length, effectiveDuration, timelapseOutputFps);
+    const listContent = buildFfmpegConcatList(encodingPhotos, effectiveDuration, { crossfade });
+    fs.writeFileSync(listPath, listContent, 'utf8');
+    return { tempDir, listPath, totalVideoFrames };
+  } catch (error) { throw storageWriteFailure(error, 'scratch'); }
 }
 
 function createTempOutputPath(outputPath, fs, path) {
   const outputDir = path.dirname(outputPath);
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
+  try {
+    if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
+  } catch (error) { throw storageWriteFailure(error, 'output'); }
   return path.join(
     outputDir,
     `.${path.basename(outputPath, '.mp4')}.${process.pid}.${Date.now()}.tmp.mp4`
@@ -118,12 +132,18 @@ async function cleanupRenderExecution({
     if (tempOutputPath && fs.existsSync(tempOutputPath)) fs.unlinkSync(tempOutputPath);
   };
   try { cleanupScratch(); }
-  catch (_) { pendingScratchCleanup.add(cleanupScratch); }
+  catch (_) {
+    pendingScratchCleanup.set(terrariumId, cleanupScratch);
+    renderState.status = 'error';
+    renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
+    renderState.error = formatStorageFailure(renderState.storage);
+  }
   if (cleanupFrames) {
     try { await cleanupFrames(); } catch (_) {
       pendingStagingCleanup.set(terrariumId, cleanupFrames);
       logger.error('Timelapse staging cleanup failed.');
       renderState.status = 'error';
+      renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
       renderState.error = 'Timelapse staging cleanup failed; its space remains reserved. Free space and retry cleanup before another render.';
       renderState.stabilization = null;
       renderState.stabilizationVideoIdentity = null;
@@ -154,7 +174,8 @@ function finalizeRenderSuccess({
   coverage,
   encodedFrameCount
 }) {
-  fs.renameSync(tempOutputPath, outputPath);
+  try { fs.renameSync(tempOutputPath, outputPath); }
+  catch (error) { throw storageWriteFailure(error, 'output'); }
   renderState.renderPublished = true;
   logger.log('[Timelapse Render] Background render completed successfully.');
   renderState.status = 'idle';
@@ -191,6 +212,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.startTime = null;
     renderState.action = 'Generation cancelled.';
     renderState.error = null;
+    renderState.storage = null;
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
     clearCoverage(renderState);
@@ -201,6 +223,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.pct = 0;
     renderState.startTime = null;
     renderState.error = formatTimelapseRenderError(err);
+    renderState.storage = sanitizeStorageDiagnostic(err.storage);
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
     clearCoverage(renderState);
@@ -219,6 +242,7 @@ function createTimelapseRouter(deps) {
     allPhotosFrameDurationSeconds,
     selectRenderFrames,
     prepareRenderFrames,
+    checkOutputStorage,
     timelapseImageUrl,
     normalizeTimelapseImagePath = value => path.resolve(value),
     timelapseDir,
@@ -243,14 +267,14 @@ function createTimelapseRouter(deps) {
   } = deps;
   const router = (deps.createRouter || express.Router)();
   const pendingStagingCleanup = new Map();
-  const pendingScratchCleanup = new Set();
+  const pendingScratchCleanup = new Map();
   const controllers = new Set();
   const terrariumControllers = new Map();
   runtimeLifecycle?.registerCancellation('timelapse-renders', () => {
     for (const controller of controllers) controller.abort();
   });
   runtimeLifecycle?.registerResource('timelapse-cleanup', async () => {
-    for (const cleanup of pendingScratchCleanup) { await cleanup(); pendingScratchCleanup.delete(cleanup); }
+    for (const [id, cleanup] of pendingScratchCleanup) { await cleanup(); pendingScratchCleanup.delete(id); }
     for (const [id, cleanup] of pendingStagingCleanup) { await cleanup(); pendingStagingCleanup.delete(id); }
   });
 
@@ -450,6 +474,8 @@ function createTimelapseRouter(deps) {
 
     delete publicRenderState.renderPublished;
     delete publicRenderState.coverageVideoIdentity;
+    publicRenderState.storage = renderState.status === 'error'
+      ? sanitizeStorageDiagnostic(renderState.storage) : null;
     publicRenderState.stabilization = projectStabilization(renderState, videoPath, exists, stats);
     publicRenderState.coverage = projectCoverage(renderState, videoPath, exists, stats);
     res.json({
@@ -559,13 +585,16 @@ function createTimelapseRouter(deps) {
     controllers.add(controller);
     terrariumControllers.set(req.tPaths.terrariumId, controller);
     renderState.renderPublished = false;
-    const pendingCleanup = pendingStagingCleanup.get(req.tPaths.terrariumId);
-    if (pendingCleanup) {
+    renderState.storage = null;
+    for (const pending of [pendingScratchCleanup, pendingStagingCleanup]) {
+      const pendingCleanup = pending.get(req.tPaths.terrariumId);
+      if (!pendingCleanup) continue;
       try {
         await pendingCleanup();
-        pendingStagingCleanup.delete(req.tPaths.terrariumId);
+        pending.delete(req.tPaths.terrariumId);
       } catch (_) {
-        return res.status(503).json({ message: 'Timelapse staging cleanup is pending. Free space and retry.' });
+        renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
+        return res.status(503).json({ message: 'Timelapse staging cleanup is pending. Free space and retry.', storage: renderState.storage });
       }
     }
 
@@ -648,6 +677,7 @@ function createTimelapseRouter(deps) {
           timelapseOutputFps,
           crossfade: options.crossfade,
           createScratchDirectory,
+          onScratchCreated: directory => { tempDir = directory; },
           buildFfmpegConcatList,
           fs,
           path
@@ -656,6 +686,7 @@ function createTimelapseRouter(deps) {
         listPath = staged.listPath;
         const totalVideoFrames = staged.totalVideoFrames;
         tempOutputPath = createTempOutputPath(outputPath, fs, path);
+        if (typeof checkOutputStorage === 'function') checkOutputStorage(outputPath);
 
         if (typeof verifyEncodingPhotos === 'function') {
           await verifyEncodingPhotos();
@@ -765,6 +796,7 @@ function createTimelapseRouter(deps) {
     const renderState = getRenderState(terrariumId);
     if (renderState.renderPublished) return res.json({ message: 'Timelapse generation is already complete.' });
     controller.abort();
+    renderState.storage = null;
     renderState.status = 'idle';
     renderState.phase = null;
     renderState.pct = 0;

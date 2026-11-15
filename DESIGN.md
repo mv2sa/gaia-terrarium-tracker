@@ -307,7 +307,7 @@ no-camera terrariums.
 ## Settings information architecture, data safety, and notifications
 
 Grouped Settings controls retain independent save/dirty boundaries; [setup simplification](docs/features/setup-simplification.md) defines non-destructive Bioactive controls and retained structured records. The [retained Settings contract](docs/features/retained-frontend.md#data-report-and-timelapse)
-covers unit configuration and expanded Timelapse Configuration with its optional custom range closed.
+covers unit configuration and expanded Timelapse Configuration with its optional custom range closed; [storage recovery](docs/features/timelapse-storage.md#action-local-recovery-ui) stays below Generate, separate from saved-video details.
 Readiness follows current-scope saved data: stale responses cannot repaint, skipped loads resume after pending writes,
 and failed reloads offer recovery without silently discarding drafts; discard requires a separate confirmation.
 See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation, Demo Mode/Arcadia, unsaved-edit protection, and retained notification surfaces. Backup & Restore keeps plain export the default and makes plaintext recovery-file custody explicit.
