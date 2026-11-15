@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Default-off destination-copy code remains on verified 3.16.24; C08-a correction is source-delivered but rollout is held."
-current: "C08-a correction is merged and its 3.16.25 artifact verified; native cutover remains blocked before mutation."
-next: "Complete only C08-a's reviewed rollout with fresh authority; keep C08-b, live data/key/destination, scheduling and retention holds."
+availability_note: "Default-off destination-copy code and C08-a correction are deployed in verified 3.16.25; live targets and later recovery work stay held."
+current: "C08-a source and app-only rollout are verified in healthy 3.16.25; the broader C08 and operational holds remain."
+next: "Await separate Owner direction for later cards; do not activate C08-b, live data/keys/destinations, scheduling or destructive retention."
 updated: "2026-11-15"
 ---
 
@@ -11251,3 +11251,32 @@ not make all of C08 or Blue Whale complete. No live destination activation/adopt
 key operation, scheduling, destructive retention, writer pause or database/WAL repair is performed.
 All live-data and C20 operational holds remain binding. Documentation-only closeout is neither an
 application receipt nor deployment, backup/restore or keeper-acceptance authority.
+
+## C08-a application rollout verified; broader holds unchanged (2026-11-15)
+
+A fresh separately authorized guarded planning/review cycle preserves every original image,
+implementation, daemon/tooling, mount/ACL, environment/render, compatibility and health boundary.
+Only its new private state directory differs; every earlier failure, expired approval and prior
+state file remains intact. Actual new independent review and fresh just-in-time consent precede
+native approval, the first apply and a separate verify, all exiting 0. No second apply runs.
+
+Parent verifies the application is healthy on **3.16.25**, revision
+`7699060a1a250b9b70656f820386719122e75996`, data format **2**, immutable index
+`sha256:3132a296a471f8b02c567a11963859380b51bd7dd32b5f1146b17944260c72a9`.
+The verified journal and consumed approval bind the exact reviewed plan, implementation and
+platform/config identities. User `10001:10001`, nine bind mappings, host port 3003 and MTU 1280
+are preserved; the environment changes only its image reference. Actual prior **3.16.24** image/config
+and private environment preimage remain rollback evidence, not automatic rollback authority.
+
+| C08-a final boundary | State |
+| --- | --- |
+| Source/release/application rollout | Complete for the reviewed bounded correction, including native apply and separate verification. |
+| Default-off destination-copy behavior | Preserved; no live destination or adoption operation is activated by deployment. |
+| C08-b and remaining Blue Whale work | Still held; partial availability and active project status remain accurate. |
+| Backup/recovery/keeper acceptance | No live restore, rehearsal or new physical acceptance is claimed by this app-only rollout. |
+
+Earlier WAL-mtime refusal evidence is not relabeled a backup-logic defect, corruption or identified
+writer cause. Success requires no guard relaxation, writer pause, database/WAL edit, scheduling or
+destructive retention. All live-data/key/destination/adoption, C08-b and C20 holds remain unchanged.
+The primary peer checkout stays explicitly untouched. C08-a delivery does not complete all C08 or
+Blue Whale and grants no authority to select or execute another operational card.
