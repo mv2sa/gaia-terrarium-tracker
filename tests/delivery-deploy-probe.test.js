@@ -166,8 +166,8 @@ async function runInlineProbe(value, configId = '1', runId) {
   let argsSeen;
   const probe = createProbe({ docker: async args => {
     argsSeen = args;
-    const code = args[args.indexOf('-e') + 1], payload = args[args.indexOf('-e') + 2];
-    return execFileSync(process.execPath, ['-e', code, payload, ...(runId ? [runId] : [])], {
+    const position = args.indexOf('-e'), code = args[position + 1];
+    return execFileSync(process.execPath, ['-e', code, ...args.slice(position + 2)], {
       cwd: path.resolve('.'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { HOME: os.homedir(), LANG: 'C.UTF-8', PATH: process.env.PATH }
@@ -215,7 +215,7 @@ test('only the bounded fixed-child final-revalidation marker propagates SQLite c
   const primary = Object.assign(new Error('PRIVATE_ERROR_SENTINEL'), {
     code: 1,
     signal: null,
-    stdout: `${SQLITE_FAILURE_PREFIX}${JSON.stringify(childDiagnostic)}`,
+    stdout: Buffer.from(`${SQLITE_FAILURE_PREFIX}${JSON.stringify(childDiagnostic)}`),
     stderr: 'PRIVATE_STDERR_SENTINEL'
   });
   const originalError = primary, originalStdout = primary.stdout, originalStderr = primary.stderr;
@@ -226,7 +226,8 @@ test('only the bounded fixed-child final-revalidation marker propagates SQLite c
   expect(primary).toBe(originalError);
   expect(primary.stdout).toBe(originalStdout);
   expect(primary.stderr).toBe(originalStderr);
-  expect(primary.failureDiagnostic).toEqual({ ...childDiagnostic, outcome: 'nonzero', exitCode: 1, cleanupCertain: false });
+  expect(primary.failureDiagnostic).toEqual({ ...childDiagnostic, outcome: 'nonzero', exitCode: 1, cleanupCertain: false,
+    probeLeg: 'unknown', sqliteReason: 'unknown', inputRole: 'unknown' });
   const publicResult = safeResult({ ok: false, code: 'DEPLOY_FAILED', failureDiagnostic: primary.failureDiagnostic,
     stdout: primary.stdout, stderr: primary.stderr }, 'deploy plan');
   expect(JSON.stringify(publicResult)).not.toMatch(/PRIVATE_(?:ERROR|STDERR)_SENTINEL/);
@@ -235,6 +236,90 @@ test('only the bounded fixed-child final-revalidation marker propagates SQLite c
   const genericProbe = createProbe({ docker: async () => { throw generic; }, failureContext: { runId } });
   await expect(genericProbe({}, render, identity)).rejects.toBe(generic);
   expect(generic.failureDiagnostic).toBeUndefined();
+});
+
+test('host probe rejects proxy child errors without inspecting their properties', async () => {
+  const value = fixture({ auth: false, authority: false });
+  const runId = '22222222-2222-4222-8222-222222222222';
+  let traps = 0;
+  const primary = new Proxy({}, {
+    get() { traps++; throw new Error('proxy get trap'); },
+    ownKeys() { traps++; throw new Error('proxy keys trap'); },
+    getOwnPropertyDescriptor() { traps++; throw new Error('proxy descriptor trap'); },
+    defineProperty() { traps++; throw new Error('proxy define trap'); }
+  });
+  const probe = createProbe({ docker: async () => { throw primary; }, failureContext: { runId } });
+  let failure;
+  try { await probe({}, renderFor(value), { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 }, 'source'); }
+  catch (error) { failure = error; }
+  expect(failure).toBe(primary);
+  expect(traps).toBe(0);
+});
+
+test('host probe ignores a proxy child-output buffer without invoking its traps', async () => {
+  const value = fixture({ auth: false, authority: false });
+  const runId = '22222222-2222-4222-8222-222222222222';
+  let traps = 0;
+  const output = new Proxy(Buffer.from(`${SQLITE_FAILURE_PREFIX}synthetic`), {
+    get() { traps++; throw new Error('proxy buffer get trap'); },
+    getOwnPropertyDescriptor() { traps++; throw new Error('proxy buffer descriptor trap'); }
+  });
+  const primary = Object.assign(new Error('synthetic child failure'), { code: 1, signal: null, stdout: output });
+  const probe = createProbe({ docker: async () => { throw primary; }, failureContext: { runId } });
+  let failure;
+  try {
+    await probe({}, renderFor(value), { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 }, 'source');
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBe(primary);
+  expect(traps).toBe(0);
+});
+
+test('host probe ignores accessor-backed child stdout without invoking its getter', async () => {
+  const value = fixture({ auth: false, authority: false });
+  const runId = '22222222-2222-4222-8222-222222222222';
+  let getterCalls = 0;
+  const primary = Object.assign(new Error('synthetic child failure'), { code: 1, signal: null });
+  Object.defineProperty(primary, 'stdout', { enumerable: true, get() { getterCalls++; throw new Error('stdout getter'); } });
+  const probe = createProbe({ docker: async () => { throw primary; }, failureContext: { runId } });
+  let failure;
+  try {
+    await probe({}, renderFor(value), { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 }, 'source');
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBe(primary);
+  expect(getterCalls).toBe(0);
+});
+
+test.each(['Uint8Array', 'Buffer'])('host probe avoids backing ArrayBuffer getters for %s stdout', async kind => {
+  const value = fixture(), runId = '55555555-5555-4555-8555-555555555555';
+  const diagnostic = {
+    version: 1, domain: 'image-deployment', stage: 'sqlite-final-verification',
+    cause: 'final-revalidation-failed', runId, outcome: 'failed', exitCode: null,
+    signal: null, cleanupCertain: false, probeLeg: 'source',
+    sqliteReason: 'metadata-size-mismatch', inputRole: 'auth-main'
+  };
+  const encoded = Buffer.from(`${SQLITE_FAILURE_PREFIX}${JSON.stringify(diagnostic)}`);
+  const backing = new ArrayBuffer(encoded.length);
+  // Construct and fill the genuine, unpooled view before installing the hostile getter.
+  const output = kind === 'Buffer' ? Buffer.from(backing) : new Uint8Array(backing);
+  output.set(encoded);
+  const originalLength = backing.byteLength;
+  let getterCalls = 0;
+  Object.defineProperty(backing, 'byteLength', {
+    configurable: true,
+    get() { getterCalls++; return originalLength; }
+  });
+  const primary = Object.assign(new Error('synthetic child failure'), { code: 1, signal: null, stdout: output });
+  const probe = createProbe({ docker: async () => { throw primary; }, failureContext: { runId } });
+  const identity = { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 };
+
+  await expect(probe({}, renderFor(value), identity, 'source')).rejects.toBe(primary);
+  expect(getterCalls).toBe(0);
+  expect(primary.stdout).toBe(output);
+  expect(primary.failureDiagnostic).toEqual({ ...diagnostic, outcome: 'nonzero', exitCode: 1 });
 });
 
 test.each([
@@ -280,7 +365,7 @@ test.each([
   const probe = createProbe({ failureContext: { runId }, docker: async args => {
     const position = args.indexOf('-e');
     try {
-      const { stdout } = await execFileAsync(process.execPath, ['-e', args[position + 1], args[position + 2], runId], {
+      const { stdout } = await execFileAsync(process.execPath, ['-e', args[position + 1], ...args.slice(position + 2)], {
         cwd: path.resolve('.'),
         encoding: 'utf8',
         maxBuffer: 8 * 1024 * 1024,
@@ -306,7 +391,7 @@ test.each([
   } });
 
   let caught;
-  try { await probe({}, renderFor(value), identity); }
+  try { await probe({}, renderFor(value), identity, 'source'); }
   catch (error) { caught = error; }
   expect(caught).toBe(transportError);
   expect(caught.code).toBe(1);
@@ -318,13 +403,17 @@ test.each([
   if (markerExpected) {
     expect(Buffer.byteLength(caught.stdout)).toBeLessThan(2048);
     const marker = JSON.parse(caught.stdout.slice(SQLITE_FAILURE_PREFIX.length));
-    expect(Object.keys(marker)).toEqual(['version', 'domain', 'stage', 'cause', 'runId', 'outcome', 'exitCode', 'signal', 'cleanupCertain']);
+    expect(Object.keys(marker)).toEqual(['version', 'domain', 'stage', 'cause', 'runId', 'outcome', 'exitCode', 'signal', 'cleanupCertain',
+      'probeLeg', 'sqliteReason', 'inputRole']);
     expect(marker).toMatchObject({ version: 1, domain: 'image-deployment', stage: 'sqlite-final-verification',
       cause: 'final-revalidation-failed', runId, outcome: 'failed', exitCode: null, signal: null,
-      cleanupCertain: false });
+      cleanupCertain: false, probeLeg: 'source', sqliteReason: 'metadata-size-mismatch', inputRole: 'authority-main' });
     expect(caught.failureDiagnostic).toMatchObject({ cause: 'final-revalidation-failed', runId,
-      outcome: 'nonzero', exitCode: 1, cleanupCertain: false });
+      outcome: 'nonzero', exitCode: 1, cleanupCertain: false, probeLeg: 'source',
+      sqliteReason: 'metadata-size-mismatch', inputRole: 'authority-main' });
     expect(caught.stdout).not.toContain('"compatible":true');
+    const publicResult = safeResult({ ok: false, code: 'DEPLOY_FAILED', failureDiagnostic: caught.failureDiagnostic }, 'deploy plan');
+    expect(publicResult.failureDiagnostic).toEqual(caught.failureDiagnostic);
   } else {
     expect(caught.stdout).toBe('');
     expect(caught.failureDiagnostic).toBeUndefined();

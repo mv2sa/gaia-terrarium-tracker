@@ -1,8 +1,49 @@
 'use strict';
 
+const { types } = require('node:util');
+
+const METADATA_MISMATCH_REASONS = Object.freeze({
+  dev: 'metadata-dev-mismatch',
+  ino: 'metadata-ino-mismatch',
+  size: 'metadata-size-mismatch',
+  mtimeNs: 'metadata-mtime-mismatch',
+  ctimeNs: 'metadata-ctime-mismatch',
+  mode: 'metadata-mode-mismatch',
+  uid: 'metadata-uid-mismatch',
+  gid: 'metadata-gid-mismatch',
+  nlink: 'metadata-nlink-mismatch',
+  type: 'type-mismatch'
+});
+
+function attachSnapshotTag(error, key, value) {
+  if (!error || (typeof error !== 'object' && typeof error !== 'function') || types.isProxy(error)) return;
+  try { Object.defineProperty(error, key, { value, configurable: true, enumerable: false }); }
+  catch (_) { /* Diagnostic tagging never replaces the snapshot refusal. */ }
+}
+
+function ownDataValue(value, key) {
+  try {
+    if (!value || (typeof value !== 'object' && typeof value !== 'function') || types.isProxy(value)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
 function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = require('path'), osImpl = require('os'),
   hooks = {}, limits = {}, clock = () => process.hrtime.bigint() } = {}) {
   const refuse = () => { throw new Error('SQLite snapshot refused.'); };
+  const refuseWithDiagnostic = (onFailure, reason, role) => {
+    if (onFailure) onFailure(reason, role);
+    refuse();
+  };
+  const observe = (read, onFailure, role, reason = 'observation-failed') => {
+    if (!onFailure) return read();
+    try { return read(); }
+    catch (error) { onFailure(reason, role); throw error; }
+  };
+  const metadataRecord = (read, onFailure, role) => observe(read, onFailure, role, 'metadata-invalid');
   const constants = fsImpl.constants || {};
   const requiredFlags = ['O_NOFOLLOW', 'O_DIRECTORY', 'O_NONBLOCK'];
   if (requiredFlags.some(name => !Number.isInteger(constants[name]) || constants[name] === 0) ||
@@ -50,18 +91,35 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
   };
   const shmRecord = stat => ({ dev: String(stat.dev), ino: String(stat.ino), type: modeType(stat), mode: String(stat.mode),
     uid: String(stat.uid), gid: String(stat.gid), nlink: String(stat.nlink) });
-  const equalRecord = (left, right) => Object.keys(right).every(key => left[key] === right[key]);
+  const equalRecord = (left, right, onMismatch) => {
+    for (const key of Object.keys(right)) {
+      if (left[key] !== right[key]) {
+        if (onMismatch) onMismatch(key);
+        return false;
+      }
+    }
+    return true;
+  };
   const regular = stat => bigint(stat.dev) && stat.isFile() && !stat.isSymbolicLink();
   const directory = stat => bigint(stat.dev) && stat.isDirectory() && !stat.isSymbolicLink();
 
-  function elapsed() {
-    const now = clock();
-    if (typeof now !== 'bigint' || typeof startedAt !== 'bigint' || now < startedAt ||
-        now - startedAt > BigInt(maxElapsedMs) * 1000000n) refuse();
+  function elapsed(onFailure) {
+    const now = observe(() => clock(), onFailure, 'unknown');
+    if (typeof now !== 'bigint' || typeof startedAt !== 'bigint') {
+      refuseWithDiagnostic(onFailure, 'clock-invalid', 'unknown');
+    }
+    if (now < startedAt) refuseWithDiagnostic(onFailure, 'clock-backwards', 'unknown');
+    if (now - startedAt > BigInt(maxElapsedMs) * 1000000n) {
+      refuseWithDiagnostic(onFailure, 'elapsed-limit', 'unknown');
+    }
   }
-  function lstat(file) {
+  function lstat(file, onFailure, role = 'unknown') {
     try { return fsImpl.lstatSync(file, { bigint: true }); }
-    catch (error) { if (error && error.code === 'ENOENT') return null; refuse(); }
+    catch (error) {
+      if (ownDataValue(error, 'code') === 'ENOENT') return null;
+      if (onFailure) onFailure('observation-failed', role);
+      refuse();
+    }
   }
   function openTracked(file, flags, mode) {
     const fd = fsImpl.openSync(file, flags, mode);
@@ -78,9 +136,10 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     }
     if (failure) throw failure;
   }
-  function pinParent(directoryPath, { namespace = true } = {}) {
+  function pinParent(directoryPath, { namespace = true, role = 'unknown' } = {}) {
     if (parents.has(directoryPath)) {
       const existing = parents.get(directoryPath);
+      existing.role = 'shared-parent';
       if (namespace && !existing.namespace) {
         if (tempDirs.size) refuse();
         const current = lstat(existing.anchor), byFd = fsImpl.fstatSync(existing.fd, { bigint: true });
@@ -109,23 +168,50 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     const baseline = namespace ? namespaceRecord(stat) : dirRecord(stat);
     const openedRecord = namespace ? namespaceRecord(openedStat) : dirRecord(openedStat);
     if (!directory(openedStat) || !equalRecord(openedRecord, baseline)) refuse();
-    const pinned = { path: directoryPath, anchor, missing: missing.reverse(), fd, baseline, namespace };
+    const pinned = { path: directoryPath, anchor, missing: missing.reverse(), fd, baseline, namespace, role };
     parents.set(directoryPath, pinned);
     assertParent(pinned);
     return pinned;
   }
-  function assertParent(parent) {
-    const current = lstat(parent.anchor);
-    if (!current || !directory(current) || fsImpl.realpathSync(parent.anchor) !== parent.anchor ||
-        !equalRecord(parent.namespace ? namespaceRecord(current) : dirRecord(current), parent.baseline)) refuse();
-    const byFd = fsImpl.fstatSync(parent.fd, { bigint: true });
-    if (!directory(byFd) || !equalRecord(parent.namespace ? namespaceRecord(byFd) : dirRecord(byFd), parent.baseline)) refuse();
-    for (const missingPath of parent.missing) if (lstat(missingPath)) refuse();
+  function assertDirectory(stat, onFailure, role) {
+    if (!observe(() => directory(stat), onFailure, role)) {
+      if (onFailure) refuseWithDiagnostic(onFailure, bigint(stat.dev) ? 'type-mismatch' : 'metadata-invalid', role);
+      refuse();
+    }
   }
-  function pinFile(file, parent, group, kind) {
+  function assertRegular(stat, onFailure, role) {
+    if (!observe(() => regular(stat), onFailure, role)) {
+      if (onFailure) refuseWithDiagnostic(onFailure, bigint(stat.dev) ? 'type-mismatch' : 'metadata-invalid', role);
+      refuse();
+    }
+  }
+  function assertRecordMatches(left, right, onFailure, role) {
+    let mismatch;
+    if (!equalRecord(left, right, onFailure ? field => { mismatch = field; } : undefined)) {
+      refuseWithDiagnostic(onFailure, METADATA_MISMATCH_REASONS[mismatch] || 'metadata-invalid', role);
+    }
+  }
+  function assertParent(parent, onFailure) {
+    const role = parent.role || 'unknown';
+    const current = lstat(parent.anchor, onFailure, role);
+    if (!current) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
+    assertDirectory(current, onFailure, role);
+    const canonical = observe(() => fsImpl.realpathSync(parent.anchor), onFailure, role);
+    if (canonical !== parent.anchor) refuseWithDiagnostic(onFailure, 'canonical-path-mismatch', role);
+    const currentRecord = metadataRecord(() => parent.namespace ? namespaceRecord(current) : dirRecord(current), onFailure, role);
+    assertRecordMatches(currentRecord, parent.baseline, onFailure, role);
+    const byFd = observe(() => fsImpl.fstatSync(parent.fd, { bigint: true }), onFailure, role);
+    assertDirectory(byFd, onFailure, role);
+    const fdRecord = metadataRecord(() => parent.namespace ? namespaceRecord(byFd) : dirRecord(byFd), onFailure, role);
+    assertRecordMatches(fdRecord, parent.baseline, onFailure, role);
+    for (const missingPath of parent.missing) {
+      if (lstat(missingPath, onFailure, role)) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
+    }
+  }
+  function pinFile(file, parent, group, kind, role) {
     if (!canonicalAbsolute(file) || pathImpl.dirname(file) !== parent.path) refuse();
     const stat = lstat(file);
-    const entry = { path: file, parent, group, kind, stat, fd: null, baseline: null, present: Boolean(stat) };
+    const entry = { path: file, parent, group, kind, role, stat, fd: null, baseline: null, present: Boolean(stat) };
     inputs.set(file, entry);
     if (!stat) return entry;
     if (!regular(stat) || parent.missing.length || parent.anchor !== parent.path) refuse();
@@ -141,10 +227,10 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     entry.baseline = baseline;
     return entry;
   }
-  function pinSidecar(file, parent, kind) {
+  function pinSidecar(file, parent, group, kind, role) {
     if (!canonicalAbsolute(file) || pathImpl.dirname(file) !== parent.path) refuse();
     const stat = lstat(file);
-    const sidecar = { path: file, parent, kind, present: Boolean(stat), baseline: null };
+    const sidecar = { path: file, parent, group, kind, role, present: Boolean(stat), baseline: null };
     sidecars.set(file, sidecar);
     if (!stat) return sidecar;
     if (!regular(stat) || parent.missing.length || parent.anchor !== parent.path) refuse();
@@ -152,38 +238,48 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     sidecar.baseline = shmRecord(stat);
     return sidecar;
   }
-  function assertFile(entry) {
-    assertParent(parents.get(pathImpl.dirname(entry.path)));
-    const pathStat = lstat(entry.path);
+  function assertFile(entry, onFailure) {
+    const role = entry.role || 'unknown';
+    assertParent(parents.get(pathImpl.dirname(entry.path)), onFailure);
+    const pathStat = lstat(entry.path, onFailure, role);
     if (!entry.present) {
-      if (pathStat) refuse();
+      if (pathStat) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
       return;
     }
-    const fdStat = fsImpl.fstatSync(entry.fd, { bigint: true });
-    if (!pathStat || !regular(pathStat) || !regular(fdStat) ||
-        !equalRecord(fullRecord(pathStat), entry.baseline) || !equalRecord(fullRecord(fdStat), entry.baseline)) refuse();
+    const fdStat = observe(() => fsImpl.fstatSync(entry.fd, { bigint: true }), onFailure, role);
+    if (!pathStat) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
+    assertRegular(pathStat, onFailure, role);
+    assertRegular(fdStat, onFailure, role);
+    const pathRecord = metadataRecord(() => fullRecord(pathStat), onFailure, role);
+    assertRecordMatches(pathRecord, entry.baseline, onFailure, role);
+    const fdRecord = metadataRecord(() => fullRecord(fdStat), onFailure, role);
+    assertRecordMatches(fdRecord, entry.baseline, onFailure, role);
   }
-  function assertSidecar(sidecar) {
-    assertParent(sidecar.parent);
-    const current = lstat(sidecar.path);
+  function assertSidecar(sidecar, onFailure) {
+    const role = sidecar.role || 'unknown';
+    assertParent(sidecar.parent, onFailure);
+    const current = lstat(sidecar.path, onFailure, role);
     if (!sidecar.present) {
-      if (current) refuse();
+      if (current) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
       return;
     }
-    if (!current || !regular(current) || !equalRecord(shmRecord(current), sidecar.baseline)) refuse();
+    if (!current) refuseWithDiagnostic(onFailure, 'presence-mismatch', role);
+    assertRegular(current, onFailure, role);
+    const currentRecord = metadataRecord(() => shmRecord(current), onFailure, role);
+    assertRecordMatches(currentRecord, sidecar.baseline, onFailure, role);
   }
-  function verifyAll() {
-    elapsed();
-    for (const parent of parents.values()) assertParent(parent);
-    for (const entry of inputs.values()) assertFile(entry);
-    for (const sidecar of sidecars.values()) assertSidecar(sidecar);
-    elapsed();
+  function verifyAll(onFailure) {
+    elapsed(onFailure);
+    for (const parent of parents.values()) assertParent(parent, onFailure);
+    for (const entry of inputs.values()) assertFile(entry, onFailure);
+    for (const sidecar of sidecars.values()) assertSidecar(sidecar, onFailure);
+    elapsed(onFailure);
   }
 
   function safeTempRoot() {
     const root = osImpl.tmpdir();
     if (root !== '/tmp' || !canonicalAbsolute(root)) refuse();
-    const parent = pinParent(root, { namespace: false });
+    const parent = pinParent(root, { namespace: false, role: 'scratch-parent' });
     if (parent.missing.length || parent.anchor !== root) refuse();
     const mode = BigInt(fsImpl.fstatSync(parent.fd, { bigint: true }).mode) & 0o7777n;
     const rootStat = fsImpl.fstatSync(parent.fd, { bigint: true });
@@ -366,15 +462,18 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     const authDb = pathImpl.join(config.notesDir, 'auth', 'auth.db');
     if (!canonicalAbsolute(authDb) || authDb === config.sensorAuthorityDb) refuse();
     const specifications = [
-      { group: 'auth', file: authDb, required: false },
-      { group: 'authority', file: config.sensorAuthorityDb, required: config.authorityState === 'enabled' }
+      { group: 'auth', parentRole: 'auth-parent', mainRole: 'auth-main', walRole: 'auth-wal', shmRole: 'auth-shm',
+        journalRole: 'auth-journal', file: authDb, required: false },
+      { group: 'authority', parentRole: 'authority-parent', mainRole: 'authority-main', walRole: 'authority-wal',
+        shmRole: 'authority-shm', journalRole: 'authority-journal', file: config.sensorAuthorityDb,
+        required: config.authorityState === 'enabled' }
     ];
     for (const specification of specifications) {
-      const parent = pinParent(pathImpl.dirname(specification.file));
-      const main = pinFile(specification.file, parent, specification.group, 'main');
-      const wal = pinFile(`${specification.file}-wal`, parent, specification.group, 'wal');
-      const shm = pinSidecar(`${specification.file}-shm`, parent, 'shm');
-      const journal = pinSidecar(`${specification.file}-journal`, parent, 'journal');
+      const parent = pinParent(pathImpl.dirname(specification.file), { role: specification.parentRole });
+      const main = pinFile(specification.file, parent, specification.group, 'main', specification.mainRole);
+      const wal = pinFile(`${specification.file}-wal`, parent, specification.group, 'wal', specification.walRole);
+      const shm = pinSidecar(`${specification.file}-shm`, parent, specification.group, 'shm', specification.shmRole);
+      const journal = pinSidecar(`${specification.file}-journal`, parent, specification.group, 'journal', specification.journalRole);
       if ((specification.required && !main.present) || (!main.present && (wal.present || shm.present || journal.present)) ||
           (wal.present && !main.present)) refuse();
       const groupBytes = (main.present ? BigInt(main.baseline.size) : 0n) + (wal.present ? BigInt(wal.baseline.size) : 0n);
@@ -392,15 +491,14 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
       finish() {
         if (closed) refuse();
         cleanupPrivateDirectories();
-        try { verifyAll(); }
+        let failureDetails = null;
+        const rememberFailure = (reason, role) => { if (!failureDetails) failureDetails = { reason, role }; };
+        try { verifyAll(rememberFailure); }
         catch (error) {
-          try {
-            if (error && (typeof error === 'object' || typeof error === 'function')) {
-              Object.defineProperty(error, 'deliverySnapshotFailureStage', {
-                value: 'final-verification', configurable: true
-              });
-            }
-          } catch (_) { /* Preserve the original verification failure. */ }
+          const details = failureDetails || { reason: 'observation-failed', role: 'unknown' };
+          attachSnapshotTag(error, 'deliverySnapshotFailureReason', details.reason);
+          attachSnapshotTag(error, 'deliverySnapshotInputRole', details.role);
+          attachSnapshotTag(error, 'deliverySnapshotFailureStage', 'final-verification');
           throw error;
         }
         closeDescriptors();

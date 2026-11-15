@@ -222,8 +222,9 @@ function probeRender(value) {
 async function runCurrentInlineProbe(value) {
   // Execute the current fixed inline probe on the host; the Docker seam does not launch an image.
   const probe = createProbe({ docker: async args => {
-    const inline = args[args.indexOf('-e') + 1];
-    return execFileSync(process.execPath, ['-e', inline, args.at(-1)], {
+    const position = args.indexOf('-e');
+    if (position < 0) throw new Error('Missing fixed inline probe entry');
+    return execFileSync(process.execPath, args.slice(position), {
       cwd: path.resolve('.'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
       env: { HOME: os.homedir(), LANG: 'C.UTF-8', PATH: process.env.PATH }
     }).trim();

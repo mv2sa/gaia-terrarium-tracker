@@ -129,6 +129,28 @@ test('SQLite child transport requires an exact bounded producer record and never
     runId: RUN_ID,
     status: { outcome: 'nonzero', exitCode: 1, signal: null }
   })).toMatchObject({ cause: 'final-revalidation-failed', outcome: 'nonzero', exitCode: 1, cleanupCertain: false });
+  expect(sqliteFailureFromChildOutput(output, {
+    runId: RUN_ID,
+    probeLeg: 'target',
+    status: { outcome: 'nonzero', exitCode: 1, signal: null }
+  })).toMatchObject({ probeLeg: 'unknown', sqliteReason: 'unknown', inputRole: 'unknown' });
+  const detailed = { ...child, probeLeg: 'source', sqliteReason: 'metadata-size-mismatch', inputRole: 'auth-main' };
+  const detailedOutput = `${SQLITE_FAILURE_PREFIX}${JSON.stringify(detailed)}`;
+  expect(sqliteFailureFromChildOutput(detailedOutput, {
+    runId: RUN_ID,
+    probeLeg: 'source',
+    status: { outcome: 'nonzero', exitCode: 1, signal: null }
+  })).toMatchObject({ probeLeg: 'source', sqliteReason: 'metadata-size-mismatch', inputRole: 'auth-main' });
+  expect(sqliteFailureFromChildOutput(detailedOutput, {
+    runId: RUN_ID,
+    probeLeg: 'target',
+    status: { outcome: 'nonzero', exitCode: 1, signal: null }
+  })).toBeNull();
+  const partial = { ...detailed }; delete partial.inputRole;
+  expect(sqliteFailureFromChildOutput(`${SQLITE_FAILURE_PREFIX}${JSON.stringify(partial)}`, {
+    runId: RUN_ID,
+    probeLeg: 'source'
+  })).toBeNull();
   const cleanedOutput = `${SQLITE_FAILURE_PREFIX}${JSON.stringify({ ...child, cleanupCertain: true })}`;
   expect(sqliteFailureFromChildOutput(output, {
     runId: RUN_ID,
@@ -143,6 +165,34 @@ test('SQLite child transport requires an exact bounded producer record and never
   expect(sqliteFailureFromChildOutput(`${SQLITE_FAILURE_PREFIX}{"message":"PRIVATE_SENTINEL"}`, { runId: RUN_ID })).toBeNull();
   expect(sqliteFailureFromChildOutput('SQLite final verification failed: PRIVATE_SENTINEL', { runId: RUN_ID })).toBeNull();
   expect(sqliteFailureFromChildOutput(output, { runId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' })).toBeNull();
+});
+
+test('SQLite detail projection accepts only the complete fixed group and binds it into primary identity', () => {
+  const fields = {
+    domain: 'image-deployment',
+    stage: 'sqlite-final-verification',
+    cause: 'final-revalidation-failed',
+    runId: RUN_ID,
+    outcome: 'failed',
+    exitCode: null,
+    signal: null,
+    cleanupCertain: false,
+    probeLeg: 'source',
+    sqliteReason: 'metadata-size-mismatch',
+    inputRole: 'auth-main'
+  };
+  const diagnostic = createFailureDiagnostic(fields);
+  expect(diagnostic).toEqual({ version: 1, ...fields });
+  expect(projectFailureDiagnostic(diagnostic)).toEqual(diagnostic);
+  const partial = { ...diagnostic }; delete partial.inputRole;
+  expect(projectFailureDiagnostic(partial)).toBeNull();
+  expect(projectFailureDiagnostic({ ...diagnostic, probeLeg: 'target', sqliteReason: 'unknown-path' })).toBeNull();
+
+  const error = new Error('synthetic refusal');
+  expect(attachFailureDiagnostic(error, diagnostic)).toBe(true);
+  expect(attachFailureDiagnostic(error, { ...diagnostic, sqliteReason: 'metadata-mode-mismatch' },
+    { replaceSamePrimary: true })).toBe(false);
+  expect(projectFailureDiagnosticFrom(error)).toEqual(diagnostic);
 });
 
 test('CLI projects only valid deployment and closeout diagnostics and preserves failure status', () => {

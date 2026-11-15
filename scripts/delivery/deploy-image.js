@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
+const { types } = require('node:util');
 const { createStorage } = require('./deploy-storage');
 const { createImages } = require('./deploy-images');
 const { createCompose } = require('./deploy-compose');
@@ -23,6 +24,16 @@ const IMPLEMENTATION_FILES = ['deploy-image.js', 'deploy-policy.js', 'deploy-sto
   'deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js', 'deploy-images.js', 'failure-diagnostic.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js', 'deploy-mounts.js', 'deploy-mount-metadata.py',
   '../check-compose-env.js', '../compose-sensor-recovery-profile.js', '../release-ci/verify-dual-image.js', '../release-ci/release-source.js',
   '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js'];
+
+function ownDataValue(value, key) {
+  try {
+    if (!value || (typeof value !== 'object' && typeof value !== 'function') || types.isProxy(value)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
 
 function createImageDeployment(deps = {}) {
   const fs = deps.fs || fsDefault;
@@ -242,10 +253,10 @@ function createImageDeployment(deps = {}) {
     const container = await svc.compose.container(request, { all: true });
     const proofs = {};
     if (scope === 'image-resume-target') {
-      proofs.source = await svc.probe(request, actual.rendered, data.source);
-      proofs.target = await svc.probe(request, actual.rendered, data.target);
+      proofs.source = await svc.probe(request, actual.rendered, data.source, 'source');
+      proofs.target = await svc.probe(request, actual.rendered, data.target, 'target');
       if (proofs.source.semanticHash !== proofs.target.semanticHash) policy.fail('DEPLOY_COMPATIBILITY');
-    } else proofs.source = await svc.probe(request, actual.rendered, data.source);
+    } else proofs.source = await svc.probe(request, actual.rendered, data.source, 'source');
     await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
     return { existing, journalHash: fs.existsSync(files.journal) ? policy.hash(storage.read(files.journal, true)) : null,
       envHash, runtime, running, runtimeHash: policy.hash({ id: container.Id || null, image: container.Image, config: container.Config,
@@ -276,8 +287,8 @@ function createImageDeployment(deps = {}) {
       const source = await svc.images.inspect({ ref: baseline.rendered.services.app.image, platform: request.target.platform });
       if (source.ref === target.ref) policy.fail('DEPLOY_NO_CHANGE');
       await svc.runtime.inspect(request, baseline.rendered, source, { expectedMounts: mounts, mountBoundary: svc.mountBoundary });
-      const sourceProof = await svc.probe(request, baseline.rendered, source);
-      const targetProof = await svc.probe(request, preview.rendered, target);
+      const sourceProof = await svc.probe(request, baseline.rendered, source, 'source');
+      const targetProof = await svc.probe(request, preview.rendered, target, 'target');
       if (sourceProof.semanticHash !== targetProof.semanticHash) policy.fail('DEPLOY_COMPATIBILITY');
       if (implementationHash() !== plannedImplementationHash) policy.fail('DEPLOY_DRIFT');
       await svc.mountBoundary.assertCurrent({ expected: mounts, descriptors, protectedPaths });
@@ -301,7 +312,7 @@ function createImageDeployment(deps = {}) {
         const existing = journal(bound);
         if (!['start-intent', 'started', 'verified'].includes(existing.phase)) policy.fail('DEPLOY_RECOVERY_STATE');
         const actual = await current(bound, bound.plan.target, bound.plan.environment.after, bound.plan.render.after);
-        backward = await bound.svc.probe(bound.request, actual.rendered, bound.plan.source);
+        backward = await bound.svc.probe(bound.request, actual.rendered, bound.plan.source, 'source');
         await bound.svc.mountBoundary.assertCurrent({
           expected: bound.plan.mounts,
           descriptors: bound.svc.mountBoundary.describe(actual.rendered),
@@ -326,8 +337,8 @@ function createImageDeployment(deps = {}) {
       if (fs.existsSync(files.journal)) policy.fail('DEPLOY_EXISTING_STATE');
       const baseline = await current(bound, data.source, data.environment.before, data.render.before);
       await svc.runtime.inspect(request, baseline.rendered, data.source, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
-      const sourceProof = await svc.probe(request, baseline.rendered, data.source);
-      const targetProof = await svc.probe(request, baseline.rendered, data.target);
+      const sourceProof = await svc.probe(request, baseline.rendered, data.source, 'source');
+      const targetProof = await svc.probe(request, baseline.rendered, data.target, 'target');
       if (policy.hash(sourceProof) !== policy.hash(data.compatibility.source) || policy.hash(targetProof) !== policy.hash(data.compatibility.target)) policy.fail('DEPLOY_COMPATIBILITY');
       await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(baseline.rendered), protectedPaths: getProtectedPaths(request) });
       const before = storage.read(path.join(request.installation, '.env'), true);
@@ -426,7 +437,7 @@ function createImageDeployment(deps = {}) {
       }
       if (input.mode !== 'rollback' || !['start-intent', 'started', 'verified'].includes(existing.phase)) policy.fail('DEPLOY_RECOVERY_STATE');
       const actual = await current(bound, data.target, data.environment.after, data.render.after);
-      const backward = await svc.probe(request, actual.rendered, data.source);
+      const backward = await svc.probe(request, actual.rendered, data.source, 'source');
       const approval = storage.json(authorizationPath(bound, 'image-rollback-app', input.approvalId));
       if (policy.hash(backward) !== policy.hash(approval.backward)) policy.fail('DEPLOY_COMPATIBILITY');
       await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
@@ -454,7 +465,8 @@ function createImageDeployment(deps = {}) {
         expectedRunId: failureContext.runId,
         expectedDomain: 'image-deployment'
       });
-      return { ok: false, code: /^DEPLOY_[A-Z_]+$/.test(error?.deployCode) ? error.deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR,
+      const deployCode = ownDataValue(error, 'deployCode');
+      return { ok: false, code: typeof deployCode === 'string' && /^DEPLOY_[A-Z_]+$/.test(deployCode) ? deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR,
         ...(diagnostic ? { failureDiagnostic: diagnostic } : {}) };
     }
   };

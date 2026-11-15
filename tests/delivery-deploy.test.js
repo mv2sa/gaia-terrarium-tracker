@@ -52,6 +52,41 @@ test.each([
   expect(value.calls.some(call => call.argv.includes('up'))).toBe(false);
 });
 
+test('public deployment refusal does not inspect a proxied primary failure', async () => {
+  const value = fixture();
+  let traps = 0;
+  const primary = new Proxy({}, {
+    get() { traps++; throw new Error('proxy get trap'); },
+    ownKeys() { traps++; throw new Error('proxy keys trap'); },
+    getOwnPropertyDescriptor() { traps++; throw new Error('proxy descriptor trap'); }
+  });
+  const api = createImageDeployment({ ...value.deps, probeInstallation: async () => { throw primary; } });
+  const result = await api.plan(value.input);
+
+  expect(result).toMatchObject({ ok: false, code: 'DEPLOY_FAILED' });
+  expect(Object.keys(result)).toEqual(['ok', 'code', 'message']);
+  expect(traps).toBe(0);
+  expect(fs.readFileSync(value.envFile)).toEqual(value.before);
+  expect(value.calls.some(call => call.argv.includes('up'))).toBe(false);
+});
+
+test('public deployment refusal ignores accessor-backed diagnostic codes', async () => {
+  const value = fixture();
+  let getterCalls = 0;
+  const primary = new Error('synthetic refusal');
+  Object.defineProperty(primary, 'deployCode', {
+    enumerable: true,
+    get() { getterCalls++; throw new Error('private deploy-code getter'); }
+  });
+  const api = createImageDeployment({ ...value.deps, probeInstallation: async () => { throw primary; } });
+  const result = await api.plan(value.input);
+
+  expect(result).toMatchObject({ ok: false, code: 'DEPLOY_FAILED' });
+  expect(Object.keys(result)).toEqual(['ok', 'code', 'message']);
+  expect(getterCalls).toBe(0);
+  expect(fs.readFileSync(value.envFile)).toEqual(value.before);
+});
+
 test('both source and target are probed, format labels alone cannot approve', async () => {
   const value = fixture();
   const result = await value.api.plan(value.input);
@@ -60,6 +95,71 @@ test('both source and target are probed, format labels alone cannot approve', as
   const other = fixture();
   const api = createImageDeployment({ ...other.deps, probeInstallation: async () => ({ dataFormat: 2 }) });
   expect(await api.plan(other.input)).toMatchObject({ ok: false, code: 'DEPLOY_COMPATIBILITY' });
+});
+
+test('all deployment, backward, and recovery probe call sites bind their source/target leg', async () => {
+  const captureLegs = value => {
+    const calls = [];
+    const probeInstallation = value.deps.probeInstallation;
+    value.api = createImageDeployment({ ...value.deps, probeInstallation: async (request, leg) => {
+      calls.push({ ref: request.identity.ref, leg });
+      return probeInstallation(request);
+    } });
+    return calls;
+  };
+  const bothLegs = value => [{ ref: value.source.ref, leg: 'source' }, { ref: value.target.ref, leg: 'target' }];
+  const sourceLeg = value => [{ ref: value.source.ref, leg: 'source' }];
+
+  const value = fixture();
+  const calls = captureLegs(value);
+  const planned = await value.api.plan(value.input);
+  expect(planned).toMatchObject({ ok: true });
+  expect(calls).toEqual(bothLegs(value));
+  const approval = await value.api.approve(value.approval(planned));
+  expect(approval).toMatchObject({ ok: true });
+  expect(await value.api.apply({ ...value.key(planned), approvalId: approval.approvalId }))
+    .toMatchObject({ ok: true, phase: 'verified' });
+  expect(calls.slice(2)).toEqual(bothLegs(value));
+
+  const rollbackApproval = await value.api.approve(value.approval(planned, 'image-rollback-app'));
+  expect(rollbackApproval).toMatchObject({ ok: true });
+  expect(calls.slice(4)).toEqual(sourceLeg(value));
+  expect(await value.api.recover({ ...value.key(planned), approvalId: rollbackApproval.approvalId, mode: 'rollback' }))
+    .toMatchObject({ ok: true, phase: 'rolled-back' });
+  expect(calls.slice(5)).toEqual(sourceLeg(value));
+
+  const targetResume = fixture();
+  targetResume.state.startFailure = true;
+  const targetCalls = captureLegs(targetResume);
+  const targetPlan = await targetResume.api.plan(targetResume.input);
+  const targetInitialApproval = await targetResume.api.approve(targetResume.approval(targetPlan));
+  expect(await targetResume.api.apply({ ...targetResume.key(targetPlan), approvalId: targetInitialApproval.approvalId }))
+    .toMatchObject({ ok: false });
+  const beforeTargetApproval = targetCalls.length;
+  const resumeTargetApproval = await targetResume.api.approve(targetResume.approval(targetPlan, 'image-resume-target'));
+  expect(resumeTargetApproval).toMatchObject({ ok: true });
+  expect(targetCalls.slice(beforeTargetApproval)).toEqual(bothLegs(targetResume));
+  targetResume.state.startFailure = false;
+  const beforeTargetRecovery = targetCalls.length;
+  expect(await targetResume.api.recover({ ...targetResume.key(targetPlan), approvalId: resumeTargetApproval.approvalId,
+    mode: 'resume-target' })).toMatchObject({ ok: true, phase: 'verified' });
+  expect(targetCalls.slice(beforeTargetRecovery)).toEqual(bothLegs(targetResume));
+
+  const sourceResume = fixture();
+  sourceResume.state.startFailure = true;
+  const sourceCalls = captureLegs(sourceResume);
+  const sourcePlan = await sourceResume.api.plan(sourceResume.input);
+  const sourceInitialApproval = await sourceResume.api.approve(sourceResume.approval(sourcePlan));
+  expect(await sourceResume.api.apply({ ...sourceResume.key(sourcePlan), approvalId: sourceInitialApproval.approvalId }))
+    .toMatchObject({ ok: false });
+  const beforeSourceApproval = sourceCalls.length;
+  const resumeSourceApproval = await sourceResume.api.approve(sourceResume.approval(sourcePlan, 'image-resume-source'));
+  expect(resumeSourceApproval).toMatchObject({ ok: true });
+  expect(sourceCalls.slice(beforeSourceApproval)).toEqual(sourceLeg(sourceResume));
+  const beforeSourceRecovery = sourceCalls.length;
+  expect(await sourceResume.api.recover({ ...sourceResume.key(sourcePlan), approvalId: resumeSourceApproval.approvalId,
+    mode: 'resume-source' })).toMatchObject({ ok: true, phase: 'rolled-back' });
+  expect(sourceCalls.slice(beforeSourceRecovery)).toEqual(sourceLeg(sourceResume));
 });
 
 test.each([undefined, 1, 3])('legacy, missing, or unknown semantic proof version refuses at plan load before consumption: %s', async proofVersion => {

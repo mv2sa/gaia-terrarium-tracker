@@ -1,12 +1,12 @@
 ---
 project: "Turnkey Delivery"
 description: "Reliable, efficient repository-owned validation, source delivery and image-only rollout tooling."
-status: complete
+status: active
 availability: "current"
 availability_note: "Repository-owned setup, receipt-aware source delivery, release identity planning and image-only deployment commands are implemented."
-current: "Integrated tooling and operator runbook complete; independent review, focused tests and disposable-engine verification reconciled."
-next: "Use the documented delivery interface; each real publication or deployment still requires its applicable explicit authorization."
-updated: "2026-10-31"
+current: "Snapshot diagnostic refinement is implemented, focused-tested and independently source-reviewed; final exact qualification remains."
+next: "Complete the final full gate and normal reviewed source delivery, then use qualified diagnostics to identify the held planning refusal."
+updated: "2026-11-15"
 ---
 
 # Turnkey Delivery
@@ -249,3 +249,99 @@ injects deterministic ample capacity while retaining real filesystem operations 
 explicit insufficient-capacity rejection case. Production disk accounting and its 10% reserve
 are unchanged. The parent passed **123 tests in four staging/integration suites**, including
 isolation and low-space guards. This is another failed gate, not acceptance of the updated tree.
+
+## Snapshot revalidation diagnostic refinement (2026-11-15)
+
+The Owner authorizes a narrow diagnostic-only refinement after the separately qualified combined
+application release reaches source delivery and immutable image publication, but its guarded
+deployment planning refuses twice at SQLite final revalidation. Runs
+`21ef4d42-b2fc-4c3a-aae1-61b8dc51ad26` and `1a548418-4307-430b-a0ae-81c13e23e653` remain
+failed planning evidence. No plan, approval, activation journal or application restart follows from
+either run. The exact failed predicate and source/target probe leg are not available in the existing
+sanitized diagnostic; neither corruption, WAL activity nor incompatibility is inferred.
+
+The approved observable outcome is a bounded public failure diagnostic that identifies the
+source/target probe leg and a fixed, privacy-safe revalidation reason while the same invalid state
+still refuses. The [snapshot diagnostic contract](../features/deployment-failure-diagnostics.md)
+defines the closed detail group and its privacy and compatibility boundaries. Keep every input,
+sidecar, parent, elapsed-time, ownership and compatibility check,
+their ordering and limits, and the original primary error/refusal behavior. Exclude paths, metadata
+values, database contents, arbitrary errors/stacks and environment values from diagnostics. Earlier
+diagnostic records and unrelated domains retain their existing fail-closed boundaries.
+
+Use the existing verifier and fault-injection seams, not a parallel acceptance path. Focused causal,
+transport, public-projection and privacy regressions precede independent review and the normal
+complete exact gate for the final integrated diagnostic candidate. Changed checker provenance must
+be qualified through actual source delivery before later documentation acceptance reuses it.
+
+| Refinement milestone | State | Evidence / next action |
+| --- | --- | --- |
+| TD-DIAG-01 contract and baseline | Complete | Producer/consumer and fault seams mapped; parent independently passes 139 baseline tests in four suites, zero skips, before runtime edits. |
+| TD-DIAG-02 bounded implementation and review | Complete | Parent passes 185 owning tests plus 103 public-CLI cases; independent source/privacy review approves the corrected fixed-detail boundary. |
+| TD-DIAG-03 qualification and delivery | In progress | Complete exact acceptance, retained independent review and normal source delivery before a new causal live planning observation. |
+
+The published application target remains **3.16.25**, revision
+`7699060a1a250b9b70656f820386719122e75996`; this host delivery-verifier refinement does not imply
+another application release or deployment. Database/WAL edits, writer pauses, app restarts,
+verification bypasses and host/client/configuration changes are outside this approval. A later
+application cutover still requires fresh Owner approval after a valid independently reviewed plan.
+
+### Focused diagnostic verification and privacy correction
+
+The new detail tests first fail on unchanged runtime code for the intended missing projection,
+legacy normalization, reason/role tags, proxy rejection and primary-detail protection. Parent
+verification then passes the five owning suites and the scoped test-source linter; ambient ESLint
+ignores these test files and is not represented as test lint coverage.
+
+Independent review identifies one material non-execution gap: converting a genuine typed view's
+backing ArrayBuffer with `Buffer.from` can read that object's own `byteLength` getter. Parent
+reproduces it through the public probe with synthetic data, then adds Uint8Array and unpooled Buffer
+regressions. Both fail for the intended zero-versus-one getter count before the bounded correction.
+The decoder now copies into a fresh bounded buffer through the captured intrinsic typed-array
+operation; it never consults that backing object's JavaScript property. Primary error/stdout identity,
+fixed diagnostic detail and the existing cap remain checked.
+
+Parent final focused verification passes **288 tests across seven suites, zero skips**: 185 owning
+snapshot/probe/diagnostic/deployment cases plus 103 existing public-CLI cases. Both new accessor
+controls pass, all selected tests and their supported helper closure pass explicit source lint, and
+the affected static, hygiene, complexity and size checks pass. Independent bounded re-review
+resolves the privacy finding and reuses the unchanged guard/transport review. This is source and
+focused evidence only; final complete exact acceptance, source delivery and any live causal
+observation remain unclaimed at this checkpoint.
+
+### First diagnostic full gate and integration repairs
+
+Exact run `67632f82-5c41-4568-8dcf-3b2da7bda613` on candidate
+`17350c8dbed88cd6449c3dad490b9e0fe1cb28ae`, tree `0ca26d0e7f885f619bf7c6cc302498733c0469da`,
+remains **failed**: 22,365 Node cases pass, 91 fail and 36 existing skips remain across 14 failing
+suites; nine suites remain skipped and all eight browser/visual commands are unstarted. Actual bounded
+failure artifacts are copied and hash-verified before any later full run. This grants no receipt.
+
+The common static-checker failure is two stale exact generated-import catalogs: the fixed child and
+helper now require `node:util`, but the checker still declares the earlier inventories. A focused RED
+reproduces that precise inventory refusal. The correction adds only this required builtin to the two
+catalogs; exact equality, helper inventory, dynamic-loader restrictions and all limits remain. Two
+additional negative controls reject an unexpected generated builtin and an extra helper import.
+No missing qualification-mirror copy or permission to admit arbitrary builtins is inferred.
+
+A separate synthetic common-cut adapter had treated the new trailing probe-leg argument as encoded
+configuration. It now guards the inline entry position and forwards the complete actual argument
+tail unchanged. All 11 owning cases pass without changing assertions, timeouts or production behavior.
+Independent review approves both bounded integration corrections.
+
+The repaired checker family has focused positive evidence for 128 unique cases. Its ordinary focused
+source/index precondition is satisfied rather than bypassed. Native composition additionally requires
+real selected-project Jest dependencies, not the borrowed origin symlink; the supported controlled
+snapshot provides that layout without changing the resolver or the origin's qualified dependency link.
+All 35 registered native-cohort cases, its critical positive and all 29 selected commands pass with
+complete inventory and stable source. The whole readiness command still returns
+`DIAGNOSTIC_IMPACT_UNASSESSED`, `ready:false` and no receipt or authority; selected success is not
+represented as whole-candidate readiness or complete acceptance.
+
+The unchanged dense Reports envelope also records a 503.815 ms yield span against its existing
+250 ms bound. Its cause is **unproven**. An isolated control passes all three owning cases with the
+same Babel provider, expanded 791-source coverage inventory, seed 42 and four-worker cap; actual
+worker concurrency is not measured. That control does not explain full-suite contention or waive
+the failed observation. Reports source, workload and the timing assertion remain unchanged.
+The materially corrected final candidate still requires its complete exact gate, including every
+browser/visual command, before normal source delivery.

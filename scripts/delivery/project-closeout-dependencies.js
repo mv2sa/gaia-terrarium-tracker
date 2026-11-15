@@ -85,13 +85,14 @@ const CHECKER_ROOTS = Object.freeze([
 
 const OPTIONAL_CONFIG_PATH = '.npmrc';
 const RUNTIME_HELPERS = Object.freeze(['deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js']);
-const HELPER_IMPORTS = Object.freeze(['fs', 'path', 'os', 'crypto', 'node:fs', 'node:path', 'node:os', 'node:crypto']);
+const HELPER_IMPORTS = Object.freeze(['fs', 'path', 'os', 'crypto', 'node:fs', 'node:path', 'node:os', 'node:crypto', 'node:util']);
 const INLINE_DEPENDENCIES = Object.freeze([
   { specifier: 'fs', repositoryPath: null },
   { specifier: 'crypto', repositoryPath: null },
   { specifier: 'path', repositoryPath: null },
   { specifier: 'os', repositoryPath: null },
   { specifier: 'module', repositoryPath: null },
+  { specifier: 'node:util', repositoryPath: null },
   { specifier: './scripts/evergreen/startup-probe', repositoryPath: 'scripts/evergreen/startup-probe.js' },
   { specifier: './lib/app-data-format-marker-core', repositoryPath: 'lib/app-data-format-marker-core.js' },
   { specifier: './scripts/evergreen/baseline-markdown-renderer', repositoryPath: 'scripts/evergreen/baseline-markdown-renderer.js' },

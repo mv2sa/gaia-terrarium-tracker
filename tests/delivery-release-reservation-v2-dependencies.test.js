@@ -482,6 +482,22 @@ describe('inactive release-reservation-v2 dependency qualification closure', () 
     refusal(writeTree());
     restoreBase();
 
+    fs.appendFileSync(path.join(fixture.cwd, 'scripts/delivery/deploy-probe.js'),
+      `\nconst unexpectedGeneratedBuiltin = 'require("node:child_process")';\n`);
+    fixture.git(['add', 'scripts/delivery/deploy-probe.js']);
+    refusal(writeTree());
+    restoreBase();
+
+    const probePath = path.join(fixture.cwd, 'scripts/delivery/deploy-probe.js');
+    const probeSource = fs.readFileSync(probePath, 'utf8');
+    const extraHelperImport = probeSource.replace(/(const HELPER_IMPORTS = \[[^\n]*)(\];)/,
+      "$1, 'node:child_process'$2");
+    expect(extraHelperImport).not.toBe(probeSource);
+    fs.writeFileSync(probePath, extraHelperImport);
+    fixture.git(['add', 'scripts/delivery/deploy-probe.js']);
+    refusal(writeTree());
+    restoreBase();
+
     const packagePath = path.join(fixture.cwd, 'package.json');
     const packageJson = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
     packageJson.devDependencies.acorn = '0.0.0';

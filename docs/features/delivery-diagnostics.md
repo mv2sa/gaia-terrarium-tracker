@@ -1,7 +1,7 @@
 # Delivery diagnostics and exact source handoff
 
-This contract complements [repository-owned delivery](../operations/delivery.md). Diagnostics are
-not gate acceptance, independent review, deployment approval or permission to repair an installation.
+This complements [delivery](../operations/delivery.md) and [snapshot failures](deployment-failure-diagnostics.md).
+Diagnostics are not gate acceptance, independent review, deployment approval or permission to repair an installation.
 
 ## Review assertion continuity
 

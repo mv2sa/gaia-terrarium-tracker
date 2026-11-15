@@ -413,6 +413,14 @@ test('finish tags only final revalidation failure and close completes remaining 
       value: 'final-verification',
       enumerable: false
     });
+    expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotFailureReason')).toMatchObject({
+      value: 'metadata-size-mismatch',
+      enumerable: false
+    });
+    expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotInputRole')).toMatchObject({
+      value: 'authority-main',
+      enumerable: false
+    });
     expect(() => snapshot.close()).not.toThrow();
   } finally {
     snapshot?.close();

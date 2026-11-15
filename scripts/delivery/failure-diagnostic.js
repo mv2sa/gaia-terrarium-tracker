@@ -7,7 +7,16 @@ const SIGNALS = new Set(['SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGHUP', 'SIGILL', 'SIG
   'SIGPIPE', 'SIGQUIT', 'SIGSEGV', 'SIGTERM']);
 const REQUIRED_KEYS = Object.freeze(['version', 'domain', 'stage', 'cause', 'runId', 'outcome',
   'exitCode', 'signal', 'cleanupCertain']);
-const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'commandId']);
+const SQLITE_DETAIL_KEYS = Object.freeze(['probeLeg', 'sqliteReason', 'inputRole']);
+const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, 'commandId', ...SQLITE_DETAIL_KEYS]);
+const SQLITE_PROBE_LEGS = new Set(['source', 'target', 'unknown']);
+const SQLITE_REASONS = new Set(['unknown', 'clock-invalid', 'clock-backwards', 'elapsed-limit', 'observation-failed',
+  'presence-mismatch', 'type-mismatch', 'canonical-path-mismatch', 'metadata-invalid', 'metadata-dev-mismatch',
+  'metadata-ino-mismatch', 'metadata-size-mismatch', 'metadata-mtime-mismatch', 'metadata-ctime-mismatch',
+  'metadata-mode-mismatch', 'metadata-uid-mismatch', 'metadata-gid-mismatch', 'metadata-nlink-mismatch']);
+const SQLITE_INPUT_ROLES = new Set(['auth-parent', 'auth-main', 'auth-wal', 'auth-shm', 'auth-journal',
+  'authority-parent', 'authority-main', 'authority-wal', 'authority-shm', 'authority-journal',
+  'scratch-parent', 'shared-parent', 'unknown']);
 const RULES = Object.freeze([
   { domain: 'image-deployment', stage: 'local-image-inspection', causes: new Set(['unknown', 'local-image-missing', 'local-image-identity-invalid']) },
   { domain: 'image-deployment', stage: 'sqlite-final-verification', causes: new Set(['unknown', 'final-revalidation-failed']) },
@@ -27,7 +36,7 @@ function ordinaryObjectPrototype(value) {
 
 function plainData(value) {
   try {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || types.isProxy(value)) return null;
+    if (!value || typeof value !== 'object' || types.isProxy(value) || Array.isArray(value)) return null;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== null && !ordinaryObjectPrototype(prototype)) return null;
     const keys = Reflect.ownKeys(value);
@@ -45,8 +54,9 @@ function plainData(value) {
   }
 }
 
-function isExactKeySet(keys, optionalCommandId) {
+function isExactKeySet(keys, optionalCommandId, sqliteDetails) {
   const expected = optionalCommandId ? [...REQUIRED_KEYS, 'commandId'] : [...REQUIRED_KEYS];
+  if (sqliteDetails) expected.push(...SQLITE_DETAIL_KEYS);
   return keys.length === expected.length && keys.every(key => expected.includes(key));
 }
 
@@ -61,7 +71,11 @@ function projectFailureDiagnostic(value, options = {}) {
   if (!parsed) return null;
   const fields = parsed.fields;
   const hasCommandId = parsed.keys.includes('commandId');
-  if (!isExactKeySet(parsed.keys, hasCommandId) || fields.version !== 1 ||
+  const hasAnySqliteDetail = SQLITE_DETAIL_KEYS.some(key => parsed.keys.includes(key));
+  const hasAllSqliteDetails = SQLITE_DETAIL_KEYS.every(key => parsed.keys.includes(key));
+  const isSqliteVerification = fields.domain === 'image-deployment' && fields.stage === 'sqlite-final-verification';
+  if (hasAnySqliteDetail !== hasAllSqliteDetails || hasAnySqliteDetail && !isSqliteVerification ||
+      !isExactKeySet(parsed.keys, hasCommandId, hasAllSqliteDetails) || fields.version !== 1 ||
       typeof fields.domain !== 'string' || typeof fields.stage !== 'string' || typeof fields.cause !== 'string') return null;
   const rule = RULES.find(item => item.domain === fields.domain && item.stage === fields.stage);
   if (!rule || !rule.causes.has(fields.cause) ||
@@ -88,6 +102,9 @@ function projectFailureDiagnostic(value, options = {}) {
     if (!validCommandIds(commandIds) || typeof fields.commandId !== 'string' || !commandIds.includes(fields.commandId)) return null;
   } else if (options.commandIds !== undefined && !validCommandIds(options.commandIds)) return null;
 
+  if (hasAllSqliteDetails && (!SQLITE_PROBE_LEGS.has(fields.probeLeg) || !SQLITE_REASONS.has(fields.sqliteReason) ||
+      !SQLITE_INPUT_ROLES.has(fields.inputRole))) return null;
+
   const safe = {
     version: 1,
     domain: fields.domain,
@@ -100,6 +117,11 @@ function projectFailureDiagnostic(value, options = {}) {
     cleanupCertain: fields.cleanupCertain
   };
   if (hasCommandId) safe.commandId = fields.commandId;
+  if (hasAllSqliteDetails) {
+    safe.probeLeg = fields.probeLeg;
+    safe.sqliteReason = fields.sqliteReason;
+    safe.inputRole = fields.inputRole;
+  }
   try {
     if (Buffer.byteLength(JSON.stringify(safe), 'utf8') > MAX_DIAGNOSTIC_BYTES) return null;
   } catch (_) {
@@ -124,12 +146,14 @@ function createFailureDiagnostic(fields = {}, options = {}) {
     cleanupCertain: input.cleanupCertain === undefined ? false : input.cleanupCertain
   };
   if (Object.hasOwn(input, 'commandId')) value.commandId = input.commandId;
+  for (const key of SQLITE_DETAIL_KEYS) if (Object.hasOwn(input, key)) value[key] = input[key];
   return projectFailureDiagnostic(value, options);
 }
 
 function failureDiagnosticProperty(record) {
   try {
     if (!record || (typeof record !== 'object' && typeof record !== 'function')) return { present: false, valid: true };
+    if (types.isProxy(record)) return { present: true, valid: false };
     const descriptor = Object.getOwnPropertyDescriptor(record, 'failureDiagnostic');
     if (!descriptor) return { present: false, valid: true };
     if (!Object.hasOwn(descriptor, 'value')) return { present: true, valid: false };
@@ -145,12 +169,14 @@ function projectFailureDiagnosticFrom(record, options = {}) {
 }
 
 function samePrimary(left, right) {
-  return ['version', 'domain', 'stage', 'cause', 'runId', 'outcome', 'exitCode', 'signal', 'commandId']
+  return ['version', 'domain', 'stage', 'cause', 'runId', 'outcome', 'exitCode', 'signal', 'commandId',
+    ...SQLITE_DETAIL_KEYS]
     .every(key => left[key] === right[key]);
 }
 
 function attachFailureDiagnostic(error, value, options = {}) {
   if (!error || (typeof error !== 'object' && typeof error !== 'function')) return false;
+  if (types.isProxy(error)) return false;
   const diagnostic = projectFailureDiagnostic(value, options);
   if (!diagnostic) return false;
   const previous = failureDiagnosticProperty(error);
@@ -173,6 +199,9 @@ function attachFailureDiagnostic(error, value, options = {}) {
 
 function observedFailureStatus(record) {
   try {
+    if (record && (typeof record === 'object' || typeof record === 'function') && types.isProxy(record)) {
+      return { outcome: 'failed', exitCode: null, signal: null };
+    }
     const codeDescriptor = record && Object.getOwnPropertyDescriptor(record, 'code');
     const signalDescriptor = record && Object.getOwnPropertyDescriptor(record, 'signal');
     const code = codeDescriptor && Object.hasOwn(codeDescriptor, 'value') ? codeDescriptor.value : undefined;
@@ -189,7 +218,7 @@ function observedFailureStatus(record) {
   return { outcome: 'failed', exitCode: null, signal: null };
 }
 
-function sqliteFailureFromChildOutput(output, { runId, status = {} } = {}) {
+function sqliteFailureFromChildOutput(output, { runId, status = {}, probeLeg } = {}) {
   if (typeof output !== 'string') return null;
   try {
     if (Buffer.byteLength(output, 'utf8') > MAX_DIAGNOSTIC_BYTES * 2 || !output.startsWith(SQLITE_FAILURE_PREFIX)) return null;
@@ -203,8 +232,14 @@ function sqliteFailureFromChildOutput(output, { runId, status = {} } = {}) {
     });
     if (!child || child.outcome !== 'failed' || child.exitCode !== null || child.signal !== null ||
         JSON.stringify(child) !== encoded) return null;
-    const observed = status.outcome && ['failed', 'nonzero', 'signaled', 'unknown'].includes(status.outcome)
-      ? status : observedFailureStatus(null);
+    const statusRecord = plainData(status);
+    const statusFields = statusRecord?.fields;
+    const observed = statusFields?.outcome && ['failed', 'nonzero', 'signaled', 'unknown'].includes(statusFields.outcome)
+      ? { outcome: statusFields.outcome, exitCode: statusFields.exitCode, signal: statusFields.signal }
+      : observedFailureStatus(null);
+    const hasSqliteDetails = SQLITE_DETAIL_KEYS.every(key => Object.hasOwn(child, key));
+    const trustedLeg = SQLITE_PROBE_LEGS.has(probeLeg) ? probeLeg : 'unknown';
+    if (hasSqliteDetails && child.probeLeg !== 'unknown' && child.probeLeg !== trustedLeg) return null;
     return createFailureDiagnostic({
       domain: child.domain,
       stage: child.stage,
@@ -213,7 +248,10 @@ function sqliteFailureFromChildOutput(output, { runId, status = {} } = {}) {
       outcome: observed.outcome,
       exitCode: observed.exitCode ?? null,
       signal: observed.signal ?? null,
-      cleanupCertain: false
+      cleanupCertain: false,
+      probeLeg: hasSqliteDetails ? child.probeLeg : 'unknown',
+      sqliteReason: hasSqliteDetails ? child.sqliteReason : 'unknown',
+      inputRole: hasSqliteDetails ? child.inputRole : 'unknown'
     }, { expectedRunId: runId, expectedDomain: 'image-deployment', expectedStage: 'sqlite-final-verification' });
   } catch (_) {
     return null;
