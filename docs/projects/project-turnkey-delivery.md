@@ -4,8 +4,8 @@ description: "Reliable, efficient repository-owned validation, source delivery a
 status: active
 availability: "current"
 availability_note: "Repository-owned setup, receipt-aware source delivery, release identity planning and image-only deployment commands are implemented."
-current: "Snapshot diagnostic refinement is implemented, focused-tested and independently source-reviewed; final exact qualification remains."
-next: "Complete the final full gate and normal reviewed source delivery, then use qualified diagnostics to identify the held planning refusal."
+current: "Diagnostic source is merged and qualified; the target authority-WAL guard refused cutover before mutation."
+next: "Obtain fresh Owner-approved planning and authorization for 3.16.25; preserve guard fidelity, expired state and all unrelated holds."
 updated: "2026-11-15"
 ---
 
@@ -345,3 +345,44 @@ worker concurrency is not measured. That control does not explain full-suite con
 the failed observation. Reports source, workload and the timing assertion remain unchanged.
 The materially corrected final candidate still requires its complete exact gate, including every
 browser/visual command, before normal source delivery.
+
+### TD-DIAG-03 verified source and held rollout (2026-11-15)
+
+The repaired diagnostic candidate `5e5300b79dd131aaa2c52d2ff82b92a1f95eb0cd`, tree
+`8a92e17f4fd2ecaf2778999e9e0142e079dfeae4`, passes all **43 commands** in exact run
+`dcb94210-f49b-442f-b780-78f5027628c2`, fingerprint
+`6505d90e1bc409d590d53a6e1bc4be9f475e774b84a3680d21fff1abdbbe15a5`.
+That includes all browser/visual commands and the unchanged Reports timing assertion; 22,456 Node
+cases pass, with 36 existing test skips and nine skipped suites disclosed. The earlier failed gate
+and unexplained Reports spike remain historical failures, not relabeled or waived observations.
+
+Actual receipt-bound independent review approves without findings. Native source delivery merges
+PR #1094 as `4702f3ea6090e2e2b9e9b00a802b4d8bdd617e48`, with the accepted tree and sole parent
+`042b294ed2ad27a0a29df63a5b3776b087740d31`. The new complete native root anchor is exported and
+independently verified before advancing the originating comparison ref. This qualifies the changed
+checker/diagnostic source; it does not replace the published application's revision or deploy it.
+
+One newly qualified read-only plan succeeds for source **3.16.24** and the already published
+**3.16.25**, application revision `7699060a1a250b9b70656f820386719122e75996`, format 2. Both positive
+v2 compatibility proofs bind their respective image configurations and match semantics. The exact
+retained plan receives independent review and fresh Owner app-only authorization.
+
+The first native apply nevertheless refuses **before authority consumption or mutation**. Run
+`2696826f-89c6-47b4-b352-8d4fe86fd01d` reports target-leg final verification,
+`metadata-mtime-mismatch`, role `authority-wal`. This identifies the failed existing predicate,
+not the writer or a corruption/incompatibility cause. Parent verifies unused approval, no journal
+or environment preimage, unchanged environment bytes and the original healthy **3.16.24** runtime.
+The separately permitted additional attempt is conditional on the existing approval remaining valid;
+it expires before admission, so no second native apply runs. Expired state is preserved without
+extension, deletion or a substituted authorization.
+
+| Delivery milestone | Current evidence |
+| --- | --- |
+| Diagnostic qualification and source delivery | Complete: exact full gate, actual independent review, attributable merge and registered checker provenance. |
+| Qualified causal planning | Positive source/target evidence for one observation; earlier refusal causes remain unproven. |
+| 3.16.25 application rollout | Blocked: first apply refused before mutation; conditional additional attempt was not admitted after expiry. |
+| Operational handoff | Existing images, reviews, failures and state retained; fresh Owner-approved planning/authorization remains required. |
+
+No writer pause, database/WAL repair, guard relaxation, new image/version, automatic Timelapse render
+or source-media deletion is performed. Backup/key/adoption, C08-b, scheduling, retention and other
+operational holds remain unchanged. Source-only tracker delivery is not deployment or keeper acceptance.
