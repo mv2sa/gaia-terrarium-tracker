@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Default-off destination-copy code and C08-a correction are deployed in verified 3.16.25; live targets and later recovery work stay held."
-current: "C08-a source and app-only rollout are verified in healthy 3.16.25; the broader C08 and operational holds remain."
-next: "Await separate Owner direction for later cards; do not activate C08-b, live data/keys/destinations, scheduling or destructive retention."
+current: "C08-a rollout is verified in healthy 3.16.25; C12-a metadata preparation joins the combined source candidate."
+next: "Run one exact gate/review/commit for #1089/#1090/C12-a; keep C12 target/native benchmark and all later operational cards held."
 updated: "2026-11-15"
 ---
 
@@ -11280,3 +11280,63 @@ writer cause. Success requires no guard relaxation, writer pause, database/WAL e
 destructive retention. All live-data/key/destination/adoption, C08-b and C20 holds remain unchanged.
 The primary peer checkout stays explicitly untouched. C08-a delivery does not complete all C08 or
 Blue Whale and grants no authority to select or execute another operational card.
+
+## C12-a metadata preparation in the combined candidate (2026-11-15)
+
+The Owner hands off the reviewed **preparation-only** C12-a source for the same integrated candidate
+as #1089 Experimental Features and #1090 Terrarium picker. The delivered PR #1091 is verified first:
+source `7699060a1a250b9b70656f820386719122e75996`/tree
+`e2c92824b0eb711f9ceea9085a60916ff2b32b7d`, exact gate `94270bf7-9c19-4b3d-a245-8c2bcd4dfb83`
+passes 43/43 commands, and PR #1092 reserves immutable 3.16.25. The earlier rollout refusal after
+`metadata-mtime-mismatch` / `authority-wal` remains historical evidence. PR #1100 records the later,
+separately authorized verified C08-a rollout above; this preparation does not replay that operation.
+
+C12-a adds only a pure metadata-admission profile beside the existing synthetic evaluation tooling,
+focused rejection tests and its
+[preparation contract](../features/blue-whale-bw-c12-jpeg-benchmark.md). The exact focused handoff
+selection passes 200 tests across six suites with one existing skip and raw 100% statements/branches/
+functions/lines for the new module.
+Independent review approves its data-shape, quota and no-side-effect boundary. These focused results
+are inputs to, not a substitute for, the single combined exact full-gate run.
+
+The function accepts declared initial/append JPEG inventory metadata and lower-only existing payload
+quotas. It performs no file access, corpus/JPEG generation, engine import, subprocess, benchmark or
+target operation. Reports remain `PREPARATION_ONLY`, `NOT_RUN`, `INCOMPLETE`,
+`execution_allowed: false`, with all benchmark measurements null. It proves neither file existence,
+JPEG validity, target capacity/fault domain nor engine viability; it does not select a device, workload,
+measurement method, performance threshold or proceed/stop decision. No C13/C14, real/private data or
+keys, provisioning, destination, scheduling, retention or operational card is admitted.
+
+The Owner authorizes reconciling this preparation and the #1089/#1090 source handoffs on one clean
+candidate from current `origin/master`, running one combined exact `npm run ci:all`, and committing
+after exact acceptance and final independent review. This source authorization does not authorize the
+C12 native benchmark or any new deployment. Any live rollout/restart requires fresh target-bound review
+and the required just-in-time Owner approval; the verified C08-a rollout grants no reusable authority.
+
+## Experimental Features authorization: source-only C20 descendant approved (2026-11-15)
+
+The combined gate `484c7f97-2fac-4167-be0a-4ffb7bf340dd` fails closed on the exact new authorization
+source. Among the 334 fixed source inputs, only `lib/authorization.js` differs: the approved 289-byte
+Keeper GET / Owner PUT insertion for issue #1089. It produces seven changed tuple fields, not unknown
+portable-writer, AST, citation or source-pin findings. Restoring only the pinned C09 authorization
+bytes in memory makes all 15 static selections valid; the failed gate remains failed evidence.
+
+The Owner explicitly selects **Authorize source-only descendant**, allowing a new fixed provenance
+record, strict complete-tuple matching and negative/delta canaries under the
+[bounded source contract](../features/blue-whale-bw-c20-experimental-auth-source-descendant.md).
+Frozen C07/C09 records, fixtures and baseline maps remain unchanged. The installation-local
+`auth/experimental-features.json` setting stays excluded by existing whole-auth-subtree protection;
+it is not added to the 21-class portable/native writer inventory.
+
+Parent focused verification passes 233 tests across ten suites and recomputes all 15 audit selections
+as valid, with the five frozen C07/C09/data records byte-identical to base. These are construction
+checks, not independent review or full-gate acceptance. The new record requires actual independent
+source review before delivery. No C20 operational/numeric qualification, C12 target/benchmark,
+live data/keys/destinations/adoption, C08-b, scheduling, retention or new deployment is authorized.
+
+Actual independent review subsequently **approves the exact static authorization descendant** with
+no material findings. It independently reconstructs all complete source tuples from bytes, verifies
+the seven changed fields and 334-input/21-class boundary, and confirms historical C09 recognition,
+unknown-byte refusal and frozen-record preservation. Parent additionally passes the combined
+13-suite selection, 309/309 cases, with four workers and seed 42. This is static source qualification
+only; fresh integrated full-gate success and final exact-head source attestation remain required.

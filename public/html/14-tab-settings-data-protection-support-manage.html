@@ -10,17 +10,18 @@
               </nav>
             </section>
             <!-- Data Protection -->
-            <div class="settings-section glass-card" id="data-protection-section" data-draft-policy="fields" data-draft-owner="backup-restore" data-draft-surface="backup-restore">
-              <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore</h3>
-              <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
+             <div class="settings-section glass-card" id="data-protection-section" data-draft-policy="fields" data-draft-owner="backup-restore" data-draft-surface="backup-restore" data-experimental-surface="backup-restore" hidden>
+               <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore <span class="experimental-badge">Experimental</span></h3>
+               <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
               <div id="data-protection-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Backup and restore are unavailable in Demo Mode.</strong>
                 <p>Exit Demo Mode before working with real enclosure backups. Arcadia reset restores only this session's synthetic workspace.</p>
               </div>
-              <div id="data-protection-live-controls">
+               <div id="data-protection-live-controls">
+                <div id="experimental-backup-regular-controls">
                 <div class="setup-check-list">
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
-                    <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
+                     <div class="backup-selection-heading"><h4>Choose your backup <span class="experimental-badge">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
                     <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
                     <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
@@ -44,14 +45,14 @@
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Encrypt with the active managed key</strong><small>Available only after a recovery key is active and its recovery file is acknowledged.</small></span></label>
                       <p id="backup-encryption-summary" class="backup-encryption-summary" role="status" aria-live="polite" aria-atomic="true">Managed encryption is unavailable until an Owner configures and activates a key. Plain export remains available.</p>
                     </fieldset>
-                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup</button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination</button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
+                     <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup <span class="experimental-badge experimental-badge-action">Experimental</span></button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination <span class="experimental-badge experimental-badge-action">Experimental</span></button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
                     <p id="backup-destination-preparation-help" class="backup-destination-preparation-help">Prepare one archive without starting a browser download, then choose one registered target below.</p>
                     <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
                     <section id="backup-destinations" class="backup-destinations" aria-labelledby="backup-destinations-title" hidden>
                       <div class="backup-destinations-heading">
                         <div>
                           <p class="backup-destinations-eyebrow">One archive · one destination</p>
-                          <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive</h4>
+                           <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive <span class="experimental-badge">Experimental</span></h4>
                         </div>
                       </div>
                       <p class="backup-destinations-intro">Copy one settled archive as-is. No automatic download or per-target export.</p>
@@ -115,7 +116,7 @@
                     <div class="backup-key-heading">
                       <div>
                         <p class="backup-key-eyebrow">Installation-wide · Owner only</p>
-                        <h4 id="backup-key-workflow-title"><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys</h4>
+                        <h4 id="backup-key-workflow-title"><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys <span class="experimental-badge">Experimental</span></h4>
                       </div>
                       <button type="button" id="backup-key-refresh" class="btn secondary small">Refresh key status</button>
                     </div>
@@ -141,9 +142,9 @@
                       </div>
                     </form>
                   </section>
-                  <div class="setup-check-row data-protection-row info">
+                   <div class="setup-check-row data-protection-row info">
                     <div>
-                      <strong>Review a restore</strong>
+                       <strong>Review a restore <span class="experimental-badge">Experimental</span></strong>
                       <p>Upload once, review the staged archive, then confirm those exact bytes. Additive restore refuses conflicts; explicit overwrite may replace listed files. Earlier files can remain restored after an interruption.</p>
                       <label for="restore-archive-file" class="form-label">Backup ZIP</label>
                       <input type="file" id="restore-archive-file" accept=".zip,application/zip" class="custom-file-input">
@@ -180,9 +181,10 @@
                         <option value="overwrite">Explicit overwrite</option>
                       </select>
                       <button type="button" id="btn-restore-dry-run" class="btn secondary small" disabled>Preview archive</button>
-                      <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore</button>
+                       <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore <span class="experimental-badge experimental-badge-action">Experimental</span></button>
                     </div>
                   </div>
+                 </div>
                 </div>
                 <pre id="restore-preview-output" class="restore-preview-output" aria-live="polite" tabindex="0">No restore preview run yet.</pre>
                 <p id="restore-key-accounting-warning" class="restore-key-accounting-warning" role="alert" aria-live="assertive" hidden></p>
@@ -194,7 +196,7 @@
                      Run/Apply Restore buttons above (which stay wired to the unchanged v1 sync
                      endpoints and hide themselves while this panel is active). -->
                 <div id="protected-restore-panel" class="protected-restore-panel" hidden>
-                  <h4>Protected profile restore</h4>
+                  <h4>Protected profile restore <span class="experimental-badge">Experimental</span></h4>
                   <pre id="protected-restore-summary" class="restore-preview-output" aria-live="polite"></pre>
                   <p id="protected-restore-recovery" class="protected-restore-recovery" role="status" aria-live="polite" hidden></p>
                   <div class="setup-check-actions">

@@ -58,6 +58,7 @@ async function fixture(page, { demo = false } = {}) {
     requests.push(url);
     const json = (data, status = 200, headers = {}) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
     if (url.pathname === '/api/auth/status') return json({ enabled: demo, authenticated: demo, configured: demo, role: 'owner' });
+    if (url.pathname === '/api/experimental-features') return json({ enabled: true });
     if (url.pathname === '/api/demo/status') return json({ provisioned: demo, terrariumId: enclosure.id });
     if (url.pathname === '/api/demo/reset') return json({ terrariumId: enclosure.id, anchorDate: '2026-07-10' });
     if (url.pathname === '/api/terrariums') return json({ scope: demo ? 'demo' : 'real', default_terrarium: enclosure.id, terrariums: [enclosure], needs_setup: false });
@@ -361,7 +362,7 @@ test.describe('EX03 navigation five-view geometry', () => {
     await fs.writeFile(openingPath, JSON.stringify(opening, null, 2));
     await info.attach('picker-opening-geometry', { path: openingPath, contentType: 'application/json' });
     await page.screenshot({ path: info.outputPath('picker-open-without-scrolling.png'), animations: 'disabled' });
-    expect(opening.innerHeight, 'The in-flow picker fits a readable name line and a native touch target').toBeGreaterThanOrEqual(Math.max(44, opening.nameLineHeight));
+    expect(opening.innerHeight, 'The anchored picker fits a readable name line and a native touch target').toBeGreaterThanOrEqual(Math.max(44, opening.nameLineHeight));
     expect(opening.documentHeight, 'The complete picker participates in the actual document scroll range').toBeGreaterThanOrEqual(opening.panel.bottom);
     const activeRead = await expectPickerNameReachable(page, active, true);
     await page.screenshot({ path: info.outputPath('picker-active-after-user-scroll.png'), animations: 'disabled' });
@@ -399,14 +400,8 @@ test.describe('EX03 navigation five-view geometry', () => {
     await trigger.tap();
     await page.evaluate(() => window.scrollTo(0, 80));
     await page.evaluate(() => window.scrollTo(0, 20));
-    const followed = await panel.evaluate(el => {
-      const picker = el.getBoundingClientRect();
-      const content = [...document.querySelectorAll('.logo-container, .header-status')].map(node => node.getBoundingClientRect());
-      return { scroll: scrollY, top: picker.top, bottom: Math.max(...content.map(box => box.bottom)),
-        height: picker.height, viewport: innerHeight, range: Math.max(0, document.documentElement.scrollHeight - innerHeight) };
-    });
-    expect(followed.top, 'Scrolling up cannot detach the panel over header content').toBeGreaterThanOrEqual(followed.bottom);
-    expect(followed.height).toBeLessThanOrEqual(followed.viewport);
+    const followed = await expectPickerPlacement(panel);
+    expect(followed.picker.height).toBeLessThanOrEqual(followed.viewport.height);
     if (!scenario.short) {
       expect(followed.scroll, 'The populated document actually scrolled down and back up').toBe(20);
     } else {
@@ -792,6 +787,30 @@ async function tapPickerOption(page, option) {
   }
 }
 
+async function expectPickerPlacement(panel) {
+  const geometry = await panel.evaluate(popover => {
+    const header = document.querySelector('.app-header');
+    const picker = popover.getBoundingClientRect();
+    return { reflow: header.classList.contains('picker-reflow'), headerPosition: getComputedStyle(header).position,
+      picker: picker.toJSON(), header: header.getBoundingClientRect().toJSON(),
+      trigger: document.querySelector('#terrarium-picker-trigger').getBoundingClientRect().toJSON(),
+      gap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-2')),
+      viewport: { width: innerWidth, height: innerHeight }, scroll: scrollY,
+      range: Math.max(0, document.documentElement.scrollHeight - innerHeight), scrolls: popover.scrollHeight > popover.clientHeight };
+  });
+  expect(geometry.picker.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.picker.right).toBeLessThanOrEqual(geometry.viewport.width);
+  await expect(panel).toHaveCSS('position', 'absolute');
+  expect(geometry.picker.width, 'The menu border-box width matches the actual name CTA').toBeCloseTo(geometry.trigger.width, 1);
+  expect(geometry.picker.left, 'The menu aligns with the CTA left edge').toBeCloseTo(geometry.trigger.left, 1);
+  expect(geometry.picker.right, 'The menu aligns with the CTA right edge').toBeCloseTo(geometry.trigger.right, 1);
+  expect(geometry.picker.top - geometry.trigger.bottom, 'Every picker anchors directly below its trigger, including short landscape').toBeCloseTo(geometry.gap, 1);
+  expect((geometry.picker.left + geometry.picker.right) / 2, 'The picker centers beneath its trigger').toBeCloseTo((geometry.trigger.left + geometry.trigger.right) / 2, 1);
+  expect(geometry.picker.bottom, 'The bounded picker fits inside the viewport').toBeLessThanOrEqual(geometry.viewport.height);
+  if (geometry.reflow) expect(geometry.headerPosition, 'Constrained headers scroll naturally while keeping the picker above navigation').toBe('relative');
+  return geometry;
+}
+
 test.describe('header long-name touch geometry', () => {
   test.use({ hasTouch: true });
 
@@ -856,26 +875,7 @@ test.describe('header long-name touch geometry', () => {
           await expect(trigger).toBeInViewport({ ratio: 1 });
           const panel = page.locator('#terrarium-picker-panel');
           await expect(panel).toBeVisible();
-          const stacking = await panel.evaluate(popover => {
-            const header = document.querySelector('.app-header').getBoundingClientRect();
-            const picker = popover.getBoundingClientRect();
-            const content = [...document.querySelectorAll('.logo-container, .header-status')].map(el => el.getBoundingClientRect());
-            const overlaps = content.some(box => Math.min(box.right, picker.right) > Math.max(box.left, picker.left)
-              && Math.min(box.bottom, picker.bottom) > Math.max(box.top, picker.top));
-            return { overlaps, reflow: document.querySelector('.app-header').classList.contains('picker-reflow'),
-              contentBottom: Math.max(...content.map(box => box.bottom)), picker: picker.toJSON(), header: header.toJSON(), viewport: { width: innerWidth, height: innerHeight },
-              scrolls: popover.scrollHeight > popover.clientHeight };
-          });
-          expect(stacking.overlaps, 'Picker never intersects any header content').toBe(false);
-          expect(stacking.picker.top).toBeGreaterThanOrEqual(stacking.contentBottom);
-          expect(stacking.picker.left).toBeGreaterThanOrEqual(0);
-          expect(stacking.picker.right).toBeLessThanOrEqual(stacking.viewport.width);
-          if (!stacking.reflow) {
-            expect(stacking.picker.bottom, 'The floating picker fits inside the viewport').toBeLessThanOrEqual(stacking.viewport.height);
-          } else {
-            await expect(panel).toHaveCSS('position', 'static');
-            expect(stacking.picker.bottom, 'The reflowed picker remains inside the naturally scrolling header').toBeLessThanOrEqual(stacking.header.bottom);
-          }
+          const stacking = await expectPickerPlacement(panel);
           expect(stacking.picker.height).toBeLessThanOrEqual(stacking.viewport.height);
           expect(stacking.picker.height).toBeGreaterThan(44);
           expect(stacking.scrolls, 'Many enclosures use a bounded scrolling picker').toBe(true);
@@ -975,16 +975,8 @@ test.describe('header long-name touch geometry', () => {
         records.push({ name: names[index], ...evidence });
         await page.screenshot({ path: info.outputPath(`full-name-${index ? 'Violet' : 'Amber'}-suffix.png`), animations: 'disabled' });
       }
-      const bounds = await panel.evaluate(el => {
-        const frame = el.getBoundingClientRect();
-        const content = [...document.querySelectorAll('.logo-container, .header-status')].map(node => node.getBoundingClientRect());
-        return { top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right,
-          contentBottom: Math.max(...content.map(box => box.bottom)), viewportHeight: innerHeight, viewportWidth: innerWidth };
-      });
-      expect(bounds.top).toBeGreaterThanOrEqual(bounds.contentBottom);
-      expect(bounds.bottom).toBeLessThanOrEqual(bounds.viewportHeight);
-      expect(bounds.left).toBeGreaterThanOrEqual(0);
-      expect(bounds.right).toBeLessThanOrEqual(bounds.viewportWidth);
+      const bounds = await expectPickerPlacement(panel);
+      expect(bounds.picker.bottom).toBeLessThanOrEqual(bounds.viewport.height);
       // Touch the actually visible distinguishing suffix, not an offscreen row center.
       await tapPickerOption(page, options[1]);
       await expect(panel).toBeHidden();

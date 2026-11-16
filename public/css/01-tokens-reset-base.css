@@ -216,11 +216,16 @@
   border-radius: var(--radius-sm);
 }
 
+html {
+  overflow-x: hidden;
+}
+
 body {
   font-family: var(--font-family);
   background: #050d05;
   color: var(--text-primary);
-  overflow-x: hidden;
+  /* Clip horizontally without capturing the viewport-sticky header's scrollport. */
+  overflow-x: clip;
   min-height: 100vh;
   position: relative;
 }

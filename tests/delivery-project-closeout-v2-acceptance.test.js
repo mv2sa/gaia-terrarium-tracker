@@ -21,6 +21,9 @@ const { closeoutFixtureSourceFiles } = require('./helpers/delivery-project-close
 
 const PROJECT_CLOSEOUT_V2_CLASS = 'project-closeout-v2';
 const DAY = 24 * 60 * 60 * 1000;
+// Repeated Git/source-proof captures need bounded scheduling headroom under full-gate instrumentation.
+// This does not change evidence expiry assertions or the independent 10s/5s child teardown bounds.
+const REPEATED_SOURCE_PROOF_TEST_BUDGET_MS = 60000;
 jest.setTimeout(30000);
 
 function profileReport(binding) {
@@ -293,7 +296,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
         '-m', 'same tree new head']);
       expect(() => verifyLocalReview({ disk: fs, review, pin: { ...pin, head: reusedHead }, accepted: acceptedIdentity,
         ack, author: artifact.authorIdentity, uid: process.getuid() })).toThrow();
-    });
+    }, REPEATED_SOURCE_PROOF_TEST_BUDGET_MS);
   });
 
   test('does not publish when the final synchronous capture crosses expiry', async () => {

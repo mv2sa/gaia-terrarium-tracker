@@ -945,14 +945,15 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       const smokeSpecs = findSpecFiles('tests/smoke');
       const activeSmokeSpecs = smokeSpecs.filter(file => !file.endsWith('settings-followup.spec.js'));
 
-      // 47 active smoke specs include C07/C09 Owner workflows and Timelapse Storage recovery.
-      expect(activeSmokeSpecs.length).toBe(47);
+      // 48 active smoke specs include C07/C09 Owner workflows, Timelapse Storage recovery, and Experimental Features.
+      expect(activeSmokeSpecs.length).toBe(48);
       const activeSmokeSpecNames = activeSmokeSpecs.map(file => path.basename(file));
       expect(activeSmokeSpecNames).toContain('backup-key-owner-workflow.spec.js');
       expect(activeSmokeSpecNames).toContain('backup-destinations.spec.js');
       expect(activeSmokeSpecNames).toContain('trends-rolling-window.spec.js');
       expect(activeSmokeSpecNames).toContain('timelapse-error-placement.spec.js');
       expect(activeSmokeSpecNames).toContain('timelapse-storage-recovery.spec.js');
+      expect(activeSmokeSpecNames).toContain('experimental-features.spec.js');
 
       const browserExclusion = validateBrowserStageExclusion(repoRoot);
       expect(browserExclusion.ok).toBe(true);

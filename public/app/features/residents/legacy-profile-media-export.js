@@ -15,6 +15,7 @@ import {
   protectedExportDisclosureSections
 } from '../data-protection.js';
 import { bindEvidenceMedia, mediaMarkup } from '../evidence/media.js';
+import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
 
 let activeCtx = null;
 let contextProvider = null;
@@ -336,6 +337,10 @@ function focusSaveLegacyProfileButton() {
 }
 
 async function beginProtectedExport() {
+  if (!experimentalFeaturesEnabled(activeCtx)) {
+    setExportStatus('Experimental features are off. Protected export was not started.');
+    return;
+  }
   const { dirty, terrariumId, residentId, residentName } = context();
   if (dirty) {
     setExportStatus(UNSAVED_PROFILE_EXPORT_MESSAGE);

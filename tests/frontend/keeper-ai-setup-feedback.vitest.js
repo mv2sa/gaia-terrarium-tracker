@@ -35,7 +35,7 @@ describe('Keeper saved choices and retest feedback', () => {
     }) });
     ports = { api, isAuthenticated: () => true, isOwner: () => true, isDemo: () => false, getContextKey: () => key,
       configurationChanged: vi.fn(), showConfirmDialog: vi.fn(), showToast: vi.fn() };
-    ctx = { state: {}, deps: { document }, actions: {} };
+    ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
     bindKeeperSettings(ctx, ports, { signal: controller.signal });
   });
   afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -235,8 +235,9 @@ describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
 
   beforeEach(() => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    document.getElementById('keeper-ai-settings-section').hidden = false;
     document.getElementById('keeper-settings-controls').hidden = false;
-    ctx = { state: {}, deps: { document } };
+    ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document } };
   });
 
   afterEach(() => {

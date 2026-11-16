@@ -3,7 +3,7 @@ import { requirePorts } from '../../core/ports.js';
 import * as tabUrlState from './tab-url-state.js';
 import { invalidateEvidenceViews } from '../evidence/paging.js';
 import { showLightboxFailure } from '../../core/lightbox-recovery.js';
-import { clearLightboxMedia } from '../../core/ui-primitives.js';
+import { clearLightboxMedia, focusImageLightbox, restoreLightboxFocus } from '../../core/ui-primitives.js';
 
 const REQUIRED_PORTS = [
   'getActiveTabId',
@@ -117,6 +117,7 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     if (state && state.lightboxOpen) {
       boundPorts.openModal('lightbox');
       boundPorts.lockBodyScroll('lightbox');
+      focusImageLightbox();
       if (state.evidenceEpoch !== undefined && state.evidenceEpoch !== (appState?.evidenceEpoch || 0)) {
         showLightboxFailure(ctx, true);
         return;
@@ -134,6 +135,7 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       // last original stays decoded in the hidden modal and dataset.imageUrl stays stale.
       if (lightbox) lightbox.dataset.imageUrl = '';
       clearLightboxMedia();
+      restoreLightboxFocus();
       return;
     }
 

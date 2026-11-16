@@ -73,6 +73,11 @@ async function openDataSupportSettings(page) {
   await expect(page.locator('#restore-archive-file')).toBeVisible();
 }
 
+async function enableExperimentalFeatures(page) {
+  const response = await page.request.put('/api/experimental-features', { data: { enabled: true } });
+  expect(response.ok()).toBeTruthy();
+}
+
 // Creates a fresh (empty) terrarium, then deterministically stubs the upload-once restore job
 // endpoints so the protected-restore preview panel renders without ever touching a real archive.
 async function prepareProtectedPreview(page, terrariumName) {
@@ -83,6 +88,7 @@ async function prepareProtectedPreview(page, terrariumName) {
   const { created: terrariumId } = await created.json();
   await page.request.post('/api/safety/acceptance', { data: {} });
 
+  await enableExperimentalFeatures(page);
   await page.goto(`/?terrarium=${terrariumId}`, { waitUntil: 'networkidle' });
   await openDataSupportSettings(page);
 

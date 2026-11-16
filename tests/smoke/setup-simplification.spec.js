@@ -30,6 +30,9 @@ for (const width of [320, 1280]) {
   test(`EX05 composed persistence, restored inventory and setup at ${width}px`, async ({ page, request }, info) => {
     test.setTimeout(120_000);
     seedTrendsWorkspace();
+    const experimental = await request.put('/api/experimental-features', { data: { enabled: true } });
+    expect(experimental.status()).toBe(200);
+    expect(await experimental.json()).toEqual({ enabled: true });
     const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
     // Synthetic pre-EX05 authority: no bioactive field. All writes below use real public APIs.
     const seeded = { ...original, ...inventory };
@@ -120,6 +123,7 @@ for (const width of [320, 1280]) {
     const changed = await request.post(`/api/baseline?terrarium=${oldId}`, { data: { bioactive: true } });
     expect(changed.ok()).toBe(true);
     await page.getByRole('button', { name: 'Data & Support', exact: true }).click();
+    await expect(page.locator('#restore-mode')).toBeVisible();
     await page.locator('#restore-mode').selectOption('overwrite');
     await page.locator('#restore-archive-file').setInputFiles({ name: 'synthetic-ex05.zip', mimeType: 'application/zip', buffer: archive });
     const previewResponse = page.waitForResponse(r => /\/api\/backup\/restore\/jobs\/[^/]+\/preview$/.test(new URL(r.url()).pathname));

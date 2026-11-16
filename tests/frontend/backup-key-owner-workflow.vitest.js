@@ -267,8 +267,8 @@ describe('explicit managed export and staged restore material', () => {
       if (path.endsWith('/download')) return responseWithBlob('synthetic encrypted zip');
       return response({});
     });
-    const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
-    const ports = { document, window, fetch, currentRole: vi.fn(() => 'owner'), showToast: vi.fn(),
+    const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, terrariumsRegistry: [] } };
+    const ports = { document, window, fetch, currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: () => true, showToast: vi.fn(),
       isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(),
       getManagedSelection: vi.fn(() => selectionAvailable ? selection : null),
       getManagedSelectionSummary: vi.fn(() => selectionAvailable ? { generation: 4, fingerprint: ACTIVE_FINGERPRINT, expectedRevision: 8 } : null) };
@@ -299,9 +299,9 @@ describe('explicit managed export and staged restore material', () => {
         status: 'failed', phase: 'failed', error: { code: 'BACKUP_EXPORT_FAILED', message: `${SOURCE_SECRET} /private/synthetic-root` } });
       return response({});
     });
-    const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
+    const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, terrariumsRegistry: [] } };
     const toast = vi.fn();
-    const controller = createSelectiveExportController(ctx, { document, window, fetch, currentRole: () => 'owner', showToast: toast,
+    const controller = createSelectiveExportController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: toast,
       isRestoreActive: () => false, syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(),
       getManagedSelection: () => null, getManagedSelectionSummary: () => null });
     const dispose = controller.bind(); registerDisposer(dispose);

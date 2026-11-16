@@ -1,5 +1,5 @@
-            <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore">
-              <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h3>
+             <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore" data-experimental-surface="keeper-ai-settings" hidden>
+               <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI Settings <span class="experimental-badge">Experimental</span></h3>
               <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
               <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true">Open Keeper AI settings to load configuration.</p>
               <div id="keeper-settings-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
@@ -18,7 +18,7 @@
                     <form id="keeper-key-form" class="keeper-stack" novalidate>
                       <div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help" disabled><small id="keeper-key-help" class="section-desc">Write-only. Saving a key leaves AI off and requires a new model test.</small></div>
                       <label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true" disabled><span class="keeper-check-label">I have read the Google data-use information above and agree to connect this key.</span></label>
-                      <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key</button></div>
+                     <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                     </form>
                   </div>
                   <div id="keeper-saved-key-actions" class="keeper-actions" hidden><button type="button" class="btn danger" id="keeper-remove-key" disabled>Remove saved key</button></div>
@@ -29,7 +29,7 @@
                   <h4 id="keeper-model-heading">2. Choose and test a model</h4>
                   <p class="section-desc">Saved model choices load without contacting Google. Saving a new key refreshes the list once. Choose a model, save it, then test.</p>
                   <details class="keeper-disclosure"><summary>Requests and waiting time</summary><p>Refreshing the list contacts Google and may use several requests. Testing uses two requests. After an AI request, a short pause applies to this account. The timer below shows when testing is available.</p></details>
-                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div>
+                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                   <div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
                   <p id="keeper-model-state" class="section-desc"></p>
                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" aria-describedby="keeper-test-help" disabled>Test saved key &amp; model</button></div>
@@ -41,7 +41,7 @@
                   <h4 id="keeper-enable-heading">3. Set a limit and enable</h4>
                   <form id="keeper-limit-form" class="keeper-stack" novalidate>
                     <div class="form-group"><label for="keeper-daily-limit">Daily provider request limit</label><input type="number" id="keeper-daily-limit" class="form-control" min="1" step="1" value="20" inputmode="numeric" data-dirty-ignore="true" aria-describedby="keeper-limit-help"><small id="keeper-limit-help" class="section-desc">Default: 20 provider requests per day. Every provider HTTP request counts, including model catalog refreshes and token counting. This is a request limit, not a currency budget.</small></div>
-                    <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit</button></div>
+                     <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                     <p id="keeper-limit-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                     <div id="keeper-limit-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                   </form>

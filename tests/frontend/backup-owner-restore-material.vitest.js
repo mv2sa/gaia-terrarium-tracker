@@ -16,6 +16,7 @@ describe('explicit managed export and staged restore material', () => {
   it('keeps legacy passphrase whitespace exact and requires it again for apply without storing it', async () => {
     installBrowserCrypto();
     document.body.innerHTML = html;
+    document.getElementById('data-protection-section').hidden = false;
     const calls = [];
     const fetch = vi.fn(async (path, init = {}) => {
       if (path === '/api/backup/restore/jobs' && init.method === 'POST') return response(stagedJob());
@@ -31,7 +32,7 @@ describe('explicit managed export and staged restore material', () => {
     });
     const ctx = { state: ownerContextState() };
     const confirmRestoreMaterial = vi.fn();
-    const ports = { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+    const ports = { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [],
@@ -66,6 +67,7 @@ describe('explicit managed export and staged restore material', () => {
   it('clears recovery bytes, password and pending material confirmation on an evidence-scope reset', async () => {
     installBrowserCrypto();
     document.body.innerHTML = `${html}<input id="date-select">`;
+    document.getElementById('data-protection-section').hidden = false;
     const status = activeStatus(9);
     const fetch = vi.fn(async (path, init = {}) => {
       if (path === '/api/backup/keys/status') return response(status);
@@ -74,8 +76,8 @@ describe('explicit managed export and staged restore material', () => {
     });
     const ctx = { state: ownerContextState() };
     const stagedRef = { current: null };
-    const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', onStatusChange: () => stagedRef.current?.sync() });
-    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+    const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
+    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
@@ -171,6 +173,7 @@ describe('explicit managed export and staged restore material', () => {
   it('sends exact recovery-file UTF-8 bytes, binds the fresh preview grant, and clears all material after review', async () => {
     installBrowserCrypto();
     document.body.innerHTML = html;
+    document.getElementById('data-protection-section').hidden = false;
     const status = activeStatus(9);
     const confirmations = [];
     const previewBodies = [];
@@ -190,8 +193,8 @@ describe('explicit managed export and staged restore material', () => {
     const ctx = { state: ownerContextState() };
     const stagedRef = { current: null };
     const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch,
-      currentRole: () => 'owner', onStatusChange: () => stagedRef.current?.sync() });
-    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner',
+      currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
+    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false,
       showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
@@ -250,10 +253,11 @@ describe('explicit managed export and staged restore material', () => {
   it('rejects invalid recovery-file UTF-8 before sending recovery material or requesting Owner confirmation', async () => {
     installBrowserCrypto();
     document.body.innerHTML = html;
+    document.getElementById('data-protection-section').hidden = false;
     const fetch = vi.fn(async path => path === '/api/backup/restore/jobs' ? response(stagedJob()) : response({}));
     const confirmRestoreMaterial = vi.fn();
     const ctx = { state: ownerContextState() };
-    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [], confirmRestoreMaterial,
@@ -286,6 +290,7 @@ describe('explicit managed export and staged restore material', () => {
   it('binds a managed historical decrypt selection during a readable lifecycle hold and re-enters it for apply', async () => {
     installBrowserCrypto();
     document.body.innerHTML = html;
+    document.getElementById('data-protection-section').hidden = false;
     const old = key({ keyId: OLD_KEY_ID, fingerprint: OLD_FINGERPRINT, generation: 1, role: 'decrypt-only' });
     const current = key({ keyId: ACTIVE_KEY_ID, fingerprint: ACTIVE_FINGERPRINT, generation: 2, role: 'active' });
     const status = emptyStatus('recovery-required', { revision: 12, recoveryRequired: true,
@@ -313,10 +318,10 @@ describe('explicit managed export and staged restore material', () => {
     });
     const ctx = { state: ownerContextState() };
     const stagedRef = { current: null };
-    const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', onStatusChange: () => stagedRef.current?.sync() });
+    const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
     const showConfirmDialog = vi.fn().mockResolvedValue(true);
     const appliedRefresh = vi.fn();
-    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+    const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog, anySettingsFormDirty: () => false, confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true),
       onApplied: appliedRefresh, adoptProtectedJob: vi.fn(), isProtectedActive: () => false, syncExport: vi.fn(),
       getManagedRestoreSelections: () => owner.getManagedRestoreSelections(), confirmRestoreMaterial: value => owner.confirmRestoreMaterial(value),
@@ -388,8 +393,9 @@ describe('explicit managed export and staged restore material', () => {
       return response({});
     });
     document.body.innerHTML = html;
+    document.getElementById('data-protection-section').hidden = false;
     const ctx = { state: ownerContextState() };
-    const ports = { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+    const ports = { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [],

@@ -60,6 +60,10 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url());
     const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    // Keeper AI smoke journeys explicitly opt into the install-wide reveal gate;
+    // production remains default-off and the experimental-feature smoke spec
+    // owns the off/on/error coverage.
+    if (url.pathname === '/api/experimental-features') return json({ enabled: true });
     if (url.pathname.startsWith('/api/keeper-ai')) {
       const body = request.postDataJSON();
       requests.push({ path: url.pathname, scope: url.searchParams.get('terrarium'), method: request.method(), body });
@@ -168,8 +172,9 @@ async function openKeeperSettings(page) {
   await expect(section.locator('.settings-section-content')).toBeHidden();
   await toggle.focus(); await expect(toggle).toBeFocused(); await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle.locator('.settings-section-title > span')).toHaveAttribute('aria-hidden', 'true');
-  await expect(toggle.locator('.settings-section-title > span')).toHaveAttribute('data-icon', 'keeper-ai');
+  const keeperIcon = toggle.locator('.settings-section-title > .icon-custom[data-icon="keeper-ai"]');
+  await expect(keeperIcon).toHaveAttribute('aria-hidden', 'true');
+  await expect(keeperIcon).toHaveAttribute('data-icon', 'keeper-ai');
 }
 
 async function expectKeeperOutcomeInViewport(page, selector) {

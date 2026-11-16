@@ -666,8 +666,8 @@
             <div id="reports-metadata" class="glass-card reports-metadata"></div>
             <div id="reports-summary" class="reports-summary"></div>
           </section>
-          <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading" data-draft-policy="ignore">
-            <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h2></div><span class="keeper-label">Optional AI review</span></header>
+           <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading" data-draft-policy="ignore" data-experimental-surface="keeper-ai-reports" hidden>
+             <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI <span class="experimental-badge">Experimental</span></h2></div><span class="keeper-label">Optional AI review</span></header>
             <p class="keeper-description">Find connections, question gaps, and decide what to check next.</p>
             <p id="keeper-availability" class="keeper-notice" role="status" aria-live="polite">Open a saved report to prepare an AI review.</p>
             <p id="keeper-pinned" class="evidence-meta" hidden></p>
@@ -676,7 +676,7 @@
               <div id="keeper-custom-field" class="form-group" hidden><label for="keeper-question">Your question</label><textarea id="keeper-question" class="form-control" rows="3" maxlength="1500" data-dirty-ignore="true" aria-describedby="keeper-question-help"></textarea><small id="keeper-question-help" class="evidence-meta">Up to 1,500 characters. Ask about this report; do not include personal information.</small></div>
               <label class="form-check keeper-notes-choice"><input id="keeper-include-notes" type="checkbox" data-dirty-ignore="true" aria-describedby="keeper-notes-help"><span class="keeper-check-label">Include keeper notes in this conversation</span></label>
               <p id="keeper-notes-help" class="evidence-meta">Notes are excluded by default. If included, their text is sent with the report and cannot be removed from this conversation. Check for personal or sensitive details first.</p>
-              <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-prepare">Prepare review</button><span class="evidence-meta">Nothing is sent to Google at this step.</span></div>
+               <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-prepare">Prepare review <span class="experimental-badge experimental-badge-action">Experimental</span></button><span class="evidence-meta">Nothing is sent to Google at this step.</span></div>
             </form>
             <section id="keeper-manifest" class="keeper-manifest keeper-stack" aria-labelledby="keeper-manifest-heading" hidden>
               <h3 id="keeper-manifest-heading" tabindex="-1">Review what will be sent</h3><div id="keeper-manifest-content"></div>
@@ -863,6 +863,17 @@
                  <button type="button" id="btn-view-setup-checklist" class="btn secondary">First-run checklist</button></div>
               </div>
             </div>
+            <section class="settings-section glass-card experimental-features-card" id="experimental-features-section" data-collapsible="false" aria-labelledby="experimental-features-heading" hidden>
+              <h3 id="experimental-features-heading"><span class="icon ph ph-flask" aria-hidden="true"></span> Experimental features <span class="experimental-badge">Experimental</span></h3>
+              <p class="section-desc section-desc-spaced">Owner-only, installation-wide reveal switch. Turning this on makes the experimental Backup &amp; Restore and Keeper AI entry points discoverable; it never enables AI, creates keys, contacts a provider, or starts a job.</p>
+              <div class="experimental-features-control">
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-features-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-describedby="experimental-features-status"><span class="keeper-check-label">Enable Experimental features</span><span class="switch-state" aria-hidden="true"></span></label>
+                <div>
+                  <p id="experimental-features-status" class="experimental-features-status" role="status" aria-live="polite" aria-atomic="true">Checking the installation-wide setting… No experimental requests will start until this check finishes.</p>
+                  <button type="button" id="experimental-features-retry" class="btn secondary small" hidden>Retry setting check</button>
+                </div>
+              </div>
+            </section>
             <!-- Dashboard Configuration -->
             <div class="settings-section glass-card" id="dashboard-config-section">
               <h3><span class="icon ph ph-gear-six" aria-hidden="true"></span> Dashboard Configuration</h3>
@@ -1004,8 +1015,8 @@
                 </form>
               </div>
             </div>
-            <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore">
-              <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h3>
+             <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore" data-experimental-surface="keeper-ai-settings" hidden>
+               <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI Settings <span class="experimental-badge">Experimental</span></h3>
               <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
               <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true">Open Keeper AI settings to load configuration.</p>
               <div id="keeper-settings-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
@@ -1024,7 +1035,7 @@
                     <form id="keeper-key-form" class="keeper-stack" novalidate>
                       <div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help" disabled><small id="keeper-key-help" class="section-desc">Write-only. Saving a key leaves AI off and requires a new model test.</small></div>
                       <label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true" disabled><span class="keeper-check-label">I have read the Google data-use information above and agree to connect this key.</span></label>
-                      <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key</button></div>
+                     <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                     </form>
                   </div>
                   <div id="keeper-saved-key-actions" class="keeper-actions" hidden><button type="button" class="btn danger" id="keeper-remove-key" disabled>Remove saved key</button></div>
@@ -1035,7 +1046,7 @@
                   <h4 id="keeper-model-heading">2. Choose and test a model</h4>
                   <p class="section-desc">Saved model choices load without contacting Google. Saving a new key refreshes the list once. Choose a model, save it, then test.</p>
                   <details class="keeper-disclosure"><summary>Requests and waiting time</summary><p>Refreshing the list contacts Google and may use several requests. Testing uses two requests. After an AI request, a short pause applies to this account. The timer below shows when testing is available.</p></details>
-                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div>
+                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                   <div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
                   <p id="keeper-model-state" class="section-desc"></p>
                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" aria-describedby="keeper-test-help" disabled>Test saved key &amp; model</button></div>
@@ -1047,7 +1058,7 @@
                   <h4 id="keeper-enable-heading">3. Set a limit and enable</h4>
                   <form id="keeper-limit-form" class="keeper-stack" novalidate>
                     <div class="form-group"><label for="keeper-daily-limit">Daily provider request limit</label><input type="number" id="keeper-daily-limit" class="form-control" min="1" step="1" value="20" inputmode="numeric" data-dirty-ignore="true" aria-describedby="keeper-limit-help"><small id="keeper-limit-help" class="section-desc">Default: 20 provider requests per day. Every provider HTTP request counts, including model catalog refreshes and token counting. This is a request limit, not a currency budget.</small></div>
-                    <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit</button></div>
+                     <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
                     <p id="keeper-limit-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                     <div id="keeper-limit-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                   </form>
@@ -1554,17 +1565,18 @@
               </nav>
             </section>
             <!-- Data Protection -->
-            <div class="settings-section glass-card" id="data-protection-section" data-draft-policy="fields" data-draft-owner="backup-restore" data-draft-surface="backup-restore">
-              <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore</h3>
-              <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
+             <div class="settings-section glass-card" id="data-protection-section" data-draft-policy="fields" data-draft-owner="backup-restore" data-draft-surface="backup-restore" data-experimental-surface="backup-restore" hidden>
+               <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore <span class="experimental-badge">Experimental</span></h3>
+               <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
               <div id="data-protection-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Backup and restore are unavailable in Demo Mode.</strong>
                 <p>Exit Demo Mode before working with real enclosure backups. Arcadia reset restores only this session's synthetic workspace.</p>
               </div>
-              <div id="data-protection-live-controls">
+               <div id="data-protection-live-controls">
+                <div id="experimental-backup-regular-controls">
                 <div class="setup-check-list">
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
-                    <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
+                     <div class="backup-selection-heading"><h4>Choose your backup <span class="experimental-badge">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
                     <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
                     <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
@@ -1588,14 +1600,14 @@
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Encrypt with the active managed key</strong><small>Available only after a recovery key is active and its recovery file is acknowledged.</small></span></label>
                       <p id="backup-encryption-summary" class="backup-encryption-summary" role="status" aria-live="polite" aria-atomic="true">Managed encryption is unavailable until an Owner configures and activates a key. Plain export remains available.</p>
                     </fieldset>
-                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup</button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination</button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
+                     <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup <span class="experimental-badge experimental-badge-action">Experimental</span></button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination <span class="experimental-badge experimental-badge-action">Experimental</span></button><span class="section-desc">The selected scope is shown above; source records stay unchanged.</span></div>
                     <p id="backup-destination-preparation-help" class="backup-destination-preparation-help">Prepare one archive without starting a browser download, then choose one registered target below.</p>
                     <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
                     <section id="backup-destinations" class="backup-destinations" aria-labelledby="backup-destinations-title" hidden>
                       <div class="backup-destinations-heading">
                         <div>
                           <p class="backup-destinations-eyebrow">One archive · one destination</p>
-                          <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive</h4>
+                           <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive <span class="experimental-badge">Experimental</span></h4>
                         </div>
                       </div>
                       <p class="backup-destinations-intro">Copy one settled archive as-is. No automatic download or per-target export.</p>
@@ -1659,7 +1671,7 @@
                     <div class="backup-key-heading">
                       <div>
                         <p class="backup-key-eyebrow">Installation-wide · Owner only</p>
-                        <h4 id="backup-key-workflow-title"><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys</h4>
+                        <h4 id="backup-key-workflow-title"><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys <span class="experimental-badge">Experimental</span></h4>
                       </div>
                       <button type="button" id="backup-key-refresh" class="btn secondary small">Refresh key status</button>
                     </div>
@@ -1685,9 +1697,9 @@
                       </div>
                     </form>
                   </section>
-                  <div class="setup-check-row data-protection-row info">
+                   <div class="setup-check-row data-protection-row info">
                     <div>
-                      <strong>Review a restore</strong>
+                       <strong>Review a restore <span class="experimental-badge">Experimental</span></strong>
                       <p>Upload once, review the staged archive, then confirm those exact bytes. Additive restore refuses conflicts; explicit overwrite may replace listed files. Earlier files can remain restored after an interruption.</p>
                       <label for="restore-archive-file" class="form-label">Backup ZIP</label>
                       <input type="file" id="restore-archive-file" accept=".zip,application/zip" class="custom-file-input">
@@ -1724,9 +1736,10 @@
                         <option value="overwrite">Explicit overwrite</option>
                       </select>
                       <button type="button" id="btn-restore-dry-run" class="btn secondary small" disabled>Preview archive</button>
-                      <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore</button>
+                       <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore <span class="experimental-badge experimental-badge-action">Experimental</span></button>
                     </div>
                   </div>
+                 </div>
                 </div>
                 <pre id="restore-preview-output" class="restore-preview-output" aria-live="polite" tabindex="0">No restore preview run yet.</pre>
                 <p id="restore-key-accounting-warning" class="restore-key-accounting-warning" role="alert" aria-live="assertive" hidden></p>
@@ -1738,7 +1751,7 @@
                      Run/Apply Restore buttons above (which stay wired to the unchanged v1 sync
                      endpoints and hide themselves while this panel is active). -->
                 <div id="protected-restore-panel" class="protected-restore-panel" hidden>
-                  <h4>Protected profile restore</h4>
+                  <h4>Protected profile restore <span class="experimental-badge">Experimental</span></h4>
                   <pre id="protected-restore-summary" class="restore-preview-output" aria-live="polite"></pre>
                   <p id="protected-restore-recovery" class="protected-restore-recovery" role="status" aria-live="polite" hidden></p>
                   <div class="setup-check-actions">
@@ -2095,9 +2108,9 @@
           <div id="legacy-profile-media-list" class="legacy-profile-media-list"></div>
         </div>
 
-        <div class="legacy-profile-export-section">
+        <div class="legacy-profile-export-section" data-experimental-surface="protected-resident-export" hidden>
           <div class="legacy-profile-section-header">
-            <h4>Protected export</h4>
+            <h4>Protected export <span class="experimental-badge">Experimental</span></h4>
             <p class="section-desc">Creates a protected archive with this legacy profile and the reference images you selected.</p>
           </div>
           <div id="legacy-profile-export-status" class="legacy-profile-export-status" role="status" aria-live="polite"></div>

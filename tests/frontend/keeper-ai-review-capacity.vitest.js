@@ -55,7 +55,7 @@ beforeEach(() => {
       : path.includes('/evidence/') ? fact : { deleted: true };
     return { ok: true, json: async () => structuredClone(data) };
   }) });
-  ctx = { state: {}, deps: { document }, actions: {} };
+  ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
   bindKeeperReview(ctx, reviewPorts(), { signal: controller.signal });
 });
 afterEach(() => { controller.abort(); vi.restoreAllMocks(); vi.useRealTimers(); document.body.replaceChildren(); });

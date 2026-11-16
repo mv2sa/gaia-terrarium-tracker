@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const { bundleCss } = require('../../scripts/build-css');
-const { expect, test } = require('./smoke-server-fixture');
+const { chromium, expect, test } = require('./smoke-server-fixture');
+const { expectPickerNameReachable } = require('./header-picker-geometry');
 
 const LONG_NAME = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
 const UNBROKEN_NAME = 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenEnclosureName';
@@ -42,7 +43,7 @@ function sourceStylesheet() {
   return bytes;
 }
 
-async function openHeader(page, { single = false } = {}) {
+async function openHeader(page, { single = false, enclosures = ENCLOSURES } = {}) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort('blockedbyclient'));
@@ -55,7 +56,7 @@ async function openHeader(page, { single = false } = {}) {
     const json = value => route.fulfill({ json: value });
     if (url.pathname === '/api/auth/status') return json({ enabled: false, authenticated: false, configured: false, role: 'owner' });
     if (url.pathname === '/api/demo/status') return json({ provisioned: false });
-    if (url.pathname === '/api/terrariums') return json({ scope: 'real', default_terrarium: ENCLOSURES[0].id, terrariums: single ? ENCLOSURES.slice(0, 1) : ENCLOSURES, needs_setup: false });
+    if (url.pathname === '/api/terrariums') return json({ scope: 'real', default_terrarium: enclosures[0].id, terrariums: single ? enclosures.slice(0, 1) : enclosures, needs_setup: false });
     if (url.pathname === '/api/overview') return json({ scope: 'installation', items: [], next_cursor: null });
     if (url.pathname === '/api/config') return json({ temperatureUnit: 'c' });
     if (url.pathname === '/api/onboarding-checklist') return json({ summary: { status: 'complete' }, items: [] });
@@ -64,7 +65,7 @@ async function openHeader(page, { single = false } = {}) {
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#app-loading-splash')).toBeHidden();
-  await expect(page.locator('#terrarium-logo-name')).toHaveText(LONG_NAME);
+  await expect(page.locator('#terrarium-logo-name')).toHaveText(enclosures[0].name);
   return errors;
 }
 
@@ -155,6 +156,63 @@ async function headerMetrics(page) {
 function intersects(first, second) {
   return first.left < second.right && second.left < first.right
     && first.top < second.bottom && second.top < first.bottom;
+}
+
+async function pickerMetrics(page) {
+  return page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    const panel = document.querySelector('#terrarium-picker-panel');
+    const scrollOwner = element => {
+      const style = getComputedStyle(element);
+      return { overflowX: style.overflowX, overflowY: style.overflowY,
+        scrollTop: element.scrollTop, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight };
+    };
+    return {
+      panel: rect('#terrarium-picker-panel'),
+      trigger: rect('#terrarium-picker-trigger'),
+      header: rect('.app-header'),
+      date: rect('#date-select'),
+      headerPosition: getComputedStyle(document.querySelector('.app-header')).position,
+      position: getComputedStyle(panel).position,
+      reflow: document.querySelector('.app-header').classList.contains('picker-reflow'),
+      gap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-2')),
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollTop: window.scrollY,
+      activeElement: document.activeElement?.id,
+      historyLength: history.length,
+      historyState: history.state,
+      scrollRestoration: history.scrollRestoration,
+      scrollingElement: document.scrollingElement.tagName,
+      root: scrollOwner(document.documentElement),
+      body: scrollOwner(document.body),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
+    };
+  });
+}
+
+async function expectWholePickerWord(option) {
+  const fragments = await option.locator('.terrarium-picker-option-name').evaluate(name => {
+    const word = 'Conservatory', text = name.firstChild;
+    const start = text.textContent.indexOf(word);
+    const range = document.createRange();
+    range.setStart(text, start); range.setEnd(text, start + word.length);
+    return [...range.getClientRects()].map(rect => rect.toJSON());
+  });
+  expect(fragments, 'an ordinary long word stays intact instead of becoming tiny character columns').toHaveLength(1);
+}
+
+function expectPickerPlacement(geometry, label) {
+  expect(geometry.panel.left, `${label}: panel stays inside left viewport edge`).toBeGreaterThanOrEqual(0);
+  expect(geometry.panel.right, `${label}: panel stays inside right viewport edge`).toBeLessThanOrEqual(geometry.width);
+  expect(geometry.overflow, `${label}: no page overflow`).toBe(false);
+  expect(geometry.position).toBe('absolute');
+  expect(geometry.panel.width, `${label}: menu border-box width matches its trigger`).toBeCloseTo(geometry.trigger.width, 1);
+  expect(geometry.panel.left, `${label}: menu starts at the trigger's left edge`).toBeCloseTo(geometry.trigger.left, 1);
+  expect(geometry.panel.right, `${label}: menu ends at the trigger's right edge`).toBeCloseTo(geometry.trigger.right, 1);
+  expect(geometry.panel.top - geometry.trigger.bottom, `${label}: menu opens directly below its trigger`).toBeCloseTo(geometry.gap, 1);
+  expect((geometry.panel.left + geometry.panel.right) / 2, `${label}: menu centers under the trigger`).toBeCloseTo((geometry.trigger.left + geometry.trigger.right) / 2, 1);
+  expect(geometry.panel.bottom, `${label}: menu fits the visible viewport`).toBeLessThanOrEqual(geometry.height);
 }
 
 function expectAlignment(metrics, viewport, label, stacked = false) {
@@ -268,7 +326,329 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test('header-owned picker remains below all content and keyboard reachable at mobile, ultrawide and short landscape', async ({ page }) => {
+test('picker stays anchored to its trigger through sticky scroll, resize and enlarged text', async ({ page }, info) => {
+  const errors = await openHeader(page);
+  const trigger = page.locator('#terrarium-picker-trigger');
+  const panel = page.locator('#terrarium-picker-panel');
+  for (const { width, height, scale = 1 } of [
+    { width: 320, height: 692 },
+    { width: 390, height: 844 },
+    { width: 1280, height: 900 },
+    { width: 320, height: 692, scale: 2 },
+    { width: 700, height: 320 },
+    { width: 700, height: 320, scale: 2 }
+  ]) {
+    await page.setViewportSize({ width, height });
+    await settleHeader(page, scale, true, LONG_NAME);
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`picker-${width}x${height}-${scale * 100}.png`), animations: 'disabled' });
+    const geometry = await pickerMetrics(page);
+    expect(geometry.root.overflowX, 'the root retains horizontal containment').toBe('hidden');
+    expect(geometry.body.overflowX, 'body clips horizontally without becoming a scroll container').toBe('clip');
+    expect(geometry.body.overflowY, 'body must not capture the sticky header scrollport').toBe('visible');
+    expect(geometry.scrollingElement).toBe('HTML');
+    expect(geometry.panel.top - geometry.trigger.bottom, 'the picker opens beneath the name, including short landscape, not the date row').toBeCloseTo(geometry.gap, 1);
+    expectPickerPlacement(geometry, `${width}x${height}, ${scale * 100}% text`);
+    expect(geometry.headerPosition, 'constrained headers scroll while retaining the menu stacking context').toBe(height <= 500 ? 'relative' : 'sticky');
+    expect(geometry.scrollTop, 'opening does not force document scrolling').toBe(0);
+    await page.evaluate(sticky => {
+      document.querySelector('main').style.minHeight = '2000px';
+      window.scrollTo(0, sticky ? 320 : 20);
+    }, geometry.headerPosition === 'sticky');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const scrolled = await pickerMetrics(page);
+    await fs.promises.writeFile(info.outputPath(`picker-scroll-${width}x${height}-${scale * 100}.json`), JSON.stringify({ before: geometry, after: scrolled }, null, 2));
+    expect(scrolled.scrollTop, 'exercise a real document scroll with the menu open').toBeGreaterThan(0);
+    expect(scrolled.root.scrollTop, 'the document root owns the exercised scroll').toBe(scrolled.scrollTop);
+    expect(scrolled.body.scrollTop, 'body must not become a competing scroll owner').toBe(0);
+    expect(scrolled.header.top, 'sticky headers stay fixed; short headers and their menus scroll together').toBe(geometry.headerPosition === 'sticky' ? 0 : -scrolled.scrollTop);
+    expect(scrolled.panel.top, 'the menu stays reachable during the exercised scroll').toBeGreaterThanOrEqual(0);
+    expectPickerPlacement(scrolled, `${width}px ${geometry.headerPosition} header scroll`);
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settleHeader(page, 1, true, UNBROKEN_NAME);
+  await trigger.click();
+  // Keep the menu open through real resizes/orientation changes and text-only reflow.
+  for (const viewport of [VIEWPORTS[7], VIEWPORTS[0], VIEWPORTS[10], VIEWPORTS[1]]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(panel).toBeVisible();
+    expectPickerPlacement(await pickerMetrics(page), `${viewport.width}x${viewport.height} open-menu resize`);
+  }
+  for (const viewport of [VIEWPORTS[10], VIEWPORTS[1]]) {
+    await page.setViewportSize(viewport);
+    for (const scale of [2, 1]) {
+      await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expectPickerPlacement(await pickerMetrics(page), `${viewport.width}px ${scale * 100}% open-menu text reflow`);
+    }
+  }
+  await page.mouse.click(2, 2);
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('horizontal containment restores sticky scrolling after the real lightbox releases its inline body lock', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openHeader(page);
+  await settleHeader(page, 1, true, LONG_NAME);
+  await page.evaluate(() => {
+    document.querySelector('main').style.minHeight = '2000px';
+    document.getElementById('terrarium-picker-trigger').focus();
+    window.scrollTo(0, 320);
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(320);
+  const before = await pickerMetrics(page);
+  expect(before.header.top).toBe(0);
+  expect(before.body).toMatchObject({ overflowX: 'clip', overflowY: 'visible', scrollTop: 0 });
+
+  await page.evaluate(() => window.openImageLightbox('/assets/brand/gaia-compact.svg', 'Synthetic scroll-lock fixture'));
+  await expect(page.locator('#lightbox')).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+  await expect(page.locator('body')).toHaveCSS('top', '-320px');
+  await expect(page.locator('body')).toHaveCSS('overflow-x', 'hidden');
+  await expect(page.locator('body')).toHaveCSS('overflow-y', 'hidden');
+  expect(await page.locator('body').evaluate(body => body.style.overflow)).toBe('hidden');
+  await page.mouse.wheel(0, 200);
+  const locked = await pickerMetrics(page);
+  expect(locked.body.scrollTop).toBe(0);
+  await expect(page.locator('body')).toHaveCSS('top', '-320px');
+
+  await page.locator('#close-lightbox').click();
+  await expect(page.locator('#lightbox')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.lightboxOpen))).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(320);
+  expect(await page.locator('body').evaluate(body => body.style.overflow)).toBe('');
+  const restored = await pickerMetrics(page);
+  expect(restored.body).toMatchObject({ overflowX: 'clip', overflowY: 'visible', scrollTop: 0 });
+  expect(restored.headerPosition).toBe('sticky');
+  expect(restored.header.top).toBe(0);
+  expect(restored.root.scrollTop).toBe(320);
+  expect(restored.overflow).toBe(false);
+  await page.locator('#terrarium-picker-trigger').click();
+  const reopened = await pickerMetrics(page);
+  expect(reopened.scrollTop, 'opening after unlock preserves the restored document scroll').toBe(320);
+  expect(reopened.panel.top).toBeGreaterThanOrEqual(0);
+  expectPickerPlacement(reopened, 'picker after lightbox unlock');
+  expect(errors).toEqual([]);
+});
+
+test('real lightbox preserves content-image scroll and focus across close and native Back/Forward', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const imageUrl = '/synthetic-lightbox-landscape.svg';
+  const caption = 'Synthetic landscape · scroll restoration fixture';
+  await page.route(`**${imageUrl}`, route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#183f36"/><circle cx="480" cy="90" r="44" fill="#dbc887"/><path d="M0 400V260L160 120 360 400M200 400 430 170 640 350V400" fill="#658864"/></svg>' }));
+  const errors = await openHeader(page);
+  await settleHeader(page, 1, true, LONG_NAME);
+  await expect(page.locator('#tab-overview')).toHaveAttribute('data-bound', 'true');
+  await page.evaluate(async ({ imageUrl, caption }) => {
+    const { mediaMarkup } = await import(new URL('/app/features/evidence/media.js', window.location.origin).href);
+    const fixture = document.createElement('section');
+    fixture.style.width = '240px';
+    fixture.innerHTML = mediaMarkup({ thumbnail_url: imageUrl, original_url: imageUrl }, caption, 'Synthetic landscape');
+    fixture.querySelector('button').id = 'synthetic-content-image';
+    document.getElementById('tab-overview').prepend(fixture);
+    document.querySelector('main').style.minHeight = '2000px';
+    window.scrollTo(0, 320);
+  }, { imageUrl, caption });
+  const opener = page.locator('#synthetic-content-image');
+  const image = page.locator('#lightbox-img');
+  const modal = page.locator('#lightbox');
+  const close = page.locator('#close-lightbox');
+  await expect(opener).toBeInViewport({ ratio: 1 });
+  await expect(opener.locator('img')).toHaveJSProperty('naturalWidth', 640);
+  const before = await pickerMetrics(page);
+  expect(before.scrollTop).toBe(320);
+  expect(before.scrollRestoration).toBe('auto');
+  const snapshots = [{ phase: 'before', ...before }];
+
+  await opener.click();
+  await expect(modal).toBeVisible();
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute('src', imageUrl);
+  await expect(close).toBeFocused();
+  const firstOpen = await pickerMetrics(page);
+  expect(firstOpen.historyLength).toBe(before.historyLength + 1);
+  expect(firstOpen.historyState).toMatchObject({ lightboxOpen: true, lightboxUrl: imageUrl, lightboxCaption: caption });
+  snapshots.push({ phase: 'first-open', ...firstOpen });
+  await close.click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.lightboxOpen))).toBe(false);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(320);
+  await expect(opener).toBeFocused();
+  expect(await image.getAttribute('src')).toBeNull();
+  snapshots.push({ phase: 'close-button', ...await pickerMetrics(page) });
+
+  await opener.click();
+  await expect(image).toBeVisible();
+  const reopened = await pickerMetrics(page);
+  expect(reopened.historyLength).toBe(firstOpen.historyLength);
+  await page.goBack();
+  await expect(modal).toBeHidden();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(320);
+  await expect(opener).toBeFocused();
+  expect(await image.getAttribute('src')).toBeNull();
+  snapshots.push({ phase: 'native-back', ...await pickerMetrics(page) });
+
+  await page.goForward();
+  await expect(modal).toBeVisible();
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute('src', imageUrl);
+  await expect(close).toBeFocused();
+  const forwarded = await pickerMetrics(page);
+  expect(forwarded.historyLength, 'Forward reuses its native entry instead of pushing another').toBe(firstOpen.historyLength);
+  expect(forwarded.historyState).toEqual(reopened.historyState);
+  snapshots.push({ phase: 'native-forward', ...forwarded });
+  await close.click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.lightboxOpen))).toBe(false);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(320);
+  await expect(opener).toBeFocused();
+  expect(await image.getAttribute('src')).toBeNull();
+  const restored = await pickerMetrics(page);
+  expect(restored.body).toMatchObject({ overflowX: 'clip', overflowY: 'visible', scrollTop: 0 });
+  expect(restored.scrollRestoration).toBe('auto');
+  snapshots.push({ phase: 'close-after-forward', ...restored });
+  await fs.promises.writeFile(info.outputPath('lightbox-navigation.json'), JSON.stringify(snapshots, null, 2));
+  await page.screenshot({ path: info.outputPath('content-image-restored.png'), animations: 'disabled' });
+  expect(errors).toEqual([]);
+});
+
+test('mobile and landscape picker menus start before the date row at both text scales', async ({ page }) => {
+  const errors = await openHeader(page);
+  for (const { width, height, scale = 1 } of [
+    { width: 320, height: 692 },
+    { width: 390, height: 844 },
+    { width: 320, height: 692, scale: 2 },
+    { width: 700, height: 320 },
+    { width: 700, height: 320, scale: 2 }
+  ]) {
+    await page.setViewportSize({ width, height });
+    await settleHeader(page, scale, true, LONG_NAME);
+    await page.locator('#terrarium-picker-trigger').click();
+    await expect(page.locator('#terrarium-picker-panel')).toBeVisible();
+    const geometry = await pickerMetrics(page);
+    expect(geometry.panel.top, `${width}x${height}, ${scale * 100}% text: menu starts before the date row`).toBeLessThan(geometry.date.top);
+    await page.keyboard.press('Escape');
+  }
+  expect(errors).toEqual([]);
+});
+
+for (const shortName of ['Meadow', 'I']) test(`short-name ${shortName} CTA width stays exact with wrapped long options, hidden dates and enlarged text`, async ({ page }, info) => {
+  const errors = await openHeader(page, { enclosures: [...ENCLOSURES, { ...ENCLOSURES[1], id: 'header-minimal-name', name: 'I' }] });
+  const trigger = page.locator('#terrarium-picker-trigger');
+  const panel = page.locator('#terrarium-picker-panel');
+  await trigger.click();
+  await page.keyboard.press(shortName === 'I' ? 'End' : 'ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#terrarium-logo-name')).toHaveText(shortName);
+  for (const viewport of [VIEWPORTS[1], VIEWPORTS[7], VIEWPORTS[10]]) {
+    await page.setViewportSize(viewport);
+    for (const scale of [1, 2]) {
+      for (const date of [false, true]) {
+        await settleHeader(page, scale, date);
+        await trigger.click();
+        await page.keyboard.press('Home');
+        expectPickerPlacement(await pickerMetrics(page), `${viewport.width}px ${shortName}, ${scale * 100}% text, date=${date}`);
+        expect(await page.evaluate(() => scrollY), 'opening a narrow menu never forces document scrolling').toBe(0);
+        if (scale === 1 && date) await page.screenshot({ path: info.outputPath(`picker-short-${shortName}-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
+        const target = await panel.getByRole('option').first().boundingBox();
+        expect(target.width, 'matching a very short CTA still preserves a 44px option target').toBeGreaterThanOrEqual(44);
+        expect(target.height).toBeGreaterThanOrEqual(44);
+        await expectWholePickerWord(panel.getByRole('option').first());
+        const reachable = await expectPickerNameReachable(page, panel.getByRole('option').first(), true);
+        expect(reachable.text, 'the entire long sibling name remains readable at the short CTA width').toBe(LONG_NAME);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test.describe('native scrollbar picker targets', () => {
+  test('classic gutter leaves readable names and 44px targets at both text scales', async ({ smokeServer }, info) => {
+    const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'], args: ['--disable-dev-shm-usage', '--disable-gpu'] });
+    try {
+      const page = await browser.newPage({ baseURL: smokeServer.baseURL });
+      const enclosures = Array.from({ length: 24 }, (_, index) => ({ ...ENCLOSURES[0],
+        id: index ? `native-picker-${index}` : ENCLOSURES[0].id, name: index ? `${LONG_NAME} ${index}` : LONG_NAME }));
+      enclosures.push({ ...ENCLOSURES[1], id: 'native-short-name', name: 'I' });
+      const errors = await openHeader(page, { enclosures });
+      // Explicit native WebKit styling makes a space-consuming scrollbar reproducible on Linux.
+      // The measured gutter below must be positive; a nominal CSS setting alone is not evidence.
+      await page.addStyleTag({ content: '#terrarium-picker-panel{scrollbar-gutter:stable}#terrarium-picker-panel::-webkit-scrollbar{width:15px}' });
+      const trigger = page.locator('#terrarium-picker-trigger'), panel = page.locator('#terrarium-picker-panel');
+      await trigger.click(); await page.keyboard.press('End'); await page.keyboard.press('Enter');
+      for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[7], VIEWPORTS[10]]) {
+        await page.setViewportSize(viewport);
+        for (const scale of [1, 2]) {
+          await settleHeader(page, scale, true);
+          await trigger.click(); await page.keyboard.press('Home');
+          const evidence = await panel.evaluate(el => {
+            const style = getComputedStyle(el);
+            const options = [...el.querySelectorAll('.terrarium-picker-option')].map(option => option.getBoundingClientRect());
+            return { gutter: el.offsetWidth - el.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
+              overflow: el.scrollHeight > el.clientHeight, option: options[0].toJSON(),
+              minOptionWidth: Math.min(...options.map(rect => rect.width)), minOptionHeight: Math.min(...options.map(rect => rect.height)),
+              nameColumnWidth: el.querySelector('.terrarium-picker-option-name').getBoundingClientRect().width };
+          });
+          const evidencePath = info.outputPath(`native-gutter-${viewport.width}-${scale * 100}.json`);
+          await fs.promises.writeFile(evidencePath, JSON.stringify(evidence, null, 2));
+          await info.attach(`native-gutter-${viewport.width}-${scale * 100}`, { path: evidencePath, contentType: 'application/json' });
+          expect(evidence.overflow, 'the fixture actually needs its native vertical scrollbar').toBe(true);
+          expect(evidence.gutter, 'the native scrollbar consumes measured horizontal space').toBeGreaterThan(0);
+          expect(evidence.minOptionWidth, 'classic scrollbars must not shrink any option below 44px').toBeGreaterThanOrEqual(44);
+          expect(evidence.minOptionHeight).toBeGreaterThanOrEqual(44);
+          expectPickerPlacement(await pickerMetrics(page), `${viewport.width}px classic gutter, ${scale * 100}% text`);
+          expect(await page.evaluate(() => scrollY), 'native scrollbar mode does not force document scrolling on open').toBe(0);
+          await expectWholePickerWord(panel.getByRole('option').first());
+          await page.screenshot({ path: info.outputPath(`native-gutter-${viewport.width}-${scale * 100}.png`), animations: 'disabled' });
+          await expectPickerNameReachable(page, panel.getByRole('option').first(), true);
+          await page.keyboard.press('End'); await expect(panel.getByRole('option').last()).toBeFocused();
+          await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  });
+});
+
+test('genuinely cramped picker keeps a readable trigger-anchored frame reachable by deliberate document scroll', async ({ page }) => {
+  const errors = await openHeader(page);
+  await page.setViewportSize({ width: 700, height: 120 });
+  await settleHeader(page, 2, true, LONG_NAME);
+  const trigger = page.locator('#terrarium-picker-trigger');
+  const panel = page.locator('#terrarium-picker-panel');
+  await trigger.click();
+  const opening = await pickerMetrics(page);
+  expect(opening.scrollTop, 'opening never forces document scrolling').toBe(0);
+  expect(opening.panel.top - opening.trigger.bottom).toBeCloseTo(opening.gap, 1);
+  const readable = await panel.evaluate(el => {
+    const style = getComputedStyle(el);
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.terrarium-picker-option-name'));
+    return { innerHeight: el.clientHeight - 2 * parseFloat(style.paddingTop), lineHeight: range.getClientRects()[0].height,
+      documentHeight: document.documentElement.scrollHeight };
+  });
+  expect(readable.innerHeight).toBeGreaterThanOrEqual(Math.max(44, readable.lineHeight));
+  expect(readable.documentHeight, 'the entire frame remains inside the document scroll range').toBeGreaterThanOrEqual(opening.panel.bottom);
+  await page.mouse.move(698, 60);
+  await page.mouse.wheel(0, Math.ceil(opening.panel.bottom - opening.height + opening.gap));
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  expectPickerPlacement(await pickerMetrics(page), 'deliberately scrolled cramped viewport');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => scrollY), 'focus return restores the opening viewport').toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('header-owned picker remains trigger-anchored and keyboard reachable at mobile, ultrawide and short landscape', async ({ page }) => {
   const errors = await openHeader(page);
   for (const viewport of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[9], VIEWPORTS[10]]) {
     await page.setViewportSize(viewport);
@@ -279,27 +659,20 @@ test('header-owned picker remains below all content and keyboard reachable at mo
     await page.keyboard.press('Enter');
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('option')).toHaveCount(2);
-    const geometry = await page.evaluate(() => {
-      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-      const panel = document.querySelector('#terrarium-picker-panel');
-      return {
-        panel: rect('#terrarium-picker-panel'),
-        contentBottom: Math.max(rect('.app-header-brand-mark').bottom, rect('.logo-container').bottom, rect('.header-status').bottom),
-        position: getComputedStyle(panel).position,
-        reflow: document.querySelector('.app-header').classList.contains('picker-reflow'),
-        width: window.innerWidth,
-        scrollTop: window.scrollY,
-        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
-      };
-    });
-    expect(geometry.panel.top).toBeGreaterThan(geometry.contentBottom);
-    expect(geometry.panel.left).toBeGreaterThanOrEqual(0);
-    expect(geometry.panel.right).toBeLessThanOrEqual(geometry.width);
+    const geometry = await pickerMetrics(page);
+    expectPickerPlacement(geometry, `${viewport.width}px keyboard picker`);
     expect(geometry.scrollTop, 'opening does not force document scrolling').toBe(0);
-    expect(geometry.overflow).toBe(false);
-    expect(viewport.height > 500 || geometry.reflow, 'short landscape uses picker reflow').toBe(true);
-    expect(viewport.height > 500 || geometry.position === 'static', 'short landscape uses static picker placement').toBe(true);
+    expect(viewport.height > 500 || geometry.headerPosition === 'relative', 'short landscape keeps natural document scrolling and the menu above navigation').toBe(true);
     await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#date-select')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Tab');
     await expect(panel).toBeHidden();
     await expect(trigger).toBeFocused();
     await page.keyboard.press('Tab');

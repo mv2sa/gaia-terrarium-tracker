@@ -458,9 +458,14 @@ test('native insecure HTTP randomness saves consecutive exact date records witho
 });
 
 test('v1 care restore uses one hash-bound upload and invalidates preview when another archive is selected', async () => {
+  const experimental = await context.request.put('/api/experimental-features', { data: { enabled: true } });
+  expect(experimental.status()).toBe(200);
+  expect(await experimental.json()).toEqual({ enabled: true });
   await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
   const backup = await context.request.get('/api/backup/export'); expect(backup.status()).toBe(200); const archive = await backup.body();
-  await page.locator('#settings-subpage-chip-data-support').click(); await page.locator('#restore-mode').selectOption('overwrite');
+  await page.locator('#settings-subpage-chip-data-support').click();
+  await expect(page.locator('#restore-mode')).toBeVisible();
+  await page.locator('#restore-mode').selectOption('overwrite');
   const input = page.locator('#restore-archive-file'); await input.setInputFiles({ name: 'synthetic-care.zip', mimeType: 'application/zip', buffer: archive });
   const uploads = [];
   const applies = [];

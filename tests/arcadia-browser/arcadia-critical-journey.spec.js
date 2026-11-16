@@ -36,6 +36,10 @@ async function openSettingsSection(page, id) {
 
 test('Arcadia provides a populated, writable, resettable dashboard without outbound dependencies', async ({ page }) => {
   const browserErrors = [];
+  const experimentalRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/experimental-features') experimentalRequests.push(request.method());
+  });
   page.on('console', message => {
     if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`);
   });
@@ -127,12 +131,14 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#resident-roster [data-resident-field="name"]')).toHaveValue('Godofredo');
   await expect(page.locator('#resident-roster [data-resident-field="species"]')).toHaveValue('Correlophus ciliatus');
   await page.locator('#settings-subpage-chip-data-support').click();
-  await openSettingsSection(page, 'data-protection-section');
+  await expect(page.locator('#data-protection-section')).toBeHidden();
   await openSettingsSection(page, 'support-diagnostics-section');
-  await expect(page.locator('#data-protection-demo-unavailable')).toBeVisible();
+  await expect(page.locator('#data-protection-demo-unavailable')).toBeHidden();
   await expect(page.locator('#support-diagnostics-demo-unavailable')).toBeVisible();
   await expect(page.locator('#data-protection-live-controls')).toBeHidden();
   await page.locator('#settings-subpage-chip-setup-hardware').click();
+  await expect(page.locator('#experimental-features-section')).toBeHidden();
+  await expect(page.locator('#experimental-features-enabled')).not.toBeChecked();
   await openSettingsSection(page, 'manage-terrariums-section');
   await expect(page.locator('#manage-terrariums-demo-unavailable')).toBeVisible();
   await expect(page.locator('#manage-terrariums-live-controls')).toBeHidden();
@@ -150,5 +156,6 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#btn-reset-demo-mode')).toHaveText('Reset Demo');
   const reset = await page.request.get(`/api/observations?terrarium=demo-arcadia&date=${workspace.anchorDate}`);
   expect((await reset.json()).some(entry => entry.note === 'Arcadia browser reset marker.')).toBeFalsy();
+  expect(experimentalRequests).toEqual([]);
   expect(browserErrors).toEqual([]);
 });

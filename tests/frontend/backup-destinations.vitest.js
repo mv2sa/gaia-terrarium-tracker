@@ -47,7 +47,7 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
   it('does not construct DOM actions when the destination view is absent', () => {
     document.body.innerHTML = '';
     const controller = createBackupDestinationsController({ state: ownerState() }, {
-      document, window, currentRole, fetch: vi.fn()
+      document, window, currentRole, fetch: vi.fn(), isExperimentalEnabled: () => true
     });
     expect(controller).toBeNull();
   });
@@ -85,7 +85,7 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
     const pending = deferred();
     const mounted = mountDestinationDom({ state: ownerState() });
     const fetch = vi.fn(() => pending.promise);
-    const controller = createBackupDestinationsController(mounted.ctx, { document, window, currentRole, fetch });
+    const controller = createBackupDestinationsController(mounted.ctx, { document, window, currentRole, fetch, isExperimentalEnabled: () => true });
     const alreadyAborted = new AbortController();
     alreadyAborted.abort();
     controller.bind({ signal: alreadyAborted.signal });

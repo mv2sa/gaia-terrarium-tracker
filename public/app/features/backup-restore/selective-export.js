@@ -53,7 +53,7 @@ export function settledDestinationSource(job, request) {
 }
 
 export function createSelectiveExportController(ctx, capabilities) {
-  const ports = Object.freeze({ ...requirePorts('selective-backup', capabilities, ['fetch', 'currentRole', 'showToast', 'isRestoreActive', 'syncRestore', 'navigateProtectedProfile', 'getManagedSelection', 'getManagedSelectionSummary']), document: capabilities.document, window: capabilities.window,
+  const ports = Object.freeze({ ...requirePorts('selective-backup', capabilities, ['fetch', 'currentRole', 'showToast', 'isRestoreActive', 'syncRestore', 'navigateProtectedProfile', 'getManagedSelection', 'getManagedSelectionSummary', 'isExperimentalEnabled']), document: capabilities.document, window: capabilities.window,
     isDestinationPreparationBlocked: capabilities.isDestinationPreparationBlocked,
     onDestinationPreparationState: capabilities.onDestinationPreparationState,
     onSettledDestinationSource: capabilities.onSettledDestinationSource });
@@ -64,7 +64,9 @@ export function createSelectiveExportController(ctx, capabilities) {
   let controller;
   let observer;
   let disposed = false;
-  const allowed = () => !disposed && ctx.state.backupAvailabilityKnown === true && ctx.state.demoModeActive !== true && ports.currentRole() === 'owner';
+  const surfaceAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
+    && ctx.state.demoModeActive !== true && ports.currentRole() === 'owner';
+  const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || Boolean(model.operation));
   const current = generation => allowed() && generation === model.generation && model.registry === ctx.state.terrariumsRegistry;
 
   function render() {
@@ -84,7 +86,7 @@ export function createSelectiveExportController(ctx, capabilities) {
         el.encryptionSummary.textContent = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
       }
     }
-    el.button.disabled = !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
+    el.button.disabled = !ports.isExperimentalEnabled() || !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
     const sensorHistorySelected = model.categories.has('sensor_authority');
     const destinationBlocked = ports.isDestinationPreparationBlocked?.() === true;
     if (el.prepare) el.prepare.disabled = el.button.disabled || sensorHistorySelected || destinationBlocked;

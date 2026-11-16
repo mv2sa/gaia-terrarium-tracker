@@ -15,7 +15,9 @@ import {
 function setupUiContext(overrides = {}) {
   document.body.innerHTML = `
     <div id="toast-container"></div>
+    <button id="image-opener">Open original</button>
     <div id="lightbox" hidden>
+      <button id="close-lightbox">Close</button>
       <div id="lightbox-image-shell"><img id="lightbox-img"></div>
       <div id="lightbox-caption"></div>
       <div id="lightbox-detection-overlay"></div>
@@ -53,6 +55,8 @@ describe('core/ui-primitives', () => {
   beforeEach(() => {
     vi.useRealTimers();
     setupUiContext();
+    window.history.replaceState(null, '', '/');
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
   });
 
   afterEach(() => {
@@ -60,6 +64,8 @@ describe('core/ui-primitives', () => {
     vi.useRealTimers();
     delete window.showToast;
     document.body.innerHTML = '';
+    document.body.className = '';
+    document.body.removeAttribute('style');
   });
 
   it('shows toast messages and removes them after the animation timeout', () => {
@@ -318,5 +324,100 @@ describe('core/ui-primitives', () => {
     expect(document.getElementById('lightbox').dataset.imageUrl).toBe('');
     expect(ctx.state.isInternalLightboxClose).toBe(true);
     expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('records source history before fixing the body and focusing the lightbox', () => {
+    const ctx = setupUiContext();
+    ctx.state.evidenceEpoch = 7;
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 320 });
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    const pushState = history.pushState.bind(history);
+    const push = vi.spyOn(history, 'pushState').mockImplementation((...args) => {
+      expect(document.body.style.position).not.toBe('fixed');
+      expect(document.activeElement).toBe(opener);
+      expect(ctx.state.modalLocks.has('lightbox')).toBe(false);
+      expect(window.scrollY).toBe(320);
+      pushState(...args);
+    });
+
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(history.state).toMatchObject({ lightboxOpen: true, lightboxUrl: '/photo.jpg', lightboxCaption: 'Synthetic original', evidenceEpoch: 7 });
+    expect(document.body.style.top).toBe('-320px');
+    expect(ctx.state.lockedBodyScrollY).toBe(320);
+    expect(document.activeElement.id).toBe('close-lightbox');
+  });
+
+  it.each(['lightbox', 'lightbox-img', 'lightbox-caption'])('does not push history or lock the body when %s is missing', id => {
+    const ctx = setupUiContext();
+    document.getElementById(id).remove();
+    init(ctx);
+    const push = vi.spyOn(history, 'pushState');
+
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+
+    expect(push).not.toHaveBeenCalled();
+    expect(ctx.actions.openModal).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+  });
+
+  it('does not add history when media preparation fails', () => {
+    const ctx = setupUiContext({ deps: { getActiveTabId: () => { throw new Error('Source unavailable'); } } });
+    const push = vi.spyOn(history, 'pushState');
+
+    expect(() => openImageLightbox('/photo.jpg', 'Synthetic original')).toThrow('Source unavailable');
+    expect(push).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+    expect(document.getElementById('lightbox').hidden).toBe(true);
+  });
+
+  it('does not add history when opening the modal fails', () => {
+    const ctx = setupUiContext({ actions: { openModal: () => { throw new Error('Modal unavailable'); } } });
+    const push = vi.spyOn(history, 'pushState');
+
+    expect(() => openImageLightbox('/photo.jpg', 'Synthetic original')).toThrow('Modal unavailable');
+    expect(push).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+  });
+
+  it('does not add history or a lock when the modal stays closed', () => {
+    const ctx = setupUiContext({ actions: { openModal: vi.fn() } });
+    const push = vi.spyOn(history, 'pushState');
+
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+
+    expect(push).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+    expect(document.getElementById('lightbox').hidden).toBe(true);
+  });
+
+  it('keeps the parent modal lock and focus when its lightbox closes', () => {
+    const ctx = setupUiContext();
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 320 });
+    lockBodyScroll('parent-modal');
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+
+    openImageLightbox('/photo.jpg', 'Nested original');
+    expect([...ctx.state.modalLocks]).toEqual(['parent-modal', 'lightbox']);
+    expect(ctx.state.lockedBodyScrollY).toBe(320);
+    closeImageLightbox();
+
+    expect([...ctx.state.modalLocks]).toEqual(['parent-modal']);
+    expect(document.body.style.position).toBe('fixed');
+    expect(document.body.style.top).toBe('-320px');
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.classList.contains('modal-open')).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(back).toHaveBeenCalledTimes(1);
+
+    unlockBodyScroll('parent-modal');
+    expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 320);
+    expect(document.body.style.overflow).toBe('');
   });
 });

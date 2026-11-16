@@ -1,10 +1,18 @@
 import { vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 export let lastLoadedFetchMock;
 
-export async function loadApp(search = '') {
+export async function loadApp(search = '', { experimental = false, generated = false } = {}) {
   vi.resetModules();
-  document.body.innerHTML = `
+  if (generated) {
+    const source = readFileSync('public/index.html', 'utf8');
+    const body = source.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] || '';
+    const template = document.createElement('template');
+    template.innerHTML = body;
+    template.content.querySelectorAll('script').forEach(script => script.remove());
+    document.body.replaceChildren(...template.content.childNodes);
+  } else document.body.innerHTML = `
     <input id="date-select"><form id="config-form"></form>
     <input id="file-input"><div id="timeline-upload-dropzone"></div>
     <input id="restore-archive-file" type="file">
@@ -26,6 +34,13 @@ export async function loadApp(search = '') {
   global.Chart.register = vi.fn();
   global.TerrariumUI = {};
   const app = await import('../../../public/app.js');
+  // App-level fixtures that exercise gated Backup & Restore or Keeper AI surfaces must opt in
+  // explicitly. The default helper mirrors production's unknown/off state and must not silently
+  // reveal experimental controls or authorize their requests.
+  if (experimental) {
+    const { appState } = await import('../../../public/app/app-state.js');
+    appState.experimentalFeatures = { status: 'on', enabled: true };
+  }
   lastLoadedFetchMock = fetchMock;
   return app;
 }

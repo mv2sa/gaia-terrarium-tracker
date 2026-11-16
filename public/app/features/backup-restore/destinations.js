@@ -44,10 +44,11 @@ function publicSource(source) {
 
 export function createBackupDestinationsController(ctx, capabilities) {
   const ports = Object.freeze({
-    ...requirePorts('backup-destinations', capabilities, ['fetch', 'currentRole']),
+    ...requirePorts('backup-destinations', capabilities, ['fetch', 'currentRole', 'isExperimentalEnabled']),
     document: capabilities.document,
     window: capabilities.window,
     onStateChange: capabilities.onStateChange,
+    isExperimentalEnabled: capabilities.isExperimentalEnabled,
     pollIntervalMs: Number.isSafeInteger(capabilities.pollIntervalMs) && capabilities.pollIntervalMs >= 0
       ? capabilities.pollIntervalMs : 750
   });
@@ -102,7 +103,8 @@ export function createBackupDestinationsController(ctx, capabilities) {
   let scopeIdentity = '';
   const access = createBackupOwnerAccess(ctx, ports, el.root);
 
-  const allowed = () => !model.disposed && access.allowed();
+  const allowed = () => !model.disposed && access.allowed()
+    && (ports.isExperimentalEnabled() || model.busy || model.cancelBusy || hasUnresolvedAttempt());
   const current = generation => !model.disposed && generation === model.generation
     && allowed() && scopeIdentity === access.identity() && model.surfaceActive;
 

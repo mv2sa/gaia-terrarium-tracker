@@ -56,8 +56,21 @@ describe('local-ci preflight', () => {
     });
 
     it('never requires node_modules for the python-only stage', () => {
-      const { ok, findings } = runTier1Checks(['python'], { ...baseDeps, existsSyncImpl: () => false, statSyncImpl: () => ({ mtimeMs: 1 }) });
+      const { ok, findings } = runTier1Checks(['python'], { ...baseDeps, existsSyncImpl: () => false,
+        statSyncImpl: () => ({ mtimeMs: 1 }), resourceObservers: readyBrowserResourceObservers() });
       expect(ok).toBe(true);
+      expect(findings.filter(item => item.stage === 'preflight')).toEqual([]);
+    });
+
+    it('still refuses active resource admission for python-only without a dependency finding', () => {
+      const resourceObservers = readyBrowserResourceObservers();
+      resourceObservers.admission.mockReturnValue({ status: 'active' });
+      const { ok, findings, resourceReadiness } = runTier1Checks(['python'], { ...baseDeps,
+        existsSyncImpl: () => false, statSyncImpl: () => ({ mtimeMs: 1 }), resourceObservers });
+
+      expect(ok).toBe(false);
+      expect(resourceReadiness.admission.status).toBe('active');
+      expect(findings).toEqual([expect.objectContaining({ level: 'error', stage: 'resources' })]);
       expect(findings.filter(item => item.stage === 'preflight')).toEqual([]);
     });
 

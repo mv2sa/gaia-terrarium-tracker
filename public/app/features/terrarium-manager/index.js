@@ -375,7 +375,7 @@ export function closeTerrariumPicker({ focusTrigger = true } = {}) {
     trigger.setAttribute('aria-expanded', 'false');
     if (focusTrigger) {
       trigger.focus({ preventScroll: true });
-      // Explicit focus-return closes restore the viewport from which the short-screen reflow opened.
+      // Explicit focus-return closes restore the viewport from which a constrained header opened.
       // Outside-click closes keep the user's current scroll instead.
       if (reflow && pickerReturnPosition && doc.defaultView.scrollY !== pickerReturnPosition.top) {
         doc.defaultView.scrollTo({ ...pickerReturnPosition, behavior: 'instant' });
@@ -875,8 +875,8 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   return inFlight;
 }
 
-// Observe layout, not scroll: the popover belongs to the header and follows it naturally.
-// When the full header and a readable option cannot coexist, extend the document in flow.
+// Measure the name trigger in header coordinates: sticky scrolling moves both together.
+// Constrained headers scroll normally, without moving the anchored panel below later content.
 function syncHeaderGeometry(doc) {
   const header = doc.querySelector('.app-header');
   if (!header) return;
@@ -888,19 +888,34 @@ function syncHeaderGeometry(doc) {
     + parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) : box.height;
   header.classList.toggle('header-scrolls', height > win.innerHeight / 2);
   const panel = doc.getElementById('terrarium-picker-panel');
-  const option = panel?.querySelector('.terrarium-picker-option');
+  const shell = header.querySelector('.terrarium-switcher-shell');
+  const column = header.querySelector('.logo-container');
+  if (shell && column) {
+    // Enlarge only the hit surface; the visible name/emoji/caret keep their intrinsic axis.
+    shell.style.setProperty('--picker-trigger-min-width', `${Math.min(column.getBoundingClientRect().width,
+      parseFloat(style.getPropertyValue('--dropdown-panel-width')) || 0)}px`);
+    shell.style.setProperty('--picker-label-width', `${shell.getBoundingClientRect().width}px`);
+  }
+  const trigger = doc.getElementById('terrarium-picker-trigger')?.getBoundingClientRect() || box;
+  const triggerBottom = trigger.bottom - box.top;
+  if (panel) {
+    panel.style.setProperty('--picker-trigger-bottom', `${triggerBottom}px`);
+    panel.style.setProperty('--picker-trigger-width', `${trigger.width}px`);
+  }
+  const option = panel?.querySelector('.terrarium-picker-option-name');
+  const optionStyle = option ? win.getComputedStyle(option) : null;
   const panelStyle = panel ? win.getComputedStyle(panel) : null;
-  const optionHeight = (option?.offsetHeight || 0)
-    + 2 * ((parseFloat(panelStyle?.paddingTop) || 0) + (parseFloat(panelStyle?.borderTopWidth) || 0));
+  const inset = 2 * ((parseFloat(panelStyle?.paddingTop) || 0) + (parseFloat(panelStyle?.borderTopWidth) || 0));
   const gap = 2 * (parseFloat(style.rowGap) || 0);
-  // Long names may be taller than the viewport. Bound the panel, not the name's content.
-  const minimum = Math.min(optionHeight, Math.max(parseFloat(style.getPropertyValue('--touch-target-min')) || 0, win.innerHeight - height - gap));
+  // Oversized names scroll inside a frame that always fits a line and a touch target.
+  const minimum = Math.max(parseFloat(style.getPropertyValue('--touch-target-min')) || 0,
+    parseFloat(optionStyle?.lineHeight) || 1.5 * (parseFloat(optionStyle?.fontSize) || 0)) + inset;
   const required = minimum + gap;
   if (panel && !panel.hidden && panel.style.getPropertyValue('--picker-option-height') !== `${minimum}px`) {
     panel.style.setProperty('--picker-option-height', `${minimum}px`);
   }
   header.classList.toggle('picker-reflow', !!panel && !panel.hidden && (height > win.innerHeight / 2
-    || style.getPropertyValue('--header-position').trim() === 'static' || win.innerHeight - height < required));
+    || style.getPropertyValue('--header-position').trim() === 'static' || win.innerHeight - triggerBottom < required));
   const value = `${height}px`;
   if (doc.documentElement.style.getPropertyValue('--app-header-height') !== value) {
     doc.documentElement.style.setProperty('--app-header-height', value);
@@ -919,7 +934,8 @@ export function bindTerrariumManagerControls(ctx, ports = {}, { signal } = {}) {
     const win = doc.defaultView;
     const sync = () => syncHeaderGeometry(doc);
     const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(sync) : null;
-    observer?.observe(header);
+    // Copy can rewrap inside an unchanged logo row; observe its intrinsic boxes too.
+    for (const element of [header, ...header.querySelectorAll('.header-enclosure-row, .terrarium-switcher-shell')]) observer?.observe(element);
     signal?.addEventListener('abort', () => observer?.disconnect(), { once: true });
     win.addEventListener('resize', sync, options);
     sync();

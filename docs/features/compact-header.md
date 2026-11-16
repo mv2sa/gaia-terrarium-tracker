@@ -2,6 +2,24 @@
 
 Historical design decisions and review resolutions for the compact header layout in [`DESIGN.md`](../../DESIGN.md).
 
+## Current enclosure picker placement
+
+The name trigger prefers the shared 350px dropdown width, capped by its available header column.
+Only the hit surface widens; the visible emoji, name and caret retain their centered composition.
+The glass picker matches that trigger's border-box width and opens directly beneath it, not below
+the date row, including short landscape. The bounded, scrollable panel follows its
+header through scrolling, resizing and text enlargement; constrained headers scroll naturally
+without moving the menu after the date. A readable minimum frame permits deliberate document
+scrolling on genuinely cramped screens, never forced scrolling on open. Preserve listbox keys, Escape/outside-click, Tab
+and unsaved-edit guards. Options retain ordinary insets and 44px touch targets even with a classic
+scrollbar. A word-sized text column stacks below its icon only when header space requires it;
+names and distinguishing suffixes stay fully readable through wrapping and scrolling.
+
+Horizontal page containment must not create a competing body scroll container: the root retains
+horizontal overflow containment while the body clips horizontally without capturing vertical
+sticky positioning. Modal/lightbox body locks temporarily override this and restore the document
+scroll position and sticky header behavior when the final lock closes.
+
 ## Resolved Review Feedback
 
 - **Emoji Gradient & XSS Protection**: The H1 `.terrarium-logo-title` layout is separated from the gradient-clipping mask by applying the gradient mask exclusively to `#terrarium-logo-name`. This protects emoji visual rendering.

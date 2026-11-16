@@ -331,7 +331,7 @@ test('real Owner prepares one managed archive and verifies one registered destin
   pendingCleanup = cleanup;
 
   try {
-    fixture = await startWeightFixture({ sensorMap: true, externalSourceRoot: true });
+    fixture = await startWeightFixture({ sensorMap: true, externalSourceRoot: true, experimentalFeatures: true });
     cleanup.fixture = fixture;
     context = await browser.newContext({ baseURL: fixture.baseURL, acceptDownloads: true });
     cleanup.context = context;

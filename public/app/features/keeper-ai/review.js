@@ -6,6 +6,7 @@ import { clientContractError } from './api.js';
 import { actionViewport, finishReviewProgress, placeReviewFeedback, renderReviewError, revealReviewFeedback, stillAtAction } from './review-feedback.js';
 import { publishKeeperTurn } from './review-turn.js';
 import { reloadPreparationReport, renderPreparationError } from './preparation-feedback.js';
+import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
 
 const PRESETS = Object.freeze({ overview: 'Find meaningful patterns and connections in this saved report, explain the supporting facts and evidence limits, and point out what I might have overlooked. Do not invent statistics or assume causes.',
   changed: 'What changed in this report? Connect recorded trends and changes only where this saved snapshot supports them.',
@@ -26,7 +27,9 @@ const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const view = ctx => ctx.state.keeperReview;
 const context = ctx => view(ctx).ports.getReportContext();
 const identity = value => [value.epoch, value.scopeId, value.blocked, value.demo].join('|');
-const allowed = ctx => context(ctx).demo || view(ctx).ports.canUseProvider() === true;
+const authority = ctx => context(ctx).demo || view(ctx).ports.canUseProvider() === true;
+const allowed = ctx => authority(ctx);
+const canStart = ctx => experimentalFeaturesEnabled(ctx) && authority(ctx);
 const authorizationFailure = error => [401, 403].includes(error?.status)
   || /^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED|FORBIDDEN|UNAUTHORIZED)$/.test(String(error?.code || ''));
 const contextFailure = error => error?.status === 410 || /EXPIRED|CONTEXT|SNAPSHOT|STALE|NOT_FOUND/.test(String(error?.code || ''));
@@ -48,9 +51,9 @@ function renderPresetHelp(ctx) {
 
 function ensureAccess(ctx) {
   const v = view(ctx), key = v.ports.getIdentityKey();
-  if (!allowed(ctx) || (v.identityKey !== undefined && v.identityKey !== key)) invalidateKeeperReview(ctx, { reason: 'auth' });
+  if (!authority(ctx) || (v.identityKey !== undefined && v.identityKey !== key)) invalidateKeeperReview(ctx, { reason: 'auth' });
   v.identityKey = key;
-  return allowed(ctx);
+  return authority(ctx);
 }
 
 function evidenceController(v) {
@@ -76,7 +79,7 @@ function setMessage(ctx, id, message) {
 
 function ready(ctx) {
   const c = context(ctx), s = view(ctx).status;
-  return allowed(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && s?.configured && s.validated && s.enabled && s.usage?.calls < s.daily_limit));
+  return canStart(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && s?.configured && s.validated && s.enabled && s.usage?.calls < s.daily_limit));
 }
 
 function renderKeeperAvailability(ctx) {
@@ -156,6 +159,7 @@ export async function enterKeeperReview(ctx) {
   if (!v?.ports || !node(ctx, 'keeper-review')) return;
   if (!ensureAccess(ctx)) return;
   renderKeeperAvailability(ctx);
+  if (!canStart(ctx) && !v.statusRequest) return;
   if (context(ctx).demo) return;
   const contextKey = statusContext(ctx);
   if (v.statusRequest?.contextKey === contextKey && !v.statusRequest.controller.signal.aborted) return v.statusRequest.promise;
@@ -197,9 +201,9 @@ function setBusy(ctx, busy, message = '') {
   v.busy = busy;
   node(ctx, 'keeper-review').setAttribute('aria-busy', String(busy));
   for (const id of ['keeper-prepare', 'keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
-  node(ctx, 'keeper-generate').disabled = busy || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
+  node(ctx, 'keeper-generate').disabled = busy || !canStart(ctx) || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
   // `remaining` is null when the server sets no question cap; only a legacy server's explicit 0 stops follow-ups.
-  node(ctx, 'keeper-send-followup').disabled = busy || v.sendBlocked || v.remaining === 0;
+  node(ctx, 'keeper-send-followup').disabled = busy || !canStart(ctx) || v.sendBlocked || v.remaining === 0;
   setMessage(ctx, 'keeper-working', message);
   for (const [action, id] of [['prepare', 'keeper-prepare'], ['initial', 'keeper-generate'], ['followup', 'keeper-send-followup']]) node(ctx, id).setAttribute('aria-busy', String(busy && v.activeAction === action));
   node(ctx, 'keeper-followup-form').setAttribute('aria-busy', String(busy && v.activeAction === 'followup'));
@@ -223,7 +227,7 @@ function armExpiry(ctx) {
 }
 
 async function operation(ctx, message, work, publish, action = 'prepare', question = '') {
-  if (!ensureAccess(ctx)) return;
+  if (!ensureAccess(ctx) || !canStart(ctx)) return;
   const v = view(ctx), generation = ++v.generation, c = context(ctx), key = identity(c), snapshot = c.snapshot;
   const session = v.ports.getIdentityKey();
   const controller = new AbortController();
@@ -272,7 +276,7 @@ async function operation(ctx, message, work, publish, action = 'prepare', questi
 }
 
 async function prepare(ctx) {
-   if (!ensureAccess(ctx) || !ready(ctx) || view(ctx).busy || view(ctx).preparationReload) return;
+   if (!ensureAccess(ctx) || !canStart(ctx) || !ready(ctx) || view(ctx).busy || view(ctx).preparationReload) return;
   view(ctx).snapshotNotice = '';
   renderKeeperAvailability(ctx);
   const preset = node(ctx, 'keeper-preset').value, field = node(ctx, 'keeper-question');
@@ -310,7 +314,7 @@ async function prepare(ctx) {
 }
 
 async function sendTurn(ctx, followup = false) {
-  if (!ensureAccess(ctx)) return;
+  if (!ensureAccess(ctx) || !canStart(ctx)) return;
   const v = view(ctx), field = node(ctx, 'keeper-followup');
   if (v.busy || v.sendBlocked || !v.prepared || (followup && (v.remaining === 0 || !validQuestion(field)))
     || (!followup && !node(ctx, 'keeper-send-consent').checked)) return;
@@ -338,7 +342,7 @@ async function sendTurn(ctx, followup = false) {
 }
 
 async function inspectEvidence(ctx, button) {
-  if (!ensureAccess(ctx)) return;
+  if (!ensureAccess(ctx) || !canStart(ctx)) return;
   const v = view(ctx);
   if (!v.prepared || v.busy || button.disabled) return;
   const prepared = v.prepared, key = identity(context(ctx)), snapshot = context(ctx).snapshot;
@@ -373,7 +377,7 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
   node(ctx, 'keeper-prepare-form').addEventListener('submit', event => { event.preventDefault(); void prepare(ctx); }, options);
   node(ctx, 'keeper-followup-form').addEventListener('submit', event => { event.preventDefault(); void sendTurn(ctx, true); }, options);
   node(ctx, 'keeper-generate').addEventListener('click', () => { void sendTurn(ctx); }, options);
-  node(ctx, 'keeper-send-consent').addEventListener('change', () => { node(ctx, 'keeper-generate').disabled = view(ctx).busy || view(ctx).sendBlocked || !node(ctx, 'keeper-send-consent').checked; }, options);
+  node(ctx, 'keeper-send-consent').addEventListener('change', () => { node(ctx, 'keeper-generate').disabled = view(ctx).busy || !canStart(ctx) || view(ctx).sendBlocked || !node(ctx, 'keeper-send-consent').checked; }, options);
   node(ctx, 'keeper-preset').addEventListener('change', () => {
     node(ctx, 'keeper-custom-field').hidden = node(ctx, 'keeper-preset').value !== 'custom';
     renderPresetHelp(ctx);

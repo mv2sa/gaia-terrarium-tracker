@@ -40,12 +40,14 @@ describe('browser compatibility lifecycle module', () => {
     await windowObj.fetch('/api/sensors/map');
     await windowObj.fetch('/api/sensors/map/cancel');
     await windowObj.fetch('/api/live-monitor-mode');
+    await windowObj.fetch('/api/experimental-features');
     await windowObj.fetch('/api/observations');
 
     expect(rawFetch.mock.calls).toEqual([
       ['/api/sensors/map', undefined],
       ['/api/sensors/map/cancel', undefined],
       ['/api/live-monitor-mode', undefined],
+      ['/api/experimental-features', undefined],
       ['/api/observations?terrarium=gaia', undefined]
     ]);
   });

@@ -75,7 +75,7 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     ctx = {
-      state: { activeTerrarium: 'gaia', dataProtectionBusy: false },
+      state: { activeTerrarium: 'gaia', dataProtectionBusy: false, experimentalFeatures: { status: 'on', enabled: true } },
       deps: {
         document,
         window,

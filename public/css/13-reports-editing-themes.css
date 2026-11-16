@@ -67,10 +67,13 @@
   appearance: none;
   position: absolute;
   inset: 0;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
   /* Expand equally around the intrinsic name row; never offset the visible copy. */
   inset-block: min(0px, calc((100% - var(--touch-target-min)) / 2));
   display: block;
-  width: 100%;
+  width: max(100%, var(--picker-trigger-min-width, 100%));
   min-height: var(--touch-target-min);
   margin: 0;
   padding: 0;
@@ -118,6 +121,14 @@
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
+.app-header .terrarium-picker-chevron {
+  right: calc((100% - var(--picker-label-width, 100%)) / 2 + var(--picker-chevron-inset, var(--space-2)));
+}
+
+@media (max-width: 480px) {
+  .terrarium-switcher-shell { --picker-chevron-inset: 0px; }
+}
+
 .terrarium-picker-trigger[aria-expanded="true"] .terrarium-picker-chevron {
   transform: translateY(-50%) rotate(180deg);
 }
@@ -132,14 +143,22 @@
   margin: 0;
 }
 
+/* A constrained header still scrolls normally, but needs a positioned stacking
+   context so the anchored menu stays above navigation and receives touch events. */
+.app-header.picker-reflow:has(.terrarium-picker-panel:not([hidden])) {
+  position: relative;
+}
+
 .terrarium-picker-panel {
-  /* Owned by the header, anchored below its complete brand/context/date content. */
+  /* The centered header owns the overlay, but its name trigger owns the anchor. */
   position: absolute;
-  top: calc(100% + var(--space-2));
-  left: var(--space-5);
+  top: calc(var(--picker-trigger-bottom, 100%) + var(--space-2));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: var(--z-dropdown);
-  width: min(var(--dropdown-panel-width), calc(100vw - var(--space-10)));
-  max-height: calc(100dvh - var(--app-header-height, 0px) - var(--space-4));
+  width: min(var(--picker-trigger-width, var(--dropdown-panel-width)), calc(100vw - var(--space-10)));
+  /* Always keep a readable frame; a truly cramped non-sticky header can scroll it into view. */
+  max-height: max(var(--picker-option-height, var(--touch-target-min)), calc(100dvh - var(--picker-trigger-bottom, var(--app-header-height, 0px)) - var(--space-4)));
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
@@ -150,29 +169,19 @@
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 
-.app-header.picker-reflow .terrarium-picker-panel {
-  position: static;
-  order: 2;
-  flex: 1 1 100%;
-  grid-column: 1 / -1;
-  grid-row: auto;
-  width: 100%;
-  /* In-flow content extends the document: a tall header must not collapse its
-     readable list frame to the few pixels still visible below the header. */
-  max-height: max(var(--picker-option-height, var(--touch-target-min)), min(50dvh, calc(100dvh - var(--space-4))));
-}
-
 .terrarium-picker-list {
   display: grid;
   gap: var(--space-1);
 }
 
 .terrarium-picker-option {
-  display: grid;
-  grid-template-columns: auto 1fr;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target-min);
   padding: var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -200,6 +209,7 @@
   place-items: center;
   width: var(--space-8);
   height: var(--space-8);
+  flex: 0 0 auto;
   border-radius: var(--radius-circle);
   background: rgba(158, 210, 123, 0.12);
   font-size: min(var(--text-lg), var(--space-6));
@@ -207,6 +217,8 @@
 
 .terrarium-picker-option-copy {
   display: grid;
+  /* Keep an ordinary word-sized text column; only constrained columns stack the icon. */
+  flex: 1 1 12ch;
   gap: var(--space-0-5);
   min-width: 0;
 }

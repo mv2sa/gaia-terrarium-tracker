@@ -196,6 +196,11 @@ describe('route classification', () => {
     expect(classifyRouteFor('PUT', '/api/live-monitor-mode')).toBe(CLASSIFICATIONS.OWNER);
   });
 
+  test('classifies experimental feature visibility routes (GET is keeper, PUT is owner)', () => {
+    expect(classifyRouteFor('GET', '/api/experimental-features')).toBe(CLASSIFICATIONS.KEEPER);
+    expect(classifyRouteFor('PUT', '/api/experimental-features')).toBe(CLASSIFICATIONS.OWNER);
+  });
+
   test('classifies dynamic restore job routes as owner', () => {
     expect(classifyRouteFor('POST', '/api/backup/restore/jobs')).toBe(CLASSIFICATIONS.OWNER);
     expect(classifyRouteFor('POST', '/api/backup/restore/jobs/job-123/preview')).toBe(CLASSIFICATIONS.OWNER);
@@ -259,6 +264,9 @@ describe('authorization decisions', () => {
     expect(decide({ role: 'keeper', method: 'GET', path: '/api/live-monitor-mode' }).allowed).toBe(true);
     expect(decide({ role: 'keeper', method: 'PUT', path: '/api/live-monitor-mode' }).allowed).toBe(false);
     expect(decide({ role: 'owner', method: 'PUT', path: '/api/live-monitor-mode' }).allowed).toBe(true);
+    expect(decide({ role: 'keeper', method: 'GET', path: '/api/experimental-features' }).allowed).toBe(true);
+    expect(decide({ role: 'keeper', method: 'PUT', path: '/api/experimental-features' }).allowed).toBe(false);
+    expect(decide({ role: 'owner', method: 'PUT', path: '/api/experimental-features' }).allowed).toBe(true);
   });
 
   test('unknown or corrupt role fails closed on all non-public routes', () => {
@@ -292,6 +300,16 @@ describe('authorization decisions', () => {
     expect(denied.allowed).toBe(false);
     expect(denied.reason).toBe('undeclared_demo_route');
     expect(denied.status).toBe(403);
+    expect(decide({ role: 'owner', method: 'GET', path: '/api/experimental-features', isDemoScope: true })).toMatchObject({
+      allowed: false,
+      reason: 'undeclared_demo_route',
+      status: 403
+    });
+    expect(decide({ role: 'owner', method: 'PUT', path: '/api/experimental-features', isDemoScope: true })).toMatchObject({
+      allowed: false,
+      reason: 'undeclared_demo_route',
+      status: 403
+    });
   });
 
   test('a persisted demo role can reach only declared Demo lifecycle routes outside a scoped workspace', () => {

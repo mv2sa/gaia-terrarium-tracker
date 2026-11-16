@@ -28,6 +28,7 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       </div>
       ${source}
     `;
+    document.getElementById('data-protection-section').hidden = false;
 
     stopIdle = bindIdleReturn({ state: {}, deps: {} }, {
       reload: vi.fn(),
@@ -47,12 +48,15 @@ describe('Live staged and protected restore draft completion (#969)', () => {
   });
 
   function setupStagedFixture() {
-    const ctx = { state: { backupAvailabilityKnown: true, evidenceEpoch: 0 } };
+    document.getElementById('data-protection-section').hidden = false;
+    const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, evidenceEpoch: 0 } };
     const ports = {
       document,
       window,
       fetch: vi.fn(),
       currentRole: vi.fn(() => 'owner'),
+      isExperimentalEnabled: vi.fn(() => true),
+      isRecoveryAllowed: vi.fn(() => false),
       showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true),
       anySettingsFormDirty: vi.fn(() => false),

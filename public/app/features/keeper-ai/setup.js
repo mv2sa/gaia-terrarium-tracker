@@ -4,6 +4,7 @@ import { usageText } from './presentation.js';
 import { confirmKeeperKeyStorage } from './key-consent.js';
 import { cooldownRemaining, enableDisabledReason, testDisabledReason, updateCooldown, validateCatalog, validationText } from './setup-models.js';
 import { setupStatus as status, clearSetupFeedback, setupError, preserveKeeperHeading, restoreSetupFocus, setupViewport, revealSetupOutcome } from './setup-feedback.js';
+import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const state = ctx => ctx.state.keeperSettings;
@@ -22,6 +23,10 @@ function clearKeyEntry(ctx) {
 function canEdit(ctx) {
   const s = state(ctx);
   if (!authorized(s)) { invalidateKeeperSettings(ctx, { access: true }); return false; }
+  if (!experimentalFeaturesEnabled(s.ports.context)) {
+    status(ctx, 'Experimental features are off. No new Keeper AI setup action was started.', true);
+    return false;
+  }
   if (s.contextKey !== undefined && s.contextKey !== s.ports.getContextKey()) { invalidateKeeperSettings(ctx); return false; }
   if (s.busy || s.keyConfirmation) return false;
   if (!s.data) { status(ctx, 'Reload AI settings before changing this configuration.', true); return false; }
@@ -37,7 +42,7 @@ function canEnable(ctx) {
 function availability(ctx) {
   const s = state(ctx), data = s.data || {};
   preserveKeeperHeading(ctx);
-  const blocked = Boolean(s.busy || s.keyConfirmation) || !authorized(s) || !s.data;
+  const blocked = Boolean(s.busy || s.keyConfirmation) || !authorized(s) || !experimentalFeaturesEnabled(s.ports.context) || !s.data;
   for (const control of node(ctx, 'keeper-settings-controls').querySelectorAll('input, select, button')) control.disabled = blocked;
   for (const id of ['keeper-api-key', 'keeper-key-consent', 'keeper-save-key']) node(ctx, id).disabled ||= data.configured !== false;
   node(ctx, 'keeper-remove-key').disabled ||= data.configured !== true;
@@ -153,6 +158,7 @@ function loadCachedModels(ctx) {
 async function performSetupAction(ctx, { area = 'settings', action, working, work, success = '', failure = '', recover = true, supersedeCatalog = false }) {
   const s = state(ctx);
   if (!authorized(s)) { invalidateKeeperSettings(ctx, { access: true }); return; }
+  if (!experimentalFeaturesEnabled(s.ports.context)) return;
   if (s.busy || s.keyConfirmation) return;
   if (supersedeCatalog) cancelCachedModels(ctx);
   const key = s.ports.getContextKey(), generation = ++s.generation;
@@ -219,6 +225,7 @@ export async function loadKeeperSettings(ctx) {
   if (!s || !node(ctx, 'keeper-ai-settings-section')) return;
   if (s.contextKey !== undefined && s.contextKey !== s.ports.getContextKey()) invalidateKeeperSettings(ctx);
   if (!authorized(s)) { invalidateKeeperSettings(ctx, { access: true }); return; }
+  if (!experimentalFeaturesEnabled(ctx)) return;
   if (!s.busy && !s.keyConfirmation) { cancelCachedModels(ctx); clearSetupFeedback(ctx); }
   const data = await performSetupAction(ctx, { working: 'Loading Keeper AI settings…', work: async () => {}, recover: false });
   if (data?.configured && s.data === data && authorized(s) && s.contextKey === s.ports.getContextKey()) await loadCachedModels(ctx);
@@ -396,6 +403,7 @@ export function bindKeeperSettings(ctx, ports, { signal } = {}) {
   ctx.state.keeperSettings ||= { generation: 0, busy: false, data: null, models: [], catalogState: 'idle' };
   const s = state(ctx);
   s.ports = Object.freeze({ ...requirePorts('Keeper settings', ports, ['isAuthenticated', 'isOwner', 'isDemo', 'getContextKey', 'configurationChanged', 'showConfirmDialog', 'showToast']),
+    context: ctx,
     api: requirePorts('Keeper settings API', ports.api, ['settings', 'saveKey', 'removeKey', 'models', 'cachedModels', 'updateSettings', 'test']) });
   const root = node(ctx, 'keeper-ai-settings-section');
   if (!root || s.bound || signal?.aborted) return;

@@ -198,7 +198,7 @@ test('real Owner session completes recovery setup, managed export, restore, rota
     context: null, startupError: null, fixtureStopOutcome: null, runPassed: false };
   pendingCleanup = cleanup;
   try {
-    fixture = await startWeightFixture({ sensorMap: true, externalSourceRoot: true });
+    fixture = await startWeightFixture({ sensorMap: true, externalSourceRoot: true, experimentalFeatures: true });
     cleanup.fixture = fixture;
     cleanup.fixtureRoot = fixture.fixtureRoot;
     context = await browser.newContext({ baseURL: fixture.baseURL, acceptDownloads: true });

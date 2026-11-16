@@ -63,7 +63,7 @@ async function sha256Hex(cryptoApi, bytes) {
 }
 
 export function createStagedRestoreController(ctx, capabilities) {
-  const ports = Object.freeze({ ...requirePorts('staged-backup-restore', capabilities, ['fetch', 'currentRole', 'showToast', 'showConfirmDialog', 'anySettingsFormDirty', 'confirmDiscardSettingsChanges', 'onApplied', 'adoptProtectedJob', 'isProtectedActive', 'syncExport', 'getManagedRestoreSelections', 'confirmRestoreMaterial', 'cancelRestoreMaterial', 'refreshKeyStatus']), document: capabilities.document, window: capabilities.window });
+  const ports = Object.freeze({ ...requirePorts('staged-backup-restore', capabilities, ['fetch', 'currentRole', 'showToast', 'showConfirmDialog', 'anySettingsFormDirty', 'confirmDiscardSettingsChanges', 'onApplied', 'adoptProtectedJob', 'isProtectedActive', 'syncExport', 'getManagedRestoreSelections', 'confirmRestoreMaterial', 'cancelRestoreMaterial', 'refreshKeyStatus', 'isExperimentalEnabled', 'isRecoveryAllowed']), document: capabilities.document, window: capabilities.window });
   const d = ports.document;
   const el = Object.fromEntries(Object.entries({ file: 'restore-archive-file', mode: 'restore-mode', preview: 'btn-restore-dry-run', apply: 'btn-restore-apply', output: 'restore-preview-output', accountingWarning: 'restore-key-accounting-warning', cancel: 'btn-staged-restore-cancel', refresh: 'btn-staged-restore-refresh', recovery: 'staged-restore-recovery', materialFields: 'restore-material-fields', materialHelp: 'restore-material-help', passphrase: 'restore-passphrase', recoveryFile: 'restore-recovery-file', managedKey: 'restore-managed-key', managedKeyPanel: 'restore-managed-key-panel', managedKeySummary: 'restore-managed-key-summary', passphrasePanel: 'restore-passphrase-panel', recoveryPanel: 'restore-recovery-file-panel' }).map(([key, id]) => [key, d.getElementById(id)]));
   const model = ctx.state.stagedBackupRestore = { job: null, preview: null, generation: 0, busy: false, epoch: null };
@@ -71,7 +71,10 @@ export function createStagedRestoreController(ctx, capabilities) {
   let requestController = null;
   let materialEpoch = ctx.state.evidenceEpoch || 0;
   let completionStatusUnverified = false;
-  const allowed = () => !disposed && ctx.state.backupAvailabilityKnown === true && !ctx.state.demoModeActive && ports.currentRole() === 'owner';
+  const baseAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
+    && !ctx.state.demoModeActive && ports.currentRole() === 'owner';
+  const allowed = () => baseAllowed() && (ports.isExperimentalEnabled() || Boolean(model.busy) || active());
+  const recoveryAdmission = () => baseAllowed() && ports.isRecoveryAllowed() && !model.job;
   const completionPending = () => model.job?.completion_pending === true;
   const active = () => Boolean(model.job && (completionPending() || !['applied', 'aborted'].includes(model.job.status)));
   const current = generation => allowed() && generation === model.generation && model.epoch === (ctx.state.evidenceEpoch || 0);
@@ -605,7 +608,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   async function recover() {
-    if (!allowed() || model.job || ports.isProtectedActive()) return;
+    if ((!ports.isExperimentalEnabled() && !recoveryAdmission()) || model.job || ports.isProtectedActive()) return;
     try {
       const record = JSON.parse(ports.window.localStorage.getItem(STORAGE_KEY) || 'null');
       if (!validJob(record)) return;

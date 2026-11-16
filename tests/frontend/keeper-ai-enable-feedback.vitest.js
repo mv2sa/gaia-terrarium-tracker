@@ -11,6 +11,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(
 let ctx, controller, ports, data, requests, fail, owner, demo, key, pending, auth, catalog, testValidates, catalogCalls, cachedCatalog;
 beforeEach(() => {
   document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+  document.getElementById('keeper-ai-settings-section').hidden = false;
   controller = new AbortController();
   data = { configured: false, enabled: false, model: null, model_name: null, validated: false, daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 } };
   requests = []; fail = null; pending = null; owner = true; demo = false; key = 1;
@@ -47,7 +48,7 @@ beforeEach(() => {
   }) });
   ports = { api, isAuthenticated: () => canUseKeeperProvider(auth), isOwner: () => owner && auth?.role === 'owner', isDemo: () => demo,
     getContextKey: () => `${key}|${keeperIdentityKey(auth)}`, configurationChanged: vi.fn(), showConfirmDialog: vi.fn(async () => true), showToast: vi.fn() };
-  ctx = { state: {}, deps: { document }, actions: {} };
+  ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
   bindKeeperSettings(ctx, ports, { signal: controller.signal });
 });
 afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });

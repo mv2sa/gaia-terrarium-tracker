@@ -49,8 +49,9 @@ function validStopOutcome(value, fixtureRoot) {
     (value.failureCode === null || (typeof value.failureCode === 'string' && /^EX04_[A-Z0-9_]+$/.test(value.failureCode))));
 }
 
-async function startWeightFixture({ sensorMap = false, shutdownControl = null, externalSourceRoot = false } = {}) {
+async function startWeightFixture({ sensorMap = false, shutdownControl = null, externalSourceRoot = false, experimentalFeatures = false } = {}) {
   if (typeof externalSourceRoot !== 'boolean') throw fixtureError('EX04_EXTERNAL_SOURCE_ROOT_INVALID');
+  if (typeof experimentalFeatures !== 'boolean') throw fixtureError('EX04_EXPERIMENTAL_FEATURES_INVALID');
   if (![null, 'failed', 'unknown'].includes(shutdownControl)) throw fixtureError('EX04_SHUTDOWN_CONTROL_INVALID');
   const childEnv = { ...process.env, EX04_LOCAL_SENSOR_MAP: sensorMap ? '1' : '0' };
   delete childEnv.EX04_EXTERNAL_SOURCE_ROOT;
@@ -161,12 +162,18 @@ async function startWeightFixture({ sensorMap = false, shutdownControl = null, e
     return stopPromise;
   };
   try {
-    return { ...await ready, stop, command: action => new Promise((resolve, reject) => {
+    const result = { ...await ready, stop, command: action => new Promise((resolve, reject) => {
       const id = ++sequence;
       const timer = setTimeout(() => { requests.delete(id); reject(new Error('EX04 fixture command timed out')); }, 10000);
       requests.set(id, message => { clearTimeout(timer); requests.delete(id); if (message.error) reject(new Error(message.error)); else resolve(message.value); });
       child.send({ action, id });
     }) };
+    if (experimentalFeatures) {
+      const stateFile = path.join(result.fixtureRoot, 'notes', 'auth', 'experimental-features.json');
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(stateFile, '{"enabled":true}\n', { encoding: 'utf8', mode: 0o600 });
+    }
+    return result;
   } catch (error) {
     const errorRoot = error.fixtureRoot || fixtureRoot;
     try { await stop({ preserveRoot: true }); }

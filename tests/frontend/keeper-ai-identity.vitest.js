@@ -47,7 +47,13 @@ describe('Keeper AI sprout identity across static and recovered headings', () =>
     );
     for (const icon of icons) {
       expect(icon.outerHTML).toBe(canonical());
-      expect(icon.closest('h2, h3').textContent.trim()).toBe('Keeper AI');
+      const heading = icon.closest('h2, h3').textContent.trim();
+      const expected = path.endsWith('06-tab-report.html')
+        ? 'Keeper AI Experimental'
+        : path.endsWith('10-tab-settings-system-engine-oracle.html')
+          ? 'Keeper AI Settings Experimental'
+          : 'Keeper AI';
+      expect(heading).toBe(expected);
       expect(icon.getAttribute('aria-hidden')).toBe('true');
       expect(icon.querySelector('svg').getAttribute('focusable')).toBe('false');
     }

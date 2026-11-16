@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { init as initUiPrimitives, setLightboxMedia } from '../../public/app/core/ui-primitives.js';
+import { init as initUiPrimitives, lockBodyScroll, unlockBodyScroll, openImageLightbox, setLightboxMedia } from '../../public/app/core/ui-primitives.js';
 import { bindShellListeners } from '../../public/app/features/core/event-listeners.js';
 
 // Browser back/forward closes the viewer without going through closeImageLightbox. That path must
@@ -12,6 +12,7 @@ import { bindShellListeners } from '../../public/app/features/core/event-listene
 function setupContext() {
   document.body.innerHTML = `
     <input id="date-select" value="2026-07-08">
+    <button id="image-opener">Open original</button>
     <div id="lightbox" hidden>
       <div class="lightbox-image-shell" id="lightbox-image-shell"><img id="lightbox-img"></div>
       <div id="lightbox-caption"></div>
@@ -37,10 +38,10 @@ function setupContext() {
     deps: {
       document,
       getActiveTabId: () => 'tab-timeline',
-      isModalOpen: () => true,
+      isModalOpen: () => !document.getElementById('lightbox').hidden,
       closeModal: vi.fn(id => { document.getElementById(id).hidden = true; }),
-      unlockBodyScroll: vi.fn(),
-      lockBodyScroll: vi.fn(),
+      unlockBodyScroll: vi.fn(id => unlockBodyScroll(id)),
+      lockBodyScroll: vi.fn(id => lockBodyScroll(id)),
       openModal: vi.fn(id => { document.getElementById(id).hidden = false; })
     },
     actions: {}
@@ -78,32 +79,34 @@ describe('lightbox popstate media reset', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     document.body.innerHTML = '';
+    document.body.className = '';
+    document.body.removeAttribute('style');
   });
 
-  it('resets the media state when the browser back button closes the viewer', async () => {
+  it('resets Back media and focus, and reopens Forward without adding history', () => {
     const ctx = setupContext();
     const lightbox = document.getElementById('lightbox');
     const img = document.getElementById('lightbox-img');
     const shell = document.getElementById('lightbox-image-shell');
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    const push = vi.spyOn(history, 'pushState');
 
-    // Simulate an open viewer with a fully-decoded original.
-    lightbox.hidden = false;
-    lightbox.dataset.imageUrl = '/photo.jpg';
-    setLightboxMedia('/photo.jpg');
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+    const entry = history.state;
     img.dispatchEvent(new Event('load'));
     expect(img.hidden).toBe(false);
+    expect(document.activeElement.id).toBe('close-lightbox');
 
     // A closeImageLightbox-driven popstate is an internal close and must stand down untouched.
     ctx.state.isInternalLightboxClose = true;
     window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-    await Promise.resolve();
     expect(ctx.deps.closeModal).not.toHaveBeenCalled();
     expect(ctx.deps.unlockBodyScroll).not.toHaveBeenCalled();
     expect(ctx.state.isInternalLightboxClose).toBe(false);
 
     // A genuine back-button close must reset the media exactly like the close button does.
     window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-    await Promise.resolve();
 
     expect(ctx.deps.closeModal).toHaveBeenCalledWith('lightbox');
     expect(ctx.deps.unlockBodyScroll).toHaveBeenCalledWith('lightbox');
@@ -113,5 +116,18 @@ describe('lightbox popstate media reset', () => {
     expect(img.hasAttribute('src')).toBe(false);
     expect(shell.querySelector('.lightbox-media-loading').hidden).toBe(true);
     expect(shell.hasAttribute('aria-busy')).toBe(false);
+    expect(document.activeElement).toBe(opener);
+
+    window.dispatchEvent(new PopStateEvent('popstate', { state: entry }));
+    expect(lightbox.hidden).toBe(false);
+    expect(img.getAttribute('src')).toBe('/photo.jpg');
+    expect(document.activeElement.id).toBe('close-lightbox');
+    expect(ctx.deps.lockBodyScroll).toHaveBeenCalledWith('lightbox');
+    expect(push).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    expect(lightbox.hidden).toBe(true);
+    expect(img.hasAttribute('src')).toBe(false);
+    expect(document.activeElement).toBe(opener);
   });
 });

@@ -21,6 +21,7 @@ export const uuid = value => `50000000-0000-4000-8000-${String(value).padStart(1
 
 export function ownerContextState(role = 'owner') {
   return { backupAvailabilityKnown: true, demoModeActive: false, evidenceEpoch: 0,
+    experimentalFeatures: { status: 'on', enabled: true },
     activeSettingsSubPage: 'data-support',
     auth: { enabled: true, authenticated: true, role, userId: 'synthetic-current-owner' } };
 }
@@ -108,8 +109,9 @@ export function responseWithBlob(content = 'synthetic plaintext recovery artifac
 
 export function mountOwner({ state = emptyStatus(), fetchImpl, role = 'owner', onStatusChange = vi.fn() } = {}) {
   document.body.innerHTML = html;
+  document.getElementById('data-protection-section').hidden = false;
   const ctx = { state: ownerContextState(role) };
-  const ports = { document, window, currentRole: vi.fn(() => role), onStatusChange,
+  const ports = { document, window, currentRole: vi.fn(() => role), isExperimentalEnabled: () => true, onStatusChange,
     fetch: vi.fn(fetchImpl || (async path => path === '/api/backup/keys/status' ? response(state) : response({})) ) };
   const controller = createBackupKeyOwnerWorkflow(ctx, ports);
   const dispose = controller.bind();
@@ -124,6 +126,7 @@ export async function waitForStatus(text) {
 export async function startMaterialRestoreConfirmation(sourceValue, phase = 'preview') {
   installBrowserCrypto();
   document.body.innerHTML = html;
+  document.getElementById('data-protection-section').hidden = false;
   const status = activeStatus(9);
   const fetch = vi.fn(async (path, init = {}) => {
     if (path === '/api/backup/keys/status') return response(status);
@@ -135,8 +138,8 @@ export async function startMaterialRestoreConfirmation(sourceValue, phase = 'pre
   });
   const ctx = { state: ownerContextState() };
   const stagedRef = { current: null };
-  const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', onStatusChange: () => stagedRef.current?.sync() });
-  const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
+  const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, onStatusChange: () => stagedRef.current?.sync() });
+  const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
     confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
     isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
@@ -144,6 +147,7 @@ export async function startMaterialRestoreConfirmation(sourceValue, phase = 'pre
     refreshKeyStatus: () => owner.refresh() });
   stagedRef.current = staged;
   const disposeOwner = owner.bind();
+  await owner.refresh();
   let stageDisposed = false;
   const disposeStagedController = staged.bind();
   const disposeStaged = () => {

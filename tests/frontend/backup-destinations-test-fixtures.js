@@ -92,6 +92,7 @@ export function ownerState(overrides = {}) {
     backupAvailabilityKnown: true,
     demoModeActive: false,
     evidenceEpoch: 0,
+    experimentalFeatures: { status: 'on', enabled: true },
     activeSettingsSubPage: 'data-support',
     auth: { enabled: true, authenticated: true, role: 'owner', userId: 'synthetic-current-owner' },
     ...overrides
@@ -100,6 +101,7 @@ export function ownerState(overrides = {}) {
 
 export function mountDestinationDom({ state = ownerState(), settingsActive = true } = {}) {
   document.body.innerHTML = `<div id="tab-settings" class="${settingsActive ? 'active' : ''}">${html}</div><button id="outside-action">Outside action</button>`;
+  document.getElementById('data-protection-section').hidden = false;
   Object.assign(appState, state);
   appState.auth = state.auth;
   return { ctx: { state: appState }, root: document.getElementById('backup-destinations') };
@@ -110,7 +112,7 @@ export function createDestinationController({ state = ownerState(), fetchImpl = 
   const mounted = mountDestinationDom({ state, settingsActive });
   const fetch = vi.fn(fetchImpl);
   const controller = createBackupDestinationsController(mounted.ctx, {
-    document, window, currentRole, fetch, pollIntervalMs
+    document, window, currentRole, fetch, pollIntervalMs, isExperimentalEnabled: () => true
   });
   const dispose = controller.bind();
   controller.sync();
@@ -156,7 +158,7 @@ function createSelectiveController({ fetchImpl, sensorHistoryAvailable = false, 
     ? jsonResponse(selectiveOptions({ sensorHistoryAvailable, sensorHistorySelected }))
     : jsonResponse({})));
   const controller = createSelectiveExportController(ctx, {
-    document, window, currentRole, fetch, showToast: vi.fn(),
+    document, window, currentRole, fetch, isExperimentalEnabled: () => true, showToast: vi.fn(),
     isRestoreActive: () => false, syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(),
     getManagedSelection: () => null, getManagedSelectionSummary: () => null,
     isDestinationPreparationBlocked, onDestinationPreparationState, onSettledDestinationSource

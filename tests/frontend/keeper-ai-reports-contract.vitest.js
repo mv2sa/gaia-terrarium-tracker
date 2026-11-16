@@ -8,6 +8,8 @@ import { setupReportsTestContext, teardownReportsTestContext, snapshot, deferred
 let ctx, controller, changed, invalidated, busy;
 beforeEach(async () => {
   ({ ctx, controller } = setupReportsTestContext());
+  ctx.state.experimentalFeatures = { status: 'on', enabled: true };
+  document.getElementById('keeper-review').hidden = false;
   for (let i = 0; i < 5; i++) await Promise.resolve();
   changed = vi.fn(); invalidated = vi.fn(); busy = false;
   bindReports(ctx, { ...ctx.deps, onReportSnapshot: changed, onReportInvalidated: invalidated, isReviewBusy: () => busy }, { signal: controller.signal });

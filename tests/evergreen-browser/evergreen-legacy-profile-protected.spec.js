@@ -61,6 +61,11 @@ async function openDataSupportSettings(page) {
   await expect(page.locator('#restore-archive-file')).toBeVisible();
 }
 
+async function enableExperimentalFeatures(page) {
+  const response = await page.request.put('/api/experimental-features', { data: { enabled: true } });
+  expect(response.ok()).toBeTruthy();
+}
+
 test.describe.configure({ mode: 'serial' });
 let browser;
 let context;
@@ -95,6 +100,7 @@ test('an archived resident gains a legacy profile, selected identity-reference m
   });
   page.on('pageerror', error => browserErrors.push(`page: ${error.message}`));
 
+  await enableExperimentalFeatures(page);
   await page.goto(`/?terrarium=${terrariumId}`, { waitUntil: 'networkidle' });
   await openResidentsCareSettings(page);
 
@@ -216,6 +222,7 @@ test('Backup & Restore detects the protected archive, previews it in keeper lang
   page.on('pageerror', error => browserErrors.push(`page: ${error.message}`));
   expect(downloadedArchivePath && fs.existsSync(downloadedArchivePath)).toBe(true);
 
+  await enableExperimentalFeatures(page);
   await openDataSupportSettings(page);
   await page.locator('#restore-archive-file').setInputFiles(downloadedArchivePath);
   await page.locator('#btn-restore-dry-run').click();
@@ -307,6 +314,7 @@ test('Backup & Restore detects the protected archive, previews it in keeper lang
 test('an interrupted protected restore can be aborted and rolled back instead of resumed', async () => {
   expect(downloadedArchivePath && fs.existsSync(downloadedArchivePath)).toBe(true);
 
+  await enableExperimentalFeatures(page);
   await page.reload({ waitUntil: 'networkidle' });
   await openDataSupportSettings(page);
   await page.locator('#restore-archive-file').setInputFiles(downloadedArchivePath);

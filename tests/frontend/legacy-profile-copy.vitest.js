@@ -31,7 +31,7 @@ describe('Legacy profile media copy and picker affordances (Evergreen EV-02 #791
   it('uses the owner-approved protected-export helper copy', () => {
     const section = parsePartial().querySelector('.legacy-profile-export-section');
     expect(section).not.toBeNull();
-    expect(section.querySelector('h4').textContent.trim()).toBe('Protected export');
+    expect(section.querySelector('h4').textContent.trim()).toBe('Protected export Experimental');
     expect(section.querySelector('.section-desc').textContent.trim())
       .toBe('Creates a protected archive with this legacy profile and the reference images you selected.');
   });

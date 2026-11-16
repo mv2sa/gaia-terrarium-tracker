@@ -16,6 +16,10 @@ const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
 const AUTH_FILE = path.resolve(REPO_ROOT, 'lib/authorization.js');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const C09_BYTES = execFileSync('/usr/bin/git', ['cat-file', 'blob', C09.reviewScope.currentGitBlob], {
+  cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
+  stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+});
 
 function v6Options(key = 'v6') {
   return Object.fromEntries(REVIEWED_SELECTION_FLAGS[key].map(flag => [flag, true]));
@@ -33,11 +37,11 @@ function gitBlob(bytes) {
   }).trim();
 }
 
-function auditWithAuthBytes(options, bytes) {
+function auditWithAuthBytes(options, bytes, audit = auditWriterDispositions) {
   const originalRead = fs.readFileSync.bind(fs);
   const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) =>
     typeof target === 'string' && path.resolve(target) === AUTH_FILE ? bytes : originalRead(target, ...args));
-  try { return auditWriterDispositions({ options }); }
+  try { return audit({ options }); }
   finally { spy.mockRestore(); }
 }
 
@@ -48,8 +52,8 @@ function auditWithC09Tuple(candidate) {
   jest.doMock('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c09-source-descendant',
     () => ({ C09_AUTH_SOURCE_DESCENDANT: mocked }));
   try {
-    return require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions')
-      .auditWriterDispositions({ options: v6Options() });
+    const audit = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions').auditWriterDispositions;
+    return auditWithAuthBytes(v6Options(), C09_BYTES, audit);
   } finally {
     jest.dontMock('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c09-source-descendant');
     jest.resetModules();
@@ -84,7 +88,7 @@ describe('BW-C20 C09 authorization static source descendant', () => {
   test('only the exact C09 Owner route insertion separates the pinned e04 baseline and descendant', () => {
     const provenance = C09_AUTH_SOURCE_DESCENDANT.sourceProvenance;
     const baseline = gitShow(provenance.baseline.commit, provenance.baseline.file);
-    const current = fs.readFileSync(AUTH_FILE);
+    const current = C09_BYTES;
     const insertion = Buffer.from(C09.authorizedPolicyAddition.exactSourceInsertion, 'utf8');
     const offset = current.indexOf(insertion);
     const c07Anchor = Buffer.from("  { id: 'owner_backup_keys'", 'utf8');
@@ -126,9 +130,9 @@ describe('BW-C20 C09 authorization static source descendant', () => {
     ]);
   });
 
-  test('current C09 bytes match the fixed C09 basis, while pinned historical C07 bytes remain C07', () => {
-    const current = auditWriterDispositions({ options: v6Options() });
-    const currentBirth = auditWriterDispositions({ options: v6Options('v6_birth') });
+  test('pinned C09 bytes match the fixed C09 basis, while pinned historical C07 bytes remain C07', () => {
+    const current = auditWithAuthBytes(v6Options(), C09_BYTES);
+    const currentBirth = auditWithAuthBytes(v6Options('v6_birth'), C09_BYTES);
     const c07Bytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
       C07.reviewScope.currentGitBlob], {
       cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
@@ -169,7 +173,7 @@ describe('BW-C20 C09 authorization static source descendant', () => {
     ['route method substitution', current => Buffer.from(current.toString('utf8').replace(
       "'GET /api/backup/destinations'", "'POST /api/backup/destinations'"))]
   ])('does not recognize %s as the current C09 tuple', (_label, transform) => {
-    const source = fs.readFileSync(AUTH_FILE);
+    const source = C09_BYTES;
     const changed = transform(source);
     expect(changed).not.toEqual(source);
     const report = auditWithAuthBytes(v6Options(), changed);
@@ -179,7 +183,7 @@ describe('BW-C20 C09 authorization static source descendant', () => {
   });
 
   test('removing the exact C09 insertion restores the separate historical C07 basis', () => {
-    const source = fs.readFileSync(AUTH_FILE);
+    const source = C09_BYTES;
     const insertion = Buffer.from(C09.authorizedPolicyAddition.exactSourceInsertion);
     const offset = source.indexOf(insertion);
     const restored = Buffer.concat([source.subarray(0, offset), source.subarray(offset + insertion.length)]);

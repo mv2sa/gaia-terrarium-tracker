@@ -31,6 +31,7 @@ beforeEach(() => {
   const template = document.createElement('template');
   template.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
   document.body.replaceChildren(template.content.querySelector('#tab-reports'));
+  document.getElementById('keeper-review').hidden = false;
   controller = new AbortController();
   auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'owner' };
   c = { snapshot: snapshot(report('orchard', { changes: changes() })), scopeId: 'orchard', blocked: false, demo: false, epoch: 1 };
@@ -57,7 +58,7 @@ beforeEach(() => {
       : path.includes('/evidence/') ? fact : { deleted: true };
     return { ok: true, json: async () => structuredClone(data) };
   }) });
-  ctx = { state: {}, deps: { document }, actions: {} };
+  ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
   bindKeeperReview(ctx, reviewPorts(), { signal: controller.signal });
   storageSpy = vi.spyOn(Storage.prototype, 'setItem');
 });
@@ -94,6 +95,20 @@ async function postTurnStatusGate(followup = false) {
 }
 
 describe('Keeper AI API-wired review', () => {
+  it('keeps a prepared review and typed follow-up when the reveal flag goes off', async () => {
+    await generate();
+    el('keeper-followup').value = 'Which gap should I inspect first?';
+    const before = requests.length;
+    ctx.state.experimentalFeatures = { status: 'off', enabled: false };
+    await enterKeeperReview(ctx);
+    expect(ctx.state.keeperReview.prepared).not.toBeNull();
+    expect(el('keeper-followup').value).toBe('Which gap should I inspect first?');
+    el('keeper-send-followup').click();
+    await settle();
+    expect(requests.length).toBe(before);
+    expect(requests.some(item => item.url.endsWith('/end'))).toBe(false);
+  });
+
   it.each([
     ['saved_report_changed', 'The saved report changed'],
     ['saved_report_missing', 'The saved report is no longer available'],

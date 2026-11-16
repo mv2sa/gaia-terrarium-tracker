@@ -18,6 +18,11 @@ async function stubAssets(page) {
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
 }
 
+async function enableExperimentalFeatures(page) {
+  const response = await page.request.put('/api/experimental-features', { data: { enabled: true } });
+  expect(response.ok()).toBeTruthy();
+}
+
 function disableAnimations(page) {
   return page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
 }
@@ -49,6 +54,7 @@ async function prepareOpenLegacyProfileModal(page, name, { secondReference = fal
   expect(created.ok()).toBeTruthy();
   const { created: terrariumId } = await created.json();
 
+  await enableExperimentalFeatures(page);
   await page.goto(`/?terrarium=${terrariumId}`, { waitUntil: 'networkidle' });
   await page.locator('.tab-btn[data-tab="tab-settings"]').click();
   await page.locator('#settings-subpage-chip-residents-care').click();

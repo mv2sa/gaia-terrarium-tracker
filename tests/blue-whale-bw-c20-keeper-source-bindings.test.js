@@ -17,6 +17,7 @@ const {
 } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
 const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant');
 const { C09_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c09-source-descendant');
+const { EXPERIMENTAL_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-experimental-source-descendant');
 const FROZEN_E590 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-source-contract-e590.json'), 'utf8'));
 const CURRENT_INVENTORY_FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-care-executable-suffix-current.json'), 'utf8'));
 const C07_AUTH_DESCENDANT = JSON.parse(fs.readFileSync(path.resolve(__dirname,
@@ -298,7 +299,10 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     });
     const c07AuthBytes = HISTORICAL_C07_AUTH_BYTES;
-    const c09AuthBytes = fs.readFileSync(path.resolve(REPO_ROOT, C09_AUTH_DESCENDANT.reviewScope.currentFile));
+    const c09AuthBytes = execFileSync('/usr/bin/git', ['cat-file', 'blob', C09_AUTH_DESCENDANT.reviewScope.currentGitBlob], {
+      cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+    });
     const c09BaselineAuthBytes = readC09BaselineBytes(AUTH_SOURCE_RELATIVE);
     const gitBlob = bytes => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'hash-object', '--stdin'], {
       cwd: REPO_ROOT, input: bytes, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: GIT_ENV
@@ -381,10 +385,10 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
     expect(distinctInputs.size).toBe(334);
   });
 
-  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('current %s matcher uses its exact C09 or retained full tuple', (key, flags) => {
+  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('current %s matcher uses its exact experimental auth or retained full tuple', (key, flags) => {
     const options = Object.fromEntries(flags.map(flag => [flag, true]));
     const audit = auditWriterDispositions({ options });
-    const expectedTuple = C09_AUTH_DESCENDANT.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];
+    const expectedTuple = EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];
 
     expect(audit.valid).toBe(true);
     expect(audit.selection.reviewed).toBe(true);
@@ -392,8 +396,8 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
     expect(audit.selection.contractDigests).toEqual(Object.fromEntries(
       Object.entries(expectedTuple).filter(([field]) => field.endsWith('ContractDigest'))
     ));
-    expect(audit.selection.matchedReviewBasis).toEqual(C09_AUTH_DESCENDANT.affectedSelections[key]
-      ? { label: 'reviewed-source-descendant', reviewId: C09_AUTH_DESCENDANT.reviewId }
+    expect(audit.selection.matchedReviewBasis).toEqual(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[key]
+      ? { label: 'reviewed-source-descendant', reviewId: EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.reviewId }
       : { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' });
     expect(audit.issues).toEqual([]);
     expect(audit.unknownClaims).toEqual([]);
@@ -448,9 +452,9 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(positiveRes.issues).toHaveLength(0);
       const key = options.birthEnabled ? 'v6_birth' : 'v6';
       expect(positiveRes.selection.contractDigests.authContractDigest)
-        .toBe(C09_AUTH_DESCENDANT.affectedSelections[key].authContractDigest);
+        .toBe(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[key].authContractDigest);
       expect(positiveRes.selection.matchedReviewBasis).toEqual({
-        label: 'reviewed-source-descendant', reviewId: C09_AUTH_DESCENDANT.reviewId
+        label: 'reviewed-source-descendant', reviewId: EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.reviewId
       });
       originalDigests.set(key, positiveRes.selection.contractDigests);
     }
@@ -507,7 +511,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       expect(positiveRes.selection.reviewed).toBe(true);
       expect(positiveRes.issues).toHaveLength(0);
       expect(positiveRes.selection.contractDigests.careContractDigest)
-        .toBe(C09_AUTH_DESCENDANT.affectedSelections[sel.key].careContractDigest);
+        .toBe(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[sel.key].careContractDigest);
       originalDigests.set(sel.key, positiveRes.selection.contractDigests);
     }
 

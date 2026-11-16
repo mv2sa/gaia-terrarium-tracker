@@ -12,8 +12,8 @@ let dispose;
 
 function fixture(metadata = options()) {
   document.body.innerHTML = source;
-  const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
-  const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) };
+  const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [], experimentalFeatures: { status: 'on', enabled: true } } };
+  const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) };
   const controller = createSelectiveExportController(ctx, ports);
   dispose = controller.bind();
   return { ctx, ports, controller, button: document.getElementById('btn-download-backup'), status: document.getElementById('backup-options-status') };
@@ -27,7 +27,7 @@ afterEach(() => {
 describe('selective backup choices and scope', () => {
   it('requires explicit ports and safely skips surfaces without the new markup', () => {
     expect(() => createSelectiveExportController({ state: {} }, {})).toThrow('missing required port fetch');
-    expect(createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) })).toBeNull();
+    expect(() => createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) })).toThrow('missing required port isExperimentalEnabled');
   });
   it('defaults to every registered ID, locks core and marks canonical history unavailable', async () => {
     const { ports, controller, button } = fixture(); await controller.load();

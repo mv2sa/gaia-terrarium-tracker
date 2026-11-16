@@ -69,6 +69,11 @@ import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-a
 import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
 import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from './app/features/keeper-ai/review.js';
 import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature } from './app/features/keeper-ai/setup.js';
+import {
+  initializeExperimentalFeatures,
+  syncExperimentalIdentity
+} from './app/features/experimental-features.js';
+import { experimentalFeaturesEnabled } from './app/core/experimental-access.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
 import { initializeAppShell as initializeAppShellFeature } from './app/core/app-shell-initialization.js';
 import { markAppShellFailed, markAppShellReady } from './app/core/loading-splash.js';
@@ -93,7 +98,10 @@ import {
   exitDemoMode as exitDemoModeFeature,
   downloadBackupArchive as downloadBackupArchiveFeature,
   dryRunRestoreArchive as dryRunRestoreArchiveFeature,
-  applyRestoreArchive as applyRestoreArchiveFeature
+  applyRestoreArchive as applyRestoreArchiveFeature,
+  setupDataProtectionControls,
+  syncExperimentalBackupAvailability,
+  experimentalBackupWorkStatus
 } from './app/features/backup-restore/index.js';
 import {
   init as initObservationsFeature,
@@ -249,6 +257,7 @@ async function initializeAppShell({ signal } = {}) {
     setupEventListeners: (ctx) => bindAppControls(ctx, { signal }),
     appContext,
     fetchAuthRole,
+    loadExperimentalFeatures: () => initializeExperimentalFeatures(appContext, { signal }),
     refreshDemoModeRibbon,
     autoEnterDemoSandboxForDemoRole,
     fetchTerrariums,
@@ -265,15 +274,20 @@ async function initializeAppShell({ signal } = {}) {
   return shellOutcome;
 }
 
+const appShellLifecycle = new AbortController();
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) appShellLifecycle.abort();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
-  initializeAppShell().catch(error => {
+  initializeAppShell({ signal: appShellLifecycle.signal }).catch(error => {
     console.error('App shell initialization failed:', error);
     markAppShellFailed(error);
   });
 });
 
-async function refreshDemoModeRibbon() {
-  return refreshDemoModeRibbonFeature();
+async function refreshDemoModeRibbon(authStatus = null) {
+  return refreshDemoModeRibbonFeature(authStatus);
 }
 
 async function startDemoModeFromOnboarding() {
@@ -342,6 +356,7 @@ const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperRep
     return loadLatestReportForKeeper(appContext, { signal });
   } };
 function loadKeeperSettings() {
+  if (!experimentalFeaturesEnabled(appContext)) return;
   if (getActiveTabId() !== 'tab-settings' || appState.activeSettingsSubPage !== 'data-support') return;
   return loadKeeperSettingsFeature(appContext);
 }
@@ -352,7 +367,7 @@ function syncReportsScopeToUrl(scopeId) {
 
 function enterReports(options) {
   const result = enterReportsFeature(appContext, options);
-  void enterKeeperReview(appContext);
+  if (experimentalFeaturesEnabled(appContext)) void enterKeeperReview(appContext);
   return result;
 }
 function invalidateReports(options = {}) { return invalidateReportsFeature(appContext, options); }
@@ -512,7 +527,16 @@ Object.assign(appContext.deps, {
     switchActiveTerrarium,
     syncTrendChartsLayout,
     sensorAssignmentApi: undefined,
-    sensorPurposeImporter: undefined
+    sensorPurposeImporter: undefined,
+    experimentalWorkStatus: () => ({
+      ...experimentalBackupWorkStatus(),
+      keeperReviewActive: Boolean(appState.keeperReview?.busy || appState.keeperReview?.prepared || appState.keeperReview?.statusRequest),
+      keeperSettingsActive: Boolean(appState.keeperSettings?.busy || appState.keeperSettings?.keyConfirmation || appState.keeperSettings?.limitDraft !== null && appState.keeperSettings?.limitDraft !== undefined),
+      active: Boolean(experimentalBackupWorkStatus().active)
+        || Boolean(appState.keeperReview?.busy || appState.keeperReview?.prepared || appState.keeperReview?.statusRequest)
+        || Boolean(appState.keeperSettings?.busy || appState.keeperSettings?.keyConfirmation || appState.keeperSettings?.limitDraft !== null && appState.keeperSettings?.limitDraft !== undefined),
+      message: 'Finish or cancel the active backup, restore, destination copy, or Keeper review before turning Experimental features off. Nothing was changed.'
+    })
 });
 
 Object.assign(appContext.actions, {
@@ -572,7 +596,12 @@ Object.assign(appContext.actions, {
     refreshSettingsFormsForTerrarium,
     invalidateSettingsForms,
     applyTerrariumSettings,
-    populateSwitcher
+    populateSwitcher,
+    setupDataProtectionControls,
+    syncExperimentalBackupAvailability,
+    syncExperimentalIdentity: () => syncExperimentalIdentity(appContext),
+    invalidateKeeperReview: options => invalidateKeeperReview(appContext, options),
+    invalidateKeeperSettings: options => invalidateKeeperSettings(appContext, options)
 });
 
 initReportsFeature(appContext);

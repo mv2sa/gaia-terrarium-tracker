@@ -325,6 +325,10 @@ async function setupGhostEditsFixture(page, options = {}) {
       return fulfillJson(options.authStatus || { enabled: false, role: 'owner' });
     }
 
+    if (url.pathname === '/api/experimental-features') {
+      return fulfillJson({ enabled: options.experimentalFeatures === true });
+    }
+
     if (url.pathname === '/api/auth/accounts') {
       return fulfillJson(options.accountRoster || {
         authority_revision: 1,

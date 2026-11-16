@@ -128,9 +128,11 @@ function latestExportLabel(item) {
 
 export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   const ports = Object.freeze({
-    ...requirePorts('backup-key-owner-workflow', capabilities, ['fetch', 'currentRole', 'onStatusChange']),
+    ...requirePorts('backup-key-owner-workflow', capabilities, ['fetch', 'currentRole', 'onStatusChange', 'isExperimentalEnabled']),
     document: capabilities.document,
-    window: capabilities.window
+    window: capabilities.window,
+    isExperimentalEnabled: capabilities.isExperimentalEnabled,
+    isRecoveryAllowed: capabilities.isRecoveryAllowed || (() => false)
   });
   const d = ports.document;
   const el = {
@@ -160,8 +162,12 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   let scopeIdentity = access.identity();
   let surfaceActive = false;
 
-  const allowed = () => !disposed && access.allowed();
+  const surfaceAllowed = () => !disposed && access.allowed();
+  const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || busy || Boolean(pending));
+  const restoreAllowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || ports.isRecoveryAllowed());
   const current = requestGeneration => requestGeneration === generation && allowed()
+    && scopeIdentity === access.identity();
+  const currentRestore = requestGeneration => requestGeneration === generation && restoreAllowed()
     && scopeIdentity === access.identity();
 
   function clearConfirmationFields() {
@@ -560,7 +566,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   async function refresh() {
-    if (!allowed() || loading || busy || pending) return null;
+    if ((!allowed() && !restoreAllowed()) || loading || busy || pending) return null;
     statusController?.abort();
     const controller = new AbortController();
     statusController = controller;
@@ -575,14 +581,14 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     try {
       const response = await ports.fetch('/api/backup/keys/status', { cache: 'no-store', signal: requestSignal });
       const data = await responseJson(response);
-      if (!current(requestGeneration)) return null;
+      if (!current(requestGeneration) && !currentRestore(requestGeneration)) return null;
       if (!response.ok) throw safeError(responseCode(data), response.status);
       status = validateBackupKeyStatus(data);
       freshness = 'fresh';
       ports.onStatusChange();
       return status;
     } catch (error) {
-      if (requestSignal.aborted || !current(requestGeneration)) return null;
+      if (requestSignal.aborted || (!current(requestGeneration) && !currentRestore(requestGeneration))) return null;
       status = null;
       freshness = 'unavailable';
       notice = error?.safeCopy === true
@@ -591,7 +597,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
       ports.onStatusChange();
       return null;
     } finally {
-      if (current(requestGeneration)) {
+      if (current(requestGeneration) || currentRestore(requestGeneration)) {
         loading = false;
         render();
       }
@@ -642,7 +648,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function getManagedRestoreSelections() {
-    return allowed() && scopeIdentity === access.identity() && freshness === 'fresh' && status ? restoreKeyChoices(status) : [];
+    return restoreAllowed() && scopeIdentity === access.identity() && freshness === 'fresh' && status ? restoreKeyChoices(status) : [];
   }
 
   function cancelRestoreMaterial() {
@@ -650,7 +656,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run }) {
-    if (!allowed() || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
+    if (!restoreAllowed() || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
         || !DIGEST.test(sourceSha256 || '') || !['preview', 'apply'].includes(phase)
         || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || pending || busy) {
       return Promise.reject(Object.assign(new Error('Fresh Owner confirmation is unavailable. Re-enter the material and try again.'), { safeCopy: true }));

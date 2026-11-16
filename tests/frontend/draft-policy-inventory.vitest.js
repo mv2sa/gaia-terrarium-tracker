@@ -463,7 +463,7 @@ describe('Draft policy inventory and classification (#969)', () => {
         limits: { max_entries: 5000, max_entry_bytes: 52428800, max_total_bytes: 536870912 }
       };
 
-      const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
+      const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, terrariumsRegistry: [] } };
       const ports = {
         document,
         window,
@@ -473,6 +473,7 @@ describe('Draft policy inventory and classification (#969)', () => {
           json: async () => mockOptions
         }),
         currentRole: vi.fn(() => 'owner'),
+        isExperimentalEnabled: vi.fn(() => true),
         showToast: vi.fn(),
         isRestoreActive: vi.fn(() => false),
         syncRestore: vi.fn(),
@@ -508,12 +509,14 @@ describe('Draft policy inventory and classification (#969)', () => {
     it('classifies controls managed by actual staged restore controller', () => {
       document.body.innerHTML = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
 
-      const ctx = { state: { backupAvailabilityKnown: true, evidenceEpoch: 0 } };
+      const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, evidenceEpoch: 0 } };
       const ports = {
         document,
         window,
         fetch: vi.fn(),
         currentRole: vi.fn(() => 'owner'),
+        isExperimentalEnabled: vi.fn(() => true),
+        isRecoveryAllowed: vi.fn(() => false),
         showToast: vi.fn(),
         showConfirmDialog: vi.fn().mockResolvedValue(true),
         anySettingsFormDirty: vi.fn(() => false),

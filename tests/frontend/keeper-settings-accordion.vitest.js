@@ -8,12 +8,14 @@ describe('Keeper Settings accordion sizing preserves the shared disclosure contr
   it('keeps its name, decorative sprout, caret and controlled content when collapsed', () => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
     const section = document.getElementById('keeper-ai-settings-section');
+    section.hidden = false;
     const icon = section.querySelector('[data-icon="keeper-ai"]');
+    const marker = section.querySelector('h3 .experimental-badge');
     const children = [...section.children].slice(1);
     setupSettingsCollapsibles();
     const toggle = section.querySelector('.settings-section-toggle');
     const content = section.querySelector('.settings-section-content');
-    expect(toggle.textContent.trim()).toBe('Keeper AI');
+    expect(toggle.textContent.trim()).toBe('Keeper AI Settings Experimental');
     expect(toggle.type).toBe('button');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-controls')).toBe(content.id);
@@ -21,12 +23,29 @@ describe('Keeper Settings accordion sizing preserves the shared disclosure contr
     expect([...content.children]).toEqual(children);
     expect(toggle.querySelector('[data-icon="keeper-ai"]')).toBe(icon);
     expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.querySelectorAll('.experimental-badge')).toHaveLength(1);
+    expect(toggle.querySelector('.experimental-badge')).toBe(marker);
+    expect(marker.textContent).toBe('Experimental');
+    expect(marker.hasAttribute('aria-hidden')).toBe(false);
     expect(toggle.lastElementChild.classList.contains('settings-section-caret')).toBe(true);
     expect(toggle.lastElementChild.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('retains the full Experimental word on every marked setup action', () => {
+    document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    document.getElementById('keeper-ai-settings-section').hidden = false;
+    setupSettingsCollapsibles();
+    for (const id of ['keeper-save-key', 'keeper-refresh-models', 'keeper-save-limit']) {
+      const marker = document.getElementById(id).querySelector('.experimental-badge-action');
+      expect(marker.textContent).toBe('Experimental');
+      expect(marker.hasAttribute('aria-hidden')).toBe(false);
+      expect(marker.closest('button').type).toMatch(/^(button|submit)$/);
+    }
+  });
+
   it('preserves every expanded content node, form value and action through a collapse round trip', () => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    document.getElementById('keeper-ai-settings-section').hidden = false;
     setupSettingsCollapsibles();
     const section = document.getElementById('keeper-ai-settings-section');
     const toggle = section.querySelector('.settings-section-toggle');

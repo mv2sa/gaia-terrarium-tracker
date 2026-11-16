@@ -86,6 +86,7 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
   beforeEach(() => {
     uninstallGuard = installUnloadGuard(window);
     fixtureHtml();
+    appState.experimentalFeatures = { status: 'on', enabled: true };
     showToast = vi.fn();
     showConfirmDialog = vi.fn().mockResolvedValue(true);
     appState.activeTerrarium = 'gaia';
@@ -155,6 +156,20 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     await vi.advanceTimersByTimeAsync(1500); expect(reload).not.toHaveBeenCalled();
     document.getElementById('other-draft').reset();
     await vi.advanceTimersByTimeAsync(1500); expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('keeps reference media viewing available while the protected export stays closed', async () => {
+    appState.experimentalFeatures = { status: 'off', enabled: false };
+    fetchMock.mockImplementation(url => String(url).includes('/media-catalogue')
+      ? jsonResponse(200, { media: [{ media_id: 'photo-1', slot: 'profile', thumbnail_url: '/thumb.jpg', original_url: '/original.jpg' }] })
+      : jsonResponse(200, { profile: null }));
+    await openLegacyProfileModal('fern');
+    expect(document.getElementById('legacy-profile-media-list').textContent).toContain('Profile');
+    fetchMock.mockClear();
+    document.getElementById('btn-create-protected-export').click();
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(showConfirmDialog).not.toHaveBeenCalled();
   });
 
   it('renders a Legacy profile action on the archived card, hidden in Demo Mode', () => {

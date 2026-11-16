@@ -17,6 +17,17 @@
                  <button type="button" id="btn-view-setup-checklist" class="btn secondary">First-run checklist</button></div>
               </div>
             </div>
+            <section class="settings-section glass-card experimental-features-card" id="experimental-features-section" data-collapsible="false" aria-labelledby="experimental-features-heading" hidden>
+              <h3 id="experimental-features-heading"><span class="icon ph ph-flask" aria-hidden="true"></span> Experimental features <span class="experimental-badge">Experimental</span></h3>
+              <p class="section-desc section-desc-spaced">Owner-only, installation-wide reveal switch. Turning this on makes the experimental Backup &amp; Restore and Keeper AI entry points discoverable; it never enables AI, creates keys, contacts a provider, or starts a job.</p>
+              <div class="experimental-features-control">
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-features-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-describedby="experimental-features-status"><span class="keeper-check-label">Enable Experimental features</span><span class="switch-state" aria-hidden="true"></span></label>
+                <div>
+                  <p id="experimental-features-status" class="experimental-features-status" role="status" aria-live="polite" aria-atomic="true">Checking the installation-wide setting… No experimental requests will start until this check finishes.</p>
+                  <button type="button" id="experimental-features-retry" class="btn secondary small" hidden>Retry setting check</button>
+                </div>
+              </div>
+            </section>
             <!-- Dashboard Configuration -->
             <div class="settings-section glass-card" id="dashboard-config-section">
               <h3><span class="icon ph ph-gear-six" aria-hidden="true"></span> Dashboard Configuration</h3>

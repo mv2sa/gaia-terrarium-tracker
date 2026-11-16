@@ -15,8 +15,8 @@ const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
 let dispose;
 function fixture() {
   document.body.innerHTML = source;
-  const ctx = { state: { backupAvailabilityKnown: true } };
-  const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false), confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(), isProtectedActive: vi.fn(() => false), syncExport: vi.fn(), getManagedRestoreSelections: vi.fn(() => []), confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
+  const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true } } };
+  const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), isRecoveryAllowed: vi.fn(() => false), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false), confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(), isProtectedActive: vi.fn(() => false), syncExport: vi.fn(), getManagedRestoreSelections: vi.fn(() => []), confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
   const controller = createStagedRestoreController(ctx, ports);
   dispose = controller.bind();
   const input = document.getElementById('restore-archive-file');
@@ -32,6 +32,39 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it('keeps an interrupted same-job recovery available when the reveal flag is off', async () => {
+    const f = fixture();
+    f.ctx.state.experimentalFeatures = { status: 'off', enabled: false };
+    f.ports.isExperimentalEnabled.mockReturnValue(false);
+    f.ports.isRecoveryAllowed.mockReturnValue(true);
+    window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id: 'restore-2', sha256: hash, mode: 'overwrite' }));
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite' })));
+    await f.controller.recover();
+    expect(f.ports.fetch).toHaveBeenCalledWith('/api/backup/restore/jobs/restore-2', expect.anything());
+    expect(f.controller.model.job.status).toBe('interrupted');
+    expect(f.apply.textContent).toContain('Resume restore');
+    expect(f.controller.model.job).not.toBeNull();
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }));
+    await f.controller.cancel();
+    expect(f.ports.fetch.mock.calls.at(-1)[0]).toBe('/api/backup/restore/jobs/restore-2/abort');
+    expect(f.controller.model.job).toBeNull();
+  });
+
+  it('finishes completion-pending work off while refusing a new upload', async () => {
+    const f = fixture();
+    f.ctx.state.experimentalFeatures = { status: 'error', enabled: false };
+    f.ports.isExperimentalEnabled.mockReturnValue(false);
+    f.ports.isRecoveryAllowed.mockReturnValue(true);
+    window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id: 'restore-2', sha256: hash, mode: 'overwrite', completion_pending: true }));
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', mode: 'overwrite', completion_pending: true })));
+    await f.controller.recover();
+    expect(f.apply.textContent).toContain('Finish restore');
+    expect(f.input.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'applied', completion_pending: false }));
+    await f.controller.apply();
+    expect(f.ports.fetch.mock.calls.at(-1)[0]).toBe('/api/backup/restore/jobs/restore-2/apply');
+  });
+
   it('uploads once, verifies the same id/hash, requires preview and sends explicit SHA-confirmed mode', async () => {
     const f = fixture(); expect(f.apply.disabled).toBe(true);
     await stage(f); expect(f.ctx.state.dataProtectionBusy).toBe(false); expect(f.apply.disabled).toBe(false);

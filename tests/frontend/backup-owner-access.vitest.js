@@ -25,10 +25,11 @@ async function publishAuth(auth) {
 async function mount({ state = ownerContextState(), fetch = vi.fn(async () => response(activeStatus())) } = {}) {
   installBrowserCrypto();
   document.body.innerHTML = `<div id="tab-settings" class="active">${html}</div><button id="outside">Other action</button>`;
+  document.getElementById('data-protection-section').hidden = false;
   Object.assign(appState, state);
   await publishAuth(state.auth);
   const ctx = { state: appState };
-  const ports = { document, window, currentRole, fetch, onStatusChange: vi.fn() };
+  const ports = { document, window, currentRole, fetch, isExperimentalEnabled: () => true, onStatusChange: vi.fn() };
   const owner = createBackupKeyOwnerWorkflow(ctx, ports);
   const dispose = registerDisposer(owner.bind());
   return { ctx, ports, owner, dispose };
@@ -234,6 +235,7 @@ describe('C07 actual Owner access and surface activation', () => {
     await waitForStatus('An active key is available');
     const exportFetch = vi.fn();
     const exporter = createSelectiveExportController(h.ctx, { document, window, currentRole, fetch: exportFetch,
+      isExperimentalEnabled: () => true,
       showToast: vi.fn(), isRestoreActive: () => false, syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(),
       getManagedSelection: () => h.owner.getManagedSelection(), getManagedSelectionSummary: () => h.owner.getManagedSelectionSummary() });
     registerDisposer(exporter.bind());

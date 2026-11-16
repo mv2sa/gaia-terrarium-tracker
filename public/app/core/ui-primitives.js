@@ -216,26 +216,33 @@ function setLightboxMedia(url) {
 
 let lightboxTriggerElement = null;
 
+function focusImageLightbox() {
+  if (!lightbox?.contains(document.activeElement)) lightboxTriggerElement = document.activeElement;
+  document.getElementById('close-lightbox')?.focus({ preventScroll: true });
+}
+
+function restoreLightboxFocus() {
+  if (lightboxTriggerElement?.isConnected) lightboxTriggerElement.focus({ preventScroll: true });
+  lightboxTriggerElement = null;
+}
+
 function openImageLightbox(url, caption) {
-  lightboxTriggerElement = (typeof document !== 'undefined' && document.activeElement) || null;
-  call('openModal', 'lightbox');
-  lockBodyScroll('lightbox');
+  if (!lightbox || !lightboxImg || !lightboxCaption) return;
   setLightboxMedia(url);
   lightboxCaption.textContent = caption;
   lightbox.dataset.imageUrl = url || '';
+  call('openModal', 'lightbox');
+  if (lightbox.hidden) return;
 
-  const closeBtn = document.getElementById('close-lightbox');
-  if (closeBtn && typeof closeBtn.focus === 'function') {
-    closeBtn.focus();
-  }
-
-  // Push state to history so back button closes it
+  // Capture the source entry's scroll before fixing the body resets the viewport to zero.
   const params = new URLSearchParams(window.location.search);
   const date = params.get('date') || state().selectedDate;
   const tab = params.get('tab') || call('getActiveTabId');
   const historyState = lightboxCore.buildLightboxHistoryState(date, tab, url, caption);
   historyState.evidenceEpoch = state().evidenceEpoch || 0;
   history.pushState(historyState, '');
+  lockBodyScroll('lightbox');
+  focusImageLightbox();
 }
 
 function closeImageLightbox() {
@@ -244,10 +251,7 @@ function closeImageLightbox() {
   lightbox.dataset.imageUrl = '';
   // Drop the last original so a stale src cannot flash into the next open.
   clearLightboxMedia();
-  if (lightboxTriggerElement && typeof lightboxTriggerElement.focus === 'function') {
-    lightboxTriggerElement.focus();
-  }
-  lightboxTriggerElement = null;
+  restoreLightboxFocus();
   const shouldGoBack = lightboxCore.shouldCloseLightboxViaHistoryBack(history.state);
   if (shouldGoBack) {
     state().isInternalLightboxClose = true;
@@ -263,6 +267,8 @@ export {
   hexToRgba,
   setLightboxMedia,
   clearLightboxMedia,
+  focusImageLightbox,
+  restoreLightboxFocus,
   openImageLightbox,
   closeImageLightbox
 };

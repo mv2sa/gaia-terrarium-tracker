@@ -103,6 +103,7 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     openImageLightbox = vi.fn();
     appState.activeTerrarium = 'gaia';
     appState.demoModeActive = false;
+    appState.experimentalFeatures = { status: 'on', enabled: true };
     appState.currentBaseline = {
       context_epoch: EPOCH,
       primary_resident_id: null,
@@ -117,6 +118,7 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() });
     initResidents({
+      state: appState,
       deps: {
         document,
         window,

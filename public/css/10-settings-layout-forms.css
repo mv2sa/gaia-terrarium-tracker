@@ -179,6 +179,9 @@
 
 .settings-section-toggle {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   border: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: transparent;
@@ -205,7 +208,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
+
+.settings-section-caret { flex: 0 0 auto; }
 
 .settings-section.collapsed .settings-section-toggle {
   border-bottom: 0;
