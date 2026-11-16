@@ -4,9 +4,9 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Default-off destination-copy code and C08-a correction are deployed in verified 3.16.25; live targets and later recovery work stay held."
-current: "C08-a rollout is verified in healthy 3.16.25; C12-a metadata preparation joins the combined source candidate."
-next: "Run one exact gate/review/commit for #1089/#1090/C12-a; keep C12 target/native benchmark and all later operational cards held."
-updated: "2026-11-15"
+current: "C08-a rollout remains verified; C12-a metadata preparation merged in #1101 with the default-off #1089/#1090 integration."
+next: "Await separate authorization for any C12 target-bound benchmark; keep C20 operations and all live-data/restart holds unchanged."
+updated: "2026-11-16"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11340,3 +11340,11 @@ the seven changed fields and 334-input/21-class boundary, and confirms historica
 unknown-byte refusal and frozen-record preservation. Parent additionally passes the combined
 13-suite selection, 309/309 cases, with four workers and seed 42. This is static source qualification
 only; fresh integrated full-gate success and final exact-head source attestation remain required.
+
+## Combined source delivery (#1101, 2026-11-16)
+
+The integrated source tree `59c88966` is merged as `424490a0` in PR #1101 after the accepted 43-command
+local full gate and exact-head independent review. C12-a remains preparation-only: no target selection,
+benchmark, native execution or engine adoption occurred. The separate C20 source descendant changes
+authorization provenance only; no C20 operation or live data/key/destination was used. All C12
+target-bound work, restarts and other operational holds remain unchanged pending fresh authorization.

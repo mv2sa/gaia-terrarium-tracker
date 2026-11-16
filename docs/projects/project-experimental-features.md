@@ -1,11 +1,11 @@
 ---
 project: "Experimental Features"
 description: "Default-off, install-wide visibility for unproven features."
-status: active
-availability: "unimplemented"
-availability_note: "Reviewed implementation is in an uncommitted combined candidate; the production default remains unchanged."
-current: "Combined source and reviewed corrections pass browser and canonical visual diagnostics; exact full-gate acceptance remains."
-next: "Obtain exact full-gate acceptance, then commit and complete reviewed source delivery; no new deployment or C12 native benchmark."
+status: paused
+availability: "current"
+availability_note: "Default-off implementation is merged in #1101; production deployment and activation remain separately authorized."
+current: "#1101 merged; default-off visibility, picker, lightbox correction and C12-a preparation are in master."
+next: "Await separate target-bound deployment/Owner acceptance; C12 target execution and C20 operations remain held."
 updated: "2026-11-16"
 ---
 
@@ -583,3 +583,24 @@ Classify the native startup failure as unreproduced and fail-closed. Preserve it
 speculative source/policy repair, and require a fresh exact full run before source delivery. A repeated
 early failure would instead require bounded, privacy-safe startup/child-incarnation diagnostics before
 another full retry; unknown cleanup never becomes permission for destructive cleanup.
+
+## Source delivery completion (#1101, 2026-11-16)
+
+The exact integrated tree `59c88966` is committed at `8f2fcdfd` and merged by PR #1101 as
+`424490a0`. The accepted local full-gate run `fccfac59-be17-4bf0-9bb6-d1d01cd9991c` passes all 43
+commands; its receipt binds the merged tree and pre-merge base. An independent exact-head review
+approves the 122-path candidate with no material findings. The PR reports no hosted status checks;
+its merge used the documented operator-only local-independent review policy because the GitHub
+protection query was unavailable (403). This is not a claim of hosted CI or server-side review.
+
+This closes the authorized source-delivery scope. Experimental Features remains off by default, and
+the production installation is unchanged. Deployment/restart, physical-device and screen-reader
+acceptance, any C12 target selection/benchmark/execution, and C20 operational activity remain held
+pending their separate authorization; no live data or key was used.
+
+## Documentation-closeout qualification outcome (2026-11-16)
+
+The optional `project-closeout-v2` command returns only `DELIVERY_OPERATION_REFUSED` for this
+tracker candidate and issues no evidence. No v2 classification or authority is claimed, and no
+guard or record was changed to force admission. Use a fresh ordinary exact full-gate run for the
+post-merge lifecycle/index update instead.
