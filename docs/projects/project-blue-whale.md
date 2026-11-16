@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Default-off destination-copy code and C08-a correction are deployed in verified 3.16.25; live targets and later recovery work stay held."
-current: "C08-a rollout remains verified; C12-a metadata preparation merged in #1101 with the default-off #1089/#1090 integration."
-next: "Await separate authorization for any C12 target-bound benchmark; keep C20 operations and all live-data/restart holds unchanged."
+current: "C08-a 3.16.25 remains verified; #1101 merged; a 3.16.26 reservation candidate is prepared, not published."
+next: "Gate/review/merge the reservation, then verify image publication and prepare target-bound apply approval; C12/C20 holds remain."
 updated: "2026-11-16"
 ---
 
@@ -11348,3 +11348,17 @@ local full gate and exact-head independent review. C12-a remains preparation-onl
 benchmark, native execution or engine adoption occurred. The separate C20 source descendant changes
 authorization provenance only; no C20 operation or live data/key/destination was used. All C12
 target-bound work, restarts and other operational holds remain unchanged pending fresh authorization.
+
+## Internal 3.16.26 release preparation (2026-11-16)
+
+After #1101/#1102 merge, the Owner authorizes preparation of an internal immutable image for source
+`0efbcff9`. The latest ledger reservation remains 3.16.25 for the older C08-a source. A bounded
+read-only dry run finds version 3.16.26 unreserved, with no matching tags in either image namespace;
+the isolated release candidate appends one canonical reservation for revision `0efbcff9`. The
+reservation is not yet merged, and no image has been built or published.
+
+Following the reservation's exact full gate, independent review and merge, the authorized publisher
+must build/verify the dual immutable image. The live canonical application installation is
+only an observed candidate target; deployment still requires a fresh exact plan, independent plan
+review and the user's target-bound apply approval before replacing the image or restarting the app.
+No C12 target/benchmark/execution or C20 operational work is admitted by this release request.
