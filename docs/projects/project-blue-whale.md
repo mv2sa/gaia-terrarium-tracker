@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Default-off destination-copy code and C08-a correction are deployed in verified 3.16.25; live targets and later recovery work stay held."
-current: "C08-a 3.16.25 remains verified; #1101 merged; a 3.16.26 reservation candidate is prepared, not published."
-next: "Gate/review/merge the reservation, then verify image publication and prepare target-bound apply approval; C12/C20 holds remain."
+availability_note: "3.16.26 image published; live app remains 3.16.25 after a WAL stability refusal. Live targets and recovery remain held."
+current: "3.16.26 dual-architecture image is published; live app remains 3.16.25 after the approved apply was refused on authority-WAL mtime drift."
+next: "No retry after the safety refusal; obtain a new Owner decision and fresh exact-plan approval before any future apply. Keep C12/C20 holds."
 updated: "2026-11-16"
 ---
 
@@ -11362,3 +11362,21 @@ must build/verify the dual immutable image. The live canonical application insta
 only an observed candidate target; deployment still requires a fresh exact plan, independent plan
 review and the user's target-bound apply approval before replacing the image or restarting the app.
 No C12 target/benchmark/execution or C20 operational work is admitted by this release request.
+
+## 3.16.26 publication and apply refusal (2026-11-16)
+
+PR #1103 merged as `b8bc0119` with the exact 43-command local full gate and independent exact-head
+review. The immutable dual-architecture index `sha256:66d7f741d6118491533f31e781fd288d8b02ea4a6a6707fa3372942088ea1a82`
+was published and verified for both supported platforms and both registries, bound to source
+`0efbcff917c4992c4d7c3fce65bfab785949f267`. Published identity and metadata verification passed.
+
+An exact `image-only-app` plan was generated and independently reviewed; both source and target
+compatibility proofs passed with matching semantic hashes and no migration required. The Owner
+authorized one app-only apply. Its fresh source-leg SQLite final revalidation refused because the
+authority WAL mtime changed during the proof. This names the failed stability predicate only; it does
+not identify a writer or imply corruption or incompatibility. No deployment journal was written, the
+approval remained unused, the installation environment hash stayed at its planned source value, and
+the live app remained healthy on 3.16.25. No automatic retry, writer pause, checkpoint, sidecar
+removal, data/key change or service restart occurred. Preserve the refusal evidence and keep the
+rollout held unless the Owner makes a new decision and grants fresh target-bound approval. C12 target,
+benchmark and native execution, C20 operations and unrelated data/key holds remain unchanged.
