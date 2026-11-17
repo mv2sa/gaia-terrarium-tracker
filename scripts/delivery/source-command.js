@@ -4,6 +4,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { POLICY, bridgeEnvironment } = require('../local-ci/delivery-supervision');
 const { resolveGithubCli } = require('./source-tools');
+const { attachCommandDiagnostic, COMMAND_SIGNALS } = require('./source-failure-diagnostic');
 // A 1 MiB UTF-8 body may expand sixfold when JSON-escaping control characters.
 const MAX_INPUT_BYTES = 6 * 1024 * 1024 + 16384;
 function validInput(input) {
@@ -32,7 +33,9 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
        || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || !validInput(input)) return Promise.reject(new Error('Invalid source command.'));
   return new Promise((resolve, reject) => {
     let child, output = '', stderrBytes = 0, outputBytes = 0, failed = false, settled = false, killTimer, closeTimer;
+    let commandStop = 'none', commandClose = 'not-started', commandExitCode, commandSignal;
     let inputComplete = input === undefined;
+    const abortListener = () => stop('abort');
     function errorOutput() {
       if (input === undefined) return output;
       // Preserve only the numeric API status, never a provider echo of private stdin.
@@ -42,18 +45,21 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
       } catch (_) { /* no structured status */ }
       return '';
     }
-    const failure = cleanup => Object.assign(new Error('Source command unavailable.'), { cleanup, stdout: errorOutput() });
+    const failure = cleanup => attachCommandDiagnostic(
+      Object.assign(new Error('Source command unavailable.'), { cleanup, stdout: errorOutput() }),
+      { commandStop, commandClose, commandExitCode, commandSignal });
     const settle = (error, value) => {
       if (settled) return;
       settled = true; clearTimeout(timer); clearTimeout(killTimer); clearTimeout(closeTimer);
-      signal?.removeEventListener('abort', stop);
+      signal?.removeEventListener('abort', abortListener);
       if (error) {
         for (const stream of [child?.stdin, child?.stdout, child?.stderr]) { try { stream?.destroy(); } catch (_) {} }
       }
       if (error) reject(error); else resolve(value);
     };
-    const stop = () => {
+    const stop = (reason = 'unknown') => {
       if (failed || settled) return;
+      if (commandStop === 'none') commandStop = reason;
       failed = true;
       try { child?.stdin?.destroy(); } catch (_) { /* escalation still owns termination */ }
       try { child?.kill('SIGTERM'); } catch (_) { /* Close is still required. */ }
@@ -61,19 +67,30 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
       killTimer = setTimeout(() => {
         try { child?.kill('SIGKILL'); } catch (_) { /* Unknown until close. */ }
         if (settled) return;
-        closeTimer = setTimeout(() => settle(failure('unknown')), killMs);
+        closeTimer = setTimeout(() => {
+          commandClose = child ? 'unconfirmed' : 'not-started';
+          settle(failure('unknown'));
+        }, killMs);
       }, termMs);
     };
-    const timer = setTimeout(stop, timeoutMs);
-    if (signal?.aborted) { settle(failure('confirmed')); return; }
+    const timer = setTimeout(() => stop('timeout'), timeoutMs);
+    if (signal?.aborted) {
+      commandStop = 'abort';
+      settle(failure('confirmed'));
+      return;
+    }
     try {
       child = spawnImpl(binary, args, { cwd, env, shell: false, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
-      signal?.addEventListener('abort', stop, { once: true });
-      child.stdout.on('data', data => { outputBytes += data.length; if (outputBytes > maxBytes) stop(); else output += data.toString('utf8'); });
-      child.stderr.on('data', data => { stderrBytes += data.length; if (stderrBytes > maxBytes) stop(); });
-      child.stdout.on('error', stop); child.stderr.on('error', stop);
-      child.on('error', stop);
+      signal?.addEventListener('abort', abortListener, { once: true });
+      child.stdout.on('data', data => { outputBytes += data.length; if (outputBytes > maxBytes) stop('stdout-limit'); else output += data.toString('utf8'); });
+      child.stderr.on('data', data => { stderrBytes += data.length; if (stderrBytes > maxBytes) stop('stderr-limit'); });
+      child.stdout.on('error', () => stop('stdout-error')); child.stderr.on('error', () => stop('stderr-error'));
+      child.on('error', () => stop('spawn-error'));
       child.on('close', (code, endedSignal) => {
+        commandClose = 'seen';
+        if (Number.isInteger(code) && code >= 0 && code <= 255) commandExitCode = code;
+        if (typeof endedSignal === 'string' && COMMAND_SIGNALS.includes(endedSignal)) commandSignal = endedSignal;
+        if (!inputComplete && commandStop === 'none') commandStop = 'input-incomplete';
         // Close proves this child stopped, not all inherited-group descendants.
         // The foreground supervisor separately establishes group termination.
         if (failed || signal?.aborted || endedSignal || code !== 0 || !inputComplete)
@@ -81,13 +98,22 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
         else settle(null, output.trim());
       });
       if (input !== undefined) {
-        child.stdin.on('error', stop);
+        child.stdin.on('error', () => stop('input-error'));
         child.stdin.on('finish', () => { inputComplete = true; });
-        child.stdin.on('close', () => { if (!inputComplete) stop(); });
+        child.stdin.on('close', () => { if (!inputComplete) stop('input-incomplete'); });
       }
-      if (signal?.aborted) stop();
-      if (input !== undefined && !failed && !settled) child.stdin.end(input, 'utf8', error => { if (error) stop(); });
-    } catch (_) { if (child) stop(); else settle(failure('confirmed')); }
+      if (signal?.aborted) stop('abort');
+      if (input !== undefined && !failed && !settled) {
+        try { child.stdin.end(input, 'utf8', error => { if (error) stop('input-error'); }); }
+        catch (_) { stop('input-error'); }
+      }
+    } catch (_) {
+      if (child) stop('spawn-error');
+      else {
+        if (commandStop === 'none') commandStop = 'spawn-error';
+        settle(failure('confirmed'));
+      }
+    }
   });
 }
 

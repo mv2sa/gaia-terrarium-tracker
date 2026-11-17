@@ -5,6 +5,7 @@ const { createSourceJournal } = require('./source-journal');
 const { reconcileSourceOperation } = require('./source-reconcile');
 const { fail, failure } = require('./source-errors');
 const supervision = require('../local-ci/delivery-supervision');
+const { terminalFailureData } = require('./source-failure-diagnostic');
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
@@ -46,6 +47,7 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       titleHash: title === undefined ? null : hash(title), bodyHash: body === undefined ? null : hash(body),
       requestId: deps.requestId || null }));
     let handle, recoveryInfo = null, intentAttempted = false, outcome = null, lockState = 'uncertain', cleanupUncertain = true;
+    let failureBoundary = 'unknown';
     const recoveryMeta = () => recoveryInfo || handle?.recovery || null;
     async function fresh(phase = 'before-intent') {
       if (recovery && !['before-guard', 'under-guard', 'before-intent'].includes(phase)) fail('local-state');
@@ -121,11 +123,17 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       if (afterOperationId === undefined) await fresh(recovery ? 'before-intent' : undefined);
       await beforeIntent({ operationId, requestIdentity }); cancelled();
       intentAttempted = true; await handle.intent(); cancelled();
+      failureBoundary = 'effect';
       const response = await effect({ operationId, requestIdentity });
+      failureBoundary = 'response';
       handle.response(responseMetadata(response));
+      failureBoundary = 'postcheck';
       const observed = await postcheck(response, { operationId, requestIdentity });
       if (observed.verified) handle.verification(observed.evidence || {});
-      outcome = observed.verified ? 'verified' : 'unknown'; handle.finish(outcome, observed.evidence || {});
+      outcome = observed.verified ? 'verified' : 'unknown';
+      const terminalData = observed.verified ? observed.evidence || {} :
+        { ...(observed.evidence || {}), ...terminalFailureData(undefined, failureBoundary) };
+      handle.finish(outcome, terminalData);
       close();
       return { ...observed.result, ...retained(), ...(cleanupUncertain ? { releaseHandoffBlocked: true } : {}) };
     } catch (error) {
@@ -134,11 +142,12 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
         if (error.recovery) recoveryInfo = error.recovery;
       }
       outcome = intentAttempted ? 'unknown' : 'rejected';
+      const failureData = terminalFailureData(error, failureBoundary);
       if (handle) {
         try {
           const currentRecord = handle.read();
           if (currentRecord.outcome) outcome = currentRecord.outcome;
-          else handle.finish(outcome);
+          else handle.finish(outcome, failureData);
         } catch (_) { /* never replace uncertainty with an invented durable outcome */ }
         const alreadyClosed = recovery && error?.code === 'SOURCE_PUSH_RECOVERY_REFUSED'
           && error?.recovery?.recoveryState === 'rejected-blocked';

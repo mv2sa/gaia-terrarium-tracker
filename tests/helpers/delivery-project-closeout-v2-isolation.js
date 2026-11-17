@@ -19,7 +19,8 @@ const {
   createBabelExpectedMapProvider, manifestFromEntries, mergeExecutedCoverage, readCoverageFile,
   readEligibleManifest, readLoadedManifest
 } = require('./delivery-project-closeout-v2-isolation-coverage');
-const { classifiedError, decodeJestOutput, runStage, safeFailureEvidence } = require('./delivery-project-closeout-v2-isolation-validation');
+const { classifiedError, decodeJestOutput, runStage, safeEvidence, failureFromState } =
+  require('./delivery-project-closeout-v2-isolation-validation');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
 
 const WORK_BUDGET_MS = 280000;
@@ -230,62 +231,78 @@ function assertWorkAvailable(deadline) {
 }
 
 async function prepareOwnedRun(state, deps, deadline) {
-  const fsImpl = deps.fsImpl || fs, sourceRoot = fsImpl.realpathSync(deps.sourceRoot || path.resolve(__dirname, '../..'));
-  state.sourceRoot = sourceRoot;
-  const rootHandle = (deps.createRoot || snapshotFixtureDirectory)();
-  if (!rootHandle || !safePath(rootHandle.directory)) throw new Error('Owned fixture root was not created.');
-  state.root = fsImpl.realpathSync(rootHandle.directory);
-  state.rootIdentity = validatePrivateOwnedRoot(state.root, undefined, fsImpl);
-  state.witness = createWitnessWriter(path.join(state.root, WITNESS_FILE), fsImpl);
-  assertOutsideSourceAndTmp(state.root, sourceRoot, (deps.env || process.env).TMPDIR);
-  assertWorkAvailable(deadline);
-  const source = captureSourceIdentity(sourceRoot,
-    { sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity, fsImpl });
-  state.source = source;
-  const env = deps.env || process.env;
-  const outerCoverage = Object.hasOwn(deps, 'outerCoverage') ? deps.outerCoverage : globalThis.__coverage__;
-  if (outerCoverage !== undefined && outerCoverage !== null && !isRecord(outerCoverage)) throw new Error('Outer Istanbul map is malformed.');
-  state.outerCoverage = outerCoverage;
-  state.coverageEnabled = outerCoverage !== undefined && outerCoverage !== null;
-  state.execPath = deps.execPath || CAPTURED_EXEC_PATH;
-  if (state.execPath !== CAPTURED_EXEC_PATH) throw new Error('Captured Node executable identity differs.');
-  state.jestBin = deps.jestBin || resolveJestBinary(sourceRoot, fsImpl);
-  if (!safePath(state.jestBin) || fsImpl.realpathSync(state.jestBin) !== state.jestBin) {
-    throw new Error('Prepared Jest executable is invalid.');
-  }
-  const parentIdentity = (deps.identityImpl || supervision.identity)(process.pid);
-  state.parent = { pid: parentIdentity.pid, start: parentIdentity.start,
-    bootId: (deps.bootIdentityImpl || bootIdentity)() };
-  state.babelEnvSha256 = typeof env.BABEL_ENV === 'string'
-    ? crypto.createHash('sha256').update(env.BABEL_ENV).digest('hex') : null;
-  createPrivateDirectory(path.join(state.root, CACHE_DIRECTORY), fsImpl);
-  createPrivateDirectory(path.join(state.root, COVERAGE_DIRECTORY), fsImpl);
-  const jestConfig = await createPrivateJestConfig({ scenarioId: state.scenarioId,
-    sourceRoot, sourcePath: source.sourcePath, ownedRoot: state.root, jestBin: state.jestBin,
-    coverageEnabled: state.coverageEnabled, fsImpl });
-  state.jestConfigSha256 = jestConfig.configSha256;
-  if (state.coverageEnabled) {
-    const partial = { scenarioId: state.scenarioId, sourceRoot, sourcePath: source.sourcePath,
-      ownedRoot: state.root, coverageBinding: {} };
-    const args = expectedJestArguments(partial);
-    state.expectedCoverage = await createBabelExpectedMapProvider({ sourceRoot, jestBin: state.jestBin,
-      childArgs: args, ownedRoot: state.root, scenarioId: state.scenarioId, sourceEntries: source.entries,
-      execPath: state.execPath, babelEnvSha256: state.babelEnvSha256 });
-    writePrivateFile(path.join(state.root, ELIGIBLE_FILE),
-      state.expectedCoverage.eligibleManifestBytes, 0o600, fsImpl);
-    state.eligibleManifest = state.expectedCoverage.eligibleManifest;
-  }
-  assertWorkAvailable(deadline);
-  state.admission = makeAdmission({ scenarioId: state.scenarioId, source, root: state.root,
-    rootIdentity: state.rootIdentity, parent: state.parent, execPath: state.execPath, jestBin: state.jestBin,
-    jestConfigSha256: state.jestConfigSha256,
-    coverageBinding: state.expectedCoverage?.binding || null, babelEnvSha256: state.babelEnvSha256 });
-  writePrivateFile(path.join(state.root, ADMISSION_FILE),
-    `${JSON.stringify(state.admission)}\n`, 0o600, fsImpl);
-  state.witness.append({ kind: 'admission', scenarioId: state.scenarioId,
-    sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity,
-    coverageMode: state.coverageEnabled, monotonicNs: monotonicNs() });
-  assertWorkAvailable(deadline);
+  const fsImpl = deps.fsImpl || fs;
+  let sourceRoot, source, env;
+  await runStage(state, 'prepare-root', 'preparation', () => {
+    sourceRoot = fsImpl.realpathSync(deps.sourceRoot || path.resolve(__dirname, '../..'));
+    state.sourceRoot = sourceRoot;
+    const rootHandle = (deps.createRoot || snapshotFixtureDirectory)();
+    if (!rootHandle || !safePath(rootHandle.directory)) throw new Error('Owned fixture root was not created.');
+    state.root = fsImpl.realpathSync(rootHandle.directory);
+    state.rootIdentity = validatePrivateOwnedRoot(state.root, undefined, fsImpl);
+    state.witness = createWitnessWriter(path.join(state.root, WITNESS_FILE), fsImpl);
+    assertOutsideSourceAndTmp(state.root, sourceRoot, (deps.env || process.env).TMPDIR);
+    assertWorkAvailable(deadline);
+  });
+  await runStage(state, 'prepare-source', 'preparation', () => {
+    source = captureSourceIdentity(sourceRoot,
+      { sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity, fsImpl });
+    state.source = source;
+  });
+  await runStage(state, 'prepare-runtime', 'preparation', () => {
+    env = deps.env || process.env;
+    const outerCoverage = Object.hasOwn(deps, 'outerCoverage') ? deps.outerCoverage : globalThis.__coverage__;
+    if (outerCoverage !== undefined && outerCoverage !== null && !isRecord(outerCoverage)) throw new Error('Outer Istanbul map is malformed.');
+    state.outerCoverage = outerCoverage;
+    state.coverageEnabled = outerCoverage !== undefined && outerCoverage !== null;
+    state.execPath = deps.execPath || CAPTURED_EXEC_PATH;
+    if (state.execPath !== CAPTURED_EXEC_PATH) throw new Error('Captured Node executable identity differs.');
+    state.jestBin = deps.jestBin || resolveJestBinary(sourceRoot, fsImpl);
+    if (!safePath(state.jestBin) || fsImpl.realpathSync(state.jestBin) !== state.jestBin) {
+      throw new Error('Prepared Jest executable is invalid.');
+    }
+    const parentIdentity = (deps.identityImpl || supervision.identity)(process.pid);
+    state.parent = { pid: parentIdentity.pid, start: parentIdentity.start,
+      bootId: (deps.bootIdentityImpl || bootIdentity)() };
+    state.babelEnvSha256 = typeof env.BABEL_ENV === 'string'
+      ? crypto.createHash('sha256').update(env.BABEL_ENV).digest('hex') : null;
+  });
+  await runStage(state, 'prepare-directories', 'preparation', () => {
+    createPrivateDirectory(path.join(state.root, CACHE_DIRECTORY), fsImpl);
+    createPrivateDirectory(path.join(state.root, COVERAGE_DIRECTORY), fsImpl);
+  });
+  await runStage(state, 'prepare-jest-config', 'preparation', async () => {
+    const jestConfig = await createPrivateJestConfig({ scenarioId: state.scenarioId,
+      sourceRoot, sourcePath: source.sourcePath, ownedRoot: state.root, jestBin: state.jestBin,
+      coverageEnabled: state.coverageEnabled, fsImpl });
+    state.jestConfigSha256 = jestConfig.configSha256;
+  });
+  await runStage(state, 'prepare-coverage-provider', 'preparation', async () => {
+    if (state.coverageEnabled) {
+      const partial = { scenarioId: state.scenarioId, sourceRoot, sourcePath: source.sourcePath,
+        ownedRoot: state.root, coverageBinding: {} };
+      const args = expectedJestArguments(partial);
+      state.expectedCoverage = await createBabelExpectedMapProvider({ sourceRoot, jestBin: state.jestBin,
+        childArgs: args, ownedRoot: state.root, scenarioId: state.scenarioId, sourceEntries: source.entries,
+        execPath: state.execPath, babelEnvSha256: state.babelEnvSha256 });
+      writePrivateFile(path.join(state.root, ELIGIBLE_FILE),
+        state.expectedCoverage.eligibleManifestBytes, 0o600, fsImpl);
+      state.eligibleManifest = state.expectedCoverage.eligibleManifest;
+    }
+  });
+  await runStage(state, 'prepare-admission', 'preparation', () => {
+    assertWorkAvailable(deadline);
+    state.admission = makeAdmission({ scenarioId: state.scenarioId, source, root: state.root,
+      rootIdentity: state.rootIdentity, parent: state.parent, execPath: state.execPath, jestBin: state.jestBin,
+      jestConfigSha256: state.jestConfigSha256,
+      coverageBinding: state.expectedCoverage?.binding || null, babelEnvSha256: state.babelEnvSha256 });
+    writePrivateFile(path.join(state.root, ADMISSION_FILE),
+      `${JSON.stringify(state.admission)}\n`, 0o600, fsImpl);
+    state.witness.append({ kind: 'admission', scenarioId: state.scenarioId,
+      sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity,
+      coverageMode: state.coverageEnabled, monotonicNs: monotonicNs() });
+    assertWorkAvailable(deadline);
+  });
 }
 
 function createPrivateDirectory(directory, fsImpl = fs) {
@@ -620,34 +637,6 @@ async function validateOwnedResult(state, deps, deadline) {
     if (deadline.hardExpired()) throw new Error('Owned result validation exceeded the final envelope.');
   });
   return { report, coverage };
-}
-
-function safeEvidence(state) {
-  return Object.freeze({ version: 1, scenarioId: state.scenarioId,
-    ...(state.admission ? { sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity } : {}),
-    ...safeFailureEvidence(state),
-    watchdogFired: state.watchdogFired === true, hardExpired: state.hardExpired === true,
-    closeSeen: state.closeSeen === true,
-    bodyComplete: state.bodyComplete === true, scenarioComplete: state.scenarioComplete === true,
-    exitCode: Number.isSafeInteger(state.closeInfo?.code) ? state.closeInfo.code : null,
-    signal: typeof state.closeInfo?.signal === 'string' && /^SIG[A-Z0-9]+$/.test(state.closeInfo.signal)
-      ? state.closeInfo.signal : null,
-    cleanup: state.cleanup || 'unstarted',
-    ...(state.bodyFailure ? { bodyFailure: { ...state.bodyFailure } } : {}),
-    ...(state.fatalCategory ? { fatalCategory: state.fatalCategory } : {}),
-    ...(state.completion.body ? { loadedBoundary: { count: state.completion.body.loadedCount,
-      sha256: state.completion.body.loadedSha256 } } : {}),
-    phaseWitness: state.phases.map(event => ({ ...event })),
-    maskWrites: state.masks.map(event => ({ ...event })),
-    registeredGroupCount: state.groups.size });
-}
-
-function failureFromState(state, reason) {
-  const evidence = safeEvidence(state);
-  const error = new Error(`Owned native scenario ${reason}; safe isolation witness=${JSON.stringify(evidence)}`);
-  error.isolationEvidence = evidence;
-  if (state.child && (!state.closeSeen || state.cleanup !== 'confirmed')) error.cleanupUnknown = true;
-  return error;
 }
 
 function removeOwnedRoot(state, fsImpl = fs) {

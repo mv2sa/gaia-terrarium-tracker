@@ -6,7 +6,7 @@ const { parseUpdates, runPrePush } = require('../local-ci/pre-push');
 const { receiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
 const { bridgeFromEnvironment, connectSupervision } = require('../local-ci/delivery-supervision');
-const { writeHookWitness, validateDescriptor, readPrivate } = require('./source-hook');
+const { writeHookWitness, validateDescriptor, readPrivate, writeHookFailureDiagnostic } = require('./source-hook');
 const { repository } = require('./source-state');
 const { validateAdminSelection } = require('./source-acceptance');
 
@@ -15,37 +15,46 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
   repositoryImpl = repository, signal } = {}) {
   const descriptor = validateDescriptor(supplied || readPrivate(descriptorPath, fsImpl));
   if (descriptorPath && path.dirname(descriptorPath) !== path.dirname(descriptor.witnessPath)) throw new Error('Hook artifact scope mismatch.');
-  if (!Array.isArray(argv) || argv.length !== 2 || argv[0] !== 'origin') throw new Error('Git remote arguments missing or invalid.');
-  if (repositoryImpl(argv[1]) !== descriptor.destination.split(':')[0]) throw new Error('Git remote URL mismatch.');
-  const updates = parseUpdates(input);
-  if (updates.length !== 1) throw new Error('Expected exactly one Git pre-push ref update.');
-  const update = updates[0];
-  const remoteRef = `refs/heads/${descriptor.branch}`;
-  if (update.remoteRef !== remoteRef || ![descriptor.head, remoteRef, 'HEAD'].includes(update.localRef)) throw new Error('Scope mismatch.');
-  if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
-  if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
-  const control = bridgeFromEnvironment();
-  const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
-    ? validateAdminSelection({
-      kind: descriptor.version === 3 ? 'project-closeout-v2'
-        : descriptor.version === 4 ? 'release-reservation-v2' : 'admin',
-      acceptanceClass: descriptor.acceptanceClass,
-      evidenceId: descriptor.evidenceId
-    })
-    : undefined;
-  const operationId = descriptor.version === 4 ? descriptor.operationId : undefined;
-  const supervision = control ? await connectSupervision(control, { signal }) : undefined;
-  const original = process.env.DESIGN_REVIEWED;
+  let hookStage = 'outgoing-context', failure, failurePresent = false, failureStage, supervision, result;
+  let original, environmentCaptured = false;
   try {
+    if (!Array.isArray(argv) || argv.length !== 2 || argv[0] !== 'origin') throw new Error('Git remote arguments missing or invalid.');
+    if (repositoryImpl(argv[1]) !== descriptor.destination.split(':')[0]) throw new Error('Git remote URL mismatch.');
+    const updates = parseUpdates(input);
+    if (updates.length !== 1) throw new Error('Expected exactly one Git pre-push ref update.');
+    const update = updates[0];
+    const remoteRef = `refs/heads/${descriptor.branch}`;
+    if (update.remoteRef !== remoteRef || ![descriptor.head, remoteRef, 'HEAD'].includes(update.localRef)) throw new Error('Scope mismatch.');
+    if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
+    if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
+    hookStage = 'supervision';
+    const control = bridgeFromEnvironment();
+    hookStage = 'acceptance';
+    const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
+      ? validateAdminSelection({
+        kind: descriptor.version === 3 ? 'project-closeout-v2'
+          : descriptor.version === 4 ? 'release-reservation-v2' : 'admin',
+        acceptanceClass: descriptor.acceptanceClass,
+        evidenceId: descriptor.evidenceId
+      })
+      : undefined;
+    const operationId = descriptor.version === 4 ? descriptor.operationId : undefined;
+    hookStage = 'supervision';
+    supervision = control ? await connectSupervision(control, { signal }) : undefined;
+    original = process.env.DESIGN_REVIEWED;
+    environmentCaptured = true;
     if (descriptor.designReviewed) process.env.DESIGN_REVIEWED = '1'; else delete process.env.DESIGN_REVIEWED;
     const run = () => runPrePushImpl({ cwd, input, signal: supervision?.signal || signal,
       ...(acceptanceSelection ? { acceptanceSelection } : {}),
       ...(operationId ? { operationId } : {}) });
-    const result = supervision ? await supervision.run(run) : await run();
+    hookStage = 'pre-push';
+    result = supervision ? await supervision.run(run) : await run();
+    hookStage = 'result';
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
     const gate = result?.gate;
     if (result?.ok !== true || result.tree !== descriptor.tree || gate?.success !== true || gate.candidateTree !== descriptor.tree ||
         gate.runId !== descriptor.runId || gate.fingerprint !== descriptor.fingerprint || !gate.verifiedCandidate) throw new Error('Pre-push gate result verification failed.');
+    hookStage = 'acceptance';
     if (descriptor.version === 1) {
       const receipt = receiptStoreImpl(cwd).read();
       if (receipt?.runId !== descriptor.runId || receipt.fingerprint !== descriptor.fingerprint || receipt.candidateTree !== descriptor.tree ||
@@ -58,16 +67,34 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
       throw new Error('Administrative pre-push evidence verification failed.');
     }
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
+    hookStage = 'witness';
     writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
       destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
       runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now(),
       ...(descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
         ? { version: descriptor.version, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
-    return { ok: true };
+  } catch (error) {
+    failure = error;
+    failurePresent = true;
+    failureStage = hookStage;
   } finally {
-    if (original === undefined) delete process.env.DESIGN_REVIEWED; else process.env.DESIGN_REVIEWED = original;
-    await supervision?.close();
+    hookStage = 'close';
+    if (environmentCaptured) {
+      try {
+        if (original === undefined) delete process.env.DESIGN_REVIEWED; else process.env.DESIGN_REVIEWED = original;
+      } catch (error) {
+        if (!failurePresent) { failure = error; failurePresent = true; failureStage = 'close'; }
+      }
+    }
+    try { await supervision?.close(); }
+    catch (error) { if (!failurePresent) { failure = error; failurePresent = true; failureStage = 'close'; } }
   }
+  if (failurePresent) {
+    try { writeHookFailureDiagnostic({ descriptor, descriptorPath, hookStage: failureStage, fsImpl }); }
+    catch (_) { /* Keep the original hook failure and authorization witness semantics. */ }
+    throw failure;
+  }
+  return { ok: true };
 }
 
 if (require.main === module) {

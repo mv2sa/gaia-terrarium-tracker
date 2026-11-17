@@ -35,6 +35,41 @@ Missing, disabled, changed or unsafe hooks refuse; the CLI never silently repair
 Git exit without the expected witness cannot establish a verified source operation. Cancellation does
 not roll back remote writes, and uncertain effects require observational reconciliation, not replay.
 
+## Sanitized source failure retention
+
+Source-command failures carry a closed, in-process diagnostic projection, never arbitrary caught-error
+properties. The first stopping trigger wins: `none`, `abort`, `timeout`, `stdout-limit`,
+`stderr-limit`, `spawn-error`, `stdout-error`, `stderr-error`, `input-error`, `input-incomplete`
+or `unknown`. `commandClose` is `seen`, `unconfirmed` or `not-started`. An observed integer exit
+code from 0 through 255 and an explicitly recognized signal may also be retained. Late exit zero
+does not erase a prior stop; command-local close does not prove descendant-group cleanup.
+
+After validating its descriptor, the private hook may exclusively publish a separate `failure.json`
+beside its existing witness. This is not the successful authorization witness. The document is at
+most 2 KiB, canonical JSON in a private owner-held regular single-link `0600` file, bound to the
+exact operation and request. Its stage comes only from local control flow: `outgoing-context`,
+`supervision`, `pre-push`, `result`, `acceptance`, `witness` or `close`.
+Reading is bounded and nonblocking, rejects unsafe or unstable files, and adds no evidence on refusal.
+Diagnostic publication is best-effort; it cannot mask the original failure, including a falsy rejection.
+
+Before existing hook cleanup, the parent collects only a validated, operation-bound hook stage.
+A missing document means unattributed failure, not a network diagnosis or proof the hook never ran.
+The owned lifecycle records its current boundary explicitly as `effect`, `response`, `postcheck` or
+`unknown`; it does not infer that boundary afterward from missing journal phases.
+
+Optional flat terminal-phase metadata contains `diagnosticVersion:1`, `failureBoundary`, the validated
+command facts and optional `hookStage`. New fields are refused on nonterminal phases. These fields
+contain no raw stderr, exception message, stack, source path, arguments, environment or credentials.
+Getter, proxy and serialization hooks supply no diagnostic values. Successful outputs and the bounded
+public error schema remain unchanged; terminal journal data is the durable evidence destination.
+If the existing owned handle is poisoned or persistence fails, no alternate writer or invented terminal
+record is used. Old records remain unchanged; older tools must fail closed on unsupported new metadata.
+
+Failure evidence supplies no acceptance, effect attribution, release or recovery authority. It cannot
+reconstruct discarded historical causes, turn an unknown operation into no effect, or permit replay.
+Focused local tests use synthetic acceptance with real child/file/journal boundaries, not a real
+publication attempt or full-candidate qualification.
+
 ## Receipt verification versus execution
 
 Receipt reuse retains the exact candidate, command-policy, comparison-base, machine/boot and 24-hour

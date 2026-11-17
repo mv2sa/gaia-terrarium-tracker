@@ -1,6 +1,6 @@
 'use strict';
 
-const { EventEmitter } = require('events');
+const { EventEmitter, getEventListeners } = require('events');
 const { PassThrough } = require('stream');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -9,20 +9,73 @@ const path = require('path');
 const crypto = require('crypto');
 const { boundedCommand, createSourceCommand, sourceEnvironment, MAX_INPUT_BYTES } = require('../scripts/delivery/source-command');
 const { POLICY } = require('../scripts/local-ci/delivery-supervision');
+const { terminalFailureData, attachCommandDiagnostic } = require('../scripts/delivery/source-failure-diagnostic');
 function fakeChild() { const child = new EventEmitter(); child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = jest.fn(); return child; }
 const apiArgs = ['api', '--hostname', 'github.com', '--method', 'POST', 'repos/owner/repo/pulls', '--input', '-'];
 const secret = 'PRIVATE title/body $(touch /NEVER)';
 const input = JSON.stringify({ title: secret, body: secret, head: 'topic', base: 'master' });
 
 describe('bounded async source transport', () => {
+  it('rejects hostile diagnostic input without invoking getters, proxies, or toJSON', () => {
+    const error = new Error('public fallback');
+    let accesses = 0;
+    const hostile = Object.defineProperty({}, 'commandStop', { get() { accesses++; throw new Error('CANARY'); } });
+    attachCommandDiagnostic(error, hostile);
+    attachCommandDiagnostic(error, new Proxy({}, { ownKeys() { accesses++; throw new Error('CANARY'); } }));
+    const poisoned = { commandStop: 'timeout', commandClose: 'seen', toJSON() { accesses++; throw new Error('CANARY'); } };
+    attachCommandDiagnostic(error, poisoned);
+    expect(terminalFailureData(error, 'effect')).toMatchObject({
+      diagnosticVersion: 1, failureBoundary: 'effect'
+    });
+    expect(accesses).toBe(0);
+  });
+  it('keeps only the first stop trigger and projects closed primitive diagnostics', async () => {
+    const child = fakeChild();
+    const promise = boundedCommand('/usr/bin/test', [], { spawnImpl: () => child, timeoutMs: 1000, termMs: 5, killMs: 5, maxBytes: 10 });
+    child.stdout.emit('data', Buffer.alloc(11));
+    child.emit('close', 0, null);
+    await expect(promise).rejects.toMatchObject({ stdout: '' });
+    await promise.catch(error => {
+      expect(terminalFailureData(error, 'effect')).toMatchObject({
+        diagnosticVersion: 1, failureBoundary: 'effect', commandStop: 'stdout-limit',
+        commandClose: 'seen', commandExitCode: 0
+      });
+      expect(JSON.stringify(terminalFailureData(error, 'effect'))).not.toContain(secret);
+    });
+  });
+  it.each(['coalesced', 'split'])('classifies stderr byte limit independently without retaining canaries: %s', async mode => {
+    const child = fakeChild();
+    const canary = 'PRIVATE_STDERR', bytes = Buffer.from(canary);
+    const chunks = mode === 'split' ? [3, 4, bytes.length - 7] : [bytes.length];
+    const pending = boundedCommand('/usr/bin/test', [], { spawnImpl: () => child, timeoutMs: 1000,
+      termMs: 5, killMs: 5, maxBytes: 10 }).catch(value => value);
+    let offset = 0;
+    for (const size of chunks) {
+      child.stderr.emit('data', bytes.subarray(offset, offset + size));
+      offset += size;
+    }
+    child.emit('close', 0, null);
+    const error = await pending;
+    expect(terminalFailureData(error, 'effect')).toMatchObject({
+      commandStop: 'stderr-limit', commandClose: 'seen', commandExitCode: 0
+    });
+    expect(JSON.stringify(terminalFailureData(error, 'effect'))).not.toContain('PRIVATE');
+    expect(JSON.stringify(error)).not.toContain('PRIVATE');
+  });
   it('awaits drained close, not exit, and accepts buffered stdout', async () => {
-    const child = fakeChild(), spawnImpl = jest.fn(() => child);
+    const child = fakeChild(), spawnImpl = jest.fn(() => child), controller = new AbortController();
     let settled = false;
-    const pending = boundedCommand('/usr/bin/git', ['ls-remote', 'origin'], { spawnImpl, cwd: '/repo', env: sourceEnvironment() })
+    const pending = boundedCommand('/usr/bin/git', ['ls-remote', 'origin'], {
+      spawnImpl, cwd: '/repo', env: sourceEnvironment(), signal: controller.signal
+    })
       .then(value => { settled = true; return value; });
     child.emit('exit', 0); await Promise.resolve(); expect(settled).toBe(false);
     child.stdout.write('head\n'); child.emit('close', 0, null);
     expect(await pending).toBe('head');
+    const killsAfterClose = child.kill.mock.calls.length;
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    controller.abort();
+    expect(child.kill).toHaveBeenCalledTimes(killsAfterClose);
     expect(spawnImpl.mock.calls[0][2]).toMatchObject({ shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
   });
   it.each(['timeout', 'abort', 'output', 'error'])('rejects late success after %s and escalates TERM/KILL', async kind => {
@@ -30,20 +83,48 @@ describe('bounded async source transport', () => {
     const child = fakeChild(), controller = new AbortController();
     const pending = boundedCommand('/usr/bin/git', ['push'], { spawnImpl: () => child, signal: controller.signal,
       timeoutMs: 10, termMs: 5, killMs: 5, maxBytes: 4 });
-    const rejected = expect(pending).rejects.toMatchObject({ cleanup: 'unknown' });
+    const rejected = pending.catch(error => error);
     if (kind === 'timeout') jest.advanceTimersByTime(10);
     if (kind === 'abort') controller.abort();
     if (kind === 'output') child.stdout.write('12345');
     if (kind === 'error') child.emit('error', new Error('private'));
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     jest.advanceTimersByTime(5); expect(child.kill).toHaveBeenCalledWith('SIGKILL');
-    child.emit('close', 0, null); await rejected; jest.useRealTimers();
+    child.emit('close', 0, null);
+    const error = await rejected;
+    const facts = terminalFailureData(error, 'effect');
+    expect(facts.commandStop).toBe(({ timeout: 'timeout', abort: 'abort', output: 'stdout-limit', error: 'spawn-error' })[kind]);
+    expect(facts).toMatchObject({ commandClose: 'seen', commandExitCode: 0 });
+    jest.useRealTimers();
   });
   it('reports unknown when no close follows escalation', async () => {
     jest.useFakeTimers(); const child = fakeChild();
     const pending = boundedCommand('/usr/bin/git', ['push'], { spawnImpl: () => child, timeoutMs: 1, termMs: 1, killMs: 1 });
-    const rejected = expect(pending).rejects.toMatchObject({ cleanup: 'unknown' });
-    jest.advanceTimersByTime(3); await rejected; jest.useRealTimers();
+    const rejected = pending.catch(error => error);
+    jest.advanceTimersByTime(3);
+    const error = await rejected;
+    expect(terminalFailureData(error, 'effect')).toMatchObject({ commandStop: 'timeout', commandClose: 'unconfirmed' });
+    jest.useRealTimers();
+  });
+  it('records a native allowlisted signal only when child close observes it', async () => {
+    const child = fakeChild();
+    const pending = boundedCommand('/usr/bin/test', [], { spawnImpl: () => child });
+    child.emit('close', null, 'SIGTERM');
+    const error = await pending.catch(value => value);
+    expect(terminalFailureData(error, 'effect')).toMatchObject({
+      commandStop: 'none', commandClose: 'seen', commandSignal: 'SIGTERM'
+    });
+  });
+  it.each(['stdout', 'stderr'])('records the %s stream error without retaining its message', async stream => {
+    const child = fakeChild();
+    const pending = boundedCommand('/usr/bin/test', [], { spawnImpl: () => child, termMs: 5, killMs: 5 });
+    child[stream].emit('error', new Error('STREAM_CANARY'));
+    child.emit('close', 0, null);
+    const error = await pending.catch(value => value);
+    expect(terminalFailureData(error, 'effect')).toMatchObject({
+      commandStop: `${stream}-error`, commandClose: 'seen', commandExitCode: 0
+    });
+    expect(JSON.stringify(error)).not.toContain('STREAM_CANARY');
   });
   it('uses fixed verified tools and separate push/runtime budgets, never arbitrary environment', async () => {
     const runImpl = jest.fn(async () => 'ok'), verify = jest.fn(() => '/trusted/gh');
@@ -152,6 +233,9 @@ describe('bounded async source transport', () => {
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     child.emit('close', 0, null); const error = await rejected;
     expect(error).toMatchObject({ cleanup: 'unknown', stdout: '{"status":403}' });
+    expect(terminalFailureData(error, 'effect').commandStop).toBe(
+      kind === 'premature-close' ? 'input-incomplete' : 'input-error'
+    );
     expect(error.message).not.toContain(secret); expect(JSON.stringify(error)).not.toContain(secret);
     expect(child.stdin.destroyed).toBe(true);
   });

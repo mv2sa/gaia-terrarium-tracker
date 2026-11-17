@@ -207,6 +207,37 @@ test.each(['push', 'pr', 'merge'])('%s requires binding and durable intent, reta
   if (kind === 'merge') expect(record.reviewIdentity).toMatchObject({ policy: 'github-independent', reviewId: expect.any(String) });
 });
 
+test.each([
+  ['lost effect response', state => { state.lostResponse = true; }, 'effect'],
+  ['postcheck failure', state => { state.postError = true; }, 'postcheck']
+])('%s is recorded as a sanitized terminal boundary without changing unknown outcome', async (_label, setState, boundary) => {
+  setState(f.state);
+  const result = await f.api.merge(args);
+  expect(result).toMatchObject({ outcome: 'unknown', lockState: 'retained', cleanupUncertain: false });
+  const terminal = f.journal().read(result.operationId).phases.at(-1);
+  expect(terminal.phase).toBe('terminal');
+  expect(terminal.data).toMatchObject({ diagnosticVersion: 1, failureBoundary: boundary });
+  expect(JSON.stringify(terminal.data)).not.toContain('PRIVATE');
+});
+
+test('pre-write response refusal is classified at response boundary without retrying the operation', async () => {
+  const original = f.deps.createSourceJournalImpl.getMockImplementation();
+  const response = jest.fn(() => { throw new Error('PRIVATE pre-write response refusal'); });
+  f.deps.createSourceJournalImpl.mockImplementation(options => {
+    const journal = original(options);
+    return { ...journal, begin(...input) {
+      return { ...journal.begin(...input), response };
+    } };
+  });
+  const result = await f.api.merge(args);
+  expect(response).toHaveBeenCalledTimes(1);
+  expect(f.state.effectCalls).toBe(1);
+  expect(result).toMatchObject({ outcome: 'unknown', lockState: 'retained', cleanupUncertain: false });
+  const terminal = f.journal().read(result.operationId).phases.at(-1);
+  expect(terminal).toMatchObject({ phase: 'terminal', data: { diagnosticVersion: 1, failureBoundary: 'response' } });
+  expect(JSON.stringify(terminal)).not.toContain('PRIVATE');
+});
+
 test.each(['push', 'pr', 'merge'])('%s lost response remains unknown with its operation ID and retained lock', async kind => {
   f.state.lostResponse = true;
   const result = await f.api[kind](args);
@@ -278,7 +309,9 @@ test.each(['response', 'terminal'])('%s persistence failure cannot replace a com
   const result = await f.api.merge(args);
   expect(result).toMatchObject({ ok: false, outcome: 'unknown', lockState: 'uncertain' });
   expect(f.state.effectCalls).toBe(1); fault = false;
-  expect(f.journal().read(result.operationId).outcome).toBeNull();
+  const record = f.journal().read(result.operationId);
+  expect(record.outcome).toBeNull();
+  expect(record.phases.some(entry => entry.phase === 'terminal')).toBe(false);
 });
 
 test.each(['wrongMergedHead', 'postError', 'badResponseSha', 'wrongResponseSha'])('merge %s never produces a verified journal outcome', async field => {

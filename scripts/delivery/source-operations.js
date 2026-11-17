@@ -24,6 +24,8 @@ const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-a
 const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
 const { createSourceAcceptance } = require('./source-acceptance');
 const { RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
+const { attachHookStage } = require('./source-failure-diagnostic');
+const { readHookFailureDiagnostic } = require('./source-hook');
 
 /**
  * Async source-only workflow; never publishes releases or deploys.
@@ -232,6 +234,11 @@ function createSourceDelivery(deps = {}) {
           return await networkGit(['-c', `core.hooksPath=${hookSetup.hooksPath}`, 'push', '--porcelain',
             '--no-force', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]);
         } catch (error) {
+          try {
+            const diagnostic = readHookFailureDiagnostic({ descriptor: hookSetup.descriptor,
+              descriptorPath: hookSetup.descriptorPath, fsImpl: disk });
+            if (diagnostic) attachHookStage(error, diagnostic.hookStage);
+          } catch (_) { /* Invalid or unavailable private diagnostics add no stage evidence. */ }
           cleanupHook();
           throw error;
         }

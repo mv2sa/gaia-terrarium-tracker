@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('fs'), path = require('path');
-const { createRequire } = require('module'), { spawnSync } = require('child_process');
+const { createRequire } = require('module');
 const { EventEmitter } = require('events'), { PassThrough } = require('stream');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 const isolation = require('./helpers/delivery-project-closeout-v2-isolation');
@@ -13,7 +13,7 @@ const {
 const {
   COMPLETION_MARKER, FAILURE_MARKER, MASK_MARKER, PHASE_MARKER, composeDeliverySupervision,
   failureCategory, readEligibleManifest, runAdmittedScenario, writeLoadedEligible } = require('./helpers/delivery-project-closeout-v2-isolation-child');
-const { createBabelExpectedMapProvider, mergeExecutedCoverage, readCoverageFile } = require('./helpers/delivery-project-closeout-v2-isolation-coverage');
+const { createBabelExpectedMapProvider, mergeExecutedCoverage } = require('./helpers/delivery-project-closeout-v2-isolation-coverage');
 const processJestResults = require('./helpers/delivery-project-closeout-v2-isolation-result-processor'), { coverageInventory } = require('../scripts/local-ci/node-coverage-inventory');
 const { EXPANDED_COVERAGE_GLOBS } = require('../scripts/local-ci/node-coverage');
 
@@ -621,92 +621,6 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
   });
 
-  test('pinned Jest loaded-only coverage transfers one loaded eligible file and leaves the unloaded parent zero intact', async () => {
-    const root = snapshotFixtureDirectory(), scriptDirectory = path.join(root.directory, 'scripts');
-    const coverageDirectory = path.join(root.directory, 'coverage'), cacheDirectory = path.join(root.directory, 'jest-cache');
-    try {
-      for (const directory of [scriptDirectory, coverageDirectory, cacheDirectory]) {
-        fs.mkdirSync(directory, { mode: 0o700 });
-        fs.chmodSync(directory, 0o700);
-      }
-      const loaded = path.join(scriptDirectory, 'loaded.js'), unloaded = path.join(scriptDirectory, 'unloaded.js');
-      const helper = path.join(root.directory, 'helper.js'), suite = path.join(root.directory, 'suite.test.js');
-      const configFile = path.join(root.directory, 'jest.config.json');
-      const loadedBytes = Buffer.from('module.exports = value => value + 1;\n');
-      const unloadedBytes = Buffer.from('module.exports = value => value * 2;\n');
-      const helperBytes = Buffer.from('module.exports = value => value + 1;\n');
-      const suiteBytes = Buffer.from("const add = require('./scripts/loaded'); const helper = require('./helper'); " +
-        "test('loaded module', () => expect(add(helper(1))).toBe(3));\n");
-      const config = { rootDir: root.directory, roots: [root.directory], testEnvironment: 'node',
-        testMatch: ['**/suite.test.js'], testPathIgnorePatterns: ['/node_modules/'],
-        transform: { '^.+\\.js$': path.join(sourceRoot, 'node_modules/babel-jest') },
-        cacheDirectory, collectCoverage: true, collectCoverageFrom: [], coverageProvider: 'babel',
-        coverageDirectory, coverageReporters: ['json'] };
-      fs.writeFileSync(loaded, loadedBytes, { mode: 0o600 });
-      fs.writeFileSync(unloaded, unloadedBytes, { mode: 0o600 });
-      fs.writeFileSync(helper, helperBytes, { mode: 0o600 });
-      fs.writeFileSync(suite, suiteBytes, { mode: 0o600 });
-      fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
-      const jestBin = resolveJestBinary(sourceRoot);
-      const args = [jestBin, '--config', configFile, '--runInBand', '--runTestsByPath', suite,
-        '--coverage', '--coverageProvider=babel', '--collectCoverageFrom=[]', '--coverageThreshold={}',
-        `--coverageDirectory=${coverageDirectory}`, '--coverageReporters=json', `--cacheDirectory=${cacheDirectory}`];
-      const env = { PATH: '/usr/bin:/bin', HOME: root.directory, TMPDIR: path.join(root.directory, 'tmp'),
-        LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', CI: '1' };
-      fs.mkdirSync(env.TMPDIR, { mode: 0o700 });
-      const child = spawnSync(process.execPath, args, { cwd: root.directory, env, timeout: 20000,
-        killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'ignore'] });
-      expect(child.error).toBeUndefined();
-      expect(child.status).toBe(0);
-
-      const jestRequire = createRequire(jestBin), argv = await jestRequire('jest-cli').buildArgv(args.slice(1));
-      const { projectConfig, globalConfig } = await jestRequire('jest-config').readConfig(argv, root.directory);
-      const transformer = await jestRequire('@jest/transform').createScriptTransformer({ ...projectConfig, cwd: root.directory }, new Map());
-      const readInitialCoverage = jestRequire('istanbul-lib-instrument').readInitialCoverage;
-      const transformOptions = { isInternalModule: false, supportsDynamicImport: false, supportsExportNamespaceFrom: false,
-        supportsStaticESM: false, supportsTopLevelAwait: false, collectCoverage: true,
-        collectCoverageFrom: globalConfig.collectCoverageFrom, coverageProvider: globalConfig.coverageProvider,
-        globalRootDir: globalConfig.rootDir };
-      const expectedFor = (file, bytes) => {
-        const initial = readInitialCoverage(transformer.transform(file, transformOptions, bytes.toString('utf8')).code);
-        expect(initial).not.toBeNull();
-        return initial;
-      };
-      const entryFromInitial = initial => JSON.parse(JSON.stringify({ path: initial.path, hash: initial.hash,
-        s: initial.coverageData.s, f: initial.coverageData.f, b: initial.coverageData.b,
-        statementMap: initial.coverageData.statementMap, fnMap: initial.coverageData.fnMap,
-        branchMap: initial.coverageData.branchMap }));
-      const outer = { [loaded]: entryFromInitial(expectedFor(loaded, loadedBytes)),
-        [unloaded]: entryFromInitial(expectedFor(unloaded, unloadedBytes)) };
-      const unloadedStatements = outer[unloaded].s, unloadedFunctions = outer[unloaded].f;
-      const coveragePath = path.join(coverageDirectory, 'coverage-final.json');
-      const childCoverage = readCoverageFile(coveragePath);
-      expect(Object.keys(childCoverage)).toContain(loaded);
-      expect(Object.keys(childCoverage)).not.toContain(unloaded);
-      expect(Object.keys(childCoverage)).toContain(helper);
-      const loadedSha = sha256(loadedBytes), unloadedSha = sha256(unloadedBytes);
-      const sourceManifest = new Map([['scripts/loaded.js', { sha256: loadedSha }],
-        ['scripts/unloaded.js', { sha256: unloadedSha }], ['suite.test.js', { sha256: sha256(suiteBytes) }],
-        ['helper.js', { sha256: sha256(helperBytes) }],
-        ['jest.config.json', { sha256: sha256(fs.readFileSync(configFile)) }]]);
-      const merged = mergeExecutedCoverage({ outerCoverage: outer, childCoverage,
-        root: root.directory, sourceManifest,
-        eligibleManifest: new Map([['scripts/loaded.js', loadedSha], ['scripts/unloaded.js', unloadedSha]]),
-        loadedManifest: new Map([['scripts/loaded.js', loadedSha]]), expectedMapProvider: expectedFor });
-      expect(merged.mergedFiles).toBe(1);
-      expect(Object.values(outer[loaded].s).some(count => count > 0)).toBe(true);
-      expect(outer[unloaded].s).toBe(unloadedStatements);
-      expect(outer[unloaded].f).toBe(unloadedFunctions);
-      expect(Object.values(outer[unloaded].s).every(count => count === 0)).toBe(true);
-      expect(outer[helper]).toBeUndefined();
-      const extraLoaded = new Map([['scripts/loaded.js', loadedSha], ['scripts/unloaded.js', unloadedSha]]);
-      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage,
-        root: root.directory, sourceManifest, eligibleManifest: new Map([['scripts/loaded.js', loadedSha],
-          ['scripts/unloaded.js', unloadedSha]]), loadedManifest: extraLoaded,
-        expectedMapProvider: (file, text) => expectedFor(file, Buffer.from(text)) })).toThrow(/inventories differ|key sets differ/);
-    } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
-  });
-
   test('a work timeout during admission starts at entry and never launches Jest', async () => {
     const clock = fakeClock(), root = snapshotFixtureDirectory();
     const runtime = fakeRuntime({ scenarioId: 'public-cli-hook', rootHandle: root, clock,
@@ -716,6 +630,59 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     expect(runtime.spawnCount()).toBe(0);
     expect(fs.existsSync(root.directory)).toBe(true);
     fs.rmSync(root.directory, { recursive: true, force: true });
+  });
+
+  test('sync and awaited async preparation failures retain only fixed stage evidence', async () => {
+    const canary = 'PRIVATE_PREPARATION_CANARY:/private/source/path';
+    const syncRoot = snapshotFixtureDirectory();
+    const syncRuntime = fakeRuntime({ scenarioId: 'public-cli-hook', rootHandle: syncRoot });
+    let syncFailure;
+    try {
+      await runOwnedNativeScenario('public-cli-hook', { ...syncRuntime.dependencies,
+        sourceIdentityImpl: () => { throw new Error(canary); } });
+    } catch (error) { syncFailure = error; }
+    expect(syncFailure).toMatchObject({ isolationEvidence: {
+      validationFailure: { stage: 'prepare-source', classification: 'preparation' },
+      watchdogFired: false, hardExpired: false, cleanup: 'unstarted', closeSeen: false
+    } });
+    expect(syncRuntime.spawnCount()).toBe(0);
+    expect(fs.existsSync(syncRoot.directory)).toBe(true);
+    const syncWitness = fs.readFileSync(path.join(syncRoot.directory, 'witness.jsonl'), 'utf8');
+    expect(syncWitness).toContain('"stage":"prepare-source","classification":"preparation"');
+    expect(JSON.stringify({ error: syncFailure.message, evidence: syncFailure.isolationEvidence, syncWitness }))
+      .not.toContain(canary);
+    fs.rmSync(syncRoot.directory, { recursive: true, force: true });
+
+    const asyncRoot = snapshotFixtureDirectory();
+    const asyncRuntime = fakeRuntime({ scenarioId: 'public-cli-hook', rootHandle: asyncRoot });
+    const admissionModule = './helpers/delivery-project-closeout-v2-isolation-admission';
+    let asyncIsolation;
+    jest.doMock(admissionModule, () => ({
+      ...jest.requireActual(admissionModule),
+      createPrivateJestConfig: async () => { throw new Error(canary); }
+    }));
+    try {
+      jest.isolateModules(() => {
+        asyncIsolation = require('./helpers/delivery-project-closeout-v2-isolation');
+      });
+      let asyncFailure;
+      try {
+        await asyncIsolation.runOwnedNativeScenario('public-cli-hook', asyncRuntime.dependencies);
+      } catch (error) { asyncFailure = error; }
+      expect(asyncFailure).toMatchObject({ isolationEvidence: {
+        validationFailure: { stage: 'prepare-jest-config', classification: 'preparation' },
+        watchdogFired: false, hardExpired: false, cleanup: 'unstarted', closeSeen: false
+      } });
+      expect(asyncRuntime.spawnCount()).toBe(0);
+      expect(fs.existsSync(asyncRoot.directory)).toBe(true);
+      const asyncWitness = fs.readFileSync(path.join(asyncRoot.directory, 'witness.jsonl'), 'utf8');
+      expect(asyncWitness).toContain('"stage":"prepare-jest-config","classification":"preparation"');
+      expect(JSON.stringify({ error: asyncFailure.message, evidence: asyncFailure.isolationEvidence, asyncWitness }))
+        .not.toContain(canary);
+    } finally {
+      jest.dontMock(admissionModule);
+      fs.rmSync(asyncRoot.directory, { recursive: true, force: true });
+    }
   });
 
   test('never-CLOSE, stalled termination, unknown groups, and failed confirmed runs all retain evidence', async () => {

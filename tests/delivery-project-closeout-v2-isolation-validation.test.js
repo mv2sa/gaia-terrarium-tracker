@@ -2,7 +2,7 @@
 
 const path = require('path');
 const isolation = require('./helpers/delivery-project-closeout-v2-isolation');
-const { runStage } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
+const { runStage, safeFailureEvidence } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
 
 const scenarioId = 'public-cli-hook';
 const sourcePath = path.join(path.resolve(__dirname, '..'), isolation.SOURCE_RELATIVE);
@@ -95,5 +95,85 @@ describe('owned-result validation diagnostics', () => {
     const persisted = JSON.stringify({ evidence: isolation.safeEvidenceForTest(state), events });
     expect(persisted).not.toContain(sentinel);
     expect(persisted).not.toMatch(/"(?:message|stack|stdout|output|error|data)"\s*:/iu);
+  });
+
+  test('preparation failure metadata is restricted to registered fixed stages', () => {
+    const canary = 'PRIVATE_PREPARATION_CANARY:/private/source/path';
+    const state = { validationFailure: { stage: 'prepare-jest-config', classification: 'preparation',
+      message: canary, stack: canary, cause: canary } };
+    expect(safeFailureEvidence(state)).toEqual({ validationFailure: {
+      stage: 'prepare-jest-config', classification: 'preparation'
+    } });
+    expect(JSON.stringify(safeFailureEvidence(state))).not.toContain(canary);
+
+    state.validationFailure = { stage: 'prepare-arbitrary-value', classification: 'preparation', message: canary };
+    expect(safeFailureEvidence(state)).toEqual({});
+    expect(() => runStage(state, 'prepare-arbitrary-value', 'preparation', () => undefined))
+      .toThrow('Owned validation stage is invalid.');
+    expect(safeFailureEvidence(state)).toEqual({});
+  });
+
+  test('reads changing synchronous preparation classification metadata once', () => {
+    const canary = 'PRIVATE_PREPARATION_CANARY:/private/source/path';
+    const events = [], state = failureState(events), original = new Error('private failure');
+    let reads = 0, caught;
+    Object.defineProperty(original, 'validationClassification', {
+      get() { reads++; return reads === 1 ? 'preparation' : canary; }
+    });
+
+    try { runStage(state, 'prepare-source', 'preparation', () => { throw original; }); }
+    catch (error) { caught = error; }
+
+    expect(reads).toBe(1);
+    expect(caught).toBe(original);
+    expect(safeFailureEvidence(state)).toEqual({ validationFailure: {
+      stage: 'prepare-source', classification: 'preparation'
+    } });
+    expect(events).toEqual([expect.objectContaining({ kind: 'validation-failure',
+      stage: 'prepare-source', classification: 'preparation' })]);
+    expect(JSON.stringify({ evidence: safeFailureEvidence(state), events })).not.toContain(canary);
+  });
+
+  test('reads changing awaited asynchronous preparation classification metadata once', async () => {
+    const canary = 'PRIVATE_PREPARATION_CANARY:/private/source/path';
+    const events = [], state = failureState(events), original = new Error('private failure');
+    let reads = 0;
+    Object.defineProperty(original, 'validationClassification', {
+      get() { reads++; return reads === 1 ? 'preparation' : canary; }
+    });
+
+    let caught;
+    try {
+      await runStage(state, 'prepare-jest-config', 'preparation', async () => { throw original; });
+    } catch (error) { caught = error; }
+
+    expect(reads).toBe(1);
+    expect(caught).toBe(original);
+    expect(safeFailureEvidence(state)).toEqual({ validationFailure: {
+      stage: 'prepare-jest-config', classification: 'preparation'
+    } });
+    expect(events).toEqual([expect.objectContaining({ kind: 'validation-failure',
+      stage: 'prepare-jest-config', classification: 'preparation' })]);
+    expect(JSON.stringify({ evidence: safeFailureEvidence(state), events })).not.toContain(canary);
+  });
+
+  test('falls back to the fixed preparation classification when metadata access throws', async () => {
+    const events = [], state = failureState(events), original = new Error('private failure');
+    let reads = 0, caught;
+    Object.defineProperty(original, 'validationClassification', {
+      get() { reads++; throw new Error('metadata getter failure'); }
+    });
+
+    try {
+      await runStage(state, 'prepare-coverage-provider', 'preparation', async () => { throw original; });
+    } catch (error) { caught = error; }
+
+    expect(reads).toBe(1);
+    expect(caught).toBe(original);
+    expect(safeFailureEvidence(state)).toEqual({ validationFailure: {
+      stage: 'prepare-coverage-provider', classification: 'preparation'
+    } });
+    expect(events).toEqual([expect.objectContaining({ kind: 'validation-failure',
+      stage: 'prepare-coverage-provider', classification: 'preparation' })]);
   });
 });

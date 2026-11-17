@@ -1,11 +1,11 @@
 ---
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
-status: active
+status: paused
 availability: "partial"
-availability_note: "3.16.26 image published; live app remains 3.16.25 after a WAL stability refusal. Live targets and recovery remain held."
-current: "Frozen reviewed C12/Keeper source is transferred to Deployment efficiency; representative C12 qualification remains capacity-blocked."
-next: "Complete one reviewed combined source gate and authorized delivery; retain representative C12, C20 and all live-operation holds."
+availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. Representative qualification and live targets remain held."
+current: "Reviewed C12/Keeper tooling is merged in PR #1105; representative C12 remains unexecuted and capacity-blocked."
+next: "Deliver this tracker in the approved shared full-successor candidate; retain representative C12, C20 and all live-operation holds."
 updated: "2026-11-17"
 ---
 
@@ -11586,3 +11586,30 @@ This refresh binds the corrected helper and combined dependency inputs; it does 
 earlier calibration record or qualify the still-unexecuted representative workload. All labels remain
 `CALIBRATION_ONLY`, `INCOMPLETE_CALIBRATION` and `DOES_NOT_QUALIFY_C12`. Publication, when gated,
 is source-only; deployment, C20 operations and unrelated holds remain unchanged.
+
+## Reviewed C12 source delivered without qualification substitution (2026-11-17)
+
+The shared Keeper/C12/delivery candidate is merged by PR #1105 as
+`b85c6a323cd1b2ee85aea756d542575b0480a4c3`, tree `aa32c32e`, after the exact 43-command
+full gate and actual receipt-bound independent review. Remote merge/tree/sole-parent identity and the
+automatic registered native anchor are independently verified. Original archives, frozen source
+checkout, historical failures and the untouched Keeper recovery source remain preserved.
+
+The representative C12 pair is still **unexecuted/capacity-blocked**. Existing calibration is
+calibration only; there is no automatic retry, partitioning or limit relaxation. Restic adapter and
+inspector, C12-a preparation and portable-recovery quotas are unchanged. Prior image publication and
+the WAL-refused live delivery remain historical facts; no new image, restart, live migration,
+provider/credential/data operation or C20 authority is granted by source publication.
+
+The administrative reservation candidate passes its real eight-command profile and checker
+qualification but its real v4-hook push has an unknown outcome with retained ownership. Read-only
+reconciliation remains inconclusive. This source-operation hold blocks ordinary administrative
+publication across the repository/master scope; it does not undo PR #1105 or establish representative
+qualification. No supported narrow recovery revives frozen R.
+
+The Owner authorizes separate full-qualified successor preparation. This existing tracker update and
+its exact generated index are included in that shared candidate rather than a separate closeout PR.
+The new candidate's full gate and independent exact-receipt review remain required; recovery effects
+still require approval of the exact native plan. Any successful successor preserves the unknown
+predecessor and does not revive F's narrow reservation lineage. No successor acceptance, publication,
+recovery success or new live authority is claimed here.

@@ -10,6 +10,7 @@ const { runDeliveryHookEntry } = require('../scripts/delivery/delivery-hook-entr
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { receiptStore, reusableReceipt, bootId } = require('../scripts/local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../scripts/local-ci/command-manifest');
+const { boundedCommand } = require('../scripts/delivery/source-command');
 
 const identity = {
   ...process.env,
@@ -27,7 +28,8 @@ const pin = { repo: 'owner/repo', head, tree, branch: 'topic', base: 'master', b
 function createTestHookEntryRunner(worktreeDir, injectedGate, injectedError, expectedBarePath) {
   const runnerScriptPath = path.join(worktreeDir, `test-hook-runner-${Date.now()}-${Math.random().toString(36).slice(2)}.js`);
   const fixturePath = path.join(worktreeDir, `test-gate-fixture-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
-  fs.writeFileSync(fixturePath, JSON.stringify({ gate: injectedGate, error: injectedError, expectedBarePath }), { mode: 0o600 });
+  fs.writeFileSync(fixturePath, JSON.stringify({ gate: injectedGate, error: injectedError,
+    hasError: injectedError !== null, expectedBarePath }), { mode: 0o600 });
 
   const hookEntryModule = path.resolve(__dirname, '../scripts/delivery/delivery-hook-entry.js');
   const gateReceiptModule = path.resolve(__dirname, '../scripts/local-ci/gate-receipt.js');
@@ -68,7 +70,7 @@ async function main() {
   }
 
   const runPrePushImpl = async () => {
-    if (fixture.error) throw new Error(fixture.error);
+    if (fixture.hasError) throw fixture.error;
     return { ok: true, tree: fixture.gate.candidateTree, gate: fixture.gate };
   };
 
@@ -98,7 +100,7 @@ main().then(() => process.exit(0)).catch(err => {
   return runnerScriptPath;
 }
 
-function makePreparePrivateHook(runnerScriptPath) {
+function makePreparePrivateHook(runnerScriptPath, onSetup = () => {}) {
   return function preparePrivateHookImpl(opts) {
     const setup = preparePrivateHook(opts);
     const nodeBin = opts.fsImpl?.realpathSync(process.execPath) || process.execPath;
@@ -109,6 +111,7 @@ function makePreparePrivateHook(runnerScriptPath) {
       `exec '${nodeBin}' '${runnerScriptPath}' --descriptor '${setup.descriptorPath}' "$@"\n`
     ].join('\n');
     fs.writeFileSync(path.join(setup.hooksPath, 'pre-push'), launcherScript, { mode: 0o700 });
+    onSetup(setup);
     return setup;
   };
 }
@@ -254,12 +257,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
     const commandWrap = {
       git: async args => {
         const adapted = args.map(arg => arg === 'origin' ? originUrl : arg);
-        return execFileSync('/usr/bin/git', adapted, {
-          cwd: worktreeDir,
-          env: identity,
-          encoding: 'utf8',
-          stdio: ['pipe', 'pipe', 'pipe']
-        }).trim();
+        return boundedCommand('/usr/bin/git', adapted, { cwd: worktreeDir, env: identity });
       },
       gh: async () => '{}'
     };
@@ -328,8 +326,9 @@ describe('real Git push execution against bare remote with verified hook', () =>
 
     receiptStore(worktreeDir).publish(receipt);
 
-    const runnerScript = createTestHookEntryRunner(worktreeDir, null, 'Simulated gate failure', bareRemoteDir);
-    const preparePrivateHookImpl = makePreparePrivateHook(runnerScript);
+    const runnerScript = createTestHookEntryRunner(worktreeDir, null, false, bareRemoteDir);
+    let privateHook;
+    const preparePrivateHookImpl = makePreparePrivateHook(runnerScript, setup => { privateHook = setup; });
 
     const remoteMock = jest.fn(async ({ endpoint }) => {
       if (endpoint.includes('/git/ref/heads/master')) return { object: { sha: realBase } };
@@ -339,12 +338,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
     const commandWrap = {
       git: async args => {
         const adapted = args.map(arg => arg === 'origin' ? originUrl : arg);
-        return execFileSync('/usr/bin/git', adapted, {
-          cwd: worktreeDir,
-          env: identity,
-          encoding: 'utf8',
-          stdio: ['pipe', 'pipe', 'pipe']
-        }).trim();
+        return boundedCommand('/usr/bin/git', adapted, { cwd: worktreeDir, env: identity });
       },
       gh: async () => '{}'
     };
@@ -364,6 +358,16 @@ describe('real Git push execution against bare remote with verified hook', () =>
 
     const result = await api.push({ pin: realPin });
     expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ outcome: 'unknown', lockState: 'retained', cleanupUncertain: false });
+    const operation = createSourceJournal({ commonDir }).read(result.operationId);
+    expect(operation.phases.at(-1)).toMatchObject({
+      phase: 'terminal',
+      data: { diagnosticVersion: 1, failureBoundary: 'effect', hookStage: 'pre-push',
+        commandStop: 'none', commandClose: 'seen', commandExitCode: expect.any(Number) }
+    });
+    expect(operation.phases.at(-1).data.commandExitCode).toBeGreaterThan(0);
+    expect(JSON.stringify(operation)).not.toContain('Test runner hook failure');
+    expect(fs.existsSync(privateHook.hooksPath)).toBe(false);
 
     const checkRemote = spawnSync('/usr/bin/git', ['rev-parse', '--verify', 'refs/heads/topic'], {
       cwd: bareRemoteDir,

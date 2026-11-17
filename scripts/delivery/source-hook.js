@@ -8,6 +8,7 @@ const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-wri
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
 const { validateHookReadiness } = require('./hook-readiness');
 const { ADMIN_CLASSES, PROJECT_CLOSEOUT_V2_CLASS, RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
+const { hookFailureDocument, validateHookFailureDocument } = require('./source-failure-diagnostic');
 
 const DESCRIPTOR_KEYS = Object.freeze(['version', 'operationId', 'requestIdentity', 'destination', 'branch', 'head', 'tree', 'base',
   'baseOid', 'runId', 'fingerprint', 'expectedRemoteOid', 'designReviewed', 'witnessPath']);
@@ -154,6 +155,66 @@ function writeHookWitness(witnessPath, data, io = fs) {
   try { io.linkSync(temporary, witnessPath); io.unlinkSync(temporary); fsyncDirectory(io, path.dirname(witnessPath)); }
   catch (error) { try { io.unlinkSync(temporary); } catch (_) {} throw error; }
 }
+function writeHookFailureDiagnostic({ descriptor, descriptorPath, hookStage, fsImpl: io = fs } = {}) {
+  const validated = validateDescriptor(descriptor);
+  if (descriptorPath && path.dirname(descriptorPath) !== path.dirname(validated.witnessPath)) {
+    refuse('Hook artifact scope mismatch.');
+  }
+  const failurePath = path.join(path.dirname(validated.witnessPath), 'failure.json');
+  const document = hookFailureDocument({ operationId: validated.operationId,
+    requestIdentity: validated.requestIdentity, hookStage });
+  if (!document) refuse('Hook failure diagnostic is invalid.', 'push');
+  const bytes = Buffer.from(JSON.stringify(document));
+  if (bytes.length > 2048) refuse('Hook failure diagnostic exceeds bound.', 'push');
+  writeExclusive(failurePath, bytes, 0o600, io);
+  return failurePath;
+}
+function readPrivateFailure(file, io) {
+  try {
+    const directory = path.dirname(file);
+    safePrivateDirectory(directory, io);
+    if (io.realpathSync(file) !== file) return null;
+    const before = io.lstatSync(file);
+    if (before.isSymbolicLink() || !before.isFile() || before.uid !== process.getuid()
+        || (before.mode & 0o777) !== 0o600 || before.nlink !== 1 || before.size < 1 || before.size > 2048) return null;
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+    const fd = io.openSync(file, flags);
+    let bytes;
+    try {
+      const opened = io.fstatSync(fd);
+      if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino ||
+          opened.uid !== process.getuid() || (opened.mode & 0o777) !== 0o600 ||
+          opened.nlink !== 1 || opened.size !== before.size || opened.size < 1 || opened.size > 2048) return null;
+      bytes = Buffer.alloc(2049);
+      let offset = 0;
+      while (offset <= 2048) {
+        const count = io.readSync(fd, bytes, offset, 2049 - offset, null);
+        if (count === 0) break;
+        offset += count;
+      }
+      const after = io.fstatSync(fd), pathAfter = io.lstatSync(file);
+      if (io.realpathSync(file) !== file) return null;
+      if (offset !== before.size || after.dev !== opened.dev || after.ino !== opened.ino ||
+          after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs ||
+          pathAfter.dev !== before.dev || pathAfter.ino !== before.ino || pathAfter.size !== before.size ||
+          pathAfter.mtimeMs !== before.mtimeMs || pathAfter.ctimeMs !== before.ctimeMs) return null;
+      bytes = bytes.subarray(0, offset);
+    } finally { io.closeSync(fd); }
+    if (bytes.length !== before.size || bytes.length > 2048 || !Buffer.from(bytes.toString('utf8')).equals(bytes)) return null;
+    const text = bytes.toString('utf8'), value = JSON.parse(text);
+    if (JSON.stringify(value) !== text) return null;
+    return value;
+  } catch (_) { return null; }
+}
+function readHookFailureDiagnostic({ descriptor, descriptorPath, fsImpl: io = fs } = {}) {
+  try {
+    const validated = validateDescriptor(descriptor);
+    if (descriptorPath && path.dirname(descriptorPath) !== path.dirname(validated.witnessPath)) return null;
+    const failurePath = path.join(path.dirname(validated.witnessPath), 'failure.json');
+    const value = readPrivateFailure(failurePath, io);
+    return validateHookFailureDocument(value, validated);
+  } catch (_) { return null; }
+}
 function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acceptanceIdentity, fsImpl: io = fs }) {
   let witness;
   try { witness = readPrivate(witnessPath, io); } catch (_) { refuse('Hook witness not found or unsafe.', 'push'); }
@@ -179,4 +240,5 @@ module.exports = { posixQuote, normalizeReviewAssertions, reviewAssertionsToEnv,
   preparePrivateHook, writeHookWitness, verifyHookWitness, DESCRIPTOR_KEYS, WITNESS_KEYS,
   ADMIN_DESCRIPTOR_KEYS, ADMIN_WITNESS_KEYS, PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS,
   PROJECT_CLOSEOUT_V2_WITNESS_KEYS, RELEASE_RESERVATION_V2_DESCRIPTOR_KEYS,
-  RELEASE_RESERVATION_V2_WITNESS_KEYS, validateDescriptor, readPrivate };
+  RELEASE_RESERVATION_V2_WITNESS_KEYS, validateDescriptor, readPrivate,
+  writeHookFailureDiagnostic, readHookFailureDiagnostic };

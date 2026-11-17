@@ -3,9 +3,9 @@ project: "Pipeline Strengthening"
 description: "Reliable native qualification, narrow reservation admission and measured delivery performance."
 status: active
 availability: "not-applicable"
-availability_note: "Existing tooling is merged; integrated optimizations await full acceptance. Capture and live-operation holds remain."
-current: "All Reports cases pass; the four-line fixture-clock repair passes 41 focused tests and independent review. Exact acceptance remains outstanding."
-next: "Complete exact combined acceptance and source delivery; retain C20 recognition, representative C12, capture and live-operation holds."
+availability_note: "Reviewed optimizations and native qualification are delivered; the real v4 push remains unresolved. Capture and live holds remain."
+current: "Owner authorized source qualification and handoff preparation for reviewed diagnostics and shared closeouts; both prior pushes remain unknown."
+next: "Qualify one integrated candidate and bind its terminal review, then seek exact native-plan approval. Preserve both incidents and all operational holds."
 updated: "2026-11-17"
 ---
 
@@ -2403,3 +2403,157 @@ merged, clean CI-owned branches/worktree and settled successful scratch; no forc
 The project is paused because this CI slice has no remaining implementation work and the remaining
 quiet-window/operational work is separately held. Source delivery is not deployment or Owner
 acceptance of those unrelated operations.
+
+## Genuine source handoff achieved; bounded full-successor preparation (2026-11-17)
+
+The exact combined candidate passes full-gate run `e063d2b5-8d74-4a1d-a2bd-9cd6c457e1a9`
+(43 commands; 23,557 Node tests and coverage; six Reports cases; browser and all four visual gates).
+Actual terminal independent review is exported through the official API and natively packaged.
+PR #1105 merges source F `b85c6a323cd1b2ee85aea756d542575b0480a4c3`, tree `aa32c32e`,
+sole parent `b455b2ad`; both remote and local immutable proof are verified.
+`anchorHandoff.status` is `registered`, anchor
+`c7fe39c137c22be8cce28877bc163b7d6c0c5f91fa5c572e3f61a13abacbeeeb`.
+The originating receipt, review, toolset and source context remain preserved.
+
+A separate clean child candidate R `f7863f715c987f09b3839ca518b6f2991e224621`, tree `1d3a0868`,
+appends only canonical version `3.16.27` at revision F, preserving all preceding ledger bytes.
+Real post-merge checker qualification
+`87849be31a0494152504f6a12cddeb2bf1b535eed062356eaa2399bd347ef9b2`
+and the eight-command reservation-v2 profile pass. Evidence
+`0b263278589fc12539f0fb7bd1361cb315e8a92bfc764441e244298a1247da03`,
+run `91903550-75ac-4f73-9b58-a2c86b576fb7`, retains false full-run/receipt/authority flags.
+Selected source inspection and actual exact-evidence independent review/package pass.
+
+The first actual v4-hook source push, operation `733ed233a4508635fe72bde8d6f3c47a`, ends
+`unknown` with a retained lock and blocked handoff. At read-only observation the branch is absent and
+master remains F, while official reconciliation reports unknown/inconclusive/unproven. No retry,
+unlock, owner-record change or evidence rebinding is performed. The real v4 push/PR/merge and lineage
+exhaustion are **not** claimed complete. The retained repository/master scope blocks ordinary source
+publication of fixes and tracker closeouts as well as R.
+
+Current tooling offers no narrow reservation-v2 recovery, successor-operation or after-operation
+continuation for frozen R. The Owner separately authorizes preparation of a new-branch,
+full-qualified/reviewed successor. The original ledger append and the three already-owed tracker
+closeouts with their exact generated index share one full-gated candidate, avoiding three additional
+closeout PR cycles. No implementation, harness, gate relaxation or recovery-policy extension is added.
+The native read-only current-push termination preflight passes `absent-same-boot-v1` without changing
+the incident evidence. Final plan generation still rechecks that proof and all exact bindings.
+The successor's full acceptance and terminal review remain required, and recovery effects require
+fresh Owner approval of its exact inert native plan. Any successful recovery preserves the unknown
+predecessor and does not revive F's narrow lineage. Preparation is not recovery or publication success.
+
+The bounded cross-process code review finds no proven causal bug. The positive helper is in-process
+with injected candidate capture, not a generated-launcher/default-toolset/supervision proof. Missing
+durable child stderr/cause prevents attribution; the elapsed duration alone is not timeout evidence.
+No speculative production patch or broader native campaign is substituted for causal proof.
+
+The 5-to-3 physical-read equivalence fixture and the single annual before/after observation remain
+valid evidence, not annual byte parity or a generalized timing guarantee. Runtime C20 pins/current
+care refusals, C12 representative capacity, capture boundaries and all live-operation holds remain.
+
+## Successor diagnostic closeout and complete Node-stage evidence (2026-11-17)
+
+Two full-gate attempts on the original five-path successor tree `3ff325f3` fail without acceptance.
+Run `ddb238dd-bdaf-4897-be3f-be11ea9be320` records one native-closeout work-watchdog failure;
+run `1efce655-2a9e-40ca-ac9d-ff1c901d1ccf` records two pre-child
+`admission-validation-failed` refusals. Both are terminal with clean cleanup and no receipt. Their
+failure bundles remain preserved. The first run's later shell-restart notice does not establish
+restart causality; the second failure is not another watchdog event.
+
+Independent review localizes the second refusal to preparation, where the helper discarded its
+underlying error. The bounded correction extends the existing test-only diagnostic with fixed
+preparation-stage/classification evidence, including awaited rejection. It retains the same
+fail-closed outcome and discloses no arbitrary error message, stack, cause, path or environment.
+Review also finds a double-read classification getter that could leak raw text into the witness;
+the corrected code reads once and allowlists that exact value. Narrow independent re-review approves
+the correction. These changes supersede the earlier preparation-only description above: five existing
+test/helper files change, but application code, delivery/recovery policy and dependency inputs do not.
+
+Two missing-stage RED assertions and two changing-getter RED assertions fail against the respective
+old helper bytes in disposable snapshots. Restored code passes all 31 owning cases. An existing
+four-file registered native cohort passes all 35 cases, including both native scenarios, on tree
+`c51c9723`. It publishes no full-run receipt or authority. Subsequent mechanical moves into existing
+validation and coverage-test files preserve both function bodies and the entire moved testcase
+byte-for-byte, retain all 31 cases, and remove both newly introduced soft-size warnings.
+Work, hard and Jest budgets remain `280000`, `299000` and `300000` milliseconds; worker counts,
+admission guards, source/dependency integrity, coverage and capture fences are unchanged.
+
+The complete ordinary Node-stage workflow then passes on actual source tree
+`49cd8200db93f0310de68a22038a4596cfcf8894`: 31 owning tests, size/hygiene/JavaScript lint,
+23,562 Node tests with backend/expanded coverage, and all six Reports cases. The native-closeout
+suite passes in 264.577 seconds. This uses normal `npm run ci:node`, real heavy-run admission and a
+physically materialized controlled checkout, not a test exclusion or a relaxed resource limit.
+Its process group is absent, snapshot removal is confirmed after integrity verification, and the
+original incident evidence remains byte-preserved. The snapshot's ordinary summary names comparison
+base F; its saved candidate and integrity checks bind the tested working tree to `49cd8200`, not to
+an accepted successor commit.
+
+This pass ends the diagnostic branch: no additional small-cohort replay is required. It does not
+retrospectively prove either historical failure's cause, establish full-pipeline contention safety,
+or supply a complete full-gate receipt. The final documented candidate still requires its exact full
+gate and actual receipt-bound terminal review before inert native plan generation. Fresh approval of
+that exact plan remains mandatory before any recovery effect. Unknown R, F's exhausted narrow
+lineage, representative C12 capacity, C20 pins, capture decisions and all operational holds remain.
+
+## Qualified successor remains blocked; diagnostic-only repair (2026-11-17)
+
+Successor `dbe0e811593947a1c205ecf15f45832179c76917`, tree
+`1160fc0b847df5731f8c5ce1291782f2701363c7`, passes all 43 exact commands in run
+`5c8a2a80-a63b-4171-8602-8e30cdda084c`, including 23,562 Node tests, coverage, six Reports
+cases, browser checks and all four visual commands. Actual receipt-bound independent terminal review,
+native review packaging and exact source inspection pass. This qualifies the source candidate; it
+does not establish publication or retrospectively explain either prior failed gate.
+
+After fresh exact Owner approval, one native recovery push transfers generation 207 to 208 and ends
+unknown as `cb299a1c2e3813dee08a6b5a127d6888`. Its approval is consumed and successor ownership
+remains current and blocked. Official read-only reconciliation remains unknown/inconclusive/unproven.
+The new ref is absent at observation and master remains F; neither observation proves no past effect.
+Original operation `733ed233a4508635fe72bde8d6f3c47a` remains historical unknown with its raw
+evidence preserved. No retry, unlock, rollback, further successor, PR or merge follows from this result.
+
+The bounded cause review confirms sealed local termination but finds no decisive retained Git/hook
+failure classification. Elapsed duration and the generic remote category are not timeout or network
+proof. The Owner separately authorizes a diagnostic-only repair with focused tests and independent
+review, explicitly not another publication or recovery campaign. Work is isolated from the qualified
+candidate and both incident contexts.
+
+The repair records fixed transport stop/close/exit/signal facts, an operation-bound private hook stage
+collected before cleanup, and explicit terminal lifecycle boundaries. It keeps original failure and
+ownership semantics, strict private-file checks, budgets, guards, record versions and public fallback.
+The contract is in [delivery diagnostics](../features/delivery-diagnostics.md#sanitized-source-failure-retention).
+The local repair passes 216 tests across the five owning suites, including real bounded transport
+through the disposable hook child, cleanup and terminal journal read. All seven scoped checks pass:
+JavaScript/Markdown lint, size, test hygiene, architecture, dead code and complexity. Independent
+read-only review approves source tree `e6c8feff7c5bf6b62a7d3e30cffe1da6a4452432` against that
+actual focused evidence. Owned scratch cleanup and unchanged incident-operation bytes are verified.
+The final tracker/index closeout changes documentation only; reviewed code and tests are unchanged.
+This completes the separately authorized diagnostic-only scope locally, without a commit, full gate,
+source publication, deployment or reconstruction of either historical cause. All original source,
+receipts, reviews, archives, native evidence, current C20 pins, representative C12 capacity and other
+operational holds remain preserved.
+
+## Source qualification and handoff preparation resumed (2026-11-17)
+
+After the diagnostic-only local closeout, the Owner authorizes continued qualification and source
+handoff preparation. The existing diagnostic branch also retains the original ledger append and
+three shared tracker closeouts, avoiding separate full-gate candidates. The preserved diagnostic
+patch, focused acceptance and independent review remain unchanged; only truthful resumption
+documentation is added before the final integrated candidate is frozen.
+
+Fresh read-only native preflight confirms current operation
+`cb299a1c2e3813dee08a6b5a127d6888` is eligible under `absent-same-boot-v1`, with incident bytes
+unchanged. The new branch must acquire its own complete exact-candidate acceptance and actual
+receipt-bound terminal review before generating an inert plan. Preflight and preparation grant no
+source effect: a later, separately approved exact native plan remains mandatory for one recovery
+push. Both prior outcomes remain unknown; no predecessor replay, ref rewrite, lock clearing, evidence
+rebinding or raw-Git bypass is authorized. C12 representative capacity, C20 pins, capture decisions
+and every deployment, image, restart, migration, provider, credential and data hold remain unchanged.
+
+The first resumed exact gate on `fe507df4e4bdc234b573d099320385f2c182324d` fails as run
+`0a15044c-55c4-472b-a497-a31a23766cc8`, with clean terminal cleanup and no receipt. Its sole
+Node failure is the existing snapshot-mask fixture, whose deliberately copied source list omits the
+new diagnostic leaf now required by `source-hook.js`. Invoking that unchanged fixture reproduces the
+specific missing-module failure. Adding only that file to its copy list makes the owning test pass;
+its umask, mode, private-hook, integrity and cleanup assertions remain unchanged. This is a test-fixture
+dependency correction, not evidence about either historical push's cause. The failed gate and original
+candidate remain preserved; the corrected integrated candidate still needs complete exact acceptance.

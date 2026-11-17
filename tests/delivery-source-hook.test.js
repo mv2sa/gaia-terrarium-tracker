@@ -8,7 +8,9 @@ const {
   verifyInstalledRepositoryHook,
   preparePrivateHook,
   writeHookWitness,
-  verifyHookWitness
+  verifyHookWitness,
+  writeHookFailureDiagnostic,
+  readHookFailureDiagnostic
 } = require('../scripts/delivery/source-hook');
 const {
   HOOK_CODES,
@@ -18,6 +20,82 @@ const {
 const { runDeliveryHookEntry } = require('../scripts/delivery/delivery-hook-entry');
 const { receiptStore, reusableReceipt, bootId } = require('../scripts/local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../scripts/local-ci/command-manifest');
+const { validateHookFailureDocument } = require('../scripts/delivery/source-failure-diagnostic');
+
+test('operation-bound private failure document is closed, bounded and rejects unsafe artifacts', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-failure-'));
+  fs.chmodSync(directory, 0o700);
+  const descriptor = { version: 1, operationId: 'a'.repeat(32), requestIdentity: 'b'.repeat(64),
+    destination: 'owner/repo:refs/heads/topic', branch: 'topic', head: 'c'.repeat(40),
+    tree: 'd'.repeat(40), base: 'master', baseOid: 'e'.repeat(40), runId: 'run',
+    fingerprint: 'f'.repeat(64), expectedRemoteOid: '0'.repeat(40), designReviewed: false,
+    witnessPath: path.join(directory, 'witness.json') };
+  const descriptorPath = path.join(directory, 'descriptor.json');
+  try {
+    expect(() => writeHookFailureDiagnostic({ descriptor, descriptorPath: path.join(os.tmpdir(), 'foreign', 'descriptor.json'),
+      hookStage: 'pre-push' })).toThrow();
+    expect(fs.existsSync(path.join(directory, 'failure.json'))).toBe(false);
+    writeHookFailureDiagnostic({ descriptor, descriptorPath, hookStage: 'pre-push' });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toMatchObject({ hookStage: 'pre-push' });
+    expect(readHookFailureDiagnostic({ descriptor: { ...descriptor, operationId: '9'.repeat(32) }, descriptorPath })).toBeNull();
+    expect(validateHookFailureDocument(new Proxy({}, { ownKeys() { throw new Error('CANARY'); } }), descriptor)).toBeNull();
+    fs.chmodSync(path.join(directory, 'failure.json'), 0o640);
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.chmodSync(path.join(directory, 'failure.json'), 0o600);
+    fs.writeFileSync(path.join(directory, 'failure.json'), 'x'.repeat(2049), { mode: 0o600 });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.unlinkSync(path.join(directory, 'failure.json'));
+    fs.writeFileSync(path.join(directory, 'target'), '{}', { mode: 0o600 });
+    fs.symlinkSync(path.join(directory, 'target'), path.join(directory, 'failure.json'));
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.unlinkSync(path.join(directory, 'failure.json'));
+    fs.writeFileSync(path.join(directory, 'failure.json'), Buffer.from([0xff]), { mode: 0o600 });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.writeFileSync(path.join(directory, 'failure.json'), '{}', { mode: 0o600 });
+    fs.linkSync(path.join(directory, 'failure.json'), path.join(directory, 'second-link'));
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.unlinkSync(path.join(directory, 'failure.json'));
+    fs.unlinkSync(path.join(directory, 'second-link'));
+    const fifo = path.join(directory, 'failure.json');
+    execFileSync('/usr/bin/mkfifo', [fifo]);
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath })).toBeNull();
+    fs.unlinkSync(fifo);
+    fs.writeFileSync(fifo, JSON.stringify({ version: 1, kind: 'hook-failure', operationId: descriptor.operationId,
+      requestIdentity: descriptor.requestIdentity, hookStage: 'pre-push' }), { mode: 0o600 });
+    const raceFs = new Proxy(fs, { get(target, key) {
+      if (key === 'readSync') return (...args) => {
+        fs.appendFileSync(fifo, 'GROWTH_CANARY');
+        return fs.readSync(...args);
+      };
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath, fsImpl: raceFs })).toBeNull();
+    fs.writeFileSync(fifo, JSON.stringify({ version: 1, kind: 'hook-failure', operationId: descriptor.operationId,
+      requestIdentity: descriptor.requestIdentity, hookStage: 'pre-push' }), { mode: 0o600 });
+    const replaceFs = new Proxy(fs, { get(target, key) {
+      if (key === 'readSync') return (...args) => {
+        const displaced = `${fifo}.displaced`;
+        fs.renameSync(fifo, displaced);
+        fs.writeFileSync(fifo, '{}', { mode: 0o600 });
+        return fs.readSync(...args);
+      };
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath, fsImpl: replaceFs })).toBeNull();
+    const foreignFs = new Proxy(fs, { get(target, key) {
+      if (key === 'lstatSync') return file => {
+        const stat = fs.lstatSync(file);
+        return { ...stat, uid: process.getuid() + 1,
+          isSymbolicLink: () => stat.isSymbolicLink(), isFile: () => stat.isFile() };
+      };
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    expect(readHookFailureDiagnostic({ descriptor, descriptorPath, fsImpl: foreignFs })).toBeNull();
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
 
 const IDENTITIES = [
   'fingerprint',
@@ -548,6 +626,40 @@ describe('runDeliveryHookEntry stdin tuples and scope validation', () => {
     expect(seenDesignReviewed).toBe('1');
     expect(process.env.DESIGN_REVIEWED).toBe(originalDesignReviewed);
   });
+
+  test.each([undefined, null, false, 0, ''])('preserves falsy hook rejection %p and publishes stage best-effort', async value => {
+    let caught = Symbol('none');
+    try {
+      await runDeliveryHookEntry({ cwd: tmpDir, descriptorPath,
+        input: `refs/heads/topic ${head} refs/heads/topic ${base}\n`,
+        argv: ['origin', 'https://github.com/owner/repo.git'],
+        runPrePushImpl: () => Promise.reject(value), receiptStoreImpl: store,
+        reusableReceiptImpl: reusableReceipt });
+    } catch (error) { caught = error; }
+    expect(caught).toBe(value);
+    expect(JSON.parse(fs.readFileSync(path.join(tmpDir, 'failure.json'), 'utf8'))).toMatchObject({
+      operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity, hookStage: 'pre-push'
+    });
+    expect(fs.existsSync(descriptor.witnessPath)).toBe(false);
+  });
+
+  test.each(['outgoing-context', 'result', 'acceptance', 'witness'])(
+    'publishes only the fixed local hook stage for %s failure', async stage => {
+      const input = stage === 'outgoing-context' ? 'invalid tuple\n' : `refs/heads/topic ${head} refs/heads/topic ${base}\n`;
+      const validGate = { success: true, candidateTree: tree, runId: 'run-1', fingerprint: fp, verifiedCandidate: fullCandidate };
+      if (stage === 'witness') fs.writeFileSync(descriptor.witnessPath, 'already exists', { mode: 0o600 });
+      let caught = false;
+      try {
+        await runDeliveryHookEntry({ cwd: tmpDir, descriptorPath, input,
+          argv: ['origin', 'https://github.com/owner/repo.git'],
+          runPrePushImpl: async () => stage === 'result' ? { ok: false } : { ok: true, tree, gate: validGate },
+          receiptStoreImpl: stage === 'acceptance' ? () => ({ read: () => null }) : store,
+          reusableReceiptImpl: reusableReceipt });
+      } catch (_) { caught = true; }
+      expect(caught).toBe(true);
+      expect(JSON.parse(fs.readFileSync(path.join(tmpDir, 'failure.json'), 'utf8')).hookStage).toBe(stage);
+    }
+  );
 
   test('accepts OID source push tuple with matching destination ref and writes witness', async () => {
     const input = `${head} ${head} refs/heads/topic ${base}\n`;

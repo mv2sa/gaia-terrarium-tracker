@@ -6,6 +6,13 @@ const STAGE_CLASSIFICATIONS = Object.freeze({
   'summary-validation': Object.freeze(['malformed-summary', 'file-identity', 'raw-fields', 'exact-case']),
   'child-witness': Object.freeze(['child-witness']),
   'source-identity': Object.freeze(['source-identity']),
+  'prepare-root': Object.freeze(['preparation']),
+  'prepare-source': Object.freeze(['preparation']),
+  'prepare-runtime': Object.freeze(['preparation']),
+  'prepare-directories': Object.freeze(['preparation']),
+  'prepare-jest-config': Object.freeze(['preparation']),
+  'prepare-coverage-provider': Object.freeze(['preparation']),
+  'prepare-admission': Object.freeze(['preparation']),
   'source-config': Object.freeze(['source-config']),
   'eligible-manifest': Object.freeze(['eligible-manifest']),
   'loaded-manifest': Object.freeze(['loaded-manifest']),
@@ -37,18 +44,54 @@ function runStage(state, stage, fallbackClassification, operation) {
   if (!allowed || !allowed.includes(fallbackClassification) || typeof operation !== 'function') {
     throw new Error('Owned validation stage is invalid.');
   }
-  try { return operation(); }
-  catch (error) {
+  state.currentValidationStage = stage;
+  const recordFailure = error => {
     let classification = fallbackClassification;
     try {
-      if (allowed.includes(error?.validationClassification)) classification = error.validationClassification;
+      const proposedClassification = error?.validationClassification;
+      if (allowed.includes(proposedClassification)) classification = proposedClassification;
     } catch (_) { /* Ignore untrusted error metadata and preserve the original failure. */ }
     const failure = Object.freeze({ stage, classification });
     state.validationFailure = failure;
     try { state.witness?.append({ kind: 'validation-failure', ...failure, monotonicNs: process.hrtime.bigint().toString() }); }
     catch (_) { /* Preserve the original validation failure if evidence cannot be appended. */ }
     throw error;
+  };
+  try {
+    const result = operation();
+    return result && typeof result.then === 'function'
+      ? Promise.resolve(result).catch(recordFailure) : result;
+  } catch (error) {
+    return recordFailure(error);
   }
+}
+
+function safeEvidence(state) {
+  return Object.freeze({ version: 1, scenarioId: state.scenarioId,
+    ...(state.admission ? { sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity } : {}),
+    ...safeFailureEvidence(state),
+    watchdogFired: state.watchdogFired === true, hardExpired: state.hardExpired === true,
+    closeSeen: state.closeSeen === true,
+    bodyComplete: state.bodyComplete === true, scenarioComplete: state.scenarioComplete === true,
+    exitCode: Number.isSafeInteger(state.closeInfo?.code) ? state.closeInfo.code : null,
+    signal: typeof state.closeInfo?.signal === 'string' && /^SIG[A-Z0-9]+$/.test(state.closeInfo.signal)
+      ? state.closeInfo.signal : null,
+    cleanup: state.cleanup || 'unstarted',
+    ...(state.bodyFailure ? { bodyFailure: { ...state.bodyFailure } } : {}),
+    ...(state.fatalCategory ? { fatalCategory: state.fatalCategory } : {}),
+    ...(state.completion.body ? { loadedBoundary: { count: state.completion.body.loadedCount,
+      sha256: state.completion.body.loadedSha256 } } : {}),
+    phaseWitness: state.phases.map(event => ({ ...event })),
+    maskWrites: state.masks.map(event => ({ ...event })),
+    registeredGroupCount: state.groups.size });
+}
+
+function failureFromState(state, reason) {
+  const evidence = safeEvidence(state);
+  const error = new Error(`Owned native scenario ${reason}; safe isolation witness=${JSON.stringify(evidence)}`);
+  error.isolationEvidence = evidence;
+  if (state.child && (!state.closeSeen || state.cleanup !== 'confirmed')) error.cleanupUnknown = true;
+  return error;
 }
 
 function compoundValueEnd(text, start) {
@@ -124,4 +167,4 @@ function decodeJestOutput(output, maxBytes) {
   }
 }
 
-module.exports = { classifiedError, safeFailureEvidence, runStage, decodeJestOutput };
+module.exports = { classifiedError, safeFailureEvidence, runStage, safeEvidence, failureFromState, decodeJestOutput };

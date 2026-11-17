@@ -10,6 +10,7 @@ const { readHistoricalMergeProof } = require('./source-reconcile');
 const { createSourcePushRecoveryStore } = require('./source-push-recovery-store');
 const { createSourceAllocationGuard } = require('./source-allocation-guard');
 const { canonicalBytes } = require('./source-push-recovery-codec');
+const { DIAGNOSTIC_KEYS, assertTerminalFailureData } = require('./source-failure-diagnostic');
 
 const ID = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -49,13 +50,18 @@ function ownerSchema(owner) {
   if (!Number.isSafeInteger(owner.pid) || owner.pid < 1 || !text(owner.boot)
     || !/^\d+$/.test(owner.ticks) || !ID.test(owner.token)) fail();
 }
-function metadata(value) {
-  keys(value, ['number', 'mergedCommit', 'mergedTree', 'parent', 'status', 'remoteId'], []);
+function metadata(value, phase) {
+  keys(value, ['number', 'mergedCommit', 'mergedTree', 'parent', 'status', 'remoteId', ...DIAGNOSTIC_KEYS], []);
   for (const [key, item] of Object.entries(value)) {
     if (key === 'number' || key === 'status') {
       if (!Number.isSafeInteger(item) || item < 1) fail();
-    } else if (['mergedCommit', 'mergedTree', 'parent'].includes(key) ? !oid(item) : !text(item)) fail();
+    } else if (['mergedCommit', 'mergedTree', 'parent'].includes(key)) {
+      if (!oid(item)) fail();
+    } else if (key === 'remoteId') {
+      if (!text(item)) fail();
+    } else if (!DIAGNOSTIC_KEYS.includes(key)) fail();
   }
+  assertTerminalFailureData(value, phase, fail);
 }
 function recordSchema(record) {
   keys(record, ['version', 'operationId', 'kind', 'pin', 'number', 'requestIdentity', 'acceptanceIdentity',
@@ -75,7 +81,7 @@ function recordSchema(record) {
     keys(phase, ['phase', 'data']);
     const index = order.indexOf(phase.phase);
     if (index <= previous || index < 0) fail();
-    previous = index; metadata(phase.data);
+    previous = index; metadata(phase.data, phase.phase);
   }
   if (phases[0].phase !== 'created' || phases[1].phase !== 'authorized'
     || ![null, 'verified', 'rejected', 'unknown'].includes(record.outcome)
@@ -441,7 +447,7 @@ function createSourceJournal(options = {}) {
       if (JSON.stringify(read(operationId)) !== JSON.stringify(record)) fail();
     }
     function transition(phase, data = {}, outcome = record.outcome) {
-      owned(); metadata(data);
+      owned(); metadata(data, phase);
       const next = { ...record, outcome, phases: [...record.phases, { phase, data: clone(data) }] };
       recordSchema(next);
       try { write(file, next); record = next; } catch (error) { poisoned = true; throw error; }

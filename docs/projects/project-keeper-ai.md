@@ -1,11 +1,11 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
-status: active
+status: paused
 availability: "partial"
-availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Frozen reviewed Keeper/C12 source is transferred to Deployment efficiency for one combined candidate; production remains unchanged."
-next: "Finish shared-path reconciliation and reviewed exact-candidate acceptance, then authorized source delivery; retain all operational holds."
+availability_note: "Reviewed provider/care and offline tools are source-merged; production migration, provider qualification and deployment remain held."
+current: "Keeper source is verified and merged in PR #1105; administrative publication awaits the separately approved full-successor preparation."
+next: "Finish the shared successor gate and exact recovery-plan approval; retain separate deployment, migration, provider and C20 holds."
 updated: "2026-11-17"
 ---
 
@@ -5949,3 +5949,30 @@ Gemini request or new physical-device/hardware acceptance was performed in this 
 Reports/Overview observation remains appropriate before separately requested generation/provider
 checks. Original source lanes, the six dirty handoff edits, protected primary splash test and rebase
 backup remain preserved; no broader cleanup or project-resume authority follows from this record.
+
+## Verified source delivery and retained operational holds (2026-11-17)
+
+PR #1105 is merged as `b85c6a323cd1b2ee85aea756d542575b0480a4c3`, with exact accepted tree
+`aa32c32ed7c21f9ad037f0313a1fb2b728126b85` and sole parent `b455b2ad`. Full-gate run
+`e063d2b5-8d74-4a1d-a2bd-9cd6c457e1a9` passes all 43 commands, including 23,557 Node tests
+with backend/expanded coverage, all six Reports cases, browser checks and all four visual commands.
+The actual terminal independent review is retained and natively packaged; remote and local immutable
+merge identities are independently verified. The automatic native source anchor is registered.
+
+Source availability is not deployment, migration, provider qualification or biological acceptance.
+Existing provider/credential/data and operational holds remain. Current C20 pins are unchanged:
+five current care tuples refuse and ten unaffected selections accept.
+
+The separate ledger-only administrative candidate passes genuine post-merge checker qualification and
+all eight reservation commands, without a full receipt. Its first real v4-hook push ends with an
+unknown outcome and retained lock. The remote branch is absent at observation, but official read-only
+reconciliation remains inconclusive; that is not permission to retry or unlock. The retained
+repository/master scope blocks ordinary source publication, not just that reservation branch.
+
+The Owner separately authorizes preparation of a genuinely full-qualified, independently reviewed
+successor on a new branch. This candidate includes the already-owed Keeper, Blue Whale and Pipeline
+tracker/index updates alongside the original ledger append, avoiding three additional closeout PR
+cycles. Its full acceptance, exact terminal review and inert native recovery plan remain required.
+Preparation grants no recovery effect: the exact plan still needs fresh Owner approval. The unknown
+predecessor remains preserved; this path does not revive frozen R or F's narrow reservation lineage.
+No full-successor gate, push, merge, recovery or operational success is claimed by this record.

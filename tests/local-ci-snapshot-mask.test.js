@@ -26,6 +26,7 @@ try {
   fs.writeFileSync(path.join(origin, '.gitignore'), 'node_modules/\n.local-ci-tmp/\n', { mode: 0o644 });
   const repositoryFiles = [
     'scripts/delivery/source-hook.js',
+    'scripts/delivery/source-failure-diagnostic.js',
     'scripts/delivery/delivery-hook-entry.js',
     'scripts/delivery/cli-worker.js',
     'scripts/delivery/review-assertions.js',

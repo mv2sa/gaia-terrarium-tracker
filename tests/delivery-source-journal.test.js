@@ -30,6 +30,33 @@ test('durable ordered lifecycle retains identity and releases only known termina
   expect(store.status()[0]).toMatchObject({ ownerLiveness: 'alive', authority: false });
   expect(begin(store).operationId).not.toBe(handle.operationId);
 });
+test('sanitized failure diagnostics are accepted only on terminal phases', () => {
+  const handle = begin(journal());
+  handle.intent();
+  handle.finish('unknown', { diagnosticVersion: 1, failureBoundary: 'effect',
+    commandStop: 'timeout', commandClose: 'unconfirmed' });
+  expect(journal().read(handle.operationId).phases.at(-1).data).toMatchObject({
+    diagnosticVersion: 1, failureBoundary: 'effect', commandStop: 'timeout', commandClose: 'unconfirmed'
+  });
+  handle.close();
+  const otherPin = { ...pin, repo: 'other/repo' };
+  const nonterminal = journal().begin('merge', otherPin, 8, 'request-2', accepted, { reviewId: 'review-2' });
+  nonterminal.intent();
+  expect(() => nonterminal.response({ diagnosticVersion: 1, failureBoundary: 'effect' })).toThrow();
+  nonterminal.close();
+});
+test.each([
+  [{ failureBoundary: 'effect' }, 'missing diagnostic version'],
+  [{ diagnosticVersion: 1, failureBoundary: 'effect', commandStop: 'timeout' }, 'missing close state'],
+  [{ diagnosticVersion: 1, failureBoundary: 'effect', commandStop: 'timeout', commandClose: 'seen', commandExitCode: 256 }, 'invalid exit code'],
+  [{ diagnosticVersion: 1, failureBoundary: 'effect', commandStop: 'timeout', commandClose: 'seen', commandSignal: 'PRIVATE' }, 'invalid signal'],
+  [{ diagnosticVersion: 1, failureBoundary: 'private', commandStop: 'timeout', commandClose: 'unconfirmed' }, 'invalid boundary']
+])('rejects malformed terminal diagnostic schema: %s', (data) => {
+  const handle = begin(journal());
+  handle.intent();
+  expect(() => handle.finish('unknown', data)).toThrow();
+  handle.close();
+});
 test.each([null, 'unknown'])('pending outcome %s blocks new IDs and alternate external stores', outcome => {
   const first = begin(journal()); first.intent();
   if (outcome) first.finish(outcome);
