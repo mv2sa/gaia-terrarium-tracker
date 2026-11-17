@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { makeFixture } = require('./helpers/release-reservation-v2-fixture');
-const { passingProfile } = require('./helpers/release-reservation-v2-native-seeds');
+const { passingProfile, operationAccepted } = require('./helpers/release-reservation-v2-native-seeds');
 const { validateReleaseReservationV2, verifyReleaseReservationV2 } = require('../scripts/delivery/release-reservation-v2-core');
 const { createReleaseReservationV2Store } = require('../scripts/delivery/release-reservation-v2-store');
 const { bootId } = require('../scripts/local-ci/gate-receipt');
@@ -12,6 +12,8 @@ const { PRODUCTION_ROOTS, PROFILE_TOKENS } = require('../scripts/delivery/releas
 const { validateAdminDelta, RELEASE_RESERVATION_CLASS } = require('../scripts/delivery/admin-change-policy');
 const { checkReleaseAvailability } = require('../scripts/delivery/admin-acceptance-private');
 const { loadProjects, run: runProjectDocsChecker } = require('../scripts/check-project-docs');
+const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const { admitReservationThroughSource } = require('./helpers/release-reservation-v2-admission');
 
 function caught(promise) {
   return promise.then(() => null, error => error);
@@ -97,6 +99,21 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(verification.verifiedCandidate.head).toBe(evidence.head);
     expect(verification.verifiedCandidate.candidateTree).toBe(evidence.tree);
     expect(fs.readFileSync(path.join(store.evidenceDir, `${result.evidenceId}.json`))).toEqual(evidenceBytes);
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const pin = { repo: 'owner/repo', head: evidence.head, tree: evidence.tree,
+      branch: 'core-inflight', base: 'master', baseOid: evidence.sourceCommit };
+    const handle = journal.begin('push', pin, null, 'core-inflight', operationAccepted(evidence));
+    expect(verifyReleaseReservationV2({
+      cwd: fixture.cwd, evidenceId: result.evidenceId, candidate: fixture.captureCandidateImpl(),
+      captureCandidateImpl: fixture.captureCandidateImpl, bootIdImpl: bootId,
+      inFlight: { operationId: handle.operationId, evidenceId: result.evidenceId }
+    }).valid).toBe(true);
+    const pendingError = await caught(Promise.resolve().then(() => verifyReleaseReservationV2({
+      cwd: fixture.cwd, evidenceId: result.evidenceId, candidate: fixture.captureCandidateImpl(),
+      captureCandidateImpl: fixture.captureCandidateImpl, bootIdImpl: bootId
+    })));
+    expect(pendingError).toMatchObject({ category: 'lineage-unavailable' });
+    handle.close();
   }, 15000);
 
   test('preserves the original application root when its receipt is expired and the current boot differs', async () => {
@@ -333,6 +350,8 @@ describe('inactive release-reservation-v2 fresh validation', () => {
   test('native controlled snapshot runs the actual fixed eight-command reservation profile without v1/full receipt writes', async () => {
     fixture = makeFixture({ fullTree: true, nativeRuntime: true });
     fixture.commitReservation();
+    const fullReceiptPath = path.join(fixture.gitDir, 'ex02-full-gate', 'current.json');
+    const fullReceiptBefore = fs.existsSync(fullReceiptPath) ? fs.readFileSync(fullReceiptPath) : null;
     const result = await validateReleaseReservationV2(fixture.baseOptions({
       captureCandidateImpl: fixture.captureCandidateImpl,
       snapshotImpl: undefined,
@@ -361,7 +380,29 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(fixture.store.listEvidence()).toEqual([]);
     expect(fs.existsSync(path.join(fixture.gitDir, 'ex02-full-gate', 'current.json'))).toBe(false);
     expect(result).toMatchObject({ fullRun: false, receiptPublished: false, authority: false, admissionEnabled: false });
-  }, 300000);
+    const composition = await admitReservationThroughSource({
+      fixture, evidence, rootReceiptBefore: fullReceiptBefore
+    });
+    expect(composition.inspected.acceptance).toMatchObject({
+      policy: 'release-reservation-v2', receiptId: evidence.evidenceId, candidateTree: evidence.tree
+    });
+    expect(composition.pushed).toMatchObject({ ok: true, pushed: true, mutated: true });
+    expect(composition.witness).toMatchObject({
+      version: 4, evidenceId: evidence.evidenceId, head: evidence.head, tree: evidence.tree
+    });
+    expect(composition.pr).toMatchObject({ ok: true, number: 42, created: true });
+    expect(composition.merged).toMatchObject({
+      ok: true, merged: true, releaseHandoffBlocked: false
+    });
+    expect(composition.state).toMatchObject({ pushCalls: 1, prCalls: 1, mergeCalls: 1 });
+    expect(composition.state.imageAvailabilityQueries).toHaveLength(6);
+    expect(new Set(composition.state.imageAvailabilityQueries).size).toBe(2);
+    expect(composition.pushRecord).toMatchObject({ kind: 'push', outcome: 'verified' });
+    expect(composition.mergeRecord).toMatchObject({ kind: 'merge', outcome: 'verified' });
+  // Includes the fixed profile plus three real source operations, hook execution and
+  // repeated full toolset observations. This bounds the integration harness only;
+  // evidence expiry, production operation budgets and latency assertions are unchanged.
+  }, 1800000);
 
   test('native snapshot refuses a real fixed project-docs checker failure and publishes neither v2 nor v1 evidence', async () => {
     const corruptProjectTracker = ({ cwd }) => {

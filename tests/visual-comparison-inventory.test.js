@@ -77,17 +77,25 @@ describe('Visual comparison inventory and declared registry contracts', () => {
   const registry = loadRegistry();
   const inventory = getVisualComparisonInventory({ registry });
 
-  test('canonical registry contains exactly 50 declared visual comparison cases', () => {
-    expect(registry).toHaveLength(50);
-    expect(inventory.totalCases).toBe(50);
+  test('canonical registry contains exactly 51 declared visual comparison cases', () => {
+    expect(registry).toHaveLength(51);
+    expect(inventory.totalCases).toBe(51);
 
     const ids = registry.map(c => c.caseId);
     const uniqueIds = new Set(ids);
-    expect(uniqueIds.size).toBe(50);
+    expect(uniqueIds.size).toBe(51);
+    expect(registry).toContainEqual({
+      caseId: 'visual:style-guide:keeper-care',
+      specFile: 'tests/visual/keeper-ai-care-profiles.spec.js',
+      commandId: 'test-visual',
+      surface: 'style-guide'
+    });
+    expect(registry.filter(entry => entry.specFile === 'tests/visual/keeper-ai-care-profiles.spec.js'))
+      .toEqual([expect.objectContaining({ caseId: 'visual:style-guide:keeper-care' })]);
   });
 
-  test('inventory surface breakdown matches policy: 30 style-guide and 20 application', () => {
-    expect(inventory.bySurface['style-guide']).toHaveLength(30);
+  test('inventory surface breakdown matches policy: 31 style-guide and 20 application', () => {
+    expect(inventory.bySurface['style-guide']).toHaveLength(31);
     expect(inventory.bySurface['application']).toHaveLength(20);
   });
 
@@ -101,25 +109,25 @@ describe('Visual comparison inventory and declared registry contracts', () => {
 
   test('inventory command breakdown matches visual command manifest ownership', () => {
     // 4 visual command IDs
-    expect(inventory.byCommand['test-visual']).toHaveLength(30);
+    expect(inventory.byCommand['test-visual']).toHaveLength(31);
     expect(inventory.byCommand['test-arcadia-visual']).toHaveLength(1);
     expect(inventory.byCommand['test-evergreen-visual']).toHaveLength(6);
     expect(inventory.byCommand['test-settings-visual']).toHaveLength(13);
 
-    // Sum equals 50
+    // Sum equals 51
     const sum =
       inventory.byCommand['test-visual'].length +
       inventory.byCommand['test-arcadia-visual'].length +
       inventory.byCommand['test-evergreen-visual'].length +
       inventory.byCommand['test-settings-visual'].length;
-    expect(sum).toBe(50);
+    expect(sum).toBe(51);
   });
 
   test('browser stage commands contain zero visual comparison registrations', () => {
     const browserExclusion = validateBrowserStageExclusion(repoRoot, { registry });
     expect(browserExclusion.ok).toBe(true);
     // Includes the dedicated Timelapse Storage recovery and Experimental Features smoke specs.
-    expect(browserExclusion.activeBrowserSmokeCount).toBe(48);
+    expect(browserExclusion.activeBrowserSmokeCount).toBe(49);
   });
 });
 

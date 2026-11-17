@@ -24,6 +24,7 @@ beforeEach(() => {
   cachedCatalog = null;
   auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'owner' };
   const api = createKeeperApi({ apiPathForTerrarium: (path, scope) => `${path}?terrarium=${scope}`, fetch: vi.fn(async (url, init) => {
+    url = url.replace(/\?provider=google$/, '');
     const path = new URL(url, 'http://localhost').pathname;
     const body = init.body ? JSON.parse(init.body) : undefined;
     requests.push({ url, ...init, body });
@@ -291,7 +292,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Confirm Google data use before saving a key', scrollable: true, confirmLabel: 'Save key' }));
     expect(JSON.stringify(ports.showConfirmDialog.mock.calls)).not.toContain('synthetic-only-key');
     confirmation.resolve(true); await settle();
-    expect(requests.find(r => r.url.endsWith('/key')).body).toEqual({ key: '  synthetic-only-key  ', consent: true });
+    expect(requests.find(r => r.url.endsWith('/key')).body).toEqual({ key: '  synthetic-only-key  ', consent: true, provider: 'google' });
     expect(el('keeper-api-key').value).toBe('');
     expect(el('keeper-enabled').checked).toBe(false);
     expect(requests.filter(r => r.url.endsWith('/models'))).toHaveLength(1);
@@ -317,7 +318,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(data.enabled).toBe(true);
     expect(el('keeper-enable-status').textContent).toBe('Keeper AI enabled.');
     expect(el('keeper-enable-help').hidden).toBe(true);
-    expect(requests.filter(r => r.url.endsWith('/settings') && r.method === 'PUT').map(r => r.body)).toEqual([{ model: 'models/gemini-a' }, { enabled: true }]);
+    expect(requests.filter(r => r.url.endsWith('/settings') && r.method === 'PUT').map(r => r.body)).toEqual([{ model: 'models/gemini-a', provider: 'google' }, { enabled: true }]);
     expect(el('keeper-settings-usage').textContent).toContain('3 / 20 provider requests');
     expect(ports.configurationChanged).toHaveBeenCalledTimes(3);
     expect(requests.every(r => !r.url.includes('terrarium='))).toBe(true);
@@ -500,7 +501,7 @@ describe('Keeper AI Owner Settings', () => {
     el('keeper-remove-key').click(); await settle();
     expect(requests.some(r => r.method === 'DELETE')).toBe(false);
     el('keeper-remove-key').click(); await settle();
-    expect(ports.showConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('Saved reports and care records remain unchanged') }));
+    expect(ports.showConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('Saved reports, care records and shared allowance remain unchanged') }));
     expect(requests.filter(r => r.method === 'DELETE')).toHaveLength(1);
     expect(data.configured).toBe(false);
   });

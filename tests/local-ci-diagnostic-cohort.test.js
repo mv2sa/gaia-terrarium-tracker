@@ -146,13 +146,18 @@ describe('CI-shaped diagnostic cohort evidence', () => {
     const report = buildBrowserCohortReport({ cwd: root, profile, candidateTree: candidate.candidateTree });
     const validated = validateBrowserCohortReport(report, { profile, candidateTree: candidate.candidateTree });
     const visualRegistry = loadRegistry();
-    expect(visualRegistry).toHaveLength(50);
+    expect(visualRegistry).toHaveLength(51);
     expect(visualRegistry).toContainEqual(expect.objectContaining({
       caseId: 'visual:style-guide:backup-destinations', commandId: 'test-visual'
     }));
+    expect(visualRegistry).toContainEqual(expect.objectContaining({
+      caseId: 'visual:style-guide:keeper-care',
+      specFile: 'tests/visual/keeper-ai-care-profiles.spec.js',
+      commandId: 'test-visual'
+    }));
     expect(validated).toMatchObject({ version: 1, cohort: 'browser', completeInventory: true, passed: true });
     expect(validated.reports.every(item => item.role === 'visual-full' && item.retained === false)).toBe(true);
-    expect(validated.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(50);
+    expect(validated.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(51);
     expect(validated.reports[0].caseInventory[0]).toMatchObject({ version: 1, status: 'passed', soft: false });
     expect(validated.browser.cases).toHaveLength(6);
     expect(validated.browser.policy).toMatchObject({ workers: 4, actualWorkers: 2, retries: 0, timeoutMs: 45000 });

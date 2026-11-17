@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const crypto = require('crypto');
+const path = require('path');
 const { makeFixture } = require('./helpers/release-reservation-v2-fixture');
 const { seedV1Evidence, seedV2Evidence, sourceOperation,
   operationAccepted } = require('./helpers/release-reservation-v2-native-seeds');
@@ -76,6 +77,121 @@ describe('inactive release-reservation-v2 cross-version lineage', () => {
     const error = caught(() => assertReservationLineageAvailable({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId }));
     expect(error).toBeInstanceOf(Error);
     expect(error.category).toBe('lineage-unavailable');
+  });
+
+  test('only the exact current live v2 precheck/intent record may be skipped', () => {
+    const evidence = seedV2Evidence(fixture).evidence;
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const pin = { repo: 'owner/repo', head: evidence.head, tree: evidence.tree,
+      branch: 'pending-reservation', base: 'master', baseOid: fixture.sourceCommit };
+    const handle = journal.begin('push', pin, null, 'pending-v2-self', operationAccepted(evidence));
+    const inFlight = { operationId: handle.operationId, evidenceId: evidence.evidenceId };
+    expect(assertReservationLineageAvailable({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight }).exhausted).toBe(false);
+    handle.intent();
+    expect(assertReservationLineageAvailable({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight }).exhausted).toBe(false);
+    expect(() => assertReservationLineageAvailable({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId }))
+      .toThrow();
+    expect(() => assertReservationLineageAvailable({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId,
+      inFlight: { ...inFlight, operationId: 'f'.repeat(32) } })).toThrow();
+    handle.finish('rejected');
+    handle.close();
+    expect(caught(() => assertReservationLineageAvailable({
+      cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight
+    }))).toBeInstanceOf(Error);
+  });
+
+  test.each(['wrong evidence id', 'unknown outcome', 'rejected outcome', 'wrong head', 'wrong class'])('%s never qualifies for self-skip', state => {
+    const evidence = state === 'wrong class'
+      ? seedV1Evidence(fixture, { acceptanceClass: 'release-reservation-v1' })
+      : seedV2Evidence(fixture).evidence;
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const pin = { repo: 'owner/repo', head: state === 'wrong head' ? 'f'.repeat(40) : evidence.head, tree: evidence.tree,
+      branch: `pending-${state.replaceAll(' ', '-')}`, base: 'master', baseOid: fixture.sourceCommit };
+    const accepted = operationAccepted(evidence);
+    if (state === 'wrong class') accepted.policy = 'release-reservation-v1';
+    const handle = journal.begin('push', pin, null, `pending-${state.replaceAll(' ', '-')}`, accepted);
+    handle.intent();
+    if (state.endsWith('outcome')) handle.finish(state.startsWith('unknown') ? 'unknown' : 'rejected');
+    const inFlight = { operationId: handle.operationId,
+      evidenceId: state === 'wrong evidence id' ? 'f'.repeat(64) : evidence.evidenceId };
+    expect(caught(() => assertReservationLineageAvailable({
+      cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight
+    }))).toBeInstanceOf(Error);
+    handle.close();
+  });
+
+  test('matching an unrelated native operation ID refuses rather than ignoring it', () => {
+    const evidence = seedV2Evidence(fixture).evidence;
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const pin = { repo: 'someone/else', head: evidence.head, tree: evidence.tree,
+      branch: 'unrelated', base: 'master', baseOid: fixture.sourceCommit };
+    const handle = journal.begin('push', pin, null, 'unrelated-self', operationAccepted(evidence));
+    expect(caught(() => assertReservationLineageAvailable({
+      cwd: fixture.cwd, anchorId: fixture.anchor.anchorId,
+      inFlight: { operationId: handle.operationId, evidenceId: evidence.evidenceId }
+    }))).toBeInstanceOf(Error);
+    handle.close();
+  });
+  test('a missing operation ID cannot enter the real in-flight lineage verifier', () => {
+    for (const inFlight of [{ evidenceId: 'a'.repeat(64) },
+      { operationId: undefined, evidenceId: 'a'.repeat(64) },
+      { operationId: '', evidenceId: 'a'.repeat(64) }]) {
+      expect(caught(() => assertReservationLineageAvailable({
+        cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight
+      }))).toMatchObject({ category: 'invalid-input' });
+    }
+  });
+
+  test.each(['unknown-owner', 'cleanup-started'])('a current self operation with %s remains blocking', state => {
+    const evidence = seedV2Evidence(fixture).evidence;
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const handle = journal.begin('push', { repo: 'owner/repo', head: evidence.head, tree: evidence.tree,
+      branch: 'uncertain-self', base: 'master', baseOid: fixture.sourceCommit },
+    null, 'uncertain-self', operationAccepted(evidence));
+    const inFlight = { operationId: handle.operationId, evidenceId: evidence.evidenceId };
+    const before = journal.status().find(record => record.operationId === handle.operationId);
+    expect(before).toMatchObject({ outcome: null, ownerLiveness: 'alive', coordinationState: 'current' });
+    const cleanupFile = path.join(fixture.commonDir, 'delivery-source-v1', `${handle.operationId}.cleanup`);
+    if (state === 'cleanup-started') fs.writeFileSync(cleanupFile, JSON.stringify({
+      version: 1, operationId: handle.operationId, bindingDigest: before.bindingDigest, state: 'started'
+    }), { flag: 'wx', mode: 0o600 });
+    const fsImpl = state === 'unknown-owner' ? { ...fs, readFileSync(file, ...args) {
+      if (file === `/proc/${before.owner.pid}/stat`) throw Object.assign(new Error('Owner visibility unavailable.'), { code: 'EACCES' });
+      return fs.readFileSync(file, ...args);
+    } } : fs;
+    const error = caught(() => assertReservationLineageAvailable({
+      cwd: fixture.cwd, anchorId: fixture.anchor.anchorId, inFlight, fsImpl
+    }));
+    expect(error).toMatchObject({ category: 'lineage-unavailable' });
+    expect(journal.read(handle.operationId).outcome).toBeNull();
+    if (state === 'cleanup-started') fs.unlinkSync(cleanupFile);
+    handle.close();
+  });
+
+  test('the exact self exception does not suppress another unresolved native journal observation', () => {
+    const evidence = seedV2Evidence(fixture).evidence;
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const handle = journal.begin('push', { repo: 'owner/repo', head: evidence.head, tree: evidence.tree,
+      branch: 'current-self', base: 'master', baseOid: fixture.sourceCommit },
+    null, 'current-self', operationAccepted(evidence));
+    const nativeStatus = journal.status();
+    const self = nativeStatus.find(record => record.operationId === handle.operationId);
+    const originalFactory = createSourceJournal;
+    let inspect;
+    jest.isolateModules(() => {
+      jest.doMock('../scripts/delivery/source-journal', () => ({ createSourceJournal: options => ({
+        ...originalFactory(options),
+        // Simulate an unresolved observation; never create or clear a second live scope lock.
+        status: () => [...nativeStatus, { ...self, operationId: 'f'.repeat(32), outcome: 'unknown' }]
+      }) }));
+      inspect = require('../scripts/delivery/release-reservation-v2-lineage').assertReservationLineageAvailable;
+    });
+    try {
+      expect(caught(() => inspect({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId,
+        inFlight: { operationId: handle.operationId, evidenceId: evidence.evidenceId } })))
+        .toMatchObject({ category: 'lineage-unavailable' });
+      expect(journal.read(handle.operationId).outcome).toBeNull();
+    } finally { jest.dontMock('../scripts/delivery/source-journal'); handle.close(); }
   });
 
   test('a relevant source operation without native evidence is not repaired or ignored', () => {

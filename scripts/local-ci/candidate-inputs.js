@@ -74,8 +74,8 @@ function sourceIdentity(cwd, recordSourceRead) {
   return { candidateTree, sourceDigest: digest(JSON.stringify(entries)), entries };
 }
 
-function captureCandidate({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
-  toolchain, dependencies, metricsClock } = {}) {
+function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
+  toolchain, dependencies, metricsClock } = {}, readComparisonBase) {
   const captureMetrics = createCandidateCaptureMetrics({ clock: metricsClock });
   cwd = fs.realpathSync(cwd);
   if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) throw new Error('Run the gate from the checkout root.');
@@ -84,7 +84,7 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
     source = sourceIdentity(cwd, captureMetrics.sourceReader('sourceBefore'));
     captureMetrics.recordSourceSnapshot('sourceBefore', source.sourceDigest);
     head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-    comparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+    comparisonBase = readComparisonBase();
   });
   const tools = captureMetrics.measure('toolset', () => {
     // Compatibility for hook unit-test callbacks only. There is no CLI/env seam
@@ -108,7 +108,7 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
         throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
       }
       finalHead = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-      finalComparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+      finalComparisonBase = readComparisonBase();
     } catch (error) {
       if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
       throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
@@ -138,6 +138,24 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
     captureMetrics: captureMetrics.snapshot(tools) };
 }
 
+function captureCandidate(options = {}) {
+  return captureCandidateWith(options, () => git(fs.realpathSync(options.cwd || process.cwd()),
+    ['rev-parse', '--verify', 'origin/master^{commit}']).trim());
+}
+
+function captureCandidateAtAcceptedBase(options = {}, context = {}) {
+  if (Object.hasOwn(options, 'toolchain') || Object.hasOwn(options, 'dependencies') ||
+      !context || !/^[a-f0-9]{40}$/.test(context.acceptedBase || '') ||
+      typeof context.observeSharedBase !== 'function') {
+    throw new Error('Invalid accepted-base candidate context.');
+  }
+  const cwd = fs.realpathSync(options.cwd || process.cwd());
+  return captureCandidateWith({ ...options, cwd }, () => {
+    context.observeSharedBase();
+    return context.acceptedBase;
+  });
+}
+
 function compareCandidate(first, second) { return Boolean(first && second && first.fingerprint === second.fingerprint); }
 
 // Fixed labels only: never include paths, environment values, or raw fingerprint input.
@@ -150,5 +168,5 @@ function candidateDrift(first, second) {
   return changed;
 }
 
-module.exports = { captureCandidate, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
+module.exports = { captureCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
   EXECUTION_POLICY_ID };

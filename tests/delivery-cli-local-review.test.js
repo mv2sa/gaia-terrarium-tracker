@@ -9,7 +9,7 @@ const { createSourceDelivery } = require('../scripts/delivery/source-operations'
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 
 describe('CLI retained independent review contract', () => {
-  let dir, pin, ack, review, artifact, files, factory, merge, remote, didMerge;
+  let dir, pin, ack, review, artifact, files, factory, merge, remote, didMerge, journal;
   const fingerprint = 'f'.repeat(64), mergedCommit = 'd'.repeat(40);
   function save(name, value) {
     const file = path.join(dir, name);
@@ -39,6 +39,7 @@ describe('CLI retained independent review contract', () => {
       operatorIdentity: 'owner', operatorSession: review.operatorSession, authorIdentity: 'owner', authorSession: review.authorSession };
     saveReview(); files = { pin: save('pin.json', pin), ack: save('ack.json', ack), review: path.join(dir, 'review.json') };
     didMerge = false;
+    journal = null;
     remote = jest.fn(async ({ endpoint, method, fields }) => {
       if (endpoint.endsWith('/protection')) throw Object.assign(new Error('SECRET remote error'), { status: 403 });
       if (endpoint === 'user') return { login: 'owner' };
@@ -57,7 +58,7 @@ describe('CLI retained independent review contract', () => {
     });
     factory = jest.fn(({ cwd }) => {
       const api = createSourceDelivery({ cwd, remote, now: () => 1000,
-        createSourceJournalImpl: options => createSourceJournal({ ...options, commonDir: dir }),
+        createSourceJournalImpl: options => (journal = createSourceJournal({ ...options, commonDir: dir })),
         onOperationBinding: async () => {},
         execFileSyncImpl: (_binary, argv) => {
           if (argv[0] === 'symbolic-ref') return pin.branch;
@@ -73,11 +74,27 @@ describe('CLI retained independent review contract', () => {
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
   test('real source verifier consumes the exact retained artifact through the injected CLI factory', async () => {
-    const result = await runDelivery(args(), { createSourceDelivery: factory });
+    const createReadonlyRemote = jest.fn(() => jest.fn());
+    const exportAnchor = jest.fn(async options => {
+      expect(options.mergeOperationId).toMatch(/^[a-f0-9]{32}$/);
+      const operation = journal.read(options.mergeOperationId);
+      expect(operation.kind).toBe('merge');
+      expect(operation.pin).toEqual(pin);
+      expect(options.review).toEqual(review);
+      expect(options.readRemote).toBe(createReadonlyRemote.mock.results[0].value);
+      return { anchorId: 'e'.repeat(64), authority: false };
+    });
+    const result = await runDelivery(args(), { createSourceDelivery: factory, exportAnchor, createReadonlyRemote });
     expect(result).toMatchObject({ exitCode: 0, result: { ok: true, merged: true, enforcement: 'operator-only',
       reviewPolicy: 'local-independent-v1', remotePolicyState: 'unavailable-403',
-      reviewEvidence: { policy: 'local-independent-v1', artifactSha256: review.artifactSha256, reviewerIdentity: review.reviewerIdentity } } });
+      reviewEvidence: { policy: 'local-independent-v1', artifactSha256: review.artifactSha256, reviewerIdentity: review.reviewerIdentity },
+      anchorHandoff: { status: 'registered', anchorId: 'e'.repeat(64), authority: false } } });
     expect(merge).toHaveBeenCalledWith({ pin, number: 4, operatorAcknowledgment: ack, reviewPolicy: 'local-independent-v1', localReview: review });
+    expect(exportAnchor).toHaveBeenCalledTimes(1);
+    expect(createReadonlyRemote).toHaveBeenCalledWith(expect.objectContaining({
+      cwd: dir, repository: pin.repo, allowHistorical: true
+    }));
+    expect(journal.read(exportAnchor.mock.calls[0][0].mergeOperationId)).toMatchObject({ kind: 'merge', pin });
     expect(didMerge).toBe(true); expect(fs.readFileSync(review.artifactPath, 'utf8')).toBe(JSON.stringify(artifact));
   });
   test('no local flags preserves remote GitHub review default, never implicitly uses the file', async () => {

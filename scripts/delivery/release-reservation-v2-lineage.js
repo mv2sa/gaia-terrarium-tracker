@@ -94,7 +94,23 @@ function exactEvidenceIdentity(evidence, operation) {
     accepted.comparisonBase === evidence.comparisonBase;
 }
 
-function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl } = {}) {
+function assertInFlightOperation(operation, evidence, evidenceId) {
+  const livePhase = ['authorized', 'intent'].includes(operation.phases?.at(-1)?.phase);
+  if (operation.outcome !== null || operation.coordinationState !== 'current' ||
+      operation.ownerLiveness !== 'alive' || operation.cleanupUncertain ||
+      operation.cleanupState === 'started' || operation.acceptanceIdentity?.policy !== V2_CLASS ||
+      operation.acceptanceIdentity?.receiptId !== evidenceId ||
+      operation.pin?.head !== evidence.head || !livePhase) {
+    fail('lineage-unavailable', 'Matching in-flight source operation is not the exact live v2 operation.');
+  }
+}
+
+function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl, inFlight } = {}) {
+  if (inFlight !== undefined && (!inFlight || typeof inFlight !== 'object' ||
+      Array.isArray(inFlight) || Object.keys(inFlight).sort().join('\0') !== 'evidenceId\0operationId' ||
+      !/^[a-f0-9]{32}$/.test(inFlight.operationId || '') || !/^[a-f0-9]{64}$/.test(inFlight.evidenceId || ''))) {
+    fail('invalid-input', 'In-flight lineage identity must name one native operation and evidence record.');
+  }
   if (typeof cwd !== 'string' || typeof anchorId !== 'string') {
     fail('invalid-input', 'A repository checkout and registered source anchor are required for lineage inspection.');
   }
@@ -164,7 +180,9 @@ function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl } = {}) {
   const reservationMerges = [];
   const closeoutMerges = [];
   const completed = [];
+  let foundInFlight = false;
   for (const operation of operations) {
+    const self = inFlight && operation.operationId === inFlight.operationId;
     const accepted = operation.acceptanceIdentity || {};
     const policy = accepted.policy;
     const receiptId = accepted.receiptId;
@@ -181,7 +199,11 @@ function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl } = {}) {
         potentiallyRelevant = operation.pin?.baseOid === root.sourceCommit;
       }
     }
-    if (!potentiallyRelevant) continue;
+    if (!potentiallyRelevant) {
+      if (self) fail('lineage-unavailable', 'Requested in-flight operation is unrelated to this reservation lineage.');
+      continue;
+    }
+    if (self) foundInFlight = true;
     if (!registered) fail('lineage-unavailable', 'A relevant source-journal operation lacks registered evidence.');
     const { evidence, root: evidenceRoot } = registered;
     if (evidenceRoot.repository !== root.repository || evidenceRoot.sourceCommit !== root.sourceCommit ||
@@ -189,6 +211,13 @@ function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl } = {}) {
       fail('lineage-unavailable', 'Relevant source-journal operation contradicts its evidence or historical root.');
     }
     joinOperationToEvidence(operation, evidence, evidenceRoot);
+    if (self) {
+      if (!registered || registered.evidence.evidenceId !== inFlight.evidenceId) {
+        fail('lineage-unavailable', 'Matching in-flight operation does not join its exact registered evidence.');
+      }
+      assertInFlightOperation(operation, evidence, inFlight.evidenceId);
+      continue;
+    }
     if (journalUncertain(operation)) {
       fail('lineage-unavailable', 'A relevant source effect is pending, unknown or not durably settled.');
     }
@@ -210,6 +239,9 @@ function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl } = {}) {
     };
     if (evidence.acceptanceClass === V1_CLOSEOUT_CLASS) closeoutMerges.push(entry);
     else reservationMerges.push(entry);
+  }
+  if (inFlight && !foundInFlight) {
+    fail('lineage-unavailable', 'Requested in-flight source operation is not present in the native journal.');
   }
 
   if (reservationMerges.length > 1 || closeoutMerges.length > 1) {

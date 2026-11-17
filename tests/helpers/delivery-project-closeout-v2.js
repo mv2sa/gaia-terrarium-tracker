@@ -143,6 +143,7 @@ function trackerText() {
 async function createProjectCloseoutFixture({
   sourceRoot = path.resolve(__dirname, '../..'),
   registerHistoricalAnchor = true,
+  advanceBeforeAnchorExport = false,
   sourceFiles,
   rootParent
 } = {}) {
@@ -281,6 +282,7 @@ async function createProjectCloseoutFixture({
     };
     return { ...fields, fingerprint: sha256(JSON.stringify(fields)) };
   };
+  if (advanceBeforeAnchorExport) git(['update-ref', 'refs/remotes/origin/master', sourceCommit]);
   const exported = registerHistoricalAnchor ? await exportAnchor({
     cwd: repoDir,
     mergeOperationId: operation.operationId,

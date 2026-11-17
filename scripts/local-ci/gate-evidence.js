@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { FlakeLedger } = require('./flake-ledger');
+const { isSuiteTimingEnvelope, MAX_BYTES: MAX_SUITE_TIMING_BYTES } = require('./jest-suite-timings');
 
 const LIMITS = Object.freeze({ entries: 4096, bytes: 256 * 1024 ** 2, summary: 1024 * 1024 });
 const NODE_FILES = new Set(['coverage-final.json', 'coverage-summary.json', 'node-policy.json', 'eligible-sources.json']);
@@ -35,6 +36,7 @@ function copyArtifacts(snapshot, target, limits, { browserOnly = false, budget =
   let { entries, bytes } = budget;
   const artifacts = [];
   function walk(relative, accepts) {
+    if (/^\.local-ci-tmp\/node-coverage-[A-Za-z0-9]+\/native-jest-suite-timings\.json$/.test(relative)) return;
     if (++entries > limits.entries) throw fail('entry-limit');
     const file = path.join(snapshot, relative);
     let stat;
@@ -97,6 +99,83 @@ function copyArtifacts(snapshot, target, limits, { browserOnly = false, budget =
   if (snapshot) for (const directory of ['test-results', 'playwright-report']) walk(directory, browserArtifact);
   Object.assign(budget, { entries, bytes });
   return { artifacts, entries, bytes };
+}
+
+function copyOptionalNativeTimings(snapshot, target, limits, copied) {
+  if (!snapshot) return;
+  let partial;
+  const removeOwnedPartial = () => {
+    if (!partial) return;
+    try {
+      const current = fs.lstatSync(partial.file);
+      if (current.isFile() && !current.isSymbolicLink() &&
+          current.dev === partial.dev && current.ino === partial.ino) fs.unlinkSync(partial.file);
+    } catch (_) { /* Unknown ownership is never permission to remove another file. */ }
+  };
+  try {
+    const canonicalSnapshot = fs.realpathSync(snapshot);
+    const pointer = path.join(canonicalSnapshot, '.local-ci-tmp/gate-native-jest.json');
+    const directoryStat = fs.lstatSync(path.dirname(pointer));
+    if (!directoryStat.isDirectory() || directoryStat.uid !== process.getuid() || (directoryStat.mode & 0o077) ||
+        fs.realpathSync(path.dirname(pointer)) !== path.dirname(pointer)) return;
+    const readPrivate = (file, maxBytes) => {
+      const before = fs.lstatSync(file);
+      if (!before.isFile() || before.nlink !== 1 || before.uid !== process.getuid() ||
+          (before.mode & 0o077) || fs.realpathSync(file) !== file || before.size > maxBytes) throw new Error('unsafe');
+      const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        const opened = fs.fstatSync(descriptor);
+        if (identity(opened) !== identity(before)) throw new Error('unstable');
+        const buffer = Buffer.alloc(maxBytes + 1);
+        const size = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
+        if (size !== before.size || size > maxBytes || identity(fs.fstatSync(descriptor)) !== identity(before) ||
+            identity(fs.lstatSync(file)) !== identity(before) || fs.realpathSync(file) !== file) throw new Error('unstable');
+        return buffer.subarray(0, size).toString('utf8');
+      } finally { fs.closeSync(descriptor); }
+    };
+    const ref = JSON.parse(readPrivate(pointer, 1024));
+    if (!ref || Object.keys(ref).sort().join(',') !== 'directory,version' ||
+        ref.version !== 1 || !/^node-coverage-[A-Za-z0-9]+$/.test(ref.directory)) return;
+    const source = path.join(canonicalSnapshot, '.local-ci-tmp', ref.directory, 'native-jest-suite-timings.json');
+    const parent = fs.lstatSync(path.dirname(source));
+    if (!parent.isDirectory() || parent.uid !== process.getuid() || (parent.mode & 0o077) ||
+        fs.realpathSync(path.dirname(source)) !== path.dirname(source)) return;
+    const value = JSON.parse(readPrivate(source, MAX_SUITE_TIMING_BYTES));
+    if (!isSuiteTimingEnvelope(value)) return;
+    const text = JSON.stringify(value);
+    const bytes = Buffer.byteLength(text);
+    if (copied.entries + 1 > limits.entries || bytes > limits.bytes - copied.bytes) return;
+    const destination = path.join(target, 'node-suite-timings.json');
+    if (fs.existsSync(destination)) return;
+    let descriptor;
+    try {
+      descriptor = fs.openSync(destination, 'wx', 0o600);
+      const created = fs.fstatSync(descriptor);
+      partial = { file: destination, dev: created.dev, ino: created.ino };
+      const buffer = Buffer.from(text);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const count = fs.writeSync(descriptor, buffer, offset, buffer.length - offset, offset);
+        if (count <= 0) throw new Error('Incomplete optional timing write.');
+        offset += count;
+      }
+      const opened = fs.fstatSync(descriptor), current = fs.lstatSync(destination);
+      if (!current.isFile() || current.isSymbolicLink() || opened.dev !== created.dev ||
+          opened.ino !== created.ino || current.dev !== created.dev || current.ino !== created.ino ||
+          opened.size !== bytes || current.size !== bytes || (current.mode & 0o077) ||
+          current.nlink !== 1 || fs.realpathSync(destination) !== destination) throw new Error('Output identity changed.');
+      fs.closeSync(descriptor); descriptor = undefined;
+      const digest = crypto.createHash('sha256').update(text).digest('hex');
+      copied.artifacts.push({ path: 'node-suite-timings.json', bytes, sha256: digest });
+      copied.entries += 1; copied.bytes += bytes;
+      partial = undefined;
+    } catch (_error) {
+      if (descriptor !== undefined) { try { fs.closeSync(descriptor); } catch (_) {} }
+      removeOwnedPartial();
+    }
+  } catch (_) {
+    removeOwnedPartial();
+  }
 }
 
 function browserEvidenceCapture(snapshot, limits = LIMITS) {
@@ -261,6 +340,7 @@ function gateEvidence(cwd, limits = LIMITS) {
         }
       }
       const copied = copyArtifacts(snapshot, pending, limits);
+      copyOptionalNativeTimings(snapshot, pending, limits, copied);
       const summary = { version: 1, runId, status, acceptanceReceipt: false, startedAt, endedAt, retentionFailed,
         candidate: Object.fromEntries(['fingerprint', 'candidateTree', 'sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest', 'comparisonBase']
           .filter(key => typeof candidate?.[key] === 'string').map(key => [key, candidate[key]])),

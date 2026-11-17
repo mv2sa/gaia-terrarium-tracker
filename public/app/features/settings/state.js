@@ -673,6 +673,7 @@ export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = fals
   if (syncUrl) syncSettingsSubPageToUrl(activePage.id, { replace: replaceUrl });
   if (nextId === 'setup-hardware') call('loadOverviewReading');
   if (nextId === 'data-support') call('loadKeeperSettings');
+  if (nextId === 'residents-care') call('enterKeeperCare');
   return activePage;
 }
 

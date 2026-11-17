@@ -18,6 +18,8 @@ const ADMIN_CLASSES = Object.freeze(['release-reservation-v1', 'project-closeout
 const RELEASE_RESERVATION_CLASS = 'release-reservation-v1';
 const PROJECT_CLOSEOUT_CLASS = 'project-closeout-v1';
 const PROJECT_CLOSEOUT_V2_CLASS = 'project-closeout-v2';
+const RELEASE_RESERVATION_V2_CLASS = 'release-reservation-v2';
+const SELECTABLE_CLASSES = Object.freeze([...ADMIN_CLASSES, RELEASE_RESERVATION_V2_CLASS]);
 
 const OID_40 = /^[a-f0-9]{40}$/;
 const VALID_TREE_MODES = new Set(['100644', '100755', '120000']);
@@ -506,5 +508,7 @@ module.exports = {
   ADMIN_CLASSES,
   RELEASE_RESERVATION_CLASS,
   PROJECT_CLOSEOUT_CLASS,
-  PROJECT_CLOSEOUT_V2_CLASS
+  PROJECT_CLOSEOUT_V2_CLASS,
+  RELEASE_RESERVATION_V2_CLASS,
+  SELECTABLE_CLASSES
 };

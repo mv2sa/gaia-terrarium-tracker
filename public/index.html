@@ -1017,21 +1017,35 @@
             </div>
              <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore" data-experimental-surface="keeper-ai-settings" hidden>
                <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI Settings <span class="experimental-badge">Experimental</span></h3>
-              <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
+              <p class="section-desc">Owner setup · Optional report review and native-search care research through Google or OpenAI. Keep both keys saved, choose one active provider. Saving a key does not enable AI.</p>
               <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true">Open Keeper AI settings to load configuration.</p>
               <div id="keeper-settings-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
               <div id="keeper-settings-controls" class="keeper-stack" hidden>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-provider-heading">
+                  <h4 id="keeper-provider-heading">Choose a provider</h4>
+                  <div class="form-group"><label for="keeper-provider">Provider to configure</label><select id="keeper-provider" class="custom-select" data-dirty-ignore="true"><option value="google">Google</option><option value="openai">OpenAI</option></select></div>
+                  <p id="keeper-provider-state" class="section-desc"></p>
+                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-activate-provider">Make provider active</button></div>
+                  <p class="section-desc">Changing the active provider turns AI off and ends active AI contexts. Matching tests may be retained, but AI never enables itself and never falls back to another provider.</p>
+                </section>
                 <details id="keeper-data-use" class="keeper-disclosure"><summary>Google data use and key storage</summary><div class="keeper-stack">
-                  <p>Keeper AI sends your chosen report data and questions to Google. Notes are excluded unless a keeper explicitly includes them. No photos or private file paths are sent. The key is stored on this installation and is never returned to the browser.</p>
+                  <div class="keeper-stack" data-provider-disclosure="google">
+                  <p>Keeper AI sends your chosen report data and questions to Google only on explicit request. Explicit care research sends the selected saved species; comparison also sends its saved care sheet. Report notes are excluded unless a keeper explicitly includes them. No photos or private file paths are sent. The key is stored on this installation and is never returned to the browser.</p>
                   <p>Google’s unpaid Gemini services may use submitted content and responses to improve products, and human reviewers may read them. Do not send sensitive, confidential, or personal information through unpaid services.</p>
                   <p>For paid services, Google states that prompts and responses are not used to improve its products. Google may still retain data for limited periods for abuse monitoring or other purposes described in its current terms. Billing status and regional terms affect the applicable treatment; a working key or model test does not prove paid status or zero retention.</p>
                   <p>Review the current <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>, <a href="https://ai.google.dev/gemini-api/docs/usage-policies" target="_blank" rel="noopener noreferrer">usage policies</a>, and <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noopener noreferrer">billing information</a> before connecting.</p>
+                  </div>
+                  <div class="keeper-stack" data-provider-disclosure="openai" hidden>
+                    <p>Explicit report sends share selected report evidence and questions with OpenAI. Explicit care actions share the selected saved species and, for comparison, its saved sheet. Notes require a separate report opt-in; photos and private file paths are not sent.</p>
+                    <p>OpenAI states API data is not used for training by default unless you opt in. Requests use store:false without remote conversations; this is not a promise of zero retention. Abuse monitoring, operational records, account settings and current terms can apply.</p>
+                    <p>Review <a href="https://openai.com/policies/business-terms/" target="_blank" rel="noopener noreferrer">OpenAI API terms</a>, <a href="https://platform.openai.com/docs/guides/your-data" target="_blank" rel="noopener noreferrer">API data controls</a> and <a href="https://openai.com/api/pricing/" target="_blank" rel="noopener noreferrer">pricing</a>. Native web search may have separate charges.</p>
+                  </div>
                 </div></details>
                 <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-key-heading">
                   <h4 id="keeper-key-heading">1. Connect a key</h4>
                   <p id="keeper-key-state" class="section-desc" tabindex="-1"></p>
                   <div id="keeper-key-entry" class="keeper-stack" hidden>
-                    <p class="section-desc">Read the Google data-use information above before connecting a new key.</p>
+                    <p class="section-desc">Read the selected provider’s data-use information above before connecting a new key.</p>
                     <form id="keeper-key-form" class="keeper-stack" novalidate>
                       <div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help" disabled><small id="keeper-key-help" class="section-desc">Write-only. Saving a key leaves AI off and requires a new model test.</small></div>
                       <label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true" disabled><span class="keeper-check-label">I have read the Google data-use information above and agree to connect this key.</span></label>
@@ -1044,15 +1058,16 @@
                 </section>
                 <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-model-heading">
                   <h4 id="keeper-model-heading">2. Choose and test a model</h4>
-                  <p class="section-desc">Saved model choices load without contacting Google. Saving a new key refreshes the list once. Choose a model, save it, then test.</p>
-                  <details class="keeper-disclosure"><summary>Requests and waiting time</summary><p>Refreshing the list contacts Google and may use several requests. Testing uses two requests. After an AI request, a short pause applies to this account. The timer below shows when testing is available.</p></details>
+                  <p class="section-desc">Saved model choices load without contacting the provider. Saving a new key refreshes that provider’s list once. Choose a model, save it, then test.</p>
+                  <details class="keeper-disclosure"><summary>Requests and waiting time</summary><p>Refreshing the list contacts the selected provider and may use several requests. Each synthetic model test uses up to two requests. All providers, report reviews and care actions share one daily allowance and account cooldown. This is not a monetary or search-charge ceiling.</p></details>
                    <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates <span class="experimental-badge experimental-badge-action">Experimental</span></button></div>
-                  <div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
+                  <div class="form-group"><label for="keeper-model">Selected provider’s model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
                   <p id="keeper-model-state" class="section-desc"></p>
                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" aria-describedby="keeper-test-help" disabled>Test saved key &amp; model</button></div>
                   <p id="keeper-test-help" class="section-desc" role="timer" aria-live="off">Connect a key before testing.</p>
                   <p id="keeper-model-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                   <div id="keeper-model-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
+                  <div class="keeper-stack"><h4>Separate care research qualification</h4><p id="keeper-care-test-state" class="section-desc">Care research is not tested.</p><div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-test-care" disabled>Test native-search care research</button></div><p class="section-desc">Uses synthetic species to test native search and HIGH reasoning. This does not replace report qualification, enable AI or save guidance.</p></div>
                 </section>
                 <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-enable-heading">
                   <h4 id="keeper-enable-heading">3. Set a limit and enable</h4>
@@ -1281,6 +1296,7 @@
                 <h3 id="care-sheet-title"><span class="icon ph ph-book-open-text" aria-hidden="true"></span> Care Profiles</h3>
                 <p id="care-sheet-description" class="section-desc section-desc-spaced">Care sheets are shared by species/profile. Individual resident details belong in roster overrides; enclosure targets remain keeper-reviewed settings below.</p>
                 <button type="button" class="btn secondary small care-profile-add-action" id="btn-add-care-profile"><span class="icon ph ph-plus" aria-hidden="true"></span> Add Care Profile</button>
+                <div id="keeper-care-assistance" class="keeper-care-assistance" data-draft-policy="ignore"></div>
                 <div id="care-profiles" class="care-profiles"></div>
                 <textarea id="care-sheet" data-preserve-whitespace="true" rows="10" hidden></textarea>
                 <input type="file" id="care-sheet-file" accept=".txt,.md,text/plain,text/markdown" class="visually-hidden" aria-label="Upload a care sheet file (.txt or .md)">

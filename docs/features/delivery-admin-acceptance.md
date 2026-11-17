@@ -37,9 +37,11 @@ merge operation and fresh exact historical merge proof. Accepted source and squa
 the same tree; the squash result has one parent equal to the accepted comparison base. Matching tree
 or ancestry alone is not attributable merge proof.
 
-Export while the accepted source lane and its original comparison ref/context are unchanged, after
-verifying the merge and before advancing that local ref. The exporter verifies the real default
-receipt; there is no caller-supplied receipt path, replacement JSON or comparison-base override.
+The [native handoff contract](delivery-qualification-handoff.md) joins the historical accepted base
+from the real default receipt, native merge operation and attributable squash proof. Benign shared
+tracking-ref advancement is not a caller-selected comparison base. The source lane, receipt, review
+and qualified identities must remain valid through export; no caller-supplied receipt, replacement
+JSON or public comparison-base override is accepted.
 For v1, the merge's locally attested independent-review policy and recorded artifact digest must
 match the actual private report. Reviewer/operator/author and session separation still apply.
 

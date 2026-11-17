@@ -25,7 +25,8 @@ const HOOK_CODES = new Set(['HOOK_MODE_UNSAFE', 'HOOK_MISSING', 'HOOK_DISABLED',
 const RELEASE_PREVIEW_STATES = new Set(['unknown', 'available', 'reserved-matching', 'collision', 'exists', 'unassessed']);
 const RELEASE_ACTIVITY = new Set(['unknown', 'active', 'unresolved', 'none-observed']);
 const RELEASE_NEXT_ACTIONS = new Set(['verify-existing', 'refresh-source', 'inspect-blockers', 'reserve']);
-const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2']);
+const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2', 'release-reservation-v2']);
+const RELEASE_RESERVATION_V2_CLASS = require('./release-reservation-v2-store').ACCEPTANCE_CLASS;
 const ADMIN_COMPONENTS = ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'];
 const PROJECT_CLOSEOUT_V2_COMPONENTS = [
   'sourceDigest', 'policyDigest', 'checkerDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'
@@ -110,6 +111,18 @@ function sourceLifecycle(result, action) {
   if (result?.cleanupUncertain === true) safe.cleanupUncertain = true;
   if (['verified', 'rejected', 'unknown'].includes(result?.outcome)) safe.outcome = result.outcome;
   if (['released', 'retained', 'uncertain'].includes(result?.lockState)) safe.lockState = result.lockState;
+  if (action === 'source merge' && result && Object.hasOwn(result, 'anchorHandoff')) {
+    const handoff = result.anchorHandoff;
+    if (isRecord(handoff) && Object.keys(handoff).sort().join(',') === 'anchorId,authority,status' &&
+        handoff.authority === false && handoff.status === 'registered' && /^[a-f0-9]{64}$/.test(handoff.anchorId || '')) {
+      safe.anchorHandoff = { status: 'registered', anchorId: handoff.anchorId, authority: false };
+    } else if (isRecord(handoff) && Object.keys(handoff).sort().join(',') === 'authority,category,status' &&
+        handoff.authority === false && handoff.status === 'incomplete' &&
+        ['immutable-object-unavailable', 'refused', 'cancelled', 'shared-base-diverged', 'accepted-context-contradictory'].includes(handoff.category)) {
+      safe.anchorHandoff = { status: 'incomplete', category: handoff.category, authority: false };
+    } else safe.anchorHandoff = { status: 'incomplete', category: 'refused', authority: false };
+    if (safe.anchorHandoff.status === 'incomplete') safe.ok = false;
+  }
   return safe;
 }
 
@@ -832,6 +845,16 @@ function adminValidationResult(result) {
     return refusal;
   }
   const evidence = result.evidence;
+  if (evidence.kind === 'release-reservation-v2-evidence') {
+    try { require('./release-reservation-v2-store').validateEvidenceSchema(evidence); }
+    catch (_) { return refusal; }
+    if (evidence.acceptanceClass !== RELEASE_RESERVATION_V2_CLASS ||
+        evidence.evidenceId !== result.evidenceId && result.evidenceId !== undefined ||
+        evidence.sourceAnchorId !== result.applicationAnchorId && result.applicationAnchorId !== undefined) return refusal;
+    return { ok: true, readOnly: false, acceptanceClass: evidence.acceptanceClass,
+      evidenceId: evidence.evidenceId, applicationAnchorId: evidence.sourceAnchorId,
+      qualificationId: evidence.qualificationId, fullRun: false, receiptPublished: false, authority: false };
+  }
   if (evidence.kind === 'project-closeout-v2-evidence') {
     try { require('./project-closeout-store').validateEvidenceSchema(evidence); }
     catch (_) { return refusal; }

@@ -27,6 +27,7 @@ function makeFixture({ invalidReceipt = false, acceptanceMismatch = false, sameR
       GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com', GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com' }
   }).trim();
   git(['init', '-b', 'master']);
+  git(['remote', 'add', 'origin', 'https://github.com/owner/repo.git']);
   fs.writeFileSync(path.join(repoDir, 'source.txt'), 'base\n');
   git(['add', 'source.txt']);
   git(['commit', '-m', 'base']);
@@ -123,8 +124,8 @@ function makeFixture({ invalidReceipt = false, acceptanceMismatch = false, sameR
   });
   handle.intent();
   handle.response({ number: 42 });
-  handle.verification({ mergedTree: tree });
-  handle.finish('verified', { mergedCommit: squashCommit });
+  handle.verification({ mergedTree: tree, parent: baseCommit });
+  handle.finish('verified', { mergedCommit: squashCommit, mergedTree: tree, parent: baseCommit });
   handle.close();
 
   let remoteCalls = 0;
@@ -158,7 +159,7 @@ function makeFixture({ invalidReceipt = false, acceptanceMismatch = false, sameR
   return {
     rootDir, repoDir, gitDir, commonDir, baseCommit, baseTree, head, tree, squashCommit,
     runId, bootId, candidate, receipt, review, artifact, artifactPath, handle, readRemote,
-    captureCandidateImpl, invoke, get remoteCalls() { return remoteCalls; }
+    captureCandidateImpl, invoke, git, get remoteCalls() { return remoteCalls; }
   };
 }
 
@@ -200,6 +201,146 @@ describe('delivery-admin-anchor', () => {
     }
   });
 
+  test.each([undefined, { env: { DESIGN_REVIEWED: '1' } }])(
+    'default exporter captures twice with only the verified base and permitted assertion: %j', async captureOptions => {
+      const capture = jest.fn(() => ({ ...fixture.candidate }));
+      let isolatedExport;
+      jest.isolateModules(() => {
+        jest.doMock('../scripts/local-ci/candidate-inputs', () => ({
+          ...jest.requireActual('../scripts/local-ci/candidate-inputs'), captureCandidateAtAcceptedBase: capture
+        }));
+        isolatedExport = require('../scripts/delivery/admin-anchor').exportAnchor;
+      });
+      try {
+        await isolatedExport({ cwd: fixture.repoDir, mergeOperationId: fixture.handle.operationId,
+          review: fixture.review, readRemote: fixture.readRemote, bootIdImpl: () => fixture.bootId,
+          ...(captureOptions ? { captureOptions } : {}) });
+        expect(capture).toHaveBeenCalledTimes(2);
+        for (const [options, context] of capture.mock.calls) {
+          expect(options).toEqual({ cwd: fixture.repoDir, ...captureOptions });
+          expect(context).toEqual({ acceptedBase: fixture.baseCommit, observeSharedBase: expect.any(Function) });
+          expect(context.observeSharedBase()).toBeUndefined();
+        }
+      } finally { jest.dontMock('../scripts/local-ci/candidate-inputs'); }
+    });
+
+  test.each([{ env: { DESIGN_REVIEWED: '0' } }, { env: { DESIGN_REVIEWED: '1', PRIVATE: 'hidden' } },
+    { env: { DESIGN_REVIEWED: '1' }, comparisonBase: 'f'.repeat(40) }])(
+    'rejects unsupported default-capture options before invoking capture: %j', async captureOptions => {
+      const capture = jest.fn(() => ({ ...fixture.candidate }));
+      let isolatedExport;
+      jest.isolateModules(() => {
+        jest.doMock('../scripts/local-ci/candidate-inputs', () => ({
+          ...jest.requireActual('../scripts/local-ci/candidate-inputs'), captureCandidateAtAcceptedBase: capture
+        }));
+        isolatedExport = require('../scripts/delivery/admin-anchor').exportAnchor;
+      });
+      try {
+        await expect(isolatedExport({ cwd: fixture.repoDir, mergeOperationId: fixture.handle.operationId,
+          review: fixture.review, readRemote: fixture.readRemote, bootIdImpl: () => fixture.bootId, captureOptions }))
+          .rejects.toThrow();
+        expect(capture).not.toHaveBeenCalled();
+        expect(fixture.remoteCalls).toBe(0);
+        expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+      } finally { jest.dontMock('../scripts/local-ci/candidate-inputs'); }
+    });
+
+  test.each(['receipt-base', 'pin-base', 'acceptance-base', 'terminal-parent', 'terminal-tree'])(
+    'rejects the contradictory %s native join before fetch or GET', async field => {
+      const operation = JSON.parse(JSON.stringify(fixture.handle.read()));
+      if (field === 'receipt-base') receiptStore(fixture.repoDir).publish({
+        ...fixture.receipt, comparisonBase: 'f'.repeat(40)
+      });
+      if (field === 'pin-base') operation.pin.baseOid = 'f'.repeat(40);
+      if (field === 'acceptance-base') operation.acceptanceIdentity.comparisonBase = 'f'.repeat(40);
+      if (field === 'terminal-parent') operation.phases.at(-1).data.parent = 'f'.repeat(40);
+      if (field === 'terminal-tree') operation.phases.at(-1).data.mergedTree = 'f'.repeat(40);
+      const fetchObjectImpl = jest.fn();
+      await expect(fixture.invoke({ createSourceJournalImpl: () => ({ read: () => operation }), fetchObjectImpl }))
+        .rejects.toMatchObject({ code: 'ADMIN_ANCHOR_CONTEXT_CONTRADICTORY' });
+      expect(fetchObjectImpl).not.toHaveBeenCalled();
+      expect(fixture.remoteCalls).toBe(0);
+      expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+    });
+
+  test.each(['wrong-repository', 'multiple-push-urls'])('rejects %s origin before fetch or GET', async kind => {
+    if (kind === 'wrong-repository') fixture.git(['remote', 'set-url', 'origin', 'https://github.com/other/repo.git']);
+    else {
+      fixture.git(['config', '--add', 'remote.origin.pushurl', 'https://github.com/owner/repo.git']);
+      fixture.git(['config', '--add', 'remote.origin.pushurl', 'git@github.com:owner/repo.git']);
+    }
+    const fetchObjectImpl = jest.fn();
+    await expect(fixture.invoke({ fetchObjectImpl })).rejects.toThrow(/origin/i);
+    expect(fetchObjectImpl).not.toHaveBeenCalled();
+    expect(fixture.remoteCalls).toBe(0);
+    expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+  });
+
+  test('fetch cancellation retains its cancellation category and writes no anchor', async () => {
+    const controller = new AbortController();
+    const gitImpl = args => {
+      if (args[0] === 'cat-file') throw new Error('Missing object.');
+      return fixture.git(args);
+    };
+    const fetchObjectImpl = jest.fn(async (_sha, signal) => {
+      expect(signal).toBe(controller.signal);
+      controller.abort();
+      throw new Error('Fetch aborted.');
+    });
+    await expect(fixture.invoke({ gitImpl, fetchObjectImpl, signal: controller.signal })).rejects.toMatchObject({
+      code: 'ADMIN_ANCHOR_CANCELLED'
+    });
+    expect(fetchObjectImpl).toHaveBeenCalledTimes(1);
+    expect(fixture.remoteCalls).toBe(0);
+    expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+  });
+
+  test.each(['before', 'during'])('exports genuine provenance when the shared ref advances %s remote proof', async when => {
+    const advance = () => fixture.git(['update-ref', 'refs/remotes/origin/master', fixture.squashCommit]);
+    if (when === 'before') advance();
+    const readRemote = async request => {
+      if (when === 'during') advance();
+      return fixture.readRemote(request);
+    };
+    const exported = await fixture.invoke({ readRemote });
+    const anchor = createAdminStore({ commonDir: fixture.commonDir }).readAnchor(exported.anchorId);
+    expect(anchor.baseOid).toBe(fixture.baseCommit);
+    expect(anchor.sourceCommit).toBe(fixture.squashCommit);
+    expect(anchor.rootReceipt.comparisonBase).toBe(fixture.baseCommit);
+  });
+
+  test('retrieves the verified immutable object before checking an advanced shared ref', async () => {
+    fixture.git(['update-ref', 'refs/remotes/origin/master', fixture.squashCommit]);
+    const object = path.join(fixture.gitDir, 'objects', fixture.squashCommit.slice(0, 2), fixture.squashCommit.slice(2));
+    const retained = path.join(fixture.rootDir, 'retained-squash-object');
+    fs.renameSync(object, retained);
+    const fetchObjectImpl = jest.fn(async sha => {
+      expect(sha).toBe(fixture.squashCommit);
+      fs.renameSync(retained, object);
+    });
+    await expect(fixture.invoke({ fetchObjectImpl })).resolves.toMatchObject({ authority: false });
+    expect(fetchObjectImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('refuses a rewound shared ref without writing an anchor', async () => {
+    const unrelated = fixture.git(['commit-tree', fixture.baseTree, '-m', 'unrelated root']);
+    fixture.git(['update-ref', 'refs/remotes/origin/master', unrelated]);
+    await expect(fixture.invoke()).rejects.toMatchObject({ code: 'ADMIN_ANCHOR_SHARED_BASE_DIVERGED' });
+    expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+  });
+
+  test('does not substitute a different remote squash for the native merged commit', async () => {
+    const readHistoricalMergeProofImpl = async () => ({
+      repo: 'owner/repo', head: fixture.head, tree: fixture.tree, branch: 'feature',
+      base: 'master', baseOid: fixture.baseCommit, number: 42, mergedCommit: 'f'.repeat(40),
+      mergedTree: fixture.tree, parent: fixture.baseCommit
+    });
+    await expect(fixture.invoke({ readHistoricalMergeProofImpl })).rejects.toMatchObject({
+      code: 'ADMIN_ANCHOR_CONTEXT_CONTRADICTORY'
+    });
+    expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+  });
+
   test('rejects a receipt that is failed rather than the passed local full receipt', async () => {
     const invalid = makeFixture({ invalidReceipt: true });
     try {
@@ -235,9 +376,9 @@ describe('delivery-admin-anchor', () => {
     expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
   });
 
-  test('requires origin/master to remain exactly at the accepted comparison base', async () => {
-    execFileSync('/usr/bin/git', ['update-ref', 'refs/remotes/origin/master', fixture.squashCommit], { cwd: fixture.repoDir });
-    await expect(fixture.invoke()).rejects.toThrow(/comparison ref has moved/);
+  test('refuses a shared ref on the feature head rather than the verified squash lineage', async () => {
+    fixture.git(['update-ref', 'refs/remotes/origin/master', fixture.head]);
+    await expect(fixture.invoke()).rejects.toMatchObject({ code: 'ADMIN_ANCHOR_SHARED_BASE_DIVERGED' });
     expect(fixture.remoteCalls).toBe(0);
   });
 
@@ -255,7 +396,7 @@ describe('delivery-admin-anchor', () => {
     expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
   });
 
-  test('reports a missing local immutable merge object without fetching or issuing an anchor', async () => {
+  test('reports an unavailable immutable merge object without issuing an anchor or remote proof', async () => {
     const output = path.join(fixture.rootDir, 'reviews', 'missing-object.json');
     const gitImpl = args => {
       if (args[0] === 'cat-file' && args[1] === '-e' && args[2] === `${fixture.squashCommit}^{commit}`) {
@@ -267,10 +408,12 @@ describe('delivery-admin-anchor', () => {
           GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1' }
       }).trim();
     };
-    await expect(fixture.invoke({ gitImpl, output })).rejects.toMatchObject({
+    const fetchObjectImpl = jest.fn(async () => { throw new Error('Fixture object unavailable.'); });
+    await expect(fixture.invoke({ gitImpl, output, fetchObjectImpl })).rejects.toMatchObject({
       code: 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE'
     });
-    expect(fixture.remoteCalls).toBeGreaterThan(0);
+    expect(fetchObjectImpl).toHaveBeenCalledWith(fixture.squashCommit, undefined);
+    expect(fixture.remoteCalls).toBe(0);
     expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
     expect(fs.existsSync(output)).toBe(false);
   });

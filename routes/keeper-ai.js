@@ -2,13 +2,16 @@
 
 const express = require('express');
 const { ERROR_CODES } = require('../lib/keeper-ai/constants');
+const { CARE_ERROR_CODES } = require('../lib/keeper-ai/care/contract');
 const { serializeRejection, isAuthError } = require('../lib/keeper-ai/rejection');
 const { serializePreparation } = require('../lib/keeper-ai/preparation-failure');
 
-const SAFE_CODES = new Set([...Object.values(ERROR_CODES), 'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
+const SAFE_CODES = new Set([...Object.values(ERROR_CODES), ...Object.values(CARE_ERROR_CODES),
+  'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
   'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
-  'STATE_WRITE_FAILED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
-  'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'RESPONSE_TOO_LARGE']);
+  'STATE_WRITE_FAILED', 'STATE_MIGRATION_PENDING', 'STATE_OFFLINE_LOCKED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
+  'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'RESPONSE_TOO_LARGE',
+  'RESIDENT_NOT_FOUND', 'CARE_PROFILE_NOT_FOUND', 'CARE_PROFILE_EXISTS', 'CARE_TARGET_SELECTION_REQUIRED']);
 
 function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   const router = createRouter();
@@ -24,7 +27,7 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
       } catch (error) {
         const code = SAFE_CODES.has(error.code) ? error.code : 'KEEPER_AI_ERROR';
         let status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 500;
-        if (code === 'GOOGLE_API_ERROR' && [400, 401, 403, 404].includes(status)) {
+        if (['GOOGLE_API_ERROR', 'OPENAI_API_ERROR'].includes(code) && [400, 401, 403, 404].includes(status)) {
           status = 502;
         }
         const auth = isAuthError(code, status);
@@ -45,6 +48,9 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   router.get('/api/keeper-ai/models', handler('getCachedModels'));
   router.post('/api/keeper-ai/models', handler('listModels'));
   router.post('/api/keeper-ai/test', handler('runTest'));
+  router.post('/api/keeper-ai/care/test', handler('testCare'));
+  router.post('/api/keeper-ai/care/draft', handler('draftCare'));
+  router.post('/api/keeper-ai/care/compare', handler('compareCare'));
   router.post('/api/keeper-ai/reviews/prepare', handler('prepareReview', req => ({ query: req.query })));
   router.post('/api/keeper-ai/reviews/:id/turn', handler('turnReview', req => ({ reviewId: req.params.id })));
   router.get('/api/keeper-ai/reviews/:id/evidence/:evidenceId', handler('getEvidence', req => ({ reviewId: req.params.id, evidenceId: req.params.evidenceId })));

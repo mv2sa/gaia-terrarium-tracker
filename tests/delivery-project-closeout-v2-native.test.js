@@ -117,7 +117,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
     runScenario('public-cli-hook', async isolation => {
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const profileRoot = closeoutProfileRoot(sourceRoot);
-    fixture = await createProjectCloseoutFixture({ sourceRoot,
+    fixture = await createProjectCloseoutFixture({ sourceRoot, advanceBeforeAnchorExport: true,
       sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
     const candidateCommit = fixture.commitCloseout();
     const rootReceiptBefore = fs.readFileSync(fixture.rootReceiptPath);

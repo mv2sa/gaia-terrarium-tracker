@@ -7,6 +7,7 @@ const http = require('http');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 const express = require('express');
+const { performance } = require('node:perf_hooks');
 
 const { createSensorAuthorityGroup } = require('../../lib/server-wiring/sensor-authority-group');
 const { createReportExecutionGroup } = require('../../lib/server-wiring/report-execution-group');
@@ -66,6 +67,7 @@ async function createLivenessHarness(options = {}) {
   };
 
   const trackingFork = (modulePath, args, forkOptions) => {
+    const workerStartedAt = performance.now();
     const child = childProcess.fork(modulePath, args, { ...forkOptions, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     let diagnostic = '';
     child.stderr.on('data', chunk => { diagnostic = (diagnostic + chunk.toString()).slice(-8192); });
@@ -74,7 +76,9 @@ async function createLivenessHarness(options = {}) {
     tracking.lastWorkerModule = modulePath;
     options.onTrace?.({ type: 'fork', pid: child.pid, modulePath });
     child.on('message', message => {
-      if (message.type === 'memory') options.onTrace?.({ type: 'memory', memory: message.memory });
+      if (message.type === 'memory') options.onTrace?.({ type: 'memory', memory: {
+        ...message.memory, workerElapsedMs: Number((performance.now() - workerStartedAt).toFixed(1))
+      } });
       if (message.type !== 'progress') return;
       const { stage, pct, cursor_date, completed_units, total_units, unit } = message.entry;
       const checkpoint = { seq: message.seq, observedAt: Date.now(), stage, pct, cursor_date, completed_units, total_units, unit };

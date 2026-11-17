@@ -129,7 +129,7 @@ describe('Keeper AI API-wired review', () => {
     expect(el('keeper-error').closest('form')).toBe(el('keeper-prepare-form'));
     expect(el('keeper-error').querySelector('[data-keeper-outcome]').textContent).toBe('Could not prepare review.');
     expect(el('keeper-error').textContent).toContain(copy);
-    expect(el('keeper-error').textContent).toContain('Nothing was sent to Google.');
+    expect(el('keeper-error').textContent).toContain('Nothing was sent to a provider.');
     expect(el('keeper-error').textContent).not.toMatch(/review has ended|expired|private|PRIVATE_/);
     expect(el('keeper-error').querySelector('details').open).toBe(false);
     expect(el('keeper-question').value).toBe('What do the recorded gaps mean?');
@@ -514,7 +514,7 @@ describe('Keeper AI API-wired review', () => {
     response.usage = { prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0 };
     await generate();
     const transcript = el('keeper-transcript');
-    for (const text of ['About this question', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views', 'Handled locally', 'No Google request', 'Configured model (not used for this response)']) expect(transcript.textContent).toContain(text);
+    for (const text of ['About this question', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views', 'Handled locally', 'No provider request', 'Configured model (not used for this response)']) expect(transcript.textContent).toContain(text);
     expect(transcript.textContent).not.toContain('Google · gemini-example');
     expect(transcript.textContent).not.toContain('Model confidence');
     expect(transcript.textContent).not.toContain('listed by the model');
@@ -793,7 +793,7 @@ describe('Keeper AI API-wired review', () => {
     await generate();
     expect(el('keeper-transcript').textContent).toContain('Local synthetic demo');
     expect(el('keeper-usage').textContent).toContain('0 provider requests');
-    expect(el('keeper-send-description').textContent).toContain('Nothing is sent to Google');
+    expect(el('keeper-send-description').textContent).toContain('Nothing is sent to a provider');
     c.demo = false;
     invalidateKeeperReview(ctx, { reason: 'scope' }); await settle();
     for (const method of Object.values(real)) expect(method).not.toHaveBeenCalled();

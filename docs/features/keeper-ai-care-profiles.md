@@ -1,5 +1,10 @@
 # Keeper AI Care Profiles — approved scope and release gates
 
+The approved 2026-11-16 [provider/care contract](keeper-ai-provider-care-contract.md)
+extends this original Google scope to OpenAI and adds explicit structured provenance.
+The earlier Google source-use decision below remains historical, not a legal finding
+or automatic authorization for materially different source retention or provider use.
+
 Status: Owner-authorized implementation and mocked qualification are in progress; not deployed.
 The [Keeper AI tracker](../projects/project-keeper-ai.md) owns execution evidence. Existing manual
 care-profile editing, import/download, assignment and Save remain the authoritative workflow.

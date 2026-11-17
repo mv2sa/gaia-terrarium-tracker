@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, fork, spawnSync } = require('child_process');
-const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
+const { captureCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
   EXECUTION_POLICY_ID } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { resolveGateToolset, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
@@ -46,6 +46,39 @@ afterEach(() => {
 const toolset = () => ({ toolchainDigest: digest(fs.readFileSync(path.join(toolRoot, 'node'))),
   dependencyDigest: dependencyFingerprint(dependencyRoot), dependencyRoot, environment: gateEnvironment({ PATH: '/usr/bin:/bin' }) });
 const capture = extra => captureCandidate({ cwd: root, resolveToolset: toolset, ...extra });
+
+test('ordinary capture ignores caller-supplied historical bases', () => {
+  const current = capture();
+  expect(capture({ comparisonBase: 'f'.repeat(40), acceptedBase: 'e'.repeat(40) }).fingerprint).toBe(current.fingerprint);
+});
+
+test('internal accepted-base capture observes both boundaries and preserves the accepted fingerprint', () => {
+  const current = capture();
+  const descendant = execFileSync('/usr/bin/git',
+    ['commit-tree', current.candidateTree, '-p', current.head, '-m', 'later shared base'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env,
+        GIT_AUTHOR_NAME: 'Marcos Santanna', GIT_COMMITTER_NAME: 'Marcos Santanna',
+        GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com',
+        GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com' }
+    }).trim();
+  git('update-ref', 'refs/remotes/origin/master', descendant);
+  expect(capture().fingerprint).not.toBe(current.fingerprint);
+  const observeSharedBase = jest.fn();
+  const accepted = captureCandidateAtAcceptedBase({ cwd: root, resolveToolset: toolset },
+    { acceptedBase: current.comparisonBase, observeSharedBase });
+  expect(accepted.fingerprint).toBe(current.fingerprint);
+  expect(observeSharedBase).toHaveBeenCalledTimes(2);
+  for (const options of [{ toolchain: {} }, { dependencies: {} }]) {
+    expect(() => captureCandidateAtAcceptedBase({ cwd: root, ...options },
+      { acceptedBase: current.comparisonBase, observeSharedBase })).toThrow();
+  }
+  expect(() => captureCandidateAtAcceptedBase({ cwd: root }, { acceptedBase: current.comparisonBase })).toThrow();
+  expect(() => captureCandidateAtAcceptedBase({ cwd: root, resolveToolset: toolset },
+    { acceptedBase: current.comparisonBase, observeSharedBase: () => { throw new Error('Shared base diverged.'); } }))
+    .toThrow('Shared base diverged.');
+  expect(() => captureCandidateAtAcceptedBase({ cwd: root, resolveToolset: toolset },
+    { acceptedBase: 'not-an-oid', observeSharedBase })).toThrow();
+});
 
 test('Vite-style cache writes remain integrity failures with retained logical before/after diagnostics', () => {
   const candidate = capture(), snapshot = createCandidateSnapshot({ cwd: root, candidate });

@@ -18,6 +18,7 @@ const {
 const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c07-source-descendant');
 const { C09_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c09-source-descendant');
 const { EXPERIMENTAL_AUTH_SOURCE_DESCENDANT } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-experimental-source-descendant');
+const { runWithRetainedSourceView, installRetainedSourceView, loadHistorical } = require('./helpers/blue-whale-c20-retained-source-view');
 const FROZEN_E590 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-source-contract-e590.json'), 'utf8'));
 const CURRENT_INVENTORY_FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/bw-c20-care-executable-suffix-current.json'), 'utf8'));
 const C07_AUTH_DESCENDANT = JSON.parse(fs.readFileSync(path.resolve(__dirname,
@@ -206,7 +207,10 @@ function reviewedRevisionSourceBytes(revision, expectedHashes) {
   return bytes;
 }
 
-describe('BW-C20 Keeper source bindings canary verification', () => {
+describe('BW-C20 retained Keeper source bindings canary verification', () => {
+  let restoreSourceView;
+  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); });
   test('e590 historical inventories, source bytes, and complete tuples remain frozen', () => {
     expect(FROZEN_E590.historicalCommit).toBe('e590b9e4b061ef378355cd64ed11f216f401648f');
     expect(CURRENT_INVENTORY_FIXTURE.historicalCommit).toBe(FROZEN_E590.historicalCommit);
@@ -385,9 +389,9 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
     expect(distinctInputs.size).toBe(334);
   });
 
-  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('current %s matcher uses its exact experimental auth or retained full tuple', (key, flags) => {
+  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('retained %s matcher uses its exact experimental auth or retained full tuple', (key, flags) => {
     const options = Object.fromEntries(flags.map(flag => [flag, true]));
-    const audit = auditWriterDispositions({ options });
+    const audit = runWithRetainedSourceView(() => auditWriterDispositions({ options }));
     const expectedTuple = EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];
 
     expect(audit.valid).toBe(true);
@@ -506,7 +510,7 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
 
     const originalDigests = new Map();
     for (const sel of careSelections) {
-      const positiveRes = auditWriterDispositions({ options: sel.options });
+      const positiveRes = runWithRetainedSourceView(() => auditWriterDispositions({ options: sel.options }));
       expect(positiveRes.valid).toBe(true);
       expect(positiveRes.selection.reviewed).toBe(true);
       expect(positiveRes.issues).toHaveLength(0);
@@ -557,5 +561,71 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
         readSpy.mockRestore();
       }
     }
+  });
+});
+
+describe('current unreviewed Keeper integration is not a new C20 source descendant', () => {
+  const care = new Set(['v7', 'v8', 'v9', 'v10', 'v11_weight_preference']);
+  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('%s preserves the complete-tuple boundary', (key, flags) => {
+    const options = Object.fromEntries(flags.map(flag => [flag, true]));
+    const audit = auditWriterDispositions({ options });
+    const expected = EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];
+    const retained = runWithRetainedSourceView(() => computeSourceContractBindings(options));
+    const current = computeSourceContractBindings(options);
+    const changed = Object.keys(expected).filter(field => current[field] !== retained[field]);
+    const expectedReviewed = !care.has(key);
+    const expectedBasis = care.has(key) ? null : Object.hasOwn(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections, key)
+      ? { label: 'reviewed-source-descendant', reviewId: EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.reviewId }
+      : { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' };
+
+    expect(audit.valid).toBe(expectedReviewed);
+    expect(audit.selection.reviewed).toBe(expectedReviewed);
+    expect(audit.selection.matchedReviewBasis).toEqual(expectedBasis);
+    expect(changed).toEqual(care.has(key) ? ['careContractDigest'] : []);
+    expect(Object.fromEntries(Object.keys(expected).map(field => [field, retained[field]]))).toEqual(expected);
+    expect(audit.selection.contractDigests).toEqual(Object.fromEntries(Object.entries(current)
+      .filter(([field]) => field.endsWith('ContractDigest'))));
+    expect(audit.rows.flatMap(row => row.facets).filter(facet =>
+      facet.careWorkflow && facet.status === 'native-fixture-reference')).toEqual([]);
+  });
+
+  test('only the two declared predecessor inputs differ in the source-contract inventory', () => {
+    const inventory = new Set(Object.values(REVIEWED_SELECTION_FLAGS).flatMap(flags => Object.values(
+      sourceContractInventory(Object.fromEntries(flags.map(flag => [flag, true])))).flat())
+      .map(inventoryPathToRepoRelative));
+    const changed = execFileSync('/usr/bin/git', ['diff', '--name-only',
+      'b455b2adeb52d40c19c7d5516b193e2144fd1775', '--'], {
+      cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+    }).trim().split('\n').filter(file => inventory.has(file)).sort();
+    expect(changed).toEqual(['lib/source-ownership.js', 'package.json']);
+  });
+
+  test('retained views restore the actual reader after success, errors and asynchronous completion', async () => {
+    const actualReader = fs.readFileSync;
+    const filename = path.join(REPO_ROOT, 'package.json');
+    const current = actualReader(filename);
+    const retained = loadHistorical('package.json');
+    expect(current).not.toEqual(retained);
+    expect(runWithRetainedSourceView(() => fs.readFileSync(filename))).toEqual(retained);
+    expect(fs.readFileSync).toBe(actualReader);
+    expect(() => runWithRetainedSourceView(() => { throw new Error('retained fixture error'); }))
+      .toThrow('retained fixture error');
+    expect(fs.readFileSync).toBe(actualReader);
+    await expect(runWithRetainedSourceView(async () => {
+      await Promise.resolve();
+      return fs.readFileSync(filename);
+    })).resolves.toEqual(retained);
+    expect(fs.readFileSync).toBe(actualReader);
+    expect(fs.readFileSync(filename)).toEqual(current);
+  });
+
+  test('a caller cannot mutate the verified historical-byte cache', () => {
+    const bytes = loadHistorical('package.json');
+    bytes.fill(0);
+    const fresh = loadHistorical('package.json');
+    expect(fresh).toHaveLength(9900);
+    expect(sha256Bytes(fresh)).toBe('db1be4015cd2f6b24a16bb28b37672c66430e2f1f35255607f8dcb81eb2301cd');
+    expect(() => loadHistorical('constructor')).toThrow('Unpinned retained source path');
   });
 });

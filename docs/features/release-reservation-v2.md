@@ -1,6 +1,8 @@
-# Inactive release-reservation-v2
+# Release-reservation-v2
 
-This is an approved **inactive implementation contract**, not activation or source-mutation authority.
+This is the approved explicit-admission implementation contract, not standalone source-mutation,
+publication or deployment authority. Genuine checker qualification and the existing source lifecycle
+remain prerequisites; a local implementation or passing fixture cannot activate operational use.
 [V1 administrative acceptance](delivery-admin-acceptance.md) and
 [documentation-only closeout-v2](project-closeout-v2.md) remain distinct and unchanged.
 
@@ -46,7 +48,7 @@ idempotent; conflicting, incomplete or foreign-owned records are never overwritt
 
 ## Execution adapter, not downgraded acceptance
 
-The inactive core may execute the existing eight-command reservation profile through the existing
+The core executes the existing eight-command reservation profile through the existing
 v1 structural classifier, binding and controlled snapshot mode. Record the semantic v2 class and
 the actually executed v1 profile separately. Do not relabel the child's report, issue v1 evidence,
 call v1 administrative acceptance or write a full-gate receipt.
@@ -67,9 +69,47 @@ Recheck Git tags and both image namespaces immediately before applicable effects
 an observation, not an atomic registry lock or publication permission. Exact-head and exact-run
 independent review remains fresh even for a repeated validation of the same tree.
 
-The inactive operation checker returns observations only. It creates no journal intent, authorization
-token, hook descriptor, consumption record or network mutation. Source requirements/protection
-authorization is explicitly unavailable until separately reviewed and authorized integration.
+The operation checker returns observations only. It creates no journal intent, authorization token,
+hook descriptor, consumption record or network mutation. Source admission calls it as a mandatory
+guard under the existing journal's exclusive repository/base scope lock, before intent and effect.
+The existing lifecycle and journal remain the only authorization and consumption engine.
+
+Only the exact registered in-flight operation can be excluded from the pending-lineage refusal:
+its evidence/run/head joins, live owner, current scope reservation, precheck/intent phase and known
+cleanup must all hold. A missing, unrelated, unknown, terminal or cleanup-uncertain operation cannot
+claim that exception. Every other relevant unresolved effect remains blocking.
+
+The lock serializes compliant tooling operations in the shared repository, not remote actors or
+other clones. A moved-base squash that cannot prove the required parent is an unknown outcome:
+retain ownership and block lineage, rather than replaying or translating evidence.
+
+## Explicit consumer selection
+
+Validation uses `admin validate --class release-reservation-v2 --application-anchor <anchor-id>`.
+The application anchor is mandatory; v1 `--anchor` and predecessor-operation inputs are refused.
+Other acceptance classes cannot consume the application-anchor flag. Semantic v2 evidence still
+records the actual fixed v1 structural execution adapter; the classes are never interchangeable.
+
+Source inspection, review packaging, push, PR and merge select the exact native record with
+`--admin-evidence <evidence-id>`. An ID registered in multiple stores, an unsupported class or an
+invalid record refuses; none falls back to v1 evidence or a full gate. The existing independent-review
+artifact schema remains unchanged: its exact head/tree/base and unique validation run/fingerprint
+bind it to the selected evidence.
+
+Registry selection inspects all administrative namespaces. An interrupted publisher, unknown entry
+or unsafe state in the v2 store can therefore block v1 or closeout-v2 selection as well. This is
+intentional fail-closed behavior, not permission to ignore that namespace, erase a record or reclaim
+its lock. Preserve the evidence and use explicit operator investigation/recovery.
+
+Push, PR and merge recheck current evidence and operation observations under the scope lock.
+Reservation-v2 merges require `local-independent-v1`; successor-operation and push-recovery
+authority are not provided by this class. Existing source requirements, protection and truthful
+unknown outcomes remain intact.
+
+The private push descriptor and witness use version 4 exactly for reservation-v2. Version 3 remains
+closeout-v2; earlier versions and unknown versions cannot represent reservation-v2. The real pre-push
+hook verifies the typed selection, outgoing one-commit context and the registered current operation.
+It issues neither a full receipt nor publication permission.
 
 ## Bootstrap, activation and rollback
 
@@ -77,9 +117,13 @@ New checker bytes cannot qualify themselves through self-consistent fixtures or 
 Until genuine accepted/reviewed/merged checker provenance exists, operational qualification is
 unavailable. Native fixture successes establish mechanisms, not production issuance authority.
 
-All success observations retain `fullRun:false`, `receiptPublished:false`, `authority:false` and
-`admissionEnabled:false`. Existing CLI/source/hook consumers continue refusing v2 selection and IDs.
-Activation requires a separate decision and qualified source/hook integration, not merely merge.
+Standalone evidence and observations retain their non-authoritative schema flags, including
+`fullRun:false`, `receiptPublished:false` and `authority:false`. Their internal inactive-admission
+flags do not grant the caller an effect: explicit qualified source integration performs admission.
+Public results project only validated evidence/application-anchor/qualification identities and
+false full-run/receipt/authority flags. Operational qualification requires the approved integration's
+full acceptance, independent review, attributable merge and native provenance; merge alone is not
+proof of successful qualification.
 
 Rollback disables new issuance/admission while preserving all records and unresolved ownership.
 Never translate v2 into v1/full receipts, erase journals, reclaim unknown owners or revive expiry.
@@ -90,3 +134,6 @@ Paired controls cover forged/contradictory provenance, retired origin, closure/c
 mixed append and mode/type drift, new-head/new-run stale review, late tag/either-namespace collision,
 alternate-ID cross-version lineage, cancellation and uncertain cleanup. The positive cost case runs
 only the complete reservation profile, never the application corpus or a full-receipt rewrite.
+Consumer controls additionally cover class/version downgrade, ambiguous registry selection,
+under-lock self-operation binding, before-intent refusal and actual hook witnesses. Native fixture
+success is distinct from real post-merge checker qualification and an authorized reservation delivery.

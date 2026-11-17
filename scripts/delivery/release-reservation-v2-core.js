@@ -650,7 +650,7 @@ function verifyReleaseReservationV2(options = {}) {
   const {
     candidate, evidenceId, captureCandidateImpl = defaultCaptureCandidate,
     fsImpl = fs, gitImpl, now = () => Date.now(), bootIdImpl = defaultBootId,
-    receiptStoreImpl = defaultReceiptStore, signal, validateCandidate
+    receiptStoreImpl = defaultReceiptStore, signal, validateCandidate, inFlight
   } = options;
   checkCancelled(signal);
   if (!candidate || !HASH_64.test(evidenceId || '') ||
@@ -692,7 +692,7 @@ function verifyReleaseReservationV2(options = {}) {
     const closure = verifyCheckerEvidence({ readScope, qualification, git, freshCandidate, evidence,
       repositoryRaw, cwd, native, baseTree, commonDir, fsImpl, signal });
     verifyExecutionProfileEvidence({ evidence, native, freshCandidate });
-    assertReservationLineageAvailable({ cwd, anchorId: native.root.anchorId, fsImpl, gitImpl });
+    assertReservationLineageAvailable({ cwd, anchorId: native.root.anchorId, fsImpl, gitImpl, inFlight });
 
     if (validateCandidate !== undefined) {
       if (typeof validateCandidate !== 'function') fail('invalid-input', 'Outgoing validation callback must be synchronous.');
@@ -728,7 +728,7 @@ function verifyReleaseReservationV2(options = {}) {
     verifyReservationCheckerQualification({ qualification: finalQualification, repository: repositoryRaw,
       cwd, baseCommit: native.root.sourceCommit, baseTree, git, commonDir, fsImpl });
     assertCandidateState({ git, cwd, candidate: finalCandidate, expectedBase: native.root.sourceCommit });
-    assertReservationLineageAvailable({ cwd, anchorId: native.root.anchorId, fsImpl, gitImpl });
+    assertReservationLineageAvailable({ cwd, anchorId: native.root.anchorId, fsImpl, gitImpl, inFlight });
     checkCancelled(signal);
     const finalAt = clockValue(now);
     const finalBoot = bootIdImpl();

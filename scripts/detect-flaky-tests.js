@@ -431,7 +431,8 @@ function parseAssertionCases(suites, relativeFiles, root, { requireComplete = fa
   return { testCases, suiteFiles: [...suiteFiles].sort() };
 }
 
-function parseTestReport(reportPath, runner, relativeFiles, { root, requireComplete = false, inventoryMode, sourceIdentity } = {}) {
+function parseTestReport(reportPath, runner, relativeFiles, { root, requireComplete = false, inventoryMode, sourceIdentity,
+  projectSuiteTimings } = {}) {
   const browserInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
   const selectedNodeInventory = inventoryMode === SELECTED_NODE_INVENTORY_MODE;
   const sourceBoundInventory = browserInventory || selectedNodeInventory;
@@ -604,8 +605,13 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
       (test.incompleteIdentity && !(sourceBoundInventory && test.inventoryValid === true)))) {
     return { error: 'INCOMPLETE_CASE_INVENTORY', testCases, sourceFiles: [...sourceFiles].sort(), infrastructureFailure };
   }
+  let suiteTimings;
+  if (runner === 'jest' && typeof projectSuiteTimings === 'function') {
+    try { suiteTimings = projectSuiteTimings(parsed.testResults, root); }
+    catch (_) { /* Optional timings never replace case or infrastructure outcomes. */ }
+  }
   return { error: executed.length ? null : 'ZERO_TESTS_EXECUTED', testCases, sourceFiles: [...sourceFiles].sort(),
-    infrastructureFailure };
+    infrastructureFailure, ...(suiteTimings ? { suiteTimings } : {}) };
 }
 
 function caseStatus(status) {

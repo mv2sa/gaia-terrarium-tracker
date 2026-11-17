@@ -41,6 +41,7 @@ export const validLimits = limits => !limits || typeof limits !== 'object' || Ar
 
 function statusResponse(data) {
   if (!data || !['configured', 'enabled', 'validated'].every(key => typeof data[key] === 'boolean')
+    || (Object.hasOwn(data, 'provider') && !['google', 'openai'].includes(data.provider))
     || !(data.model === null || typeof data.model === 'string')
     || !Number.isInteger(data.daily_limit) || data.daily_limit < 1
     || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0
@@ -92,10 +93,13 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
     settings: async options => statusResponse(await request('/settings', options)),
     updateSettings: (body, { signal } = {}) => request('/settings', { method: 'PUT', body, signal }),
     saveKey: (body, { signal } = {}) => request('/key', { method: 'PUT', body, signal }),
-    removeKey: ({ signal } = {}) => request('/key', { method: 'DELETE', signal }),
-    cachedModels: ({ signal } = {}) => request('/models', { signal }),
-    models: ({ signal } = {}) => request('/models', { method: 'POST', body: {}, signal }),
-    test: ({ signal } = {}) => request('/test', { method: 'POST', body: {}, signal }),
+    removeKey: ({ signal, provider = 'google' } = {}) => request(`/key?provider=${provider}`, { method: 'DELETE', signal }),
+    cachedModels: ({ signal, provider = 'google' } = {}) => request(`/models?provider=${provider}`, { signal }),
+    models: ({ signal, provider = 'google' } = {}) => request('/models', { method: 'POST', body: { provider }, signal }),
+    test: ({ signal, provider = 'google' } = {}) => request('/test', { method: 'POST', body: { provider }, signal }),
+    testCare: ({ signal, provider = 'google' } = {}) => request('/care/test', { method: 'POST', body: { provider }, signal }),
+    draftCare: ({ scopeId, body, signal }) => request('/care/draft', { scopeId, method: 'POST', body, signal }),
+    compareCare: ({ scopeId, body, signal }) => request('/care/compare', { scopeId, method: 'POST', body, signal }),
     prepare: ({ scopeId, body, signal }) => request('/reviews/prepare', { scopeId, method: 'POST', body, signal }),
     turn: ({ scopeId, reviewId, question, signal }) => request(`/reviews/${encodeURIComponent(reviewId)}/turn`, {
       scopeId, method: 'POST', body: { question, consent: true }, signal

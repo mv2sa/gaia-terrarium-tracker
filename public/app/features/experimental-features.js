@@ -118,6 +118,8 @@ function addRecoveryNotice(ctx, section, visible, message = '') {
 function renderSurfaces(ctx) {
   const doc = ctx?.deps?.document || globalThis.document;
   if (!doc) return;
+  ctx.actions?.refreshKeeperCare?.();
+  if (experimentalFeaturesEnabled(ctx) && !ctx.state.keeperCare?.status) ctx.actions?.enterKeeperCare?.();
   const enabled = experimentalFeaturesEnabled(ctx);
   const work = workStatus(ctx);
   const recoveryOnly = !enabled && (experimentalRecoveryAvailable(ctx) || work.recoveryOnly === true || work.active === true);
@@ -349,6 +351,7 @@ export function syncExperimentalIdentity(ctx) {
     render(ctx);
     return Promise.resolve(experimentalFeaturesEnabled(ctx));
   }
+  ctx.actions?.invalidateKeeperCare?.();
   s.identityKey = nextIdentity;
   s.generation++;
   s.request?.abort?.();

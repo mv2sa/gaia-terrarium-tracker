@@ -9,6 +9,7 @@ const { computeSourceContractBindings, sourceContractInventory } = require('../t
 const { REVIEWED_SELECTION_FLAGS, EXPECTED_REVIEWED_DIGEST_TUPLES } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
 const { C09_AUTH_SOURCE_DESCENDANT: C09 } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-c09-source-descendant');
 const { EXPERIMENTAL_AUTH_SOURCE_DESCENDANT: EXP } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-experimental-source-descendant');
+const { installRetainedSourceView } = require('./helpers/blue-whale-c20-retained-source-view');
 
 const ROOT = path.resolve(__dirname, '..');
 const AUTH_FILE = path.join(ROOT, 'lib/authorization.js');
@@ -53,7 +54,10 @@ function auditWithTuple(tuple) {
   }
 }
 
-describe('BW-C20 Experimental Features exact authorization source descendant', () => {
+describe('BW-C20 retained Experimental Features exact authorization source descendant', () => {
+  let restoreSourceView;
+  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); });
   test('the two exact policy additions are the only bytes separating C09 and this descendant', () => {
     const current = fs.readFileSync(AUTH_FILE);
     const insertion = Buffer.from(EXP.exactSourceInsertion);
@@ -87,7 +91,7 @@ describe('BW-C20 Experimental Features exact authorization source descendant', (
     expect(EXP.evidenceLevel).toBe('static-source-audit');
   });
 
-  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('current %s recomputes its exact complete tuple and preserves the source inventory', (key, flags) => {
+  test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('retained %s recomputes its exact complete tuple and preserves the source inventory', (key, flags) => {
     const options = Object.fromEntries(flags.map(flag => [flag, true]));
     const current = tupleOf(computeSourceContractBindings(options));
     const prior = C09.affectedSelections[key] || EXPECTED_REVIEWED_DIGEST_TUPLES[key];

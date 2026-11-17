@@ -1,6 +1,10 @@
 import { clientContractError, sanitizeServerPreparation, sanitizeServerRejection, validLimits, validRemainingFollowups } from './api.js';
 
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+export const manifestProviderName = manifest => {
+  const provider = manifest?.provider || manifest?.model?.provider || 'google';
+  return ['openai', 'OpenAI'].includes(provider) ? 'OpenAI' : ['google', 'Google'].includes(provider) ? 'Google' : 'Unknown provider';
+};
 const text = value => typeof value === 'string' && value.length <= 16000;
 const strings = value => Array.isArray(value) && value.length <= 100 && value.every(text);
 const list = values => `<ul>${values.map(value => `<li>${escapeText(value)}</li>`).join('')}</ul>`;
@@ -39,12 +43,14 @@ export function keeperPreparationError(error) {
         : code === 'RESPONSE_INVALID' ? 'The prepared review could not be read by this version of the app. Reopen Reports before preparing again. Reference: client_contract/CLIENT_CONTRACT.'
           : /TIMEOUT/.test(String(code || '')) || error?.name === 'AbortError' ? 'Preparation did not finish in time. Check the saved report, then choose Prepare review again when ready.'
             : 'Preparation could not complete. Check the saved report and AI availability before choosing Prepare review again.';
-  message += ' Your question and notes choice are unchanged. Nothing was sent to Google.';
+  message += ' Your question and notes choice are unchanged. Nothing was sent to a provider.';
   return { message, reload: stale && (!preparation || preparation.reason.startsWith('saved_report_')) };
 }
 
 export function keeperError(error) {
   const code = String(error?.code || '');
+  if (code === 'STATE_OFFLINE_LOCKED') return 'Keeper AI is paused for offline maintenance. Do not reset keys or usage to bypass it. Manual care remains available.';
+  if (code === 'STATE_MIGRATION_PENDING') return 'Keeper AI needs an Owner-reviewed state migration before this action can continue. Do not remove saved keys or reset usage to bypass it. Manual care remains available.';
   if (code === 'MODEL_NOT_VALIDATED') return 'Keeper AI could not be enabled. Test the saved model first.';
   if (/^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED)$/.test(code) || /SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
   if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
@@ -58,7 +64,7 @@ export function keeperError(error) {
     const seconds = Number(error?.retryAfter);
     return `${Number.isFinite(seconds) && seconds > 0 ? `Wait ${seconds} ${seconds === 1 ? 'second' : 'seconds'}` : 'Wait a little'} between AI requests before trying again. This pause applies to this account.`;
   }
-  if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again.';
+  if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'The provider is limiting requests. Wait before trying again.';
   if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
   if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. Change the question before sending another review; no raw response is displayed.';
   if (/INPUT_TOKEN|INPUT_TOO|TOKEN_LIMIT/.test(code)) return 'This review is too large for this model. Choose a model with a larger input limit.';
@@ -111,7 +117,7 @@ export function manifestHtml(manifest, question) {
   const period = manifest.period || {};
   return `<p class="keeper-question-copy">${escapeText(question)}</p>${facts([
     ['Enclosure', manifest.scope_name], ['Dates', typeof period === 'string' ? period : `${period.startDate || period.start_date || 'Not provided'} – ${period.endDate || period.end_date || 'Not provided'}${period.timezone ? ` · ${period.timezone}` : ''}`],
-    ['Provider / model', `${manifest.model.id === 'local-synthetic' ? 'Local demo — no provider request' : 'Google'} · ${manifest.model.name || manifest.model.id} (${manifest.model.id})`],
+    ['Provider / model', `${manifest.model.id === 'local-synthetic' ? 'Local demo — no provider request' : manifestProviderName(manifest)} · ${manifest.model.name || manifest.model.id} (${manifest.model.id})`],
     ['Notes', manifest.notes_included ? 'Included · note text will be sent' : 'Excluded']
   ])}<details class="keeper-disclosure"><summary>Report evidence and limits</summary>${facts([
     ['Selected sections', describe(manifest.sections)], ['Evidence facts', manifest.evidence_count], ['Records', manifest.record_count],
@@ -122,6 +128,7 @@ export function manifestHtml(manifest, question) {
 export function validatePrepared(data) {
   const m = data?.manifest;
   if (!text(data?.review_id) || !data.review_id || !text(m?.snapshot_id) || !m.snapshot_id || !text(m.scope_name)
+    || manifestProviderName(m) === 'Unknown provider'
     || !text(m.model?.id) || !m.model.id || !Array.isArray(m.sections)
     || !Number.isInteger(m.evidence_count) || !Number.isInteger(m.record_count)
     || typeof m.notes_included !== 'boolean' || !Number.isFinite(Date.parse(data.expires_at))
@@ -139,7 +146,7 @@ export function validateTurn(data, prepared) {
     || !response.evidence_backed_findings.every(finding => text(finding.title) && text(finding.detail) && strings(finding.evidence_ids)
       && ['Review first', 'Review next', 'Context'].includes(finding.review_order) && ['High', 'Medium', 'Low'].includes(finding.confidence))
     || !['missing_limited_evidence', 'manual_questions_checks', 'approved_source_views'].every(key => strings(response[key]))
-    || data.provenance?.provider !== 'Google' || data.provenance?.model !== prepared.manifest.model.id
+    || data.provenance?.provider !== manifestProviderName(prepared.manifest) || data.provenance?.model !== prepared.manifest.model.id
     || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
     || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
     || !Object.hasOwn(data, 'remaining_followups') || !validRemainingFollowups(data.remaining_followups)) {
@@ -154,7 +161,7 @@ function findingsHtml(findings, local) {
 }
 
 function provenanceHtml(p, local) {
-  const summary = local ? 'Handled locally · No Google request' : `${p.model === 'local-synthetic' ? 'Local synthetic demo' : 'Google'} · ${escapeText(p.model)}`;
+  const summary = local ? 'Handled locally · No provider request' : `${p.model === 'local-synthetic' ? 'Local synthetic demo' : escapeText(p.provider)} · ${escapeText(p.model)}`;
   const metadata = local ? [['Configured model (not used for this response)', p.model]] : [['Model version', p.model_version || 'Not supplied']];
   return `<details class="keeper-disclosure keeper-provenance"><summary>${summary} · ${escapeText(p.generated_at)}</summary>${facts([...metadata, ['Prompt version', p.prompt_version], ['Response format', p.schema_version]])}</details>`;
 }
@@ -163,7 +170,7 @@ export function turnHtml(data, question, index) {
   const r = data.response;
   const p = data.provenance;
   const local = p.execution === 'local_boundary';
-  return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No Google request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
+  return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No provider request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
     <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3><p class="keeper-answer">${escapeText(r.answer)}</p>
     ${findingsHtml(r.evidence_backed_findings, local)}
     <section class="keeper-response-section"><h4>Missing or limited evidence</h4>${r.missing_limited_evidence.length ? list(r.missing_limited_evidence) : `<p>${local ? 'No additional evidence limits were listed for this local response.' : 'No additional limitations were listed by the model.'} Check the report’s coverage and omissions.</p>`}</section>

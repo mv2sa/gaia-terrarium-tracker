@@ -1,15 +1,277 @@
 ---
 project: "Pipeline Strengthening"
-description: "Closed failure diagnostics, inactive reservation qualification and controlled capture evidence."
-status: paused
+description: "Reliable native qualification, narrow reservation admission and measured delivery performance."
+status: active
 availability: "not-applicable"
-availability_note: "Reviewed tooling is merged and locally qualified; 3.16.21 is deployed. Reservation-v2 remains inactive and other operational holds remain."
-current: "CI reliability merged in #1058 after exact 43-command acceptance and independent review; source delivery is complete and operational holds remain."
-next: "No active CI implementation remains. Retain deferred quiet-window and operational acceptance holds; resume only with separate Owner approval."
-updated: "2026-11-10"
+availability_note: "Existing tooling is merged; integrated optimizations await full acceptance. Capture and live-operation holds remain."
+current: "All Reports cases pass; the four-line fixture-clock repair passes 41 focused tests and independent review. Exact acceptance remains outstanding."
+next: "Complete exact combined acceptance and source delivery; retain C20 recognition, representative C12, capture and live-operation holds."
+updated: "2026-11-17"
 ---
 
 # Pipeline Strengthening
+
+## Keeper/C12 integration and measured-read checkpoint (2026-11-16)
+
+The Owner transfers the paused Keeper/C12 source into this existing candidate to eliminate competing
+full-gate runs. The receiver first preserves its complete 61-path delivery candidate, including the
+latest callback correction, then independently verifies the incoming patch/manifest hashes, all 165
+path hashes/sizes/Git blobs and exact frozen source tree `80c6b7f646c9a24b72885c87948cfce63e409b1a`
+at shared base `b455b2ad`. A separate alternate index reconstructs that tree. The 162 non-overlapping
+paths match the frozen manifest after import, and all 61 original delivery working paths are unchanged.
+Execution ownership and rename inventory now preserve both disjoint source hunks, and the generated
+project index reflects all three tracker transfers. Parent passes 150 inventory/outgoing/staged-doc
+tests and the documentation/index checks. Unchanged source/UI review and visual evidence are reused.
+
+Parent independently inspects and passes all **146 tests** in the four repaired C20 audit suites.
+Historical positives load only exact size/SHA-pinned predecessor package/inventory bytes; the actual
+current matrix still refuses all five changed care selections and accepts the ten unaffected ones.
+Runtime acceptance records and pins are unchanged. This repairs publication tests, not current C20
+care recognition; the separate source-binding Owner decision and its operational hold remain open.
+
+The retained 365-day diagnostic passes with **843,264 events**, zero timeouts, 35,900 ms fixture
+setup and 154,653.1 ms request time. IPC receive-side wall intervals attribute 133,898.4 ms to the
+acquisition-to-calculation interval versus 2,189.8 ms to compiled-to-validated. These are not CPU
+measurements. Production validation remains unchanged; a speculative validator refactor is rejected.
+
+A bounded read-session-only change reuses at most two detached, exact-request pages once, guarded
+by SQLite external/same-connection write and main/temp schema counters. Unknown states fall back to
+the original reader; live pagination, SQL, envelope charging, epoch and authorization checks remain.
+The real-service fixture proves **five physical reads become three** for 2,504 events with identical
+rows, descriptors, envelope accounting and progress. Parent red-to-green callback controls and the
+final independent review close stale callback writes and mutable-cursor ordering; the final three
+suites pass **79 tests**, with scoped coverage 95.74/95.55/100/98.29 percent (S/B/F/L).
+The single annual after-comparison passes on combined tree
+`39a77a1dba150058bc554c89ac4797c475614797`: the same **843,264 events**, zero timeouts and all
+liveness predicates pass, with 31,603 ms fixture setup and **93,423.9 ms request time**. This is
+61,229.2 ms (**39.59%**) lower than the retained 154,653.1 ms request observation. The measured
+acquisition-to-calculation interval falls from 133,898.4 to 72,097.5 ms; compiled-to-validated remains
+2,179.9 ms. This is one before/after observation, not a repeated benchmark, CPU attribution or
+isolated causal estimate. Annual physical-read counts and serialized output-byte parity were not
+instrumented; the smaller independent real-service fixture supplies read/output-equivalence proof.
+
+Independent combined-seam review approves the inventory union, bounded staged/outgoing readers and
+their exact-object checks, existing pre-push composition, package dependency selection and honest
+tracker transfer. Parent independently replays the 150-case seam acceptance. Unchanged production
+source/UI reviews remain applicable; only tracker evidence is added after that review. The incoming
+package/lock bytes require official worktree-private toolset retirement and re-preparation before
+exact acceptance; no mismatched dependencies or earlier receipt are promoted to full proof.
+The first re-preparation attempt fails before readiness because an ambient tool lookup incorrectly
+suggested ShellCheck/Hadolint were admitted by the controlled search. The failure is retained.
+Parent verifies both controlled lookups return `TOOL_UNAVAILABLE` and rehashes the preserved explicit
+copies; the incomplete root is retained through official retirement before one corrected preparation
+with both supported explicit-tool arguments. No resolver, permission, lock or gate is weakened.
+That corrected official preparation succeeds. Parent independently resolves the new package-bound
+toolset with matching toolchain/dependency digests and 55,726 files / 2,293,881,847 accounted bytes;
+both prior roots and the first failure log remain retained. This establishes prerequisites, not
+application acceptance. Remote master still matches shared base `b455b2ad` before the combined gate.
+
+The first failed full-gate evidence below remains unchanged. One exact combined gate is owed after
+the reviewed focused integration checks and exact toolset preparation; this import starts no separate
+gate. The repaired publication tests do not require a new runtime C20 descendant: current care
+recognition remains separately held for its open Owner decision, and no runtime pins are refreshed.
+The capture decision also remains open; source delivery authorizes neither operation nor deployment.
+C12 representative qualification remains unexecuted/capacity-blocked, not replaced by calibration.
+
+### Combined full-gate failure and bounded follow-up
+
+Run `2df10d3e-1102-4e8a-9ac8-3b8d86cd42cd` fails on tree
+`f3eab7cbf449871420b7e8e2a37d03c05fdcc3a9`, with retained evidence and
+`acceptanceReceipt: false`. Structure, lint, frontend build/bundle and 4,032 frontend tests/coverage,
+1,087 sensor Python cases and 550 vision cases pass. The Node corpus has **23,556 passing cases and
+one failure**: the separate closed delivery catalog still expects 35 identities after adding the
+reviewed immutable-fetch identity. The focused integration selection omitted this owning suite.
+Its exact count is corrected to 36 and both ordinary-Git/fixed-object-fetch identities are explicitly
+required; parent replay of that suite and the AST correspondence suite passes **68 tests**.
+
+Reports liveness passes four of six cases. Both annual cases pass (365-day request 94,650.6 ms,
+366-day request 83,532.5 ms), as do the deliberate-stall sensitivity and off-process controls.
+The 30/90-day cases complete in 4,454.1 / 4,124.4 ms with zero healthy timeouts, but one-second HTTP
+polling observes only two distinct nonterminal acquisition cursors against the required three.
+This is a real gate failure, not an accepted faster result. Independent bounded diagnosis must
+preserve the cursor criterion, deadlines, responsiveness, actual production path and sensitivity;
+no sleep, artificial product slowdown or assertion relaxation is authorized. Browser/visual stages
+were not reached. No commit, publication, merge or operational action follows this failed gate.
+
+The bounded parent causal control adds producer-count evidence without changing the one-second
+sampler. It reproduces both failures: **31 / 69 producer cursors** are emitted while HTTP sampling
+sees only **two / two**, with zero healthy timeouts. Independent diagnosis confirms one second is
+browser behavior, not a mandated qualification cadence; the annual profiles retain that coverage.
+Only the two short dense profiles then use the existing sensitivity profile's **250 ms** cadence.
+All original HTTP cursor counts, zero-timeout requirements, two-second GET deadline, 3.5-second
+first/gap deadlines, output/phase/fork assertions and workloads remain intact; producer counts are
+additionally logged and asserted. The sampler default, browser, annual profiles and production
+code are unchanged, with no deliberate delay or faster-than-250-ms fallback.
+
+The same parent command now passes all three selected cases in 36.922 seconds: both short profiles
+observe **nine distinct HTTP cursors**, producers still emit 31 / 69, and healthy timeouts remain
+zero. The unchanged 2.5-second main-thread stall still makes the predicate red with one timeout;
+off-process execution remains responsive. Independent final repair review approves both test
+corrections with no material findings, and parent verifies the reviewed profile bytes match the
+passing control. This establishes the sampling cause and corrected test observability, not
+full-gate acceptance. The exact integrated gate remains required; no additional annual benchmark
+campaign is started.
+
+### UTC-day fixture correction (2026-11-17)
+
+Run `c489213f-9f2e-4a50-9842-bbb8191bd8dd` on tree
+`491bfd1477699bab0f6588b585a36fc35975be07` fails after 3,069,589 ms with **23,554 Node cases
+passing and three failures** in the provider-choice fixture. All six Reports liveness cases now
+pass, including both repaired short profiles, annual browser-cadence cases and stall/off-process
+controls. Structure, lint, build/bundle, frontend coverage, sensor Python and vision pass.
+Browser/visual stages are not reached; retained failure evidence is not an acceptance receipt.
+
+Parent reproduces the same three failures in a focused run, then identifies four fixture migrations
+that use default wall time despite the service and legacy store using fixed 2026-11-16 noon.
+After UTC midnight, those migrations correctly reset the older day's usage, so the inconsistent
+fixture observes zero calls and a later backward-clock refusal instead of its expected quota result.
+The four-line test-only correction injects the same fixture clock into those migration factories.
+Every existing assertion, stopped-runtime/recovery attestation, production day rollover, backward-clock
+guard and quota remains unchanged. Parent replays the provider-choice/provider-state/legacy-state
+cohort: **41 tests pass**. Independent review approves the exact four-line change and confirms every
+state factory uses the coherent fixture clock; parent repeats the 41-case acceptance successfully.
+Exact combined acceptance remains pending; no runtime or operational authority is changed.
+
+## Delivery optimization execution amendment (2026-11-16)
+
+The Owner requests execution of the complete forward optimization/stability plan after independent
+Copilot Opus review and its safety corrections. This resumes source implementation, required focused
+and integrated verification, independent review, normal PR/source delivery and safe owned cleanup.
+It does not authorize an unreviewed capture-policy relaxation or a live restart: any deployment pilot
+retains exact target-bound review and fresh just-in-time Owner consent. Historical authority and
+failure records below remain unchanged; this amendment supersedes only the earlier source-work pause.
+
+The first observable outcome is reliable native qualification after a full-gated, independently
+reviewed source merge, despite benign shared remote-tracking-ref advancement. A missing handoff must
+remain visible without replaying a verified merge. Existing canonical receipt, review, operation,
+squash/tree/parent and private-storage checks remain prerequisites; no fabricated historical record
+or caller-controlled comparison-base override is admitted.
+
+The integration owner coordinates disjoint external qualification, capture and performance lanes.
+Initial focused baseline passes 181 cases in four existing anchor/source/qualification/candidate
+suites. Borrowed checkout dependencies support those diagnostics only, not full acceptance.
+
+| Forward step | State | Required outcome |
+| --- | --- | --- |
+| MS1 Native qualification handoff | Reviewed; focused/native cases pass, full acceptance pending | Internally joined accepted base, immutable merge-object verification, inline native export and honest incomplete-handoff outcome. |
+| MS2 Narrow administrative admission | Safety-reviewed; native composition passes, real qualification pending | Explicit reservation-v2 CLI/source/hook selection with the existing journal as authorization/consumption engine; ledger-only reservation after F, then tracker closeouts. |
+| MS3 Capture stabilization | Blocked pending bounded scope decision | Request-time auth/invitation DDL remains reachable; preserve current content fence pending a reviewed exclusion or content-sensitive alternative and capacity evidence. |
+| MS4 Measured execution improvements | Instrumentation and guarded read reuse reviewed; single annual comparison passes | Parent passes 103 timing/evidence and 79 read-session/service tests; real-service reads fall five-to-three with equivalent outputs. One annual request falls 154,653.1 to 93,423.9 ms; exact full acceptance remains owed. |
+| Integrated delivery and pilot | Delivery and frozen Keeper/C12 share one integration owner | Reconcile shared paths and reviews before one exact combined application gate; retain independent C12 qualification, capture and live-operation holds. |
+
+The existing 256 MiB probe scratch budget and up-to-480 MiB aggregate database inputs are a deciding
+capture constraint, not permission to increase memory, silently reduce accepted capacity or ignore
+unknown writers. Capture remains unchanged unless the supported mechanism passes its causal,
+resource, cleanup and actual older-image evidence. No live data, operational writer, key, provider,
+experimental flag or unrelated worktree is modified by this planning/execution amendment.
+
+The capture source investigation distinguishes existing-schema sensor writes from schema mutation:
+the V10 runtime rejects older populated authority schemas, but Better Auth and invitation storage
+initialize lazily on request paths. A database with valid Better Auth tables and missing invitation
+migration markers can pass the existing deployment startup validation before later invitation DDL.
+Neither a post-seal inode check nor a procedural offline-migration stop attestation proves exclusion
+of that transition. No capture predicate, live writer or resource budget is changed on this evidence.
+
+The Experimental Features delivery lane supplied an independent, read-only historical WAL handoff.
+Three attempts (plan `d4cf1641-4c39-4195-aeb9-cff846ede783`, apply
+`1f2d14b4-40a1-4401-91eb-e889f4da3d14`, and separately authorized fresh plan
+`63b41a80-8780-4409-877a-5fd4a4503722`) exited 1 with
+`sqlite-final-verification / final-revalidation-failed`, source leg,
+`metadata-mtime-mismatch`, `authority-wal`, and `cleanupCertain=false`. These labels identify the
+failed predicate, not a writer, corruption, schema change or measured before/after metadata.
+No file contents or live records were inspected for this handoff.
+
+Source was 3.16.25 at `7699060a1a250b9b70656f820386719122e75996`; published target was 3.16.26
+at `0efbcff917c4992c4d7c3fce65bfab785949f267`. An intervening plan had compatible proof-version-2
+source/target results, matching semantic hash and no migration/pending requirement. Refused plans
+stopped before target probing or plan retention; apply stopped before target probing, approval
+consumption, environment mutation or deployment journal. Subsequent read-only inventory found no
+matching probe containers for the apply/fresh-plan failures, but that does not retroactively make the
+original cleanup certainty true. Source environment and healthy 3.16.25 runtime remained unchanged;
+approval expired unused. See merged release reservation [#1103](https://github.com/mv2sa/terrarium-tracker/pull/1103),
+outcome [#1104](https://github.com/mv2sa/terrarium-tracker/pull/1104), and the
+[Blue Whale tracker](project-blue-whale.md).
+
+Any later authorized capture qualification must treat authority-WAL activity separately from the
+request-time auth-DDL risk: a stable open writer should pass, while a controlled commit,
+checkpoint or mtime transition during final revalidation must refuse before plan/apply evidence
+issuance. The handoff establishes neither a common capture interval nor a storage-capacity result,
+and does not connect these incidents to auth migrations. It authorizes no retry, writer pause,
+checkpoint, sidecar removal, resource-budget change, live probe or deployment.
+
+The first timing implementation used a synthetic `perfStats` report shape rather than serialized
+Jest `startTime`/`endTime`; parent review rejected it despite passing unit tests. The corrected
+implementation is independently replayed against actual Jest output, retains bounded pseudonymous
+slowest-suite metrics and separates Reports setup/request timing without removing the existing
+generation metric. This is diagnostic evidence only, not a measured runtime saving or full receipt.
+
+Independent timing review required failure isolation for optional projection/persistence, a byte
+budget on the complete envelope, response completion before sampler teardown, and private evidence
+retention. The integrated controls additionally exercise entry-cap exhaustion without losing
+existing case outcomes, strict pseudonym/counter types, and inode-owned cleanup after output
+substitution. Parent replay passes 103 tests across five focused suites. The qualification handoff's
+187 focused tests include all five review-required provenance, origin, cancellation and CLI control
+groups. Full application acceptance and actual post-merge automatic registration remain outstanding.
+
+The controlled native cohort completed all 29 selected structure/lint/Node commands successfully,
+including 35 cases and the actual advanced-ref anchor → qualification → six-command closeout/hook
+positive. Its outer result remained `DIAGNOSTIC_IMPACT_UNASSESSED` because the mixed tooling delta
+was not fully classified; it is neither a successful readiness result nor application acceptance.
+No gate or impact rule is relaxed and the complete integrated application gate remains required.
+
+The unchanged full Reports profile passes six cases in three suites (553.262 seconds). Inherited
+agent markers caused Jest's agent reporter to omit passing-case measurements. A one-case default
+reporter control exposed 1,292.9 ms fixture setup and 1,013.0 ms request duration; the dedicated
+liveness runner now explicitly selects that reporter without changing global Jest/host settings.
+Its focused replay passes and emits the metrics without extra flags. Annual scenarios receive the
+same additive setup/request fields, preserving legacy timing and all assertions. Their final
+integrated execution and the full Node suite's retained timing aggregates will determine subsequent
+optimization; no runtime-saving claim is made yet.
+
+Reservation admission is independently security-reviewed with no material authorization finding.
+Focused controls cover native self-operation identity, owner/cleanup uncertainty, typed v4 witnesses,
+before-intent refusal and unknown-merge lock retention. Review also found a fail-closed public
+inspection omission; the v2 projection allowlist is corrected rather than narrowing the feature.
+The new deciding native composition extends the existing actual eight-command control with real
+source and hook validators, controlled remote edges, terminal review bytes and exhausted-lineage
+checks. Parent execution passes the native composition in 1,283.383 seconds, after 79 focused
+CLI/lineage/dependency/closeout-qualification cases pass. The integration harness has an explicit
+bounded budget for those added operations; product latency, evidence expiry and operation budgets
+remain unchanged. This controlled result does not establish real post-merge checker qualification.
+
+The first native attempt refused before push intent because the caller checkout's hook entry was
+group-writable. A direct real hook-preparation control reproduced that refusal and passed after only
+the owned entry's physical mode was normalized from `0664` to `0644`. Source bytes and hook safety
+checks were unchanged. The subsequent full native run uses the normal heavy-run lease and explicit
+`022` creation mask. Generated shell-hook execution and supervision across processes remain outside
+this in-process native composition's evidence; operational verification is still required.
+
+Initial application-gate launches refused before snapshot admission while unrelated Blue Whale
+validation held the shared lease. Those owners and their work remained untouched. Completed
+foundation lanes are combined in one integration tree before final acceptance, avoiding separate
+full-gate cycles for changes that cannot independently establish the delivery outcome. This does
+not lift any qualification, source-delivery, capture or live-operation safeguard.
+
+The first executed full gate, run `153f9a93-fd6b-49d7-8f70-e8374bd386ef`, failed on tree
+`8e5f73dc9f05570ca47017f1fd062a3c9fccbfe8`; no acceptance receipt was published. Structure, lint,
+build, frontend coverage, Python/vision and all six Reports liveness cases passed. The Node corpus
+had 22,661 passing and 41 failing cases across ten failed suites; browser/visual stages were not
+reached. The real reservation composition also passed under full instrumentation (1,549.576 seconds).
+
+Focused repairs restore omitted timing-module dependencies in tiny snapshot fixtures, avoid loading
+the entire reservation store for an enum constant, and update stale consumer-test expectations
+without removing v1 downgrade refusals or real independent-review checks. Five repaired suites pass,
+and the final review-fixture correction passes its 25-case suite. The annual 365-day request measured
+150,864.1 ms with 31,906.1 ms setup; the 366-day request measured 141,765.8 ms with 21,852.1 ms setup.
+These observations guide bounded optimization; neither instrumentation nor a failed gate is a
+runtime-saving or acceptance claim.
+
+The remaining audit failures expose a separate binding boundary: C20 includes the execution
+ownership inventory in its care-source closure. The delivery-only inventory change alters those
+pinned bytes, and its existing auth-only descendant does not authorize that change. A nonblocking
+Owner decision requests a separately reviewed delivery-only source-binding descendant versus
+keeping those bindings unchanged and holding the inventory-dependent handoff. No hashes are silently
+refreshed, no audit is waived, and no C20 execution, activation or live-operation authority is implied.
 
 ## Objective and authority
 

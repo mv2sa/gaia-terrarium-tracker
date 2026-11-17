@@ -1,15 +1,378 @@
 ---
 project: "Keeper AI"
-description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
+description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
+status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Reviewed Keeper/Overview corrections passed combined full acceptance and are deployed in 3.16.21; the wider roadmap remains paused."
-next: "Owner read-only Reports/Overview checks and a valid backward-proof window; future roadmap, provider and data operations remain separately held."
-updated: "2026-11-10"
+current: "Frozen reviewed Keeper/C12 source is transferred to Deployment efficiency for one combined candidate; production remains unchanged."
+next: "Finish shared-path reconciliation and reviewed exact-candidate acceptance, then authorized source delivery; retain all operational holds."
+updated: "2026-11-17"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Shared delivery ownership transfer (2026-11-16)
+
+The Owner pauses the Keeper/C12 source session before another full gate and transfers its frozen
+source to the existing Deployment efficiency integration owner. There is one combined candidate and
+one serialized pipeline schedule, not an additional immediate full-CI run. The source checkout and
+original Keeper/C12 archives remain unchanged recovery evidence.
+
+The receiver independently verifies the binary patch and per-path manifest, all 165 path hashes,
+sizes and Git blobs, clean working/index identity and reconstruction of frozen tree
+`80c6b7f646c9a24b72885c87948cfce63e409b1a` at base `b455b2ad`. The 162 non-overlapping paths
+are imported byte-for-byte without changing any of the receiver's 61 delivery paths. The execution
+and rename inventories are explicitly unioned and the project index regenerated from all trackers.
+Unchanged source/UI reviews remain applicable; material integration seams receive independent review.
+
+Final source style-guide evidence passes **91 tests, 31/31 registered cases and 237 comparisons**,
+with `complete: true`. The three reviewed Settings PNGs are byte-preserved. No full gate ran on that
+final source tree, and no full receipt, commit, push, PR or deployment is claimed by this transfer.
+Earlier failed runs remain historical evidence. Combined exact-candidate acceptance and source
+delivery remain pending; no restart, live migration, provider request, credential inspection,
+production-data mutation, image release or new C20 authority is granted.
+Parent focused integration replay passes 150 inventory/outgoing/staged-doc tests and 146 historical/
+current C20 tests. Historical positives remain pinned data; five actual-current care tuples still
+refuse and ten unaffected selections accept. This does not refresh runtime bindings.
+The first complete combined gate attempt then fails one delivery-inventory assertion and two short
+Reports cursor-sampling cases; no receipt or source publication results. The
+[pipeline tracker](project-pipeline-strengthening.md#combined-full-gate-failure-and-bounded-follow-up)
+retains the exact run, passing stages and bounded repair obligations.
+The repaired combined attempt passes all Reports cases but stops on three provider-choice fixture
+clock failures after UTC midnight. A four-line test-only clock injection passes all 41 focused
+provider/state cases and independent review; [the pipeline record](project-pipeline-strengthening.md#utc-day-fixture-correction-2026-11-17)
+retains diagnosis and pending exact acceptance. Runtime quota policy is unchanged.
+
+## Combined remote-source authorization (2026-11-16)
+
+The Owner subsequently asks the C12 integration session to pull in this Keeper AI session and
+**commit to the remote, with no deployment**. This supersedes the earlier pre-commit/full-CI stop
+for the combined source candidate only. Required exact local acceptance, independent integration
+review, staging, commit and push are now in scope; no image release, deployment, runtime restart,
+production migration/cleanup, credential inspection or provider request is authorized. Source
+publication does not enable AI or establish native provider, biological or physical-device acceptance.
+
+One parent integration owner preserves the original 116-path Keeper handoff and 29-path C12
+checkpoint, then integrates their byte-verified source into `feat/keeper-c12-integration` on
+`b455b2ad`. The retained Keeper lane remains a recovery source, not a second writer. Its 115
+non-index paths are copied byte-for-byte; the shared project index is regenerated from both
+canonical trackers. Incoming 3.16.26 publication/apply-refusal history and ledger bytes remain intact.
+Only the existing two Blue Whale tracker/index conflicts require deliberate reconciliation.
+
+The C12 driver is reviewed and actual tiny native calibration passes, but full representative
+qualification remains capacity-blocked and explicitly incomplete. Publishing the reviewed research
+tooling does not mark that milestone qualified or relax its original workload, limits or operational
+holds. Keeper's prior focused and visual evidence remains scoped evidence; the combined exact local
+gate and post-integration review are pending at this checkpoint, not inferred from copied artifacts.
+
+Combined staged preflight additionally exposes the project-doc reader's default 1 MiB Git-output
+buffer on the retained Blue Whale tracker. A bounded validator correction admits up to 16 MiB,
+keeps staged-index rather than worktree truth, and reports overflow without dumping tracker content.
+Parent passes 67 focused validator/hook tests and the actual staged-docs gate; history, metadata
+validation and index checks are not weakened. No project history is removed to satisfy the gate.
+The combined runtime boundary and preserved design assets are independently approved, and the
+controlled package/lock-matched toolset is prepared and independently verified before full CI.
+
+The first admitted combined full-gate run stops at its structural barrier, before Node, Python,
+browser or visual execution. Tracking the imported files exposes a 125-line native-grounding
+validator against the unchanged 120-line function cap, plus an unclassified intentional legacy-v1
+backup fixture. The correction extracts the existing source-validation block into a private helper
+without changing validation order or semantics, and classifies exactly that frozen-format test
+occurrence. Parent passes 158 grounding/provider tests and 126 rename/legacy-restore tests; no
+complexity exception, rename exclusion, archive-format change or weakened assertion is introduced.
+The retained failed run is not a full-gate receipt; exact combined acceptance remains required.
+
+The next combined full run passes structure and lint, then reports **33 Node failures across 12
+suites** (23,387 Node tests pass). The failures are retained and grouped before another full run:
+strict browser inventories need the added Keeper care identity (51 visual cases, 31 style-guide,
+49 active smoke specs); the C12 tool reader must recognize the pinned 124,674,920-byte Node binary;
+the outgoing-commit reader has the same 1 MiB tracker-buffer defect as the staged reader; and C20
+historical positive tests incorrectly use today's changed package/ownership source inputs.
+
+Focused correction evidence passes **103 browser-inventory tests**, **45 C12 tool-binding tests**
+under both ambient and controlled Node, **83 outgoing-context/hook tests**, and **179 retained/current
+C20 tests**, including unchanged C07/C09 compatibility. Validation uses the repository's required
+command-local `umask 022`; a separate ambient fixture-startup refusal is not relabelled as a passing
+run. The Node-only tool-file bound is finite at 160 MiB; Restic's 100 MiB tool bound and all workload,
+RSS, duration, capacity and trace limits remain unchanged. The outgoing reader stays bounded at
+16 MiB and still reads the actual pinned outgoing commit, never its HEAD/worktree substitute.
+
+C20's runtime auditor and every frozen tuple, source inventory and descendant record remain
+unchanged. Tests load exactly two hash/size-pinned predecessor blobs as data for genuine historical
+positive controls, layer the existing mutation canaries on that view, and restore the filesystem
+reader afterward. A separate actual-current matrix proves five changed care tuples remain refused
+and ten unaffected selections remain accepted. This is not a new C20 source descendant or operational
+qualification. The two changed contract inputs are the newly declared migration/dependency package
+metadata and ownership-inventory registration. Current C20 care-source recognition remains held.
+Exact hook-native composition and final complete local acceptance remain required before publication.
+
+The subsequent full Node collection passes **23,441 tests** and its backend/expanded coverage
+policy. Browser qualification then finds five smoke failures: three stale expectations for approved
+provider-aware wording and two genuine fresh-state settings errors. Both real backup journeys reach
+their final assertions but observe `GET /api/keeper-ai/settings` returning 500. Independent diagnosis
+and a zero-write empty-state reproduction identify the new provider-state fallback passing numeric
+milliseconds to the legacy store's production Date-based day resolver.
+
+The independently approved one-line correction adapts only that legacy clock to `new Date(clock())`,
+matching the existing Google adapter and v2 day contract. New numeric-clock/Date-resolver and
+Date-clock compatibility tests preserve read-only defaults, both provider views, pending-migration
+refusal and allowance semantics. Parent passes **95 focused state/route/offline tests** and all
+**five previously failing browser cases**, configured for four workers (three observed for the three
+spec files). The real C07/C09 console-error guards, exact consent selectors and timeout budgets stay
+unchanged. Successful C07 synthetic source/custody roots are verified absent after drain. Earlier
+failure evidence remains retained. These repairs still require final exact combined acceptance;
+neither the passing earlier Node collection nor the focused browser subset is a full-gate receipt.
+
+Visual-stage preflight passes Arcadia (two tests/six comparisons), Evergreen (13 tests/12 comparisons)
+and Settings (14 tests/48 comparisons). The style-guide command passes 88 tests and fails only three
+expanded Keeper Settings goldens that predate the approved provider-choice and care-qualification
+controls. Independent comparison of all six old/current images confirms the added content explains
+the height change without clipping, overlap, hidden controls or a new design direction. Designer
+regenerates exactly the 320px, 390px and desktop expanded-state PNGs; parent verifies every new PNG
+is byte-identical to the independently reviewed actual capture. No UI, spec, geometry, keyboard,
+touch-target assertion, screenshot tolerance or deadline is changed, and the pre-update goldens remain
+privately retained. Three targeted comparisons pass; the full style-guide inventory and final exact
+combined local gate still decide source acceptance.
+
+## Provider choice and grounded-care implementation (2026-11-16)
+
+The Owner approved the planned Google/OpenAI provider choice, grounded species research,
+saved-sheet comparison and structured durable research provenance. Both credentials are retained
+with one explicit active provider and no fallback. The
+[implementation contract](../features/keeper-ai-provider-care-contract.md) is the shared boundary
+for this slice and narrowly supersedes historical Google-only/no-search restrictions below.
+
+**Explicit stop:** finish implementation, focused verification, independent review and actual
+visual previews, then stop before full commit CI. No full `ci:all`, commit, push, PR, release,
+deployment, credential inspection or live provider request is authorized in this execution.
+The previous operational, data, hardware and platform holds remain unchanged.
+
+The integration owner retains one isolated candidate based on `0efbcff9`. The dirty, unmerged
+earlier care lane is a read-only recovery source, not acceptance evidence or authority to overwrite
+newer shared files. Its prior test counts do not qualify this candidate.
+
+| Unit | Ownership | Current state and required evidence |
+| --- | --- | --- |
+| CP-1 Contract | Parent integration owner | Shared contract frozen; exact provider semantics, care content, source presentation and provenance lifecycle recorded. |
+| CP-2 Provider/care backend | Parent after bounded specialist handoffs | Provider/care and offline migration/cleanup are implemented, fixture-tested and independently approved; production use remains held. |
+| CP-3 Provenance/Save | Persistence specialist, completed by parent | Eight focused suites/73 tests plus explicit selected-test-source lint pass; independent security delta review approves. |
+| CP-4 Interface | Designer | Parent passes 550 frontend cases and 12 synthetic browser journeys; client and clean responsive/200% visual reviews approve. |
+| CP-5 Integration | Parent integration owner | Integrated focused backend coverage and cheap structure/lint/wiring checks pass. No full-gate receipt claimed. |
+| CP-6 Review/preview | Independent reviewers and Owner | Findings closed; Owner accepted synthetic previews and the offline policy. Independent review approves the final offline implementation delta. |
+
+Research content remains a cited species-level reference, not an assessment of an individual
+animal. Comparisons are read-only AI assessments with Supported/Conflicting/Unresolved meanings,
+not certification. Clinical treatment is excluded. Normal baseline Save alone persists accepted
+text and normalized provenance; comparison verdicts, raw metadata, widgets, transcripts and keys
+are never added to care records. Content/species edits detach citation spans and retain origin
+links without relabeling edited text as freshly grounded.
+
+Source research independently verified the initial OpenAI mini/Astra capability limits against
+official model pages. Runtime composition, account availability and biological usefulness are not
+established by documentation. Dependencies were installed only in the owned lane for focused
+development; no host hooks/configuration or production dependency upgrade is part of this slice.
+The dependency audit reports 47 advisories, including two critical; remediation is separate scope,
+not permission for forced upgrades or weaker validation.
+
+### Focused integration checkpoint
+
+Two incomplete persistence handoffs were reconciled rather than accepted as completion. The parent
+completed actual HTTP tests at the 16 MiB baseline-only envelope and one byte below/above it,
+including case-insensitive route matching, no source byte/mtime changes on refusal, no outbound
+request, and unchanged 100 KiB rejection for unrelated routes and non-POST baseline requests.
+The same focused run proves ordinary Save/load, immutable origin hashes and edit detachment,
+normal archive export, restore dry-run and actual apply into a synthetic new enclosure. Its exported
+baseline bytes are repackaged in a v1 test manifest to exercise the existing legacy restore path;
+this is not selective-v2 restore acceptance. No real care records or deployment are involved.
+All four selected suites pass **48 tests**. The repository's explicit test-source lint engine also
+passes the three changed test files and their helper closure; default ESLint intentionally ignores
+tests and is not treated as evidence for them.
+
+The initial backend recovery regressed the newer report projection worker/lease and preparation
+diagnostic contracts. Parent acceptance reproduced twelve failures in three suites. The corrective
+lane restores those contracts and is still completing provider state/integration; its focused
+progress is not final acceptance. Native OpenAI transport passed four preliminary tests, but parent
+inspection found incomplete counting/usage, model-reasoning and cancellation/attribution checks.
+Those issues are under correction. No preliminary green subset is a full-gate receipt.
+
+### Integration and review corrections
+
+The parent completed provider-service dispatch after the backend lane twice omitted the provider
+state/integration requirement. Google and OpenAI have separate private model/key/receipt records
+and review contexts; one shared admission/cooldown object and durable allowance cover both.
+Provider switches disable enablement and advance both epochs. Omitted legacy settings selectors
+remain Google; report/care actions use only the active provider. The report consent manifest now
+identifies that provider, including locally handled turns. Care v2 adds explicit typed draft versus
+view-only disposition; the browser never guesses adoptability from natural-language analysis.
+
+Independent transport review found and drove fixes for native reasoning envelopes, count-endpoint
+parameter boundaries, rejected-output usage retention, inherited registry entries, late transport
+settlement and the asynchronous admission/dispatch boundary. The final scoped review approves the
+adapter/coordinator delta. Parent independently passes **26 tests** including actual held stream
+cancellation and shared-coordinator refusal until settlement, plus exact pinned-predecessor
+credential-deletion refusal for valid, malformed and missing canonical v2 state. This is not live
+provider qualification; native citation-coordinate semantics and biological usefulness remain
+unqualified.
+
+Security review exposed a default-production authority path omitted by the initial legacy tests.
+Reads and Save now normalize/detach metadata in that path as well. Persisted offsets always use
+canonical sheet bytes; only native-result conversion rebases them once. The bounded Save parser
+runs after origin and sign-in checks but before body-based enclosure scoping. New body-only Save
+fixtures prove secondary scope, malformed/unknown/demo refusal and a blank-query refusal in both
+cutover modes. Invalid bodies return static private-data-free responses. The reviewer confirmed
+the original five issues fixed before identifying the subsequently corrected scope regression.
+
+Migration review additionally found that prepared v2 must block all legacy-store entrypoints,
+not only recognized symlinks; that is corrected. Migration now derives normalized state and its
+fingerprint from the same captured legacy bytes. New-state transactions use the existing anchored
+cross-process filesystem lock. **An unchanged legacy runtime cannot honor this new lock.** The
+Owner has been asked whether existing-state migration must be offline after stopping the old
+runtime, or remain blocked for a later decision. Request-time exclusivity is not claimed or
+qualified, and no live migration is authorized or performed.
+
+The Google Search Suggestions sanitizer requires `parse5`, already present at 7.3.0 in the
+installed development closure. It is now explicitly declared as a direct dependency rather than
+relying on a transitive development dependency; no SDK or browser dependency was added.
+
+### Current pre-CI evidence and remaining work
+
+The final focused integrated Keeper/provenance run passes **69 suites / 1,290 tests**, with selected
+production coverage **97.93% statements, 96.83% branches, 99.06% functions and 99.33% lines**.
+The default 95% thresholds remain unchanged. This diagnostic selection is not the repository's
+full local gate, and it does not issue a full-gate receipt. This includes explicit OpenAI
+environment and supported key-format masking. Backend evidence remains valid while remaining
+client-only corrections settle.
+
+Independent final provider review closes captured-state validation, legacy care activation and
+comparison whitespace findings. Existing legacy data now refuses implicit preparation/recovery;
+only the internal explicit stopped-runtime operation can cross that boundary, and HTTP never
+supplies the attestation. No operational entrypoint is delivered before the pending Owner policy
+decision. Fresh empty state can initialize canonical v2. Existing Google reports remain available
+without falsely qualifying care.
+
+Like-for-like frontend builds used a disposable archive of `0efbcff9`, the same installed closure
+and Node 22.22.1. Main JS measures **824,800 versus 779,936 bytes** (+44,864 / 5.75%); CSS measures
+202,480 versus 199,428 bytes. Both builds have 24 assets and identical vendored Chart.js SHA-256
+`48444a82d4edcb5bec0f1965faacdde18d9c17db3063d042abada2f705c9f54a`.
+The main ceiling is 908,288 bytes (next KiB above final measurement plus 10%), with historical
+budget rationale preserved. No required UI, source presentation, safety wording or test was cut.
+The disposable archive was removed after measurement; reviewed synthetic captures/logs remain.
+
+The explicit test-source lint engine passes all **27 changed backend test files** and their helper
+closure. Architecture, file size, complexity, dead-code, test hygiene, documentation budgets,
+project metadata, scoped JavaScript lint, build, bundle, design and generated-HTML checks pass.
+Parent-related visual qualification passes **16 tests / 39 comparisons**, with no existing goldens
+changed. The style guide's measured mobile height is 53,164px, versus the old 52,300px limit;
+the finite bound is now 58,500px (measured height plus approximately 10%). Desktop/tablet bounds,
+capture geometry, assertions and screenshot thresholds are unchanged. The command exits 1 because
+the reporter intentionally refuses incomplete global inventory (12/31 cases); there are zero failed
+comparisons or inventory anomalies. This is focused evidence, never a complete visual-gate pass.
+
+Final independent client review found three genuine edge cases not covered by the initial green
+tests: inactive-provider catalogs cleared from the active provider's envelope; primary-first DOM
+ordering falsely treated as a relevant edit; and paid completed/pending comparisons lost when
+adding an unrelated profile rebuilds the cards. All three are corrected and independently approved.
+Real-roster and real Add Care Profile composition tests cover completed and held results, stable
+identity order, relevant ABA, and focus/scroll preservation. Parent acceptance now passes
+**16 frontend suites / 550 tests**, final build/bundle checks and **12/12 browser journeys**.
+
+The final wiring selection also passes **six suites / 194 tests**. It caught a composed-inventory
+omission: runtime care authorization existed, but its policy table was not spread into the inventory.
+The inventory now includes those same Owner-test and Keeper-research classifications; role checks
+were not weakened. Focused CSS and generated-page HTML lint pass.
+
+A final lock audit found the shared synchronous helper's ordinary contention path could block
+the event loop for ten minutes. Keeper now uses its immediate-refusal path and deliberately treats
+**every existing lock as reserved**, including dead or unknown recorded owners. Online reclamation
+is disabled: review reproduced a delayed-reclaimer/successor/third-entrant race in the generic
+helper. Keeper's controlled interleaving regression proves no live successor displacement or third
+writer entry. Seven write/fsync/rename/marker fault cuts preserve the allowance and keys, leaving
+only readable state or explicitly recoverable pending migration. The lock-only review approves
+this fail-closed consumer. Abandoned Keeper locks require exclusive offline cleanup.
+
+The Owner accepted the reviewed synthetic UI previews without conditions. This is visual acceptance
+only: it does not qualify native provider behavior, biological guidance or actual mobile hardware,
+and does not authorize full CI, commits, migration or deployment.
+
+**Earlier Owner-held remainder (superseded by the approval below):** decide the offline existing-state migration/cleanup policy and its
+operational entrypoint. No offline command, live
+migration, restart, real provider request or production-data operation has been authorized or
+performed. No full `ci:all`, commit, push, PR, release, merge or deployment was run. The dirty
+uncommitted implementation lane is retained; there are no merged branches to remove.
+
+**Follow-ups, not silently absorbed:** the generic shared-lock reclamation race may affect other
+consumers and warrants a separately scoped recovery-protocol fix/audit; Keeper avoids that branch.
+The dependency audit still reports 47 advisories including two critical, without forced upgrades.
+Native citation-index semantics, live account capabilities, biological usefulness, selective-v2
+restore and real Android Firefox/Tailscale interaction are not qualified by this synthetic slice.
+Delayed duplicate terminal notifications were observed and ignored after reconciliation; no host,
+client, agent prompt, model chain or plugin configuration was modified to work around them.
+
+### Approved offline continuation
+
+The Owner subsequently approved implementing and testing the recommended offline migration and
+abandoned-lock cleanup policy: stop the legacy application before adopting its state, preserve
+credentials and allowance, and refuse online recovery. This settles the earlier pending policy
+decision; the original asynchronous decision card is superseded by the explicit chat approval.
+It does **not** authorize running the operation on production, stopping/restarting services, live
+credential inspection, full commit CI, commits or deployment.
+
+The continuation adds a dry-run-default, explicit-path offline procedure and a focused disposable
+fixture evidence path. Its exclusivity boundary must account for modern legacy-state writers as
+well as canonical v2 writers. An operator's stopped-runtime confirmation is a precondition, not
+programmatic proof that an unchanged old runtime cannot run. Independent safety review is required
+before the pre-CI handoff is complete.
+
+### Offline continuation — verified pre-CI stop
+
+The approved continuation is implemented and independently approved. Its
+[operating runbook](../operations/keeper-ai-state-migration.md) documents the default read-only
+preview, explicit absolute notes path, stopped-runtime attestation, prepared-state recovery,
+explicit abandoned-lock cleanup and additional PID-namespace attestation. These flags attest
+operator prerequisites; they cannot establish that an unchanged old runtime is stopped.
+
+One non-reclaiming private maintenance gate serializes apply operators. Both modern legacy
+mutations (including charges) and v2 transactions check it before and after canonical-lock
+acquisition. Only an opaque, inode/token-bound owned capability permits offline migration.
+Canonical cleanup uses bounded, anchored, no-follow identity/metadata reads and requires `ESRCH`;
+expired leases and start-tick mismatches never establish abandonment. UID/private-mode checks
+are repeated before destructive steps. Unexpected/unsafe maintenance gates require manual
+exclusive recovery, never automatic reclamation or recursive cleanup.
+
+The parent completed CLI corrections after two incomplete handoffs. Independent review found
+one final same-inode permission-change gap; the fix and canonical/auth-directory regressions
+are verified. The final source/runbook review approves with no remaining scoped must-fix.
+All writer and review lanes are terminal and reconciled.
+
+Final evidence:
+
+- **57 offline tests across three suites** pass: real second-CLI exclusion, the actual cleanup
+  window, modern charged-writer refusal, namespace enforcement, live/unknown PID refusals,
+  symlink/hardlink/oversized/ownerless metadata, changed permissions, cleanup/release faults,
+  corrupt-state refusal and disabled two-provider byte-identical idempotence.
+- **72 integrated focused suites / 1,341 tests** pass with collected statements/branches/functions/
+  lines **96.54% / 95.12% / 99.13% / 98.59%**. Collection covers `lib/keeper-ai/**/*.js`,
+  `lib/services/keeper-ai.js` and `lib/care-profile-provenance.js`; it is not repository-wide
+  acceptance. The initial 120-second tool-bound attempt was interrupted; the bounded rerun
+  completed successfully. Private log: `/tmp/opencode/keeper-offline-final-coverage.log`.
+- A subsequent test-hygiene correction moves the cleanup-window charge assertion outside its
+  conditional interception and asserts the exact captured refusal. The affected safety suite
+  passes **24 tests** afterward; production code and integrated coverage collection are unchanged.
+- Selected-source lint passes all three new offline test files. Scoped production ESLint,
+  test hygiene, dead-code, file-size, complexity and architecture checks pass.
+- Source-ownership and server-wiring selection passes **four suites / 79 tests**.
+- Offline-maintenance frontend copy passes **four tests**. The refreshed build, bundle,
+  design and generated-HTML drift checks pass: app **825,095 / 908,288 bytes**, CSS
+  **202,480 / 210,944 bytes**, Chart.js **208,522 / 229,376 bytes**. The earlier 824,800-byte
+  app measurement above and in the budget rationale is the pre-offline-copy checkpoint;
+  maintenance refusal copy adds 295 bytes without increasing the ceiling.
+
+The command is **implemented/tested, not production-operated**. No real notes or credentials,
+provider calls, runtime stops/restarts, full commit CI, commits, pushes, PRs, merges or deployment
+were performed. The uncommitted implementation and dirty recovery source are preserved.
+This pause honors the explicit stop before full commit CI, not an unresolved implementation
+decision. The previously recorded provider/biological/mobile/restore and dependency-audit limits
+remain; focused evidence does not waive the full release gate.
 
 > **Implementation availability — assessed 2026-10-27.** Deterministic Reports and bounded,
 > optional Gemini evidence review/follow-ups are implemented (`routes/diagnostic.js`,

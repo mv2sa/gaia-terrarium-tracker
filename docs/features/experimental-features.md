@@ -66,6 +66,11 @@ status and cancellation remain reachable, with one explanatory notice rather tha
 
 ## Keeper scope boundary
 
+The approved [provider/care slice](keeper-ai-provider-care-contract.md) explicitly adds
+new care research/comparison entry points to this existing visibility mechanism.
+Saved manual care text and accepted research attribution remain readable while Off;
+revealing a new action never validates a provider or supplies send consent.
+
 This setting classifies the existing Keeper AI Settings and Reports review entry points for
 visibility only. It does not redesign the current review, gate its existing APIs, authorize new
 provider actions or settle saved-content policy. Any future Keeper capability or server-side

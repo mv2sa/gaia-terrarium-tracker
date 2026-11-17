@@ -666,6 +666,30 @@ Recorded its new position.</textarea><div class="caretaker-modal-actions"><butto
     <div class="sensor-trends-header" data-neutral-empty-meta><div><h3>Sensor Telemetry Trends · loading example</h3><p class="section-desc">The empty metadata slot paints nothing and reserves no gap.</p></div><span class="sensor-trends-meta"></span></div>
     <div class="sensor-trends-header" data-neutral-populated-meta><div><h3>Sensor Telemetry Trends · settled example</h3></div><span class="sensor-trends-meta">24h · hourly averages · 5 usable rows · server authority</span></div>
   </div></section>
+  <section class="style-guide-shell" aria-labelledby="sg-keeper-care-title" data-style-guide-keeper-care><div class="style-guide-section glass-card">
+    <h2 id="sg-keeper-care-title">Care research · keeper review first</h2>
+    <p class="section-desc">Static synthetic examples only. No provider requests. New care actions require Experimental features and Keeper AI to be On; saved research attribution remains visible while either is Off.</p>
+    <div class="keeper-care-assistance">
+      <h4>Research a missing care profile <span class="experimental-badge">Experimental</span></h4>
+      <p class="keeper-care-meta">OpenAI · example saved model · HIGH reasoning. One saved active species per explicit request.</p>
+      <p class="keeper-care-notice">Each action uses up to 2 requests from the shared daily allowance. Native search may have separate charges; HTTP request counts are not a spending limit.</p>
+      <div class="keeper-care-choice"><div class="form-group"><label for="sg-keeper-care-species">Saved species to research</label><select id="sg-keeper-care-species" class="custom-select"><option>Example species</option></select></div><div class="form-group"><label for="sg-keeper-care-target">Draft destination</label><select id="sg-keeper-care-target" class="custom-select"><option>Choose an empty matching profile</option><option>Example blank profile A</option><option>Example blank profile B</option></select></div><button type="button" class="btn secondary keeper-care-button">Research care profile</button></div>
+      <details class="keeper-care-sources"><summary>Request consent · example only</summary><p class="keeper-care-notice">OpenAI · example saved model · HIGH reasoning. Only the selected saved species is sent. Comparison sends the saved sheet too. Photos, private paths, resident notes and unrelated records are excluded. Review applicability, uncertainty and source quality yourself.</p><label class="form-check"><input type="checkbox"><span>I understand this request and possible provider and native-search charges · static example</span></label></details>
+      <p class="keeper-care-status" role="status">Researching with native search… Manual drafts are unchanged. Cancelling stops waiting, not necessarily remote processing or charges.</p>
+      <button type="button" class="btn secondary keeper-care-button">Cancel request</button>
+      <details class="keeper-care-sources"><summary>Draft and source review · synthetic example</summary>
+        <p class="keeper-care-eyebrow">Review first · not veterinary advice</p>
+        <div class="keeper-care-markdown" tabindex="0" role="region" aria-label="Synthetic grounded text with inline citations, read only"># Example species
+This is a synthetic care-research example, not husbandry guidance. <a href="https://example.edu/care" target="_blank" rel="noopener noreferrer" class="keeper-care-inline-citation">[S1 · example source]</a>
+Keep uncertain or conflicting evidence visible.</div>
+        <p class="keeper-care-notice">OpenAI native citations remain inline and clickable, not only in a collapsed source list. Google results instead also require their unmodified Search Suggestions in an isolated scriptless viewer. Source attribution does not prove a statement is true.</p>
+        <button type="button" class="btn secondary keeper-care-button">Use Draft</button>
+        <p class="keeper-care-notice">Stages text and recorded provenance in one chosen profile. Review, edit and Save separately. No assignments, targets, schedules or unrelated drafts change.</p>
+      </details>
+    </div>
+    <div class="keeper-care-comparison"><button type="button" class="btn secondary keeper-care-button">Compare saved sheet with sources</button><p class="keeper-care-meta">Supported · applicable agreement. Conflicting · comparable material contradiction. Unresolved · insufficient or non-comparable evidence. Omission is not conflict. Read-only findings, no overall verdict or automatic fixes.</p><details class="keeper-care-sources"><summary>Recovery and separate care test · examples</summary><p class="keeper-care-status">Relevant edits changed. This paid result remains view-only, even if those edits are reverted. Unrelated edits do not discard research.</p><p class="keeper-care-notice">Stopping a local request does not guarantee the provider stopped processing it or reverse charges. At exhausted quota, a reviewed draft can still be staged and saved.</p><p class="keeper-care-notice">Care qualification separately tests native search and HIGH reasoning. It does not replace report qualification or enable AI.</p></details></div>
+    <details class="keeper-care-sources"><summary>Research origin · edited, passage citations detached</summary><p class="keeper-care-meta">Google · example model · recorded generation time. The immutable original hash and source links are retained; they do not cite edited text or verify care guidance.</p><a href="https://example.edu/care" target="_blank" rel="noopener noreferrer">Original source · synthetic example</a><div class="keeper-actions"><button type="button" class="btn tertiary small">Remove research attribution</button></div></details>
+  </div></section>
   <script type="module">
     const reportSections = document.getElementById('sg-reports-sections-disclosure');
     const updateReportSectionCount = () => {

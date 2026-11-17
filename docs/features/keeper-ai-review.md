@@ -1,5 +1,10 @@
 # Keeper AI on-demand review and follow-ups
 
+The approved [provider/care extension](keeper-ai-provider-care-contract.md) adds an
+explicit active Google/OpenAI provider with separate saved credentials and receipts.
+The Google-specific examples and earlier frozen contracts below describe the prior
+slice; report evidence, medical refusal and the 2,000-token output ceiling remain.
+
 This feature contract specifies the bounded, on-demand AI evidence review and interactive follow-ups
 capability (integrated KA-00 AI projection completion and KA-02 Gemini review). It defines frozen API
 endpoints, Data Transfer Objects (DTOs), trusted/untrusted boundaries, and lifecycle guarantees.

@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { reusableReceipt, bootId: defaultBootId } = require('../local-ci/gate-receipt');
-const { captureCandidate: defaultCaptureCandidate, compareCandidate } = require('../local-ci/candidate-inputs');
+const { captureCandidate: defaultCaptureCandidate, captureCandidateAtAcceptedBase, compareCandidate } = require('../local-ci/candidate-inputs');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
 const { createSourceJournal: defaultCreateSourceJournal } = require('./source-journal');
 const { readHistoricalMergeProof: defaultReadHistoricalMergeProof } = require('./source-reconcile');
@@ -28,8 +28,8 @@ const RECEIPT_KEYS = Object.freeze([
   'endedAt', 'bootId', 'commands'
 ]);
 
-function fail(message) {
-  throw new Error(message || 'Administrative anchor export/import failed.');
+function fail(message, code) {
+  throw Object.assign(new Error(message || 'Administrative anchor export/import failed.'), code ? { code } : {});
 }
 
 function defaultGit(cwd, args) {
@@ -45,7 +45,7 @@ function makeGit(cwd, gitImpl) {
 }
 
 function checkCancelled(signal) {
-  if (signal?.aborted) fail('Administrative anchor export/import cancelled.');
+  if (signal?.aborted) fail('Administrative anchor export/import cancelled.', 'ADMIN_ANCHOR_CANCELLED');
 }
 
 function readReceipt(gitDir, fsImpl, uid, readPrivateFileImpl = readPrivateRegularFile) {
@@ -133,6 +133,28 @@ function assertOriginContext(git, cwd, expectedBase, pin) {
     fail('The existing origin/master comparison ref has moved from the accepted base.');
   }
   if (git(['rev-parse', '--show-toplevel']) !== cwd) fail('Active source checkout root changed.');
+}
+
+function observeAcceptedSharedBase(git, acceptedBase, mergedCommit) {
+  let current;
+  try { current = git(['rev-parse', '--verify', 'origin/master^{commit}']); }
+  catch (_) { fail('Accepted comparison ref is unavailable.', 'ADMIN_ANCHOR_SHARED_BASE_DIVERGED'); }
+  if (current === acceptedBase) return;
+  try { git(['merge-base', '--is-ancestor', mergedCommit, current]); }
+  catch (_) { fail('Shared comparison ref diverged from the accepted merge.', 'ADMIN_ANCHOR_SHARED_BASE_DIVERGED'); }
+}
+
+function deriveFrozenContext(receipt, operation) {
+  const terminal = operation.phases?.at(-1);
+  const data = terminal?.data;
+  const base = receipt.comparisonBase;
+  if (operation.kind !== 'merge' || operation.outcome !== 'verified' || operation.number < 1 ||
+      terminal?.phase !== 'terminal' || !data || !OID_40.test(base || '') || !OID_40.test(data.mergedCommit || '') ||
+      data.mergedTree !== operation.pin.tree || data.parent !== base ||
+      operation.pin.baseOid !== base || operation.acceptanceIdentity?.comparisonBase !== base) {
+    fail('Accepted root and verified native merge operation contradict each other.', 'ADMIN_ANCHOR_CONTEXT_CONTRADICTORY');
+  }
+  return Object.freeze({ base, mergedCommit: data.mergedCommit, tree: data.mergedTree });
 }
 
 function verifyProof(proof, operation) {
@@ -243,8 +265,8 @@ function buildAnchor({ operation, proof, receiptFile, receipt, candidate, review
 async function exportAnchor(options = {}) {
   const cwd = fs.realpathSync(options.cwd || process.cwd());
   const {
-    mergeOperationId, review, output, signal, readRemote, fsImpl = fs, gitImpl,
-    captureCandidateImpl = defaultCaptureCandidate,
+    mergeOperationId, review, output, signal, readRemote, fsImpl = fs, gitImpl, fetchObjectImpl,
+    captureCandidateImpl,
     createSourceJournalImpl = defaultCreateSourceJournal,
     readHistoricalMergeProofImpl = defaultReadHistoricalMergeProof,
     verifyLocalReviewImpl = defaultVerifyLocalReview,
@@ -266,19 +288,48 @@ async function exportAnchor(options = {}) {
   const uid = getuidImpl();
   const receiptFile = readReceipt(gitDir, fsImpl, uid, readPrivateFileImpl);
   const receipt = receiptFile.receipt;
-  const candidate = await captureCandidateImpl({ cwd });
-  checkCancelled(signal);
-  const boot = bootIdImpl();
-  const capturedAt = now();
-  checkReceipt(receipt, candidate, boot, capturedAt);
-  assertOriginContext(git, cwd, receipt.comparisonBase, { branch: git(['symbolic-ref', '--short', 'HEAD']), baseOid: receipt.comparisonBase });
   const journal = createSourceJournalImpl({ cwd, commonDir, fsImpl });
   const operation = journal.read(mergeOperationId);
   if (operation.kind !== 'merge' || operation.outcome !== 'verified' || operation.number < 1) {
     fail('Source journal does not contain a verified terminal merge operation.');
   }
+  const frozen = deriveFrozenContext(receipt, operation);
+  if (receipt.comparisonBase !== operation.pin.baseOid ||
+      git(['symbolic-ref', '--short', 'HEAD']) !== operation.pin.branch ||
+      git(['rev-parse', '--show-toplevel']) !== cwd) fail('Accepted root and source operation context disagree.');
+  const origin = git(['remote', 'get-url', 'origin']);
+  const pushUrls = git(['remote', 'get-url', '--push', '--all', 'origin']).split('\n');
+  const { repository } = require('./source-state');
+  if (repository(origin) !== operation.pin.repo || pushUrls.length !== 1 ||
+      repository(pushUrls[0]) !== operation.pin.repo) fail('Canonical origin does not match the verified source operation.');
+  try { git(['cat-file', '-e', `${frozen.mergedCommit}^{commit}`]); }
+  catch (_) {
+    try {
+      if (fetchObjectImpl) await fetchObjectImpl(frozen.mergedCommit, signal);
+      else await require('./source-command').createSourceCommand({ cwd, signal }).fetchObject(frozen.mergedCommit);
+      checkCancelled(signal);
+      git(['cat-file', '-e', `${frozen.mergedCommit}^{commit}`]);
+    } catch (_) {
+      checkCancelled(signal);
+      fail('Verified post-squash commit is unavailable.', 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE');
+    }
+  }
+  checkCancelled(signal);
+  const observeSharedBase = () => observeAcceptedSharedBase(git, frozen.base, frozen.mergedCommit);
+  const capture = captureCandidateImpl || (captureOptions => captureCandidateAtAcceptedBase(captureOptions, {
+    acceptedBase: frozen.base, observeSharedBase
+  }));
+  const captureOptions = options.captureOptions === undefined ? { cwd }
+    : (JSON.stringify(Object.keys(options.captureOptions).sort()) === JSON.stringify(['env']) &&
+      options.captureOptions.env?.DESIGN_REVIEWED === '1' && Object.keys(options.captureOptions.env).length === 1
+      ? { cwd, ...options.captureOptions } : fail('Unsupported frozen capture options.'));
+  const candidate = await capture(captureOptions);
+  checkCancelled(signal);
+  const boot = bootIdImpl();
+  const capturedAt = now();
+  checkReceipt(receipt, candidate, boot, capturedAt);
+  observeSharedBase();
   checkReceiptJoin(receipt, candidate, operation);
-  assertOriginContext(git, cwd, receipt.comparisonBase, operation.pin);
   const reviewHash = operation.reviewIdentity?.artifactDigest;
   if (!HASH_64.test(reviewHash || '') || reviewHash !== review?.artifactSha256) {
     fail('Review artifact digest does not match the recorded source journal binding.');
@@ -294,10 +345,14 @@ async function exportAnchor(options = {}) {
   }
   checkCancelled(signal);
   verifyProof(proof, operation);
+  if (proof.mergedCommit !== frozen.mergedCommit) {
+    fail('Remote proof contradicts the native merged commit.', 'ADMIN_ANCHOR_CONTEXT_CONTRADICTORY');
+  }
   verifyLocalCommit(git, proof);
   const anchor = await finalizeExport({
     cwd, git, gitDir, commonDir, operation, journal, mergeOperationId, proof, receiptFile, receipt,
-    candidate, review, savedReview, signal, captureCandidateImpl, readPrivateFileImpl, verifyLocalReviewImpl,
+    candidate, review, savedReview, signal, captureCandidateImpl: capture, captureOptions, observeSharedBase,
+    readPrivateFileImpl, verifyLocalReviewImpl,
     fsImpl, uid, bootIdImpl, now, firstObservedAt: capturedAt
   });
   if (outputPath) adminStore.writeExclusiveFile(outputPath, canonicalJsonString(anchor), 160000);
@@ -306,7 +361,7 @@ async function exportAnchor(options = {}) {
 
 async function finalizeExport(input) {
   checkCancelled(input.signal);
-  const candidate = await input.captureCandidateImpl({ cwd: input.cwd });
+  const candidate = await input.captureCandidateImpl(input.captureOptions);
   checkCancelled(input.signal);
   if (!compareCandidate(input.candidate, candidate)) fail('Qualified source candidate changed during remote proof observation.');
   const currentReceipt = readReceipt(input.gitDir, input.fsImpl, input.uid, input.readPrivateFileImpl);
@@ -319,7 +374,9 @@ async function finalizeExport(input) {
       input.git(['rev-parse', '--path-format=absolute', '--git-common-dir']) !== input.commonDir) {
     fail('Origin Git context changed during remote proof observation.');
   }
-  assertOriginContext(input.git, input.cwd, input.receipt.comparisonBase, input.operation.pin);
+  input.observeSharedBase();
+  if (input.git(['symbolic-ref', '--short', 'HEAD']) !== input.operation.pin.branch ||
+      input.git(['rev-parse', '--show-toplevel']) !== input.cwd) fail('Origin checkout context changed during remote proof observation.');
   const currentOperation = input.journal.read(input.mergeOperationId);
   if (canonicalJsonString(currentOperation) !== canonicalJsonString(input.operation)) {
     fail('Source journal operation changed during remote proof observation.');

@@ -6,6 +6,7 @@ const { runCommitChecks } = require('./commit-checks');
 const { hookEnvironment } = require('./hook-environment');
 const { connectSupervision, bridgeFromEnvironment } = require('./delivery-supervision');
 const { validateAdminSelection, verifyAdminEvidence } = require('../delivery/source-acceptance');
+const { RELEASE_RESERVATION_V2_CLASS } = require('../delivery/admin-change-policy');
 
 function parseUpdates(input) {
   const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
@@ -67,12 +68,18 @@ function defaultEnsureFullGate(options) {
 async function runPrePush({
   cwd = process.cwd(), input = fs.readFileSync(0, 'utf8'), execImpl = execFileSync,
   captureCandidateImpl = defaultCaptureCandidate, contextChecksImpl = runCommitChecks,
-  ensureFullGateImpl = defaultEnsureFullGate, signal, supervision, acceptanceSelection, verifyAdminAcceptanceImpl
+  ensureFullGateImpl = defaultEnsureFullGate, signal, supervision, acceptanceSelection, verifyAdminAcceptanceImpl,
+  verifyReleaseReservationV2Impl, operationId
 } = {}) {
   if (supervision) return supervision.run(() => runPrePush({ cwd, input, execImpl, captureCandidateImpl,
-    contextChecksImpl, ensureFullGateImpl, signal: supervision.signal, acceptanceSelection, verifyAdminAcceptanceImpl }));
+    contextChecksImpl, ensureFullGateImpl, signal: supervision.signal, acceptanceSelection, verifyAdminAcceptanceImpl,
+    verifyReleaseReservationV2Impl, operationId }));
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (acceptanceSelection !== undefined) validateAdminSelection(acceptanceSelection);
+  const reservationV2 = acceptanceSelection?.acceptanceClass === RELEASE_RESERVATION_V2_CLASS;
+  if (operationId !== undefined && (!reservationV2 || typeof operationId !== 'string' || !/^[a-f0-9]{32}$/.test(operationId))) {
+    throw new Error('Operation identity is only valid for release reservation v2.');
+  }
   const safeExec = (command, args, opts) => execImpl(command, args, { ...opts, env: hookEnvironment() });
   const updates = parseUpdates(input);
   const { tree, commits } = outgoingTree(updates, { cwd, execImpl: safeExec });
@@ -103,7 +110,8 @@ async function runPrePush({
     };
     const verified = verifyAdminEvidence({ cwd, candidate, evidenceId: acceptanceSelection.evidenceId,
       expectedClass: acceptanceSelection.acceptanceClass, fsImpl: fs, verifyAdminAcceptanceImpl,
-      captureCandidateImpl, validateCandidate, signal });
+      captureCandidateImpl, validateCandidate, signal, verifyReleaseReservationV2Impl,
+      ...(reservationV2 ? { inFlight: { operationId, evidenceId: acceptanceSelection.evidenceId } } : {}) });
     if (signal?.aborted) throw new Error('Pre-push interrupted.');
     const acceptance = verified.acceptanceIdentity;
     return { ok: true, tree, gate: { success: true, candidateTree: acceptance.candidateTree,

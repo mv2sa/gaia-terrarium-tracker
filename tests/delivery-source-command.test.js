@@ -2,7 +2,10 @@
 
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const crypto = require('crypto');
 const { boundedCommand, createSourceCommand, sourceEnvironment, MAX_INPUT_BYTES } = require('../scripts/delivery/source-command');
 const { POLICY } = require('../scripts/local-ci/delivery-supervision');
@@ -57,6 +60,55 @@ describe('bounded async source transport', () => {
     expect(sourceEnvironment()).not.toHaveProperty('DESIGN_REVIEWED');
     await expect(adapter.git(['config', '--global'])).rejects.toThrow();
     expect(POLICY.validateMs).toBeGreaterThan(50 * 60000);
+  });
+  it('fetches only an exact immutable SHA with ref and FETCH_HEAD side effects disabled', async () => {
+    const runImpl = jest.fn(async () => 'ok');
+    const adapter = createSourceCommand({ cwd: '/repo', home: '/home', runImpl });
+    const sha = 'a'.repeat(40);
+    await adapter.fetchObject(sha);
+    expect(runImpl).toHaveBeenCalledWith('/usr/bin/git', [
+      '-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', 'fetch', '--no-tags', '--no-prune',
+      '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--refmap=', 'origin', sha
+    ], expect.objectContaining({ timeoutMs: POLICY.networkMs, env: expect.objectContaining({ HOME: '/home' }) }));
+    for (const bad of ['refs/heads/main', `${sha}:refs/heads/x`, 'A'.repeat(40), 'a'.repeat(39)]) {
+      await expect(adapter.fetchObject(bad)).rejects.toThrow();
+    }
+    expect(runImpl).toHaveBeenCalledTimes(1);
+  });
+  it('retrieves a bare-remote object without pruning tracking refs, fetching tags or changing FETCH_HEAD', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-object-fetch-'));
+    fs.chmodSync(root, 0o700);
+    const seed = path.join(root, 'seed'), remote = path.join(root, 'remote.git'), local = path.join(root, 'local');
+    const env = { PATH: '/usr/bin:/bin', HOME: root, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'Marcos Santanna', GIT_COMMITTER_NAME: 'Marcos Santanna',
+      GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com', GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com' };
+    const git = (cwd, ...args) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args],
+      { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    try {
+      fs.mkdirSync(seed, { mode: 0o700 });
+      git(seed, 'init', '-b', 'master');
+      fs.writeFileSync(path.join(seed, 'source.txt'), 'base\n');
+      git(seed, 'add', 'source.txt'); git(seed, 'commit', '-m', 'base');
+      git(root, 'clone', '--bare', seed, remote);
+      git(root, 'clone', `file://${remote}`, local);
+      const base = git(local, 'rev-parse', 'HEAD');
+      git(local, 'update-ref', 'refs/remotes/origin/keep', base);
+      git(local, 'config', 'fetch.prune', 'true');
+      git(local, 'config', 'remote.origin.tagOpt', '--tags');
+      fs.writeFileSync(path.join(seed, 'source.txt'), 'next\n');
+      git(seed, 'commit', '-am', 'next');
+      const sha = git(seed, 'rev-parse', 'HEAD');
+      git(seed, 'push', remote, 'HEAD:refs/heads/master');
+      git(remote, 'tag', 'must-not-fetch', sha);
+      const tracking = git(local, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes/');
+      const fetchHead = path.join(local, '.git/FETCH_HEAD');
+      fs.writeFileSync(fetchHead, 'preserve-fetch-head\n');
+      await createSourceCommand({ cwd: local, home: root }).fetchObject(sha);
+      expect(git(local, 'cat-file', '-t', sha)).toBe('commit');
+      expect(git(local, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes/')).toBe(tracking);
+      expect(git(local, 'for-each-ref', 'refs/tags/')).toBe('');
+      expect(fs.readFileSync(fetchHead, 'utf8')).toBe('preserve-fetch-head\n');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
   it('accepts command-scoped core.hooksPath only for push, rejecting other options or commands', async () => {
     const runImpl = jest.fn(async () => 'ok');

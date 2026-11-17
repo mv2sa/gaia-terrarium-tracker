@@ -278,7 +278,8 @@ async function checkReleaseReservationV2Operation(options = {}) {
     now: options.now,
     bootIdImpl: options.bootIdImpl,
     receiptStoreImpl: options.receiptStoreImpl,
-    signal
+    signal,
+    inFlight: options.inFlight
   });
   if (!sameCandidate(beforeFence, verified.verifiedCandidate) ||
       canonicalJsonString(verified.evidence) !== canonicalJsonString(evidence)) {
@@ -300,7 +301,8 @@ async function checkReleaseReservationV2Operation(options = {}) {
       canonicalJsonString(finalRoot.root) !== canonicalJsonString(native.root)) {
     fail('evidence-unavailable', 'Native reservation evidence or historical root changed at the operation fence.');
   }
-  assertReservationLineageAvailable({ cwd, anchorId: evidence.sourceAnchorId, fsImpl, gitImpl: options.gitImpl });
+  assertReservationLineageAvailable({ cwd, anchorId: evidence.sourceAnchorId, fsImpl, gitImpl: options.gitImpl,
+    inFlight: options.inFlight });
   const finalCandidate = captureSynchronously(capture, cwd);
   if (!sameCandidate(verified.verifiedCandidate, finalCandidate) ||
       git.text(['rev-parse', 'HEAD^{commit}']) !== pin.head ||

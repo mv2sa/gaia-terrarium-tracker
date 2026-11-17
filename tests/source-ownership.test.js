@@ -244,6 +244,7 @@ describe('executable source ownership', () => {
     const entries = [
       ['delivery-source-command-child', 'scripts/delivery/source-command.js', ['git', 'gh'], 'approved-platform-executable'],
       ['delivery-source-command-git', 'scripts/delivery/source-command.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-command-fetch-object', 'scripts/delivery/source-command.js', ['git'], 'approved-platform-executable'],
       ['delivery-source-command-gh', 'scripts/delivery/source-command.js', ['gh'], 'approved-platform-executable'],
       ['delivery-source-journal-common-dir', 'scripts/delivery/source-journal.js', ['git'], 'approved-platform-executable'],
       ['delivery-source-supervision-common-dir', 'scripts/delivery/source-supervision-evidence.js', ['git'], 'approved-platform-executable'],
@@ -282,6 +283,20 @@ describe('executable source ownership', () => {
     }
     expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/local-ci/delivery-preflight.js');
     expect(EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-source-transport').approvedExecutables).toEqual(['git']);
+    const sourceCommandEntries = EXECUTION_SOURCE_INVENTORY.filter(item =>
+      ['delivery-source-command-git', 'delivery-source-command-fetch-object'].includes(item.id));
+    expect(sourceCommandEntries.map(item => item.invocation)).toEqual([
+      "runImpl('/usr/bin/git', args, { cwd, env: sourceEnvironment({ home, control:",
+      "runImpl('/usr/bin/git', args, { cwd, env: sourceEnvironment({ home }),"
+    ]);
+    for (const call of javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery/source-command.js'))
+      .filter(call => call.startsWith("runImpl('/usr/bin/git', args,"))) {
+      expect(sourceCommandEntries.filter(item => call.startsWith(item.invocation))).toHaveLength(1);
+    }
+    expect(sourceCommandEntries.find(item => item.id === 'delivery-source-command-git').target)
+      .not.toMatch(/fetch/i);
+    expect(sourceCommandEntries.find(item => item.id === 'delivery-source-command-fetch-object').target)
+      .toMatch(/40-hex.*without tracking refs, tags or FETCH_HEAD writes.*cancellation\/deadline.*hooks disabled/);
     const mountEntry = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-deploy-mounts-native');
     expect(mountEntry).toMatchObject({
       callsite: 'scripts/delivery/deploy-mounts.js',

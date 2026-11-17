@@ -26,7 +26,7 @@ const ACTIONS = Object.freeze({
   'source merge': { required: ['pin', 'number'], optional: ['admin-evidence', 'owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
   'admin anchor-export': { required: ['operation-id', 'local-review'], optional: ['output'] },
   'admin anchor-import': { required: ['input'] },
-  'admin validate': { required: ['class'], optional: ['anchor', 'predecessor-operation', 'scratch-parent'] },
+  'admin validate': { required: ['class'], optional: ['anchor', 'application-anchor', 'predecessor-operation', 'scratch-parent'] },
   'release plan': { required: ['request'] },
   'release preview': { required: ['request'] },
   'deploy plan': { required: ['request'] },
@@ -66,7 +66,7 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
   admin anchor-export --operation-id ID --local-review FILE [--output FILE]
   admin anchor-import --input FILE
   admin validate --class CLASS [--anchor SHA256] [--predecessor-operation ID] [--scratch-parent DIR]
-                 V1 classes require --anchor; project-closeout-v2 uses registered checker proof and forbids v1 lineage.
+                  V1 classes require --anchor; project-closeout-v2 uses registered checker proof; release-reservation-v2 requires --application-anchor SHA256.
   release plan --request FILE                  read-only published identity only
   release preview --request FILE               read-only bounded release evidence preview
   deploy plan --request FILE
@@ -138,9 +138,13 @@ function parseDeliveryArgs(args) {
   if ((spec.required || []).some(key => !Object.hasOwn(flags, key))) input.refuse('flag');
   if (action === 'admin validate') {
     const acceptanceClass = input.adminClass(flags.class);
-    const closeoutV2 = acceptanceClass === require('./admin-change-policy').PROJECT_CLOSEOUT_V2_CLASS;
-    if (closeoutV2 ? Object.hasOwn(flags, 'anchor') || Object.hasOwn(flags, 'predecessor-operation')
-      : !Object.hasOwn(flags, 'anchor')) input.refuse('flag');
+    const { PROJECT_CLOSEOUT_V2_CLASS, RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
+    const closeoutV2 = acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS;
+    const reservationV2 = acceptanceClass === RELEASE_RESERVATION_V2_CLASS;
+    if (reservationV2 ? Object.hasOwn(flags, 'anchor') || Object.hasOwn(flags, 'predecessor-operation') ||
+      !/^[a-f0-9]{64}$/.test(flags['application-anchor'] || '') :
+      Object.hasOwn(flags, 'application-anchor') || (closeoutV2 ? Object.hasOwn(flags, 'anchor') || Object.hasOwn(flags, 'predecessor-operation')
+        : !Object.hasOwn(flags, 'anchor'))) input.refuse('flag');
   }
   if (action === 'source merge') {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
@@ -158,6 +162,7 @@ function parseDeliveryArgs(args) {
   if (flags.commit) input.ref(flags.commit);
   if (flags['admin-evidence']) input.evidenceId(flags['admin-evidence']);
   if (flags.anchor) input.evidenceId(flags.anchor);
+  if (flags['application-anchor']) input.evidenceId(flags['application-anchor']);
   if (flags['predecessor-operation']) input.operationId(flags['predecessor-operation']);
   if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse('argument');
   return { action, flags };
@@ -185,6 +190,7 @@ function prepareInputs(parsed, deps = {}) {
   if (flags.class) options.acceptanceClass = input.adminClass(flags.class);
   if (flags.anchor) options.anchorId = flags.anchor;
   if (flags['predecessor-operation']) options.predecessorOperationId = flags['predecessor-operation'];
+  if (flags['application-anchor']) options.applicationAnchorId = flags['application-anchor'];
   for (const key of ['base', 'repo', 'mode']) if (flags[key]) options[key] = flags[key];
   if (flags.number) options.number = Number(flags.number);
   const schemas = { pin: input.pin, plan: input.binding, approval: input.approval,

@@ -20,7 +20,7 @@ export const BRIDGED_INLINE_GLOBAL_NAMES = [
 // per-enclosure answer that does not exist.
 const INSTALL_WIDE_API_PATHS = new Set(['/api/version', '/api/sensors/map', '/api/sensors/map/cancel', '/api/overview', '/api/live-monitor-mode',
   '/api/keeper-ai/status', '/api/keeper-ai/settings', '/api/keeper-ai/key', '/api/keeper-ai/models', '/api/keeper-ai/test',
-  '/api/experimental-features']);
+  '/api/experimental-features', '/api/keeper-ai/care/test']);
 
 export function installScopedFetch(ctx, windowObj = window) {
   const originalFetch = windowObj.fetch;

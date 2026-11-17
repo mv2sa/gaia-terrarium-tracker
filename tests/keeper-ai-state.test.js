@@ -39,6 +39,7 @@ describe('Keeper AI state store', () => {
       validated_model_version: null,
       validated_contract: null,
       validation_block_reason: null,
+      care_validation: null,
       enabled: false,
       daily_limit: LIMITS.DEFAULT_DAILY_LIMIT,
       config_epoch: 1,
@@ -48,6 +49,7 @@ describe('Keeper AI state store', () => {
         day: expect.any(String),
         calls: 0,
         prompt_tokens: 0,
+        tool_input_tokens: 0,
         output_tokens: 0,
         thinking_tokens: 0,
         unknown_usage_calls: 0

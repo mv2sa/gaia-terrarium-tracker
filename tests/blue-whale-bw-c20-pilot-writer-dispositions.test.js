@@ -5,6 +5,7 @@ const path = require('path');
 const util = require('util');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
 const { computeSourceContractBindings } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+const { installRetainedSourceView } = require('./helpers/blue-whale-c20-retained-source-view');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -22,7 +23,10 @@ function createMemoryReader(overrides = {}) {
   };
 }
 
-describe('BW-C20 F-G01 pilot writer dispositions audit', () => {
+describe('BW-C20 F-G01 retained-source pilot writer dispositions audit', () => {
+  let restoreSourceView;
+  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); });
   describe('Parent takeover falsifiers', () => {
     test('all 21 reported identities and categories agree with a separate raw-column projection', () => {
       const lines = defaultReader('docs/features/blue-whale-bw-c20-writer-coverage.md').split('\n');
@@ -90,17 +94,18 @@ describe('BW-C20 F-G01 pilot writer dispositions audit', () => {
     test.each(['duplicate', 'skip', 'range', 'callback', 'describe'])('exact test citation refuses %s independently of hash drift', variant => {
       const file = 'tests/blue-whale-bw-c20-pilot-native-files.test.js', original = defaultReader(file);
       const title = 'OBSERVATION APPEND: Real withObservationLock, byte-preserving prefix, EOF repair, and routine append bounded cost';
+      const acorn = require('acorn'), ast = acorn.parse(original, { ecmaVersion: 'latest' });
+      let callback;
+      const walk = n => { if (!n?.type) return; if (n.type === 'CallExpression' && n.arguments[0]?.value === title) callback = n.arguments[1];
+        for (const value of Object.values(n)) { if (Array.isArray(value)) value.forEach(walk); else if (value?.type) walk(value); } };
+      walk(ast);
+      expect(callback).toBeDefined();
       let mutated;
       if (variant === 'duplicate') mutated = original.replace(`test('${title}',`, `test('${title}', () => {});\n  test('${title}',`);
       else if (variant === 'skip') mutated = original.replace(`test('${title}',`, `test.skip('${title}',`);
       else if (variant === 'range') mutated = '\n' + original;
       else if (variant === 'describe') mutated = original.replace('BW-C20 Pilot Native File Research Lane Qualification', 'Wrong describe path');
       else {
-        const acorn = require('acorn'), ast = acorn.parse(original, { ecmaVersion: 'latest' });
-        let callback;
-        const walk = n => { if (!n?.type) return; if (n.type === 'CallExpression' && n.arguments[0]?.value === title) callback = n.arguments[1];
-          for (const value of Object.values(n)) { if (Array.isArray(value)) value.forEach(walk); else if (value?.type) walk(value); } };
-        walk(ast); expect(callback).toBeDefined();
         mutated = original.slice(0, callback.start) + 'null' + original.slice(callback.end);
       }
       const res = auditWriterDispositions({ readText: createMemoryReader({ [file]: mutated }) });

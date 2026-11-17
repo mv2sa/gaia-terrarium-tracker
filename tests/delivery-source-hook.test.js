@@ -502,6 +502,25 @@ describe('runDeliveryHookEntry stdin tuples and scope validation', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  test('version 4 maps exact typed reservation selection and registered operation ID', async () => {
+    const { RELEASE_RESERVATION_V2_CLASS } = require('../scripts/delivery/admin-change-policy');
+    const v4 = { ...descriptor, version: 4, acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: 'd'.repeat(64) };
+    const v4Path = path.join(tmpDir, 'v4-descriptor.json');
+    fs.writeFileSync(v4Path, JSON.stringify(v4), { mode: 0o600 });
+    const runPrePushImpl = jest.fn(async options => {
+      expect(options.acceptanceSelection).toEqual({ kind: 'release-reservation-v2',
+        acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: v4.evidenceId });
+      expect(options.operationId).toBe(v4.operationId);
+      return { ok: true, tree, gate: { success: true, candidateTree: tree, runId: 'run-1', fingerprint: fp,
+        verifiedCandidate: { ...fullCandidate, head }, fullRun: false, receiptPublished: false,
+        acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: v4.evidenceId } };
+    });
+    await runDeliveryHookEntry({ cwd: tmpDir, descriptorPath: v4Path,
+      input: `refs/heads/topic ${head} refs/heads/topic ${base}\n`,
+      argv: ['origin', 'https://github.com/owner/repo.git'], runPrePushImpl });
+    expect(runPrePushImpl).toHaveBeenCalledTimes(1);
+  });
+
   test('accepts standard ref push tuple and writes witness before success', async () => {
     const input = `refs/heads/topic ${head} refs/heads/topic ${base}\n`;
     let seenDesignReviewed;

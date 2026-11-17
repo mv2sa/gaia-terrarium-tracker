@@ -1,5 +1,9 @@
 # C12-a JPEG benchmark preparation
 
+The subsequent, separately authorized C12-b construction and native-envelope contract is documented
+in [C12-b native qualification](blue-whale-bw-c12-native-qualification.md). It does not change this
+preparation module, its lower-only quotas or its permanently non-authorizing result.
+
 ## Current boundary
 
 This is an isolated **dry-run preparation checkpoint**, not an executed benchmark, target-device

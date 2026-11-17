@@ -18,6 +18,10 @@ const {
   stagedContext,
   trackerFileNames
 } = require('../scripts/check-project-docs');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
 
 const validTracker = `---
 project: "Mind Eye"
@@ -448,5 +452,57 @@ updated: "2026-10-27"
       updated: '2026-10-27',
       fileName: 'project-staged.md'
     }]);
+  });
+
+  test('reads large staged tracker blobs with a finite buffer and never substitutes worktree data', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'project-docs-staged-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: directory });
+      fs.mkdirSync(path.join(directory, 'docs/projects'), { recursive: true });
+      const file = path.join(directory, 'docs/projects/project-large.md');
+      const staged = validTracker.replace('Mind Eye', 'Staged Project') + `\n${'x'.repeat(1024 * 1024 + 1)}`;
+      fs.writeFileSync(file, staged);
+      execFileSync('git', ['add', 'docs/projects/project-large.md'], { cwd: directory });
+      fs.writeFileSync(file, validTracker.replace('Mind Eye', 'Worktree Project'));
+
+      const execImpl = (command, args, options) => {
+        const gitArgs = args[0] === 'show'
+          ? ['show', ':docs/projects/project-large.md']
+          : args;
+        return execFileSync(command, gitArgs, { ...options, cwd: directory });
+      };
+      const context = stagedContext(execImpl);
+      const projects = loadProjects(context);
+      expect(projects[0].project).toBe('Staged Project');
+      expect(context.readFileSync(file)).toContain('x'.repeat(1024));
+
+      const calls = [];
+      const oversized = stagedContext((...args) => {
+        calls.push(args);
+        if (args[1][0] === 'ls-files') return 'docs/projects/project-large.md\n';
+        return execImpl(...args);
+      });
+      expect(loadProjects(oversized)[0].project).toBe('Staged Project');
+      expect(calls[1][2].maxBuffer).toBe(16 * 1024 * 1024);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('bounds staged Git output failures and propagates other Git errors', () => {
+    const overflow = Object.assign(new Error('x'.repeat(100000)), { code: 'ENOBUFS' });
+    let boundedError;
+    try {
+      stagedContext(() => { throw overflow; });
+    } catch (error) {
+      boundedError = error;
+    }
+    expect(boundedError.message).toBe(
+      `git ls-files output exceeds ${16 * 1024 * 1024} byte limit`
+    );
+    expect(boundedError.message.length).toBeLessThan(100);
+    expect(boundedError.message).not.toContain('xxxxx');
+    const failure = Object.assign(new Error('git unavailable'), { code: 'ENOENT' });
+    expect(() => stagedContext(() => { throw failure; })).toThrow(failure);
   });
 });

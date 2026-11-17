@@ -21,7 +21,12 @@ const { expectVisualComparison } = require('../visual-comparison-helper');
 // headroom for the newly measured desktop/tablet content:
 // ceil(34,892 * 1.10 / 100) * 100 = 38,400px; ceil(39,040 * 1.10 / 100) * 100 = 43,000px.
 // Mobile remains at its existing 52,300px bound because the 50,531px page fits.
-const captureBounds = { desktop: 38_400, mobile: 52_300, tablet: 43_000 };
+// Approved provider/care research examples add one sibling section without removing earlier examples.
+// The same prepared browser/font/freeze measurement now gives 36,818 / 53,164 / 41,043px
+// at desktop/mobile/tablet widths. Only mobile exceeds its existing bound, by 864px.
+// ceil(53,164 * 1.10 / 100) * 100 = 58,500px restores ~10% finite headroom there.
+// Desktop/tablet bounds, measured-height freezing, capture geometry, content and thresholds stay unchanged.
+const captureBounds = { desktop: 38_400, mobile: 58_500, tablet: 43_000 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

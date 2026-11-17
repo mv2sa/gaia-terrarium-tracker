@@ -229,7 +229,7 @@ test('Keeper local medical boundary preserves five parts without claiming a Goog
   f.releaseTurn();
   await expect(page.locator('#keeper-answer-0')).toHaveText('About this question');
   const transcript = page.locator('#keeper-transcript');
-  for (const text of ['Handled locally', 'No Google request', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views']) await expect(transcript).toContainText(text);
+  for (const text of ['Handled locally', 'No provider request', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views']) await expect(transcript).toContainText(text);
   await expect(transcript).not.toContainText('Google · gemini-example');
   await expect(transcript).not.toContainText('Model confidence');
   await expect(page.locator('.keeper-provenance')).toContainText('Configured model (not used for this response)');
@@ -499,7 +499,7 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await expect(page.locator('#keeper-settings-status')).toBeHidden();
   expect(f.config.daily_limit).toBe(25);
   await page.locator('#keeper-remove-key').click();
-  await page.getByRole('dialog', { name: 'Remove the Keeper AI key?', exact: true }).getByRole('button', { name: 'Remove key', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Remove the Google key?', exact: true }).getByRole('button', { name: 'Remove key', exact: true }).click();
   await expect(page.locator('#keeper-api-key')).toBeEnabled();
   await expect(page.locator('#keeper-key-entry')).toBeVisible();
   await expect(page.locator('#keeper-remove-key')).toBeHidden();

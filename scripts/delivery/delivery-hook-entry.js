@@ -25,19 +25,22 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
   if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
   if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
   const control = bridgeFromEnvironment();
-  const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3
+  const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
     ? validateAdminSelection({
-      kind: descriptor.version === 3 ? 'project-closeout-v2' : 'admin',
+      kind: descriptor.version === 3 ? 'project-closeout-v2'
+        : descriptor.version === 4 ? 'release-reservation-v2' : 'admin',
       acceptanceClass: descriptor.acceptanceClass,
       evidenceId: descriptor.evidenceId
     })
     : undefined;
+  const operationId = descriptor.version === 4 ? descriptor.operationId : undefined;
   const supervision = control ? await connectSupervision(control, { signal }) : undefined;
   const original = process.env.DESIGN_REVIEWED;
   try {
     if (descriptor.designReviewed) process.env.DESIGN_REVIEWED = '1'; else delete process.env.DESIGN_REVIEWED;
     const run = () => runPrePushImpl({ cwd, input, signal: supervision?.signal || signal,
-      ...(acceptanceSelection ? { acceptanceSelection } : {}) });
+      ...(acceptanceSelection ? { acceptanceSelection } : {}),
+      ...(operationId ? { operationId } : {}) });
     const result = supervision ? await supervision.run(run) : await run();
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
     const gate = result?.gate;
@@ -58,7 +61,7 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
     writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
       destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
       runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now(),
-      ...(descriptor.version === 2 || descriptor.version === 3
+      ...(descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
         ? { version: descriptor.version, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
     return { ok: true };
   } finally {

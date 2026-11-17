@@ -6,6 +6,7 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { runPrePush } = require('../scripts/local-ci/pre-push');
 const { preparePrivateHook, validateDescriptor, verifyHookWitness, readPrivate } = require('../scripts/delivery/source-hook');
+const { RELEASE_RESERVATION_V2_CLASS } = require('../scripts/delivery/admin-change-policy');
 
 const GIT_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
   GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1',
@@ -179,5 +180,64 @@ describe('administrative pre-push adapter', () => {
       expect(() => verifyHookWitness({ witnessPath: hook.witnessPath, operationId: 'c'.repeat(32), requestIdentity: 'd'.repeat(64),
         pin, acceptanceIdentity: { ...acceptanceIdentity, receiptId: 'e'.repeat(64) } })).toThrow();
     } finally { hook.cleanup(); }
+  });
+
+  test('release-reservation-v2 uses version 4 descriptor and witness with strict class binding', () => {
+    const pin = { repo: 'owner/repo', head: repo.head, tree: repo.tree, branch: 'topic', base: 'master', baseOid: repo.base };
+    const acceptanceIdentity = { runId: '01234567-89ab-4cde-8f01-23456789abcd', fingerprint: 'f'.repeat(64),
+      candidateTree: repo.tree, comparisonBase: repo.base, policy: RELEASE_RESERVATION_V2_CLASS, receiptId: EVIDENCE_ID };
+    const hook = preparePrivateHook({ cwd: repo.cwd, pin, acceptanceIdentity, operationId: 'c'.repeat(32),
+      requestIdentity: 'd'.repeat(64), expectedRemoteOid: repo.base });
+    try {
+      expect(hook.descriptor.version).toBe(4);
+      expect(validateDescriptor(hook.descriptor)).toEqual(hook.descriptor);
+      expect(() => validateDescriptor({ ...hook.descriptor, version: 2 })).toThrow();
+      expect(() => validateDescriptor({ ...hook.descriptor, acceptanceClass: 'release-reservation-v1' })).toThrow();
+      const secretPath = `${root}/private-secret-path`;
+      let refusal;
+      try { validateDescriptor({ ...hook.descriptor, privateExtra: secretPath }); } catch (error) { refusal = error; }
+      expect(refusal).toBeDefined();
+      expect(refusal.message).not.toContain(secretPath);
+      const witnessData = { operationId: 'c'.repeat(32), requestIdentity: 'd'.repeat(64),
+        destination: hook.descriptor.destination, head: repo.head, tree: repo.tree, baseOid: repo.base,
+        runId: acceptanceIdentity.runId, fingerprint: acceptanceIdentity.fingerprint, witnessedAt: Date.now(),
+        version: 4, acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: EVIDENCE_ID };
+      require('../scripts/delivery/source-hook').writeHookWitness(hook.witnessPath, witnessData);
+      expect(readPrivate(hook.witnessPath)).toMatchObject({ version: 4, acceptanceClass: RELEASE_RESERVATION_V2_CLASS });
+      expect(verifyHookWitness({ witnessPath: hook.witnessPath, operationId: 'c'.repeat(32),
+        requestIdentity: 'd'.repeat(64), pin, acceptanceIdentity })).toBe(true);
+      expect(() => verifyHookWitness({ witnessPath: hook.witnessPath, operationId: 'e'.repeat(32),
+        requestIdentity: 'd'.repeat(64), pin, acceptanceIdentity })).toThrow();
+    } finally { hook.cleanup(); }
+  });
+
+  test('passes descriptor operation identity only as release-reservation-v2 in-flight authority', async () => {
+    const selection = { kind: 'release-reservation-v2', acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: EVIDENCE_ID };
+    const inFlight = { operationId: 'c'.repeat(32), evidenceId: EVIDENCE_ID };
+    const verifyReleaseReservationV2Impl = jest.fn(({ candidate: actual, inFlight: flight, validateCandidate }) => {
+      validateCandidate(actual);
+      expect(flight).toEqual(inFlight);
+      return { valid: true, authority: false,
+        evidence: { evidenceId: EVIDENCE_ID, acceptanceClass: RELEASE_RESERVATION_V2_CLASS,
+          kind: 'release-reservation-v2-evidence', validationRunId: '01234567-89ab-4cde-8f01-23456789abcd',
+          head: repo.head, tree: repo.tree, comparisonBase: repo.base, fingerprint: 'f'.repeat(64) },
+        verifiedCandidate: candidate(repo) };
+    });
+    const result = await runPrePush({ cwd: repo.cwd,
+      input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
+      captureCandidateImpl: () => candidate(repo), contextChecksImpl: () => ({ ok: true }),
+      acceptanceSelection: selection, operationId: inFlight.operationId, verifyReleaseReservationV2Impl });
+    expect(result.gate).toMatchObject({ fullRun: false, receiptPublished: false,
+      acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: EVIDENCE_ID });
+    expect(verifyReleaseReservationV2Impl).toHaveBeenCalledTimes(1);
+    await expect(runPrePush({ cwd: repo.cwd, input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
+      acceptanceSelection: selection, captureCandidateImpl: () => candidate(repo),
+      contextChecksImpl: () => ({ ok: true }), verifyReleaseReservationV2Impl })).rejects.toThrow();
+    await expect(runPrePush({ cwd: repo.cwd, input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
+      acceptanceSelection: selection, operationId: 'e'.repeat(32), captureCandidateImpl: () => candidate(repo),
+      contextChecksImpl: () => ({ ok: true }), verifyReleaseReservationV2Impl })).rejects.toThrow();
+    await expect(runPrePush({ cwd: repo.cwd, input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
+      acceptanceSelection: { kind: 'admin', acceptanceClass: 'release-reservation-v1', evidenceId: EVIDENCE_ID },
+      operationId: inFlight.operationId })).rejects.toThrow(/only valid for release reservation v2/);
   });
 });

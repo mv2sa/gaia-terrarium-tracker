@@ -12,6 +12,8 @@ const scratch = fs.mkdtempSync(path.join(parent, 'reports-liveness-'));
 fs.chmodSync(scratch, 0o700);
 const child = spawn(process.execPath, [
   require.resolve('jest/bin/jest'), '--coverage=false', '--runInBand',
+  // Passing profile measurements must remain visible under Jest's agent environment detection.
+  '--reporters=default',
   '--testMatch', '**/tests/profiles/reports-liveness*.profile.js', ...process.argv.slice(2)
 ], { cwd: path.resolve(__dirname, '../..'), env: { ...process.env, TMPDIR: scratch }, stdio: 'inherit' });
 const stop = () => child.kill('SIGTERM');

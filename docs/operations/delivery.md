@@ -193,8 +193,10 @@ release-ledger append, or one existing project closeout and its correctly genera
 unknown changes require the normal full gate. Each administrative head still needs fresh independent
 review; administrative evidence is distinct from full-run acceptance and grants no deployment rights.
 
-After the reviewed full-gated source merge, export its private anchor **before advancing the
-originating checkout's local comparison ref**:
+Eligible tool-mediated full-gated source merges with independent local review finalize a private
+anchor as part of the [native qualification handoff](../features/delivery-qualification-handoff.md).
+Confirm `anchorHandoff.status` is `registered` before retiring its source context. An incomplete handoff
+does not undo or permit replay of a verified merge. Manual export remains the recovery path:
 
 ```sh
 npm run delivery -- admin anchor-export --operation-id MERGE_OPERATION_ID \
@@ -203,6 +205,11 @@ npm run delivery -- admin validate --class project-closeout-v1 --anchor ANCHOR_S
   --scratch-parent /absolute/private/scratch
 npm run delivery -- source inspect --admin-evidence EVIDENCE_SHA256 --output /absolute/private/admin-pin.json
 ```
+
+Worktrees share `origin/master`; a fetch elsewhere is not an originating-checkout-local operation.
+Export derives its accepted base from genuine native records and exact merge proof, not a public
+override. Forward tracking-ref movement may remain eligible, but a changed candidate/toolset/branch,
+reboot, receipt replacement or expiry still refuses. Preserve the original evidence through handoff.
 
 The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64. Use the
 returned evidence ID explicitly on each administrative `source push/pr/merge` and `artifact

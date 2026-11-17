@@ -452,6 +452,11 @@ function createReleaseReservationV2Store(options = {}) {
     return record;
   }
 
+  function hasEvidence(id) {
+    try { readEvidence(id); return true; }
+    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  }
+
   function writeEvidence(record) {
     validateEvidenceSchema(record);
     const qualification = readQualification(record.qualificationId);
@@ -471,6 +476,7 @@ function createReleaseReservationV2Store(options = {}) {
     listQualifications: () => listRecords('qualification'),
     writeQualification: record => writeRecord('qualification', record),
     readEvidence,
+    hasEvidence,
     listEvidence: () => listRecords('evidence'),
     writeEvidence,
     validateEvidenceSchema,

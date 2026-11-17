@@ -4,12 +4,45 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "3.16.26 image published; live app remains 3.16.25 after a WAL stability refusal. Live targets and recovery remain held."
-current: "3.16.26 dual-architecture image is published; live app remains 3.16.25 after the approved apply was refused on authority-WAL mtime drift."
-next: "No retry after the safety refusal; obtain a new Owner decision and fresh exact-plan approval before any future apply. Keep C12/C20 holds."
-updated: "2026-11-16"
+current: "Frozen reviewed C12/Keeper source is transferred to Deployment efficiency; representative C12 qualification remains capacity-blocked."
+next: "Complete one reviewed combined source gate and authorized delivery; retain representative C12, C20 and all live-operation holds."
+updated: "2026-11-17"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C12 shared-candidate transfer (2026-11-16)
+
+The Owner pauses the Keeper/C12 integration session before another full gate and transfers frozen
+tree `80c6b7f646c9a24b72885c87948cfce63e409b1a` to the existing Deployment efficiency owner.
+The receiver independently verifies the patch, manifest, all 165 source paths and exact source
+HEAD/index/worktree identity, then imports 162 non-overlapping paths while preserving its delivery
+candidate. The shared inventory hunks are unioned and the project index regenerated. The source checkout,
+original archives, failure evidence and untouched Keeper recovery worktree remain preserved.
+
+This is a source integration and scheduling transfer, not a final full-gate receipt or operational
+acceptance. Existing unchanged source, security and visual reviews are retained; combined seam
+review and exact integrated acceptance remain required before authorized source delivery.
+The final source style-guide command passes 91 tests and 237 comparisons across all 31 registered
+cases; it does not substitute for that combined gate.
+
+**C12 representative qualification remains unexecuted/capacity-blocked.** The 18-command native
+calibration with four readbacks and verified cleanup is calibration only. Do not automatically retry
+the representative pair, partition its year, substitute calibration or relax its original workload,
+quotas, duration, memory, storage or trace limits. The Restic adapter/inspector, C12-a preparation and
+portable-recovery quotas remain unchanged. Runtime C20 acceptance pins and current care refusals
+remain intact. No deployment, restart, live migration, provider request, credential inspection,
+production-data mutation, image release or additional C20 authority is granted by this handoff.
+Parent passes 150 inventory/outgoing/staged-doc integration tests and 146 historical/current C20
+tests without changing runtime C20 records; five current care selections remain refused.
+The combined gate subsequently fails one delivery-inventory assertion and two short Reports
+cursor-sampling cases; no receipt or source delivery is claimed. Exact evidence and bounded repairs
+remain in the [pipeline tracker](project-pipeline-strengthening.md#combined-full-gate-failure-and-bounded-follow-up);
+this does not change any C12 or operational hold.
+The next combined attempt passes Reports liveness but fails three provider-choice fixture-clock
+cases; the bounded test-only correction and pending exact acceptance are recorded in the
+[pipeline tracker](project-pipeline-strengthening.md#utc-day-fixture-correction-2026-11-17).
+No C12 qualification or operational authority is inferred from those passing subsets.
 
 ## C07 source-delivery authority supersedes the earlier CI pause (2026-11-12)
 
@@ -11380,3 +11413,176 @@ the live app remained healthy on 3.16.25. No automatic retry, writer pause, chec
 removal, data/key change or service restart occurred. Preserve the refusal evidence and keep the
 rollout held unless the Owner makes a new decision and grants fresh target-bound approval. C12 target,
 benchmark and native execution, C20 operations and unrelated data/key holds remain unchanged.
+
+## C12-b construction admitted; commit and full CI held (2026-11-16)
+
+The Owner selects a full C12 raw-media viability decision on the existing Linux development host,
+using only isolated non-production corpus, repository, cache and scratch. The selected approach keeps
+the delivered Restic adapter and inspector unchanged and proposes one C12-only bounded read-only
+snapshot inspector. The Owner subsequently directs implementation and focused verification, with an
+explicit stop **before commit and the full CI gate**. No staging, commit, full-gate run, source
+publication, image release or deployment is included in this construction authority.
+
+Construction is isolated from clean primary master at `0efbcff9` on
+`feat/blue-whale-c12-native-qualification`; the Owner separately approves creating that worktree.
+Older worktrees, private checkpoints and the preserved local-only roadmap commit are untouched.
+One parent integration owner owns shared contracts, the execution profile, documentation and final
+verification. Disjoint specialists may own new corpus/source and inspector modules after their
+interfaces are fixed; independent review remains separate from implementation.
+
+The first parent baseline diagnostic passes **134 tests across three suites**:
+`npm test -- tests/blue-whale-bw-c12-preparation.test.js tests/backup-engine-restic-operations.test.js tests/backup-engine-restic-inspection.test.js`.
+It uses Node 22.22.1 and borrowed qualified dependencies whose package and lock files match this
+checkout exactly. This is focused evidence, not a controlled full-gate snapshot or receipt.
+
+The native workload and measurement contract still require concrete current-host preflight, approved
+numeric safety ceilings, performance criteria and execution authority before a benchmark starts.
+Historical disk headroom is not current capacity evidence. The C12-only inspector is a known-JPEG
+inventory evidence instrument, not alternate backup/restore admission or a new engine framework.
+Portable quotas and C12-a's lower-only profile remain unchanged. The adapter's five-minute command
+ceiling and forced full-content scan remain binding; workload incompatibility or unavailable metrics
+must be reported rather than bypassed, extrapolated or relabelled as routine source-read savings.
+
+No live camera source, private keeper data, production key, destination activation, NAS credential,
+scheduling, retention, C13/C14, C20 operational/numeric qualification, Pi operation or service restart
+is authorized. The existing default-off deployed capability and all unrelated holds remain unchanged.
+The terminal construction handoff must distinguish source readiness, native qualification and the
+still-held exact commit/full-gate boundary.
+
+### Native envelope selected; qualification still pending
+
+The Owner separately approves private provisioning of the exact checksum-pinned Restic 0.19.1 binary.
+Parent verifies the adapter's SHA-256 pin, single-link caller ownership and private modes before its
+first `version` invocation. No global installation, PATH/configuration change or container change is
+made. Native representative execution has not started.
+
+The Owner then authorizes a bounded metadata-only inventory of the configured camera root. Parent
+resolves only that mount and reads directory entries/file metadata, opening **zero image files**.
+The audit completes within its 30-second/one-million-entry bounds. It observes 6,734 JPEGs, roughly
+7.01 GB over 167 dates, a median and maximum 46 frames per observed date, mean size approximately
+1.04 MB and maximum 1.83 MB. These are aggregate, concurrently writable metadata observations, not
+a coherent snapshot, image-content/EXIF inspection or proof of physical camera count.
+
+Using those aggregates, the Owner conditionally approves a full-size non-private proxy: 16,790
+initial JPEGs over 365 dates plus a 46-file append, within 17,000 entries, 2 MiB per file and 20 GiB
+combined. One untraced and one separately traced sequence use a single active SSD repository/cache
+and archive-filesystem generated source/readback/trace roots. The complete limits, resource guards,
+predeclared allocation/readback criteria and evidence limitations are frozen in the
+[C12-b contract](../features/blue-whale-bw-c12-native-qualification.md).
+
+This is approval **after independent review, tiny-fixture calibration and fresh capacity checks**,
+not evidence that those gates or representative qualification have passed. The two-hour overall and
+unchanged five-minute command boundaries remain binding; no retry or partitioned-year substitution
+is approved. Commit, full CI, source publication, production operations and all unrelated holds remain.
+
+### Reviewed C12-b candidate; tiny native calibration verified; representative capacity blocked
+
+The isolated implementation now composes procedural JPEG generation, independently frozen initial
+and append inventories, the unchanged Restic adapter, a C12-only streamed snapshot inspector,
+exact-native-PID `wait4` accounting, bounded source-read tracing, C08 future-allocation admission,
+create-only private reports and identity-guarded successful-trial cleanup. Portable recovery quotas,
+the delivered adapter/inspector and C12-a preparation remain byte-identical to `0efbcff9`.
+
+Parent rejects multiple incomplete specialist implementations rather than accepting their passing
+primitive tests or coverage claims. Independent reviews identify and close concrete source-input,
+error-redaction, bounded-I/O, process-settlement and cleanup-witness defects with reproductions and
+regression tests. The final integrated review additionally closes pre-admission unbounded tool
+hashing and per-child parent-placement checks. Platform tools are now bounded regular-file hashes
+through identity-checked descriptors; the exact Restic digest is required before any corpus work.
+No device/FIFO read is executed as a regression probe. Independent review approves the corrected
+candidate for tiny whole-profile calibration after fresh preflight, not Full C12 acceptance.
+
+The composed profile passes **112 focused benchmark tests**, with declared helper-scope coverage of
+97.48% statements, 95.17% branches, 98.49% functions and 99.01% lines. The earlier integrated focused
+diagnostic passes **455 tests across 15 suites** before those four new correction regressions.
+The final integrated focused rerun includes the correction regressions and passes **459 tests across
+the same 15 suites**. All 26 calibration-bound code/dependency inputs still hash to the executed
+candidate, and a post-run process-name check finds no Restic or strace process remaining.
+Dead-code, effective selected-test-source lint, test hygiene, helper ESLint, Python Ruff/AST, CLI
+syntax, size, complexity and architecture checks pass without new exceptions. Historical focused
+failures remain retained. None of these commands is full CI or a full-gate receipt.
+
+After fresh root/ownership/pin, capacity, memory and competing-process checks pass, parent executes
+the actual profile CLI with the private calibration plan, `--execute --calibrate`. Run
+`420a38b6-895f-4ded-a2dd-cc1b46af1d4a` exits **0**, completing both tiny trials in **21.885 seconds**.
+Parent independently inspects the actual retained report, both trial reports, source/tool binding
+manifest and successful-trial removal state:
+
+| Observation | Verified result |
+| --- | --- |
+| Corpus | Two initial JPEGs, 7,471 bytes; one appended JPEG, 3,703 bytes |
+| Native sequence | 18 commands: nine untraced and nine separately traced |
+| Readback | Four exact-native-ID readbacks: initial and appended point in each trial |
+| Traced capture reads | Initial 7,471 bytes; no-change 7,471 bytes; append 11,174 bytes |
+| Traced restore source reads | Zero in both readbacks while the generated source is withheld |
+| Maximum completed native HWM | 94,965,760 bytes; measured native PID, not tracer/helper RSS |
+| Node process-lifetime HWM | 173,527,040 bytes; conservative whole-process observation |
+| Process/I/O settlement | All 18 command records positively group-quiescent |
+| Successful-trial cleanup | Both generated repositories/cache/passwords/readbacks/withheld containers removed only after verified readback and retained reports |
+| Evidence retention | Private 0600, single-link reports, source inventory, bindings and traces retained |
+| Qualification | `CALIBRATION_ONLY`, `INCOMPLETE_CALIBRATION`, `DOES_NOT_QUALIFY_C12` |
+
+Retained calibration report SHA-256:
+`a70cb10d081e526381f67196bdd559604bf855da62d9ff17c83cfef2429e5174`.
+Source/tool-binding SHA-256:
+`f6408830ccd9a0612e5d001af77a279473fb1ba8816fffccd552ad1a64feed4e`.
+The manifest binds 26 resolved code/dependency inputs and five tool roles, including the exact
+Restic pin, with the Python/Pillow scope explicitly bounded rather than described as hermetic.
+
+The native calibration confirms the forced-scan disclosure: no-change capture reads the entire tiny
+source despite repository reuse. It does not qualify representative throughput, storage overhead,
+year-scale memory, actual scene-level deduplication, routine capture, recovery or production.
+Component-review execution limitations remain explicit: reviewers inspect source and, where
+permitted, hashes; parent independently executes acceptance. No independent reviewer test run or
+hosted CI success is invented.
+
+The full representative plan remains **unexecuted**, with both fresh run roots absent. A fresh
+read-only C08 assessment reports `insufficient`: SSD availability **35,270,168,576 bytes** is below
+the unchanged **37,580,963,840-byte** admission requirement (23 GiB active plus 12 GiB reserve),
+a deficit of **2,310,795,264 bytes** at that observation. Archive and memory headroom are not the
+blocker. No benchmark is retried, threshold lowered, year partitioned, failed artifact deleted or
+unrelated work removed. Reclaim enough independently safe SSD space, or obtain a separate approved
+SSD-location decision, before a fresh admission check and the one representative pair. C12-b is
+**not ready for its commit/full-CI handoff** until the representative decision evidence is complete.
+Staging, commit, full CI, push/PR/merge, deployment, restarts and all unrelated operational holds stay.
+
+### Later combined remote-source authorization (2026-11-16)
+
+The Owner subsequently directs this same parent session to pull in the reviewed Keeper AI session
+and **commit to the remote, without deployment**. For this combined source delivery, that direction
+supersedes the earlier staging/commit/full-CI pause. The single integration owner preserves both
+source checkpoints, advances to `b455b2ad`, and prepares one exact-gated candidate on
+`feat/keeper-c12-integration`. Required full local acceptance and independent integration review
+precede commit and push; these are not claimed complete merely by starting integration.
+
+The representative C12 decision remains **unqualified and capacity-blocked**. Its original workload,
+reserve, timing and no-retry criteria remain unchanged. A source commit of the honestly labelled,
+reviewed tooling and calibration evidence does not confer Full C12 acceptance. The prior 3.16.26
+publication/apply-refusal record and release ledger are preserved. No new release, deployment,
+restart, live destination/key/data operation, provider call or C13/C20 activation is included.
+
+### Controlled-Node calibration after combined-source tool admission correction
+
+The controlled full gate exposes one C12 binding-test incompatibility: the pinned Node 22.22.1 Linux
+x64 executable is 124,674,920 bytes, larger than the reader's initial generic 100 MiB tool-file cap.
+The reviewed correction permits at most 160 MiB for the Node role alone, retains bounded 64 KiB
+descriptor reads and all identity/pin checks, and leaves Restic/other tool limits and every workload,
+resource, trace, timing and acceptance threshold unchanged. Both ambient and controlled-Node focused
+tool-binding selections pass 45 tests. The synthetic hash port no longer buffers real tool contents.
+
+A fresh private plan then executes the entire tiny profile using the actual controlled Node binary.
+Run `794155a8-0caf-4326-a346-75154799cce8` exits **0** in **21.116 seconds**, with 18 settled native
+commands and four independently verified initial/appended readbacks. Traced restoration reads zero
+source bytes while that source is withheld. Maximum completed native HWM is **97,918,976 bytes**;
+Node process-lifetime HWM is **161,665,024 bytes**. Successful generated trial repositories, scratch,
+passwords, readbacks and withholding containers are absent only after retained reports/readback proof;
+the tiny source, inventories, bindings and trace evidence remain private and retained.
+
+Refreshed calibration report SHA-256:
+`c884ee6b5f74e3e95fbeae93db2a9752e2672c6442a3eeb1b7bb0d3fe87abe55`.
+Source/tool-binding SHA-256:
+`648049d2e47a93bc64578adc985e04864f8180c4ce17cc9a3f96142d270df6e7`.
+This refresh binds the corrected helper and combined dependency inputs; it does not overwrite the
+earlier calibration record or qualify the still-unexecuted representative workload. All labels remain
+`CALIBRATION_ONLY`, `INCOMPLETE_CALIBRATION` and `DOES_NOT_QUALIFY_C12`. Publication, when gated,
+is source-only; deployment, C20 operations and unrelated holds remain unchanged.

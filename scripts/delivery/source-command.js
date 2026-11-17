@@ -93,7 +93,17 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
 
 function createSourceCommand({ cwd, home, signal, control, designReviewed, resolveGithubCliImpl = resolveGithubCli,
   runImpl = boundedCommand } = {}) {
+  function fetchObject(sha) {
+    if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) {
+      return Promise.reject(new Error('Unsupported immutable Git object fetch.'));
+    }
+    const args = ['-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0', 'fetch', '--no-tags', '--no-prune',
+      '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance', '--refmap=', 'origin', sha];
+    return runImpl('/usr/bin/git', args, { cwd, env: sourceEnvironment({ home }), signal,
+      timeoutMs: POLICY.networkMs });
+  }
   return {
+    fetchObject,
     git(args) {
       if (!Array.isArray(args)) return Promise.reject(new Error('Unsupported network Git command.'));
       const isConfigPush = args[0] === '-c' && typeof args[1] === 'string' && args[1].startsWith('core.hooksPath=')

@@ -7,8 +7,30 @@ const { loadProjects, run: checkProjects } = require('../check-project-docs');
 const { checkBaselineFrozen } = require('../check-baseline-frozen');
 const { hookEnvironment } = require('./hook-environment');
 
-function checkPushContexts({ cwd = process.cwd(), contexts, env = process.env, logger = console }) {
-  const git = args => execFileSync('git', args, { cwd, env: hookEnvironment(env), encoding: 'utf8' });
+const GIT_OUTPUT_MAX_BUFFER = 16 * 1024 * 1024;
+
+function checkPushContexts({
+  cwd = process.cwd(),
+  contexts,
+  env = process.env,
+  logger = console,
+  execImpl = execFileSync
+}) {
+  const git = args => {
+    try {
+      return execImpl('git', args, {
+        cwd,
+        env: hookEnvironment(env),
+        encoding: 'utf8',
+        maxBuffer: GIT_OUTPUT_MAX_BUFFER
+      });
+    } catch (error) {
+      if (error && error.code === 'ENOBUFS') {
+        throw new Error(`Outgoing Git ${args[0]} output exceeds ${GIT_OUTPUT_MAX_BUFFER} byte limit`);
+      }
+      throw error;
+    }
+  };
   for (const { commit, base, comparisonBase } of contexts) {
     for (const oid of [commit, base, comparisonBase]) {
       if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid || '')) throw new Error('Push context requires pinned commit OIDs');

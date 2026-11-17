@@ -499,7 +499,7 @@ test('transient original base/config changes cannot affect isolated comparison p
 // Only a tiny synthetic stage is executed: never recurse into repository CI.
 function installSnapshotRunnerFixture(commandOrCommands) {
   const directory = path.join(root, 'scripts', 'local-ci'); fs.mkdirSync(directory, { recursive: true });
-  for (const name of ['snapshot-runner.js', 'lane-runner.js', 'stage-runner.js', 'process-runner.js', 'scratch-env.js', 'gate-evidence.js', 'flake-ledger.js']) {
+  for (const name of ['snapshot-runner.js', 'lane-runner.js', 'stage-runner.js', 'process-runner.js', 'scratch-env.js', 'gate-evidence.js', 'flake-ledger.js', 'jest-suite-timings.js']) {
     fs.copyFileSync(path.join(__dirname, '../scripts/local-ci', name), path.join(directory, name));
   }
   fs.writeFileSync(path.join(directory, 'preflight.js'), 'module.exports = {runTier1Checks: () => ({ok:true}), describeTier1Failure: () => "failed"};');

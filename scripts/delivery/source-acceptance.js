@@ -1,6 +1,6 @@
 'use strict';
 
-const { ADMIN_CLASSES, PROJECT_CLOSEOUT_V2_CLASS } = require('./admin-change-policy');
+const { ADMIN_CLASSES, PROJECT_CLOSEOUT_V2_CLASS, RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
 
 const EVIDENCE_ID = /^[a-f0-9]{64}$/;
 const ACCEPTANCE_KEYS = Object.freeze(['runId', 'fingerprint', 'candidateTree', 'comparisonBase']);
@@ -17,7 +17,11 @@ function registeredEvidenceKinds({ cwd, evidenceId, fsImpl, gitImpl, commonDir }
   const v2 = require('./project-closeout-store').createProjectCloseoutStore({
     commonDir: resolvedCommon, cwd, fsImpl, gitImpl
   });
-  return { v1: v1.hasEvidence(evidenceId), v2: v2.hasEvidence(evidenceId) };
+  const reservationV2 = require('./release-reservation-v2-store').createReleaseReservationV2Store({
+    commonDir: resolvedCommon, cwd, fsImpl, gitImpl
+  });
+  return { v1: v1.hasEvidence(evidenceId), v2: v2.hasEvidence(evidenceId),
+    reservationV2: reservationV2.hasEvidence(evidenceId) };
 }
 
 function verifyProjectCloseoutEvidence({ cwd, candidate, evidenceId, now, fsImpl, gitImpl, commonDir,
@@ -59,20 +63,46 @@ function verifyProjectCloseoutEvidence({ cwd, candidate, evidenceId, now, fsImpl
 }
 
 function verifyAdminEvidence({ cwd, candidate, evidenceId, expectedClass, now, fsImpl, gitImpl, commonDir, bootIdImpl,
-  verifyAdminAcceptanceImpl, verifyProjectCloseoutAcceptanceImpl, captureCandidateImpl, validateCandidate, signal } = {}) {
+  verifyAdminAcceptanceImpl, verifyProjectCloseoutAcceptanceImpl, verifyReleaseReservationV2Impl,
+  captureCandidateImpl, validateCandidate, signal, inFlight } = {}) {
   if (!candidate || typeof evidenceId !== 'string' || !EVIDENCE_ID.test(evidenceId) ||
-      expectedClass !== undefined && !ADMIN_CLASSES.includes(expectedClass)) refusal();
+       expectedClass !== undefined && ![...ADMIN_CLASSES, RELEASE_RESERVATION_V2_CLASS].includes(expectedClass)) refusal();
+  if (inFlight !== undefined && expectedClass !== RELEASE_RESERVATION_V2_CLASS) refusal();
   let closeoutV2 = expectedClass === PROJECT_CLOSEOUT_V2_CLASS;
+  let reservationV2 = expectedClass === RELEASE_RESERVATION_V2_CLASS;
   if (expectedClass === undefined && !verifyAdminAcceptanceImpl) {
     let kinds;
     try { kinds = registeredEvidenceKinds({ cwd, evidenceId, fsImpl, gitImpl, commonDir }); }
     catch (_) { refusal(); }
-    if (kinds.v1 === kinds.v2) refusal();
+    if ([kinds.v1, kinds.v2, kinds.reservationV2].filter(Boolean).length !== 1) refusal();
     closeoutV2 = kinds.v2;
+    reservationV2 = kinds.reservationV2;
   }
   if (closeoutV2) return verifyProjectCloseoutEvidence({ cwd, candidate, evidenceId, now, fsImpl, gitImpl, commonDir,
     bootIdImpl, captureCandidateImpl, validateCandidate, signal, verifyProjectCloseoutAcceptanceImpl,
-    verifyAdminAcceptanceImpl });
+     verifyAdminAcceptanceImpl });
+  if (reservationV2) {
+    let verified;
+    try {
+      verified = (verifyReleaseReservationV2Impl || require('./release-reservation-v2-core').verifyReleaseReservationV2)({
+        cwd, candidate, evidenceId, now, fsImpl, gitImpl, commonDir, captureCandidateImpl,
+         validateCandidate, signal, bootIdImpl, inFlight
+      });
+    } catch (_) { refusal(); }
+    const evidence = verified?.evidence;
+    const actual = verified?.verifiedCandidate;
+    if (verified?.valid !== true || verified.authority !== false || !evidence ||
+        evidence.evidenceId !== evidenceId || evidence.acceptanceClass !== RELEASE_RESERVATION_V2_CLASS ||
+        evidence.kind !== 'release-reservation-v2-evidence' || !actual ||
+        actual.head !== candidate.head || actual.candidateTree !== candidate.candidateTree ||
+        actual.comparisonBase !== candidate.comparisonBase || actual.fingerprint !== candidate.fingerprint ||
+        evidence.head !== candidate.head || evidence.tree !== candidate.candidateTree ||
+        evidence.comparisonBase !== candidate.comparisonBase || evidence.fingerprint !== candidate.fingerprint ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(evidence.validationRunId || '')) refusal();
+    return { candidate: actual, evidence, acceptanceIdentity: { runId: evidence.validationRunId,
+      fingerprint: evidence.fingerprint, candidateTree: evidence.tree, comparisonBase: evidence.comparisonBase,
+      policy: RELEASE_RESERVATION_V2_CLASS, receiptId: evidence.evidenceId } };
+  }
   let verified;
   try {
     const verify = verifyAdminAcceptanceImpl || require('./admin-acceptance').verifyAdminAcceptance;
@@ -111,30 +141,49 @@ function isAdminAcceptance(acceptanceIdentity) {
 }
 
 function adminSelection(acceptanceIdentity) {
-  if (!isAdminAcceptance(acceptanceIdentity) || !ADMIN_CLASSES.includes(acceptanceIdentity.policy) ||
+  if (!isAdminAcceptance(acceptanceIdentity) || ![...ADMIN_CLASSES, RELEASE_RESERVATION_V2_CLASS].includes(acceptanceIdentity.policy) ||
       !EVIDENCE_ID.test(acceptanceIdentity.receiptId || '')) refusal();
-  const kind = acceptanceIdentity.policy === PROJECT_CLOSEOUT_V2_CLASS ? 'project-closeout-v2' : 'admin';
+  const kind = acceptanceIdentity.policy === PROJECT_CLOSEOUT_V2_CLASS ? 'project-closeout-v2'
+    : acceptanceIdentity.policy === RELEASE_RESERVATION_V2_CLASS ? 'release-reservation-v2' : 'admin';
   return { kind, acceptanceClass: acceptanceIdentity.policy, evidenceId: acceptanceIdentity.receiptId };
 }
 
 function validateAdminSelection(selection) {
-  const expectedKind = selection?.acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS ? 'project-closeout-v2' : 'admin';
+  const expectedKind = selection?.acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS ? 'project-closeout-v2'
+    : selection?.acceptanceClass === RELEASE_RESERVATION_V2_CLASS ? 'release-reservation-v2' : 'admin';
   if (!selection || typeof selection !== 'object' || Array.isArray(selection) ||
       Object.keys(selection).sort().join(',') !== 'acceptanceClass,evidenceId,kind' || selection.kind !== expectedKind ||
-      !ADMIN_CLASSES.includes(selection.acceptanceClass) || !EVIDENCE_ID.test(selection.evidenceId || '')) refusal();
+       ![...ADMIN_CLASSES, RELEASE_RESERVATION_V2_CLASS].includes(selection.acceptanceClass) || !EVIDENCE_ID.test(selection.evidenceId || '')) refusal();
   return selection;
 }
 
 function createSourceAcceptance({ captureCandidate, receiptStore, reusableReceipt, now, bootId, commands, cwd,
-  fsImpl, gitImpl, commonDir, fail = refusal, verifyAdminAcceptanceImpl, verifyProjectCloseoutAcceptanceImpl } = {}) {
+  fsImpl, gitImpl, commonDir, fail = refusal, verifyAdminAcceptanceImpl, verifyProjectCloseoutAcceptanceImpl,
+  verifyReleaseReservationV2Impl } = {}) {
   if ([captureCandidate, receiptStore, reusableReceipt, now, bootId].some(value => typeof value !== 'function') ||
       !Array.isArray(commands)) throw new TypeError('Source acceptance dependencies are incomplete.');
-  return function accept(candidate, evidenceId) {
+  return function accept(candidate, evidenceId, internalContext) {
     if (!candidate) candidate = captureCandidate();
+    let verifyContext = {};
+    if (internalContext !== undefined) {
+      const allowed = ['expectedClass', 'inFlight', 'signal'];
+      if (!internalContext || typeof internalContext !== 'object' || Array.isArray(internalContext) ||
+          Object.keys(internalContext).some(key => !allowed.includes(key)) ||
+          internalContext.expectedClass !== RELEASE_RESERVATION_V2_CLASS ||
+          !internalContext.inFlight || typeof internalContext.inFlight !== 'object' ||
+          Array.isArray(internalContext.inFlight) ||
+          Object.keys(internalContext.inFlight).sort().join(',') !== 'evidenceId,operationId' ||
+          !/^[a-f0-9]{32}$/.test(internalContext.inFlight.operationId || '') ||
+          !EVIDENCE_ID.test(internalContext.inFlight.evidenceId || '') ||
+          internalContext.inFlight.evidenceId !== evidenceId ||
+          internalContext.signal !== undefined && typeof internalContext.signal !== 'object') refusal();
+      verifyContext = internalContext;
+    }
     if (evidenceId !== undefined) {
       let selected;
       try {
         selected = verifyAdminEvidence({ cwd, candidate, evidenceId, now, fsImpl, gitImpl, commonDir,
+          ...verifyContext, verifyReleaseReservationV2Impl,
           bootIdImpl: bootId, verifyAdminAcceptanceImpl, verifyProjectCloseoutAcceptanceImpl,
           captureCandidateImpl: captureCandidate });
       } catch (_) {

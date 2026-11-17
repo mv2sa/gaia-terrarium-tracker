@@ -62,7 +62,7 @@ describe('Keeper API bounded response handling', () => {
     const catalog = { models: [], cached: true };
     const fetch = vi.fn(async () => ({ ok: true, json: async () => catalog }));
     await expect(apiWith(fetch).cachedModels()).resolves.toEqual(catalog);
-    expect(fetch).toHaveBeenCalledWith('/api/keeper-ai/models', expect.objectContaining({ method: 'GET', cache: 'no-store' }));
+    expect(fetch).toHaveBeenCalledWith('/api/keeper-ai/models?provider=google', expect.objectContaining({ method: 'GET', cache: 'no-store' }));
   });
   it.each(['validated', 'not_tested', 'contract_changed', 'key_changed', 'model_changed'])('accepts the closed optional validation state %s', async validation_state => {
     const data = { ...status, validation_state, cooldown_remaining_seconds: 12 };
@@ -158,7 +158,7 @@ describe('Keeper API bounded response handling', () => {
     expect(keeperError(error)).not.toContain('Google');
     expect(keeperError({ code: 'COOLDOWN_ACTIVE', retryAfter: 1 })).toContain('Wait 1 second between');
     expect(keeperError({ code: 'COOLDOWN_ACTIVE' })).toContain('Wait a little between AI requests');
-    expect(keeperError({ code: 'QUOTA_EXCEEDED', status: 429 })).toContain('Google is limiting requests');
+    expect(keeperError({ code: 'QUOTA_EXCEEDED', status: 429 })).toContain('The provider is limiting requests');
     const headerApi = apiWith(async () => ({ ok: false, status: 429, headers: { get: () => '12' }, json: async () => ({ code: 'COOLDOWN_ACTIVE' }) }));
     await expect(headerApi.models()).rejects.toMatchObject({ retryAfter: '12' });
   });
@@ -234,7 +234,7 @@ describe('Keeper presentation fallbacks remain explicit and safe', () => {
   it('shows purposeful local five-part empty states without model-authored limits or borrowed confidence', () => {
     const data = turn('local_boundary');
     document.body.innerHTML = turnHtml(data, 'Could the report diagnose an illness?', 0);
-    for (const text of ['About this question', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views', 'No report findings were generated', 'No report facts were cited', 'No Google request']) expect(document.body.textContent).toContain(text);
+    for (const text of ['About this question', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views', 'No report findings were generated', 'No report facts were cited', 'No provider request']) expect(document.body.textContent).toContain(text);
     expect(document.body.textContent).not.toContain('listed by the model');
     expect(document.querySelector('.keeper-provenance > summary').textContent).not.toContain('gemini-example');
     expect(document.querySelector('.keeper-provenance').textContent).toContain('Configured model (not used for this response)gemini-example');

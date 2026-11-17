@@ -17,6 +17,7 @@ describe('Keeper saved choices and retest feedback', () => {
     data = { configured: true, enabled: false, validated: false, model: 'models/gemini-a', model_name: 'Gemini A', daily_limit: 20, usage: { calls: 0 } };
     catalog = ['a', 'b'].map(id => ({ id: `models/gemini-${id}`, name: `Gemini ${id.toUpperCase()}`, input_token_limit: 32000, output_token_limit: 8000 }));
     const api = createKeeperApi({ apiPathForTerrarium: path => path, fetch: vi.fn(async (url, init) => {
+      url = url.replace(/\?provider=google$/, '');
       requests.push({ url, ...init });
       if (url.endsWith('/models') && cacheFailure) throw new Error('Synthetic cache read unavailable');
       if (url.endsWith('/models') && init.method === 'GET' && cacheGate) {

@@ -10,18 +10,21 @@ const {
   evaluateProgressPredicate
 } = require('../helpers/report-v10-liveness-fixture');
 const { createIsolatedLivenessHarness: createLivenessHarness } = require('../helpers/report-liveness-server');
+const { livenessTimingMetrics, measureReportRequest } = require('../helpers/report-liveness-timings');
 
 describe('Reports liveness profile (serial strict validation lane for #983)', () => {
   jest.setTimeout(600000);
 
   test('Fast small report (14-day history, absent prior slot) allows validated saved without artificial delay', async () => {
     const reportId = 'liveness-14d-fast';
+    const fixtureSetupStartedAt = performance.now();
     const harness = await createLivenessHarness({
       backingHistoryDays: 14,
       cadenceMs: 15 * 60000,
       denseBaseline: false,
       priorSlot: 'absent'
     });
+    const fixtureSetupMs = performance.now() - fixtureSetupStartedAt;
 
     let sampler = null;
     try {
@@ -36,10 +39,10 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       await sampler.ready;
       await sampler.markPostIssued();
       const postStartedAt = performance.now();
-      const postResponse = await postReport(harness.baseURL, {
+      const { response: postResponse, reportRequestMs } = await measureReportRequest(() => postReport(harness.baseURL, {
         reportId,
         timeframe: '14'
-      });
+      }), () => performance.now());
       const samples = await sampler.stop();
       const postFinishedAt = performance.now();
       const postBody = await postResponse.json();
@@ -57,6 +60,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       console.info('REPORT_LIVENESS_PROFILE_14D', JSON.stringify({
         scenario: '14-day fast small report',
         totalGenerationMs: Number((postFinishedAt - postStartedAt).toFixed(1)),
+        ...livenessTimingMetrics(fixtureSetupMs, reportRequestMs),
         samplesCount: samples.length,
         measuredRequests: measuredRequests.length,
         timeouts: timeouts.length,
@@ -95,6 +99,8 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
 
   test('30-day dense V10 server-history report verifies early acquisition liveness and >=3 distinct cursor checkpoints', async () => {
     const reportId = 'liveness-30d-dense';
+    const samplerIntervalMs = 250;
+    const fixtureSetupStartedAt = performance.now();
     const harness = await createLivenessHarness({
       backingHistoryDays: 32,
       cadenceMs: 5 * 60000,
@@ -102,6 +108,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       fanCycles: 8,
       priorSlot: 'absent'
     });
+    const fixtureSetupMs = performance.now() - fixtureSetupStartedAt;
 
     let sampler = null;
     try {
@@ -109,17 +116,17 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
         url: reportUrl(harness.baseURL, '/api/reports/progress', reportId),
         scopeId: harness.terrariumId,
         reportId,
-        intervalMs: 1000,
+        intervalMs: samplerIntervalMs,
         deadlineMs: 2000
       });
 
       await sampler.ready;
       await sampler.markPostIssued();
       const postStartedAt = performance.now();
-      const postResponse = await postReport(harness.baseURL, {
+      const { response: postResponse, reportRequestMs } = await measureReportRequest(() => postReport(harness.baseURL, {
         reportId,
         timeframe: '30'
-      });
+      }), () => performance.now());
       const samples = await sampler.stop();
       const postFinishedAt = performance.now();
       const postBody = await postResponse.json();
@@ -132,6 +139,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       const currentReceipts = samples.filter(s => s.valid && s.status === 'generating' && s.postMs !== null);
       const phases = [...new Set(currentReceipts.map(s => s.stage).filter(Boolean))];
       const producerCheckpoints = harness.tracking.progressEntries;
+      const producerCursors = [...new Set(harness.tracking.progressEntries.filter(c => c.stage === 'acquisition' && typeof c.cursor_date === 'string').map(c => c.cursor_date))];
       const producerPhases = [...new Set(producerCheckpoints.map(checkpoint => checkpoint.stage))];
       const cursorReceipts = currentReceipts.filter(s => s.stage === 'acquisition' && s.cursorDate);
       const distinctCursors = [...new Set(cursorReceipts.map(s => s.cursorDate))];
@@ -153,6 +161,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       console.info('REPORT_LIVENESS_PROFILE_30D', JSON.stringify({
         scenario: '30-day dense history report',
         totalGenerationMs: Number((postFinishedAt - postStartedAt).toFixed(1)),
+        ...livenessTimingMetrics(fixtureSetupMs, reportRequestMs),
         seededEvents: harness.rowsSeeded,
         firstReceiptMs,
         maxReceiptGapMs: Number(maxReceiptGapMs.toFixed(1)),
@@ -161,6 +170,8 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
         currentReceiptCount: currentReceipts.length,
         phases,
         producerPhases,
+        producerDistinctCursorCount: producerCursors.length,
+        samplerIntervalMs,
         distinctCursorCount: distinctCursors.length,
         distinctCursors,
         predicatePassed: predicate.passed,
@@ -189,14 +200,15 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       expect(savedProgress).not.toHaveProperty('pct');
 
       expect(phases).toContain('acquisition');
-      // A sub-second phase can complete between the unchanged one-second HTTP
-      // polls. Prove its actual emission and order without slowing real work.
+      // Dense 30/90-day qualification samples at 250ms to observe short phases.
+      // Annual profiles retain the browser's ~1s cadence; real work is not slowed.
       expect(producerPhases).toEqual(['acquisition', 'calculation', 'assembly']);
       expect(phases.every(phase => producerPhases.includes(phase))).toBe(true);
       expect(producerCheckpoints.findIndex(checkpoint => checkpoint.stage === 'calculation'))
         .toBeGreaterThan(producerCheckpoints.findLastIndex(checkpoint => checkpoint.stage === 'acquisition'));
       expect(cursorReceipts.length).toBeGreaterThanOrEqual(3);
       expect(distinctCursors.length).toBeGreaterThanOrEqual(3);
+      expect(producerCursors.length).toBeGreaterThanOrEqual(3);
       expect(timeouts).toHaveLength(0);
       expect(firstReceiptMs).toBeLessThanOrEqual(3500);
       expect(maxReceiptGapMs).toBeLessThanOrEqual(3500);
@@ -214,6 +226,8 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
 
   test('90-day dense schedule with 4 probes + registered reference and small prior compressed slot', async () => {
     const reportId = 'liveness-90d-reference';
+    const samplerIntervalMs = 250;
+    const fixtureSetupStartedAt = performance.now();
     const harness = await createLivenessHarness({
       backingHistoryDays: 90,
       cadenceMs: 15 * 60000,
@@ -221,6 +235,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       denseBaseline: false,
       priorSlot: 'small'
     });
+    const fixtureSetupMs = performance.now() - fixtureSetupStartedAt;
 
     let sampler = null;
     try {
@@ -233,17 +248,17 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
         url: reportUrl(harness.baseURL, '/api/reports/progress', reportId),
         scopeId: harness.terrariumId,
         reportId,
-        intervalMs: 1000,
+        intervalMs: samplerIntervalMs,
         deadlineMs: 2000
       });
 
       await sampler.ready;
       await sampler.markPostIssued();
       const postStartedAt = performance.now();
-      const postResponse = await postReport(harness.baseURL, {
+      const { response: postResponse, reportRequestMs } = await measureReportRequest(() => postReport(harness.baseURL, {
         reportId,
         timeframe: '90'
-      });
+      }), () => performance.now());
       const samples = await sampler.stop();
       const postFinishedAt = performance.now();
       const postBody = await postResponse.json();
@@ -252,6 +267,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       const latestBody = await latestResponse.json();
 
       const currentReceipts = samples.filter(s => s.valid && s.status === 'generating' && s.postMs !== null);
+      const producerCursors = [...new Set(harness.tracking.progressEntries.filter(c => c.stage === 'acquisition' && typeof c.cursor_date === 'string').map(c => c.cursor_date))];
       const cursorReceipts = currentReceipts.filter(s => s.stage === 'acquisition' && s.cursorDate);
       const distinctCursors = [...new Set(cursorReceipts.map(s => s.cursorDate))];
       const measuredRequests = samples.filter(s => s.requestPostMs !== null && s.requestPostMs >= 0);
@@ -272,12 +288,15 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
       console.info('REPORT_LIVENESS_PROFILE_90D', JSON.stringify({
         scenario: '90-day dense schedule with reference and prior slot',
         totalGenerationMs: Number((postFinishedAt - postStartedAt).toFixed(1)),
+        ...livenessTimingMetrics(fixtureSetupMs, reportRequestMs),
         seededEvents: harness.rowsSeeded,
         firstReceiptMs,
         maxReceiptGapMs: Number(maxReceiptGapMs.toFixed(1)),
         maxRequestMs: Number(maxRequestMs.toFixed(1)),
         timeouts: timeouts.length,
         cursorReceiptCount: cursorReceipts.length,
+        producerDistinctCursorCount: producerCursors.length,
+        samplerIntervalMs,
         distinctCursorCount: distinctCursors.length,
         distinctCursors,
         predicatePassed: predicate.passed
@@ -298,6 +317,7 @@ describe('Reports liveness profile (serial strict validation lane for #983)', ()
 
       expect(cursorReceipts.length).toBeGreaterThanOrEqual(3);
       expect(distinctCursors.length).toBeGreaterThanOrEqual(3);
+      expect(producerCursors.length).toBeGreaterThanOrEqual(3);
       expect(timeouts).toHaveLength(0);
       expect(firstReceiptMs).toBeLessThanOrEqual(3500);
       expect(maxReceiptGapMs).toBeLessThanOrEqual(3500);

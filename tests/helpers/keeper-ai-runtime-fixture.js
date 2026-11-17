@@ -89,6 +89,11 @@ function createRuntimeFixture(options = {}) {
   function getClockTime() {
     return clockTime;
   }
+  if (options.canonicalProviderState === true) {
+    const { createProviderState } = require('../../lib/keeper-ai/provider-state');
+    const crypto = require('crypto');
+    createProviderState({ notesDir, fs, path, crypto, clock: getClockTime }).ensure();
+  }
 
   function setClockTime(timeMs) {
     clockTime = timeMs;

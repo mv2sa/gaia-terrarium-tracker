@@ -22,6 +22,7 @@ describe('strict delivery command boundary', () => {
     deps = { inspectDoctor: jest.fn(() => ({ success: true, readOnly: true, checks: [] })),
       setup: jest.fn(() => ({ ok: true })), validate: jest.fn(async () => ({ ok: true })),
       createSourceDelivery: jest.fn(() => ({ inspect: jest.fn(async () => ({ ok: true, pin })) })),
+      createSourceJournal: jest.fn(() => ({ read: jest.fn(() => ({ pin })) })),
       createImageDeployment: jest.fn(() => ({ verify: jest.fn(async () => ({ ok: true, verified: true })) })) };
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -93,6 +94,100 @@ describe('strict delivery command boundary', () => {
     expect(result).toMatchObject({ exitCode: 1, result: { ok: false, merged: true, releaseHandoffBlocked: true } });
     expect(merge).toHaveBeenCalledWith({ pin, number: 42, operatorAcknowledgment: ack });
   });
+  function localMergeArgs() {
+    const artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve',
+      report: 'Independent terminal source review.', repo: pin.repo, head: pin.head, tree: pin.tree, baseOid: pin.baseOid,
+      fingerprint: 'd'.repeat(64), runId: 'review-run', reviewerIdentity: 'reviewer', reviewerSession: 'review-session',
+      operatorIdentity: 'operator', operatorSession: 'operator-session', authorIdentity: 'author', authorSession: 'author-session' };
+    const raw = JSON.stringify(artifact), artifactPath = file('automatic-review-artifact.json', raw, true);
+    const review = { artifactPath, artifactSha256: require('crypto').createHash('sha256').update(raw).digest('hex'),
+      reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorSession: 'operator-session', authorSession: 'author-session' };
+    const ack = { repo: pin.repo, head: pin.head, tree: pin.tree, base: pin.base, baseOid: pin.baseOid,
+      owner: 'operator', acknowledged: true, requiredChecks: [], session: 'operator-session', authorSession: 'author-session' };
+    return ['source', 'merge', '--cwd', dir, '--pin', file('automatic-pin.json', pin), '--number', '42',
+      '--owner-ack', file('automatic-ack.json', ack), '--review-policy', 'local-independent-v1',
+      '--local-review', file('automatic-review.json', review)];
+  }
+  it('automatically exports after one verified local-review merge without inspecting a moving base', async () => {
+    const inspect = jest.fn(() => { throw new Error('must not recapture current-base acceptance'); });
+    const merge = jest.fn(async () => ({ ok: true, merged: true, outcome: 'verified',
+      operationId: '1'.repeat(32), reviewPolicy: 'local-independent-v1' }));
+    deps.createSourceDelivery.mockReturnValue({ merge, inspect });
+    deps.createReadonlyRemote = jest.fn(() => jest.fn());
+    deps.exportAnchor = jest.fn(async () => ({ anchorId: 'a'.repeat(64), authority: false }));
+    const result = await runDelivery(localMergeArgs(), deps);
+    expect(result).toMatchObject({ exitCode: 0, result: { merged: true, outcome: 'verified',
+      anchorHandoff: { status: 'registered', anchorId: 'a'.repeat(64), authority: false } } });
+    expect(merge).toHaveBeenCalledTimes(1);
+    expect(inspect).not.toHaveBeenCalled();
+    expect(deps.exportAnchor).toHaveBeenCalledWith(expect.objectContaining({ mergeOperationId: '1'.repeat(32),
+      review: merge.mock.calls[0][0].localReview }));
+  });
+  it.each(['throws', 'missing-object', 'malformed', 'cancelled'])('preserves a verified merge and returns nonzero for %s handoff', async mode => {
+    const merge = jest.fn(async () => ({ ok: true, merged: true, outcome: 'verified',
+      operationId: '1'.repeat(32), reviewPolicy: 'local-independent-v1' }));
+    deps.createSourceDelivery.mockReturnValue({ merge });
+    deps.createReadonlyRemote = jest.fn(() => jest.fn());
+    deps.exportAnchor = jest.fn(async () => {
+      if (mode === 'malformed') return { anchorId: 'SECRET', authority: false };
+      throw Object.assign(new Error('SECRET'), mode === 'missing-object'
+        ? { code: 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE' } : mode === 'cancelled'
+          ? { code: 'ADMIN_ANCHOR_CANCELLED' } : {});
+    });
+    const result = await runDelivery(localMergeArgs(), deps);
+    expect(result).toMatchObject({ exitCode: 1, result: { ok: false, merged: true, outcome: 'verified',
+      operationId: '1'.repeat(32), anchorHandoff: { status: 'incomplete', authority: false } } });
+    expect(merge).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+    expect(result.result.anchorHandoff.category).toBe(mode === 'cancelled' ? 'cancelled'
+      : mode === 'missing-object' ? 'immutable-object-unavailable' : 'refused');
+  });
+  it.each(['admin-evidence', 'github-review'])('does not auto-export an ineligible %s merge', async mode => {
+    const merge = jest.fn(async () => ({ ok: true, merged: true, outcome: 'verified',
+      operationId: '1'.repeat(32), reviewPolicy: mode === 'github-review' ? 'github-independent' : 'local-independent-v1' }));
+    deps.createSourceDelivery.mockReturnValue({ merge });
+    deps.exportAnchor = jest.fn();
+    const args = localMergeArgs();
+    if (mode === 'admin-evidence') args.push('--admin-evidence', 'c'.repeat(64));
+    const result = await runDelivery(args, deps);
+    expect(result.exitCode).toBe(0);
+    expect(merge).toHaveBeenCalledTimes(1);
+    expect(deps.exportAnchor).not.toHaveBeenCalled();
+  });
+  it('propagates explicit design review into both automatic and manual anchor captures', async () => {
+    const merge = jest.fn(async () => ({ ok: true, merged: true, outcome: 'verified',
+      operationId: '1'.repeat(32), reviewPolicy: 'local-independent-v1' }));
+    deps.createSourceDelivery.mockReturnValue({ merge });
+    deps.createReadonlyRemote = jest.fn(() => jest.fn());
+    deps.exportAnchor = jest.fn(async () => ({ anchorId: 'a'.repeat(64), authority: false }));
+    const args = localMergeArgs();
+    const reviewedDeps = { ...deps, reviewAssertions: { designReviewed: true } };
+    expect((await runDelivery(args, reviewedDeps)).exitCode).toBe(0);
+    const reviewPath = args[args.indexOf('--local-review') + 1];
+    expect((await runDelivery(['admin', 'anchor-export', '--cwd', dir, '--operation-id', '1'.repeat(32),
+      '--local-review', reviewPath], reviewedDeps)).exitCode).toBe(0);
+    expect(deps.exportAnchor).toHaveBeenCalledTimes(2);
+    for (const [options] of deps.exportAnchor.mock.calls) {
+      expect(options.captureOptions).toEqual({ env: { DESIGN_REVIEWED: '1' } });
+    }
+  });
+  it('does not export after an unknown merge outcome', async () => {
+    const merge = jest.fn(async () => ({ ok: false, merged: true, outcome: 'unknown',
+      operationId: '1'.repeat(32), reviewPolicy: 'local-independent-v1' }));
+    deps.createSourceDelivery.mockReturnValue({ merge });
+    deps.exportAnchor = jest.fn();
+    await runDelivery(localMergeArgs(), deps);
+    expect(deps.exportAnchor).not.toHaveBeenCalled();
+  });
+  it.each(['SECRET', null, { status: 'registered', anchorId: 'a'.repeat(64), authority: true }])(
+    'refuses malformed anchor handoff projection without exposing its contents', async anchorHandoff => {
+      deps.createSourceDelivery.mockReturnValue({ merge: async () => ({ ok: true, merged: true,
+        outcome: 'verified', anchorHandoff }) });
+      const result = await runDelivery(['source', 'merge', '--pin', file('malformed-pin', pin), '--number', '42'], deps);
+      expect(result).toMatchObject({ exitCode: 1, result: { merged: true, outcome: 'verified',
+        anchorHandoff: { status: 'incomplete', category: 'refused', authority: false } } });
+      expect(JSON.stringify(result)).not.toContain('SECRET');
+    });
   it.each(['symlink', 'public-file', 'public-parent', 'too-large', 'unknown-key', 'malformed', 'relative', 'wrong-owner'])('rejects unsafe private input: %s', async kind => {
     let target = file('pin', pin), spy;
     if (kind === 'symlink') { const link = path.join(dir, 'alias'); fs.symlinkSync(target, link); target = link; }
@@ -541,8 +636,8 @@ describe('strict delivery command boundary', () => {
     const result = await runDelivery(['admin', 'anchor-export', '--cwd', dir, '--operation-id', '1'.repeat(32),
       '--local-review', localReview, '--output', output], deps);
     expect(result).toEqual({ exitCode: 0, result: { ok: true, readOnly: false, authority: false, anchorId: 'a'.repeat(64) } });
-    expect(inspect).toHaveBeenCalledWith({ base: 'master' });
-    expect(deps.createReadonlyRemote).toHaveBeenCalledWith({ cwd: dir, repository: pin.repo, allowHistorical: true });
+    expect(inspect).not.toHaveBeenCalled();
+    expect(deps.createReadonlyRemote).toHaveBeenCalledWith({ cwd: dir, repository: pin.repo, allowHistorical: true, signal: undefined });
     expect(deps.exportAnchor).toHaveBeenCalledWith(expect.objectContaining({ cwd: dir, mergeOperationId: '1'.repeat(32),
       review: expect.objectContaining({ artifactPath, reviewerIdentity: 'reviewer' }), output, readRemote: remote }));
     expect(JSON.stringify(result)).not.toContain('SECRET');

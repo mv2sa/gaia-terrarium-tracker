@@ -1,6 +1,6 @@
 import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
-import { keeperError, manifestHtml, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
+import { keeperError, manifestHtml, manifestProviderName, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
 import { evidenceHtml } from './evidence.js';
 import { clientContractError } from './api.js';
 import { actionViewport, finishReviewProgress, placeReviewFeedback, renderReviewError, revealReviewFeedback, stillAtAction } from './review-feedback.js';
@@ -284,7 +284,7 @@ async function prepare(ctx) {
   const question = PRESETS[preset] || field.value;
   const c = context(ctx), v = view(ctx), includeNotes = node(ctx, 'keeper-include-notes').checked;
   const session = v.ports.getIdentityKey();
-  await operation(ctx, 'Preparing the report data for your review. Nothing is being sent to Google.', async (signal, current) => {
+  await operation(ctx, 'Preparing the report data for your review. Nothing is being sent to a provider.', async (signal, current) => {
     const data = await v.ports.api.prepare({ scopeId: c.scopeId, signal,
       body: { saved_at: c.snapshot.saved_at || c.snapshot.report.period.instantIso, question, include_notes: includeNotes } });
     if (!current() || signal.aborted) { releaseContext(ctx, data, c.scopeId, c.demo, session); return null; }
@@ -296,8 +296,9 @@ async function prepare(ctx) {
   }, (data, lease) => {
     Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: null, local: c.demo });
     node(ctx, 'keeper-manifest-content').innerHTML = manifestHtml(data.manifest, question);
-    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to Google.' : 'Your question and the selected report data will be sent to Google for this review and any follow-ups you choose to send. No photos are included.';
-    node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : 'I agree to send this question and report data to Google.';
+    const provider = manifestProviderName(data.manifest);
+    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to a provider.' : `Your question and the selected report data will be sent to ${provider} for this review and any follow-ups you choose to send. No photos are included.`;
+    node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : `I agree to send this question and report data to ${provider}.`;
     node(ctx, 'keeper-generate').textContent = c.demo ? 'Run demo review' : 'Send & review';
     node(ctx, 'keeper-manifest').hidden = false;
     node(ctx, 'keeper-send-consent').checked = false;

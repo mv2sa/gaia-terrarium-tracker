@@ -84,6 +84,103 @@ describe('closed source acceptance adapter', () => {
     ]) expect(() => validateAdminSelection(bad)).toThrow('Source acceptance refused.');
   });
 
+  test('release-reservation-v2 selection and verification stay typed, joined, and authority-free', () => {
+    const validationRunId = '01234567-89ab-4cde-8f01-23456789abcd';
+    const result = { valid: true, authority: false, verifiedCandidate: candidate,
+      evidence: { evidenceId, acceptanceClass: 'release-reservation-v2',
+        kind: 'release-reservation-v2-evidence', validationRunId, head: candidate.head,
+        tree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+        fingerprint: candidate.fingerprint } };
+    const verify = jest.fn(() => result);
+    const bootIdImpl = jest.fn(() => 'boot');
+    const captureCandidateImpl = jest.fn(() => candidate);
+    const validateCandidate = jest.fn();
+    const signal = {};
+    const inFlight = { operationId: 'operation', evidenceId };
+    const accepted = verifyAdminEvidence({ cwd: '/repo', candidate, evidenceId,
+      expectedClass: 'release-reservation-v2', verifyReleaseReservationV2Impl: verify,
+      bootIdImpl, captureCandidateImpl, validateCandidate, signal, inFlight });
+    expect(accepted.acceptanceIdentity).toEqual({ runId: validationRunId, fingerprint: candidate.fingerprint,
+      candidateTree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+      policy: 'release-reservation-v2', receiptId: evidenceId });
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/repo', candidate, evidenceId,
+      bootIdImpl, captureCandidateImpl, validateCandidate, signal, inFlight }));
+    const selection = adminSelection(accepted.acceptanceIdentity);
+    expect(selection).toEqual({ kind: 'release-reservation-v2', acceptanceClass: 'release-reservation-v2', evidenceId });
+    expect(validateAdminSelection(selection)).toEqual(selection);
+  });
+
+  test('release-reservation-v2 rejects class mismatch, malformed joins, authority, and non-v2 in-flight', () => {
+    const good = { valid: true, authority: false, verifiedCandidate: candidate,
+      evidence: { evidenceId, acceptanceClass: 'release-reservation-v2',
+        kind: 'release-reservation-v2-evidence', validationRunId: '01234567-89ab-4cde-8f01-23456789abcd',
+        head: candidate.head, tree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+        fingerprint: candidate.fingerprint } };
+    for (const mutate of [
+      value => { value.evidence.acceptanceClass = 'project-closeout-v2'; },
+      value => { value.evidence.kind = 'project-closeout-v2-evidence'; },
+      value => { value.evidence.evidenceId = 'b'.repeat(64); },
+      value => { value.evidence.tree = 'a'.repeat(40); },
+      value => { value.verifiedCandidate = { ...candidate, head: 'a'.repeat(40) }; },
+      value => { value.authority = true; }
+    ]) {
+      const value = structuredClone(good);
+      mutate(value);
+      expect(() => verifyAdminEvidence({ cwd: '/repo', candidate, evidenceId,
+        expectedClass: 'release-reservation-v2', verifyReleaseReservationV2Impl: () => value }))
+        .toThrow('Source acceptance refused.');
+    }
+    const verifier = jest.fn();
+    expect(() => verifyAdminEvidence({ cwd: '/repo', candidate, evidenceId,
+      expectedClass: 'release-reservation-v1', inFlight: { operationId: 'op', evidenceId },
+      verifyAdminAcceptanceImpl: verifier })).toThrow('Source acceptance refused.');
+    expect(verifier).not.toHaveBeenCalled();
+  });
+
+  test('untyped evidence requires exactly one registered store and never falls back to v1', () => {
+    const v1 = require('../scripts/delivery/admin-store');
+    const closeout = require('../scripts/delivery/project-closeout-store');
+    const reservation = require('../scripts/delivery/release-reservation-v2-store');
+    const spies = [
+      jest.spyOn(v1, 'createAdminStore').mockReturnValue({ hasEvidence: () => true }),
+      jest.spyOn(closeout, 'createProjectCloseoutStore').mockReturnValue({ hasEvidence: () => false }),
+      jest.spyOn(reservation, 'createReleaseReservationV2Store').mockReturnValue({ hasEvidence: () => true })
+    ];
+    const fullVerifier = jest.fn();
+    try {
+      expect(() => verifyAdminEvidence({ cwd: '/repo', candidate, evidenceId,
+        verifyAdminAcceptanceImpl: undefined, verifyReleaseReservationV2Impl: undefined,
+        commonDir: '/common' })).toThrow('Source acceptance refused.');
+      // Registered-store ambiguity is rejected before any verifier or receipt fallback.
+      expect(fullVerifier).not.toHaveBeenCalled();
+      spies[0].mockReturnValue({ hasEvidence: () => false });
+      const selected = verifyAdminEvidence({ cwd: '/repo', candidate, evidenceId, commonDir: '/common',
+        verifyReleaseReservationV2Impl: () => ({ valid: true, authority: false, verifiedCandidate: candidate,
+          evidence: { evidenceId, acceptanceClass: 'release-reservation-v2',
+            kind: 'release-reservation-v2-evidence', validationRunId: '01234567-89ab-4cde-8f01-23456789abcd',
+            head: candidate.head, tree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+            fingerprint: candidate.fingerprint } }) });
+      expect(selected.acceptanceIdentity.policy).toBe('release-reservation-v2');
+    } finally { spies.forEach(spy => spy.mockRestore()); }
+  });
+
+  test('private source acceptance context threads only the v2 under-lock verification binding', () => {
+    const verify = jest.fn(({ candidate: actual, evidenceId: id }) => ({ valid: true, authority: false,
+      verifiedCandidate: actual, evidence: { evidenceId: id, acceptanceClass: 'release-reservation-v2',
+        kind: 'release-reservation-v2-evidence', validationRunId: '01234567-89ab-4cde-8f01-23456789abcd',
+        head: candidate.head, tree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+        fingerprint: candidate.fingerprint } }));
+    const accept = createSourceAcceptance({ cwd: '/repo', captureCandidate: () => candidate,
+      receiptStore: () => ({ read: jest.fn() }), reusableReceipt: () => true, now: () => 1,
+      bootId: () => 'boot', commands: [], verifyReleaseReservationV2Impl: verify });
+    const context = { expectedClass: 'release-reservation-v2',
+      inFlight: { operationId: 'a'.repeat(32), evidenceId }, signal: {} };
+    const identity = accept(candidate, evidenceId, context);
+    expect(identity.policy).toBe('release-reservation-v2');
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ inFlight: context.inFlight, signal: context.signal }));
+    expect(() => accept(candidate, evidenceId, { ...context, other: true })).toThrow('Source acceptance refused.');
+  });
+
   test('public administrative result projection exposes validated identifiers and digests only', () => {
     const body = { version: 1, kind: 'administrative-acceptance', validationRunId: '01234567-89ab-4cde-8f01-23456789abcd',
       anchorId, acceptanceClass: 'release-reservation-v1', predecessorOperationId: null,

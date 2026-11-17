@@ -23,10 +23,11 @@ function configResult(overrides = {}) {
   configs: [{ rootDir: root, roots: [root], testMatch: ['**/*.test.js'], testRegex: [], testPathIgnorePatterns: [],
     coveragePathIgnorePatterns: ['/node_modules/'], setupFiles: [], setupFilesAfterEnv: [], forceCoverageMatch: [], modulePathIgnorePatterns: [], ...overrides }] }) };
 }
-function fakeJest({ status = 0, map = 'valid' } = {}) {
+function fakeJest({ status = 0, map = 'valid', jestReport } = {}) {
   return jest.fn((_node, args) => {
     if (args.includes('--showConfig')) return configResult();
     const dir = args.find(arg => arg.startsWith('--coverageDirectory=')).split('=')[1];
+    if (jestReport) fs.writeFileSync(path.join(dir, 'native-jest-report.json'), JSON.stringify(jestReport));
     if (map !== 'missing') {
       const value = { [path.join(root, 'server.js')]: coverage(path.join(root, 'server.js')),
         [path.join(root, 'lib/a.js')]: coverage(path.join(root, 'lib/a.js'), map === 'uncovered' ? 0 : 1) };
@@ -36,6 +37,64 @@ function fakeJest({ status = 0, map = 'valid' } = {}) {
     return { status };
   });
 }
+test('native suite timing projection retains only bounded pseudonyms and durations, and deletes raw report on failure', () => {
+  const secret = 'SENTINEL_SUITE_PATH_AND_TITLE';
+  const jestReport = { testResults: [{ name: `${root}/private/${secret}.test.js`, startTime: 10, endTime: 25,
+    assertionResults: [{ fullName: secret, failureMessages: [secret] }] }] };
+  const failed = runNodeTests({ rootDir: root, spawn: fakeJest({ status: 1, jestReport }), logger });
+  const retained = fs.readFileSync(path.join(failed.runDir, 'native-jest-outcomes.json'), 'utf8');
+  expect(retained).not.toContain(secret);
+  expect(retained).not.toContain('/private/');
+  const timing = JSON.parse(fs.readFileSync(path.join(failed.runDir, 'native-jest-suite-timings.json'), 'utf8')).timings;
+  expect(timing).toMatchObject({ version: 1, unit: 'ms',
+    suites: [{ suiteId: expect.stringMatching(/^jest-suite:[a-f0-9]{64}$/), durationMs: 15 }] });
+  expect(fs.existsSync(path.join(failed.runDir, 'native-jest-report.json'))).toBe(false);
+});
+test('real Jest JSON emits a non-null suite duration in the retained timing sibling', () => {
+  realFixture('backend');
+  const spawn = (node, args, options) => spawnSync(node, args, { ...options, stdio: 'pipe', timeout: 30000 });
+  const result = runNodeTests({ rootDir: root, spawn, logger });
+  const timingPath = path.join(result.runDir, 'native-jest-suite-timings.json');
+  const raw = fs.readFileSync(timingPath, 'utf8');
+  const timings = JSON.parse(raw).timings;
+  expect(timings.unit).toBe('ms');
+  expect(timings.suites.length).toBeGreaterThan(0);
+  expect(timings.suites.some(suite => Number.isSafeInteger(suite.durationMs) && suite.durationMs >= 0)).toBe(true);
+  expect(raw).not.toContain(root);
+}, 40000);
+test.each([0, 1])('optional timing write failure preserves cases, pointer, cleanup and verdict %s', status => {
+  const report = { testResults: [{ name: path.join(root, 'sample.test.js'), startTime: 10, endTime: 25,
+    assertionResults: [{ fullName: 'case evidence', status: status ? 'failed' : 'passed', duration: 15 }] }] };
+  const io = { ...fs, writeFileSync(file, ...args) {
+    if (file.endsWith('/native-jest-suite-timings.json')) throw new Error('Optional telemetry unavailable.');
+    return fs.writeFileSync(file, ...args);
+  } };
+  const result = runNodeTests({ rootDir: root, spawn: fakeJest({ status, jestReport: report }), fsImpl: io, logger });
+  expect(result.exitCode).toBe(status);
+  expect(result.fullRun).toBe(status === 0);
+  const pointer = JSON.parse(fs.readFileSync(path.join(root, '.local-ci-tmp/gate-native-jest.json')));
+  expect(pointer.directory).toBe(path.basename(result.runDir));
+  const cases = JSON.parse(fs.readFileSync(path.join(result.runDir, 'native-jest-outcomes.json'))).testCases;
+  expect(cases).toHaveLength(1);
+  expect(cases[0].status).toBe(status ? 'failed' : 'passed');
+  expect(fs.existsSync(path.join(result.runDir, 'native-jest-report.json'))).toBe(false);
+  expect(fs.existsSync(path.join(root, 'coverage/node-policy.json'))).toBe(status === 0);
+  const summaryPath = path.join(root, 'coverage/coverage-summary.json');
+  const summary = fs.existsSync(summaryPath) ? JSON.parse(fs.readFileSync(summaryPath)) : null;
+  expect(summary?.total.statements).toEqual(status === 0 ? expect.objectContaining({ total: 2, covered: 2 }) : undefined);
+});
+test('optional projection failure cannot discard parsed case or infrastructure evidence', () => {
+  const { parseTestReport } = require('../scripts/detect-flaky-tests');
+  const reportPath = path.join(root, 'report.json');
+  fs.writeFileSync(reportPath, JSON.stringify({ testResults: [{ name: path.join(root, 'sample.test.js'),
+    assertionResults: [{ fullName: 'original case', status: 'failed', duration: 4 }] }] }));
+  const baseline = parseTestReport(reportPath, 'jest', [], { root });
+  const result = parseTestReport(reportPath, 'jest', [], { root,
+    projectSuiteTimings: () => { throw new Error('Optional projection failed.'); } });
+  expect(result).toEqual(baseline);
+  expect(result.testCases).toHaveLength(1);
+  expect(result.testCases[0].status).toBe('failed');
+});
 test('one expanded Jest invocation enforces both policies and publishes conventional summaries only on success', () => {
   const spawn = fakeJest(); const result = runNodeTests({ rootDir: root, spawn, logger });
   expect(result.exitCode).toBe(0); expect(result.fullRun).toBe(true); expect(spawn).toHaveBeenCalledTimes(2);

@@ -10,6 +10,7 @@ const { createDiagnosticRetention } = require('./diagnostic-retention');
 const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('./node-coverage');
 const { coverageInventory } = require('./node-coverage-inventory');
 const { parseTestReport } = require('../detect-flaky-tests');
+const { projectJestSuiteTimings, suiteTimingEnvelope } = require('./jest-suite-timings');
 const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES, SELECTED_NODE_INVENTORY_MODE } = require('./diagnostic-report');
 const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE, BROWSER_NODE_DIAGNOSTIC_MODE,
   isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
@@ -267,7 +268,8 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
 function captureNativeReport({ root, runDir, result, io, logger }) {
   const raw = path.join(runDir, 'native-jest-report.json');
   try {
-    const report = parseTestReport(raw, 'jest', [], { root });
+    const report = parseTestReport(raw, 'jest', [], { root, projectSuiteTimings: projectJestSuiteTimings });
+    const suiteTimings = report.suiteTimings;
     const failed = report.testCases.some(test => test.status === 'failed');
     const incomplete = Boolean(result.error || result.signal || ![0, 1].includes(result.status) || report.error ||
       report.infrastructureFailure || (result.status !== 0 && !failed) || (result.status === 0 && failed));
@@ -285,6 +287,12 @@ function captureNativeReport({ root, runDir, result, io, logger }) {
     io.writeFileSync(path.join(runDir, 'native-jest-outcomes.json'), safeBytes, { flag: 'wx', mode: 0o600 });
     io.writeFileSync(path.join(root, '.local-ci-tmp/gate-native-jest.json'),
       JSON.stringify({ version: 1, directory: path.basename(runDir) }), { flag: 'wx', mode: 0o600 });
+    if (suiteTimings) {
+      try {
+        io.writeFileSync(path.join(runDir, 'native-jest-suite-timings.json'),
+          JSON.stringify(suiteTimingEnvelope(suiteTimings)), { flag: 'wx', mode: 0o600 });
+      } catch (_) { /* Optional timing persistence cannot suppress existing case evidence. */ }
+    }
     if (report.error) logger.error('Native Jest diagnostic unavailable (missing, unsafe or invalid report).');
   } catch (_) { logger.error('Native Jest diagnostic persistence unavailable. Gate result unchanged.'); }
   finally {

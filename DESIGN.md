@@ -3,7 +3,7 @@
 The [retained interface](docs/features/retained-frontend.md) defines Settings, clocks, drafts and care actions. [Overview and Timeline](docs/features/overview-timeline.md#ui-design-and-interaction) owns camera-first cards, cohorts, metadata and enclosure themes; [live camera](docs/features/live-camera.md#4-overview-interaction-contract) keeps Play on the idle preview and bold red text-only Stop in the Camera heading, leaving footage unobstructed without a separate controls row or Photo details disclosure. [Reports](docs/features/reports-workspace.md) owns saved summaries, comparisons, cumulative progress and complete downloads. [UI feedback refinements](docs/features/ui-feedback-refinements.md) defines scoped desktop corrections, 24-hour means and calmer lifecycle behavior. [Selective backup](docs/features/blue-whale-selective-backup.md) retains its isolation and explicit encryption choice; [C09 manual verified destinations](docs/features/blue-whale-bw-c09-verified-destinations.md) owns the one-source, one-target copy flow: lead with source, target, risk and one action; keep exact bindings and receipts in native disclosures while live holds and cancellation guidance stay visible. Readback and acknowledgement do not prove an independent fault domain. [Sensor recovery](docs/features/blue-whale-bw07-recovery.md#53-user-interface-and-dormant-status-notice) keeps its isolation and dormant-status contract. Preserve forest/glass design, unavailable states and accessibility.
 
 Current surfaces use raw photos, manual records, sensor-only Trends and deterministic Reports.
-[Experimental visibility](docs/features/experimental-features.md) is controlled under Setup & Hardware and affects entry-point discovery only; optional [Gemini review](docs/features/keeper-ai-review.md) remains default-off and requires explicit enablement and consent for each send.
+[Experimental visibility](docs/features/experimental-features.md) under Setup & Hardware affects entry-point discovery only; optional [Keeper AI review](docs/features/keeper-ai-review.md) and [Google/OpenAI grounded care](docs/features/keeper-ai-provider-care-contract.md) default off and require explicit enablement and per-send consent.
 Former automated analysis/report/care, detection, identity, awards and acceptance-gate design rules
 are preserved in the [historical analysis design archive](docs/features/historical-analysis-design.md), not current requirements.
 
@@ -23,8 +23,8 @@ there and sorts by prefix so cascade order stays identical:
 tokens/reset/base; ambient background; cards/header; layout/sidebar controls; tabs/report;
 observations; uploads; overlays/toasts/sighting; trends; Settings forms and resident/care
 cards; report workspace/editing/theme overrides; onboarding; modals/utilities; style guide;
-optional Gemini review (historical Oracle filename); reserved Mind Eye slot; Evergreen legacy profiles; Sensor Assignment
-and its Technical details.
+optional Keeper AI review (historical Oracle filename); reserved Mind Eye slot; Evergreen legacy profiles; Sensor Assignment
+and its Technical details; grounded care profiles.
 Run `npm run build:frontend` to regenerate `public/index.css`, and rely on the Jest CSS drift
 guard to fail when the committed bundle diverges from the partials.
 
@@ -188,7 +188,7 @@ source filters are native toggle buttons with `aria-pressed`, not checkbox stand
   checkboxes.
 
 Oracle-specific switch variants are retired; the [original rules](docs/features/historical-analysis-design.md#checkboxes-and-switches)
-are historical. Current Gemini setup/review uses `17-oracle-settings-responsive.css` and
+are historical. Current Keeper AI setup/review uses `17-oracle-settings-responsive.css` and
 `10-tab-settings-system-engine-oracle.html`; reused filenames do not restore Oracle routing.
 
 ## Empty and error states
@@ -237,7 +237,7 @@ Chart tooltips must be dismissible for touch users. Tapping away from a chart, t
 - Very short environmental events need a visible tick or minimum-width marker on their category timeline so brief fan, fog, mist/rain, or lighting inputs do not disappear at 24h scale.
 - Environmental schedule settings should be structured event rows, not opaque timer text: label, start time, end time for duration events, action/state where applicable, max intensity where applicable, chart preview, and validation status. Lighting and UVB rows are active Start/End ranges with max intensity as a separate percent field defaulting to 100%; fan schedules also use max intensity. Rain/soak rows use Start and End timestamps for consistency with other duration schedules. Invalid rows may remain saved as notes, but charts must surface that they are not plotted.
 - Derived insight cards should be deterministic summaries of visible telemetry context (coverage/gaps, target range time, gradient/spread, room-reference deltas). Saved care profiles and targets are keeper context, never authority for biological diagnosis.
-- Reports present deterministic evidence with explicit scope, period, coverage, gaps, missing sources and qualified comparisons. Complete Markdown remains downloadable; details/disclosures keep the main summary compact. Optional Gemini review interprets a bounded selected evidence projection only after explicit consent; it does not generate care changes or set targets. The [former daily-report suggestion policy](docs/features/historical-analysis-design.md#mobile-and-date-ranges) is retired.
+- Reports present deterministic evidence with explicit scope, period, coverage, gaps, missing sources and qualified comparisons. Complete Markdown remains downloadable; details/disclosures keep the main summary compact. Optional Keeper AI report review interprets a bounded selected evidence projection only after explicit consent; it does not generate care changes or set targets. The [former daily-report suggestion policy](docs/features/historical-analysis-design.md#mobile-and-date-ranges) is retired.
 - X-axis label density should adapt by range when data supports it: `24h` every few hours for sub-daily telemetry, `7d` daily, `30d` every few days, `90d` biweekly, `1y` monthly, and `2y` quarterly.
 - Legends must be tappable/collapsible on touch devices and use at least `--chart-legend-min-height` for touch targets.
 
@@ -260,12 +260,12 @@ Use `docs/safety-confidence.md` as the canonical help target for reusable safety
 
 Historical detector values remain **detector scores**, not confidence percentages. Current raw-photo surfaces have no detection overlays or sighting-review chips. Retained image-quality metrics describe media only, not resident presence, health or welfare; statistics need measurement/sample context.
 
-The old automated care/target/diagnostic/report generators and versioned safety/privacy acceptance gates are retired. Historical acceptance files remain protected from backup/restore import; there is no current withdrawal/reacceptance gate. `lib/safety-acceptance.js` and `lib/beta-privacy-consent.js` only locate historical state. Current deterministic Reports and optional Gemini review are monitoring support, not veterinary advice; keep the disclaimer/help link and explicit uncertainty visible.
+The old automated care/target/diagnostic/report generators and versioned safety/privacy acceptance gates are retired. Historical acceptance files remain protected from backup/restore import; there is no current withdrawal/reacceptance gate. `lib/safety-acceptance.js` and `lib/beta-privacy-consent.js` only locate historical state. Current deterministic Reports and optional Keeper AI assistance are monitoring support, not veterinary advice; keep the disclaimer/help link and explicit uncertainty visible.
 
-Optional Gemini review defaults off; Owner setup, a matching model/key test and explicit enablement
-precede per-send consent. Evidence citations, limitations and action-local failures follow the
+Optional Keeper AI defaults off; Owner setup, matching key/model capability tests and explicit enablement
+precede per-send consent. Care source presentation, draft staging and saved attribution follow the provider/care contract above; review citations, limitations and action-local failures follow the
 [current review contract](docs/features/keeper-ai-review.md), not the [retired provenance/routing rules](docs/features/historical-analysis-design.md#safety-and-confidence-language).
-No photos or private file paths are sent; notes require explicit inclusion. Demo makes no provider calls.
+No photos or private file paths are sent; notes require explicit report inclusion. Demo makes no provider calls.
 
 Setup and restore copy must not imply certification. Avoid "verified safe," "certified," "guaranteed," "production-ready," "healthy range," "normal range," "safe range," "unsafe range," "animal is fine," "no issue detected," "confirmed absent," and diagnostic terms such as "diagnosed" for app-computed states.
 

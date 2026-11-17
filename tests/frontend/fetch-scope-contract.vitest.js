@@ -118,6 +118,25 @@ describe('terrarium-scoped window.fetch contract', () => {
   it('passes already-scoped URLs through unchanged', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 
+    await window.fetch('/api/baseline?terrarium=other');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/baseline?terrarium=other', undefined);
+  });
+
+  it('leaves explicit provider setup and care qualification unscoped, but scopes care draft and compare', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    for (const path of ['/api/keeper-ai/care/test', '/api/keeper-ai/models?provider=openai', '/api/keeper-ai/key?provider=openai']) {
+      await window.fetch(path, { method: 'POST' });
+      expect(fetchMock).toHaveBeenLastCalledWith(path, { method: 'POST' });
+    }
+    for (const action of ['draft', 'compare']) {
+      await window.fetch(`/api/keeper-ai/care/${action}`, { method: 'POST' });
+      expect(fetchMock).toHaveBeenLastCalledWith(`/api/keeper-ai/care/${action}?terrarium=gaia`, { method: 'POST' });
+    }
+  });
+
+  it('retains explicit enclosure scoping without adding the active enclosure again', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+
     await window.fetch('/api/sensors/history?terrarium=explicit&range=1d');
 
     expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?terrarium=explicit&range=1d', undefined);

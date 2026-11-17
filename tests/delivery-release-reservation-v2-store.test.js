@@ -78,7 +78,15 @@ describe('inactive release-reservation-v2 private record store', () => {
     let error;
     try { store.readEvidence(records.evidence.evidenceId); } catch (caught) { error = caught; }
     expect(error).toBeInstanceOf(Error);
+    expect(() => store.hasEvidence(records.evidence.evidenceId)).toThrow();
     expect(fs.readFileSync(marker, 'utf8')).toBe('{}');
+  });
+
+  test('missing evidence is absent while unsafe registries remain errors', () => {
+    const store = createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs });
+    expect(store.hasEvidence('a'.repeat(64))).toBe(false);
+    fs.writeFileSync(path.join(store.evidenceDir, 'unknown'), 'unsafe', { flag: 'wx', mode: 0o600 });
+    expect(() => store.hasEvidence(records.evidence.evidenceId)).toThrow();
   });
 
   test('exact schemas reject authority or acceptance-class escape fields', () => {

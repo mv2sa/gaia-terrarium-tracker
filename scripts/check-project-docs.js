@@ -14,6 +14,7 @@ const OPTIONAL_FIELDS = ['availability', 'availability_note'];
 const ALLOWED_FIELDS = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 const VALID_STATUSES = new Set(['active', 'complete', 'paused', 'proposed']);
 const STATUS_SUMMARY_MAX_LENGTH = 160;
+const STAGED_GIT_MAX_BUFFER = 16 * 1024 * 1024;
 const AVAILABILITY_LABELS = {
   current: 'Current',
   optional: 'Optional / gated',
@@ -121,21 +122,29 @@ function loadProjects({
 }
 
 function stagedContext(execImpl = execFileSync) {
-  const tracked = execImpl(
-    'git',
-    ['ls-files', 'docs/projects/project-*.md'],
-    { cwd: REPOSITORY_ROOT, encoding: 'utf8' }
+  const runGit = args => {
+    try {
+      return execImpl('git', args, {
+        cwd: REPOSITORY_ROOT,
+        encoding: 'utf8',
+        maxBuffer: STAGED_GIT_MAX_BUFFER
+      });
+    } catch (error) {
+      if (error && error.code === 'ENOBUFS') {
+        throw new Error(`git ${args[0]} output exceeds ${STAGED_GIT_MAX_BUFFER} byte limit`);
+      }
+      throw error;
+    }
+  };
+  const tracked = runGit(
+    ['ls-files', 'docs/projects/project-*.md']
   )
     .split('\n')
     .filter(Boolean)
     .map(fileName => path.basename(fileName));
   const readFileSync = filePath => {
     const relativePath = path.relative(REPOSITORY_ROOT, filePath).replace(/\\/g, '/');
-    return execImpl(
-      'git',
-      ['show', `:${relativePath}`],
-      { cwd: REPOSITORY_ROOT, encoding: 'utf8' }
-    );
+    return runGit(['show', `:${relativePath}`]);
   };
   return {
     readFileSync,

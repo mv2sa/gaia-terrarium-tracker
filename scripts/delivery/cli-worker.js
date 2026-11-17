@@ -170,20 +170,30 @@ function installWorker(channel = process, dependencies = {}) {
             : { ok: false, ...diagnostics };
         }
         if (message.action === 'admin') {
-          const { ADMIN_CLASSES, PROJECT_CLOSEOUT_V2_CLASS } = require('./admin-change-policy');
+          const { PROJECT_CLOSEOUT_V2_CLASS, RELEASE_RESERVATION_V2_CLASS, SELECTABLE_CLASSES } = require('./admin-change-policy');
           const closeoutV2 = message.options.acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS;
+          const reservationV2 = message.options.acceptanceClass === RELEASE_RESERVATION_V2_CLASS;
           const allowed = ['cwd', 'acceptanceClass', 'scratchParent', 'reviewAssertions',
-            ...(closeoutV2 ? [] : ['anchorId', 'predecessorOperationId'])];
+            ...(reservationV2 ? ['applicationAnchorId'] : []),
+            ...(!closeoutV2 && !reservationV2 ? ['anchorId', 'predecessorOperationId'] : [])];
           if (Object.keys(message.options).some(key => !allowed.includes(key)) ||
-              !ADMIN_CLASSES.includes(message.options.acceptanceClass) ||
-              (closeoutV2 ? Object.hasOwn(message.options, 'anchorId') || Object.hasOwn(message.options, 'predecessorOperationId')
-                : typeof message.options.anchorId !== 'string' || !/^[a-f0-9]{64}$/.test(message.options.anchorId) ||
+              !SELECTABLE_CLASSES.includes(message.options.acceptanceClass) ||
+              (reservationV2 ? Object.hasOwn(message.options, 'anchorId') || Object.hasOwn(message.options, 'predecessorOperationId') ||
+                typeof message.options.applicationAnchorId !== 'string' || !/^[a-f0-9]{64}$/.test(message.options.applicationAnchorId)
+               : closeoutV2 ? Object.hasOwn(message.options, 'anchorId') || Object.hasOwn(message.options, 'predecessorOperationId') ||
+                 Object.hasOwn(message.options, 'applicationAnchorId')
+               : Object.hasOwn(message.options, 'applicationAnchorId') || typeof message.options.anchorId !== 'string' || !/^[a-f0-9]{64}$/.test(message.options.anchorId) ||
                   message.options.predecessorOperationId !== undefined && !/^[a-f0-9]{32}$/.test(message.options.predecessorOperationId))) {
             throw new Error('Invalid administrative validation frame.');
           }
           const { reviewAssertions: _, ...adminOptions } = message.options;
           let result;
-          if (closeoutV2) {
+          if (reservationV2) {
+            const validateReleaseReservationV2 = dependencies.validateReleaseReservationV2 ||
+              require('./release-reservation-v2-core').validateReleaseReservationV2;
+            result = await validateReleaseReservationV2({ ...adminOptions, signal: supervision.signal,
+              env: process.env });
+          } else if (closeoutV2) {
             const validateProjectCloseoutCandidate = dependencies.validateProjectCloseoutCandidate ||
               require('./project-closeout-acceptance').validateProjectCloseoutCandidate;
             const readRemote = projectCloseoutRemote(adminOptions, dependencies, supervision.signal);
@@ -200,9 +210,11 @@ function installWorker(channel = process, dependencies = {}) {
           }
           let evidence = result?.evidence;
           if (!evidence && typeof result?.evidenceId === 'string' && /^[a-f0-9]{64}$/.test(result.evidenceId)) {
-            evidence = closeoutV2
-              ? require('./project-closeout-store').createProjectCloseoutStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId)
-              : require('./admin-store').createAdminStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId);
+            evidence = reservationV2
+              ? require('./release-reservation-v2-store').createReleaseReservationV2Store({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId)
+              : closeoutV2
+                ? require('./project-closeout-store').createProjectCloseoutStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId)
+                : require('./admin-store').createAdminStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId);
           }
           if (!evidence) return { ok: false };
           return { ok: true, evidence };

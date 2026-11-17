@@ -753,3 +753,174 @@ describe('source evidence helpers', () => {
       [{ id: 1, context: 'gate', state: 'error' }], ['gate'])).toThrow();
   });
 });
+
+describe('release-reservation-v2 source operation fencing', () => {
+  const evidenceId = '9'.repeat(64);
+  const validationRunId = '12345678-1234-4234-8234-123456789abc';
+  const v2Class = 'release-reservation-v2';
+
+  function prepareV2({ observerImpl } = {}) {
+    const f = fixture();
+    const adminStore = require('../scripts/delivery/admin-store');
+    const closeoutStore = require('../scripts/delivery/project-closeout-store');
+    const reservationStore = require('../scripts/delivery/release-reservation-v2-store');
+    const candidateInputs = require('../scripts/local-ci/candidate-inputs');
+    jest.spyOn(candidateInputs, 'git').mockReturnValue(`${path.dirname(f.deps.cwd)}\n`);
+    jest.spyOn(adminStore, 'createAdminStore').mockReturnValue({ hasEvidence: () => false });
+    jest.spyOn(closeoutStore, 'createProjectCloseoutStore').mockReturnValue({ hasEvidence: () => false });
+    jest.spyOn(reservationStore, 'createReleaseReservationV2Store').mockReturnValue({ hasEvidence: id => id === evidenceId });
+    const receipt = { runId: 'unchanged-full-receipt', fingerprint: fp, candidateTree: tree, comparisonBase: base };
+    const receiptRead = jest.fn(() => receipt);
+    f.deps.receiptStoreImpl = jest.fn(() => ({ read: receiptRead }));
+    f.deps.verifyReleaseReservationV2Impl = jest.fn(({ candidate, evidenceId: id }) => ({
+      valid: true, authority: false, verifiedCandidate: candidate,
+      evidence: { evidenceId: id, acceptanceClass: v2Class, kind: `${v2Class}-evidence`,
+        validationRunId, head: candidate.head, tree: candidate.candidateTree,
+        comparisonBase: candidate.comparisonBase, fingerprint: candidate.fingerprint }
+    }));
+    const observe = observerImpl || jest.fn(async options => {
+      const operationId = options.inFlight.operationId;
+      const journal = f.deps.createSourceJournalImpl({ cwd: f.deps.cwd, fsImpl: fs, operationId });
+      const record = journal.read(operationId);
+      const status = journal.status().find(item => item.operationId === operationId);
+      expect(options.inFlight).toEqual({ operationId, evidenceId });
+      expect(options.operationKind).toMatch(/^(push|pr|merge)$/);
+      expect(status.coordinationState).toBe('current');
+      expect(record.phases.some(item => item.phase === 'intent')).toBe(false);
+      expect(record.acceptanceIdentity).toEqual({ runId: validationRunId, fingerprint: fp,
+        candidateTree: tree, comparisonBase: base, policy: v2Class, receiptId: evidenceId });
+    });
+    f.deps.checkReleaseReservationV2OperationImpl = observe;
+    f.api = createSourceDelivery(f.deps);
+    return { f, observe, receiptRead };
+  }
+
+  function mergeOptions(f) {
+    if (f.v2MergeOptions) return f.v2MergeOptions;
+    const fAck = { ...pin, owner: 'owner', session: 'operator-session', authorSession: 'author-session',
+      acknowledged: true, requiredChecks: ['gate'] };
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'reservation-source-review-'));
+    fs.chmodSync(directory, 0o700);
+    journalRoots.push(directory);
+    const review = { artifactPath: path.join(directory, 'review.json'), reviewerIdentity: 'independent-reviewer',
+      reviewerSession: 'review-session', operatorSession: fAck.session, authorSession: fAck.authorSession };
+    const bytes = JSON.stringify({ version: 1, policy: 'local-independent-v1', status: 'terminal',
+      disposition: 'approve', report: 'Synthetic independent review of the exact reservation run.',
+      repo: pin.repo, head, tree, baseOid: base, fingerprint: fp, runId: validationRunId,
+      reviewerIdentity: review.reviewerIdentity, reviewerSession: review.reviewerSession,
+      operatorIdentity: 'owner', operatorSession: review.operatorSession,
+      authorIdentity: 'owner', authorSession: review.authorSession });
+    fs.writeFileSync(review.artifactPath, bytes, { mode: 0o600, flag: 'wx' });
+    review.artifactSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    f.v2MergeOptions = { pin, number: 4, adminEvidence: evidenceId, reviewPolicy: 'local-independent-v1',
+      operatorAcknowledgment: fAck, localReview: review };
+    return f.v2MergeOptions;
+  }
+
+  async function runOperation(f, kind) {
+    if (kind === 'push') {
+      f.state.remoteHead = null;
+      const git = f.deps.commandImpl.git;
+      f.deps.commandImpl.git = jest.fn(async args => {
+        if (args.includes('push')) { f.state.pushEffects = (f.state.pushEffects || 0) + 1; f.state.remoteHead = head; return ''; }
+        return git(args);
+      });
+      f.deps.verifyInstalledRepositoryHookImpl = jest.fn();
+      f.deps.preparePrivateHookImpl = jest.fn(({ operationId, requestIdentity }) => ({
+        hooksPath: '/private/test-hooks', witnessPath: '/private/test-witness',
+        descriptor: { operationId, requestIdentity }, cleanup: jest.fn()
+      }));
+      f.deps.verifyHookWitnessImpl = jest.fn();
+      return f.api.push({ pin, adminEvidence: evidenceId });
+    }
+    if (kind === 'pr') return f.api.pr({ pin, adminEvidence: evidenceId,
+      title: 'Release candidate', body: 'Reviewed changes' });
+    f.state.protection = { required_status_checks: { contexts: ['gate'] },
+      required_pull_request_reviews: { required_approving_review_count: 0,
+        require_code_owner_reviews: false }, enforce_admins: { enabled: true } };
+    return f.api.merge(mergeOptions(f));
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each(['push', 'pr', 'merge'])('%s checks registered operation under its current lock before intent, then effects once', async kind => {
+    const { f, observe, receiptRead } = prepareV2();
+    const result = await runOperation(f, kind);
+    expect(result.ok).toBe(true);
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect(observe.mock.calls[0][0]).toMatchObject({ evidenceId, operationKind: kind,
+      inFlight: { operationId: expect.stringMatching(/^[a-f0-9]{32}$/), evidenceId } });
+    expect(f.deps.verifyReleaseReservationV2Impl.mock.calls.some(([args]) =>
+      args.inFlight?.evidenceId === evidenceId && args.inFlight.operationId === observe.mock.calls[0][0].inFlight.operationId)).toBe(true);
+    const expectedContext = kind === 'merge' ? {
+      localReview: expect.any(Object), operatorAcknowledgment: expect.any(Object), author: 'owner'
+    } : { operationKind: kind };
+    expect(observe.mock.calls[0][0]).toMatchObject(expectedContext);
+    expect({ push: f.state.pushEffects || 0, pr: f.remote.mock.calls.filter(([request]) =>
+      request.endpoint === 'repos/owner/repo/pulls' && request.method === 'POST').length,
+    merge: mutationCount(f.remote) }).toEqual({
+      push: kind === 'push' ? 1 : 0, pr: kind === 'pr' ? 1 : 0, merge: kind === 'merge' ? 1 : 0
+    });
+    expect(receiptRead).not.toHaveBeenCalled();
+  });
+
+  test.each(['push', 'pr', 'merge'])('%s observer refusal is durably rejected before intent and mutation', async kind => {
+    const observer = jest.fn(async options => {
+      const journal = options && f.deps.createSourceJournalImpl({ cwd: f.deps.cwd,
+        fsImpl: fs, operationId: options.inFlight.operationId });
+      const record = journal.read(options.inFlight.operationId);
+      expect(journal.status().find(item => item.operationId === options.inFlight.operationId).coordinationState)
+        .toBe('current');
+      expect(record.phases.some(item => item.phase === 'intent')).toBe(false);
+      throw new Error('reservation observation refused');
+    });
+    const { f, receiptRead } = prepareV2({ observerImpl: observer });
+    const result = await runOperation(f, kind);
+    expect(result.ok).toBe(false);
+    expect(observer).toHaveBeenCalledTimes(1);
+    const status = f.deps.createSourceJournalImpl({ cwd: f.deps.cwd, fsImpl: fs }).status();
+    const rejected = status.find(item => item.outcome === 'rejected');
+    expect(rejected).toBeDefined();
+    expect(rejected.phases.some(item => item.phase === 'intent')).toBe(false);
+    expect(f.state.pushEffects || 0).toBe(0);
+    expect(f.remote.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(0);
+    expect(mutationCount(f.remote)).toBe(0);
+    expect(receiptRead).not.toHaveBeenCalled();
+  });
+
+  test('v2 rejects successor operations and GitHub-review-only merges before journaling', async () => {
+    const { f, observe } = prepareV2();
+    f.state.remoteHead = null;
+    f.deps.verifyInstalledRepositoryHookImpl = jest.fn();
+    expect(await f.api.push({ pin, adminEvidence: evidenceId, afterOperationId: 'a'.repeat(32) })).toMatchObject({ ok: false });
+    expect(await f.api.pr({ pin, adminEvidence: evidenceId, afterOperationId: 'a'.repeat(32),
+      title: 'Release candidate', body: '' })).toMatchObject({ ok: false });
+    expect(await f.api.merge({ pin, number: 4, adminEvidence: evidenceId })).toMatchObject({ ok: false });
+    expect(observe).not.toHaveBeenCalled();
+    expect(f.remote.mock.calls.filter(([request]) => ['POST', 'PUT'].includes(request.method))).toHaveLength(0);
+  });
+
+  test('unknown v2 merge retains its current lock and cannot replay the mutation', async () => {
+    const { f, observe } = prepareV2();
+    f.state.protection = { required_status_checks: { contexts: ['gate'] },
+      required_pull_request_reviews: { required_approving_review_count: 0,
+        require_code_owner_reviews: false }, enforce_admins: { enabled: true } };
+    const remoteImpl = f.remote.getMockImplementation();
+    f.remote.mockImplementation(async request => {
+      if (request.endpoint.endsWith('/merge') && request.method === 'PUT') {
+        f.state.unknownMergeEffects = (f.state.unknownMergeEffects || 0) + 1;
+        throw new Error(secret);
+      }
+      return remoteImpl(request);
+    });
+    const options = mergeOptions(f);
+    const first = await f.api.merge(options);
+    expect(first).toMatchObject({ ok: false, outcome: 'unknown', lockState: 'retained' });
+    const status = f.deps.createSourceJournalImpl({ cwd: f.deps.cwd, fsImpl: fs }).status();
+    expect(status).toContainEqual(expect.objectContaining({ outcome: 'unknown', coordinationState: 'current' }));
+    const second = await f.api.merge(options);
+    expect(second.ok).toBe(false);
+    expect(f.state.unknownMergeEffects).toBe(1);
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+});

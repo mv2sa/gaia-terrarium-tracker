@@ -23,6 +23,7 @@ const {
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
 const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
 const { createSourceAcceptance } = require('./source-acceptance');
+const { RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
 
 /**
  * Async source-only workflow; never publishes releases or deploys.
@@ -114,14 +115,15 @@ function createSourceDelivery(deps = {}) {
   const acceptanceInputs = {
     cwd, captureCandidate: capture, reusableReceipt: deps.reusableReceiptImpl || reusableReceipt,
     now, bootId: deps.bootIdImpl || bootId, commands, fsImpl: disk, fail,
-    verifyAdminAcceptanceImpl: deps.verifyAdminAcceptanceImpl
+    verifyAdminAcceptanceImpl: deps.verifyAdminAcceptanceImpl,
+    verifyReleaseReservationV2Impl: deps.verifyReleaseReservationV2Impl
   };
   const acceptSource = createSourceAcceptance({ ...acceptanceInputs,
     receiptStore: deps.receiptStoreImpl || receiptStore });
   const acceptRecoverySource = createSourceAcceptance({ ...acceptanceInputs,
     receiptStore: deps.readOnlyReceiptStoreImpl || readOnlyReceiptStore });
   let busy = false;
-  function acceptance(candidate, evidenceId) { return acceptSource(candidate, evidenceId); }
+  function acceptance(candidate, evidenceId, internalContext) { return acceptSource(candidate, evidenceId, internalContext); }
   function recoveryAcceptance(candidate) { return acceptRecoverySource(candidate); }
   async function pinState(options = {}) {
     const base = ref(options.base || 'master');
@@ -162,24 +164,44 @@ function createSourceDelivery(deps = {}) {
     try { gitWithoutLazyFetch(['merge-base', '--is-ancestor', observedOld, pinnedHead]); }
     catch (error) { fail(error?.status === 1 ? 'head' : 'local-state'); }
   }
-  function assertPin(pin, candidate, observedPin, evidenceId) {
+  function assertPin(pin, candidate, observedPin, evidenceId, internalContext) {
     if (!pin || !slug(pin.repo) || ![pin.head, pin.tree, pin.baseOid].every(oid)) fail('argument');
     if (!candidate || !observedPin) fail('argument');
     same(pin, observedPin);
     assertCurrentHead(pin);
     if (candidate.head !== undefined && candidate.head !== pin.head) fail('head');
-    const accepted = acceptance(candidate, evidenceId);
+    const accepted = acceptance(candidate, evidenceId, internalContext);
     if (accepted.candidateTree !== pin.tree) fail('tree');
     if (accepted.comparisonBase !== pin.baseOid) fail('base');
     return accepted;
   }
-  async function observeAcceptedPin(pin, evidenceId) {
+  async function observeAcceptedPin(pin, evidenceId, internalContext) {
     const observed = await pinState(pin);
     same(pin, observed); cancelled();
     const candidate = capture();
     // No remote await follows this complete observation. Local identity and
     // receipt verification remain synchronous at the final authorization fence.
-    return { candidate, accepted: assertPin(pin, candidate, observed, evidenceId) };
+    return { candidate, accepted: assertPin(pin, candidate, observed, evidenceId, internalContext) };
+  }
+  async function operationPrecheck(pin, evidenceId, kind, operationId, mergeContext) {
+    const inFlight = { operationId, evidenceId };
+    const internalContext = { expectedClass: RELEASE_RESERVATION_V2_CLASS, inFlight, signal };
+    const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, evidenceId,
+      mergeContext?.admissionAcceptance?.policy === RELEASE_RESERVATION_V2_CLASS ? internalContext : undefined);
+    if (mergeContext?.admissionAcceptance?.policy === RELEASE_RESERVATION_V2_CLASS) {
+      await (deps.checkReleaseReservationV2OperationImpl ||
+        require('./release-reservation-v2-operation').checkReleaseReservationV2Operation)({
+        cwd, evidenceId, pin: kind === 'merge' ? { ...pin, number: mergeContext.number } : pin,
+        operationKind: kind, signal, fsImpl: disk, captureCandidateImpl: capture,
+        readRemote, commandImpl: command(), now, bootIdImpl: deps.bootIdImpl || bootId,
+        gitImpl: (checkout, args) => run('/usr/bin/git', args, { cwd: checkout }), inFlight,
+        ...(kind === 'merge' ? { localReview: mergeContext.localReview,
+          operatorAcknowledgment: mergeContext.operatorAcknowledgment,
+          author: mergeContext.author,
+          verifyLocalReviewImpl: deps.verifyLocalReviewImpl, getUidImpl: deps.getUidImpl } : {})
+      });
+    }
+    return { acceptanceIdentity, reviewIdentity: {} };
   }
   function pushLifecycle({ pin, expectedRemoteOid, admissionCandidate, admissionAcceptance, checked,
     precheck, afterOperationId, recovery }) {
@@ -315,13 +337,13 @@ function createSourceDelivery(deps = {}) {
       }
       (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
 
-      const precheck = async () => {
+      const precheck = async (_phase, { operationId }) => {
         cancelled();
         const currentOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
         if (currentOutput !== output) fail('concurrent');
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
-        return { acceptanceIdentity, reviewIdentity: {} };
+        return operationPrecheck(pin, adminEvidence, 'push', operationId, { admissionAcceptance });
       };
+      if (admissionAcceptance.policy === RELEASE_RESERVATION_V2_CLASS && afterOperationId !== undefined) fail('push');
       return pushLifecycle({ pin, expectedRemoteOid: old || '0'.repeat(pin.head.length), admissionCandidate,
         admissionAcceptance, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} },
         precheck, afterOperationId });
@@ -355,14 +377,14 @@ function createSourceDelivery(deps = {}) {
       }
       const { accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
 
-      const precheck = async () => {
+      const precheck = async (_phase, { operationId }) => {
         cancelled();
         const currentHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
         if (currentHead.object?.sha !== pin.head) fail('head');
         if ((await list(query)).length) fail('concurrent');
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
-        return { acceptanceIdentity, reviewIdentity: {} };
+        return operationPrecheck(pin, adminEvidence, 'pr', operationId, { admissionAcceptance });
       };
+      if (admissionAcceptance.policy === RELEASE_RESERVATION_V2_CLASS && afterOperationId !== undefined) fail('pr');
       return lifecycle.run({ kind: 'pr', pin, title: normalizedTitle, body, method: 'POST', destination: `repos/${pin.repo}/pulls`,
         afterOperationId, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} }, precheck,
         effect: () => remote({ endpoint: `repos/${pin.repo}/pulls`, method: 'POST',
@@ -454,6 +476,8 @@ function createSourceDelivery(deps = {}) {
       const { policy, enforcement, eligible } = initialPolicy;
       const { accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
 
+      if (admissionAcceptance.policy === RELEASE_RESERVATION_V2_CLASS &&
+          (afterOperationId !== undefined || !useLocal || !localReview)) fail('review');
       if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
 
       const verifyArtifact = accepted => verifyLocalReview({ disk, review: localReview, pin, accepted,
@@ -469,13 +493,14 @@ function createSourceDelivery(deps = {}) {
       const admissionReviewIdentity = { policy: reviewEvidence.policy, reviewId,
         ...(useLocal ? { artifactDigest: artifactIdentity.sha256 } : {}) };
 
-      const precheck = async () => {
+      const precheck = async (_phase, { operationId }) => {
         cancelled();
         const freshPolicy = await collectMergePolicy(number);
         if (useLocal) {
           if (JSON.stringify(freshPolicy.policy) !== JSON.stringify(policy)) fail('protection');
         }
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
+        const { acceptanceIdentity } = await operationPrecheck(pin, adminEvidence, 'merge', operationId,
+          { admissionAcceptance, number, localReview, operatorAcknowledgment, author: freshPolicy.pr.user?.login });
 
         let freshReviewIdentity;
         if (useLocal) {

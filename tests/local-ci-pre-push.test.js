@@ -9,6 +9,7 @@ const { captureCandidate } = require('../scripts/local-ci/candidate-inputs');
 const { ensureFullGate } = require('../scripts/local-ci/full-gate');
 const { runCommitChecks } = require('../scripts/local-ci/commit-checks');
 const { renderProjectTable } = require('../scripts/check-project-docs');
+const { checkPushContexts } = require('../scripts/local-ci/push-context-checks');
 
   const zero = '0'.repeat(40);
   const identity = {
@@ -481,5 +482,117 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
       fs.writeFileSync(path.join(cwd, 'source.js'), 'mutated after receipt\n');
       await expect(runPrePush({ ...options, ensureFullGateImpl: reuseGate })).rejects.toThrow(/Index and working/);
     });
+  });
+});
+
+describe('outgoing Git context blob reader', () => {
+  let cwd;
+  const gitIdentity = {
+    GIT_AUTHOR_NAME: 'Marcos Santanna',
+    GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com',
+    GIT_COMMITTER_NAME: 'Marcos Santanna',
+    GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com'
+  };
+  const gitEnv = () => ({
+    PATH: process.env.PATH || '',
+    HOME: os.tmpdir(),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: os.devNull,
+    ...gitIdentity
+  });
+  const fixtureGit = (directory, ...args) => execFileSync('git', args, {
+    cwd: directory,
+    env: gitEnv(),
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe']
+  }).trim();
+  const projectMetadata = {
+    project: 'Synthetic Large Tracker',
+    description: 'Synthetic fixture for committed Git blob reads.',
+    status: 'active',
+    current: 'Reader regression fixture',
+    next: 'Remove only when reader changes',
+    updated: '2026-11-16',
+    fileName: 'project-synthetic-large.md'
+  };
+  const trackerContent = body => `---
+project: "Synthetic Large Tracker"
+description: "Synthetic fixture for committed Git blob reads."
+status: active
+current: "Reader regression fixture"
+next: "Remove only when reader changes"
+updated: "2026-11-16"
+---
+# Synthetic Large Tracker
+${body}
+`;
+
+  beforeEach(() => {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'outgoing-context-reader-'));
+    fixtureGit(cwd, 'init', '-q');
+  });
+  afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  it('reads a >1 MiB valid tracker from the pinned non-HEAD commit, not HEAD or worktree', () => {
+    const trackerPath = 'docs/projects/project-synthetic-large.md';
+    fs.mkdirSync(path.dirname(path.join(cwd, trackerPath)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, trackerPath), trackerContent('base body'));
+    fs.writeFileSync(path.join(cwd, 'docs/projects/README.md'),
+      `Project index intro.\n${renderProjectTable([projectMetadata])}\n`);
+    fixtureGit(cwd, 'add', '.');
+    const baseTree = fixtureGit(cwd, 'write-tree');
+    const base = fixtureGit(cwd, 'commit-tree', baseTree, '-m', 'base fixture');
+    fixtureGit(cwd, 'update-ref', 'refs/heads/main', base);
+    fixtureGit(cwd, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+
+    const largeTracker = trackerContent('x'.repeat(1024 * 1024 + 1));
+    fs.writeFileSync(path.join(cwd, trackerPath), largeTracker);
+    fixtureGit(cwd, 'add', trackerPath);
+    const outgoingTree = fixtureGit(cwd, 'write-tree');
+    const outgoing = fixtureGit(cwd, 'commit-tree', outgoingTree, '-p', base, '-m', 'large tracker');
+    expect(Number(fixtureGit(cwd, 'cat-file', '-s', `${outgoing}:${trackerPath}`))).toBeGreaterThan(1024 * 1024);
+
+    fs.writeFileSync(path.join(cwd, trackerPath), 'invalid worktree tracker\n');
+    expect(fixtureGit(cwd, 'rev-parse', 'HEAD')).toBe(base);
+    expect(checkPushContexts({
+      cwd,
+      contexts: [{ commit: outgoing, base, comparisonBase: base }],
+      env: {},
+      logger: { log() {}, error() {} }
+    })).toEqual({ ok: true });
+  });
+
+  it('fails closed for invalid OIDs, Git failures, and bounded output overflow', () => {
+    const validOid = 'a'.repeat(40);
+    expect(() => checkPushContexts({
+      cwd,
+      contexts: [{ commit: 'invalid', base: validOid, comparisonBase: validOid }],
+      env: {}
+    })).toThrow('Push context requires pinned commit OIDs');
+
+    expect(() => checkPushContexts({
+      cwd,
+      contexts: [{ commit: validOid, base: validOid, comparisonBase: validOid }],
+      env: {}
+    })).toThrow();
+
+    const overflow = Object.assign(new Error('private captured output '.repeat(10000)), { code: 'ENOBUFS' });
+    const execImpl = jest.fn(() => { throw overflow; });
+    let boundedError;
+    try {
+      checkPushContexts({
+        cwd,
+        contexts: [{ commit: validOid, base: validOid, comparisonBase: validOid }],
+        env: {},
+        execImpl
+      });
+    } catch (error) {
+      boundedError = error;
+    }
+    expect(execImpl.mock.calls[0][2].maxBuffer).toBe(16 * 1024 * 1024);
+    expect(boundedError.message).toBe(
+      `Outgoing Git cat-file output exceeds ${16 * 1024 * 1024} byte limit`
+    );
+    expect(boundedError.message).not.toContain('private captured output');
   });
 });

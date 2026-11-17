@@ -11,6 +11,7 @@ const {
   evaluateProgressPredicate
 } = require('../helpers/report-v10-liveness-fixture');
 const { createIsolatedLivenessHarness: createLivenessHarness } = require('../helpers/report-liveness-server');
+const { livenessTimingMetrics, measureReportRequest } = require('../helpers/report-liveness-timings');
 
 describe('Reports liveness annual profile (serial strict validation lane for #983)', () => {
   jest.setTimeout(600000);
@@ -19,6 +20,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
     const asOfMs = Date.parse('2026-10-18T12:00:00.000Z');
     const reportId365 = 'liveness-365d-annual';
 
+    const fixtureSetupStartedAt = performance.now();
     const harness = await createLivenessHarness({
       backingHistoryDays: 366,
       cadenceMs: 5 * 60000,
@@ -27,6 +29,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
       priorSlot: 'large',
       asOfMs
     });
+    const fixtureSetupMs = performance.now() - fixtureSetupStartedAt;
 
     let sampler = null;
     try {
@@ -69,10 +72,10 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
       await sampler.ready;
       await sampler.markPostIssued();
       const post365StartedAt = performance.now();
-      const post365Res = await postReport(harness.baseURL, {
+      const { response: post365Res, reportRequestMs } = await measureReportRequest(() => postReport(harness.baseURL, {
         reportId: reportId365,
         timeframe: '365'
-      });
+      }), () => performance.now());
       const samples365 = await sampler.stop();
       const post365FinishedAt = performance.now();
       const post365Body = await post365Res.json();
@@ -89,6 +92,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
       console.info('REPORT_LIVENESS_PROFILE_365D', JSON.stringify({
         scenario: '365-day annual run with >=840k raw events',
         totalGenerationMs: Number((post365FinishedAt - post365StartedAt).toFixed(1)),
+        ...livenessTimingMetrics(fixtureSetupMs, reportRequestMs),
         seededEvents: harness.rowsSeeded,
         coldLargeSlotMs: Number(coldDurationMs.toFixed(1)),
         responseCode: post365Body.code || null,
@@ -136,6 +140,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
     const asOfMs = Date.parse('2026-10-18T12:00:00.000Z');
     const reportId366 = 'liveness-366d-custom';
 
+    const fixtureSetupStartedAt = performance.now();
     const harness = await createLivenessHarness({
       backingHistoryDays: 366,
       cadenceMs: 5 * 60000,
@@ -143,6 +148,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
       priorSlot: 'small',
       asOfMs
     });
+    const fixtureSetupMs = performance.now() - fixtureSetupStartedAt;
 
     let sampler = null;
     try {
@@ -159,13 +165,13 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
       await sampler.ready;
       await sampler.markPostIssued();
       const post366StartedAt = performance.now();
-      const post366Res = await postReport(harness.baseURL, {
+      const { response: post366Res, reportRequestMs } = await measureReportRequest(() => postReport(harness.baseURL, {
         reportId: reportId366,
         extraParams: {
           startDate: '2025-10-18',
           endDate: '2026-10-18'
         }
-      });
+      }), () => performance.now());
       const samples366 = await sampler.stop();
       const post366FinishedAt = performance.now();
       const post366Body = await post366Res.json();
@@ -185,6 +191,7 @@ describe('Reports liveness annual profile (serial strict validation lane for #98
         childExits: harness.tracking.exits,
         memoryStages: harness.tracking.memoryEntries,
         totalGenerationMs: Number((post366FinishedAt - post366StartedAt).toFixed(1)),
+        ...livenessTimingMetrics(fixtureSetupMs, reportRequestMs),
         seededEvents: harness.rowsSeeded,
         firstReceiptMs: predicate366.metrics.firstReceiptMs,
         maxReceiptGapMs: Number(predicate366.metrics.maximumReceiptGapMs.toFixed(1)),

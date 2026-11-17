@@ -121,7 +121,7 @@ function operationId(value) {
 }
 function evidenceId(value) { if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) refuse('argument'); return value; }
 function adminClass(value) {
-  if (!require('./admin-change-policy').ADMIN_CLASSES.includes(value)) refuse('argument');
+  if (!require('./admin-change-policy').SELECTABLE_CLASSES.includes(value)) refuse('argument');
   return value;
 }
 function savePrivate(file, value, io = fs) {

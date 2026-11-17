@@ -2,6 +2,10 @@
 import { normalizedCareProfilesForClient } from './model.js';
 import { careSheetSubjectFromForm } from './roster.js';
 import { bindCareProfileActions, profileUsageMarkup } from './care-profile-actions.js';
+import { careCandidates, speciesKey } from './keeper-care-model.js';
+import { refreshKeeperCare } from './keeper-care.js';
+import { canonicalCareSheet, careMarkdownWithAttribution, readCardResearch } from '../../domain/care-research-provenance.js';
+import { bindCardResearch, renderCardResearch } from './care-research-attribution.js';
 
 let activeCtx = null;
 
@@ -79,7 +83,8 @@ export function downloadCareProfileMarkdown(card) {
     return false;
   }
 
-  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+  const exported = careMarkdownWithAttribution(markdown, readCardResearch(card), card.querySelector('[data-care-profile-field="species"]')?.value);
+  const blob = new Blob([exported], { type: 'text/markdown;charset=utf-8' });
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -97,14 +102,7 @@ export function downloadCareProfileMarkdown(card) {
 }
 
 
-export function renderCareProfiles(data = {}) {
-  const container = document.getElementById('care-profiles');
-  if (!container) return;
-  bindCareProfileActions(activeCtx, container);
-  container.dataset.terrarium = activeCtx.state.activeTerrarium || '';
-  container.removeAttribute('data-reload-required');
-  const profiles = Array.isArray(data.care_profiles) && !data.care_profiles.length ? [] : normalizedCareProfilesForClient(data);
-  container.innerHTML = profiles.map((profile, index) => {
+function careProfileCardMarkup(profile, index, data) {
     const fieldId = field => `care-profile-${index}-${field}`;
     const saved = activeCtx.state.currentBaseline?.care_profiles?.some(item => item.id === profile.id);
     return `
@@ -138,7 +136,80 @@ export function renderCareProfiles(data = {}) {
         </div>
         ${profileUsageMarkup(activeCtx.state.currentBaseline || data, profile, saved)}
       </div>`;
-  }).join('') || '<p class="section-desc">No saved care profiles. Add a care profile to keep shared guidance here.</p>';
+}
+
+export function renderCareProfiles(data = {}) {
+  const container = document.getElementById('care-profiles');
+  if (!container) return;
+  bindCareProfileActions(activeCtx, container);
+  container.dataset.terrarium = activeCtx.state.activeTerrarium || '';
+  container.removeAttribute('data-reload-required');
+  const profiles = Array.isArray(data.care_profiles) && !data.care_profiles.length ? [] : normalizedCareProfilesForClient(data);
+  container.innerHTML = profiles.map((profile, index) => careProfileCardMarkup(profile, index, data)).join('')
+    || '<p class="section-desc">No saved care profiles. Add a care profile to keep shared guidance here.</p>';
   document.getElementById('care-sheet').value = profiles[0]?.care_sheet || '';
+  for (const card of container.querySelectorAll('.care-profile-card')) {
+    bindCardResearch(card, profiles.find(profile => profile.id === card.dataset.careProfileId)?.research_provenance);
+  }
   updateCareProfileControls();
+  refreshKeeperCare(activeCtx);
+}
+
+// This helper stages one profile in the existing manual form; it never persists or rebuilds
+// the resident roster, another care card, enclosure fields, targets, or schedules.
+export function stageKeeperCareDraft(ctx, result, captured) {
+  const doc = ctx.deps?.document || document;
+  const container = doc.getElementById('care-profiles');
+  if (!container || container.dataset.reloadRequired === 'true' || container.dataset.terrarium !== captured.scopeId
+    || ctx.state.currentBaseline !== captured.baseline || result.action !== 'draft' || result.disposition !== 'draft_ready'
+    || result.species !== captured.species) return false;
+  const cards = [...container.querySelectorAll('.care-profile-card')];
+  const profiles = cards.map(card => ({ id: card.dataset.careProfileId,
+    species: card.querySelector('[data-care-profile-field="species"]')?.value || '',
+    care_sheet: card.querySelector('[data-care-profile-field="care_sheet"]')?.value || '' }));
+  const candidate = careCandidates(captured.baseline, profiles).find(item => item.resident_id === captured.resident_id
+    && item.species === captured.species && !item.existing.length);
+  if (!candidate || (captured.targetProfileId && !candidate.blanks.some(profile => profile.id === captured.targetProfileId))
+    || (!captured.targetProfileId && candidate.blanks.length)) return false;
+  let card;
+  if (captured.targetProfileId) {
+    card = cards.find(node => node.dataset.careProfileId === captured.targetProfileId);
+    const sheet = card?.querySelector('[data-care-profile-field="care_sheet"]');
+    if (!sheet || sheet.value.trim()) return false;
+    sheet.value = canonicalCareSheet(result.content);
+  } else {
+    const used = new Set(profiles.map(profile => profile.id));
+    let suffix = profiles.length + 1;
+    while (used.has(`care-profile-${suffix}`)) suffix += 1;
+    const id = `care-profile-${suffix}`;
+    const template = doc.createElement('template');
+    template.innerHTML = careProfileCardMarkup({ id, species: result.species, common_name: '', source: 'llm_generated', care_sheet: canonicalCareSheet(result.content) }, id, captured.baseline);
+    card = template.content.firstElementChild;
+    if (!cards.length) container.replaceChildren();
+    container.append(card);
+    // Add a manual option without changing any selected resident assignment.
+    for (const select of doc.querySelectorAll('#resident-roster [data-resident-field="care_profile_id"]')) {
+      const value = select.value;
+      const option = doc.createElement('option');
+      option.value = id;
+      option.textContent = result.species;
+      select.append(option);
+      select.value = value;
+    }
+  }
+  const source = card.querySelector('[data-care-profile-field="source"]');
+  if (source) {
+    if (![...source.options].some(option => option.value === 'llm_generated')) {
+      const option = doc.createElement('option');
+      option.value = 'llm_generated';
+      option.textContent = 'llm generated';
+      source.append(option);
+    }
+    source.value = 'llm_generated';
+  }
+  card.querySelector('[data-care-profile-field="care_sheet"]')?.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+  renderCardResearch(card, captured.researchProvenance);
+  if (!captured.targetProfileId) bindCardResearch(card, captured.researchProvenance);
+  card.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+  return speciesKey(card.querySelector('[data-care-profile-field="species"]')?.value) === speciesKey(result.species);
 }

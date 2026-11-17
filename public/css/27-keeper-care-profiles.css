@@ -1,0 +1,74 @@
+/* Care research stays an optional, action-local layer within manual Care Profiles. */
+:root {
+  --keeper-care-reading-height: 24rem;
+  --keeper-care-suggestions-height: 5rem;
+  --keeper-care-suggestions-narrow-height: 8rem;
+}
+
+.keeper-care-assistance:empty { display: none; }
+.keeper-care-assistance,
+.keeper-care-comparison {
+  min-width: 0;
+  margin-block: var(--space-4);
+  padding: var(--space-4);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+}
+.keeper-care-assistance h4,
+.keeper-care-result h4 { color: var(--section-heading-color); }
+.keeper-care-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-4);
+}
+.keeper-care-choice label { grid-column: 1 / -1; }
+.keeper-care-choice > .keeper-care-button { grid-column: 1 / -1; justify-self: start; }
+.keeper-care-choice .form-group { min-width: 0; }
+.keeper-care-assistance h4 .experimental-badge { margin-inline-start: var(--space-2); }
+.keeper-care-inline-citation { display: inline; white-space: nowrap; text-decoration: underline; text-underline-offset: var(--space-1); }
+.keeper-care-choice select { min-width: 0; width: 100%; min-height: var(--space-11); }
+.keeper-care-button,
+.keeper-care-sources summary,
+.keeper-care-sources a { min-height: var(--space-11); }
+.keeper-care-button { white-space: normal; overflow-wrap: anywhere; }
+.keeper-care-notice,
+.keeper-care-meta,
+.keeper-care-status { margin-block: var(--space-2); overflow-wrap: anywhere; line-height: 1.6; }
+.keeper-care-notice { color: var(--text-secondary); font-size: var(--text-base); }
+.keeper-care-meta { color: var(--text-secondary); font-size: var(--text-sm); }
+.keeper-care-status { color: var(--text-primary); font-size: var(--text-base); }
+.keeper-care-status:empty { display: none; }
+.keeper-care-eyebrow { color: var(--accent-warning); font-size: var(--text-sm); margin-block: var(--space-3); }
+.keeper-care-result { margin-top: var(--space-4); min-width: 0; }
+.keeper-care-markdown {
+  max-height: var(--keeper-care-reading-height);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-family);
+  font-size: var(--text-md);
+  line-height: 1.7;
+  padding: var(--space-4);
+  margin-block: var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--space-hairline) solid var(--glass-border);
+  background: var(--card-bg);
+  color: var(--text-primary);
+}
+.keeper-care-sources { margin-block: var(--space-3); }
+.keeper-care-sources summary { cursor: pointer; align-content: center; color: var(--section-heading-color); }
+.keeper-care-sources ul { padding-inline-start: var(--space-5); margin-block: var(--space-2); }
+.keeper-care-sources a { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.keeper-care-suggestions { display: block; width: 100%; height: var(--keeper-care-suggestions-height); border: 0; border-radius: var(--radius-md); margin-block: var(--space-3); background: transparent; }
+.keeper-care-assistance[aria-busy="true"],
+.keeper-care-comparison[aria-busy="true"] { border-color: var(--forest-light); }
+@media (max-width: 600px) {
+  .keeper-care-suggestions { height: var(--keeper-care-suggestions-narrow-height); }
+  .keeper-care-choice { grid-template-columns: minmax(0, 1fr); }
+  .keeper-care-button { width: 100%; }
+  .keeper-care-assistance,
+  .keeper-care-comparison { padding: var(--space-3); }
+}

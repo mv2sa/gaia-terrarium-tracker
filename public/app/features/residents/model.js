@@ -137,6 +137,7 @@ function normalizeCareProfileForClient(raw = {}, index = 0, used = new Set()) {
     common_name: String(raw.common_name || ''),
     care_sheet: String(raw.care_sheet || ''),
     source: String(raw.source || 'keeper'),
+    ...(Object.hasOwn(raw, 'research_provenance') ? { research_provenance: raw.research_provenance == null ? null : JSON.parse(JSON.stringify(raw.research_provenance)) } : {}),
     environment_targets: raw.environment_targets || {},
     notes: Array.isArray(raw.notes) ? raw.notes.map(String) : []
   };

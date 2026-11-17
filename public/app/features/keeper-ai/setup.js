@@ -5,6 +5,7 @@ import { confirmKeeperKeyStorage } from './key-consent.js';
 import { cooldownRemaining, enableDisabledReason, testDisabledReason, updateCooldown, validateCatalog, validationText } from './setup-models.js';
 import { setupStatus as status, clearSetupFeedback, setupError, preserveKeeperHeading, restoreSetupFocus, setupViewport, revealSetupOutcome } from './setup-feedback.js';
 import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { providerDisplayName, selectedProviderSettings, renderProviderSettings } from './provider-settings.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const state = ctx => ctx.state.keeperSettings;
@@ -36,6 +37,7 @@ function canEdit(ctx) {
 function canEnable(ctx) {
   const s = state(ctx), data = s.data;
   return data?.configured === true && Boolean(data.model) && data.validated === true
+    && (s.envelope?.provider || 'google') === (s.provider || 'google')
     && node(ctx, 'keeper-model').value === data.model;
 }
 
@@ -53,10 +55,13 @@ function availability(ctx) {
   node(ctx, 'keeper-test-help').textContent = testDisabledReason(ctx, candidate);
   node(ctx, 'keeper-enabled').disabled ||= data.enabled !== true && !canEnable(ctx);
   const enableHelp = node(ctx, 'keeper-enable-help');
-  enableHelp.textContent = enableDisabledReason(s.data, node(ctx, 'keeper-model').value);
+  enableHelp.textContent = s.data && (s.provider || 'google') !== (s.envelope?.provider || 'google')
+    ? 'Make this provider active before enabling Keeper AI. Changing provider leaves AI off.'
+    : enableDisabledReason(s.data, node(ctx, 'keeper-model').value);
   enableHelp.hidden = !enableHelp.textContent;
   node(ctx, 'keeper-settings-retry').disabled = Boolean(s.busy || s.keyConfirmation);
   node(ctx, 'keeper-ai-settings-section').setAttribute('aria-busy', String(Boolean(s.busy)));
+  renderProviderSettings(ctx);
 }
 
 function renderModels(ctx) {
@@ -125,7 +130,7 @@ function loadCachedModels(ctx) {
     const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('Catalog deadline'), { code: 'TIMEOUT' })), 120000); });
     const cancelled = new Promise(resolve => request.controller.signal.addEventListener('abort', () => resolve(null), { once: true }));
     try {
-      const catalog = await Promise.race([s.ports.api.cachedModels({ signal: request.controller.signal }), timeout, cancelled]);
+      const catalog = await Promise.race([s.ports.api.cachedModels({ signal: request.controller.signal, provider: s.provider || 'google' }), timeout, cancelled]);
       if (!current()) return;
       const models = validateCatalog(catalog, true);
       s.models = models;
@@ -177,14 +182,15 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
     if (!current()) return;
     const data = await s.ports.api.settings({ signal: controller.signal });
     if (!current()) return;
-    if (s.catalogRead && (!data.configured || s.catalogRead.model !== data.model)) cancelCachedModels(ctx);
-    s.data = data;
-    if (!data.configured) { s.models = []; s.catalogState = 'idle'; s.selection = null; }
+    const selected = selectedProviderSettings(s, data);
+    if (s.catalogRead && (!selected.configured || s.catalogRead.model !== selected.model)) cancelCachedModels(ctx);
+    s.data = selected;
+    if (!selected.configured) { s.models = []; s.catalogState = 'idle'; s.selection = null; }
     updateCooldown(ctx, data, () => availability(ctx));
     render(ctx);
-    const result = typeof success === 'function' ? success(data) : success;
+    const result = typeof success === 'function' ? success(s.data) : success;
     status(ctx, result, result.error === true, area);
-    return data;
+    return s.data;
   } catch (error) {
     if (current()) {
       const message = setupError(error, action, failure);
@@ -195,8 +201,9 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
         catch { /* Canonical state is unknown; lock controls until an explicit reload. */ }
       }
       if (current()) {
-        if (s.catalogRead && (!latest?.configured || s.catalogRead.model !== latest.model)) cancelCachedModels(ctx);
-        s.data = latest;
+        const selected = latest ? selectedProviderSettings(s, latest) : null;
+        if (s.catalogRead && (!selected?.configured || s.catalogRead.model !== selected.model)) cancelCachedModels(ctx);
+        s.data = selected;
         if (latest) updateCooldown(ctx, latest, () => availability(ctx));
         render(ctx);
         if (!latest && area !== 'settings') {
@@ -238,7 +245,7 @@ export function invalidateKeeperSettings(ctx, { access = false } = {}) {
   s.controller?.abort();
   cancelCachedModels(ctx);
   clearTimeout(s.cooldownTimer);
-  Object.assign(s, { controller: null, keyConfirmation: null, busy: false, data: null, models: [], selection: null, limitDraft: null, cooldownUntil: 0, catalogState: 'idle', contextKey: s.ports.getContextKey() });
+  Object.assign(s, { controller: null, keyConfirmation: null, busy: false, data: null, envelope: null, provider: null, models: [], selection: null, limitDraft: null, cooldownUntil: 0, catalogState: 'idle', contextKey: s.ports.getContextKey() });
   if (!node(ctx, 'keeper-settings-controls')) return;
   const restoreFocus = node(ctx, 'keeper-settings-controls').contains(ctx.deps.document.activeElement);
   clearKeyEntry(ctx);
@@ -259,11 +266,11 @@ async function refreshCatalog(ctx) {
   renderModels(ctx);
   return performSetupAction(ctx, {
     area: 'model',
-    working: 'Requesting compatible Gemini model candidates…',
+    working: `Requesting compatible ${providerDisplayName(s.provider)} model candidates…`,
     failure: 'Model candidates could not be loaded. The key remains saved.',
     work: async (current, signal) => {
       try {
-        const catalog = await s.ports.api.models({ signal });
+        const catalog = await s.ports.api.models({ signal, provider: s.provider || 'google' });
         validateCatalog(catalog);
         if (current()) { s.models = catalog.models; s.catalogState = catalog.models.length ? 'ready' : 'empty'; }
       } catch (error) {
@@ -281,9 +288,9 @@ async function saveKey(ctx) {
   if (s.data.configured !== false) { clearKeyEntry(ctx); status(ctx, 'Remove the saved key before connecting a different key.', true, 'key'); return; }
   status(ctx, '', false, 'key');
   const field = node(ctx, 'keeper-api-key'), consent = node(ctx, 'keeper-key-consent');
-  const error = field.value ? '' : 'Enter a new Gemini API key.';
+  const error = field.value ? '' : `Enter a new ${providerDisplayName(s.provider)} API key.`;
   applyFieldValidity(field, error);
-  applyFieldValidity(consent, consent.checked ? '' : 'Review Google’s data-use information and confirm before saving a key.', {
+  applyFieldValidity(consent, consent.checked ? '' : `Review ${providerDisplayName(s.provider)} data-use information and confirm before saving a key.`, {
     container: consent.closest('label').querySelector('.keeper-check-label')
   });
   if (error) { field.focus(); return; }
@@ -293,7 +300,7 @@ async function saveKey(ctx) {
   s.keyConfirmation = confirmation;
   availability(ctx);
   let confirmed;
-  try { confirmed = await confirmKeeperKeyStorage({ document: ctx.deps.document, showConfirmDialog: s.ports.showConfirmDialog }); }
+  try { confirmed = await confirmKeeperKeyStorage({ document: ctx.deps.document, showConfirmDialog: s.ports.showConfirmDialog, provider: s.provider || 'google' }); }
   catch { confirmed = false; }
   if (s.keyConfirmation !== confirmation) return;
   if (!authorized(s) || confirmation.contextKey !== s.ports.getContextKey() || confirmation.generation !== s.generation) { invalidateKeeperSettings(ctx, { access: !authorized(s) }); return; }
@@ -307,10 +314,10 @@ async function saveKey(ctx) {
   clearSetupFeedback(ctx);
   const write = performSetupAction(ctx, {
     area: 'key', failure: 'The key could not be saved.', supersedeCatalog: true,
-    working: 'Saving the key. AI will remain off…', success: 'Key saved. Loading compatible model candidates next.',
+    working: `Saving the key for ${providerDisplayName(s.provider)}. No automatic enablement…`, success: 'Key saved. Loading compatible model candidates next.',
     work: async (current, signal) => {
-      await s.ports.api.saveKey({ key, consent: true }, { signal });
-      if (current()) { s.models = []; s.selection = null; s.catalogState = 'idle'; node(ctx, 'keeper-data-use').open = false; s.ports.configurationChanged(); }
+      await s.ports.api.saveKey({ key, consent: true, provider: s.provider || 'google' }, { signal });
+      if (current()) { s.models = []; s.selection = null; s.catalogState = 'idle'; node(ctx, 'keeper-data-use').open = false; if ((s.envelope?.provider || 'google') === (s.provider || 'google')) s.ports.configurationChanged(); }
     }
   });
   const writeGeneration = s.generation;
@@ -324,14 +331,14 @@ async function removeKey(ctx) {
   const s = state(ctx);
   if (!canEdit(ctx) || s.data.configured !== true) return;
   const key = s.ports.getContextKey(), generation = s.generation;
-  const confirmed = await s.ports.showConfirmDialog({ title: 'Remove the Keeper AI key?', message: 'This deletes the saved Gemini key, disables Keeper AI, and ends current AI reviews. Saved reports and care records remain unchanged.', confirmLabel: 'Remove key', cancelLabel: 'Keep key', variant: 'danger' });
+  const confirmed = await s.ports.showConfirmDialog({ title: `Remove the ${providerDisplayName(s.provider)} key?`, message: 'This deletes only this provider’s saved key. If active, Keeper AI is disabled and current requests are revoked. Another saved key is never promoted automatically. Saved reports, care records and shared allowance remain unchanged.', confirmLabel: 'Remove key', cancelLabel: 'Keep key', variant: 'danger' });
   if (!confirmed || !canEdit(ctx) || key !== s.ports.getContextKey() || generation !== s.generation) return;
   await performSetupAction(ctx, {
     area: 'key', failure: 'The saved key could not be removed.', supersedeCatalog: true,
-    working: 'Removing the key…', success: 'Key removed. Keeper AI is off. Reports and care records are unchanged.',
+    working: 'Removing the key…', success: 'Key removed for the selected provider. The other saved key, shared allowance, reports and care records are unchanged.',
     work: async (current, signal) => {
-      await s.ports.api.removeKey({ signal });
-      if (current()) { clearKeyEntry(ctx); clearSetupFeedback(ctx); s.models = []; s.selection = null; s.catalogState = 'idle'; s.ports.configurationChanged(); }
+      await s.ports.api.removeKey({ signal, provider: s.provider || 'google' });
+      if (current()) { clearKeyEntry(ctx); clearSetupFeedback(ctx); s.models = []; s.selection = null; s.catalogState = 'idle'; if ((s.envelope?.provider || 'google') === (s.provider || 'google')) s.ports.configurationChanged(); }
     }
   });
 }
@@ -342,8 +349,8 @@ function saveModel(ctx) {
   if (s.data.configured !== true || !candidate(s, model) || model === s.data.model) { status(ctx, 'Choose a compatible model from the loaded candidates first.', true, 'model'); return; }
   return performSetupAction(ctx, {
     area: 'model', failure: 'The selected model could not be saved.', supersedeCatalog: true,
-    working: 'Saving the selected model and disabling AI…', success: 'Model saved. Test this exact key and model, then explicitly enable AI.',
-    work: async (current, signal) => { await s.ports.api.updateSettings({ model }, { signal }); if (current()) { s.selection = model; status(ctx, '', false, 'enable'); s.ports.configurationChanged(); } }
+    working: `Saving the selected model for ${providerDisplayName(s.provider)}…`, success: 'Model saved. Test this exact key and model, then explicitly enable AI.',
+    work: async (current, signal) => { await s.ports.api.updateSettings({ model, provider: s.provider || 'google' }, { signal }); if (current()) { s.selection = model; status(ctx, '', false, 'enable'); if ((s.envelope?.provider || 'google') === (s.provider || 'google')) s.ports.configurationChanged(); } }
   });
 }
 
@@ -357,7 +364,7 @@ async function testModel(ctx) {
   return performSetupAction(ctx, {
     area: 'model', action: 'test',
     working: 'Testing the saved key and exact selected model with synthetic data…',
-    work: (_current, signal) => s.ports.api.test({ signal }),
+    work: (_current, signal) => s.ports.api.test({ signal, provider: s.provider || 'google' }),
     success: latest => {
       // performSetupAction checks authorization, scope and generation immediately before this callback.
       if (latest.validated && latest.model === model) {
@@ -399,12 +406,32 @@ function toggleEnabled(ctx) {
   });
 }
 
+async function testCareModel(ctx) {
+  const s = state(ctx);
+  if (!canEdit(ctx) || !s.data.configured || !s.data.model || !s.ports.api.testCare) return;
+  const confirmation = { contextKey: s.ports.getContextKey(), generation: s.generation, provider: s.provider || 'google' };
+  s.keyConfirmation = confirmation; availability(ctx);
+  let confirmed = false;
+  try {
+    confirmed = await s.ports.showConfirmDialog({ title: `Test care research with ${providerDisplayName(s.provider)}?`,
+      message: `${providerDisplayName(s.provider)} · ${s.data.model} · HIGH reasoning with native search. Sends synthetic species, not your saved care records. Uses up to 2 shared daily provider requests; native search may have separate charges. This does not replace report qualification, enable AI or save a care sheet.`,
+      confirmLabel: 'Test care research', cancelLabel: 'Cancel', variant: 'primary' });
+  } catch { /* No confirmation means no provider send. */ }
+  if (s.keyConfirmation !== confirmation) return;
+  s.keyConfirmation = null; availability(ctx);
+  if (!confirmed || confirmation.contextKey !== s.ports.getContextKey() || confirmation.generation !== s.generation || !canEdit(ctx)) return;
+  return performSetupAction(ctx, { area: 'model', working: `Testing ${providerDisplayName(s.provider)} native search and HIGH reasoning with synthetic species…`,
+    work: (_current, signal) => s.ports.api.testCare({ provider: confirmation.provider, signal }),
+    success: 'Care test finished. Qualification is shown below; no care sheet was saved and AI was not enabled.' });
+}
+
 export function bindKeeperSettings(ctx, ports, { signal } = {}) {
   ctx.state.keeperSettings ||= { generation: 0, busy: false, data: null, models: [], catalogState: 'idle' };
   const s = state(ctx);
   s.ports = Object.freeze({ ...requirePorts('Keeper settings', ports, ['isAuthenticated', 'isOwner', 'isDemo', 'getContextKey', 'configurationChanged', 'showConfirmDialog', 'showToast']),
     context: ctx,
-    api: requirePorts('Keeper settings API', ports.api, ['settings', 'saveKey', 'removeKey', 'models', 'cachedModels', 'updateSettings', 'test']) });
+    api: Object.freeze({ ...requirePorts('Keeper settings API', ports.api, ['settings', 'saveKey', 'removeKey', 'models', 'cachedModels', 'updateSettings', 'test']),
+      ...(typeof ports.api.testCare === 'function' ? { testCare: ports.api.testCare } : {}) }) });
   const root = node(ctx, 'keeper-ai-settings-section');
   if (!root || s.bound || signal?.aborted) return;
   s.bound = true;
@@ -416,6 +443,21 @@ export function bindKeeperSettings(ctx, ports, { signal } = {}) {
   node(ctx, 'keeper-refresh-models').addEventListener('click', () => { void refreshCatalog(ctx); }, options);
   node(ctx, 'keeper-save-model').addEventListener('click', () => { void saveModel(ctx); }, options);
   node(ctx, 'keeper-test-model').addEventListener('click', () => { void testModel(ctx); }, options);
+  node(ctx, 'keeper-provider')?.addEventListener('change', () => {
+    if (!canEdit(ctx)) return;
+    cancelCachedModels(ctx); clearKeyEntry(ctx); clearSetupFeedback(ctx);
+    s.provider = node(ctx, 'keeper-provider').value;
+    s.models = []; s.selection = null; s.catalogState = 'idle';
+    s.data = selectedProviderSettings(s, s.envelope); render(ctx);
+    if (s.data.configured) void loadCachedModels(ctx);
+  }, options);
+  node(ctx, 'keeper-activate-provider')?.addEventListener('click', () => {
+    if (!canEdit(ctx)) return;
+    void performSetupAction(ctx, { working: `Selecting ${providerDisplayName(s.provider)} and turning AI off…`,
+      work: async (_current, signal) => { await s.ports.api.updateSettings({ provider: s.provider }, { signal }); s.ports.configurationChanged(); },
+      success: 'Active provider changed. Saved keys and shared allowance are retained. Test if needed, then explicitly enable Keeper AI.' });
+  }, options);
+  node(ctx, 'keeper-test-care')?.addEventListener('click', () => { void testCareModel(ctx); }, options);
   node(ctx, 'keeper-enabled').addEventListener('change', () => { void toggleEnabled(ctx); }, options);
   node(ctx, 'keeper-limit-form').addEventListener('submit', event => { event.preventDefault(); void saveLimit(ctx); }, options);
   node(ctx, 'keeper-model').addEventListener('change', () => {

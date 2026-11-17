@@ -37,18 +37,19 @@ async function runReviewPackage(options, deps) {
 }
 
 async function runAdminAnchorExport(options, deps) {
-  const sourceFactory = deps.createSourceDelivery || require('./cli-process').sourceFactory;
-  const source = sourceFactory({ cwd: options.cwd, reviewAssertions: options.reviewAssertions }, deps);
-  const inspected = await source.inspect({ base: 'master' });
-  if (inspected?.ok !== true || typeof inspected.pin?.repo !== 'string') throw new Error('Current repository identity is unavailable.');
+  const journalFactory = deps.createSourceJournal || require('./source-journal').createSourceJournal;
+  const repository = options.repository || journalFactory({ cwd: options.cwd }).read(options.operationId).pin.repo;
   const readRemote = (deps.createReadonlyRemote || require('./readonly-remote').createReadonlyRemote)({
-    cwd: options.cwd, repository: inspected.pin.repo, allowHistorical: true
+    cwd: options.cwd, repository, allowHistorical: true, signal: deps.signal
   });
   const { exportAnchor } = require('./admin-anchor');
+  const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
+  const captureEnv = reviewAssertionsToEnv(normalizeReviewAssertions(options.reviewAssertions));
   let result;
   try {
     result = await (deps.exportAnchor || exportAnchor)({ cwd: options.cwd, mergeOperationId: options.operationId,
-      review: options.localReview, ...(options.output ? { output: options.output } : {}), readRemote });
+      review: options.localReview, ...(Object.keys(captureEnv).length ? { captureOptions: { env: captureEnv } } : {}),
+      ...(options.output ? { output: options.output } : {}), readRemote, signal: deps.signal });
   } catch (error) {
     if (error?.code === 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE') {
       return { ok: false, authority: false, prerequisite: {
@@ -69,6 +70,29 @@ async function runAdminAction(options, deps) {
   }
   const { action: _, ...inputs } = options;
   return (deps.adminValidate || require('./cli-process').adminValidate)(inputs, deps);
+}
+
+async function maybeHandoffMergedSource(result, options, inputs, deps) {
+  if (result?.merged !== true || result?.outcome !== 'verified' ||
+      !/^[a-f0-9]{32}$/.test(result.operationId || '') || result.reviewPolicy !== 'local-independent-v1' ||
+      inputs.reviewPolicy !== 'local-independent-v1' || !inputs.localReview || inputs.adminEvidence) return result;
+  try {
+    const anchor = await runAdminAnchorExport({ cwd: options.cwd, operationId: result.operationId,
+      localReview: inputs.localReview, reviewAssertions: options.reviewAssertions, repository: inputs.pin.repo }, deps);
+    if (anchor.ok !== true || anchor.authority !== false || !/^[a-f0-9]{64}$/.test(anchor.anchorId || '')) {
+      return { ...result, releaseHandoffBlocked: true, anchorHandoff: {
+        status: 'incomplete', category: anchor.prerequisite?.category === 'immutable-object-unavailable'
+          ? 'immutable-object-unavailable' : 'refused', authority: false
+      } };
+    }
+    return { ...result, anchorHandoff: { status: 'registered', anchorId: anchor.anchorId, authority: false } };
+  } catch (error) {
+    const categories = { ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE: 'immutable-object-unavailable',
+      ADMIN_ANCHOR_CANCELLED: 'cancelled', ADMIN_ANCHOR_SHARED_BASE_DIVERGED: 'shared-base-diverged',
+      ADMIN_ANCHOR_CONTEXT_CONTRADICTORY: 'accepted-context-contradictory' };
+    return { ...result, releaseHandoffBlocked: true,
+      anchorHandoff: { status: 'incomplete', category: categories[error?.code] || 'refused', authority: false } };
+  }
 }
 
 function checkoutPreparationFailure(error) {
@@ -179,6 +203,7 @@ async function runDelivery(args, deps = {}) {
           ...(options['owner-ack'] ? { operatorAcknowledgment: options['owner-ack'] } : {}),
           ...(options.reviewPolicy ? { reviewPolicy: options.reviewPolicy, localReview: options['local-review'] } : {}) };
       result = await api[method](inputs);
+      if (method === 'merge') result = await maybeHandoffMergedSource(result, options, inputs, deps);
       if (method === 'inspect' && result?.ok === true && options.output) savePrivate(options.output, pin(result.pin));
     } else if (action === 'release plan') {
       const api = (deps.createReleaseDelivery || require('./release-plan').createReleaseDelivery)({ cwd: options.cwd });

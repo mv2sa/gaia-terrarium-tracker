@@ -21,7 +21,7 @@ export async function reloadPreparationReport(ctx, button) {
   button.disabled = true; button.setAttribute('aria-busy', 'true');
   node(ctx, 'keeper-prepare').disabled = true;
   const working = node(ctx, 'keeper-working');
-  working.textContent = 'Reloading the saved report. Nothing is being sent to Google.'; working.hidden = false;
+  working.textContent = 'Reloading the saved report. Nothing is being sent to a provider.'; working.hidden = false;
   revealReviewFeedback(ctx, working, lease);
   const current = () => v.preparationReload === request && !request.controller.signal.aborted
     && identity === ports.getIdentityKey() && (c.demo || ports.canUseProvider()) && ports.getActiveTabId() === 'tab-reports'

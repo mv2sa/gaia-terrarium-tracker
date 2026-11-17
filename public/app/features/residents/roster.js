@@ -1,5 +1,6 @@
 /* v8 ignore start -- Resident roster DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { readCardResearch } from '../../domain/care-research-provenance.js';
 import { baselineSaveLabelForSubPage } from '../settings/constants.js';
 import {
   MAX_ACTIVE_RESIDENTS,
@@ -398,6 +399,7 @@ export function collectCareProfilesForBaseline() {
     return {
       ...previous,
       ...profile,
+      ...(readCardResearch(card) !== undefined ? { research_provenance: readCardResearch(card) } : {}),
       environment_targets: previous?.environment_targets || {},
       notes: previous?.notes || []
     };

@@ -41,7 +41,7 @@ function resourceObservers() {
 function writeActualNodeTestEntry(root) {
   const localCi = path.join(root, 'scripts/local-ci');
   fs.mkdirSync(localCi, { recursive: true, mode: 0o700 });
-  for (const file of ['node-tests.js', 'node-coverage.js', 'node-coverage-inventory.js']) {
+  for (const file of ['node-tests.js', 'node-coverage.js', 'node-coverage-inventory.js', 'jest-suite-timings.js']) {
     fs.copyFileSync(path.join(repo, 'scripts/local-ci', file), path.join(localCi, file));
   }
   // The actual CLI path below uses the real coverage policy/inventory and Jest. These

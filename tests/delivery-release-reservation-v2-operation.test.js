@@ -6,7 +6,7 @@ const { makeFixture } = require('./helpers/release-reservation-v2-fixture');
 const { seedV2Evidence, sourcePin, localReview } = require('./helpers/release-reservation-v2-native-seeds');
 const { checkReleaseReservationV2Operation } = require('../scripts/delivery/release-reservation-v2-operation');
 const { ADMIN_CLASSES, adminProfileCommandTokens, adminSnapshotMode } = require('../scripts/local-ci/admin-profile');
-const { adminSelection } = require('../scripts/delivery/source-acceptance');
+const { adminSelection, validateAdminSelection } = require('../scripts/delivery/source-acceptance');
 const { validateAdminCandidate } = require('../scripts/delivery/admin-acceptance');
 const { createReleaseReservationV2Store } = require('../scripts/delivery/release-reservation-v2-store');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
@@ -97,6 +97,19 @@ describe('inactive release-reservation-v2 read-only operation observation', () =
     expect(journal.status()).toEqual(before);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence())
       .toEqual([seeded.evidence.evidenceId]);
+  });
+
+  test('operation observer threads its exact in-flight native identity through verifier and lineage fences', async () => {
+    const setup = environment(fixture, seeded.evidence, { branchState: 'absent' });
+    const journal = createSourceJournal({ cwd: fixture.cwd, commonDir: fixture.commonDir });
+    const handle = journal.begin('push', setup.pin, null, 'pending-v2-self', {
+      ...require('./helpers/release-reservation-v2-native-seeds').operationAccepted(seeded.evidence)
+    });
+    setup.options.inFlight = { operationId: handle.operationId, evidenceId: seeded.evidence.evidenceId };
+    await expect(checkReleaseReservationV2Operation(setup.options)).resolves.toMatchObject({
+      authorizationAvailable: false, admissionEnabled: false
+    });
+    handle.close();
   });
 
   test('merge observations verify the actual exact-head/run-bound local review but issue no token or journal intent', async () => {
@@ -200,12 +213,14 @@ describe('inactive release-reservation-v2 read-only operation observation', () =
       .toEqual([seeded.evidence.evidenceId]);
   });
 
-  test('existing public administrative acceptance classes and v1 profile modes still refuse v2 selection and IDs', async () => {
+  test('v2 admission is typed while existing v1 classes and profile modes remain unavailable to v2', async () => {
     expect(ADMIN_CLASSES).not.toContain('release-reservation-v2');
     expect(() => adminProfileCommandTokens('release-reservation-v2')).toThrow('Unknown administrative acceptance class');
     expect(() => adminSnapshotMode('release-reservation-v2')).toThrow('Unknown administrative acceptance class');
-    expect(() => adminSelection({ policy: 'release-reservation-v2', receiptId: seeded.evidence.evidenceId }))
-      .toThrow('Source acceptance refused.');
+    const selection = adminSelection({ policy: 'release-reservation-v2', receiptId: seeded.evidence.evidenceId });
+    expect(selection).toEqual({ kind: 'release-reservation-v2', acceptanceClass: 'release-reservation-v2',
+      evidenceId: seeded.evidence.evidenceId });
+    expect(validateAdminSelection(selection)).toEqual(selection);
     expect(() => fixture.store.readEvidence(seeded.evidence.evidenceId)).toThrow();
     await expect(validateAdminCandidate({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId,
       acceptanceClass: 'release-reservation-v2' })).rejects.toThrow('Unknown administrative acceptance class.');

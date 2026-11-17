@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
 const { computeSourceContractBindings } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+const { installRetainedSourceView } = require('./helpers/blue-whale-c20-retained-source-view');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const V11_OPTIONS = Object.freeze({ careEnabled: true, weightPreferenceEnabled: true });
@@ -17,7 +18,10 @@ function memoryReader(overrides) {
   return relativePath => Object.hasOwn(overrides, relativePath) ? overrides[relativePath] : defaultReader(relativePath);
 }
 
-describe('BW-C20 v11 weight preference static audit evidence', () => {
+describe('BW-C20 v11 retained-source weight preference static audit evidence', () => {
+  let restoreSourceView;
+  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); });
   test('the exact v11 tuple cites the genuine native setter and only promotes the unit preference facet', () => {
     const report = auditWriterDispositions({ options: V11_OPTIONS });
     const bindings = computeSourceContractBindings(V11_OPTIONS);

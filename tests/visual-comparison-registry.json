@@ -180,6 +180,12 @@
     "surface": "style-guide"
   },
   {
+    "caseId": "visual:style-guide:keeper-care",
+    "specFile": "tests/visual/keeper-ai-care-profiles.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
     "caseId": "visual:arcadia-browser:dashboard",
     "specFile": "tests/arcadia-browser/arcadia-visual.spec.js",
     "commandId": "test-arcadia-visual",
