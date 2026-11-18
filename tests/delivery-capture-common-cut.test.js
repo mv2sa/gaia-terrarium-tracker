@@ -62,7 +62,23 @@ function withProbeTempRoot(operation) {
   }
 }
 
-function privateDatabaseCopy(snapshot, source) {
+function privateDatabaseCopy(snapshot, source, authSource) {
+  if (authSource) {
+    const authDirectory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    const authCopy = path.join(authDirectory, 'authority.db');
+    snapshot.fsImpl.copyFileSync(authSource, authCopy);
+    const authWal = `${authSource}-wal`;
+    if (snapshot.fsImpl.lstatSync(authWal)) snapshot.fsImpl.copyFileSync(authWal, `${authCopy}-wal`);
+    const authReader = new Database(authCopy, { readonly: true, fileMustExist: true });
+    try {
+      if (authReader.pragma('quick_check', { simple: true }) !== 'ok' || authReader.pragma('foreign_key_check').length) {
+        throw new Error('Auth private fixture copy failed native validation.');
+      }
+    } finally {
+      authReader.close();
+      snapshot.fsImpl.rmSync(authDirectory, { recursive: true, force: true });
+    }
+  }
   const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
   const destination = path.join(directory, 'authority.db');
   snapshot.fsImpl.copyFileSync(source, destination);
@@ -262,7 +278,7 @@ function copyAndCorruptPrivateAuthority(value) {
   let reader;
   try {
     snapshot = beginCommonSnapshot({ config: value.config, fsImpl: tracked.fsImpl, osImpl: tempOs });
-    const copy = privateDatabaseCopy(snapshot, value.sensorAuthorityDb);
+    const copy = privateDatabaseCopy(snapshot, value.sensorAuthorityDb, value.authDb);
     if (copy.walPresent) throw new Error('Corruption control requires a main-only private SQLite copy.');
     reader = new Database(copy.destination, { readonly: true, fileMustExist: true });
     const rootPage = reader.prepare("SELECT rootpage FROM sqlite_master WHERE name='sensor_node_credentials'").get().rootpage;
@@ -305,10 +321,10 @@ test('real SQLite offline fixture binds both WAL databases and every consumed in
     database: { committedRowsVisible: true,
       integrity: ['ok', 'ok'], foreignKeysClear: true, walGroups: [true, true] } });
   expect(capture.cut.configSha256).toBe(sha256(Buffer.from(expected.configJson)));
-  expect(capture.semantic).toMatchObject({ proofVersion: 2 });
+  expect(capture.semantic).toMatchObject({ proofVersion: 3 });
   expect(capture.semantic.semanticHash).toMatch(/^[a-f0-9]{64}$/);
   const fixedProbe = await runCurrentInlineProbe(value);
-  expect(fixedProbe).toMatchObject({ proofVersion: 2, readOnly: true, compatible: true,
+  expect(fixedProbe).toMatchObject({ proofVersion: 3, readOnly: true, compatible: true,
     migrationRequired: false, pending: false, marker: 'compatible', baseline: 'compatible', database: 'compatible' });
   expect(sourceState(value)).toEqual(before);
 });
@@ -456,7 +472,7 @@ test('a real active WAL writer control exposes committed rows and hides its unco
   let reader;
   try {
     snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
-    copy = privateDatabaseCopy(snapshot, value.sensorAuthorityDb);
+    copy = privateDatabaseCopy(snapshot, value.sensorAuthorityDb, value.authDb);
     reader = new Database(copy.destination, { readonly: true, fileMustExist: true });
     const committed = reader.prepare('SELECT credential_id FROM sensor_node_credentials WHERE credential_id=?')
       .get(expected.rows.authority.credentials[0].credentialId);
@@ -490,23 +506,41 @@ test('unknown private cleanup replacement refuses and never deletes the foreign 
   const value = fixture({ journalMode: 'DELETE' });
   bindExpectedGeneration(value);
   const tracked = trackedFs();
-  let snapshot;
+  let snapshot, cleanupArmed = false, cleanupChecks = 0, deleteAttempted = false;
+  tracked.fsImpl.lstatSync = (file, ...args) => {
+    if (cleanupArmed && file === ownedDirectory) cleanupChecks++;
+    return fs.lstatSync(file, ...args);
+  };
+  tracked.fsImpl.rmSync = (file, ...args) => {
+    if (file === ownedDirectory) deleteAttempted = true;
+    return fs.rmSync(file, ...args);
+  };
   let ownedDirectory;
   let movedDirectory;
   let foreignSentinel;
   let refusal;
   try {
     snapshot = beginCommonSnapshot({ config: value.config, fsImpl: tracked.fsImpl, osImpl: tempOs });
-    ownedDirectory = snapshot.fsImpl.mkdtempSync(tempPrefix);
-    const copy = path.join(ownedDirectory, 'authority.db');
-    snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, copy);
+    const privateCopy = privateDatabaseCopy(snapshot, value.sensorAuthorityDb, value.authDb);
+    const authorityReader = new Database(privateCopy.destination, { readonly: true, fileMustExist: true });
+    try {
+      if (authorityReader.pragma('quick_check', { simple: true }) !== 'ok' || authorityReader.pragma('foreign_key_check').length) {
+        throw new Error('Authority private fixture copy failed native validation.');
+      }
+    } finally { authorityReader.close(); }
+    ownedDirectory = privateCopy.directory;
     movedDirectory = `${ownedDirectory}.moved`;
     fs.renameSync(ownedDirectory, movedDirectory);
     fs.mkdirSync(ownedDirectory, { mode: 0o700 });
     foreignSentinel = path.join(ownedDirectory, 'foreign-sentinel');
     fs.writeFileSync(foreignSentinel, 'not-owned-by-the-capture');
-    try { snapshot.finish(); } catch (_) { refusal = boundedRefusal('OWNED_PRIVATE_CLEANUP_UNCERTAIN'); }
-    expect(refusal).toMatchObject({ code: 'DELIVERY_CAPTURE_REFUSED', reason: 'OWNED_PRIVATE_CLEANUP_UNCERTAIN' });
+    cleanupArmed = true;
+    const checksBeforeFinish = cleanupChecks;
+    try { snapshot.finish(); } catch (error) { refusal = error; }
+    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal.message).toBe('SQLite snapshot refused.');
+    expect(cleanupChecks).toBeGreaterThan(checksBeforeFinish);
+    expect(deleteAttempted).toBe(false);
     try { snapshot.close(); } catch (_) { /* Cleanup uncertainty remains visible; test-owned cleanup follows. */ }
     expect(fs.readFileSync(foreignSentinel, 'utf8')).toBe('not-owned-by-the-capture');
     expect(fs.existsSync(movedDirectory)).toBe(true);

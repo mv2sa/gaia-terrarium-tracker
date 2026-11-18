@@ -162,7 +162,7 @@ test('all deployment, backward, and recovery probe call sites bind their source/
   expect(sourceCalls.slice(beforeSourceRecovery)).toEqual(sourceLeg(sourceResume));
 });
 
-test.each([undefined, 1, 3])('legacy, missing, or unknown semantic proof version refuses at plan load before consumption: %s', async proofVersion => {
+test.each([undefined, 1, 2, 4])('legacy, missing, or old/unknown semantic proof version refuses at plan load before consumption: %s', async proofVersion => {
   const value = fixture(), input = await prepared(value);
   const planFile = path.join(value.stateDir, 'deployment-plan.json');
   const saved = JSON.parse(fs.readFileSync(planFile, 'utf8'));
@@ -233,7 +233,7 @@ test('rollback requires new explicit approval and backward proof after candidate
   expect(await value.api.recover({ ...input, mode: 'rollback' })).toMatchObject({ ok: false });
   value.state.proof = { database: 'incompatible' };
   expect(await value.api.approve(value.approval(input, 'image-rollback-app'))).toMatchObject({ ok: false, code: 'DEPLOY_COMPATIBILITY' });
-  value.state.proof = {};
+  value.state.proof = { proofVersion: 3 };
   const approval = await value.api.approve(value.approval(input, 'image-rollback-app'));
   expect(approval.ok).toBe(true);
   expect(await value.api.recover({ ...input, approvalId: approval.approvalId, mode: 'rollback' })).toMatchObject({ ok: true, phase: 'rolled-back' });
@@ -320,7 +320,9 @@ test.each(['rollback-intent', 'environment-restored', 'source-started'])('rollba
   expect(faulted).toBe(true);
   expect(await api.apply(input)).toMatchObject({ ok: false });
   const observed = value.journal();
-  if (boundary !== 'source-started') expect(await api.verify(input)).toMatchObject({ ok: false });
+  expect(await api.verify(input)).toMatchObject(boundary === 'source-started'
+    ? { ok: true, phase: 'rolled-back' }
+    : { ok: false });
   const approval = await api.approve(value.approval(input, 'image-resume-source'));
   expect(approval).toMatchObject({ ok: true });
   expect(await api.recover({ ...input, approvalId: approval.approvalId, mode: 'resume-source' })).toMatchObject({ ok: true, phase: 'rolled-back' });
@@ -380,7 +382,7 @@ test('recovery authorization is bound to exact observed journal/environment/runt
   expect(approval.ok).toBe(true);
   value.state.proof = { baseline: 'unknown' };
   expect(await value.api.recover({ ...input, approvalId: approval.approvalId, mode: 'resume-source' })).toMatchObject({ ok: false, code: 'DEPLOY_COMPATIBILITY' });
-  value.state.proof = {};
+  value.state.proof = { proofVersion: 3 };
   fs.appendFileSync(value.envFile, '# changed bytes\n');
   expect(await value.api.recover({ ...input, approvalId: approval.approvalId, mode: 'resume-source' })).toMatchObject({ ok: false });
   expect(value.calls.filter(call => call.argv.includes('up'))).toHaveLength(1);
@@ -458,7 +460,7 @@ test.each([false, true])('approval retains original terminal evidence independen
   if (tamper) fs.appendFileSync(retained, ' ');
   const result = await value.api.apply({ ...value.key(planned), approvalId: approved.approvalId });
   expect(result.ok).toBe(!tamper);
-  if (tamper) expect(fs.readFileSync(value.envFile)).toEqual(value.before);
+  expect(fs.readFileSync(value.envFile)).toEqual(tamper ? value.before : replaceImage(value.before, value.target.ref));
 });
 
 test('mutation intent and spent approval are durable before a failing environment replacement', async () => {

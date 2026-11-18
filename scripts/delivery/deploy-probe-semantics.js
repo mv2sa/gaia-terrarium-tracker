@@ -1,7 +1,7 @@
 'use strict';
 
-const PROOF_VERSION = 2;
-const SEMANTIC_DOMAIN = 'gaia-deployment-startup-semantic-proof-v2';
+const PROOF_VERSION = 3;
+const SEMANTIC_DOMAIN = 'gaia-deployment-startup-semantic-proof-v3';
 
 function createSemanticEvidence(result, marker, cryptoImpl = require('crypto')) {
   const fail = () => { throw new Error('Startup semantic proof is invalid.'); };

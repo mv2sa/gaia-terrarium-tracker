@@ -72,6 +72,9 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
   let copiedBytes = 0;
   let copiedFiles = 0;
   let closed = false;
+  let sealed = false;
+  let acquisitionFailed = false;
+  const groupPlans = new Map();
 
   const bigint = value => typeof value === 'bigint';
   const canonicalAbsolute = value => typeof value === 'string' && pathImpl.isAbsolute(value) && pathImpl.resolve(value) === value;
@@ -238,7 +241,7 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     sidecar.baseline = shmRecord(stat);
     return sidecar;
   }
-  function assertFile(entry, onFailure) {
+  function assertFile(entry, onFailure, { sealedSnapshot = false } = {}) {
     const role = entry.role || 'unknown';
     assertParent(parents.get(pathImpl.dirname(entry.path)), onFailure);
     const pathStat = lstat(entry.path, onFailure, role);
@@ -251,9 +254,16 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     assertRegular(pathStat, onFailure, role);
     assertRegular(fdStat, onFailure, role);
     const pathRecord = metadataRecord(() => fullRecord(pathStat), onFailure, role);
-    assertRecordMatches(pathRecord, entry.baseline, onFailure, role);
     const fdRecord = metadataRecord(() => fullRecord(fdStat), onFailure, role);
-    assertRecordMatches(fdRecord, entry.baseline, onFailure, role);
+    if (sealedSnapshot) {
+      const structural = record => ({ dev: record.dev, ino: record.ino, type: record.type, mode: record.mode,
+        uid: record.uid, gid: record.gid, nlink: record.nlink });
+      assertRecordMatches(structural(pathRecord), structural(entry.baseline), onFailure, role);
+      assertRecordMatches(structural(fdRecord), structural(entry.baseline), onFailure, role);
+    } else {
+      assertRecordMatches(pathRecord, entry.baseline, onFailure, role);
+      assertRecordMatches(fdRecord, entry.baseline, onFailure, role);
+    }
   }
   function assertSidecar(sidecar, onFailure) {
     const role = sidecar.role || 'unknown';
@@ -268,12 +278,34 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     const currentRecord = metadataRecord(() => shmRecord(current), onFailure, role);
     assertRecordMatches(currentRecord, sidecar.baseline, onFailure, role);
   }
-  function verifyAll(onFailure) {
+  function verifyAll(onFailure, options) {
     elapsed(onFailure);
     for (const parent of parents.values()) assertParent(parent, onFailure);
-    for (const entry of inputs.values()) assertFile(entry, onFailure);
+    for (const entry of inputs.values()) assertFile(entry, onFailure, options);
     for (const sidecar of sidecars.values()) assertSidecar(sidecar, onFailure);
     elapsed(onFailure);
+  }
+  function verifyWithDiagnostic(options) {
+    let failureDetails = null;
+    const rememberFailure = (reason, role) => { if (!failureDetails) failureDetails = { reason, role }; };
+    try { verifyAll(rememberFailure, options); }
+    catch (error) {
+      const details = failureDetails || { reason: 'observation-failed', role: 'unknown' };
+      attachSnapshotTag(error, 'deliverySnapshotFailureReason', details.reason);
+      attachSnapshotTag(error, 'deliverySnapshotInputRole', details.role);
+      attachSnapshotTag(error, 'deliverySnapshotFailureStage', 'final-verification');
+      throw error;
+    }
+  }
+  function allCopiesComplete() {
+    return [...groupPlans.values()].every(plan => plan.copied.size === plan.expected.size);
+  }
+  function sealAcquisition() {
+    if (sealed) return;
+    if (acquisitionFailed || !allCopiesComplete()) refuse();
+    try { verifyWithDiagnostic(); }
+    catch (error) { acquisitionFailed = true; throw error; }
+    sealed = true;
   }
 
   function safeTempRoot() {
@@ -336,11 +368,15 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
   }
   function copyPinned(entry, destination, temp) {
     const name = pathImpl.basename(destination);
+    const plan = groupPlans.get(entry.group);
+    if (sealed || acquisitionFailed || !plan || !entry.present || !plan.expected.has(entry.path) ||
+        plan.copied.has(entry.path) || (plan.directory && plan.directory !== temp)) refuse();
     if (entry.kind === 'main') {
       if (name !== 'authority.db' || temp.copiedMain || temp.copiedWal) refuse();
     } else if (name !== 'authority.db-wal' || !temp.copiedMain || temp.copiedWal) refuse();
     if (temp.group && temp.group !== entry.group) refuse();
     temp.group = entry.group;
+    plan.directory = temp;
     assertPrivateDirectory(temp);
     if (lstat(destination)) refuse();
     const size = Number(entry.baseline.size);
@@ -385,6 +421,8 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
       if (outputFd !== undefined) fsImpl.closeSync(outputFd);
     }
     assertPrivateDirectory(temp);
+    plan.copied.add(entry.path);
+    if (allCopiesComplete()) sealAcquisition();
   }
 
   function canonicalLookup(file) {
@@ -416,15 +454,23 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
         return Reflect.apply(target.lstatSync, target, [file, ...args]);
       };
       if (key === 'copyFileSync') return (source, destination) => {
-        const entry = inputs.get(source);
-        if (!entry || !entry.present || !entry.fd || !canonicalAbsolute(destination)) refuse();
-        const temp = tempDirs.get(pathImpl.dirname(destination));
-        if (!temp || temp.removed || !['main', 'wal'].includes(entry.kind)) refuse();
-        return copyPinned(entry, destination, temp);
+        try {
+          const entry = inputs.get(source);
+          if (!entry || !entry.present || !entry.fd || !canonicalAbsolute(destination)) refuse();
+          const temp = tempDirs.get(pathImpl.dirname(destination));
+          if (!temp || temp.removed || !['main', 'wal'].includes(entry.kind)) refuse();
+          return copyPinned(entry, destination, temp);
+        } catch (error) {
+          acquisitionFailed = true;
+          throw error;
+        }
       };
       if (key === 'mkdtempSync') return (prefix, ...args) => {
         const expected = pathImpl.join(tempRoot, 'evergreen-sqlite-probe-');
-        if (prefix !== expected || parents.get(tempRoot)?.namespace) refuse();
+        if (sealed || acquisitionFailed || prefix !== expected || parents.get(tempRoot)?.namespace) {
+          acquisitionFailed = true;
+          refuse();
+        }
         const directoryPath = Reflect.apply(target.mkdtempSync, target, [prefix, ...args]);
         return registerPrivateDirectory(directoryPath).path;
       };
@@ -484,27 +530,39 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
     if (presentFiles.length > maxInputFiles || total > BigInt(maxInputBytes) ||
         [...parents.values()].some(parent => parent.namespace && parent.anchor === tempRoot)) refuse();
     verifyAll();
+    for (const group of ['auth', 'authority']) {
+      const expected = new Set([...inputs.values()].filter(entry => entry.group === group && entry.present)
+        .map(entry => entry.path));
+      groupPlans.set(group, { expected, copied: new Set(), directory: null });
+    }
+    if (allCopiesComplete()) sealAcquisition();
     const fsProxy = createProxy();
     return {
       fsImpl: fsProxy,
-      isPrivateDatabase,
+      isPrivateDatabase(file) {
+        if (!isPrivateDatabase(file)) return false;
+        const temp = tempDirs.get(pathImpl.dirname(file));
+        const plan = groupPlans.get(temp?.group);
+        return Boolean(plan && plan.directory === temp && plan.copied.size === plan.expected.size);
+      },
       finish() {
-        if (closed) refuse();
-        cleanupPrivateDirectories();
-        let failureDetails = null;
-        const rememberFailure = (reason, role) => { if (!failureDetails) failureDetails = { reason, role }; };
-        try { verifyAll(rememberFailure); }
-        catch (error) {
-          const details = failureDetails || { reason: 'observation-failed', role: 'unknown' };
-          attachSnapshotTag(error, 'deliverySnapshotFailureReason', details.reason);
-          attachSnapshotTag(error, 'deliverySnapshotInputRole', details.role);
-          attachSnapshotTag(error, 'deliverySnapshotFailureStage', 'final-verification');
+        if (closed || acquisitionFailed) refuse();
+        try {
+          if (!sealed && allCopiesComplete()) sealAcquisition();
+          if (!sealed) refuse();
+          cleanupPrivateDirectories();
+          verifyWithDiagnostic({ sealedSnapshot: true });
+          closeDescriptors();
+          closed = true;
+        } catch (error) {
+          acquisitionFailed = true;
           throw error;
         }
-        closeDescriptors();
-        closed = true;
       },
-      close
+      close() {
+        try { close(); }
+        catch (error) { acquisitionFailed = true; throw error; }
+      }
     };
   } catch (error) {
     try { close(); } catch (_) { /* No proof can escape a failed snapshot. */ }

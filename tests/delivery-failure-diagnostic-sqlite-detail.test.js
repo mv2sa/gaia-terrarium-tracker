@@ -21,6 +21,7 @@ const { safeResult } = require('../scripts/delivery/cli-results');
 const RUN_ID = '12345678-1234-4234-8234-123456789abc';
 const roots = [];
 const tempOs = { tmpdir: () => '/tmp' };
+const tempPrefix = '/tmp/evergreen-sqlite-probe-';
 
 afterEach(() => roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true })));
 
@@ -113,6 +114,24 @@ function finalVerificationFailure(snapshot) {
   return null;
 }
 
+function beginCompleteSnapshot(value, options = {}) {
+  const snapshot = beginCommonSnapshot({ config: value.config, ...options });
+  try {
+    for (const source of [value.authDb, value.authorityDb]) {
+      const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+      const destination = path.join(directory, 'authority.db');
+      snapshot.fsImpl.copyFileSync(source, destination);
+      const wal = `${source}-wal`;
+      if (snapshot.fsImpl.lstatSync(wal)) snapshot.fsImpl.copyFileSync(wal, `${destination}-wal`);
+      if (source === value.authDb) snapshot.fsImpl.rmSync(directory, { recursive: true, force: true });
+    }
+    return snapshot;
+  } catch (error) {
+    try { snapshot.close(); } catch (_) { /* Preserve the primary fixture failure. */ }
+    throw error;
+  }
+}
+
 function expectSnapshotDiagnostic(error, reason, role) {
   expect(error).toBeInstanceOf(Error);
   expect(error.message).toBe('SQLite snapshot refused.');
@@ -171,7 +190,7 @@ test('legacy SQLite markers normalize to unknown and detailed child legs must ma
   expect(sqliteFailureFromChildOutput(`${SQLITE_FAILURE_PREFIX}${'x'.repeat(4097)}`, { runId: RUN_ID, status })).toBeNull();
 });
 
-test('final snapshot verification tags the first changed predicate without changing its refusal', () => {
+test('sealed verification ignores live content size changes after acquisition', () => {
   const value = snapshotFixture();
   const injected = Object.create(fs);
   let armed = false;
@@ -185,17 +204,10 @@ test('final snapshot verification tags the first changed predicate without chang
 
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: injected, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: injected, osImpl: tempOs });
     armed = true;
-    let failure;
-    try { snapshot.finish(); } catch (error) { failure = error; }
-    expect(failure).toBeInstanceOf(Error);
-    expect(failure.message).toBe('SQLite snapshot refused.');
-    expect(errorTag(failure, 'deliverySnapshotFailureStage')).toBe('final-verification');
-    expect(errorTag(failure, 'deliverySnapshotFailureReason')).toBe('metadata-size-mismatch');
-    expect(errorTag(failure, 'deliverySnapshotInputRole')).toBe('auth-main');
-    expect(Object.keys(failure)).not.toContain('deliverySnapshotFailureReason');
-    expect(observedInputs).toEqual([value.authDb]);
+    expect(() => snapshot.finish()).not.toThrow();
+    expect(observedInputs).toContain(value.authDb);
   } finally {
     snapshot?.close();
   }
@@ -204,9 +216,6 @@ test('final snapshot verification tags the first changed predicate without chang
 test.each([
   ['device on auth main', 'authDb', 'metadata-dev-mismatch', 'auth-main', stat => ({ dev: stat.dev + 1n })],
   ['inode on auth WAL', 'authWal', 'metadata-ino-mismatch', 'auth-wal', stat => ({ ino: stat.ino + 1n })],
-  ['size on authority main', 'authorityDb', 'metadata-size-mismatch', 'authority-main', stat => ({ size: stat.size + 1n })],
-  ['mtime on authority WAL', 'authorityWal', 'metadata-mtime-mismatch', 'authority-wal', stat => ({ mtimeNs: stat.mtimeNs + 1n })],
-  ['ctime on auth main', 'authDb', 'metadata-ctime-mismatch', 'auth-main', stat => ({ ctimeNs: stat.ctimeNs + 1n })],
   ['mode on authority main', 'authorityDb', 'metadata-mode-mismatch', 'authority-main', stat => ({ mode: stat.mode ^ 0o100n })],
   ['uid on auth WAL', 'authWal', 'metadata-uid-mismatch', 'auth-wal', stat => ({ uid: stat.uid + 1n })],
   ['gid on authority WAL', 'authorityWal', 'metadata-gid-mismatch', 'authority-wal', stat => ({ gid: stat.gid + 1n })],
@@ -221,11 +230,33 @@ test.each([
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), reason, role);
     expect(overlay.touched).toEqual([target]);
     expect(fs.readFileSync(target)).toEqual(before);
+  } finally {
+    snapshot?.close();
+  }
+});
+
+test.each([
+  ['size', 'authDb', stat => ({ size: stat.size + 1n })],
+  ['mtime', 'authorityWal', stat => ({ mtimeNs: stat.mtimeNs + 1n })],
+  ['ctime', 'authDb', stat => ({ ctimeNs: stat.ctimeNs + 1n })]
+])('post-seal live %s changes do not invalidate the coherent private copy', (_label, targetKey, change) => {
+  const value = snapshotFixture();
+  const target = value[targetKey];
+  const overlay = lstatOverlay(target, options => {
+    const stat = fs.lstatSync(target, options);
+    return cloneStat(stat, change(stat));
+  });
+  let snapshot;
+  try {
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
+    overlay.arm();
+    expect(() => snapshot.finish()).not.toThrow();
+    expect(overlay.touched).toContain(target);
   } finally {
     snapshot?.close();
   }
@@ -240,7 +271,7 @@ test('invalid input metadata and changed file type receive fixed reasons without
   });
   let invalidSnapshot;
   try {
-    invalidSnapshot = beginCommonSnapshot({ config: invalid.config, fsImpl: invalidOverlay.fsImpl, osImpl: tempOs });
+    invalidSnapshot = beginCompleteSnapshot(invalid, { fsImpl: invalidOverlay.fsImpl, osImpl: tempOs });
     invalidOverlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(invalidSnapshot), 'metadata-invalid', 'auth-main');
     expect(fs.readFileSync(invalid.authDb)).toEqual(invalidBytes);
@@ -253,7 +284,7 @@ test('invalid input metadata and changed file type receive fixed reasons without
   const typedOverlay = lstatOverlay(typed.authDb, options => fs.lstatSync(typed.authDir, options));
   let typedSnapshot;
   try {
-    typedSnapshot = beginCommonSnapshot({ config: typed.config, fsImpl: typedOverlay.fsImpl, osImpl: tempOs });
+    typedSnapshot = beginCompleteSnapshot(typed, { fsImpl: typedOverlay.fsImpl, osImpl: tempOs });
     typedOverlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(typedSnapshot), 'type-mismatch', 'auth-main');
     expect(fs.readFileSync(typed.authDb)).toEqual(typedBytes);
@@ -274,7 +305,7 @@ test.each([
   const overlay = lstatOverlay(sidecar, options => fs.lstatSync(witness, options));
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), 'presence-mismatch', role);
     expect(overlay.touched).toEqual([sidecar]);
@@ -291,7 +322,7 @@ test('a disappeared main input is attributed as a presence mismatch without dele
   const overlay = lstatOverlay(value.authorityDb, () => { const error = new Error('synthetic absence'); error.code = 'ENOENT'; throw error; });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), 'presence-mismatch', 'authority-main');
     expect(overlay.touched).toEqual([value.authorityDb]);
@@ -314,7 +345,7 @@ test.each([
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     const reason = role === 'auth-parent' ? 'metadata-size-mismatch'
       : role === 'authority-parent' ? 'metadata-gid-mismatch' : 'metadata-mode-mismatch';
@@ -333,7 +364,7 @@ test('scratch ancestor metadata is attributed without consulting a path-derived 
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), 'metadata-gid-mismatch', 'scratch-parent');
     expect(overlay.touched).toEqual(['/tmp']);
@@ -356,7 +387,7 @@ test('a canonical parent path change is diagnosed before reading any input', () 
   };
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: injected, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: injected, osImpl: tempOs });
     armed = true;
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), 'canonical-path-mismatch', 'auth-parent');
     expect(changedPaths).toEqual([value.authDir]);
@@ -374,7 +405,7 @@ test.each([
   let reading = 0n;
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs, clock: () => reading, limits });
+    snapshot = beginCompleteSnapshot(value, { osImpl: tempOs, clock: () => reading, limits });
     reading = finalReading;
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), reason, 'unknown');
   } finally {
@@ -393,7 +424,7 @@ test('unexpected final observation errors retain their identity and receive only
   };
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: injected, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: injected, osImpl: tempOs });
     armed = true;
     const failure = finalVerificationFailure(snapshot);
     expect(failure).toBe(primary);
@@ -415,7 +446,7 @@ test('frozen observation errors cannot be replaced when diagnostic tags cannot b
   };
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: injected, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: injected, osImpl: tempOs });
     armed = true;
     const failure = finalVerificationFailure(snapshot);
     expect(failure).toBe(primary);
@@ -435,7 +466,7 @@ test('SHM size and timestamps remain outside the existing comparator', () => {
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expect(() => snapshot.finish()).not.toThrow();
     expect(overlay.touched).toEqual([value.authShm]);
@@ -458,7 +489,7 @@ test.each([
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), reason, role);
     expect(overlay.touched).toEqual([target]);
@@ -475,7 +506,7 @@ test('scratch-parent diagnostic role comes from the fixed scratch-root specifica
   });
   let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, fsImpl: overlay.fsImpl, osImpl: tempOs });
+    snapshot = beginCompleteSnapshot(value, { fsImpl: overlay.fsImpl, osImpl: tempOs });
     overlay.arm();
     expectSnapshotDiagnostic(finalVerificationFailure(snapshot), 'metadata-gid-mismatch', 'scratch-parent');
     expect(overlay.touched).toEqual(['/tmp']);

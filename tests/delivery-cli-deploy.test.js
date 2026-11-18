@@ -45,7 +45,7 @@ function fixture() {
       ports: [{ target: 3197, published: '3197', protocol: 'tcp' }], healthcheck: { test: ['CMD', 'node', '-e', 'const p=process.env.PORT;get(`/api/version/${p}`)'], interval: '30s', timeout: '5s', start_period: '20s', retries: 3 } } },
     networks: { default: { name: 'synthetic_default', driver: 'bridge', driver_opts: { 'com.docker.network.driver.mtu': '1280' } } } };
   }
-  const proof = identity => ({ proofVersion: 2, readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false, pending: false,
+  const proof = identity => ({ proofVersion: 3, readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false, pending: false,
     marker: 'compatible', baseline: 'compatible', database: 'compatible', dataFormat: 2, semanticHash: 'a'.repeat(64) });
   const run = jest.fn(async (command, argv) => {
     if (path.basename(command) === 'curl') return JSON.stringify({ version: running.version, revision: running.revision, appDataFormatVersion: 2 });

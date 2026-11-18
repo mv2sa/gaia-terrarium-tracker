@@ -181,6 +181,138 @@ test('read-only copy reconstructs private SHM from live main plus WAL and reads 
   }
 });
 
+test('a committed live write after the last physical copy does not invalidate its sealed private snapshot', () => {
+  const value = makeRoot({ auth: false, authorityWal: true });
+  let snapshot, reader;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    const rowsBeforeCopy = value.writer.prepare('SELECT COUNT(*) AS count FROM proof_rows').get().count;
+    const copy = copyGroup(snapshot, value.sensorAuthorityDb, true);
+    value.writer.prepare('INSERT INTO proof_rows(value) VALUES (?)').run('post-copy-commit');
+    reader = track(new Database(copy, { readonly: true, fileMustExist: true }));
+    expect(reader.prepare('SELECT COUNT(*) AS count FROM proof_rows').get().count).toBe(rowsBeforeCopy);
+    expect(reader.prepare('SELECT value FROM proof_rows WHERE value = ?').get('post-copy-commit')).toBeUndefined();
+    expect(reader.pragma('quick_check', { simple: true })).toBe('ok');
+    expect(reader.pragma('foreign_key_check')).toEqual([]);
+    reader.close(); reader = null;
+    expect(() => snapshot.finish()).not.toThrow();
+  } finally {
+    reader?.close();
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('a write to an already copied auth database refuses while the authority group is still pending', () => {
+  const value = makeRoot({ auth: true, authorityWal: false });
+  let snapshot, authWriter;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    copyGroup(snapshot, value.authDb, false);
+    authWriter = track(new Database(value.authDb));
+    authWriter.prepare('INSERT INTO proof_rows(value) VALUES (?)').run('auth-changed-before-seal');
+    authWriter.close(); authWriter = null;
+    const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    expect(() => snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, path.join(directory, 'authority.db'))).toThrow();
+  } finally {
+    authWriter?.close();
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('a native WAL commit during acquisition refuses with fixed seal diagnostics', () => {
+  const value = makeRoot({ auth: false, authorityWal: true });
+  let snapshot, mutated = false, failure;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs, hooks: {
+      onCopyChunk({ source, kind }) {
+        if (mutated || source !== value.sensorAuthorityDb || kind !== 'main') return;
+        mutated = true;
+        value.writer.prepare('INSERT INTO proof_rows(value) VALUES (?)').run('commit-during-acquisition');
+      }
+    } });
+    const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    const destination = path.join(directory, 'authority.db');
+    snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, destination);
+    try {
+      snapshot.fsImpl.copyFileSync(`${value.sensorAuthorityDb}-wal`, `${destination}-wal`);
+    } catch (error) { failure = error; }
+    expect(mutated).toBe(true);
+    expect(failure).toBeInstanceOf(Error);
+    expect(Object.getOwnPropertyDescriptor(failure, 'deliverySnapshotFailureStage')).toMatchObject({
+      value: 'final-verification', enumerable: false
+    });
+    expect(Object.getOwnPropertyDescriptor(failure, 'deliverySnapshotFailureReason')).toMatchObject({
+      value: 'metadata-size-mismatch', enumerable: false
+    });
+    expect(Object.getOwnPropertyDescriptor(failure, 'deliverySnapshotInputRole')).toMatchObject({
+      value: 'authority-wal', enumerable: false
+    });
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('incomplete acquisition remains poisoned after a required copy is attempted later', () => {
+  const missing = makeRoot({ auth: false });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: missing.config, osImpl: tempOs });
+    const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    expect(() => snapshot.finish()).toThrow();
+    expect(() => snapshot.fsImpl.copyFileSync(missing.sensorAuthorityDb, path.join(directory, 'authority.db'))).toThrow();
+  } finally {
+    snapshot?.close();
+    missing.writer?.close();
+  }
+});
+
+test('duplicate pre-seal group copy poisons acquisition while another required group is pending', () => {
+  const duplicate = makeRoot({ auth: true, authorityWal: false });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: duplicate.config, osImpl: tempOs });
+    const authDirectory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    const duplicateAuthDirectory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    const authorityDirectory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    snapshot.fsImpl.copyFileSync(duplicate.authDb, path.join(authDirectory, 'authority.db'));
+    expect(() => snapshot.fsImpl.copyFileSync(duplicate.authDb,
+      path.join(duplicateAuthDirectory, 'authority.db'))).toThrow();
+    expect(() => snapshot.fsImpl.copyFileSync(duplicate.sensorAuthorityDb,
+      path.join(authorityDirectory, 'authority.db'))).toThrow();
+    expect(() => snapshot.finish()).toThrow();
+  } finally {
+    snapshot?.close();
+    duplicate.writer?.close();
+  }
+});
+
+test('post-seal private-directory creation is explicitly refused', () => {
+  const value = makeRoot({ auth: false });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    copyGroup(snapshot, value.sensorAuthorityDb, false);
+    expect(() => snapshot.fsImpl.mkdtempSync(tempPrefix)).toThrow('SQLite snapshot refused.');
+    expect(() => snapshot.finish()).toThrow('SQLite snapshot refused.');
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('zero present SQLite inputs seal only after their absent baseline has been verified', () => {
+  const value = makeRoot({ auth: false, authority: false });
+  value.config.authorityState = 'disabled';
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    expect(() => snapshot.finish()).not.toThrow();
+  } finally { snapshot?.close(); }
+});
+
 test('bounded copy drains short input reads and output writes without losing bytes', () => {
   const value = makeRoot({ auth: false, authorityWal: false });
   const expected = fs.readFileSync(value.sensorAuthorityDb), injected = Object.create(fs);
@@ -319,9 +451,36 @@ test('input namespace under the private scratch root refuses rather than weakeni
   }
 });
 
-test('only canonical private destinations are writable; direct live reads and sentinel aliases refuse', () => {
+test('direct reads of live databases refuse without poisoning unrelated attempts', () => {
   const value = makeRoot({ auth: false });
-  const sentinel = path.join(value.base, 'sentinel'); fs.writeFileSync(sentinel, 'keep', { mode: 0o600 });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    expect(() => snapshot.fsImpl.readFileSync(value.sensorAuthorityDb)).toThrow('SQLite snapshot refused.');
+    expect(() => snapshot.fsImpl.openSync(value.sensorAuthorityDb, fs.constants.O_RDONLY)).toThrow('SQLite snapshot refused.');
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('unexpected source is refused by the source allowlist on a fresh acquisition', () => {
+  const value = makeRoot({ auth: false });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    expect(() => snapshot.fsImpl.copyFileSync(path.join(value.base, 'unrelated'),
+      path.join(tempRoot, 'untrusted.db'))).toThrow('SQLite snapshot refused.');
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
+});
+
+test('a sentinel alias is refused as an unsafe private destination without deleting the sentinel', () => {
+  const value = makeRoot({ auth: false });
+  const sentinel = path.join(value.base, 'sentinel');
+  fs.writeFileSync(sentinel, 'keep', { mode: 0o600 });
   const injected = Object.create(fs);
   injected.mkdtempSync = prefix => {
     const directory = fs.mkdtempSync(prefix);
@@ -331,16 +490,27 @@ test('only canonical private destinations are writable; direct live reads and se
   let snapshot;
   try {
     snapshot = beginCommonSnapshot({ config: value.config, fsImpl: injected, osImpl: tempOs });
-    expect(() => snapshot.fsImpl.readFileSync(value.sensorAuthorityDb)).toThrow();
-    expect(() => snapshot.fsImpl.openSync(value.sensorAuthorityDb, fs.constants.O_RDONLY)).toThrow();
-    expect(() => snapshot.fsImpl.copyFileSync(path.join(value.base, 'unrelated'), path.join(tempRoot, 'untrusted.db'))).toThrow();
     const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
-    expect(() => snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, path.join(directory, 'authority.db'))).toThrow();
-    expect(() => snapshot.fsImpl.mkdtempSync(path.join(tempRoot, 'untrusted-'))).toThrow();
+    expect(() => snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, path.join(directory, 'authority.db')))
+      .toThrow('SQLite snapshot refused.');
   } finally {
-    snapshot?.close(); value.writer?.close();
+    snapshot?.close();
+    value.writer?.close();
   }
   expect(fs.readFileSync(sentinel, 'utf8')).toBe('keep');
+});
+
+test('an untrusted temp prefix is refused on a fresh acquisition', () => {
+  const value = makeRoot({ auth: false });
+  let snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
+    expect(() => snapshot.fsImpl.mkdtempSync(path.join(tempRoot, 'untrusted-')))
+      .toThrow('SQLite snapshot refused.');
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
 });
 
 test('read-only private destination refuses and leaves live SQLite bytes untouched', () => {
@@ -391,34 +561,30 @@ test('descriptor-close failure prevents completion and still closes the remainin
   expect(liveInputs(value)).toEqual(before);
 });
 
-test('finish tags only final revalidation failure and close completes remaining owned cleanup', () => {
+test('post-seal source replacement fails final structural revalidation and close completes cleanup', () => {
   const value = makeRoot({ auth: false }), before = liveInputs(value);
-  let mutated = false, snapshot;
+  let snapshot;
   try {
-    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs, hooks: {
-      onCopyChunk({ source, kind }) {
-        if (mutated || source !== value.sensorAuthorityDb || kind !== 'main') return;
-        mutated = true;
-        fs.appendFileSync(value.sensorAuthorityDb, Buffer.from('final-fence-drift'));
-      }
-    } });
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs });
     const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
     const copy = path.join(directory, 'authority.db');
     snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, copy);
+    const replacement = `${value.sensorAuthorityDb}.replacement`;
+    fs.copyFileSync(value.sensorAuthorityDb, replacement);
+    fs.renameSync(replacement, value.sensorAuthorityDb);
     let primary;
     try { snapshot.finish(); } catch (error) { primary = error; }
-    expect(mutated).toBe(true);
     expect(primary).toBeInstanceOf(Error);
     expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotFailureStage')).toMatchObject({
       value: 'final-verification',
       enumerable: false
     });
     expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotFailureReason')).toMatchObject({
-      value: 'metadata-size-mismatch',
+      value: 'metadata-mtime-mismatch',
       enumerable: false
     });
     expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotInputRole')).toMatchObject({
-      value: 'authority-main',
+      value: 'authority-parent',
       enumerable: false
     });
     expect(() => snapshot.close()).not.toThrow();

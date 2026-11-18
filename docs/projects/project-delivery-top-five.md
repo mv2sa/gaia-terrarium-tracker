@@ -1,12 +1,12 @@
 ---
 project: "Delivery Safety and Closeout"
 description: "Independent closeout and safer, deterministic delivery admission and capture."
-status: complete
+status: active
 availability: "not-applicable"
-availability_note: "Reviewed tooling is source-merged and locally qualified; no application or image deployment is claimed."
-current: "Five fixes are source-merged and fully gated; registered native source provenance supports the independent closeout checker."
-next: "No further implementation; retain evidence and scope optional platform qualification and all held operations separately."
-updated: "2026-11-06"
+availability_note: "Earlier safety tooling remains merged; the approved v3 capture repair is in progress, not deployed."
+current: "V3 acquisition sealing passes independent focused, native WAL and previous/target-image engine checks; live delivery remains separate."
+next: "Deliver reviewed v3 tooling with exact full-gate evidence, then complete the separately approved app rollout."
+updated: "2026-11-18"
 ---
 
 # Delivery Safety and Closeout
@@ -475,3 +475,91 @@ container execution and ARM remain unqualified by these native fixtures. Allocat
 observational and fail-closed, not orphan reclamation or guaranteed progress under continuous writes.
 All deferred work, old unknown outcomes, receipts, approvals, unrelated worktrees and the primary
 splash-test edit remain preserved; source delivery does not lift their operational holds.
+
+## Approved acquisition-seal repair — 2026-11-18
+
+The earlier five-fix delivery above remains complete. Two later source-image compatibility attempts
+refused at final SQLite revalidation because authority WAL mtime changed across the capture/validation
+interval. That diagnostic does not identify the writer or establish corruption or target incompatibility.
+No successful deployment plan or app rollout resulted; the existing 3.16.26 app remains healthy.
+
+The Owner explicitly authorizes a bounded reviewed repair and separately approves the precise v3
+contract in the [feature reference](../features/deployment-semantic-proof.md): retain one common
+unchanged interval through every required main/WAL copy, revalidate and seal at the last required
+copy, then permit later live content-metadata changes while fully validating private copies.
+Retain structural/namespace/permission, integrity/schema, pending/migration, image/runtime/mount,
+approval and rollback guards. This is a material physical-stability/freshness change from v2,
+not evidence that the original collector failed its contract or permission to reuse old plans.
+
+The repair preserves sequential auth/authority private storage within the existing fixed scratch
+budget. It does not open live databases through SQLite, pause ingestion, checkpoint/delete sidecars,
+rewrite data or retry capture automatically. Writes overlapping acquisition still refuse;
+continuous-write progress and global transactions across unrelated inputs are not promised.
+
+One isolated lane starts at `21daff34b8c39166dfc9a438ba8979af47a7d875`. Official per-checkout
+dependencies, toolset and hooks are prepared. The integration owner's unchanged six-suite diagnostic
+baseline exits 0: **179 cases pass; seven opt-in engine cases remain skipped**, five suites pass and
+one engine suite is skipped. This is not engine, coverage or full-gate acceptance. Resource admission
+passes with sufficient observed SSD capacity; unknown quota visibility remains an explicit limitation.
+
+Implementation must causally distinguish a real committed post-seal write from the same pre-seal
+cut, including auth mutation while authority acquisition is incomplete. Preserve negative corruption,
+checkpoint/replacement, missing/duplicate copy, pending-state, migration and uncertain-cleanup controls.
+Independent data-integrity review and one exact integrated full local gate precede source delivery.
+Real older-image inline execution remains separate from host-native seam evidence. Existing verified
+3.16.27 images can remain the target if the repair changes only deployment tooling; fresh exact native
+planning, operational review and Owner approval still precede any app apply. All unrelated holds,
+historical failures, source receipts, images and rollback evidence remain preserved.
+
+### First v3 implementation reconciliation
+
+The integration owner's independent six-suite rerun rejects the first candidate: **182 cases pass,
+two fail and seven opt-in cases remain skipped**. The two failures are fixture setup performed
+after acquisition was deliberately poisoned or sealed. A separate recovery-fence selection fails
+all three cases before its intended boundary because a shared fixture still emits v2 proofs.
+Single-file v3 overrides also let some negative tests refuse for the wrong reason.
+
+Independent read-only review finds no material integrity defect in the inspected acquisition seal,
+but requires causal fixture corrections, a shared v3 default and a completed-seal cleanup-refusal
+control. Explicit touched-file hygiene also reports two conditional-assertion findings; their
+presence in the base is not acceptance of the repaired test artifact.
+
+A separate native disposable WAL control confirms that an acquisition-time commit still refuses,
+but its new seal-time failure omits the previous bounded stage/reason/role diagnostics. Correct that
+projection without weakening refusal, preserve primary-error handling, and test the actual commit.
+The first candidate and failed evidence remain retained. Earlier passing logs do not establish
+acceptance of its final bytes. Bounded corrections and independent revalidation precede engine
+qualification, the exact full gate or any production operation.
+
+### Corrected v3 component acceptance
+
+The corrected source and test bytes are independently rehashed against the final before/after
+manifest. The integration owner's reruns exit 0: **191 cases pass with seven opt-in skips** in the
+six-suite selection, followed by **47 passing CLI, mount and recovery-fence cases**. All changed
+JavaScript lint, explicit test hygiene, size, complexity, architecture, dead-code and whitespace
+checks pass. No blanket exclusion, negative-assertion removal or grandfathered hygiene finding is used.
+
+Independent review approves the corrected actual artifacts with no material findings. Phase-specific
+fixtures now reach the intended boundaries, the shared default is v3, and the cleanup refusal has an
+observed cleanup-inspection witness without deleting foreign resources. The integration owner
+separately verifies native committed WAL controls: an acquisition-time commit refuses with bounded
+stage/reason/role diagnostics; a post-seal commit succeeds while the private result retains the
+earlier coherent rows and passes integrity checking.
+
+These are component diagnostics and code review, not a full receipt or production acceptance.
+Opt-in disposable engine qualification against the locally cached previous and target application
+images is the next evidence boundary; the seven ordinary skips do not establish that result.
+
+### Previous/target-image engine qualification
+
+The integration owner explicitly runs the existing disposable engine suite: **seven cases pass**,
+exit 0. It exercises the fixed probe, native descriptor handling, activation/verification,
+mount/ACL drift and interrupted recovery controls against cached 3.16.26 and 3.16.27 application
+images. Synthetic fixtures, isolated loopback ports and token-labeled resources are used; there is
+no production-data mount, registry publication, image build/pull or production activation.
+
+Owned fixture scratch and the run's disposable resources are cleaned. Unrelated prior engine
+containers and networks remain untouched. The native committed-WAL controls above remain distinct
+from this application-image lifecycle evidence; neither is an ARM or production rollout claim.
+The source/test hashes remain unchanged after qualification. Final integrated local acceptance and
+receipt-bound source review are still required before publishing this repair.

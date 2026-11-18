@@ -65,7 +65,7 @@ function fixture(options = {}) {
   const local = identity => ({ Id: state.indexAsImage ? identity.index : identity.config, Os: 'linux', Architecture: 'amd64', RepoDigests: [identity.ref],
     Descriptor: state.indexAsImage ? { Digest: identity.index, MediaType: 'application/vnd.oci.image.index.v1+json' } : { Digest: identity.child, MediaType: media }, Config: { Env: ['APP_DATA_FORMAT_VERSION=2'], Labels: {
       'org.opencontainers.image.version': identity.version, 'org.opencontainers.image.revision': identity.revision } } });
-  const proof = identity => ({ proofVersion: 2, readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false, pending: false,
+  const proof = identity => ({ proofVersion: 3, readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false, pending: false,
     marker: 'compatible', baseline: 'compatible', database: 'compatible', dataFormat: 2, semanticHash: 'a'.repeat(64), ...state.proof });
   const probeInstallation = async ({ identity }) => { probes.push(identity); return proof(identity); };
   async function run(command, argv, childOptions) {
