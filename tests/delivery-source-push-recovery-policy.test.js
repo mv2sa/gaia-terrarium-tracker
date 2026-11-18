@@ -390,4 +390,33 @@ describe('source push recovery pure policy', () => {
     const approval = policy.parseApproval(policy.canonicalBytes(approvalFor(plan)));
     expect(() => policy.validateApproval(approval)).toThrow();
   });
+
+  test('parses exact closeout-v2 plan and approval while preserving v1 digest domains', () => {
+    const legacy = makePlan();
+    expect(policy.parsePlan(policy.canonicalBytes(legacy)).planId).toBe(legacy.planId);
+    const plan = makePlan();
+    plan.version = 2;
+    plan.scope = 'terminated-ambiguous-push-closeout-v2';
+    plan.createdAt = 100000;
+    plan.expiresAt = plan.createdAt + 600000;
+    plan.predecessor.acceptanceIdentity = {
+      runId: 'old-run', fingerprint: hash('a'), candidateTree: plan.predecessor.raw.files[0].sha256.slice(0, 40),
+      comparisonBase: plan.predecessor.raw.files[1].sha256.slice(0, 40), policy: 'project-closeout-v2', receiptId: hash('b')
+    };
+    plan.successor.acceptance = { runId: 'new-run', fingerprint: hash('c'), candidateTree: plan.successor.pin.tree,
+      comparisonBase: plan.successor.pin.baseOid, policy: 'project-closeout-v2', receiptId: hash('d') };
+    plan.planId = policy.domainHash('source-push-recovery-plan-v2', omit(plan, 'planId'));
+    const parsed = policy.parsePlan(policy.canonicalBytes(plan));
+    expect(policy.isCloseoutRecoveryPlan(parsed)).toBe(true);
+    expect(policy.semanticIntent(parsed)).toBe(policy.domainHash('source-push-recovery-intent-v2', omit(parsed, 'planId')));
+    const approval = { ...approvalFor(parsed), version: 2 };
+    const bytes = policy.canonicalBytes(parsed);
+    approval.planFileSha256 = digest(bytes);
+    expect(policy.validateApproval(policy.parseApproval(policy.canonicalBytes(approval)), { plan: parsed,
+      planFileSha256: digest(bytes), now: parsed.createdAt + 200, bootId: parsed.bootId }).version).toBe(2);
+    const wrong = { ...plan, successor: { ...plan.successor,
+      acceptance: { ...plan.successor.acceptance, policy: 'admin-v1' } } };
+    wrong.planId = policy.domainHash('source-push-recovery-plan-v2', omit(wrong, 'planId'));
+    expect(() => policy.parsePlan(policy.canonicalBytes(wrong))).toThrow();
+  });
 });

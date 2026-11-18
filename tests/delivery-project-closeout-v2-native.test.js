@@ -32,6 +32,7 @@ const { makeEvidenceBoundCapture, createProjectCloseoutFixture, sha256 } =
   require('./helpers/delivery-project-closeout-v2');
 const { closeoutFixtureSourceFiles } = require('./helpers/delivery-project-closeout-v2-source');
 const { runScenario: runOwnedScenario } = require('./helpers/delivery-project-closeout-v2-isolation');
+const { exerciseDisconnectedCloseout, packageFixtureReview } = require('./helpers/delivery-project-closeout-v2-reconnect');
 
 jest.setTimeout(300000);
 
@@ -470,6 +471,43 @@ describe('project-closeout-v2 native public and hook composition', () => {
     })).toThrow(/writable/);
     expect(fs.statSync(unsafeScratch).mode & 0o777).toBe(0o772);
   }));
+
+  test('reconnects after both interruption cuts and authorizes one typed successor', async () =>
+    runScenario('closeout-reconnect', async isolation => {
+      const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
+      const toolRoot = closeoutProfileRoot(sourceRoot);
+      fixture = await createProjectCloseoutFixture({ sourceRoot, sourceFiles: closeoutFixtureSourceFiles(sourceRoot),
+        rootParent: isolation.rootParent });
+      const candidate = fixture.commitCloseout();
+      isolation.phase('publicvalidation');
+      const tools = resolveGateToolset({ cwd: toolRoot, toolRoot: defaultToolRoot(toolRoot), readOnly: true });
+      const runSnapshot = isolation.createDeliverySupervision();
+      // Reuse the qualified toolset within this owned diagnostic. The real snapshot still
+      // runs the exact six commands and verifies its candidate and dependency copies.
+      const workerPath = require.resolve('./helpers/delivery-project-closeout-v2-worker');
+      const remoteFile = path.join(fixture.rootDir, 'reconnect-base.json');
+      writeRemoteFixture(remoteFile, fixture.sourceCommit);
+      const issued = await runDelivery(['admin', 'validate', '--cwd', fixture.repoDir, '--class', ACCEPTANCE_CLASS,
+        '--scratch-parent', fixture.rootDir], { createSupervision: runSnapshot,
+        fork: (_entry, args, options) => fork(workerPath, args, { ...options, env: { ...options.env,
+          PROJECT_CLOSEOUT_V2_REMOTE_FIXTURE: remoteFile, PROJECT_CLOSEOUT_V2_TOOLSET_REPO: toolRoot,
+          PROJECT_CLOSEOUT_V2_RECONNECT_CAPTURE: '1' } }) });
+      expect(issued).toMatchObject({ exitCode: 0, result: { commandCount: 6, fullRun: false, receiptPublished: false } });
+      const evidence = createProjectCloseoutStore({ commonDir: fixture.commonDir }).readEvidence(issued.result.evidenceId);
+      expect(evidence.commands).toEqual(COMMANDS);
+      isolation.phase('Husky');
+      const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+      await prepareCheckout({ cwd: fixture.repoDir, env: hookEnv, resolveToolset: () => tools });
+      const bareDir = path.join(fixture.rootDir, 'reconnect-origin.git');
+      fs.mkdirSync(bareDir, { mode: 0o700 });
+      runGit(bareDir, ['init', '--bare', '-b', 'master']);
+      fixture.git(['remote', 'set-url', '--push', 'origin', `file://${bareDir}`]);
+      const pin = { repo: evidence.repository, branch: 'master', head: candidate.head, tree: candidate.tree,
+        base: 'master', baseOid: candidate.base };
+      const review = packageFixtureReview({ fixture, pin, evidence });
+      isolation.phase('transport-review');
+      await exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies: tools.dependencyRoot });
+    }));
 
   test('snapshot runner restores its caller mask after an owned invocation', () => {
     const runner = require.resolve('../scripts/local-ci/snapshot-runner');

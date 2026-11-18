@@ -13,16 +13,18 @@ const id = () => crypto.randomBytes(16).toString('hex');
 const oid = value => value.repeat(40);
 const mkdirPrivate = directory => fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 
-function createTransitionFixture({ oldBranch = 'old-source', successorBranch = 'recovery-successor', unmerged = true } = {}) {
+function createTransitionFixture({ oldBranch = 'old-source', successorBranch = 'recovery-successor', unmerged = true,
+  closeout = false, fsImpl = fs } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-push-recovery-transition-'));
   const common = path.join(root, 'common'), checkout = path.join(root, 'checkout');
   const reviewDirectory = path.join(common, 'private-reviews'), inputDirectory = path.join(root, 'inputs');
   for (const directory of [common, checkout, reviewDirectory, inputDirectory]) mkdirPrivate(directory);
-  const journal = createSourceJournal({ commonDir: common });
+  const journal = createSourceJournal({ commonDir: common, fsImpl });
   const oldPin = { repo: 'example/recovery', head: oid('1'), tree: oid('2'), branch: oldBranch,
     base: 'main', baseOid: oid('3') };
+  const typed = closeout ? { policy: 'project-closeout-v2', receiptId: hash('successor-evidence') } : {};
   const oldAcceptance = { runId: 'old-run', fingerprint: hash('old-receipt'),
-    candidateTree: oldPin.tree, comparisonBase: oldPin.baseOid };
+    candidateTree: oldPin.tree, comparisonBase: oldPin.baseOid, ...typed };
   const oldHandle = journal.begin('push', oldPin, null, `old-request-${id()}`, oldAcceptance, {});
   oldHandle.intent();
   oldHandle.finish('unknown');
@@ -67,18 +69,20 @@ function createTransitionFixture({ oldBranch = 'old-source', successorBranch = '
     policyDigest: implementation.policyDigest
   });
   const createdAt = Date.now() - 5000;
-  const plan = { version: 1, kind: 'source-push-recovery-plan', scope: 'terminated-ambiguous-push-successor-v1',
+  const plan = { version: closeout ? 2 : 1, kind: 'source-push-recovery-plan',
+    scope: closeout ? 'terminated-ambiguous-push-closeout-v2' : 'terminated-ambiguous-push-successor-v1',
     planId: '', intentId: id(), createdAt, expiresAt: createdAt + 900000, bootId: owner.boot,
-    journal: inspected.journal, predecessor: inspected.predecessor, nativeProof,
+    journal: inspected.journal, predecessor: closeout ? { ...inspected.predecessor, acceptanceIdentity: oldAcceptance }
+      : inspected.predecessor, nativeProof,
     successor: { kind: 'push', pin, destinationRef: `refs/heads/${pin.branch}`, expectedRemoteOid: '0'.repeat(40),
       acceptance: { runId: 'successor-run', fingerprint: hash('successor acceptance'),
-        candidateTree: pin.tree, comparisonBase: pin.baseOid }, review },
+         candidateTree: pin.tree, comparisonBase: pin.baseOid, ...typed }, review },
     implementation, bootstrap: { unmerged, publicationHead: pin.head }, releasePolicy: 'verified-successor-only' };
-  plan.planId = domainHash('source-push-recovery-plan-v1', Object.fromEntries(
+  plan.planId = domainHash(`source-push-recovery-plan-v${plan.version}`, Object.fromEntries(
     Object.entries(plan).filter(([key]) => key !== 'planId')));
   const planBytes = canonicalBytes(plan);
   const approvalCreatedAt = createdAt + 1000;
-  const approval = { version: 1, kind: 'source-push-recovery-approval', scope: plan.scope,
+  const approval = { version: plan.version, kind: 'source-push-recovery-approval', scope: plan.scope,
     planId: plan.planId, planFileSha256: hash(planBytes), intentId: plan.intentId,
     owner: { identity: review.operatorIdentity, sessionId: descriptor.operatorSession, attested: true },
     createdAt: approvalCreatedAt, expiresAt: plan.expiresAt - 100,
@@ -105,13 +109,14 @@ function createTransitionFixture({ oldBranch = 'old-source', successorBranch = '
       mutate?.(phase);
       return { authorized: true, operationId: executionValue.operationId,
         requestIdentity: executionValue.requestIdentity, runId: plan.successor.acceptance.runId,
-        fingerprint: plan.successor.acceptance.fingerprint };
+         fingerprint: plan.successor.acceptance.fingerprint, ...typed };
     };
   }
   function verifyCurrent() {
     return { predecessor: journal.inspectCurrentPush(predecessorId), proof: nativeProof };
   }
-  function verifyTransferred() { return { proof: nativeProof }; }
+  function verifyTransferred() { return { proof: nativeProof,
+    ...(closeout ? { acceptanceIdentity: plan.successor.acceptance } : {}) }; }
 
   return { root, common, checkout, journal, store, plan, approval, planBytes, approvalBytes, boundPlan,
     boundApproval, planPath, approvalPath, predecessorId, before, nativeProof, execution, authorizationFor, verifyCurrent, verifyTransferred,

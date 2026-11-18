@@ -31,6 +31,10 @@ const SCENARIOS = Object.freeze({
   'owned-snapshot-mask': Object.freeze({
     fullName: 'project-closeout-v2 native public and hook composition owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent',
     expectedMasks: Object.freeze(['owned-snapshot-set-002', 'owned-snapshot-restore-parent'])
+  }),
+  'closeout-reconnect': Object.freeze({
+    fullName: 'project-closeout-v2 native public and hook composition reconnects after both interruption cuts and authorizes one typed successor',
+    expectedMasks: Object.freeze([])
   })
 });
 

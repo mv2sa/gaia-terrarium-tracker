@@ -33,9 +33,46 @@ node scripts/delivery.js source recover-push
   --plan FILE --owner-approval FILE [--cwd DIR]
 ```
 
-Neither command accepts `--state-dir`, `--after-operation`, `--admin-evidence`, arbitrary destinations,
-or skip/force/resume flags. The loaded implementation root, canonical checkout and plan identity must
-match; `--cwd` cannot import recovery authority across checkouts.
+Neither command accepts `--state-dir`, `--after-operation`, arbitrary destinations, or skip/force
+flags. Only `recovery-plan` accepts `--admin-evidence`, and only for the closeout route below. The
+loaded implementation root, canonical checkout and plan identity must match; `--cwd` cannot import
+recovery authority across checkouts.
+
+## Independent project closeout recovery
+
+Explicitly select `source recovery-plan ... --admin-evidence EVIDENCE_SHA256` for an ambiguous
+`project-closeout-v2` push. The predecessor's registered acceptance identity is historical; its
+original evidence need not still be fresh. It must still be a current ambiguous push with durable
+intent and the same strict native termination proof. The successor must be a different **absent**
+non-default branch and pass the existing [v2 classifier and evidence checks](project-closeout-v2.md).
+Recovery never switches to full acceptance on refusal, reruns the original push, or writes its ref.
+The legacy full-receipt path and merge-only handoff are unchanged.
+
+Version 2 plan and approval use scope `terminated-ambiguous-push-closeout-v2`. The plan adds the
+predecessor's complete typed `acceptanceIdentity` to its bound predecessor summary and uses the
+typed successor `{runId,fingerprint,candidateTree,comparisonBase,policy,receiptId}`; `policy` is
+`project-closeout-v2` and `receiptId` is the registered documentation evidence ID, not a full receipt.
+Plan and intent hashes use the `source-push-recovery-{plan,intent}-v2` domains. The existing journal
+and one-use claim, transfer, verified-only release and historical read rules still apply. Older
+clients refuse the new authority; do not remove or translate completed or partial artifacts.
+
+The plan's maximum fifteen-minute validity is also bounded by evidence expiry. Wait to request
+exact Owner consent until evidence, independent review, ownership and timing are ready. Execution
+rechecks exact current evidence under the existing non-reclaiming gate lock, Owner/admin identity,
+private input bytes, reservation, pin and native proof. The existing v2 hook independently verifies
+the outgoing context and typed acceptance; its recovery-only descriptor binds the approval window,
+and the hook must authorize the outgoing update before that window closes. A transport authorized
+within the window can still complete later; local expiry does not prove a remote operation stopped.
+Insufficient time refuses rather than renewing a plan or approval. Expired authority alone does not
+invalidate newer, unchanged acceptance and review.
+
+Fresh evidence from a changed run requires a review bound to that run. An unchanged eligible
+head/tree/base/fingerprint/run can keep its existing independent review when only the branch name
+changes. A changed head or base, unsafe delta or unqualified checker requires revalidation or refusal,
+not relabeling. Missing or contradictory provenance and withdrawn Owner/admin authority refuse with
+no automatic fallback. Historical receipt bytes and the old unknown outcome remain intact. Qualify
+and register the changed delivery checker through the ordinary source gate/review/merge path before
+real use; a simulated closeout cannot qualify its own checker.
 
 Planning is journal-read-only and writes only a new inert caller-owned plan file. It does not create
 coordination directories, sockets, reservations or claims. Output is bounded:
@@ -135,7 +172,7 @@ head; implementation head/tree equal successor head/tree. Scope ID reuses the ex
 computation, not a new coordination namespace. Owner equals fresh repository Owner/admin and review
 operator identity/session; bootstrap acknowledgment equals the plan flag.
 
-Plan lifetime is exactly 900,000 ms. Approval cannot live longer or outlast the plan. Future issuance,
+Legacy plan lifetime is exactly 900,000 ms. Approval cannot live longer or outlast the plan. Future issuance,
 clock rollback, expiry, changed inputs or boot drift refuse at authority checks. No extension/refund
 or reuse-latest flag exists. Plan-file hash covers the actual complete bytes. Approval raw hash is
 computed when securely read; neither document contains its own raw hash.

@@ -373,6 +373,10 @@ function createMarkerCollector(state, fail) {
       return recordPhase(state, phase);
     }
     if (line.startsWith(MASK_MARKER)) return recordMask(line);
+    const reconnect = /^\[native-closeout-reconnect\] (before-intent|after-effect|pre-intent-reconnected|unknown-reconnected|plan-prepared|successor-verified)$/u.exec(line);
+    if (reconnect && state.scenarioId === 'closeout-reconnect') {
+      state.witness.append({ kind: 'reconnect-phase', phase: reconnect[1], monotonicNs: monotonicNs() });
+    }
     const originalPhase = ORIGINAL_MARKERS.get(line);
     if (originalPhase) recordPhase(state, originalPhase);
   }
@@ -407,6 +411,7 @@ function validateMaskWitness(scenarioId, masks, pid) {
   if (masks.length !== expected.length || masks.some((event, index) => event.name !== expected[index] || event.pid !== pid)) {
     throw new Error('Owned child mask witness is incomplete.');
   }
+  if (scenarioId === 'closeout-reconnect') return;
   const [first, restore] = masks;
   const required = scenarioId === 'public-cli-hook' ? '077' : '002';
   if (first.newMask !== required || restore.oldMask !== required || restore.newMask !== first.oldMask ||
@@ -448,7 +453,7 @@ function parseJestOutput(output, scenarioId, sourcePath) {
 }
 
 function validatePhaseWitness(scenarioId, phases) {
-  const required = scenarioId === 'public-cli-hook'
+  const required = ['public-cli-hook', 'closeout-reconnect'].includes(scenarioId)
     ? ['childstartup', 'fixture', 'publicvalidation', 'Husky', 'transport-review', 'closing']
     : ['childstartup', 'fixture', 'publicvalidation', 'closing'];
   let cursor = -1;

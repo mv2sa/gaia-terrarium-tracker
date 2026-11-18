@@ -32,7 +32,8 @@ function sameOwner(owner, native) {
 }
 function storage(cwd) {
   const common = String(execFileSync('/usr/bin/git', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
-    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/usr/bin:/bin', LC_ALL: 'C',
+      GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_NO_LAZY_FETCH: '1' } })).trim();
   if (!path.isAbsolute(common) || path.normalize(common) !== common) fail();
   const root = path.join(common, 'delivery-supervision-v1'), seen = new Map(), uid = process.getuid();
   function directory(target, privateMode = false) {
@@ -88,7 +89,8 @@ function storage(cwd) {
 }
 
 function currentOperation(cwd, operationId, stateDir) {
-  const journal = createSourceJournal({ cwd, ...(stateDir === undefined ? {} : { stateDir }) });
+  const journal = createSourceJournal({ cwd, commonDir: path.dirname(storage(cwd).root),
+    ...(stateDir === undefined ? {} : { stateDir }) });
   const operation = journal.read(operationId);
   const status = journal.status().find(record => record.operationId === operationId);
   if (!status || status.coordinationState !== 'current' || status.cleanupState !== 'not-recorded') fail();
@@ -545,8 +547,10 @@ function validateTransferredView(view, intentId, successorOperationId, journal, 
     || predecessor.generation !== plan.predecessor.generation || predecessor.bindingDigest !== plan.predecessor.bindingDigest
     || !sameCanonical(predecessor.owner, plan.predecessor.owner) || !predecessor.phases.some(phase => phase.phase === 'intent')
     || !sameCanonical(plan.successor.pin, successor.pin)
-    || ['runId', 'fingerprint', 'candidateTree', 'comparisonBase']
-      .some(key => plan.successor.acceptance?.[key] !== successor.acceptanceIdentity?.[key])
+    || (plan.version === 2 ? !sameCanonical(plan.successor.acceptance, successor.acceptanceIdentity) ||
+      !sameCanonical(plan.predecessor.acceptanceIdentity, predecessor.acceptanceIdentity)
+      : ['runId', 'fingerprint', 'candidateTree', 'comparisonBase']
+        .some(key => plan.successor.acceptance?.[key] !== successor.acceptanceIdentity?.[key]))
     || scopeId !== hash(encode([predecessor.pin.repo.toLowerCase(), predecessor.pin.base]))) fail();
   readOldPredecessorSnapshot(common, plan.predecessor, predecessor, check);
   if (claim.requestId === plan.nativeProof.requestId || claim.requestId === intentId) fail();

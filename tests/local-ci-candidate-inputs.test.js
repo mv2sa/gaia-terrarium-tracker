@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, fork, spawnSync } = require('child_process');
-const { captureCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
+const { captureCandidate, observeCommittedCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
   EXECUTION_POLICY_ID } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { resolveGateToolset, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
@@ -50,6 +50,28 @@ const capture = extra => captureCandidate({ cwd: root, resolveToolset: toolset, 
 test('ordinary capture ignores caller-supplied historical bases', () => {
   const current = capture();
   expect(capture({ comparisonBase: 'f'.repeat(40), acceptedBase: 'e'.repeat(40) }).fingerprint).toBe(current.fingerprint);
+});
+
+test('inert committed capture matches normal identity without writing the index or objects', () => {
+  const expected = capture();
+  const index = path.join(root, '.git', 'index');
+  const bytes = fs.readFileSync(index);
+  const before = fs.statSync(index, { bigint: true });
+  const objects = git('count-objects', '-v');
+  const monitor = path.join(scratch.directory, 'unexpected-monitor');
+  const sentinel = path.join(scratch.directory, 'monitor-ran');
+  fs.writeFileSync(monitor, `#!/bin/sh\n/usr/bin/touch '${sentinel}'\nexit 1\n`, { mode: 0o700 });
+  git('config', 'core.fsmonitor', monitor);
+  const observed = observeCommittedCandidate({ cwd: root, resolveToolset: toolset });
+  expect(observed.fingerprint).toBe(expected.fingerprint);
+  expect(fs.readFileSync(index)).toEqual(bytes);
+  expect(fs.statSync(index, { bigint: true }).ctimeNs).toBe(before.ctimeNs);
+  expect(git('count-objects', '-v')).toBe(objects);
+  expect(fs.existsSync(sentinel)).toBe(false);
+  git('config', '--unset', 'core.fsmonitor');
+  fs.writeFileSync(path.join(root, 'source.js'), 'staged candidate');
+  git('add', 'source.js');
+  expect(() => observeCommittedCandidate({ cwd: root, resolveToolset: toolset })).toThrow(/diff-index/);
 });
 
 test('internal accepted-base capture observes both boundaries and preserves the accepted fingerprint', () => {

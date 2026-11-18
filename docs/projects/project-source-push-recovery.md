@@ -4,9 +4,9 @@ description: "Fail-closed, Owner-approved handoff after a terminated ambiguous s
 status: complete
 availability: "current"
 availability_note: "Exact Owner-approved terminated-push recovery is implemented, live-verified and published; prior outcome and unrelated holds remain preserved."
-current: "Approved recovery and PR #1039 publication are verified; preserved UI closeout resumed and the owned recovery checkout retired with evidence archived."
-next: "Retain unknown predecessor history and private evidence; pursue deferred reliability work separately without lifting unrelated operational holds."
-updated: "2026-11-05"
+current: "Legacy recovery is verified; the durability milestone adds reconnect status and a same-class successor for independently checked project closeouts."
+next: "Use the documented v2 procedure only with registered checker qualification and separate exact Owner consent; retain all unrelated holds."
+updated: "2026-11-18"
 ---
 
 # Source Push Recovery
@@ -556,3 +556,23 @@ GET providers and local origin mapping remain explicit; the native journal/proof
 witness and actual local-bare non-force push are real. The production five-finding re-review remains
 closed. A final read-only qualification review precedes complete exact-gate acceptance; no test run
 supplies live-use authority, source publication permission or application deployment scope.
+
+## Independent closeout recovery durability — 2026-11-18
+
+The original six documentation checks passed in 2.3 minutes. A 240-second client timeout during
+source push left the effect unknown; an unrelated 73.3-minute full gate was then needed solely to
+qualify a replacement branch. This was not a failed test or a deployment failure. Prior release and
+source evidence stays historical and is not modified or replayed by this milestone.
+
+The [source recovery contract](../features/source-push-recovery.md) now distinguishes read-only
+reconnect from authorization for a new effect. A durable request locator correlates the supervised
+push to its common-directory journal. An explicitly selected v2 successor carries registered
+documentation acceptance and exact independent review through the existing one-use claim,
+reservation transfer and pre-push hook. The old branch and unknown outcome are not written by the
+successor. Evidence may still be current when permission expires. An expired or revoked binding
+does not silently select a full gate, repair ownership, or authorize a retry.
+
+Qualification uses disposable tracker/index, native supervisor, journal and bare-Git fixtures. The
+implementation itself requires the normal exact full gate, independent review and a registered source
+anchor. This source milestone authorizes no live recovery, application deployment or change to
+historical release records, pending operations or other holds.

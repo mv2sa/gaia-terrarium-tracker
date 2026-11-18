@@ -30,6 +30,9 @@ const CHECKOUT_TARGETS = Object.freeze({
   [OBSERVATION_TRANSPORT]: Object.freeze({ root: 'checkout', targets: Object.freeze([
     'scripts/local-ci/delivery-supervision',
   ]) }),
+  'tests/helpers/delivery-project-closeout-v2-reconnect-process.js': Object.freeze({ root: 'cwd', targets: Object.freeze([
+    'scripts/delivery/cli', 'scripts/delivery/cli-process', 'scripts/delivery/cli-worker', 'scripts/delivery/source-operations'
+  ]) }),
 });
 
 // These are reviewed source-copy relationships for this fixture family, not runtime checkout-root provenance proofs.

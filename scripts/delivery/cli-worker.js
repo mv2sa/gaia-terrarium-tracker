@@ -235,6 +235,11 @@ function installWorker(channel = process, dependencies = {}) {
           message.options.acceptanceClass === require('./admin-change-policy').PROJECT_CLOSEOUT_V2_CLASS;
         const failureDiagnostic = closeoutV2
           ? closeoutFailureDiagnostic(error) : null;
+        if (message.action === 'source' && message.method === 'recoverPush') {
+          const failure = require('./source-errors').failure(error);
+          finish({ ...failure, ...(error?.recovery ? { recovery: error.recovery } : {}) });
+          return;
+        }
         finish({ ok: false, ...(message.action === 'validate' ? { coordinatorStatus: 'failed' } : {}),
           ...(failureDiagnostic ? { failureDiagnostic } : {}) });
       }

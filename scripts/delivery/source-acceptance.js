@@ -10,6 +10,59 @@ function refusal() {
   throw Object.assign(new Error('Source acceptance refused.'), { sourceCategory: 'receipt' });
 }
 
+function checkCloseoutRecoveryEvidence(options = {}) {
+  const { mode, cwd, candidate, evidenceId, now, fsImpl, gitImpl, bootIdImpl,
+    captureCandidateImpl, signal } = options;
+  const reject = reason => {
+    throw Object.assign(new Error('Closeout recovery evidence refused.'), {
+      sourceCategory: 'receipt', closeoutRecoveryReason: reason
+    });
+  };
+  if (!['plan', 'execute'].includes(mode) || !candidate || typeof evidenceId !== 'string' ||
+      !EVIDENCE_ID.test(evidenceId) || Object.keys(options).some(key =>
+        !['mode', 'cwd', 'candidate', 'evidenceId', 'now', 'fsImpl', 'gitImpl', 'bootIdImpl',
+          'captureCandidateImpl', 'signal'].includes(key))) reject('evidence-unavailable');
+  let verified;
+  try {
+    const closeout = require('./project-closeout-acceptance');
+    verified = mode === 'plan'
+      ? closeout.observeProjectCloseoutForRecovery({ cwd, candidate, evidenceId, now, fsImpl, gitImpl,
+        bootIdImpl, captureCandidateImpl, signal })
+      : closeout.verifyProjectCloseoutAcceptance({ cwd, candidate, evidenceId, now, fsImpl, gitImpl,
+        bootIdImpl, captureCandidateImpl, signal });
+  } catch (error) {
+    reject(signal?.aborted ? 'cancelled' : error?.closeoutRecoveryReason || 'evidence-unavailable');
+  }
+  const evidence = verified?.evidence;
+  const actual = verified?.candidate || verified?.verifiedCandidate;
+  if (mode === 'plan' ? verified?.authority !== false || Object.hasOwn(verified, 'valid')
+    : verified?.valid !== true || verified?.authority !== false) reject('evidence-unavailable');
+  if (!evidence || evidence.evidenceId !== evidenceId ||
+      evidence.acceptanceClass !== PROJECT_CLOSEOUT_V2_CLASS ||
+      evidence.kind !== 'project-closeout-v2-evidence' ||
+      !actual || !sameCloseoutCandidate(actual, candidate) ||
+      evidence.head !== candidate.head || evidence.tree !== candidate.candidateTree ||
+      evidence.comparisonBase !== candidate.comparisonBase || evidence.fingerprint !== candidate.fingerprint ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(evidence.validationRunId || '') ||
+      !Number.isSafeInteger(evidence.times?.expiresAt)) reject('evidence-unavailable');
+  const accepted = {
+    runId: evidence.validationRunId,
+    fingerprint: evidence.fingerprint,
+    candidateTree: evidence.tree,
+    comparisonBase: evidence.comparisonBase,
+    policy: evidence.acceptanceClass,
+    receiptId: evidence.evidenceId
+  };
+  return { candidate: actual, accepted, expiresAt: evidence.times.expiresAt };
+}
+
+function sameCloseoutCandidate(a, b) {
+  return Boolean(a && b && a.head === b.head && a.candidateTree === b.candidateTree &&
+    a.comparisonBase === b.comparisonBase && a.fingerprint === b.fingerprint &&
+    ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest']
+      .every(key => a[key] === b[key]));
+}
+
 function registeredEvidenceKinds({ cwd, evidenceId, fsImpl, gitImpl, commonDir } = {}) {
   const resolvedCommon = commonDir || require('../local-ci/candidate-inputs')
     .git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
@@ -205,6 +258,7 @@ module.exports = {
   ADMIN_ACCEPTANCE_KEYS,
   EVIDENCE_ID,
   PROJECT_CLOSEOUT_V2_CLASS,
+  checkCloseoutRecoveryEvidence,
   registeredEvidenceKinds,
   verifyProjectCloseoutEvidence,
   verifyAdminEvidence,

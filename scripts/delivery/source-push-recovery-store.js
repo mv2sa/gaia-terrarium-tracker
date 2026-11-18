@@ -278,4 +278,13 @@ function createSourcePushRecoveryStore({ fsImpl = fs, pathImpl = path, commonDir
   });
 }
 
-module.exports = { createSourcePushRecoveryStore };
+// Reuse the existing durable replacement. The typed authority fence runs only after the
+// temporary file was written and synced, immediately before the ownership-changing rename.
+function fenceAtomicRename(disk, fence) {
+  return Object.create(disk, { renameSync: { value(from, to) {
+    if (fence() !== undefined) throw new Error('Invalid source recovery rename fence.');
+    return disk.renameSync(from, to);
+  } } });
+}
+
+module.exports = { createSourcePushRecoveryStore, fenceAtomicRename };

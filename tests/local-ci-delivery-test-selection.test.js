@@ -31,6 +31,7 @@ describe('bounded dependency-sensitive delivery test selection', () => {
       'tests/delivery-source-lifecycle.test.js',
       'tests/delivery-source-hook.test.js',
       'tests/delivery-source-hook-native.test.js',
+      'tests/delivery-source-push-locator.test.js',
       'tests/delivery-source-supervision-evidence.test.js',
       'tests/delivery-source-reconcile.test.js',
       'tests/delivery-source-handoff.test.js',

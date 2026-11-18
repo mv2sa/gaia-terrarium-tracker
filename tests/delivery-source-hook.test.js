@@ -599,6 +599,30 @@ describe('runDeliveryHookEntry stdin tuples and scope validation', () => {
     expect(runPrePushImpl).toHaveBeenCalledTimes(1);
   });
 
+  test.each([['current', 1010, 1010], ['expired', 1100, 1100], ['rollback', 1002, 1002], ['close-expired', 1010, 1100]])(
+    'typed closeout recovery checks %s approval after the outgoing-context fence', async (kind, witnessedAt, finalAt) => {
+      const evidenceId = 'c'.repeat(64), recoveryWindow = { issuedAt: 1000, expiresAt: 1100 };
+      const v5 = { ...descriptor, version: 5, expectedRemoteOid: '0'.repeat(40), recoveryWindow,
+        acceptanceClass: 'project-closeout-v2', evidenceId };
+      const now = jest.fn().mockReturnValueOnce(1005).mockReturnValueOnce(witnessedAt).mockReturnValue(finalAt);
+      const runPrePushImpl = jest.fn(async () => ({ ok: true, tree, gate: { success: true,
+        candidateTree: tree, runId: 'run-1', fingerprint: fp, verifiedCandidate: { ...fullCandidate, head },
+        fullRun: false, receiptPublished: false, acceptanceClass: v5.acceptanceClass, evidenceId } }));
+      const returned = runDeliveryHookEntry({ cwd: tmpDir, descriptor: v5, now, runPrePushImpl,
+        input: `refs/heads/topic ${head} refs/heads/topic ${v5.expectedRemoteOid}\n`,
+        argv: ['origin', 'https://github.com/owner/repo.git'] });
+      if (kind === 'current') {
+        await expect(returned).resolves.toEqual({ ok: true });
+        expect(verifyHookWitness({ witnessPath: v5.witnessPath, operationId: v5.operationId, requestIdentity: v5.requestIdentity,
+          pin: { repo: 'owner/repo', branch: 'topic', head, tree, baseOid: base }, recoveryWindow,
+          acceptanceIdentity: { runId: v5.runId, fingerprint: fp, policy: v5.acceptanceClass, receiptId: evidenceId } })).toBe(true);
+      } else {
+        await expect(returned).rejects.toThrow(/expired before the push hook/);
+        expect(fs.existsSync(v5.witnessPath)).toBe(kind === 'close-expired');
+      }
+      expect(runPrePushImpl).toHaveBeenCalledTimes(1);
+    });
+
   test('accepts standard ref push tuple and writes witness before success', async () => {
     const input = `refs/heads/topic ${head} refs/heads/topic ${base}\n`;
     let seenDesignReviewed;

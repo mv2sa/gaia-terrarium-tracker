@@ -43,7 +43,11 @@ function setup(options, deps = {}) {
 async function operation(action, options, method, deps = {}) {
   const fork = deps.fork || require('child_process').fork;
   const requestId = crypto.randomBytes(16).toString('hex');
-  const { signal, ...inputs } = options;
+  const { signal, resumeFile, ...inputs } = options;
+  if (resumeFile !== undefined && (action !== 'source' || method !== 'push' ||
+      inputs.stateDir !== undefined || inputs.afterOperationId !== undefined || signal?.aborted)) {
+    return { ok: false, cleanup: 'unstarted' };
+  }
   if (inputs.reviewAssertions !== undefined) {
     try {
       const { normalizeReviewAssertions } = require('./review-assertions');
@@ -58,6 +62,14 @@ async function operation(action, options, method, deps = {}) {
     const evidence = mutation ? (deps.createSourceSupervisionEvidence
       || require('./source-supervision-evidence').createSourceSupervisionEvidence)({ cwd: inputs.cwd, requestId }) : undefined;
     if (mutation && (typeof evidence?.onObservation !== 'function' || typeof evidence?.bindOperation !== 'function')) throw new Error('Evidence unavailable.');
+    if (resumeFile !== undefined) {
+      try {
+        require('./source-push-locator').retainPushLocator({ cwd: inputs.cwd, file: resumeFile,
+          requestId, pin: inputs.pin, evidenceId: inputs.adminEvidence });
+      } catch (_) {
+        return { ok: false, cleanup: 'unstarted', error: { category: 'local-state' } };
+      }
+    }
     const onObservation = record => {
       const extension = deps.onObservation?.(record);
       if (extension && typeof extension.then === 'function') {
@@ -189,6 +201,9 @@ function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions 
     if (['status', 'reconcile', 'recoveryPlan'].includes(method)) {
       // Observation must not allocate even ephemeral socket directories. The
       // source implementation retains its bounded async GET-only transport.
+      if (method === 'status' && options?.resumeFile) {
+        return require('./source-push-locator').observePushLocator({ cwd, file: options.resumeFile });
+      }
       const { createSourceDelivery } = require('./source-operations');
       const result = await createSourceDelivery({ ...deps.sourceDeps, cwd, stateDir, signal, reviewAssertions })[method](options || {});
       if (Buffer.byteLength(JSON.stringify(result)) > (method === 'status' ? 256 * 1024 : 65536)) throw new Error('Observation response exceeds limit.');

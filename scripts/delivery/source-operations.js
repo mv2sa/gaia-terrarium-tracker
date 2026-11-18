@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const { captureCandidate } = require('../local-ci/candidate-inputs');
+const { captureCandidate, observeCommittedCandidate } = require('../local-ci/candidate-inputs');
 const { ensureFullGate } = require('../local-ci/full-gate');
 const { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
@@ -18,11 +18,12 @@ const { exactMergeIdentity } = require('./source-reconcile');
 const {
   verifyInstalledRepositoryHook,
   preparePrivateHook,
-  verifyHookWitness
+  verifyHookWitness,
+  recoveryTimeCurrent
 } = require('./source-hook');
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
 const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
-const { createSourceAcceptance } = require('./source-acceptance');
+const { createSourceAcceptance, checkCloseoutRecoveryEvidence } = require('./source-acceptance');
 const { RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
 const { attachHookStage } = require('./source-failure-diagnostic');
 const { readHookFailureDiagnostic } = require('./source-hook');
@@ -206,7 +207,7 @@ function createSourceDelivery(deps = {}) {
     return { acceptanceIdentity, reviewIdentity: {} };
   }
   function pushLifecycle({ pin, expectedRemoteOid, admissionCandidate, admissionAcceptance, checked,
-    precheck, afterOperationId, recovery }) {
+    precheck, afterOperationId, recovery, recoveryWindow, recoveryClock }) {
     let hookSetup, hookCleanupAttempted = false, hookCleanupFailed = false;
     const cleanupHook = () => {
       if (!hookSetup) return;
@@ -227,10 +228,16 @@ function createSourceDelivery(deps = {}) {
       beforeIntent: ({ operationId, requestIdentity }) => {
         hookSetup = (deps.preparePrivateHookImpl || preparePrivateHook)({ cwd, stateDir: deps.stateDir, pin,
           acceptanceIdentity: admissionAcceptance, operationId, requestIdentity, expectedRemoteOid,
-          designReviewed, fsImpl: disk, execFileSyncImpl: exec, nodePath: admissionCandidate.execution?.node });
+          designReviewed, fsImpl: disk, execFileSyncImpl: exec, nodePath: admissionCandidate.execution?.node,
+          ...(recoveryWindow ? { recoveryWindow } : {}) });
       },
       effect: async () => {
         try {
+          if (recoveryWindow && !recoveryTimeCurrent(recoveryWindow, recoveryClock())) {
+            throw Object.assign(new Error('Recovery approval expired before transport.'), {
+              sourceCategory: 'receipt', closeoutRecoveryReason: 'execution-retained'
+            });
+          }
           return await networkGit(['-c', `core.hooksPath=${hookSetup.hooksPath}`, 'push', '--porcelain',
             '--no-force', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]);
         } catch (error) {
@@ -248,7 +255,7 @@ function createSourceDelivery(deps = {}) {
         try {
           (deps.verifyHookWitnessImpl || verifyHookWitness)({ witnessPath: hookSetup.witnessPath,
             operationId: hookSetup.descriptor.operationId, requestIdentity: hookSetup.descriptor.requestIdentity,
-            pin, acceptanceIdentity: admissionAcceptance, fsImpl: disk });
+            pin, acceptanceIdentity: admissionAcceptance, fsImpl: disk, ...(recoveryWindow ? { recoveryWindow } : {}) });
           verified = true;
         } finally { cleanupHook(); }
         if (!verified) fail('push');
@@ -260,6 +267,17 @@ function createSourceDelivery(deps = {}) {
   const recoveryOrchestration = require('./source-push-recovery-orchestration').createSourcePushRecoveryOrchestration({
     cwd, moduleRoot: path.resolve(__dirname, '../..'), disk, git, remote, cancelled, capture,
     acceptance: recoveryAcceptance, pinState, now, fail, getSignal: () => signal, deps, pushLifecycle,
+    closeoutEvidence: (mode, evidenceId, clock) => {
+      const captureInputs = mode === 'plan' && !deps.captureCandidateImpl
+        ? () => observeCommittedCandidate({ cwd, ...(designReviewed ? { env: captureEnv } : {}) }) : capture;
+      let candidate;
+      try { candidate = captureInputs(); }
+      catch (_) { throw Object.assign(new Error('Current closeout candidate cannot be captured.'), {
+        sourceCategory: 'receipt', closeoutRecoveryReason: 'candidate-drift'
+      }); }
+      return checkCloseoutRecoveryEvidence({ mode, cwd, evidenceId, candidate,
+        now: clock, fsImpl: disk, bootIdImpl: deps.bootIdImpl || bootId, captureCandidateImpl: captureInputs, signal });
+    },
     verifyRepositoryHook: () => (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({
       cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv
     })

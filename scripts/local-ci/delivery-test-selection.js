@@ -35,10 +35,12 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
     'tests/local-ci-cli.test.js', 'tests/source-ownership.test.js'
   ]) }),
   Object.freeze({ id: 'source-operations', prefixes: Object.freeze(['scripts/delivery/source-']), exact: Object.freeze([
-    'scripts/delivery/readonly-remote.js', 'scripts/delivery/cli-process.js', 'scripts/delivery/cli-worker.js'
+    'scripts/delivery/readonly-remote.js', 'scripts/delivery/cli-process.js', 'scripts/delivery/cli-worker.js',
+    'scripts/delivery/delivery-hook-entry.js'
   ]), tests: Object.freeze([
     'tests/delivery-source.test.js', 'tests/delivery-source-command.test.js', 'tests/delivery-source-journal.test.js',
     'tests/delivery-source-lifecycle.test.js', 'tests/delivery-source-hook.test.js',
+    'tests/delivery-source-push-locator.test.js',
     'tests/delivery-source-hook-native.test.js', 'tests/delivery-source-supervision-evidence.test.js',
     'tests/delivery-source-reconcile.test.js', 'tests/delivery-source-handoff.test.js',
     'tests/delivery-source-tools.test.js', 'tests/delivery-source-ff-admission.test.js',
@@ -93,7 +95,8 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
     'tests/delivery-lifecycle-results.test.js'
   ]) }),
   Object.freeze({ id: 'admin-anchor', exact: Object.freeze([
-    'scripts/delivery/admin-anchor.js', 'scripts/delivery/admin-store.js', 'scripts/delivery/admin-store-private.js'
+    'scripts/delivery/admin-anchor.js', 'scripts/delivery/admin-store.js', 'scripts/delivery/admin-store-private.js',
+    'scripts/delivery/admin-acceptance-private.js'
   ]), tests: Object.freeze([
     'tests/delivery-admin-anchor.test.js', 'tests/delivery-admin-source.test.js', 'tests/delivery-cli.test.js',
     'tests/delivery-project-closeout-v2-qualification.test.js'
@@ -128,6 +131,9 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
   ]) }),
   Object.freeze({ id: 'local-ci-parity', exact: Object.freeze(['scripts/check-local-ci-parity.js']), tests: Object.freeze([
     'tests/check-local-ci-parity.test.js'
+  ]) }),
+  Object.freeze({ id: 'delivery-test-selection', exact: Object.freeze(['scripts/local-ci/delivery-test-selection.js']), tests: Object.freeze([
+    'tests/local-ci-delivery-test-selection.test.js', 'tests/delivery-ready.test.js'
   ]) }),
   Object.freeze({ id: 'flake-inventory', exact: Object.freeze(['scripts/detect-flaky-tests.js']), tests: Object.freeze([
     'tests/detect-flaky-tests.test.js', 'tests/gandalf-flake-diagnostics.test.js',

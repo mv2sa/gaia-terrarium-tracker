@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const { waitForChildClose } = require('./helpers/delivery-waits');
-const { validateProjectCloseoutCandidate, verifyProjectCloseoutAcceptance, MAX_PROJECT_CLOSEOUT_LIFETIME_MS } =
+const { validateProjectCloseoutCandidate, verifyProjectCloseoutAcceptance, observeProjectCloseoutForRecovery, MAX_PROJECT_CLOSEOUT_LIFETIME_MS } =
   require('../scripts/delivery/project-closeout-acceptance');
 const { gitEnvironment } = require('../scripts/delivery/admin-acceptance-private');
 const { PROJECT_CLOSEOUT_CLASS } = require('../scripts/delivery/admin-change-policy');
@@ -235,6 +235,10 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
         evidenceId: originalEvidence.evidenceId, captureCandidateImpl: sharedFixture.captureCandidate,
         bootIdImpl: () => first.boot, now: () => first.nowValue };
       expect(verifyProjectCloseoutAcceptance(verifyOptions).valid).toBe(true);
+      const observation = observeProjectCloseoutForRecovery({ ...verifyOptions,
+        receiptStoreImpl: () => { throw new Error('must not access receipt store'); } });
+      expect(observation).toMatchObject({ authority: false, candidate: originalCandidate });
+      expect(observation.valid).toBeUndefined();
       expect(() => verifyProjectCloseoutAcceptance({ ...verifyOptions,
         now: () => originalEvidence.times.expiresAt + 1 })).toThrow(/expired/);
       expect(() => verifyProjectCloseoutAcceptance({ ...verifyOptions,

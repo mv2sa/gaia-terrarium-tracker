@@ -311,6 +311,69 @@ test('rollback during an awaited authorization fence refuses before claim alloca
   expect(lockOwner(value).operationId).toBe(value.predecessorId);
 });
 
+test('typed approval expiring after the last committed-history read does not replace the reservation', async () => {
+  let finalFence = false, frozen, approvalEnds;
+  const io = { ...fs, readdirSync(directory, ...args) {
+    const value = fs.readdirSync(directory, ...args);
+    if (finalFence && String(directory).endsWith('/push-recovery-v1/' + frozen.plan.intentId)) {
+      approvalEnds = frozen.approval.expiresAt;
+    }
+    return value;
+  } };
+  frozen = createTransitionFixture({ closeout: true, fsImpl: io });
+  try {
+    const execution = frozen.execution();
+    let underGuard = 0;
+    const authorize = frozen.authorizationFor(execution, phase => {
+      if (phase === 'under-guard' && ++underGuard === 2) finalFence = true;
+    });
+    await expect(frozen.journal.beginPushRecovery(recoveryInput(frozen, execution, { authorize,
+      clock: () => approvalEnds ?? frozen.approval.createdAt + 1 }))).rejects.toMatchObject({
+      code: 'SOURCE_PUSH_RECOVERY_REFUSED', approvalConsumed: true, closeoutRecoveryReason: 'execution-retained'
+    });
+    expect(approvalEnds).toBe(frozen.approval.expiresAt);
+    expect(frozen.journal.inspectCurrentPush(frozen.predecessorId).operation.outcome).toBe('unknown');
+    expect(frozen.journal.read(execution.operationId).phases.map(item => item.phase)).toEqual(['created', 'authorized']);
+    expect(frozen.journal.readPushRecovery(frozen.plan.intentId).reservation).toBeNull();
+  } finally { frozen.cleanup(); }
+});
+
+test.each(['reservation', 'intent'])('expiry during typed %s temporary-file fsync refuses the atomic rename', async cut => {
+  let frozen, expires, fsyncReached = false, cutPath, cutFd;
+  const io = { ...fs, openSync(file, ...args) {
+    const fd = fs.openSync(file, ...args);
+    if (cutPath && String(file).startsWith(`${cutPath}.`) && String(file).endsWith('.tmp')) cutFd = fd;
+    return fd;
+  }, fsyncSync(fd) {
+    fs.fsyncSync(fd);
+    if (fd === cutFd) {
+      cutFd = undefined;
+      expires = frozen.approval.expiresAt;
+      fsyncReached = true;
+    }
+  } };
+  frozen = createTransitionFixture({ closeout: true, fsImpl: io });
+  try {
+    const execution = frozen.execution();
+    const start = () => frozen.journal.beginPushRecovery(recoveryInput(frozen, execution, {
+      clock: () => expires ?? frozen.approval.createdAt + 1
+    }));
+    const reservation = path.join(frozen.plan.journal.registry.path, `${frozen.plan.journal.scopeId}.lock`, 'owner.json');
+    const operation = path.join(frozen.plan.journal.store.path, `${execution.operationId}.json`);
+    const refuseAtomic = async () => {
+      if (cut === 'reservation') { cutPath = reservation; return start(); }
+      const handle = await start();
+      cutPath = operation;
+      return handle.intent();
+    };
+    await expect(refuseAtomic()).rejects.toMatchObject({ code: 'SOURCE_PUSH_RECOVERY_REFUSED', approvalConsumed: true });
+    expect(fsyncReached).toBe(true);
+    expect(lockOwner(frozen).operationId).toBe(cut === 'reservation' ? frozen.predecessorId : execution.operationId);
+    expect(frozen.journal.read(execution.operationId).phases.map(item => item.phase)).not.toContain('intent');
+    expect(fs.readdirSync(path.dirname(cutPath)).some(name => name.endsWith('.tmp'))).toBe(false);
+  } finally { frozen.cleanup(); }
+});
+
 test('expiry at a fresh authority fence refuses before durable claim allocation', async () => {
   const value = fixture(), execution = value.execution(), realNow = Date.now;
   const authorize = value.authorizationFor(execution, phase => {

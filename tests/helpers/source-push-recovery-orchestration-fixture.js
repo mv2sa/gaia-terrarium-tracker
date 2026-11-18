@@ -16,7 +16,7 @@ const id = () => crypto.randomBytes(16).toString('hex');
 const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_ATTR_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' };
 
-function createSourcePushRecoveryOrchestrationFixture() {
+function createSourcePushRecoveryOrchestrationFixture({ closeout = false } = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'source-recovery-orchestration-'));
   const cwd = path.join(parent, 'checkout'), inputsDir = path.join(parent, 'inputs'), outputDir = path.join(parent, 'output');
   fs.mkdirSync(cwd, { mode: 0o700 }); fs.mkdirSync(inputsDir, { mode: 0o700 }); fs.mkdirSync(outputDir, { mode: 0o700 });
@@ -53,8 +53,9 @@ function createSourcePushRecoveryOrchestrationFixture() {
   const repo = 'example/recovery', oldPin = { repo, head: baseOid, tree: git(['rev-parse', `${baseOid}^{tree}`]),
     branch: 'stranded', base: 'master', baseOid };
   const journal = createSourceJournal({ cwd });
+  const typed = closeout ? { policy: 'project-closeout-v2', receiptId: hash('closeout-evidence') } : {};
   const old = journal.begin('push', oldPin, null, `prior-${id()}`, { runId: 'old-run', fingerprint: hash('old-receipt'),
-    candidateTree: oldPin.tree, comparisonBase: baseOid }, {});
+    candidateTree: oldPin.tree, comparisonBase: baseOid, ...typed }, {});
   old.intent(); old.finish('unknown'); old.close();
   const predecessorId = old.operationId;
   const predecessor = journal.inspectCurrentPush(predecessorId);
@@ -79,7 +80,7 @@ function createSourcePushRecoveryOrchestrationFixture() {
     Object.entries(proof).filter(([key]) => key !== 'sha256')));
 
   const pin = { repo, head, tree, branch: 'feature', base: 'master', baseOid };
-  const accepted = { runId: 'full-run-1', fingerprint: hash('full receipt'), candidateTree: tree, comparisonBase: baseOid };
+  const accepted = { runId: 'full-run-1', fingerprint: hash('full receipt'), candidateTree: tree, comparisonBase: baseOid, ...typed };
   const candidate = { head, candidateTree: tree, comparisonBase: baseOid, sourceDigest: hash('source bytes'),
     policyDigest: hash('policy bytes'), fingerprint: accepted.fingerprint };
   const descriptor = { artifactPath: path.join(inputsDir, 'terminal-review.json'), artifactSha256: '',
@@ -100,15 +101,17 @@ function createSourcePushRecoveryOrchestrationFixture() {
 
   const remoteRequests = [];
   let onRemoteRequest = () => {}, nativeProof = proof;
-  const remoteState = { expectedRemoteOid: hash('previous destination').slice(0, 40),
-    baseOid, operatorIdentity: 'repository-owner' };
+  const remoteState = { expectedRemoteOid: closeout ? null : hash('previous destination').slice(0, 40),
+    baseOid, operatorIdentity: 'repository-owner', admin: true };
   async function remote(request) {
     remoteRequests.push(request.endpoint);
     onRemoteRequest(request);
     if (request.endpoint === 'user') return { login: remoteState.operatorIdentity };
-    if (request.endpoint === `repos/${repo}`) return { owner: { login: 'repository-owner' }, permissions: { admin: true } };
+    if (request.endpoint === `repos/${repo}`) return { owner: { login: 'repository-owner' }, permissions: { admin: remoteState.admin } };
     if (request.endpoint === `repos/${repo}/git/ref/heads/master`) return { object: { sha: remoteState.baseOid } };
-    if (request.endpoint === `repos/${repo}/git/ref/heads/feature`) return { object: { sha: remoteState.expectedRemoteOid } };
+    if (request.endpoint === `repos/${repo}/git/ref/heads/feature` && remoteState.expectedRemoteOid) {
+      return { object: { sha: remoteState.expectedRemoteOid } };
+    }
     const error = new Error('unexpected endpoint'); error.status = 404; throw error;
   }
   const candidateCapture = () => ({ ...candidate });
@@ -123,6 +126,10 @@ function createSourcePushRecoveryOrchestrationFixture() {
     });
     return createSourcePushRecoveryOrchestration({ cwd, moduleRoot: overrides.moduleRoot || cwd, disk: fs, git, remote,
       cancelled() {}, capture: overrides.capture || candidateCapture, acceptance: overrides.acceptance || acceptedCapture,
+      closeoutEvidence: overrides.closeoutEvidence || ((_mode, evidenceId) => {
+        if (!closeout || evidenceId !== accepted.receiptId) throw new Error('Fixture refuses evidence mismatch.');
+        return { candidate: candidateCapture(), accepted: acceptedCapture(), expiresAt: Date.now() + 3600000 };
+      }),
       pinState: async () => ({ ...pin }),
       now: overrides.now || Date.now, fail(category) { throw Object.assign(new Error('synthetic refusal'), { sourceCategory: category }); },
       getSignal: () => undefined, pushLifecycle,
@@ -169,7 +176,7 @@ function createSourcePushRecoveryOrchestrationFixture() {
   function writeApproval(plan, { createdAt = plan.createdAt, expiresAt = plan.expiresAt - 100 } = {}) {
     const planBytes = fs.readFileSync(outputPath);
     const planHash = hash(planBytes);
-    const approval = { version: 1, kind: 'source-push-recovery-approval', scope: plan.scope,
+    const approval = { version: plan.version, kind: 'source-push-recovery-approval', scope: plan.scope,
       planId: plan.planId, planFileSha256: planHash, intentId: plan.intentId,
       owner: { identity: 'repository-owner', sessionId: descriptor.operatorSession, attested: true },
       createdAt, expiresAt,
@@ -183,7 +190,8 @@ function createSourcePushRecoveryOrchestrationFixture() {
   const outputPath = path.join(outputDir, 'recovery-plan.json');
   function planOptions() {
     return { operationId: predecessorId, pinPath, pinInput: cliInputs.privateFileIdentity(pinPath, 65536),
-      localReviewPath: reviewPath, localReviewInput: cliInputs.privateFileIdentity(reviewPath, 65536), output: outputPath };
+      localReviewPath: reviewPath, localReviewInput: cliInputs.privateFileIdentity(reviewPath, 65536), output: outputPath,
+      ...(closeout ? { adminEvidence: accepted.receiptId } : {}) };
   }
   const oldFiles = { operation: fs.readFileSync(path.join(predecessor.journal.store.path, `${predecessorId}.json`)),
     locator: fs.readFileSync(path.join(predecessor.journal.registry.path, `${predecessorId}.locator`, 'binding.json')),

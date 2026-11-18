@@ -153,11 +153,13 @@ function recoveryLifecycle(result) {
   return safe;
 }
 function sourceRecoveryResult(result, action) {
+  const actionHint = require('./source-errors').closeoutRecoveryAction(result?.closeoutRecoveryReason);
   if (action === 'source recovery-plan') {
     if (result?.ok !== true || result.authority !== false || result.approvalRequired !== true || result.journalReadOnly !== true ||
         !/^[a-f0-9]{64}$/.test(result.planId || '') || !/^[a-f0-9]{32}$/.test(result.intentId || '') ||
         !Number.isSafeInteger(result.expiresAt) || result.expiresAt < 0) {
-      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: true, journalReadOnly: true };
+      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: true, journalReadOnly: true,
+        ...(actionHint || {}), ...(SOURCE_CATEGORIES.has(result?.error?.category) ? { error: { category: result.error.category } } : {}) };
     }
     return { ok: true, planId: result.planId, intentId: result.intentId, expiresAt: result.expiresAt,
       authority: false, approvalRequired: true, journalReadOnly: true };
@@ -171,6 +173,10 @@ function sourceRecoveryResult(result, action) {
   const safe = { ok, ...lifecycle };
   if (!ok) {
     safe.code = 'DELIVERY_OPERATION_REFUSED';
+    if (actionHint) Object.assign(safe, recovery?.approvalConsumed !== false &&
+      ['successor-current', 'uncertain', 'consumed-before-transfer'].includes(recovery?.lockState === 'predecessor-current'
+        ? recovery?.recoveryState : recovery?.lockState)
+      ? require('./source-errors').closeoutRecoveryAction('execution-retained') : actionHint);
     if (SOURCE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
   }
   return safe;
@@ -221,6 +227,26 @@ function reconcileSummary(result) {
 
 function observationalResult(result, action) {
   const flags = { readOnly: true, authority: false, releaseHandoffBlocked: true };
+  if (action === 'source status' && isRecord(result?.resume)) {
+    const r = result.resume;
+    if (result.ok !== true || result.readOnly !== true || result.authority !== false ||
+        result.releaseHandoffBlocked !== true || !['running', 'confirmed', 'unknown'].includes(r.state) ||
+        !(r.requestId === null || isOperationId(r.requestId)) ||
+        !(r.operationId === null || isOperationId(r.operationId)) ||
+        !(r.hasIntent === null || typeof r.hasIntent === 'boolean') ||
+        !(r.outcome === null || ['verified', 'rejected', 'unknown'].includes(r.outcome)) ||
+        !['not-recorded', 'started', 'released', 'unknown'].includes(r.cleanupState) ||
+        !['current', 'historical-or-prepared', 'absent', 'uncertain'].includes(r.coordinationState) ||
+        (r.state === 'running' && (!r.requestId || r.outcome !== null)) ||
+        (r.state === 'confirmed' && (!r.requestId || !r.operationId ||
+          !(r.hasIntent === true && r.outcome === 'verified' ||
+            r.hasIntent === false && r.outcome === 'rejected' && r.cleanupState === 'released')))) {
+      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags };
+    }
+    return { ok: true, ...flags, resume: { requestId: r.requestId, operationId: r.operationId,
+      state: r.state, hasIntent: r.hasIntent, outcome: r.outcome, cleanupState: r.cleanupState,
+      coordinationState: r.coordinationState } };
+  }
   const refusal = { ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags,
     ...(SOURCE_CATEGORIES.has(result?.error?.category) ? { error: { category: result.error.category } } : {}) };
   if (!isRecord(result) || result.ok !== true || result.readOnly !== true || result.authority !== false || result.releaseHandoffBlocked !== true) return refusal;

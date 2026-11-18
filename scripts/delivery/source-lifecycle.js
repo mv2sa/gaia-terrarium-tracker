@@ -1,13 +1,13 @@
 'use strict';
 
 const crypto = require('crypto');
+const { sourceRequestIdentity } = require('./source-request-identity');
 const { createSourceJournal } = require('./source-journal');
 const { reconcileSourceOperation } = require('./source-reconcile');
 const { fail, failure } = require('./source-errors');
 const supervision = require('../local-ci/delivery-supervision');
 const { terminalFailureData } = require('./source-failure-diagnostic');
 
-const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
   const store = operationId => (deps.createSourceJournalImpl || createSourceJournal)({ cwd,
     stateDir: deps.stateDir, fsImpl: disk, ...(operationId ? { operationId } : {}) });
@@ -42,11 +42,10 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
     if (recovery && afterOperationId !== undefined) fail('argument');
     const operationId = crypto.randomBytes(16).toString('hex');
     let journal;
-    const pinnedIdentity = Object.fromEntries(['repo', 'head', 'tree', 'branch', 'base', 'baseOid'].map(key => [key, pin[key]]));
-    const requestIdentity = hash(JSON.stringify({ kind, pin: pinnedIdentity, number, method, destination,
-      titleHash: title === undefined ? null : hash(title), bodyHash: body === undefined ? null : hash(body),
-      requestId: deps.requestId || null }));
-    let handle, recoveryInfo = null, intentAttempted = false, outcome = null, lockState = 'uncertain', cleanupUncertain = true;
+    const requestIdentity = sourceRequestIdentity({ kind, pin, number, method, destination, title, body,
+      requestId: deps.requestId });
+    let handle, recoveryInfo = null, intentAttempted = false, nativeBound = false,
+      outcome = null, lockState = 'uncertain', cleanupUncertain = true;
     let failureBoundary = 'unknown';
     const recoveryMeta = () => recoveryInfo || handle?.recovery || null;
     async function fresh(phase = 'before-intent') {
@@ -56,12 +55,15 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
         if (JSON.stringify(current[key]) !== JSON.stringify(checked[key])) fail(key === 'reviewIdentity' ? 'review' : 'receipt');
       }
       return { authorized: true, operationId, requestIdentity,
-        runId: checked.acceptanceIdentity.runId, fingerprint: checked.acceptanceIdentity.fingerprint };
+        runId: checked.acceptanceIdentity.runId, fingerprint: checked.acceptanceIdentity.fingerprint,
+        ...(recovery && checked.acceptanceIdentity.policy === 'project-closeout-v2' ?
+          { policy: checked.acceptanceIdentity.policy, receiptId: checked.acceptanceIdentity.receiptId } : {}) };
     }
     function retained() {
       try { outcome = handle?.read().outcome || outcome; } catch (_) { /* durable uncertainty */ }
       const info = recoveryMeta();
-      return { operationId, outcome, lockState, cleanupUncertain, ...(info ? { recovery: info } : {}) };
+      return { ...(!recovery?.clock || nativeBound ? { operationId } : {}), outcome, lockState,
+        cleanupUncertain, ...(info ? { recovery: info } : {}) };
     }
     function currentIntentExists(currentHandle) {
       try { return currentHandle?.read()?.phases?.some(phase => phase.phase === 'intent') === true; }
@@ -105,6 +107,7 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       } else if (recovery) {
         handle = await journal.beginPushRecovery({ plan: recovery.plan, approval: recovery.approval,
           execution: { operationId, requestId: deps.requestId, requestIdentity },
+          ...(recovery.clock ? { clock: recovery.clock } : {}),
           signal: signal(), authorize: phase => fresh(phase), verifyCurrent: recovery.verifyCurrent,
           verifyTransferred: recovery.verifyTransferred });
       } else handle = journal.begin(kind, pin, number, requestIdentity, checked.acceptanceIdentity, checked.reviewIdentity);
@@ -117,8 +120,10 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
         const context = supervision.currentSupervision();
         if (typeof context?.bindOperation !== 'function' || context.signal?.aborted) fail('local-state');
         await context.bindOperation(operationId);
+        nativeBound = true;
         if (context.signal?.aborted) fail('local-state');
       }
+      nativeBound = true;
       cancelled();
       if (afterOperationId === undefined) await fresh(recovery ? 'before-intent' : undefined);
       await beforeIntent({ operationId, requestIdentity }); cancelled();

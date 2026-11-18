@@ -271,6 +271,7 @@ describe('public CLI and native source-push recovery composition', () => {
 
   test.each(['approval-substitution', 'destination-preimage-drift', 'predecessor-binding-absent'])
   ('%s independently refuses before claim or destination effects', async refusal => {
+    expect.assertions({ 'approval-substitution': 14, 'destination-preimage-drift': 15, 'predecessor-binding-absent': 26 }[refusal]);
     const value = await fixture(), plan = await planned(value), approval = value.writeApproval(plan);
     let nativeAfterMutation;
     if (refusal === 'approval-substitution') value.replaceApproval({ ...approval, planId: 'f'.repeat(64) });
@@ -299,7 +300,7 @@ describe('public CLI and native source-push recovery composition', () => {
       expect(native.captureComplete).toBe(true);
       expect(native.observations).toEqual(expect.arrayContaining([
         expect.objectContaining({ context: 'cli-worker', operation: 'verify-current', outcome: 'threw',
-          fence: expect.objectContaining({ function: 'readVerifiedChain', site: 'readVerifiedChain.chain-match', line: 114 }),
+          fence: expect.objectContaining({ function: 'readVerifiedChain', site: 'readVerifiedChain.chain-match', line: 116 }),
           procObservation: null })
       ]));
       const originFiles = fs.readdirSync(value.workerRecords).filter(name => name.endsWith('-failure.json'));

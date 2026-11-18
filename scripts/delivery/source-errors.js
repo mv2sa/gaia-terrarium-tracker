@@ -12,6 +12,24 @@ const ALLOWED_HOOK_CODES = new Set([
   'HOOK_WIRING_INVALID',
   'HOOK_ANCESTRY_UNSAFE'
 ]);
+const CLOSEOUT_RECOVERY_ACTIONS = Object.freeze({
+  'insufficient-evidence-window': 'validate-closeout-and-bind-fresh-review',
+  'insufficient-execution-window': 'prepare-a-fresh-plan-if-evidence-is-current',
+  'approval-expired': 'prepare-a-fresh-plan-and-obtain-exact-consent',
+  'evidence-expired': 'validate-closeout-and-bind-fresh-review',
+  'candidate-drift': 'inspect-current-base-and-candidate',
+  'evidence-unavailable': 'verify-current-closeout-evidence-and-qualification',
+  'gate-busy-or-unavailable': 'inspect-existing-gate-ownership',
+  'ownership-unproven': 'inspect-native-source-status-without-replaying',
+  'execution-retained': 'inspect-native-source-status-without-replaying',
+  'clock-unavailable': 'verify-current-wall-clock-and-native-state',
+  'cancelled': 'inspect-native-source-status-without-replaying'
+});
+
+function closeoutRecoveryAction(reason) {
+  return typeof reason === 'string' && Object.hasOwn(CLOSEOUT_RECOVERY_ACTIONS, reason)
+    ? { reason, nextAction: CLOSEOUT_RECOVERY_ACTIONS[reason] } : null;
+}
 
 function fail(category) {
   const error = new Error('Source delivery refused.');
@@ -24,6 +42,7 @@ function failure(error) {
   if (category === 'local-state' && typeof error?.code === 'string' && ALLOWED_HOOK_CODES.has(error.code)) {
     errObj.code = error.code;
   }
-  return { ok: false, error: errObj, releaseHandoffBlocked: true };
+  const action = closeoutRecoveryAction(error?.closeoutRecoveryReason);
+  return { ok: false, error: errObj, releaseHandoffBlocked: true, ...(action ? { closeoutRecoveryReason: action.reason } : {}) };
 }
-module.exports = { fail, failure, ALLOWED_HOOK_CODES };
+module.exports = { fail, failure, ALLOWED_HOOK_CODES, closeoutRecoveryAction };

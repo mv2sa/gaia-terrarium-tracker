@@ -261,4 +261,4 @@ if (require.main === module && process.argv[2] === '--register-groups') register
 // composeDeliverySupervision -> registerGroupsSynchronously.
 module.exports = { PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, COMPLETION_MARKER, FAILURE_CATEGORIES,
   writeOwnedMask, failureCategory, readEligibleManifest, writeLoadedEligible,
-  composeDeliverySupervision, runAdmittedScenario };
+  composeDeliverySupervision, runAdmittedScenario, registerGroupsSynchronously };

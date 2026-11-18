@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const SOURCE_RELATIVE = 'scripts/delivery/source-supervision-evidence.js';
-const VERIFIED_GUARD_SHA256 = '4f212c413dd02b2df652d9db187495252d573342b5bfc1893e188d6a3885c629';
+const VERIFIED_GUARD_SHA256 = '6d36ebc3fb9d1b2d73f1065789e5f335c2056ae7c0756a024d434c5eab8f66b9';
 const CONTEXTS = new Set(['fixture-setup', 'cli-worker']);
 const OPERATIONS = new Set(['verify-current', 'verify-transferred']);
 const ERRNOS = new Set(['EACCES', 'EAGAIN', 'EBADF', 'EIO', 'EINVAL', 'EISDIR', 'EMFILE', 'ENFILE',
@@ -14,24 +14,24 @@ const LEGACY_IDENTITY_ERRNOS = new Set(['EACCES', 'EAGAIN', 'EBADF', 'EIO', 'EIN
   'ENFILE', 'ENOTDIR', 'EPERM', 'ESTALE', 'EOVERFLOW']);
 const STATES = new Set(['R', 'S', 'D', 'Z', 'T', 't', 'X', 'x', 'K', 'W', 'P', 'I']);
 const FENCES = new Map([
-  [350, ['strictAbsence', 'strictAbsence.owned-pid-presence-or-read-error']],
-  [353, ['strictAbsence', 'strictAbsence.owned-pid-presence']],
-  [371, ['strictAbsence', 'strictAbsence.proc-entry-read-or-terminal-conflict']],
-  [385, ['strictAbsence', 'strictAbsence.proc-membership-or-candidate-reappearance']],
-  [410, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [411, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [352, ['strictAbsence', 'strictAbsence.owned-pid-presence-or-read-error']],
+  [355, ['strictAbsence', 'strictAbsence.owned-pid-presence']],
+  [373, ['strictAbsence', 'strictAbsence.proc-entry-read-or-terminal-conflict']],
+  [387, ['strictAbsence', 'strictAbsence.proc-membership-or-candidate-reappearance']],
   [412, ['stableNativeProof', 'stableNativeProof.consistency-check']],
   [413, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [414, ['stableNativeProof', 'stableNativeProof.proof-construction']],
-  [415, ['stableNativeProof', 'stableNativeProof.expected-proof']],
-  [114, ['readVerifiedChain', 'readVerifiedChain.chain-match']],
-  [566, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.view-validation']],
-  [569, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-reread']],
-  [571, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-consistency']],
-  [573, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-state']],
-  [577, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-operation']],
-  [585, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.old-snapshot']],
-  [587, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.reservation-reread']]
+  [414, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [415, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [416, ['stableNativeProof', 'stableNativeProof.proof-construction']],
+  [417, ['stableNativeProof', 'stableNativeProof.expected-proof']],
+  [116, ['readVerifiedChain', 'readVerifiedChain.chain-match']],
+  [570, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.view-validation']],
+  [573, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-reread']],
+  [575, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-consistency']],
+  [577, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-state']],
+  [581, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-operation']],
+  [589, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.old-snapshot']],
+  [591, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.reservation-reread']]
 ]);
 const PROC_FENCES = new Set([
   'strictAbsence.owned-pid-presence', 'strictAbsence.owned-pid-presence-or-read-error',
@@ -254,14 +254,14 @@ function rootLabels(pid, group, start, roots) {
 function fenceForLine(line) {
   const exact = FENCES.get(line);
   if (exact) return { function: exact[0], site: exact[1] };
-  if (line >= 97 && line <= 165) return { function: 'readVerifiedChain', site: 'readVerifiedChain.chain-validation' };
-  if (line >= 401 && line <= 413) return { function: 'stableNativeProof', site: 'stableNativeProof.consistency-check' };
-  if (line >= 418 && line <= 433) return { function: 'verifyCurrentPushTermination', site: 'verifyCurrentPushTermination.unclassified-guard' };
-  if (line >= 439 && line <= 450) return { function: 'captureCurrentReservation', site: 'captureCurrentReservation.reservation' };
-  if (line >= 451 && line <= 482) return { function: 'verifyClaimNativeBinding', site: 'verifyClaimNativeBinding.binding' };
-  if (line >= 483 && line <= 500) return { function: 'readOldPredecessorSnapshot', site: 'readOldPredecessorSnapshot.snapshot' };
-  if (line >= 501 && line <= 557) return { function: 'validateTransferredView', site: 'validateTransferredView.ownership' };
-  if (line >= 558 && line <= 590) return { function: 'verifyTransferredPushTermination', site: 'verifyTransferredPushTermination.postproof' };
+  if (line >= 99 && line <= 167) return { function: 'readVerifiedChain', site: 'readVerifiedChain.chain-validation' };
+  if (line >= 403 && line <= 415) return { function: 'stableNativeProof', site: 'stableNativeProof.consistency-check' };
+  if (line >= 420 && line <= 435) return { function: 'verifyCurrentPushTermination', site: 'verifyCurrentPushTermination.unclassified-guard' };
+  if (line >= 441 && line <= 452) return { function: 'captureCurrentReservation', site: 'captureCurrentReservation.reservation' };
+  if (line >= 453 && line <= 484) return { function: 'verifyClaimNativeBinding', site: 'verifyClaimNativeBinding.binding' };
+  if (line >= 485 && line <= 502) return { function: 'readOldPredecessorSnapshot', site: 'readOldPredecessorSnapshot.snapshot' };
+  if (line >= 503 && line <= 561) return { function: 'validateTransferredView', site: 'validateTransferredView.ownership' };
+  if (line >= 562 && line <= 594) return { function: 'verifyTransferredPushTermination', site: 'verifyTransferredPushTermination.postproof' };
   return null;
 }
 

@@ -103,6 +103,19 @@ function checkoutPreparationFailure(error) {
   return { exitCode: 1, result: safeResult({ ok: false, hookCode, preparationState }, 'checkout prepare') };
 }
 
+function operationFailure(action, error) {
+  if (action === 'checkout prepare') return checkoutPreparationFailure(error);
+  if (action === 'source recovery-plan' || action === 'source recover-push') {
+    return { exitCode: 1, result: safeResult(require('./source-errors').failure(error), action) };
+  }
+  return { exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
+    ...(action === 'artifact review-package' && error.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
+    ...(action === 'release plan' ? { publicationAuthorization: false, deploymentAuthorization: false } : {}),
+    ...(action.startsWith('admin ') ? { authority: false, readOnly: action === 'admin anchor-import',
+      ...(action === 'admin validate' ? { fullRun: false, receiptPublished: false } : {}) } : {}),
+    message: 'Operation refused. Inspect prerequisites and bound state; no automatic retry or repair was attempted.' } };
+}
+
 async function runDeployReadiness(options, deps) {
   const { checkDeployReadiness } = require('./deploy-readiness');
   const { collectDeployReadinessObservations } = require('./deploy-readiness-docker');
@@ -189,14 +202,15 @@ async function runDelivery(args, deps = {}) {
       const method = command === 'recovery-plan' ? 'recoveryPlan' : command === 'recover-push' ? 'recoverPush' : command;
       const inputs = method === 'recoveryPlan' ? { operationId: options.operationId, pinPath: options.pinPath,
         pinInput: options.pinInput, localReviewPath: options.localReviewPath, localReviewInput: options.localReviewInput,
-        output: options.output }
+        output: options.output, ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
         : method === 'recoverPush' ? { planPath: options.planPath, planInput: options.planInput,
           approvalPath: options.approvalPath, approvalInput: options.approvalInput }
         : method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}),
           ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
-        : method === 'status' ? {} : method === 'reconcile' ? { operationId: options.operationId }
+        : method === 'status' ? (options.resumeFile ? { resumeFile: options.resumeFile } : {}) : method === 'reconcile' ? { operationId: options.operationId }
         : { pin: options.pin, ...(options.number ? { number: options.number } : {}),
-          ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}),
+           ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}),
+          ...(options.resumeFile ? { resumeFile: options.resumeFile } : {}),
           ...(options.afterOperationId ? { afterOperationId: options.afterOperationId } : {}),
           ...(options.title !== undefined ? { title: options.title, body: options.body } : {}),
           ...(options.issueDisposition ? { issueDisposition: options.issueDisposition } : {}),
@@ -231,13 +245,7 @@ async function runDelivery(args, deps = {}) {
       : (safe.ok ? 0 : 1);
     return { exitCode, result: safe };
   } catch (error) {
-    if (action === 'checkout prepare') return checkoutPreparationFailure(error);
-    return { exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
-      ...(action === 'artifact review-package' && error.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
-      ...(action === 'release plan' ? { publicationAuthorization: false, deploymentAuthorization: false } : {}),
-      ...(action.startsWith('admin ') ? { authority: false, readOnly: action === 'admin anchor-import',
-        ...(action === 'admin validate' ? { fullRun: false, receiptPublished: false } : {}) } : {}),
-      message: 'Operation refused. Inspect prerequisites and bound state; no automatic retry or repair was attempted.' } };
+    return operationFailure(action, error);
   }
 }
 module.exports = { runDelivery };

@@ -17,11 +17,11 @@ const ACTIONS = Object.freeze({
   'artifact review-package': { required: ['workspace', 'message', 'pin', 'identities'], optional: ['admin-evidence'] },
   'checkout prepare': {},
   'source inspect': { optional: ['admin-evidence', 'base', 'repo', 'output'] },
-  'source recovery-plan': { required: ['operation-id', 'pin', 'local-review', 'output'] },
+  'source recovery-plan': { required: ['operation-id', 'pin', 'local-review', 'output'], optional: ['admin-evidence'] },
   'source recover-push': { required: ['plan', 'owner-approval'] },
-  'source status': { optional: ['state-dir'] },
+  'source status': { optional: ['state-dir', 'resume-file'] },
   'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
-  'source push': { required: ['pin'], optional: ['admin-evidence', 'state-dir', 'after-operation'] },
+  'source push': { required: ['pin'], optional: ['admin-evidence', 'state-dir', 'after-operation', 'resume-file'] },
   'source pr': { required: ['pin', 'title-file', 'body-file'], optional: ['admin-evidence', 'issue-disposition', 'state-dir', 'after-operation'] },
   'source merge': { required: ['pin', 'number'], optional: ['admin-evidence', 'owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
   'admin anchor-export': { required: ['operation-id', 'local-review'], optional: ['output'] },
@@ -55,9 +55,9 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
   source inspect [--base REF] [--repo OWNER/REPO] [--output FILE] [--admin-evidence SHA256]
   source recovery-plan --operation-id ID --pin FILE --local-review FILE --output FILE
   source recover-push --plan FILE --owner-approval FILE
-  source status [--state-dir DIR]               read-only retained operation status
+   source status [--state-dir DIR] [--resume-file FILE]  read-only retained operation status
   source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
-  source push --pin FILE [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
+   source push --pin FILE [--admin-evidence SHA256] [--resume-file FILE] [--state-dir DIR] [--after-operation ID]
   source pr --pin FILE --title-file FILE --body-file FILE
             [--issue-disposition FILE] [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
   source merge --pin FILE --number N [--owner-ack FILE]
@@ -150,7 +150,9 @@ function parseDeliveryArgs(args) {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
         (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse('flag');
   }
-  if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'artifact review-package'].includes(action)) input.refuse('flag');
+  if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'source recovery-plan', 'artifact review-package'].includes(action)) input.refuse('flag');
+  if (Object.hasOwn(flags, 'resume-file') && !['source push', 'source status'].includes(action)) input.refuse('flag');
+  if (Object.hasOwn(flags, 'resume-file') && Object.hasOwn(flags, 'state-dir')) input.refuse('flag');
   if (action === 'checkout prepare' && Object.keys(flags).some(key => key !== 'cwd')) input.refuse('flag');
   if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
       ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse('argument');
@@ -180,12 +182,20 @@ function prepareInputs(parsed, deps = {}) {
   if (flags.cohort) options.cohort = flags.cohort;
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
   if (flags['state-dir']) options.stateDir = input.privateStateDir(flags['state-dir']);
+  if (flags['resume-file']) options.resumeFile = action === 'source status'
+    ? input.privateFile(flags['resume-file']) : input.outputPath(flags['resume-file']);
   if (flags['operation-id']) options.operationId = input.operationId(flags['operation-id']);
   if (flags['after-operation']) options.afterOperationId = input.operationId(flags['after-operation']);
   if (flags.force) options.force = true;
   if (flags.output) options.output = input.outputPath(flags.output);
   if (flags.workspace) options.workspace = input.workspacePath(flags.workspace);
   if (flags['admin-evidence']) options.adminEvidence = flags['admin-evidence'];
+  if (action === 'source push' && flags['resume-file'] &&
+      (!flags['admin-evidence'] || !/^project-closeout-v2$/.test(flags['admin-evidence-class'] || ''))) {
+    // Evidence class is verified by the source implementation; locator use is opt-in only
+    // when an explicit evidence identifier is supplied.
+    if (!flags['admin-evidence']) input.refuse('flag');
+  }
   if (flags.commit) options.commit = flags.commit;
   if (flags.class) options.acceptanceClass = input.adminClass(flags.class);
   if (flags.anchor) options.anchorId = flags.anchor;

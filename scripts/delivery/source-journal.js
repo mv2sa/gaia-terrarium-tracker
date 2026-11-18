@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
 const { oid, slug, ref } = require('./source-state');
 const { readHistoricalMergeProof } = require('./source-reconcile');
-const { createSourcePushRecoveryStore } = require('./source-push-recovery-store');
+const { createSourcePushRecoveryStore, fenceAtomicRename } = require('./source-push-recovery-store');
 const { createSourceAllocationGuard } = require('./source-allocation-guard');
 const { canonicalBytes } = require('./source-push-recovery-codec');
 const { DIAGNOSTIC_KEYS, assertTerminalFailureData } = require('./source-failure-diagnostic');
@@ -241,12 +241,12 @@ function createSourceJournal(options = {}) {
       return JSON.parse(bytes.subarray(0, length).toString('utf8'));
     } finally { disk.closeSync(fd); }
   }
-  function write(file, data) {
+  function write(file, data, beforeRename) {
     directory(path.dirname(file));
     try { readJSON(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const bytes = JSON.stringify(data);
     if (Buffer.byteLength(bytes) > MAX_BYTES) fail();
-    writeFileAtomicDurable(disk, file, bytes);
+    writeFileAtomicDurable(beforeRename ? fenceAtomicRename(disk, beforeRename) : disk, file, bytes);
     directory(path.dirname(file));
     readJSON(file);
   }
@@ -446,16 +446,19 @@ function createSourceJournal(options = {}) {
       if (JSON.stringify(retained) !== JSON.stringify(binding) || liveness(owner) !== 'alive') fail();
       if (JSON.stringify(read(operationId)) !== JSON.stringify(record)) fail();
     }
-    function transition(phase, data = {}, outcome = record.outcome) {
+    function transition(phase, data = {}, outcome = record.outcome, beforeRename) {
       owned(); metadata(data, phase);
       const next = { ...record, outcome, phases: [...record.phases, { phase, data: clone(data) }] };
       recordSchema(next);
-      try { write(file, next); record = next; } catch (error) { poisoned = true; throw error; }
+      try { write(file, next, beforeRename); record = next; } catch (error) { poisoned = true; throw error; }
     }
     return {
       operationId, generation: record.generation,
       read: () => read(operationId),
-      intent(data = {}) { if (record.phases.at(-1).phase !== 'authorized') fail(); transition('intent', data); },
+      intent(data = {}, beforeRename) {
+        if (record.phases.at(-1).phase !== 'authorized' || beforeRename !== undefined && !verifiedOnly) fail();
+        transition('intent', data, record.outcome, beforeRename);
+      },
       response(data = {}) { if (record.phases.at(-1).phase !== 'intent') fail(); transition('response', data); },
       verification(data = {}) { if (!record.phases.some(item => item.phase === 'intent')) fail(); transition('verification', data); },
       finish(outcome, data = {}) {
@@ -671,7 +674,7 @@ function createSourceJournal(options = {}) {
     return { claim, plan, approval, handoff, successor,
       reservation: current?.operationId === successor.operationId ? current : null };
   }
-  function replaceReservation({ expected, next }) {
+  function replaceReservation({ expected, next, beforeWrite }) {
     if (!allocationBaseline || !preparedSuccessors.has(next) || !preparedSuccessors.get(next).persisted) fail();
     const previous = assertCurrentPredecessor(expected), record = read(next.record.operationId);
     if (previous.operation.operationId === record.operationId || record.kind !== 'push'
@@ -681,8 +684,9 @@ function createSourceJournal(options = {}) {
     if (!intentId) fail();
     const committed = readCommittedRecovery(intentId);
     if (!committed || committed.successor.operationId !== record.operationId || committed.reservation !== null) fail();
+    const nextReservation = reservation(record);
     setAllocationPhase('reservation-transfer-writing');
-    write(path.join(registry, `${previous.scopeId}.lock`, 'owner.json'), reservation(record));
+    write(path.join(registry, `${previous.scopeId}.lock`, 'owner.json'), nextReservation, beforeWrite);
     preparedSuccessors.get(next).transferred = true;
     setAllocationPhase('reservation-transferred');
   }

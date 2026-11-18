@@ -112,6 +112,47 @@ async function prepareLateApproval(value) {
 afterEach(() => { for (const value of fixtures.splice(0)) value.cleanup(); });
 
 describe('source push recovery public-operation components', () => {
+  test.each(['base-moved', 'owner-revoked', 'evidence-expired', 'wrong-class'])('typed planning refuses %s before retaining a plan', async variant => {
+    const value = fixture({ closeout: variant !== 'wrong-class' }); value.enter();
+    const base = `repos/${value.pin.repo}/git/ref/heads/master`, destination = `repos/${value.pin.repo}/git/ref/heads/feature`;
+    const fullAcceptance = jest.fn(() => { throw new Error('Must not fall back to full acceptance.'); });
+    const start = Date.now();
+    if (variant === 'owner-revoked') value.remoteState.admin = false;
+    let destinations = 0;
+    if (variant === 'base-moved') value.setRemoteRequestHook(({ endpoint }) => {
+      if (endpoint === destination && ++destinations === 2) value.remoteState.baseOid = '9'.repeat(40);
+    });
+    const closeoutEvidence = jest.fn(() => ({ candidate: value.candidate, accepted: value.accepted,
+      expiresAt: start + 60000 }));
+    const expected = { 'base-moved': { sourceCategory: 'base' }, 'owner-revoked': { sourceCategory: 'protection' },
+      'evidence-expired': { closeoutRecoveryReason: 'insufficient-evidence-window' }, 'wrong-class': { sourceCategory: 'receipt' } };
+    await expect(value.orchestration(undefined, { acceptance: fullAcceptance,
+      ...(variant === 'evidence-expired' ? { now: () => start, closeoutEvidence } : {}) }).recoveryPlan({
+      ...value.planOptions(), adminEvidence: value.accepted.receiptId || '8'.repeat(64)
+    })).rejects.toMatchObject(expected[variant]);
+    expect(fullAcceptance).not.toHaveBeenCalled();
+    expect(fs.existsSync(value.outputPath)).toBe(false);
+    expect(value.journal.inspectCurrentPush(value.predecessorId).operation.outcome).toBe('unknown');
+    expect(variant === 'base-moved' ? value.remoteRequests.slice(-2) : []).toEqual(variant === 'base-moved' ? [destination, base] : []);
+  });
+
+  test('typed recovery checks live base after destination observation and before any claim or transfer', async () => {
+    const value = fixture({ closeout: true }); value.enter();
+    await value.orchestration().recoveryPlan(value.planOptions());
+    const plan = parsePlan(fs.readFileSync(value.outputPath));
+    const approval = value.writeApproval(plan);
+    value.setRemoteRequestHook(({ endpoint }) => {
+      if (endpoint.endsWith('/heads/feature')) value.remoteState.baseOid = '9'.repeat(40);
+    });
+    const effect = jest.fn();
+    await expect(value.orchestration(effect).recoverPush({ planPath: value.outputPath,
+      planInput: privateFileIdentity(value.outputPath, 262144), ...approval })).rejects.toMatchObject({
+      sourceCategory: 'base', recovery: { approvalConsumed: false }
+    });
+    expect(effect).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+    expect(value.journal.inspectCurrentPush(value.predecessorId).operation.outcome).toBe('unknown');
+  });
   test('plans canonical private output without journal, socket, or predecessor changes', async () => {
     const value = fixture(); value.enter();
     const commonEntries = fs.readdirSync(value.common).sort();

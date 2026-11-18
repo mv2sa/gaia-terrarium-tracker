@@ -6,17 +6,18 @@ const { parseUpdates, runPrePush } = require('../local-ci/pre-push');
 const { receiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
 const { bridgeFromEnvironment, connectSupervision } = require('../local-ci/delivery-supervision');
-const { writeHookWitness, validateDescriptor, readPrivate, writeHookFailureDiagnostic } = require('./source-hook');
+const { writeHookWitness, validateDescriptor, readPrivate, writeHookFailureDiagnostic, recoveryTimeCurrent } = require('./source-hook');
 const { repository } = require('./source-state');
 const { validateAdminSelection } = require('./source-acceptance');
 
 async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descriptor: supplied, input = '', argv = [],
   runPrePushImpl = runPrePush, fsImpl = fs, receiptStoreImpl = receiptStore, reusableReceiptImpl = reusableReceipt,
-  repositoryImpl = repository, signal } = {}) {
+  repositoryImpl = repository, now = Date.now, signal } = {}) {
   const descriptor = validateDescriptor(supplied || readPrivate(descriptorPath, fsImpl));
   if (descriptorPath && path.dirname(descriptorPath) !== path.dirname(descriptor.witnessPath)) throw new Error('Hook artifact scope mismatch.');
   let hookStage = 'outgoing-context', failure, failurePresent = false, failureStage, supervision, result;
-  let original, environmentCaptured = false;
+  let original, environmentCaptured = false, witnessedAt;
+  const recovery = descriptor.version === 5;
   try {
     if (!Array.isArray(argv) || argv.length !== 2 || argv[0] !== 'origin') throw new Error('Git remote arguments missing or invalid.');
     if (repositoryImpl(argv[1]) !== descriptor.destination.split(':')[0]) throw new Error('Git remote URL mismatch.');
@@ -30,9 +31,13 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
     hookStage = 'supervision';
     const control = bridgeFromEnvironment();
     hookStage = 'acceptance';
-    const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
+    const isCloseout = descriptor.version === 3 || recovery;
+    const admin = descriptor.version === 2 || isCloseout || descriptor.version === 4;
+    const hookStarted = recovery ? now() : 0;
+    if (recovery && !recoveryTimeCurrent(descriptor.recoveryWindow, hookStarted)) throw new Error('Closeout recovery authority is not current.');
+    const acceptanceSelection = admin
       ? validateAdminSelection({
-        kind: descriptor.version === 3 ? 'project-closeout-v2'
+        kind: isCloseout ? 'project-closeout-v2'
           : descriptor.version === 4 ? 'release-reservation-v2' : 'admin',
         acceptanceClass: descriptor.acceptanceClass,
         evidenceId: descriptor.evidenceId
@@ -68,10 +73,14 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
     }
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
     hookStage = 'witness';
+    witnessedAt = now();
+    if (recovery && (witnessedAt < hookStarted || !recoveryTimeCurrent(descriptor.recoveryWindow, witnessedAt))) {
+      throw new Error('Closeout recovery authority expired before the push hook authorized the update.');
+    }
     writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
       destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
-      runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now(),
-      ...(descriptor.version === 2 || descriptor.version === 3 || descriptor.version === 4
+      runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt,
+      ...(admin
         ? { version: descriptor.version, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
   } catch (error) {
     failure = error;
@@ -88,6 +97,14 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
     }
     try { await supervision?.close(); }
     catch (error) { if (!failurePresent) { failure = error; failurePresent = true; failureStage = 'close'; } }
+  }
+  if (!failurePresent && recovery) {
+    const authorizedAt = now();
+    if (signal?.aborted || authorizedAt < witnessedAt || !recoveryTimeCurrent(descriptor.recoveryWindow, authorizedAt)) {
+      failurePresent = true;
+      failure = new Error('Closeout recovery authority expired before the push hook authorized the update.');
+      failureStage = 'close';
+    }
   }
   if (failurePresent) {
     try { writeHookFailureDiagnostic({ descriptor, descriptorPath, hookStage: failureStage, fsImpl }); }

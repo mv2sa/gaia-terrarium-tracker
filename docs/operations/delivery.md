@@ -184,7 +184,9 @@ review/policy checks, fresh exact historical merge proof, and confirmed terminat
 owner and its registered groups. An immutable handoff and atomic reservation transfer preserve the
 old unknown record unchanged. This is not retrying the old operation or unlocking from a saved
 reconciliation report. Ambiguous push/PR outcomes, stale authorization and unknown cleanup remain
-blocked; there is no force-clear or implicit replay.
+blocked for that handoff. A provably terminated ambiguous push instead has an explicit, one-use,
+[Owner-approved successor path](../features/source-push-recovery.md). Neither path force-clears or
+implicitly replays an operation.
 
 ## Explicit administrative acceptance
 
@@ -248,6 +250,27 @@ Use the returned evidence ID on each source and review-package command, as above
 independent content review and all ordinary publication safeguards still apply. V2 is not application
 acceptance, release-reservation authority, permission to deploy, an old-guard reclaim mechanism, or a
 general documentation exemption. Plain Git/unselected source commands remain full-gated.
+
+For reconnectable documentation pushes, keep the exact pin, evidence ID and packaged independent
+review in a private workspace outside the checkout. Use a new locator in that same workspace:
+
+```sh
+npm run delivery -- source push --pin /absolute/private/docs-pin.json \
+  --admin-evidence EVIDENCE_SHA256 --resume-file /absolute/private/push-request.json
+npm run delivery -- source status --resume-file /absolute/private/push-request.json
+```
+
+The locator is written before launch and grants no authority. The new client can use any checkout
+sharing that Git common directory. Read `resume.state` for `running`, `confirmed` or `unknown`, and
+the operation ID, intent and cleanup separately. A verified result can coexist with uncertain
+cleanup; a missing record or matching remote ref is not proof of no effect or permission to replay.
+Do not pass the same locator back to a push or use another path to try again when state is uncertain.
+
+Only after strict same-boot termination is proved for a current unknown push with durable intent,
+prepare a new branch and use `source recovery-plan ... --admin-evidence EVIDENCE_SHA256`. It creates
+an inert plan; `source recover-push --plan FILE --owner-approval FILE` requires fresh exact Owner
+consent. Reuse valid exact documentation evidence and review; if expired or changed, rerun only the
+applicable documentation checks and bind the new run to independent review. This does not deploy.
 
 ## Internal image-only update
 

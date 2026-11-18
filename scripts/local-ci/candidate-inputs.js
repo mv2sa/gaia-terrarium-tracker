@@ -15,9 +15,12 @@ const EXECUTION_POLICY_ID = 'snapshot-child-umask-022-v1';
 function git(cwd, args, options = {}) {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
+  const { noLazyFetch = false, ...executionOptions } = options;
+  if (noLazyFetch) Object.assign(env, { GIT_NO_LAZY_FETCH: '1', GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' });
   return execFileSync('/bin/sh', ['-c', 'umask 022; exec "$@"', 'candidate-git', '/usr/bin/git',
     '-c', 'core.hooksPath=/dev/null', ...args], {
-    cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...options
+    cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...executionOptions
   });
 }
 
@@ -41,8 +44,9 @@ function gateEnvironment(input = process.env) {
   return env;
 }
 
-function sourceIdentity(cwd, recordSourceRead) {
-  const entries = git(cwd, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean).map(line => {
+function sourceIdentity(cwd, recordSourceRead, observe = false) {
+  const read = args => git(cwd, args, { noLazyFetch: observe });
+  const entries = read(['ls-files', '--stage', '-z']).split('\0').filter(Boolean).map(line => {
     const match = /^(\d+) ([a-f0-9]+) (\d)\t([\s\S]+)$/.exec(line);
     if (!match || match[3] !== '0' || !['100644', '100755', '120000'].includes(match[1])) {
       throw new Error('Conflicts and submodules are not supported gate candidates.');
@@ -68,22 +72,24 @@ function sourceIdentity(cwd, recordSourceRead) {
     if (actualMode !== mode || blob !== oid) throw Object.assign(new Error('Index and working bytes/modes differ; stage the complete candidate.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
     return { path: name, mode, oid, sha256: digest(bytes) };
   });
-  if (git(cwd, ['diff', '--name-only', '--ita-visible-in-index']).trim()) throw Object.assign(new Error('Partial staging or intent-to-add is not allowed.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
-  if (git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) throw Object.assign(new Error('Untracked candidate inputs must be staged or explicitly ignored.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
-  const candidateTree = git(cwd, ['write-tree']).trim();
+  if (read(['diff', '--name-only', '--ita-visible-in-index']).trim()) throw Object.assign(new Error('Partial staging or intent-to-add is not allowed.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
+  if (read(['ls-files', '--others', '--exclude-standard', '-z'])) throw Object.assign(new Error('Untracked candidate inputs must be staged or explicitly ignored.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
+  const candidateTree = read(observe ? ['rev-parse', '--verify', 'HEAD^{tree}'] : ['write-tree']).trim();
+  if (observe) read(['diff-index', '--cached', '--quiet', '--no-ext-diff', candidateTree, '--']);
   return { candidateTree, sourceDigest: digest(JSON.stringify(entries)), entries };
 }
 
 function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
-  toolchain, dependencies, metricsClock } = {}, readComparisonBase) {
+  toolchain, dependencies, metricsClock } = {}, readComparisonBase, observe = false) {
   const captureMetrics = createCandidateCaptureMetrics({ clock: metricsClock });
   cwd = fs.realpathSync(cwd);
-  if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) throw new Error('Run the gate from the checkout root.');
+  const read = args => git(cwd, args, { noLazyFetch: observe });
+  if (read(['rev-parse', '--show-toplevel']).trim() !== cwd) throw new Error('Run the gate from the checkout root.');
   let source, head, comparisonBase;
   captureMetrics.measure('sourceBefore', () => {
-    source = sourceIdentity(cwd, captureMetrics.sourceReader('sourceBefore'));
+    source = sourceIdentity(cwd, captureMetrics.sourceReader('sourceBefore'), observe);
     captureMetrics.recordSourceSnapshot('sourceBefore', source.sourceDigest);
-    head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+    head = read(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
     comparisonBase = readComparisonBase();
   });
   const tools = captureMetrics.measure('toolset', () => {
@@ -101,13 +107,13 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
   });
   let finalSource, finalHead, finalComparisonBase;
   captureMetrics.measure('sourceAfter', () => {
-    finalSource = sourceIdentity(cwd, captureMetrics.sourceReader('sourceAfter'));
+    finalSource = sourceIdentity(cwd, captureMetrics.sourceReader('sourceAfter'), observe);
     captureMetrics.recordSourceSnapshot('sourceAfter', finalSource.sourceDigest);
     try {
-      if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) {
+      if (read(['rev-parse', '--show-toplevel']).trim() !== cwd) {
         throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
       }
-      finalHead = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+      finalHead = read(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
       finalComparisonBase = readComparisonBase();
     } catch (error) {
       if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
@@ -143,6 +149,20 @@ function captureCandidate(options = {}) {
     ['rev-parse', '--verify', 'origin/master^{commit}']).trim());
 }
 
+// For inert planning only: establish the same fingerprint on a committed, clean tree without
+// `write-tree`, which can update the index/cache-tree or create objects even on an exact candidate.
+function observeCommittedCandidate(options = {}) {
+  const cwd = fs.realpathSync(options.cwd || process.cwd());
+  const read = args => git(cwd, args, { noLazyFetch: true }).trim();
+  const candidate = captureCandidateWith({ ...options, cwd },
+    () => read(['rev-parse', '--verify', 'origin/master^{commit}']), true);
+  // The returned commit and tree must name the same exact Git object, even across a concurrent HEAD change.
+  if (read(['rev-parse', '--verify', `${candidate.head}^{tree}`]) !== candidate.candidateTree) {
+    throw new Error('Committed candidate identity changed during observation.');
+  }
+  return candidate;
+}
+
 function captureCandidateAtAcceptedBase(options = {}, context = {}) {
   if (Object.hasOwn(options, 'toolchain') || Object.hasOwn(options, 'dependencies') ||
       !context || !/^[a-f0-9]{40}$/.test(context.acceptedBase || '') ||
@@ -168,5 +188,5 @@ function candidateDrift(first, second) {
   return changed;
 }
 
-module.exports = { captureCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
+module.exports = { captureCandidate, observeCommittedCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
   EXECUTION_POLICY_ID };

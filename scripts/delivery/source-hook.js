@@ -23,6 +23,7 @@ const RELEASE_RESERVATION_V2_DESCRIPTOR_KEYS = Object.freeze([...DESCRIPTOR_KEYS
 const RELEASE_RESERVATION_V2_WITNESS_KEYS = Object.freeze([
   ...WITNESS_KEYS.slice(0, -2), 'version', 'acceptanceClass', 'evidenceId', ...WITNESS_KEYS.slice(-2)
 ]);
+const RECOVERY_DESCRIPTOR_KEYS = Object.freeze([...PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS, 'recoveryWindow']);
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const SHA = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -76,12 +77,13 @@ function writeExclusive(file, bytes, mode, io) {
   catch (error) { try { io.unlinkSync(temporary); } catch (_) {} throw error; }
 }
 function validateDescriptor(value) {
-  const projectCloseoutV2 = value?.version === 3;
+  const recovery = value?.version === 5;
+  const projectCloseoutV2 = value?.version === 3 || recovery;
   const releaseReservationV2 = value?.version === 4;
   const admin = value?.version === 2 || projectCloseoutV2 || releaseReservationV2;
-  const keys = projectCloseoutV2 ? PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS : releaseReservationV2
+  const keys = recovery ? RECOVERY_DESCRIPTOR_KEYS : projectCloseoutV2 ? PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS : releaseReservationV2
     ? RELEASE_RESERVATION_V2_DESCRIPTOR_KEYS : admin ? ADMIN_DESCRIPTOR_KEYS : DESCRIPTOR_KEYS;
-  if (!exactKeys(value, keys) || value.version !== (projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : admin ? 2 : 1) ||
+  if (!exactKeys(value, keys) || value.version !== (recovery ? 5 : projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : admin ? 2 : 1) ||
        !/^[a-f0-9]{32}$/.test(value.operationId) ||
        !SHA.test(value.requestIdentity) || !SHA.test(value.fingerprint) || !ID.test(value.runId) ||
       ![value.head, value.tree, value.baseOid, value.expectedRemoteOid].every(item => OID.test(item)) || value.base !== 'master' ||
@@ -99,6 +101,11 @@ function validateDescriptor(value) {
   if (releaseReservationV2 !== (value.acceptanceClass === RELEASE_RESERVATION_V2_CLASS)) {
     refuse('Release reservation v2 descriptor class and schema differ.', 'push');
   }
+  if (recovery && (!exactKeys(value.recoveryWindow, ['issuedAt', 'expiresAt']) ||
+      !Number.isSafeInteger(value.recoveryWindow.issuedAt) || value.recoveryWindow.issuedAt < 0 ||
+      !Number.isSafeInteger(value.recoveryWindow.expiresAt) || value.recoveryWindow.expiresAt <= value.recoveryWindow.issuedAt ||
+      value.recoveryWindow.expiresAt - value.recoveryWindow.issuedAt > 900000 ||
+      value.expectedRemoteOid !== '0'.repeat(value.head.length))) refuse('Invalid closeout recovery hook authority.', 'push');
   return value;
 }
 
@@ -108,7 +115,7 @@ function verifyInstalledRepositoryHook({ cwd, fsImpl: io = fs, execFileSyncImpl,
 }
 
 function preparePrivateHook({ cwd, stateDir, pin, acceptanceIdentity, operationId, requestIdentity, expectedRemoteOid,
-  designReviewed, fsImpl: io = fs, execFileSyncImpl, nodePath = process.execPath }) {
+  designReviewed, recoveryWindow, fsImpl: io = fs, execFileSyncImpl, nodePath = process.execPath }) {
   let parent;
   if (stateDir !== undefined) { safePrivateDirectory(stateDir, io); parent = stateDir; }
   else {
@@ -125,11 +132,12 @@ function preparePrivateHook({ cwd, stateDir, pin, acceptanceIdentity, operationI
   const admin = isAdminAcceptance(acceptanceIdentity);
   const projectCloseoutV2 = admin && acceptanceIdentity.policy === PROJECT_CLOSEOUT_V2_CLASS;
   const releaseReservationV2 = admin && acceptanceIdentity.policy === RELEASE_RESERVATION_V2_CLASS;
-  const descriptor = validateDescriptor({ version: projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : admin ? 2 : 1, operationId, requestIdentity,
+  const descriptor = validateDescriptor({ version: recoveryWindow !== undefined ? 5 : projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : admin ? 2 : 1, operationId, requestIdentity,
     destination: `${pin.repo}:refs/heads/${pin.branch}`, branch: pin.branch, head: pin.head, tree: pin.tree, base: pin.base,
     baseOid: pin.baseOid, runId: acceptanceIdentity.runId, fingerprint: acceptanceIdentity.fingerprint,
     expectedRemoteOid: expectedRemoteOid || '0'.repeat(pin.head.length), designReviewed: designReviewed === true || designReviewed === '1', witnessPath,
-    ...(admin ? { acceptanceClass: acceptanceIdentity.policy, evidenceId: acceptanceIdentity.receiptId } : {}) });
+    ...(admin ? { acceptanceClass: acceptanceIdentity.policy, evidenceId: acceptanceIdentity.receiptId } : {}),
+    ...(recoveryWindow !== undefined ? { recoveryWindow } : {}) });
   const descriptorPath = path.join(hooksPath, 'descriptor.json');
   const node = io.realpathSync(nodePath);
   const entry = path.join(__dirname, 'delivery-hook-entry.js');
@@ -215,7 +223,7 @@ function readHookFailureDiagnostic({ descriptor, descriptorPath, fsImpl: io = fs
     return validateHookFailureDocument(value, validated);
   } catch (_) { return null; }
 }
-function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acceptanceIdentity, fsImpl: io = fs }) {
+function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acceptanceIdentity, recoveryWindow, fsImpl: io = fs }) {
   let witness;
   try { witness = readPrivate(witnessPath, io); } catch (_) { refuse('Hook witness not found or unsafe.', 'push'); }
   const admin = isAdminAcceptance(acceptanceIdentity);
@@ -227,8 +235,9 @@ function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acc
       witness.destination !== `${pin.repo}:refs/heads/${pin.branch}` || witness.head !== pin.head || witness.tree !== pin.tree ||
       witness.baseOid !== pin.baseOid || witness.runId !== acceptanceIdentity.runId || witness.fingerprint !== acceptanceIdentity.fingerprint ||
       !Number.isSafeInteger(witness.witnessedAt) || witness.witnessedAt < 0 ||
-        admin && (witness.version !== (projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : 2) || witness.acceptanceClass !== acceptanceIdentity.policy ||
-         witness.evidenceId !== acceptanceIdentity.receiptId)) {
+      (recoveryWindow && !recoveryTimeCurrent(recoveryWindow, witness.witnessedAt)) ||
+        admin && (witness.version !== (recoveryWindow ? 5 : projectCloseoutV2 ? 3 : releaseReservationV2 ? 4 : 2) || witness.acceptanceClass !== acceptanceIdentity.policy ||
+          witness.evidenceId !== acceptanceIdentity.receiptId)) {
     refuse('Hook witness identity mismatch.', 'push');
   }
   const canonical = JSON.stringify(Object.fromEntries(keys.filter(key => key !== 'checksum').map(key => [key, witness[key]])));
@@ -236,9 +245,13 @@ function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acc
   return true;
 }
 
+function recoveryTimeCurrent(window, time) {
+  return Number.isSafeInteger(time) && time >= window.issuedAt && time < window.expiresAt;
+}
+
 module.exports = { posixQuote, normalizeReviewAssertions, reviewAssertionsToEnv, verifyInstalledRepositoryHook,
   preparePrivateHook, writeHookWitness, verifyHookWitness, DESCRIPTOR_KEYS, WITNESS_KEYS,
   ADMIN_DESCRIPTOR_KEYS, ADMIN_WITNESS_KEYS, PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS,
   PROJECT_CLOSEOUT_V2_WITNESS_KEYS, RELEASE_RESERVATION_V2_DESCRIPTOR_KEYS,
   RELEASE_RESERVATION_V2_WITNESS_KEYS, validateDescriptor, readPrivate,
-  writeHookFailureDiagnostic, readHookFailureDiagnostic };
+  writeHookFailureDiagnostic, readHookFailureDiagnostic, recoveryTimeCurrent };

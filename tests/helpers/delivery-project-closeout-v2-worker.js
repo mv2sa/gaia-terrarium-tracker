@@ -36,11 +36,15 @@ const readRemote = async request => {
   return { object: { sha: fixtureFile().base } };
 };
 
+let reconnectTools;
 function captureCandidateImpl({ cwd }) {
   const sourceRoot = toolsetRepository();
   return captureCandidate({ cwd, resolveToolset: options => {
     if (options?.readOnly !== true) throw new Error('Snapshot toolset resolution must be read-only.');
     const toolRoot = defaultToolRoot(sourceRoot);
+    if (process.env.PROJECT_CLOSEOUT_V2_RECONNECT_CAPTURE === '1') {
+      return reconnectTools ||= resolveGateToolset({ cwd: sourceRoot, toolRoot, readOnly: true });
+    }
     return resolveGateToolset({ cwd: sourceRoot, toolRoot, readOnly: true });
   } });
 }

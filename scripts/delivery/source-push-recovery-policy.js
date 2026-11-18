@@ -12,13 +12,16 @@ const PLAN_TTL_MS = 900000;
 const PLAN_KIND = 'source-push-recovery-plan';
 const APPROVAL_KIND = 'source-push-recovery-approval';
 const SCOPE = 'terminated-ambiguous-push-successor-v1';
+const V2_SCOPE = 'terminated-ambiguous-push-closeout-v2';
+const CLOSEOUT_POLICY = 'project-closeout-v2';
 const ID = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const DECIMAL = /^(?:0|[1-9][0-9]{0,31})$/;
 const TEXT = /^[A-Za-z0-9_.:/@+-]{1,256}$/;
 const DOMAINS = Object.freeze({ plan: 'source-push-recovery-plan-v1', snapshot: 'source-push-recovery-snapshot-v1',
   proof: 'source-push-recovery-proof-v1', implementation: 'source-push-recovery-implementation-v1',
-  intent: 'source-push-recovery-intent-v1', review: 'source-push-recovery-review-v1' });
+  intent: 'source-push-recovery-intent-v1', review: 'source-push-recovery-review-v1',
+  closeoutPlan: 'source-push-recovery-plan-v2', closeoutIntent: 'source-push-recovery-intent-v2' });
 
 function invalid() { throw new Error('Invalid source push recovery document.'); }
 
@@ -140,8 +143,17 @@ function reviewSchema(value) {
   if (value.file.path !== descriptor.artifactPath || value.file.sha256 !== descriptor.artifactSha256) invalid();
 }
 
+function assertCloseoutAcceptance(value) {
+  exactKeys(value, ['runId', 'fingerprint', 'candidateTree', 'comparisonBase', 'policy', 'receiptId']);
+  if (!text(value.runId) || !hash(value.fingerprint) || !validOid(value.candidateTree) ||
+      !validOid(value.comparisonBase) || value.policy !== CLOSEOUT_POLICY || !hash(value.receiptId)) invalid();
+  return value;
+}
+
 function predecessorSchema(value, journal, bootId) {
-  exactKeys(value, ['operationId', 'generation', 'bindingDigest', 'kind', 'outcome', 'hasIntent', 'owner', 'raw', 'reservation']);
+  const v2 = value && Object.hasOwn(value, 'acceptanceIdentity');
+  exactKeys(value, ['operationId', 'generation', 'bindingDigest', 'kind', 'outcome', 'hasIntent', 'owner', 'raw', 'reservation',
+    ...(v2 ? ['acceptanceIdentity'] : [])]);
   if (!id(value.operationId) || !safeInteger(value.generation, 1) || !hash(value.bindingDigest) || value.kind !== 'push' ||
       ![null, 'unknown'].includes(value.outcome) || value.hasIntent !== true) invalid();
   ownerSchema(value.owner);
@@ -154,6 +166,7 @@ function predecessorSchema(value, journal, bootId) {
   if (value.raw.files.some((file, index) => file.path !== expectedFiles[index]) ||
       value.reservation.path !== path.join(journal.registry.path, `${journal.scopeId}.lock`, 'owner.json') ||
       value.raw.files.some(file => file.path === value.reservation.path)) invalid();
+  if (v2) assertCloseoutAcceptance(value.acceptanceIdentity);
   const parents = new Set(value.raw.directories.map(directory => directory.path));
   if (value.raw.files.some(file => !parents.has(path.dirname(file.path)))) invalid();
 }
@@ -185,10 +198,13 @@ function nativeProofSchema(value, journal, predecessor, bootId) {
 }
 
 function validatePlanValue(plan) {
+  const v2 = plan?.version === 2;
   exactKeys(plan, ['version', 'kind', 'scope', 'planId', 'intentId', 'createdAt', 'expiresAt', 'bootId', 'journal',
     'predecessor', 'nativeProof', 'successor', 'implementation', 'bootstrap', 'releasePolicy']);
-  if (plan.version !== 1 || plan.kind !== PLAN_KIND || plan.scope !== SCOPE || !hash(plan.planId) || !id(plan.intentId) ||
-      !safeInteger(plan.createdAt) || !safeInteger(plan.expiresAt) || plan.expiresAt - plan.createdAt !== PLAN_TTL_MS ||
+  if ((!v2 && plan.version !== 1) || plan.kind !== PLAN_KIND || plan.scope !== (v2 ? V2_SCOPE : SCOPE) ||
+      !hash(plan.planId) || !id(plan.intentId) || !safeInteger(plan.createdAt) || !safeInteger(plan.expiresAt) ||
+      (v2 ? plan.expiresAt <= plan.createdAt || plan.expiresAt - plan.createdAt > PLAN_TTL_MS :
+        plan.expiresAt - plan.createdAt !== PLAN_TTL_MS) ||
       !text(plan.bootId) || plan.releasePolicy !== 'verified-successor-only') invalid();
   exactKeys(plan.journal, ['common', 'registry', 'store', 'scopeId']);
   directorySchema(plan.journal.common); directorySchema(plan.journal.registry); directorySchema(plan.journal.store);
@@ -202,13 +218,17 @@ function validatePlanValue(plan) {
       pin.branch === pin.base || plan.journal.scopeId !== sourceScopeId(pin) ||
       plan.successor.destinationRef !== `refs/heads/${pin.branch}` || typeof plan.successor.expectedRemoteOid !== 'string' ||
       plan.successor.expectedRemoteOid.length !== pin.head.length ||
-      !(new RegExp(`^0{${pin.head.length}}$`).test(plan.successor.expectedRemoteOid) || validOid(plan.successor.expectedRemoteOid))) invalid();
-  exactKeys(plan.successor.acceptance, ['runId', 'fingerprint', 'candidateTree', 'comparisonBase']);
+       !(new RegExp(`^0{${pin.head.length}}$`).test(plan.successor.expectedRemoteOid) ||
+         (!v2 && validOid(plan.successor.expectedRemoteOid)))) invalid();
+  exactKeys(plan.successor.acceptance, v2 ? ['runId', 'fingerprint', 'candidateTree', 'comparisonBase', 'policy', 'receiptId'] :
+    ['runId', 'fingerprint', 'candidateTree', 'comparisonBase']);
   const acceptance = plan.successor.acceptance;
   if (!text(acceptance.runId) || !hash(acceptance.fingerprint) || !validOid(acceptance.candidateTree) ||
-      !validOid(acceptance.comparisonBase) || acceptance.candidateTree !== pin.tree || acceptance.comparisonBase !== pin.baseOid) invalid();
+       !validOid(acceptance.comparisonBase) || acceptance.candidateTree !== pin.tree || acceptance.comparisonBase !== pin.baseOid ||
+       (v2 && (acceptance.policy !== CLOSEOUT_POLICY || !hash(acceptance.receiptId)))) invalid();
   reviewSchema(plan.successor.review);
   predecessorSchema(plan.predecessor, plan.journal, plan.bootId);
+  if (v2 !== Object.hasOwn(plan.predecessor, 'acceptanceIdentity')) invalid();
   nativeProofSchema(plan.nativeProof, plan.journal, plan.predecessor, plan.bootId);
   exactKeys(plan.implementation, ['checkout', 'gitDir', 'head', 'tree', 'sourceDigest', 'policyDigest', 'sha256']);
   directorySchema(plan.implementation.checkout); directorySchema(plan.implementation.gitDir);
@@ -222,12 +242,15 @@ function validatePlanValue(plan) {
   exactKeys(plan.bootstrap, ['unmerged', 'publicationHead']);
   if (typeof plan.bootstrap.unmerged !== 'boolean' || !validOid(plan.bootstrap.publicationHead) ||
       plan.bootstrap.publicationHead !== pin.head) invalid();
-  if (domainHash(DOMAINS.plan, without(plan, 'planId')) !== plan.planId) invalid();
+  if (domainHash(v2 ? DOMAINS.closeoutPlan : DOMAINS.plan,
+      without(plan, 'planId')) !== plan.planId) invalid();
 }
 
 function validateApprovalValue(approval) {
   exactKeys(approval, ['version', 'kind', 'scope', 'planId', 'planFileSha256', 'intentId', 'owner', 'createdAt', 'expiresAt', 'acknowledgments']);
-  if (approval.version !== 1 || approval.kind !== APPROVAL_KIND || approval.scope !== SCOPE || !hash(approval.planId) ||
+  const v2 = approval.version === 2;
+  if ((!v2 && approval.version !== 1) || approval.kind !== APPROVAL_KIND ||
+      approval.scope !== (v2 ? V2_SCOPE : SCOPE) || !hash(approval.planId) ||
       !hash(approval.planFileSha256) || !id(approval.intentId) || !safeInteger(approval.createdAt) ||
       !safeInteger(approval.expiresAt) || approval.expiresAt <= approval.createdAt ||
       approval.expiresAt - approval.createdAt > PLAN_TTL_MS) invalid();
@@ -256,7 +279,8 @@ function parseApproval(input) {
 function validateApproval(approval, { plan, planFileSha256, now, bootId } = {}) {
   validatePlanValue(plan);
   validateApprovalValue(approval);
-  if (!hash(planFileSha256) || approval.planId !== plan.planId || approval.planFileSha256 !== planFileSha256 ||
+  if (!hash(planFileSha256) || approval.version !== plan.version || approval.scope !== plan.scope ||
+      approval.planId !== plan.planId || approval.planFileSha256 !== planFileSha256 ||
       approval.intentId !== plan.intentId || bootId !== plan.bootId || !safeInteger(now) ||
       now < plan.createdAt || now >= plan.expiresAt || approval.createdAt < plan.createdAt ||
       approval.createdAt > now || approval.createdAt >= plan.expiresAt ||
@@ -270,8 +294,10 @@ function validateApproval(approval, { plan, planFileSha256, now, bootId } = {}) 
 function semanticIntent(plan) {
   validatePlanValue(plan);
   // Bind every semantic and issuance field while avoiding the self-referential planId.
-  return domainHash(DOMAINS.intent, without(plan, 'planId'));
+  return domainHash(isCloseoutRecoveryPlan(plan) ? DOMAINS.closeoutIntent : DOMAINS.intent, without(plan, 'planId'));
 }
+
+function isCloseoutRecoveryPlan(plan) { return !!plan && plan.version === 2 && plan.scope === V2_SCOPE; }
 
 function reviewIdentity(review) {
   reviewSchema(review);
@@ -281,4 +307,5 @@ function reviewIdentity(review) {
 }
 
 module.exports = { MAX_PLAN_BYTES, MAX_APPROVAL_BYTES, MAX_BOUND_FILE_BYTES, canonicalBytes, domainHash,
-  parsePlan, parseApproval, validateApproval, semanticIntent, reviewIdentity };
+  parsePlan, parseApproval, validateApproval, semanticIntent, reviewIdentity, isCloseoutRecoveryPlan,
+  assertCloseoutAcceptance, CLOSEOUT_RECOVERY_SCOPE: V2_SCOPE };

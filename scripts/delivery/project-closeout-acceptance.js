@@ -42,8 +42,9 @@ const OID_40 = /^[a-f0-9]{40}$/;
 const HASH_64 = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
-function fail(message) {
-  throw new Error(message || 'Project closeout v2 validation is unavailable.');
+function fail(message, closeoutRecoveryReason) {
+  throw Object.assign(new Error(message || 'Project closeout v2 validation is unavailable.'),
+    closeoutRecoveryReason ? { closeoutRecoveryReason } : {});
 }
 
 function readSettledSnapshotFailureDiagnostic(cwd, binding, consumerState, error, slotAvailable) {
@@ -128,12 +129,12 @@ function assertCandidateState({ git, cwd, candidate, expectedBase }) {
   if (candidate.comparisonBase !== expectedBase || git.nulText(['status', '--porcelain', '-z']) !== '' ||
       git.text(['rev-parse', '--show-toplevel']) !== cwd || git.text(['rev-parse', 'HEAD^{commit}']) !== candidate.head ||
       git.text(['rev-parse', 'HEAD^{tree}']) !== candidate.candidateTree) {
-    fail('Project closeout v2 candidate must be clean, committed and pinned to the current base.');
+    fail('Project closeout v2 candidate must be clean, committed and pinned to the current base.', 'candidate-drift');
   }
   const parents = git.text(['rev-list', '--parents', '-n', '1', 'HEAD']).split(/\s+/).filter(Boolean);
   if (parents.length !== 2 || parents[0] !== candidate.head || parents[1] !== expectedBase ||
       git.text(['rev-parse', '--verify', 'origin/master^{commit}']) !== expectedBase) {
-    fail('Project closeout v2 candidate must have one parent equal to fresh origin/master.');
+    fail('Project closeout v2 candidate must have one parent equal to fresh origin/master.', 'candidate-drift');
   }
 }
 
@@ -457,22 +458,13 @@ function releaseGateLock(state) {
   }
 }
 
-function verifyProjectCloseoutAcceptance(options = {}) {
-  const cwd = fs.realpathSync(options.cwd || process.cwd());
-  const { candidate, evidenceId, captureCandidateImpl = defaultCaptureCandidate,
-    fsImpl = fs, gitImpl, now = () => Date.now(), bootIdImpl = defaultBootId,
-    receiptStoreImpl = defaultReceiptStore, signal, validateCandidate } = options;
-  checkCancelled(signal);
-  if (!candidate || !HASH_64.test(evidenceId || '')) fail('A captured candidate and project closeout v2 evidence ID are required.');
-  const git = makeGit(cwd, gitImpl);
-  const commonDir = path.resolve(git.text(['rev-parse', '--path-format=absolute', '--git-common-dir']));
-  const store = createProjectCloseoutStore({ commonDir, fsImpl });
-  const unlock = receiptStoreImpl(cwd).lock({ reclaim: false });
-  try {
+function captureRegisteredCloseout({ cwd, candidate, evidenceId, captureCandidateImpl, git, commonDir,
+  store, fsImpl, now, bootIdImpl, signal, validateCandidate, observeOnly }) {
     const firstAt = clockValue(now);
     const firstBoot = bootIdImpl();
     const evidence = store.readEvidence(evidenceId);
-    if (firstAt < evidence.times.endedAt || firstAt > evidence.times.expiresAt) {
+    if (firstAt > evidence.times.expiresAt) fail('Project closeout v2 evidence expired.', 'evidence-expired');
+    if (firstAt < evidence.times.endedAt) {
       fail('Project closeout v2 evidence is not yet complete, expired or the clock moved backwards.');
     }
     if (firstBoot !== evidence.boot) fail('Project closeout v2 evidence belongs to a different system boot.');
@@ -487,7 +479,7 @@ function verifyProjectCloseoutAcceptance(options = {}) {
     if (!sameCandidate(candidate, freshCandidate) || !sameCandidate(freshCandidate, {
       head: evidence.head, candidateTree: evidence.tree, comparisonBase: evidence.comparisonBase,
       fingerprint: evidence.fingerprint, ...evidence.componentDigests
-    })) fail('Current candidate differs from the exact project closeout v2 evidence.');
+    })) fail('Current candidate differs from the exact project closeout v2 evidence.', 'candidate-drift');
     assertCandidateState({ git, cwd, candidate: freshCandidate, expectedBase: evidence.comparisonBase });
     const baseTree = git.text(['rev-parse', `${evidence.comparisonBase}^{tree}`]);
     if (baseTree !== evidence.baseTree) fail('Project closeout v2 evidence comparison base changed.');
@@ -544,7 +536,7 @@ function verifyProjectCloseoutAcceptance(options = {}) {
       dependencyDigest: freshCandidate.dependencyDigest, toolchainDigest: freshCandidate.toolchainDigest,
       environmentDigest: freshCandidate.environmentDigest
     } });
-    if (validateCandidate !== undefined) {
+    if (validateCandidate !== undefined && !observeOnly) {
       if (typeof validateCandidate !== 'function') fail('validateCandidate must be a synchronous function.');
       const callbackResult = validateCandidate(freshCandidate);
       if (callbackResult && typeof callbackResult.then === 'function') fail('validateCandidate must not return a promise.');
@@ -554,7 +546,9 @@ function verifyProjectCloseoutAcceptance(options = {}) {
     }
     const finalCandidate = captureCandidateImpl({ cwd });
     if (finalCandidate && typeof finalCandidate.then === 'function') fail('Final project closeout capture must be synchronous.');
-    if (!sameCandidate(freshCandidate, finalCandidate)) fail('Project closeout v2 candidate changed at the source admission fence.');
+    if (!sameCandidate(freshCandidate, finalCandidate)) {
+      fail('Project closeout v2 candidate changed at the source admission fence.', 'candidate-drift');
+    }
     const finalEvidence = store.readEvidence(evidenceId);
     const finalQualification = store.readQualification(evidence.qualificationId);
     if (canonicalJsonString(finalEvidence) !== canonicalJsonString(evidence) ||
@@ -571,17 +565,46 @@ function verifyProjectCloseoutAcceptance(options = {}) {
     const finalAt = clockValue(now);
     if (finalAt < firstAt) fail('Project closeout v2 source validation clock moved backwards.');
     if (finalAt < evidence.times.endedAt) fail('Project closeout v2 evidence is not yet complete.');
-    if (finalAt > evidence.times.expiresAt) fail('Project closeout v2 evidence expired during final source validation.');
+    if (finalAt > evidence.times.expiresAt) fail('Project closeout v2 evidence expired during final source validation.', 'evidence-expired');
     checkCancelled(signal);
-    return { valid: true, evidence, qualification, verifiedCandidate: finalCandidate, authority: false };
-  } finally {
-    unlock();
+    return observeOnly
+      ? { candidate: finalCandidate, evidence, authority: false }
+      : { valid: true, evidence, qualification, verifiedCandidate: finalCandidate, authority: false };
+}
+
+function verifyProjectCloseoutAcceptanceInternal(options = {}, observeOnly = false) {
+  const cwd = fs.realpathSync(options.cwd || process.cwd());
+  const { candidate, evidenceId, captureCandidateImpl = defaultCaptureCandidate,
+    fsImpl = fs, gitImpl, now = () => Date.now(), bootIdImpl = defaultBootId,
+    receiptStoreImpl = defaultReceiptStore, signal, validateCandidate } = options;
+  checkCancelled(signal);
+  if (!candidate || !HASH_64.test(evidenceId || '')) fail('A captured candidate and project closeout v2 evidence ID are required.');
+  const git = makeGit(cwd, gitImpl);
+  const commonDir = path.resolve(git.text(['rev-parse', '--path-format=absolute', '--git-common-dir']));
+  const store = createProjectCloseoutStore({ commonDir, fsImpl });
+  let unlock;
+  if (!observeOnly) {
+    try { unlock = receiptStoreImpl(cwd).lock({ reclaim: false }); }
+    catch (_) { fail('Project closeout v2 gate lock is unavailable.', 'gate-busy-or-unavailable'); }
   }
+  try {
+    return captureRegisteredCloseout({ cwd, candidate, evidenceId, captureCandidateImpl, git, commonDir,
+      store, fsImpl, now, bootIdImpl, signal, validateCandidate, observeOnly });
+  } finally { if (unlock) unlock(); }
+}
+
+function verifyProjectCloseoutAcceptance(options = {}) {
+  return verifyProjectCloseoutAcceptanceInternal(options, false);
+}
+
+function observeProjectCloseoutForRecovery(options = {}) {
+  return verifyProjectCloseoutAcceptanceInternal(options, true);
 }
 
 module.exports = {
   validateProjectCloseoutCandidate,
   verifyProjectCloseoutAcceptance,
+  observeProjectCloseoutForRecovery,
   assertCandidateState,
   closedRemote,
   MAX_PROJECT_CLOSEOUT_LIFETIME_MS

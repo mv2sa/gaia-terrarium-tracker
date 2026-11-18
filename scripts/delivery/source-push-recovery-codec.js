@@ -25,7 +25,7 @@ function canonicalBytes(value) {
 
 function domainHash(domain, value) {
   if (typeof domain !== 'string' || domain.length > 128 ||
-      !/^source-push-recovery-[a-z-]+-v1$/.test(domain)) throw new Error('Invalid recovery hash domain.');
+      !/^source-push-recovery-(?:[a-z-]+-v1|(?:plan|intent)-v2)$/.test(domain)) throw new Error('Invalid recovery hash domain.');
   return crypto.createHash('sha256').update(`${domain}\0`, 'utf8').update(canonicalBytes(value)).digest('hex');
 }
 
