@@ -1,11 +1,11 @@
 ---
 project: "Delivery Safety and Closeout"
 description: "Independent closeout and safer, deterministic delivery admission and capture."
-status: active
+status: complete
 availability: "not-applicable"
-availability_note: "Earlier safety tooling remains merged; the approved v3 capture repair is in progress, not deployed."
-current: "V3 acquisition sealing passes independent focused, native WAL and previous/target-image engine checks; live delivery remains separate."
-next: "Deliver reviewed v3 tooling with exact full-gate evidence, then complete the separately approved app rollout."
+availability_note: "Reviewed delivery tooling is source-merged; v3 acquisition sealing is verified through the separately approved 3.16.27 app rollout."
+current: "V3 repair merged in PR #1108; approved app-only 3.16.27 deployment and independent verification passed."
+next: "Owner read-only browser checks remain separate; retain C12 capacity, C20, migration, provider, credential and hardware holds."
 updated: "2026-11-18"
 ---
 
@@ -563,3 +563,69 @@ containers and networks remain untouched. The native committed-WAL controls abov
 from this application-image lifecycle evidence; neither is an ARM or production rollout claim.
 The source/test hashes remain unchanged after qualification. Final integrated local acceptance and
 receipt-bound source review are still required before publishing this repair.
+
+## Verified v3 delivery and app-only rollout — 2026-11-18
+
+The bounded repair is delivered in PR #1108, squash-merged as
+`673221c4bcbf77ed00c6512d0baa53848ce46b4b`. Its accepted tree is
+`bd2fb47d3c5661f5aa74beb73e1a62ed0d7b2fd8`, with sole parent
+`21daff34b8c39166dfc9a438ba8979af47a7d875`. The integration owner verifies the actual
+remote PR, resulting commit/tree/parent and clean primary default-branch synchronization.
+Native push, PR and merge have verified outcomes with released coordination. The source
+merge operation `9071abbb8b0a724b070efc5d6be8954a` registers native anchor
+`6ff92a688046ad66281550c174cdf6289166a6a28c64b7c368dac4ad89885f0c`.
+
+### Exact qualification and independent review
+
+The actual integrated full gate, run `915bb3f1-ccf4-4453-bc98-2f67017d57b1`,
+passes all **43 canonical command identities**. Receipt fingerprint
+`f560ed30ca114c25e931d0ec8773dec60c6055cb9ef4cbd1a7651a380aea033d` binds the accepted
+tree and comparison base. Node passes **23,600 cases with 36 existing opt-in skips**;
+coverage, all six Reports liveness cases, frontend/Python/browser checks and all four visual
+commands pass. Native terminal cleanup is clean and retained evidence succeeds. The nested
+negative-fixture failures in the log are not failures of the authoritative outer run.
+
+Independent receipt-bound source review approves the exact head/tree/base/run with no material
+findings. Its terminal text is retained and hash-verified through native review packaging.
+The reviewer's denied Git/hash execution is not presented as independent execution: the
+integration owner separately verifies current file hashes, clean state and native source inspection.
+Fresh remote observations find no status/check requirements returned; unavailable protection/rules
+APIs remain an explicit operator-only assurance boundary, not protected enforcement.
+Neither another image nor another release reservation is needed for this tooling-only repair.
+
+### Separately authorized production outcome
+
+Fresh native planning succeeds with v3 proofs for both the previous and target application
+images. Both are read-only, compatible, format 2, migration-free and pending-free, with equal
+semantic identity. Independent operational review inspects the complete exact plan, then the
+Owner explicitly approves one `image-only-app` apply:
+
+- Plan: `86ee4e9501559634f4015ac71a0227dd18f55d60dcca07d26a979d629f246e23`.
+- Implementation: `1ea6389d9c0ff8d47bd313bf171b97f0edf16ee296a05a4dc76726b3fccb2ee8`.
+- Target: **3.16.27**, revision `b85c6a323cd1b2ee85aea756d542575b0480a4c3`.
+- Immutable target index:
+  `sha256:2b9817f758bad38814d4dcccad2b2c09f1ce6cc2da89ac2f4458cba94fbe9b9e`.
+
+The single native apply exits 0 with phase `verified`; a subsequent independent native
+read-only verification also exits 0 and confirms the selected index, platform manifest,
+configuration, version, revision and data format. The app is healthy with zero observed
+restarts after activation. Direct bounded observations confirm non-root `10001:10001`,
+all nine original bind mounts, port 3003 and network MTU 1280. Only the image-reference
+environment value changes; all unrelated bytes and the exact rollback preimage are preserved.
+The app-only route uses `--no-build --no-deps`; no sensor-stack restart is invoked.
+
+The previous 3.16.26 image/revision `0efbcff917c4992c4d7c3fce65bfab785949f267`,
+its immutable index
+`sha256:66d7f741d6118491533f31e781fd288d8b02ea4a6a6707fa3372942088ea1a82`
+and rollback evidence remain retained. This is not rollback authorization: rollback still
+requires a separately scoped approval and fresh backward compatibility. No automatic replay,
+rollback or recovery occurs.
+
+This appended outcome closes the repair and rollout, not unrelated holds. Original receipts,
+failed attempts, unknown source incidents and earlier pending-era checklist text remain history.
+C12 representative qualification remains capacity-blocked; C20/capture, migration, provider,
+credential/key, data and hardware operations remain separately held. Deployment does not establish
+physical Owner acceptance. The Owner can refresh the app and inspect Overview, Trends and Reports
+read-only without saving settings or activating held features. Documentation delivery and safe
+retirement of only the owned clean merged lane follow separately; unrelated worktrees and historical
+engine resources remain untouched.
