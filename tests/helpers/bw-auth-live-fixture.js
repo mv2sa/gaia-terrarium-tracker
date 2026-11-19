@@ -32,6 +32,7 @@ const { scanCanariesInPayloads } = require('../../tools/blue-whale/bw-c20-durabl
 const { emptyState, createPasswordRecord, saveState, loadState } = require('../../lib/local-auth-store');
 
 const WORKER = path.resolve(__dirname, '../../tools/blue-whale/bw-c20-durable-admission/pilot-component-bootstrap-worker.js');
+const RETAINED_SOURCE_PRELOAD = require.resolve('./bw-c20-v11-retained-source-preload');
 
 // Mirrors the production worker's canonical owner set (native-actor / native-target / crash target).
 const ACTOR_ID = '00000000-0000-4000-8000-0000000000a1';
@@ -273,10 +274,12 @@ function scanStagedCandidate({ stagingRoot, candidate, canaries }) {
 }
 
 // Runs a named worker phase (e.g. the real P1 native demotion + C1 settle).
-function runWorkerPhase(root, phase, config, expectedStatus = 0) {
+function runWorkerPhase(root, phase, config, expectedStatus = 0, { retainedSourceView = false } = {}) {
   const input = path.join(root, `${phase}-input.json`);
   fs.writeFileSync(input, JSON.stringify(config), { mode: 0o600 });
-  const res = cp.spawnSync(process.execPath, [WORKER, phase, input], {
+  const args = retainedSourceView ? ['--require', RETAINED_SOURCE_PRELOAD, WORKER, phase, input]
+    : [WORKER, phase, input];
+  const res = cp.spawnSync(process.execPath, args, {
     cwd: root, encoding: 'utf8', timeout: 240000, env: workerEnv()
   });
   if (res.status !== expectedStatus) {
@@ -297,10 +300,13 @@ function parseLastJson(stdout) {
 // Spawns this helper as a child that bootstraps C1, mints a fresh real auth service and drives a
 // native demotion whose crashInjector calls process.exit(42) EXACTLY at `point` (e.g.
 // 'auth-native-save-before-witness'). Returns the raw spawnSync result (never throws on exit).
-function spawnP2Crash(root, config, point) {
+function spawnP2Crash(root, config, point, { retainedSourceView = false } = {}) {
   const input = path.join(root, `p2-crash-${point}.json`);
   fs.writeFileSync(input, JSON.stringify({ ...config, point }), { mode: 0o600 });
-  return cp.spawnSync(process.execPath, [__filename, 'p2-crash-live', input], {
+  const args = retainedSourceView
+    ? ['--require', RETAINED_SOURCE_PRELOAD, __filename, 'p2-crash-live', input]
+    : [__filename, 'p2-crash-live', input];
+  return cp.spawnSync(process.execPath, args, {
     cwd: root, encoding: 'utf8', timeout: 240000, env: workerEnv()
   });
 }
