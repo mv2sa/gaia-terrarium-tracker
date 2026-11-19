@@ -576,3 +576,15 @@ Qualification uses disposable tracker/index, native supervisor, journal and bare
 implementation itself requires the normal exact full gate, independent review and a registered source
 anchor. This source milestone authorizes no live recovery, application deployment or change to
 historical release records, pending operations or other holds.
+
+## Clean-checkout pre-push bootstrap
+
+The original PUB-02 push stopped in pre-push even though its full-gate receipt remained valid. A
+source-only rehearsal with the prepared Node binary reproduced the eager Acorn import failure;
+the same rehearsal with the prepared dependencies present reused the receipt. The approved
+successor push and verified private merge are recorded in PR #1114.
+
+Load Acorn only when diagnostic inventory source actually needs parsing. The regression runs native
+Node in a source-only fixture outside checkout dependency ancestry. The unpatched source fails and
+the fix passes even with a checkout-local `TMPDIR` in the test runner. No gate, receipt, supervision,
+reservation or approval behavior changes.

@@ -1,7 +1,6 @@
 'use strict';
 
 const crypto = require('crypto');
-const acorn = require('acorn');
 const fs = require('fs');
 const path = require('path');
 const { DIAGNOSTIC_MODES, DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE,
@@ -62,6 +61,7 @@ function tableDeclaration(node) {
 }
 
 function declarationsIn(source) {
+  const acorn = require('acorn');
   const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true });
   const locations = new Set();
   function visit(value) {
