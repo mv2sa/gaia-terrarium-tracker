@@ -56,6 +56,15 @@ test('one process, chunked responses, strict IDs and awaited callback backpressu
   expect(h.child.stdout.listenerCount('data')).toBe(0);
 });
 
+test('forwards optional descriptor identity while preserving legacy request shape', async () => {
+  const h = setup();
+  const done = h.scan({ frames: ['/bound'], expectedIdentities: new Map([['/bound', '1:2:3:4:5']]), onResult: jest.fn() });
+  await tick();
+  expect(h.requests).toEqual([{ id: '1', path: '/bound', expected_identity: '1:2:3:4:5' }]);
+  h.respond({ ...measured('1'), status: 'unavailable', reason: 'file_changed', metrics: null, out_of_focus: null });
+  await done;
+});
+
 test.each([
   ['wrong ID', h => h.respond(measured('2'))],
   ['malformed JSON', h => h.child.stdout.write('{\n')],
@@ -336,6 +345,73 @@ test('media quality cache emits hits directly and avoids worker spawn when all c
   }, '/frame/cached', expect.objectContaining({ cached: true, cachedCount: 1 }));
   expect(h.spawn).not.toHaveBeenCalled();
   expect(cache.putBatch).not.toHaveBeenCalled();
+});
+
+test('beforeMeasure runs after cached hits, refuses before spawn, and cache read/write faults are safe', async () => {
+  const hits = new Map([['/cached', { metrics: measured('1').metrics, out_of_focus: false }]]);
+  const cache = { getBatch: jest.fn(() => hits), putBatch: jest.fn() };
+  const h = setup({ mediaQualityCache: cache });
+  await h.scan({ frames: ['/cached'], identities: { '/cached': 'id' }, terrariumId: 't',
+    onResult: jest.fn(), beforeMeasure: jest.fn() });
+  expect(h.spawn).not.toHaveBeenCalled();
+  const refused = setup({ mediaQualityCache: cache });
+  await expect(refused.scan({ frames: ['/cached'], identities: { '/cached': 'id' }, terrariumId: 't',
+    onResult: jest.fn(), beforeMeasure: () => { throw new Error('refused'); } })).rejects.toThrow('refused');
+  expect(refused.spawn).not.toHaveBeenCalled();
+  const readFailure = setup({ mediaQualityCache: { getBatch: () => { throw new Error('private'); } } });
+  await expect(readFailure.scan({ frames: ['/cached'], identities: { '/cached': 'id' }, terrariumId: 't',
+    onResult: jest.fn() })).rejects.toMatchObject({ code: 'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE' });
+  const writeFailure = setup({ mediaQualityCache: {
+    getBatch: () => new Map(), putBatch: () => { throw new Error('private'); }
+  } });
+  const done = writeFailure.scan({ frames: ['/fresh'], identities: { '/fresh': 'id' }, terrariumId: 't', onResult: jest.fn() });
+  await tick();
+  writeFailure.respond(measured('1'));
+  await expect(done).rejects.toMatchObject({ code: 'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE' });
+});
+
+test('durable per-frame cache write occurs before reporting even when a later worker result fails', async () => {
+  const cache = { getBatch: () => new Map(), putBatch: jest.fn() };
+  const h = setup({ mediaQualityCache: cache });
+  const onResult = jest.fn();
+  const done = h.scan({ frames: ['/first', '/second'], identities: { '/first': 'identity-first', '/second': 'identity-second' },
+    terrariumId: 'scope', onResult });
+  await tick();
+  h.respond(measured('1'));
+  await tick();
+  expect(cache.putBatch).toHaveBeenCalledTimes(1);
+  expect(onResult).toHaveBeenCalledTimes(1);
+  h.child.emit('close', 3);
+  await expect(done).rejects.toThrow('exited unexpectedly');
+  expect(cache.putBatch).toHaveBeenCalledTimes(1);
+});
+
+test('measured rows for changed source identity are not cached', async () => {
+  const cache = { getBatch: () => new Map(), putBatch: jest.fn() };
+  const h = setup({ mediaQualityCache: cache });
+  const done = h.scan({ frames: ['/changed'], identities: { '/changed': 'old-stat-identity' },
+    isCurrentFrame: photo => photo !== '/changed', terrariumId: 'scope', onResult: jest.fn() });
+  await tick();
+  h.respond(measured('1'));
+  await done;
+  expect(cache.putBatch).not.toHaveBeenCalled();
+});
+
+test('clear refuses active same-scope scan but permits other scope and then clears', async () => {
+  const cache = { getBatch: () => new Map(), putBatch: jest.fn(), clear: jest.fn(() => 2) };
+  cache.getBatch = () => new Map([['/x', { metrics: measured('1').metrics, out_of_focus: false }]]);
+  const runner = createTimelapseQualityRunner({ rootDir: '/checkout', mediaQualityCache: cache,
+    spawn: jest.fn() });
+  let release;
+  const scan = runner.scanFrameQuality({ terrariumId: 'scope-a', frames: ['/x'], identities: { '/x': 'id' },
+    onResult: () => new Promise(resolve => { release = resolve; }) });
+  await tick();
+  await tick();
+  expect(() => runner.clearFrameQualityCache('scope-a')).toThrow(expect.objectContaining({ code: 'TIMELAPSE_QUALITY_BUSY' }));
+  expect(runner.clearFrameQualityCache('scope-b')).toBe(2);
+  release();
+  await scan;
+  expect(runner.clearFrameQualityCache('scope-a')).toBe(2);
 });
 
 test('media quality cache evaluates misses via worker and persists fresh measurements', async () => {

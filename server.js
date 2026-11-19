@@ -169,7 +169,8 @@ function createMediaAndSensorsPipeline({
   normalizeBaselineResidents,
   piClient,
   SENSOR_HISTORY_SOURCE,
-  spawn: pipelineSpawn = spawn
+  spawn: pipelineSpawn = spawn,
+  STAGING_DIR
 }) {
   const {
     NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
@@ -186,6 +187,14 @@ function createMediaAndSensorsPipeline({
   const renderStates = new Map();
   const timelapseGroup = createTimelapseServiceGroup({ fs, path, spawn: pipelineSpawn, rootDir: __dirname,
     runtimeLifecycle, Database, env: process.env,
+    notesDir: NOTES_DIR,
+    mediaQualityCacheForbiddenRoots: [...effectiveResidentProfileIsolationRoots({
+      runtimeConstants, env: process.env, uploadStagingDir: STAGING_DIR, path
+    }), RESIDENT_PROFILE_AUTHORITY_DIR, sensorAuthorityGroup.config?.authorityDir,
+    process.env.SENSOR_RECOVERY_ROOT || path.join(path.dirname(NOTES_DIR), 'sensor-recovery'),
+    runtimeConstants.EVERGREEN_INSTALLATION_STATE_DIR || process.env.EVERGREEN_INSTALLATION_STATE_DIR ||
+      path.join(path.dirname(NOTES_DIR), 'evergreen-installation-state'),
+    ...LEGACY_TIMELAPSE_DIRS].filter(Boolean).map(value => path.resolve(value)),
     stagingForbiddenRoots: [NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
       resolveExportStagingDir({ env: process.env, notesDir: NOTES_DIR }),
       resolveRestoreStagingDir({ env: process.env, notesDir: NOTES_DIR })].map(value => path.resolve(value)),
@@ -394,7 +403,7 @@ const {
   runtimeConstants, runtimeLifecycle, registryService, sensorAuthorityGroup,
   lifecycleService, writeBaselineFiles, normalizeBaselineResidents, piClient,
   SENSOR_HISTORY_SOURCE: restoredContext?.enabled ? 'server' : SENSOR_HISTORY_SOURCE,
-  spawn: activeSpawn
+  spawn: activeSpawn, STAGING_DIR
 });
 
 const routeWiring = wireServerRoutes(buildRouteWiringDeps({ rootDir: __dirname, runtimeConstants,

@@ -200,7 +200,19 @@ function verifySeparation(descriptors, protectedPathsInput, customFs) {
       if (fileAncestors.has(`${rEntry.dev}:${rEntry.ino}`)) fail('DEPLOY_STATE_LOCATION');
     }
 
-    rootEntries.push(rEntry);
+    rootEntries.push({ ...rEntry, role: desc.role, ancestors: curAncestors });
+  }
+  assertDistinctCacheRoot(rootEntries);
+}
+
+function assertDistinctCacheRoot(entries) {
+  const cache = entries.find(entry => entry.role === 'media-quality-cache');
+  if (!cache) return;
+  const cacheIdentity = `${cache.dev}:${cache.ino}`;
+  for (const other of entries) {
+    if (other === cache) continue;
+    const identity = `${other.dev}:${other.ino}`;
+    if (identity === cacheIdentity || cache.ancestors.has(identity) || other.ancestors.has(cacheIdentity)) fail('DEPLOY_PATH');
   }
 }
 
@@ -242,6 +254,11 @@ function createMountBoundary(deps = {}) {
       }
       expectedMap.set(target, item.role);
     }
+    const target = env.MEDIA_QUALITY_CACHE_DIR;
+    if (target !== undefined && target !== '/tmp/gaia-media-quality-cache') {
+      if (target !== '/data/media-quality-cache' || expectedMap.has(target)) fail('DEPLOY_PATH');
+      expectedMap.set(target, 'media-quality-cache');
+    }
 
     const hasRecovery = volumes.some(v => v?.target === '/data/sensor-recovery');
     if (hasRecovery) {
@@ -266,6 +283,12 @@ function createMountBoundary(deps = {}) {
       const role = expectedMap.get(target);
       if (!role) fail('DEPLOY_PATH');
       if (seenTargets.has(target) || seenSources.has(source)) fail('DEPLOY_PATH');
+      if (role === 'media-quality-cache' && (volume.read_only === true || volume.bind?.create_host_path === true)) fail('DEPLOY_PATH');
+      for (const prior of descriptors) {
+        const overlaps = (a, b) => a === b || a.startsWith(`${b.replace(/\/$/, '')}/`) || b.startsWith(`${a.replace(/\/$/, '')}/`);
+        if ((role === 'media-quality-cache' || prior.role === 'media-quality-cache') &&
+            (overlaps(target, prior.target) || overlaps(source, prior.source))) fail('DEPLOY_PATH');
+      }
       seenTargets.add(target);
       seenSources.add(source);
 
@@ -360,11 +383,12 @@ function createMountBoundary(deps = {}) {
     for (const desc of descriptors) {
       const root = rootsByPath.get(desc.source);
       if (!root) fail('DEPLOY_PATH');
-      if (desc.role === 'sensor-recovery') {
+      if (desc.role === 'sensor-recovery' || desc.role === 'media-quality-cache') {
         if (root.uid !== 10001 || root.gid !== 10001 || root.mode !== 0o700 ||
             root.setuid || root.setgid || root.sticky) {
           fail('DEPLOY_PATH');
         }
+        if (desc.role === 'media-quality-cache' && (root.aclAccess !== null || root.aclDefault !== null)) fail('DEPLOY_PATH');
       }
     }
 

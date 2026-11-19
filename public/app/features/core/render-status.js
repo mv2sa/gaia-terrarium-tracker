@@ -6,6 +6,7 @@ import { buildTimelapseQualityText } from './timelapse.js';
 import { requirePorts } from '../../core/ports.js';
 import { formatTimelapseStabilization, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
 import { clearTimelapseStorageRecovery, showTimelapseStorageRecovery } from './timelapse-storage-recovery.js';
+import { syncTimelapseQualityCache } from './timelapse-quality-cache.js';
 
 const REQUIRED_PORTS = [
   'apiPathForTerrarium',
@@ -294,6 +295,7 @@ export async function checkRenderStatus() {
   const binding = currentBinding;
   if (!binding || binding.signal?.aborted) return;
   const appState = binding.ctx?.state || defaultAppState;
+  syncTimelapseQualityCache(appState);
   if (!appState.terrariumsRegistry?.length) return;
   const request = ++binding.request;
   const revision = appState.timelapseRenderRevision || 0;

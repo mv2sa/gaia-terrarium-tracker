@@ -4,9 +4,9 @@ description: "Earlier storage refusal and explicit smaller-render recovery witho
 status: active
 availability: "current"
 availability_note: "Approved storage feedback and smaller-render recovery are deployed in verified 3.16.25; physical Owner UI acceptance remains."
-current: "3.16.25 rollout is verified healthy; approved Timelapse storage feedback and recovery are deployed, with Owner UI checks pending."
-next: "Owner read-only panel, mode/date and photo/video checks plus issue disposition; keep #1087 open and preserve all original-media and operational holds."
-updated: "2026-11-15"
+current: "#1111/#1112 source is focused-verified and independently reviewed; earlier 3.16.25 recovery UI Owner checks remain separate."
+next: "Hold uncommitted before full CI. On Owner direction, approve the preview, run the exact gate, then prepare commit and merge."
+updated: "2026-11-18"
 ---
 
 # Timelapse Storage — execution tracker
@@ -410,3 +410,49 @@ retention/scheduling change, migration or unrelated backup/key/adoption action i
 Project status remains active solely for those separate Owner checks/disposition; source-backed
 current availability now also has verified deployment evidence. The primary peer checkout remains
 explicitly untouched. No new render is needed to perform the passive acceptance checks.
+
+## Follow-up — quality cache and proof-based size refusal
+
+[#1111](https://github.com/mv2sa/terrarium-tracker/issues/1111) makes quality measurements durable
+and additive, with a confirmed clear action for the selected terrarium.
+[#1112](https://github.com/mv2sa/terrarium-tracker/issues/1112) uses known required bytes to refuse a
+provably oversized request before launching the quality worker. The existing floor, exact staging
+admission, and write-time safeguards all remain; uncertain filtered candidates are not counted as
+required allocations. The previous #1087 deployment and separate Owner acceptance are unchanged.
+
+- Parent owns integration wiring, storage compatibility, documentation, and acceptance. Separate
+  implementation lanes own the SQLite/worker/scoped endpoint, selection and staging preflight, and
+  clear-action UI. The storage architecture and later integrated review are independent.
+- Evidence target: restart and interrupted-scan reuse, threshold changes with no decoding, scoped
+  clearing without data loss, and early refusal with zero worker requests or stage allocations.
+  Exercise a large candidate set whose actual Daily Best selection fits, and retain later
+  revalidation under falling space and concurrent reservations.
+- Delivery boundary: focused checks and independent review are in scope. Full CI, commit, push,
+  merge, publication, and live changes are held at the Owner's direction.
+
+Focused source acceptance: **700 Jest**, **82 Vitest**, and **34 worker pytest** cases passed;
+the modified Python worker retained 100% branch coverage. The complete settings visual cohort
+passed **16 browser cases and 48 screenshot comparisons**, without replacing baselines. Separate
+non-root fixture containers reopened the same private cache after an unclosed WAL and retrieved
+the same score for the same source identity. The real Node-to-Python contract verifies an exact
+descriptor match and refusal for a mismatch. Independent source re-review and synthetic desktop/
+mobile visual review approved; Owner visual acceptance and the exact full gate remain held.
+
+The new Compose bind is a topology change on legacy installs; the [install guide](../install.md#timelapse-quality-cache)
+documents private provisioning, WAL-safe snapshot transfer where recoverable, a separate
+same-image topology checkpoint, and rollback retention. No live storage or media was changed.
+
+### Shared Keeper and Timelapse CI preparation (2026-11-18)
+
+The Owner selected one staged candidate for #1111/#1112 and the reviewed Keeper care timeout fix
+on `dba08243`, without starting full CI. The original Timelapse checkout is preserved. The combined
+style guide retains both examples, and the project index is regenerated from the current trackers.
+The private toolset and hooks are prepared; the read-only resource check reports clear admission
+and sufficient SSD space, with quota visibility still unknown. Exact CI and Timelapse Owner visual
+acceptance remain separate.
+
+The new Timelapse route changes a shared authorization source hashed by C20. Tests now read the
+existing, hash- and size-verified Experimental Features authorization blob for historical positives.
+The actual-candidate audit still refuses seven affected selections and admits only the eight
+unaffected selections. The six owning and adjacent suites pass 179 focused tests. No C20 runtime
+binding, review record, production admission, or operating hold is changed.

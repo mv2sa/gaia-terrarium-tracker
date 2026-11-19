@@ -3,10 +3,10 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: paused
 availability: "partial"
-availability_note: "Reviewed provider/care and offline tools are source-merged; production migration, provider qualification and deployment remain held."
-current: "Keeper source is verified and merged in PR #1105; administrative publication awaits the separately approved full-successor preparation."
-next: "Finish the shared successor gate and exact recovery-plan approval; retain separate deployment, migration, provider and C20 holds."
-updated: "2026-11-17"
+availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
+current: "Offline Keeper state migration is verified; the same 3.16.27 app is healthy with its existing Google Reports validation and allowance preserved."
+next: "Keeper timeout/copy fix awaits full CI and delivery. Keep the provider retry, Chahoua trial and KA-03 on hold."
+updated: "2026-11-18"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -5976,3 +5976,68 @@ cycles. Its full acceptance, exact terminal review and inert native recovery pla
 Preparation grants no recovery effect: the exact plan still needs fresh Owner approval. The unknown
 predecessor remains preserved; this path does not revive frozen R or F's narrow reservation lineage.
 No full-successor gate, push, merge, recovery or operational success is claimed by this record.
+
+## Keeper care activation — migration and restart verified (2026-11-18)
+
+The [verified app-only rollout](project-delivery-top-five.md#verified-v3-delivery-and-app-only-rollout--2026-11-18)
+deployed 3.16.27 (`b85c6a32`), but did not migrate Keeper AI state or qualify care research. The Owner
+observed the migration refusal in Keeper AI Settings despite enabled AI and experimental visibility.
+The existing Reports test result is separate from the care test; the refusal is not a failed live
+provider request or a reason to reset a key. The wider roadmap, including KA-03, remains paused.
+
+- [x] **Read-only preview.** Verified the running app version, revision, data format, health and notes
+  mount identity. Ran the shipped CLI from the same immutable image as the app user, with only the
+  matching notes bind mounted read-only and no network. The CLI exited 0 with `status: dry_run`,
+  `migration: legacy`, `canonical_lock: absent`. The offline maintenance gate was absent at preflight,
+  and the same app was still running healthy afterward. Local and UTC dates agreed at observation;
+  this is not approval for downtime or proof of a later migration window.
+- [x] **Offline migration.** After a pinned-image rehearsal, independent review, exact outage
+  approval, and Owner confirmation of settled requests and exclusive maintenance, the app drained
+  and stopped cleanly. The [runbook](../operations/keeper-ai-state-migration.md) preview was repeated
+  with writers stopped and the local and UTC quota dates in agreement. One offline apply then
+  verified the committed marker, private v2 state, no remaining migration locks, and equality of
+  the private credential, model, report validation, enablement, limit and consumed allowance. No
+  raw credential, digest of the credential, or care data was exported. No recovery or cleanup
+  mode was used.
+- [x] **Restart and runtime checks.** After separate restart approval, the same 3.16.27 container
+  started healthy without a sensor restart or change to the automatic restart count. The version
+  endpoint confirms the exact revision and format 2. Read-only inspection verifies committed state,
+  absent locks, and configured, enabled Google with the report validation still current. Care is
+  not yet qualified. Enough shared allowance was available for a synthetic care test at observation.
+- [ ] **Owner read-only smoke.** Open a saved Report and an existing manual Care Profile after
+  restart. No report regeneration, provider action or Save is needed for this check.
+- [ ] **Synthetic Owner care test.** After separate Owner approval and UI consent, run **Test
+  native-search care research** once with the active provider and its report-validated model. This
+  sends a synthetic species and saves no care sheet. Require a passing care qualification status.
+- [ ] **One unsaved Chahoua result.** After separate Owner approval and the UI's per-request consent,
+  research the saved species if it lacks matching guidance, or compare the eligible assigned sheet.
+  Research sends the saved species; comparison also sends the saved sheet. Check whether citations
+  support the claims and distinguish ambient from perch temperatures. Do not stage or save a draft.
+  Both actions require at least two remaining shared provider requests at admission and native search
+  may incur separate charges. Do not repeat an attempt after an uncertain result without review.
+
+Only the approved Keeper state migration and app stop/start were performed in that maintenance
+window. No provider call, care-profile change, source publication, new deployment or full CI formed
+part of the migration. No unrelated C12, C20, capture, credential-operation or hardware hold is lifted.
+
+### First live care test and scoped corrective slice (2026-11-18)
+
+After the verified restart, the Owner's separately initiated synthetic care test returned HTTP 500
+after 30,285 ms. This matches the Google client's 30-second per-request timeout, but the retained
+access record does not identify the provider step or include a safe error code. Rechecking live state
+confirmed that migration remained committed, Google Reports remained enabled and validated, and care
+remained unqualified. No automatic retry, key or model change, or live Chahoua request followed.
+
+The Owner approved a finite 60-second default for Google care generation only, with existing
+deadlines for token counting, Reports, OpenAI and the browser unchanged. The corrective slice also
+clarifies the Settings care-test timeout and replaces internal status wording with readable copy.
+Only focused synthetic verification and independent review are in scope before full CI. No live
+provider request or rollout is authorized in this slice. KA-03 remains paused.
+
+Focused validation passes 293 backend and 78 frontend tests, including a simulated Google care
+response after 31 seconds, abort at 60 seconds, and unchanged 30-second count and report deadlines.
+The focused backend selection fully covers the Google client; it is not full-gate coverage.
+Browser and server care-test timeout cases show possible charges in the visible alert, with no
+automatic retry. All three targeted style-guide comparisons pass without baseline updates;
+this is not full visual inventory acceptance. The frontend build and bundle, documentation,
+architecture, complexity, size, repository test hygiene and scoped lint checks pass.

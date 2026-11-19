@@ -443,6 +443,59 @@ describe('Keeper AI Care Transport & Protocol Tests', () => {
   });
 
   describe('6. Transport errors and abort/timeout handling', () => {
+    test('native Care generation defaults to 60 seconds while countCareTokens and Reports stay at 30 seconds', async () => {
+      jest.useFakeTimers();
+      try {
+        const response = Promise.withResolvers();
+        const delayedFetch = jest.fn(() => response.promise);
+        const careClient = createGoogleClient({ fetch: delayedFetch });
+        const carePromise = careClient.generateCareContent({
+          key: dummyKey, model: 'gemini-4-flash', species: 'Pogona vitticeps'
+        });
+        const careSuccess = expect(carePromise).resolves.toHaveProperty('content');
+        await jest.advanceTimersByTimeAsync(31_000);
+        expect(delayedFetch.mock.calls[0][1].signal.aborted).toBe(false);
+        response.resolve(fakeResponse(createSampleCareResponse()));
+        await careSuccess;
+        expect(delayedFetch).toHaveBeenCalledTimes(1);
+
+        const heldFetch = jest.fn(() => new Promise(() => {}));
+        const boundedClient = createGoogleClient({ fetch: heldFetch });
+        const careTimeout = boundedClient.generateCareContent({
+          key: dummyKey, model: 'gemini-4-flash', species: 'Pogona vitticeps'
+        });
+        const careTimedOut = expect(careTimeout).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(59_999);
+        expect(heldFetch.mock.calls[0][1].signal.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(1);
+        await careTimedOut;
+        expect(heldFetch).toHaveBeenCalledTimes(1);
+        expect(heldFetch.mock.calls[0][1].signal.aborted).toBe(true);
+
+        const regularFetch = jest.fn(() => new Promise(() => {}));
+        const regularClient = createGoogleClient({ fetch: regularFetch });
+        const tokenTimeout = regularClient.countCareTokens({
+          key: dummyKey, model: 'gemini-4-flash', species: 'Pogona vitticeps'
+        });
+        const tokenTimedOut = expect(tokenTimeout).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(30_000);
+        await tokenTimedOut;
+
+        const reportTimeout = regularClient.generateContent({
+          key: dummyKey, model: 'gemini-2.5-flash',
+          contents: [{ role: 'user', parts: [{ text: 'Report' }] }]
+        });
+        const reportTimedOut = expect(reportTimeout).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(30_000);
+        await reportTimedOut;
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     test('caller signal abort throws REQUEST_ABORTED', async () => {
       const abortController = new AbortController();
       abortController.abort();

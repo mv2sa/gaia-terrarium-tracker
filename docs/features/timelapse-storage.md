@@ -11,8 +11,13 @@ After validating the requested options and cancellation, render preparation perf
 non-allocating temporary-storage floor probe before quality evaluation. Probe the trusted video
 destination too, ascending to an existing directory only for an absent child (`ENOENT`).
 Unavailability or permission/path faults must not be normalized to a healthy parent filesystem.
-Selection-specific snapshot admission remains inside the single staging factory, synchronous
-through reservation acquisition and before allocation. Never charge Daily Best for all candidates.
+After scoped date/time and source validation, use a proven lower bound of the required photo bytes
+before starting a quality worker. With no filters, use eligible source sizes. With filters, count
+only stable cached photos already known to pass; in Daily Best, use winners only for dates where
+the available measurements establish the winner. Unmeasured candidates are not evidence of an
+oversized render. Never charge Daily Best for every candidate. If the bound does not justify an
+early refusal, continue normally. Exact snapshot admission remains in the single staging factory,
+synchronous through reservation acquisition and before allocation.
 
 Recheck actual destination storage before encoding. A floor probe cannot guarantee that a
 variable-size video will finish or account for every external writer/quota. Do not apply the
@@ -86,7 +91,8 @@ must remain compatible.
 ## Verification
 
 Use injected storage statistics and synthetic photos; no live disk-filling or original-media changes.
-Prove zero quality/allocating calls on floor refusal, exact selected-winner admission, safe numeric
+Prove zero quality/allocating calls on floor or lower-bound refusal, no early refusal based only on
+the unfiltered candidate size, exact selected-winner admission, safe numeric
 projection, concurrent/falling-space behavior, missing/invalid measurements, quota/write failures,
 cleanup reservation retention and cancellation. Browser tests cover the minimal panel ending at
 Storage details, existing mode/range controls remaining usable, no auto-render, preserved

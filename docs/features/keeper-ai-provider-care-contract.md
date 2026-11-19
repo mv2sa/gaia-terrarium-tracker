@@ -178,9 +178,11 @@ no focus/scroll theft on completion, explicit Cancel with honest remote-charge w
 Research previews/selectors are not drafts. Metadata changes/staging are real drafts.
 Unrelated form edits must not discard paid research; relevant ABA edits block adoption.
 
-Care has no app token ceiling. Retain finite acquisition/response bounds; initially
-30s per provider request and 2MiB response, 120s browser deadline. Any care-only deadline
-change requires evidence and must not widen report limits.
+Care has no app token ceiling. Google native-search care generation has a 60-second default;
+Google token counting and report requests retain their 30-second default. OpenAI limits,
+the 2 MiB response bound, and the 120-second browser deadline are unchanged. A timeout does
+not retry or undo a dispatched request. Settings identifies a care-test timeout separately
+from a report-model test and explains that a dispatched request may still incur charges.
 Ordinary baseline Save currently has a 100KiB parser: qualify a finite route-specific
 envelope from complete supported baseline/care fixtures and JSON escaping, without
 raising global limits or imposing a smaller arbitrary sheet/source-count limit.

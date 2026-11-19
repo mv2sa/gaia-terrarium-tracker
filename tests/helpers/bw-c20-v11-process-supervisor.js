@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const retainedSourcePreload = require.resolve('./bw-c20-v11-retained-source-preload');
 
 function readProcIdentity(pid) {
   const bootId = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
@@ -14,14 +15,17 @@ function readProcIdentity(pid) {
   return Object.freeze({ pid, bootId, startTicks });
 }
 
-function createProcessSupervisor(workerPath) {
+function createProcessSupervisor(workerPath, { retainedSourceView = false } = {}) {
   return function launchSupervised(phase, root, config, tag = phase, engineToolsDir = undefined) {
     const configFile = path.join(root, `${tag}.json`);
     fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
     const env = { PATH: process.env.PATH, NODE_PATH: process.env.NODE_PATH,
       TMPDIR: process.env.TMPDIR, NODE_ENV: 'test' };
     if (engineToolsDir !== undefined) env.BW_C20_TEST_ENGINE_DIR = engineToolsDir;
-    const child = spawn(process.execPath, [workerPath, phase, configFile], {
+    const args = retainedSourceView && engineToolsDir === undefined
+      ? ['--require', retainedSourcePreload, workerPath, phase, configFile]
+      : [workerPath, phase, configFile];
+    const child = spawn(process.execPath, args, {
       cwd: root, env, stdio: ['ignore', 'pipe', 'pipe']
     });
     return new Promise((resolve, reject) => {

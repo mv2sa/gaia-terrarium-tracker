@@ -315,6 +315,21 @@
 .timelapse-range-grid input { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--card-border); border-radius: var(--radius-input); padding: var(--space-2); color: var(--text-primary); font: inherit; }
 .timelapse-actions-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 .timelapse-actions-stack > .btn { white-space: normal; text-align: center; }
+.timelapse-quality-cache {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--card-border);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.timelapse-quality-cache-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.timelapse-quality-cache-copy { flex: 1 1 18rem; min-width: 0; }
+.timelapse-quality-cache-copy p { margin: var(--space-1) 0 0; color: var(--text-secondary); }
+.timelapse-quality-cache-row .btn { max-width: 100%; white-space: normal; }
+.timelapse-quality-cache-row .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.timelapse-quality-cache-status { margin: 0; }
+.timelapse-quality-cache-status:not(:empty) { margin-top: var(--space-3); }
 .timelapse-player-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .timelapse-player-shell { aspect-ratio: 16 / 9; background: #050d05; border: 1px solid var(--card-border); border-radius: var(--radius-md); overflow: hidden; }
 .timelapse-player { display: block; width: 100%; height: 100%; }

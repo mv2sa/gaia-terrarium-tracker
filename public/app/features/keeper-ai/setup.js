@@ -177,8 +177,10 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
   s.busy = true;
   status(ctx, working, false, area);
   availability(ctx);
+  let workCompleted = false;
   try {
     await work(current, controller.signal);
+    workCompleted = true;
     if (!current()) return;
     const data = await s.ports.api.settings({ signal: controller.signal });
     if (!current()) return;
@@ -193,7 +195,8 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
     return s.data;
   } catch (error) {
     if (current()) {
-      const message = setupError(error, action, failure);
+      // A timeout reading settings after a completed care test is not a test timeout.
+      const message = setupError(error, action === 'care-test' && workCompleted ? undefined : action, failure);
       status(ctx, message, true, area);
       let latest = null;
       if (recover) {
@@ -420,7 +423,7 @@ async function testCareModel(ctx) {
   if (s.keyConfirmation !== confirmation) return;
   s.keyConfirmation = null; availability(ctx);
   if (!confirmed || confirmation.contextKey !== s.ports.getContextKey() || confirmation.generation !== s.generation || !canEdit(ctx)) return;
-  return performSetupAction(ctx, { area: 'model', working: `Testing ${providerDisplayName(s.provider)} native search and HIGH reasoning with synthetic species…`,
+  return performSetupAction(ctx, { area: 'model', action: 'care-test', working: `Testing ${providerDisplayName(s.provider)} native search and HIGH reasoning with synthetic species…`,
     work: (_current, signal) => s.ports.api.testCare({ provider: confirmation.provider, signal }),
     success: 'Care test finished. Qualification is shown below; no care sheet was saved and AI was not enabled.' });
 }

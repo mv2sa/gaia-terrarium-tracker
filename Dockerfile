@@ -23,7 +23,8 @@ RUN HUSKY=0 npm ci --omit=dev
 
 FROM ${NODE_IMAGE} AS runtime-base
 ENV TZ=Etc/UTC \
-    NODE_ENV=production
+    NODE_ENV=production \
+    MEDIA_QUALITY_CACHE_DIR=/tmp/gaia-media-quality-cache
 WORKDIR /app
 
 RUN rm -f /etc/apt/sources.list.d/debian.sources \

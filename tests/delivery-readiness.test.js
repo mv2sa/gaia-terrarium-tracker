@@ -86,6 +86,21 @@ function createCompleteInstallation(base, { tz = 'UTC' } = {}) {
 }
 
 describe('deploy-readiness passive diagnostic lane', () => {
+  test('an enabled private quality-cache bind must exist and use the internal runtime permissions', () => {
+    const fixture = createCompleteInstallation(createTempDir());
+    const file = path.join(fixture.installation, 'docker-compose.yml');
+    const doc = YAML.parse(fs.readFileSync(file, 'utf8'));
+    const target = '/data/media-quality-cache';
+    const source = path.join(fixture.dataDir, 'media-quality-cache');
+    doc.services.app.environment = { MEDIA_QUALITY_CACHE_DIR: target };
+    doc.services.app.volumes.push({ type: 'bind', source, target, bind: { create_host_path: false } });
+    fs.writeFileSync(file, YAML.stringify(doc));
+    const check = () => checkDeployReadiness({ ...fixture, runtimeObservations: { observedTz: 'UTC' } });
+    expect(check().blockers).toContainEqual(expect.objectContaining({ code: 'MUTABLE_ROOT_MISSING' }));
+    fs.mkdirSync(source, { mode: 0o755 });
+    expect(check().blockers).toContainEqual(expect.objectContaining({ code: 'MEDIA_QUALITY_CACHE_INVALID_PERMISSIONS' }));
+  });
+
   test('supported short Compose mounts resolve defaults and inspect only the declared marker mount', () => {
     const base = createTempDir('readiness-short-compose-');
     const fixture = createCompleteInstallation(base);

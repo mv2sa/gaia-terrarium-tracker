@@ -3,6 +3,7 @@ node_modules
 .env.*
 !.env.example
 data
+**/.gaia-media-quality-cache-*
 timelapse
 public/timelapse
 public/timelapse.mp4

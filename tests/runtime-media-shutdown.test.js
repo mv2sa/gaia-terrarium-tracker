@@ -328,7 +328,10 @@ describe('runtime media ownership through actual completion', () => {
     const router = createTimelapseRouter({ fs, path, runtimeLifecycle: h.runtime, parseClockToMinutes: () => null,
       selectRenderFrames: (_, options) => { signal = options.signal; return preparation.promise; },
       buildFfmpegConcatList: () => '', logger: { error: jest.fn() } });
-    const handler = router.stack[0].route.stack[0].handle;
+    const route = router.stack.find(layer => layer.route?.path === '/api/timelapse-candidates/ffmpeg-list' &&
+      layer.route.methods.get);
+    expect(route).toBeDefined();
+    const handler = route.route.stack[0].handle;
     const res = new EventEmitter(); res.setHeader = jest.fn(); res.send = jest.fn();
     const download = handler({ tPaths: {}, query: {} }, res);
     res.emit('close'); expect(signal.aborted).toBe(true);

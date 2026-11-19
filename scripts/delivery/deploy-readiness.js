@@ -18,6 +18,7 @@ const CLOSED_ACTIONS = Object.freeze(new Set([
   'ISOLATE_PRIVATE_STATE_DIRECTORY',
   'PROVIDE_MUTABLE_DATA_DIRECTORIES',
   'RESTRICT_SENSOR_RECOVERY_PERMISSIONS',
+  'RESTRICT_MEDIA_QUALITY_CACHE_PERMISSIONS',
   'CONFIGURE_VALID_COMPOSE_PLUGIN',
   'RESTRICT_PLUGIN_PERMISSIONS',
   'SYNCHRONIZE_TIMEZONE_ENVELOPE',
@@ -340,6 +341,10 @@ function checkMutableRoots({
   if (hasRecovery) {
     mountRoles.push({ role: 'sensor-recovery', envKey: 'SENSOR_RECOVERY_DIR', fallback: '/data/sensor-recovery' });
   }
+  const cacheDirectory = configuredEnvironment.MEDIA_QUALITY_CACHE_DIR;
+  if ((cacheDirectory && cacheDirectory !== '/tmp/gaia-media-quality-cache') || declaredVolumes.has('/data/media-quality-cache')) {
+    mountRoles.push({ role: 'media-quality-cache', fallback: '/data/media-quality-cache' });
+  }
 
   for (const item of mountRoles) {
     let expectedTarget = configuredEnvironment[item.envKey] || item.fallback;
@@ -395,6 +400,11 @@ function checkMutableRoots({
         addBlocker('mutableRoots', 'SENSOR_RECOVERY_ROOT_INVALID_PERMISSIONS', 'RESTRICT_SENSOR_RECOVERY_PERMISSIONS');
         mutableRootsBlocked = true;
       }
+    }
+    if (item.role === 'media-quality-cache' && (matchVol.readOnly ||
+        (rStat.mode & 0o7777) !== 0o700 || rStat.uid !== 10001 || rStat.gid !== 10001)) {
+      addBlocker('mutableRoots', 'MEDIA_QUALITY_CACHE_INVALID_PERMISSIONS', 'RESTRICT_MEDIA_QUALITY_CACHE_PERMISSIONS');
+      mutableRootsBlocked = true;
     }
 
     if (stateDir && stateStat && rStat) {

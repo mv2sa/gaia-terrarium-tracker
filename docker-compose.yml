@@ -28,6 +28,7 @@ services:
       PUBLIC_DIR: ${PUBLIC_DIR:-/app/public}
       SENSOR_AUTHORITY_DIR: ${SENSOR_AUTHORITY_DIR:-/data/sensor-authority}
       EVERGREEN_INSTALLATION_STATE_DIR: ${EVERGREEN_INSTALLATION_STATE_DIR:-/data/evergreen-installation-state}
+      MEDIA_QUALITY_CACHE_DIR: /data/media-quality-cache
       # Host roots are also supplied for startup collision validation. Relative defaults resolve
       # consistently from the Compose project checkout and must remain mutually isolated.
       NOTES_HOST_DIR: ${NOTES_HOST_DIR:-./data/notes}
@@ -54,6 +55,11 @@ services:
       # container replacement. Keep this root separate from NOTES_DIR.
       - ${SENSOR_AUTHORITY_HOST_DIR:-./data/sensor-authority}:${SENSOR_AUTHORITY_DIR:-/data/sensor-authority}
       - ${EVERGREEN_INSTALLATION_STATE_HOST_DIR:-./data/evergreen-installation-state}:${EVERGREEN_INSTALLATION_STATE_DIR:-/data/evergreen-installation-state}
+      - type: bind
+        source: ${MEDIA_QUALITY_CACHE_HOST_DIR:-./data/media-quality-cache}
+        target: /data/media-quality-cache
+        bind:
+          create_host_path: false
 
 networks:
   default:

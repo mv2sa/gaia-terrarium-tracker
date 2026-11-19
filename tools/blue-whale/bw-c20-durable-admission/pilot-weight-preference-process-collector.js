@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const cp = require('child_process');
 const { FAULT_POINTS } = require('./pilot-length-preference-process-faults');
+const { loadHistorical } = require('../../../tests/helpers/blue-whale-c20-retained-source-view');
 
 const sha256Hex = data => crypto.createHash('sha256').update(Buffer.isBuffer(data) ? data
   : typeof data === 'string' ? data : JSON.stringify(data)).digest('hex');
@@ -20,9 +21,27 @@ const OBSERVER_SOURCE_INPUTS = Object.freeze([
   'tests/helpers/bw-c20-v11-comparison-negatives.js',
   'tests/helpers/bw-c20-v11-crash-probes.js',
   'tests/helpers/bw-c20-v11-process-supervisor.js',
+  'tests/helpers/bw-c20-v11-retained-source-preload.js',
+  'tests/helpers/blue-whale-c20-retained-source-view.js',
   'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
   'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
 ]);
+const RETAINED_SOURCE_PINS = Object.freeze([
+  { path: 'package.json', size: 9900, sha256: 'db1be4015cd2f6b24a16bb28b37672c66430e2f1f35255607f8dcb81eb2301cd' },
+  { path: 'lib/source-ownership.js', size: 49973, sha256: 'c1e65acd7ba83070054761afdd5c05f490a46eaad82fd8965519007bece61b43' },
+  { path: 'lib/authorization.js', size: 22201, sha256: '6a2f9d9c66bf4494095933772d9c8e139b19434acd4328077fdf7fb371cab66a' }
+]);
+
+function retainedSourceViewDescriptor() {
+  const historicalInputs = RETAINED_SOURCE_PINS.map(pin => {
+    const bytes = loadHistorical(pin.path);
+    if (bytes.length !== pin.size || sha256Hex(bytes) !== pin.sha256) {
+      throw new Error(`Invalid retained source descriptor for ${pin.path}`);
+    }
+    return { ...pin };
+  });
+  return { mode: 'retained-reviewed', historicalInputs };
+}
 
 function isPathAbsent(file) {
   try {
@@ -81,12 +100,17 @@ function currentSourceManifest() {
 }
 
 class V11ProcessEvidenceCollector {
-  constructor() {
+  constructor({ sourceView = null } = {}) {
+    const retainedMode = process.env.BW_C20_TEST_ENGINE_DIR === undefined &&
+      process.env.BW_V11_EVIDENCE_REQUIRED !== '1';
+    const effectiveSourceView = sourceView || (retainedMode
+      ? retainedSourceViewDescriptor()
+      : { mode: 'actual', historicalInputs: [] });
     this.targetPath = process.env.BW_V11_EVIDENCE_PATH || path.join(process.env.TMPDIR || '/tmp/opencode',
       `v11-process-observed-${process.pid}.json`);
     this.packet = { format: 'bw-c20-v11-process-observed-evidence', version: 1, status: 'PARTIAL_RUN',
       base: 'ab377aac0113027bf81729bc785445aa8dc597d5', head: git('rev-parse', 'HEAD'),
-      sourceManifest: currentSourceManifest(), timestamp: new Date().toISOString(),
+      sourceManifest: currentSourceManifest(), sourceView: effectiveSourceView, timestamp: new Date().toISOString(),
       runtime: { nodeVersion: process.version, nodeSha256: fileHash(process.execPath), argv: process.argv,
         jestLauncherSha256: fileHash(process.argv[1]), engineDirectory: process.env.BW_C20_TEST_ENGINE_DIR || null },
       lifecycle: null, setters: null, deniedPaths: null, nativeReadbacks: null, preKeyNegatives: null,
@@ -151,6 +175,14 @@ class V11ProcessEvidenceCollector {
     const requireEvidence = (condition, message) => {
       if (!condition) throw new Error(`Incomplete BW-v11 process evidence: ${message}`);
     };
+    const descriptorValid = p.sourceView?.mode === 'actual'
+      ? Array.isArray(p.sourceView.historicalInputs) && p.sourceView.historicalInputs.length === 0
+      : p.sourceView?.mode === 'retained-reviewed' &&
+        Array.isArray(p.sourceView.historicalInputs) && p.sourceView.historicalInputs.length === 3 &&
+        p.sourceView.historicalInputs.every(input => typeof input.path === 'string' &&
+          Number.isSafeInteger(input.size) && input.size >= 0 && /^[a-f0-9]{64}$/.test(input.sha256 || ''));
+    requireEvidence(descriptorValid && p.sourceView.mode === 'actual',
+      'required evidence must use actual source inputs with a valid descriptor');
     requireEvidence(p.lifecycle && p.setters && p.preKeyNegatives, 'lifecycle/setters/negative controls');
     for (const role of ['p1', 'p2', 'p3']) {
       const child = p.lifecycle[role];

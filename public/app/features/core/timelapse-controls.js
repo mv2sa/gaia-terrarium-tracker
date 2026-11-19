@@ -5,6 +5,7 @@ import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { bindTimelapseStabilizationPreference, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
 import { setTimelapsePlayerVisible } from './timelapse-player.js';
 import { initTimelapseStorageRecovery, clearTimelapseStorageRecovery, showTimelapseStorageRecovery } from './timelapse-storage-recovery.js';
+import { bindTimelapseQualityCache, syncTimelapseQualityCache } from './timelapse-quality-cache.js';
 
 const REQUIRED_PORTS = [
   'apiPathForTerrarium',
@@ -98,6 +99,7 @@ export function setTimelapseControlsLocked(locked, state = defaultAppState) {
     else el.removeAttribute('aria-disabled');
   }
   syncFilterControls(state);
+  syncTimelapseQualityCache(state);
   if (wasLocked && !isLocked) syncTimelapseStabilizationPreference(state, { force: true });
 }
 
@@ -128,6 +130,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
 
   const listenerOptions = signal ? { signal } : undefined;
   bindTimelapseStabilizationPreference(ctx?.state, { signal });
+  bindTimelapseQualityCache(ctx?.state || defaultAppState, services, { signal });
 
   const guardFn = () => isCurrentBinding && Boolean(ctx?.state?.timelapseRendering);
   currentUnloadGuard = guardFn;

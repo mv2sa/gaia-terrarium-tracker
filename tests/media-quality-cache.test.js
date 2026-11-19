@@ -3,7 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { EventEmitter } = require('events');
+const { PassThrough } = require('stream');
 const { createMediaQualityCache } = require('../lib/media-quality-cache');
+const { createTimelapseQualityRunner } = require('../lib/timelapse-quality-runner');
 
 describe('MediaQualityCache', () => {
   let tmpDir;
@@ -68,6 +71,15 @@ describe('MediaQualityCache', () => {
     expect(() => createMediaQualityCache({ fs, path, dbPath })).toThrow('owner-only');
   });
 
+  test.each(['', '-wal', '-shm', '-journal'])('refuses a linked database artifact (%s)', suffix => {
+    fs.mkdirSync(path.dirname(dbPath), { mode: 0o700 });
+    const sentinel = path.join(tmpDir, 'untouched');
+    fs.writeFileSync(sentinel, 'private sentinel', { mode: 0o600 });
+    fs.linkSync(sentinel, `${dbPath}${suffix}`);
+    expect(() => createMediaQualityCache({ fs, path, dbPath })).toThrow('regular file');
+    expect(fs.readFileSync(sentinel, 'utf8')).toBe('private sentinel');
+  });
+
   test('accepts an existing owner-only database and reopens it', () => {
     const first = createMediaQualityCache({ fs, path, dbPath });
     first.putBatch('gaia', [{ path: '/photos/a.jpg', identity: 'id-a',
@@ -80,6 +92,38 @@ describe('MediaQualityCache', () => {
       out_of_focus: false
     });
     second.close();
+  });
+
+  test('a cancelled scan leaves completed SQLite rows but not the pending measurement', async () => {
+    const cache = createMediaQualityCache({ fs, path, dbPath });
+    const first = '/fixture/first.jpg', pending = '/fixture/pending.jpg';
+    const metrics = { brightness_mean: 120, condensation_pct: 3, detail_score: 9, focus_score: 30, saturation_mean: 25, underexposed_pixel_pct: 2 };
+    const controller = new AbortController();
+    const worker = new EventEmitter();
+    worker.stdin = new PassThrough();
+    worker.stdout = new PassThrough();
+    worker.stderr = new PassThrough();
+    worker.kill = () => queueMicrotask(() => worker.emit('close', null));
+    worker.stdin.once('data', line => {
+      const { id } = JSON.parse(line);
+      worker.stdout.write(`${JSON.stringify({ id, status: 'measured', reason: null, metrics, out_of_focus: false })}\n`);
+      worker.stdin.once('data', () => controller.abort());
+    });
+    const { scanFrameQuality } = createTimelapseQualityRunner({ spawn: () => worker, rootDir: tmpDir, mediaQualityCache: cache });
+    const onResult = jest.fn(() => {
+      expect(cache.get('arbitrary', first, 'first-id')).toEqual({ metrics, out_of_focus: false });
+    });
+    try {
+      await expect(scanFrameQuality({ frames: [first, pending], terrariumId: 'arbitrary',
+        identities: new Map([[first, 'first-id'], [pending, 'pending-id']]), signal: controller.signal, onResult }))
+        .rejects.toThrow('aborted');
+      expect(onResult).toHaveBeenCalledTimes(1);
+    } finally { cache.close(); }
+    const reopened = createMediaQualityCache({ fs, path, dbPath });
+    try {
+      expect(reopened.get('arbitrary', first, 'first-id')).toEqual({ metrics, out_of_focus: false });
+      expect(reopened.get('arbitrary', pending, 'pending-id')).toBeNull();
+    } finally { reopened.close(); }
   });
 
   test('stores and retrieves measurements matching identity and profile', () => {
@@ -228,67 +272,23 @@ describe('MediaQualityCache', () => {
     cacheV4.close();
   });
 
-  test('prunes entries older than 2 years and expires them on read', () => {
-    let clock = 1000000000;
-    const ttlMs = 10000; // 10s for testing
-    const cache = createMediaQualityCache({ fs, path, dbPath, ttlMs, now: () => clock });
-
-    // Store frame at t = 1,000,000,000
-    cache.putBatch('gaia', [
-      {
-        path: '/photos/old.jpg',
-        identity: 'id-old',
-        metrics: { brightness_mean: 90, condensation_pct: 5, detail_score: 10, focus_score: 20, saturation_mean: 15, underexposed_pixel_pct: 10 },
-        out_of_focus: false
-      }
-    ]);
-
-    expect(cache.get('gaia', '/photos/old.jpg', 'id-old')).not.toBeNull();
-
-    // Advance clock past TTL (e.g. + 15 seconds)
-    clock += 15000;
-
-    // get() returns null because entry is expired
-    expect(cache.get('gaia', '/photos/old.jpg', 'id-old')).toBeNull();
-
-    // Explicit prune removes expired entries
-    const explicitPruned = cache.prune();
-    expect(explicitPruned).toBe(1);
-
-    // Re-insert at current time
-    cache.putBatch('gaia', [
-      {
-        path: '/photos/fresh.jpg',
-        identity: 'id-fresh',
-        metrics: { brightness_mean: 100, condensation_pct: 0, detail_score: 20, focus_score: 30, saturation_mean: 25, underexposed_pixel_pct: 5 },
-        out_of_focus: false
-      }
-    ]);
-
-    // Insert back in time manually to verify putBatch auto-prunes
-    cache.db.prepare(`
-      INSERT INTO media_frame_quality (
-        terrarium_id, photo_path, identity, brightness_mean, focus_score, detail_score, saturation_mean, underexposed_pct, condensation_pct, out_of_focus, profile_id, measured_at
-      ) VALUES ('gaia', '/photos/ancient.jpg', 'id-ancient', 80, 10, 5, 5, 10, 0, 0, 'bounded-inter-area-1920-v4', ?)
-    `).run(clock - 20000);
-
-    expect(cache.db.prepare('SELECT COUNT(*) as count FROM media_frame_quality').get().count).toBe(2);
-
-    // putBatch automatically runs pruneStmt, deleting rows older than clock - ttlMs
-    cache.putBatch('gaia', [
-      {
-        path: '/photos/newer.jpg',
-        identity: 'id-newer',
-        metrics: { brightness_mean: 120, condensation_pct: 0, detail_score: 30, focus_score: 40, saturation_mean: 35, underexposed_pixel_pct: 2 },
-        out_of_focus: false
-      }
-    ]);
-
-    // Ancient row is deleted, fresh and newer rows remain
-    const remaining = cache.db.prepare('SELECT photo_path FROM media_frame_quality ORDER BY photo_path').all();
-    expect(remaining.map(r => r.photo_path)).toEqual(['/photos/fresh.jpg', '/photos/newer.jpg']);
-
+  test('retains rows beyond 730 days across reopen and later writes', () => {
+    let clock = 1_000_000;
+    const cache = createMediaQualityCache({ fs, path, dbPath, now: () => clock });
+    const metrics = { brightness_mean: 90, condensation_pct: 5, detail_score: 10, focus_score: 20, saturation_mean: 15, underexposed_pixel_pct: 10 };
+    cache.putBatch('arbitrary-one', [{ path: '/photos/old.jpg', identity: 'old', metrics, out_of_focus: false }]);
+    cache.putBatch('arbitrary-two', [{ path: '/photos/other.jpg', identity: 'other', metrics, out_of_focus: true }]);
+    clock += 731 * 24 * 60 * 60 * 1000;
     cache.close();
+    const reopened = createMediaQualityCache({ fs, path, dbPath, now: () => clock });
+    expect(reopened.get('arbitrary-one', '/photos/old.jpg', 'old')).not.toBeNull();
+    reopened.putBatch('arbitrary-one', [{ path: '/photos/new.jpg', identity: 'new', metrics, out_of_focus: false }]);
+    expect(reopened.get('arbitrary-one', '/photos/old.jpg', 'old')).not.toBeNull();
+    expect(reopened.clear('arbitrary-one')).toBe(2);
+    expect(reopened.clear('arbitrary-one')).toBe(0);
+    expect(reopened.get('arbitrary-two', '/photos/other.jpg', 'other')).not.toBeNull();
+    expect(() => reopened.clear('')).toThrow(TypeError);
+    reopened.close();
   });
 
   test('migrates pre-existing database schema idempotently without data loss', () => {

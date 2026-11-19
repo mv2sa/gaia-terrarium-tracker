@@ -128,6 +128,33 @@ function fixture() {
 }
 
 describe('deploy-mounts boundary and guard lane tests (#969)', () => {
+  test('a cache bind is captured privately and permissive modes or ACLs are refused', async () => {
+    const f = fixture();
+    const source = path.join(f.installation, 'data', 'media-quality-cache');
+    fs.mkdirSync(source, { mode: 0o700 });
+    const render = f.render();
+    render.services.app.environment.MEDIA_QUALITY_CACHE_DIR = '/data/media-quality-cache';
+    render.services.app.volumes.push({ source, target: '/data/media-quality-cache', type: 'bind' });
+    let cacheAcl = null;
+    const mb = createMountBoundary({ collectMetadata: async ({ paths }) => ({
+      roots: paths.map(p => {
+        const stat = fs.lstatSync(p);
+        return { path: p, dev: String(stat.dev), ino: String(stat.ino), uid: 10001, gid: 10001,
+          mode: stat.mode & 0o7777, setuid: false, setgid: false, sticky: false,
+          aclAccess: p === source ? cacheAcl : null, aclDefault: null };
+      }),
+      ancestors: f.computeAncestors(paths)
+    }) });
+    const descriptors = mb.describe(render);
+    const capture = () => mb.capture({ descriptors, protectedPaths: f.protectedPaths });
+    await expect(capture()).resolves.toMatchObject({ roots: expect.arrayContaining([expect.objectContaining({ path: source, mode: 0o700 })]) });
+    fs.chmodSync(source, 0o755);
+    await expect(capture()).rejects.toMatchObject({ deployCode: 'DEPLOY_PATH' });
+    fs.chmodSync(source, 0o700);
+    cacheAcl = 'a'.repeat(64);
+    await expect(capture()).rejects.toMatchObject({ deployCode: 'DEPLOY_PATH' });
+  });
+
   test('writableACLpositive: accepts intentionally mutable roots with 0775/0777 mode and positive ACL hashes', async () => {
     const f = fixture();
     fs.chmodSync(f.hostRoots['notes'], 0o775);

@@ -1,6 +1,13 @@
 import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
 export const providerDisplayName = id => id === 'openai' ? 'OpenAI' : 'Google';
 
+const CARE_VALIDATION_LABELS = new Map([
+  ['not_tested', 'Not tested'],
+  ['unsupported', 'Not supported'],
+  ['contract_changed', 'Retest needed'],
+  ['validated', 'Qualified']
+]);
+
 export function selectedProviderSettings(s, envelope) {
   s.envelope = envelope;
   s.provider ||= envelope.provider || 'google';
@@ -35,7 +42,10 @@ export function renderProviderSettings(ctx) {
     : 'Write-only. This inactive provider’s key does not replace the active key or change its tests and shared allowance.';
   const care = s.data?.capabilities?.care;
   const careState = doc.getElementById('keeper-care-test-state');
-  if (careState) careState.textContent = care?.ready ? 'Care research test passed. Report qualification remains separate.' : `Care research: ${care?.validation_state || 'not tested'}. Requires native search and HIGH reasoning; never enables AI.`;
+  if (careState) {
+    const label = CARE_VALIDATION_LABELS.get(care?.validation_state ?? 'not_tested') ?? 'Status unavailable';
+    careState.textContent = `Care research: ${label}.`;
+  }
   const test = doc.getElementById('keeper-test-care');
   if (test) test.disabled = Boolean(blocked || !s.ports.api.testCare || !s.data?.configured || !s.data?.model || care?.validation_state === 'unsupported');
 }

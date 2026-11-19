@@ -1,5 +1,6 @@
 const { expect, test } = require('./smoke-server-fixture');
 const { seedTrendsWorkspace, createSmokePage } = require('./trends-loading-helpers');
+const { registerTimelapseQualityCacheCases } = require('./timelapse-quality-cache-cases');
 const path = require('path');
 const { expectVisualComparison } = require('../visual-comparison-helper');
 
@@ -779,3 +780,5 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
     } finally { await cleanup(); }
   });
 }
+
+registerTimelapseQualityCacheCases();

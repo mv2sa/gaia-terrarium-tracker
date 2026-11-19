@@ -3,6 +3,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('events');
+const { PassThrough } = require('stream');
+const { createMediaQualityCache } = require('../lib/media-quality-cache');
+const { createTimelapseQualityRunner } = require('../lib/timelapse-quality-runner');
 const { createTimelapseService } = require('../lib/services/timelapse');
 const { createTimelapseFrameStaging } = require('../lib/timelapse-frame-staging');
 const { spaciousStatfs } = require('./helpers/timelapse-test-space');
@@ -28,6 +32,33 @@ describe('raw frame selection', () => {
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     fs.writeFileSync(filename, 'synthetic frame');
     return filename;
+  }
+  function durableSelection(metricsFor, maxStagingBytes = 1024) {
+    const cache = createMediaQualityCache({ fs, path, dbPath: path.join(root, 'cache', 'scores.sqlite3') });
+    const requests = [];
+    const spawn = jest.fn(() => {
+      const child = new EventEmitter();
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.kill = () => queueMicrotask(() => child.emit('close', null));
+      child.stdin.on('data', line => {
+        const { id, path: photo } = JSON.parse(line);
+        requests.push(photo);
+        child.stdout.write(`${JSON.stringify({ id, ...metricsFor(photo) })}\n`);
+      });
+      child.stdin.on('finish', () => child.emit('close', 0));
+      return child;
+    });
+    const stagingRoot = path.join(root, 'scratch');
+    fs.mkdirSync(stagingRoot, { recursive: true, mode: 0o700 });
+    const staging = createTimelapseFrameStaging({ fs: { ...fs, statfsSync: spaciousStatfs }, path,
+      stagingRoot, maxStagingBytes });
+    const stageFrames = jest.fn(staging.stageFrames);
+    const { scanFrameQuality } = createTimelapseQualityRunner({ spawn, rootDir: root, mediaQualityCache: cache });
+    const composed = createTimelapseService({ ...deps, ...staging, stageFrames, scanFrameQuality,
+      getTerrariumTimelapseVideoPath: () => path.join(root, 'prior.mp4') });
+    return { composed, cache, requests, spawn, stageFrames, stagingRoot };
   }
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'quality-selection-'));
@@ -65,6 +96,12 @@ describe('raw frame selection', () => {
     expect(result.quality).toEqual({ enabled: true, considered: 2, excluded_legacy: 0,
       excluded_quality: 0, excluded_sampling: 0, excluded_timestamp: 0, unavailable: 0, included: 2 });
     expect(scanFrameQuality).toHaveBeenCalledTimes(1);
+    const scanInput = scanFrameQuality.mock.calls[0][0];
+    expect(scanInput.expectedIdentities.get(earlier)).toBe(
+      [fs.statSync(earlier, { bigint: true }).dev, fs.statSync(earlier, { bigint: true }).ino,
+        fs.statSync(earlier, { bigint: true }).size, fs.statSync(earlier, { bigint: true }).mtimeNs,
+        fs.statSync(earlier, { bigint: true }).ctimeNs].join(':')
+    );
     expect(fs.existsSync(observationsDir)).toBe(false);
   });
 
@@ -74,6 +111,104 @@ describe('raw frame selection', () => {
     expect(result.photos).toEqual([photo]);
     expect(result.quality.enabled).toBe(false);
     expect(scanFrameQuality).not.toHaveBeenCalled();
+  });
+
+  test('for-encoding filters-off selection checks all scoped candidate bytes without scanning', async () => {
+    const photo = frame('13');
+    const check = jest.fn();
+    deps.checkSelectedScratchBytes = check;
+    service = createTimelapseService(deps);
+    const result = await service.selectRenderFrames(tPaths, {
+      forEncoding: true, darkEnabled: false, blurEnabled: false, fogEnabled: false
+    });
+    expect(result.photos).toEqual([photo]);
+    expect(check).toHaveBeenCalledWith(fs.statSync(photo).size);
+    expect(scanFrameQuality).not.toHaveBeenCalled();
+  });
+
+  test('selection size proof is not checked for non-encoding selection', async () => {
+    const check = jest.fn();
+    deps.checkSelectedScratchBytes = check;
+    service = createTimelapseService(deps);
+    await service.selectRenderFrames(tPaths, {
+      darkEnabled: false, blurEnabled: false, fogEnabled: false
+    });
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  test('reopen reuses accepted and rejected scores across thresholds and measures only new photos', async () => {
+    const dim = frame('12');
+    const bright = frame('13');
+    const metricsFor = photo => measured(false, photo === dim ? 42 : 90);
+    const first = durableSelection(metricsFor);
+    try {
+      expect((await first.composed.selectRenderFrames(tPaths, { darkFloor: 60 })).photos).toEqual([bright]);
+      expect(first.requests).toEqual([dim, bright]);
+    } finally { first.cache.close(); }
+
+    const reopened = durableSelection(metricsFor);
+    try {
+      expect((await reopened.composed.selectRenderFrames(tPaths, { darkFloor: 30 })).photos).toEqual([dim, bright]);
+      expect(reopened.spawn).not.toHaveBeenCalled();
+      const fresh = frame('14');
+      expect((await reopened.composed.selectRenderFrames(tPaths, { darkFloor: 60 })).photos).toEqual([bright, fresh]);
+      expect(reopened.requests).toEqual([fresh]);
+    } finally { reopened.cache.close(); }
+  });
+
+  test('known passing photos exceed the staging cap before the worker or allocator sees a miss', async () => {
+    const a = frame('12');
+    const b = frame('13');
+    const rejected = frame('14');
+    fs.truncateSync(rejected, 500);
+    fs.writeFileSync(path.join(root, 'prior.mp4'), 'prior video');
+    const h = durableSelection(photo => measured(false, photo === rejected ? 0 : 90), 20);
+    try {
+      expect((await h.composed.selectRenderFrames(tPaths)).photos).toEqual([a, b]);
+      const miss = frame('15');
+      h.spawn.mockClear();
+      await expect(h.composed.prepareRenderFrames(tPaths, { stabilize: false })).rejects.toMatchObject({
+        code: 'TIMELAPSE_STAGING_LIMIT', storage: { stage: 'selection', requestedBytes: 30 }
+      });
+      expect(h.spawn).not.toHaveBeenCalled();
+      expect(h.stageFrames).not.toHaveBeenCalled();
+      expect(fs.readdirSync(h.stagingRoot)).toEqual([]);
+      expect(fs.readFileSync(miss, 'utf8')).toBe('synthetic frame');
+      expect(fs.readFileSync(path.join(root, 'prior.mp4'), 'utf8')).toBe('prior video');
+    } finally { h.cache.close(); }
+  });
+
+  test('Daily Best can refuse on a complete cached day without decoding another incomplete day', async () => {
+    const winner = frame('12');
+    const alternate = frame('13');
+    fs.truncateSync(alternate, 200);
+    const h = durableSelection(photo => measured(false, 90, { detail_score: photo === winner ? 40 : 10 }), 14);
+    try {
+      expect((await h.composed.selectRenderFrames(tPaths, { mode: 'daily-best' })).photos).toEqual([winner]);
+      frame('12', 'North', '19');
+      h.spawn.mockClear();
+      await expect(h.composed.prepareRenderFrames(tPaths, { mode: 'daily-best', stabilize: false })).rejects.toMatchObject({
+        code: 'TIMELAPSE_STAGING_LIMIT', storage: { stage: 'selection', requestedBytes: 15 }
+      });
+      expect(h.spawn).not.toHaveBeenCalled();
+      expect(h.stageFrames).not.toHaveBeenCalled();
+    } finally { h.cache.close(); }
+  });
+
+  test('Daily Best does not charge a cached provisional winner when an unmeasured photo can beat it', async () => {
+    const provisional = frame('12');
+    fs.truncateSync(provisional, 200);
+    const h = durableSelection(photo => measured(false, 90, { detail_score: photo === provisional ? 15 : 45 }), 20);
+    try {
+      expect((await h.composed.selectRenderFrames(tPaths, { mode: 'daily-best' })).photos).toEqual([provisional]);
+      const winner = frame('13');
+      const prepared = await h.composed.prepareRenderFrames(tPaths, { mode: 'daily-best', stabilize: false });
+      try {
+        expect(prepared.photos).toEqual([winner]);
+        expect(h.requests).toEqual([provisional, winner]);
+        expect(h.stageFrames).toHaveBeenCalledTimes(1);
+      } finally { await prepared.cleanup(); }
+    } finally { h.cache.close(); }
   });
 
   test('legacy string skipBlurry false disables all quality filters in selectRenderFrames', async () => {

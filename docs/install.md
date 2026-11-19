@@ -27,9 +27,10 @@ Edit `.env` and review at least:
 | `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
 | `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera or external upload job writes frames. |
 | `TIMELAPSE_DIR` | `/data/timelapse` | In-container runtime path read by the app. Keep this matched to the Compose volume target unless you intentionally change both sides. |
+| `MEDIA_QUALITY_CACHE_HOST_DIR` | `./data/media-quality-cache` | Pre-create this private directory for the configured runtime user as described below. |
 | `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
 
-Then start the app:
+Pre-create the [timelapse quality cache directory](#timelapse-quality-cache), then start the app:
 
 ```bash
 npm run deploy:app
@@ -53,6 +54,7 @@ The default Compose setup stores private app data in gitignored project-local fo
 | `./data/demo-notes` | `/data/demo-notes` | Isolated, resettable Arcadia session workspaces. Never point this at the real notes directory. |
 | `./data/timelapse` | `/data/timelapse` | Original camera frames read by history and timelapse. The left side is `TIMELAPSE_HOST_DIR`; the right side is `TIMELAPSE_DIR`. |
 | `./data/generated-timelapse` | `/app/public/timelapse` | Generated MP4 timelapse files. |
+| `./data/media-quality-cache` | `/data/media-quality-cache` | Reusable timelapse quality measurements (derived, outside Backup/Restore). |
 
 The repository ignores `./data/` and `.env` so real animal records, photos, reports, and secrets are not committed or copied into Docker images by the default flow.
 
@@ -66,6 +68,26 @@ staging root. Mixed absolute and relative host paths require
 Backup/checklist flows use each terrarium's camera/sensor capability flags as scope. Camera artifacts and generated timelapses are included only when camera is enabled; per-terrarium sensor cache is included only when sensors are enabled. Setup Validation treats enabled hardware as needing evidence: a recent matching camera frame within 24 hours and a recent cached sensor reading within 30 minutes, with Retest available for live sensor-hub checks. Live sensor-hub service state, credentials, setup tokens, and auth state remain out of backup scope.
 
 Backup/Restore implementation rules live in [Backup and restore semantics](backup-restore-semantics.md).
+
+### Timelapse quality cache
+
+Before starting with the new Compose layout, create `MEDIA_QUALITY_CACHE_HOST_DIR` with mode
+`0700`, owned by `TERRARIUM_UID:TERRARIUM_GID` (`10001:10001` for the internal profile). Compose
+does not create it. Use a canonical, dedicated directory; it must not overlap any other mount,
+the camera archive, public files, notes, backup staging, or authority data. Mount the directory,
+not the SQLite file: the database and any WAL/SHM files must stay together. Native deployments
+can select their own dedicated absolute path with `MEDIA_QUALITY_CACHE_DIR`.
+
+On an existing guarded deployment, adding the cache bind is a topology change, not an image-only
+update. Authorize and verify a same-image baseline with the new bind before the normal image-only
+release. To preserve compatible evaluations, capture a coherent SQLite snapshot from the current
+cache **before** replacing the old container. Use SQLite's backup API or copy the database and
+associated WAL from a quiesced instance; do not copy only the main file from a live WAL database.
+Install the verified snapshot only into an empty cache destination, with app ownership and `0600`
+files. Never overwrite another installation's cache. Source photos and keeper records do not move.
+If the old cache is gone or a photo's identity or measurement profile changed, it must be evaluated
+again. On image rollback, keep the same bind and retain a separate pre-rollback snapshot if the old
+image's age-pruning behavior could discard older rows.
 
 ## Optional capabilities
 

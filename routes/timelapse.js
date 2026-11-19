@@ -56,6 +56,7 @@ function formatTimelapseRenderError(err) {
   if (err.code === 'TIMELAPSE_QUALITY_BUSY') {
     return 'Another timelapse is currently being prepared. Please wait a moment and try again.';
   }
+  if (err.code === 'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE') return 'Timelapse photo quality cache is unavailable. Please try again later.';
   if (err.code === 'TIMELAPSE_STAGING_LIMIT') {
     return 'The selected date range contains too many photos to compile at once. Try narrowing the date range or selecting fewer hours per day.';
   }
@@ -263,10 +264,12 @@ function createTimelapseRouter(deps) {
     isDemoTerrariumId = () => false,
     dateFactory = () => new Date(),
     logger,
-    runtimeLifecycle
+    runtimeLifecycle,
+    clearFrameQualityCache
   } = deps;
   const router = (deps.createRouter || express.Router)();
   const pendingStagingCleanup = new Map();
+  const qualityDownloads = new Map();
   const pendingScratchCleanup = new Map();
   const controllers = new Set();
   const terrariumControllers = new Map();
@@ -276,6 +279,27 @@ function createTimelapseRouter(deps) {
   runtimeLifecycle?.registerResource('timelapse-cleanup', async () => {
     for (const [id, cleanup] of pendingScratchCleanup) { await cleanup(); pendingScratchCleanup.delete(id); }
     for (const [id, cleanup] of pendingStagingCleanup) { await cleanup(); pendingStagingCleanup.delete(id); }
+  });
+
+  router.delete('/api/timelapse/quality-cache', (req, res) => {
+    if (runtimeLifecycle && !runtimeLifecycle.isAccepting()) return res.status(503).json({ code: 'RUNTIME_SHUTTING_DOWN' });
+    const query = req.query || {};
+    const requested = query.terrarium;
+    if (typeof requested !== 'string' || !requested.trim() || requested !== req.tPaths?.terrariumId) {
+      return res.status(400).json({ code: 'TIMELAPSE_QUALITY_SCOPE_INVALID' });
+    }
+    if (req.tPaths.demo === true || isDemoTerrariumId(requested)) return res.status(409).json({ code: 'TIMELAPSE_QUALITY_CACHE_CONFLICT' });
+    const state = getRenderState(requested);
+    if (state.status === 'rendering' || terrariumControllers.has(requested) || qualityDownloads.has(requested)) {
+      return res.status(409).json({ code: 'TIMELAPSE_QUALITY_CACHE_CONFLICT' });
+    }
+    try {
+      if (typeof clearFrameQualityCache !== 'function') throw new Error();
+      return res.json({ clearedCount: clearFrameQualityCache(requested) });
+    } catch (error) {
+      if (error.code === 'TIMELAPSE_QUALITY_BUSY') return res.status(409).json({ code: 'TIMELAPSE_QUALITY_CACHE_CONFLICT' });
+      return res.status(503).json({ code: 'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE', error: 'Timelapse quality cache is unavailable.' });
+    }
   });
 
   const demoStabilization = new Map();
@@ -384,8 +408,14 @@ function createTimelapseRouter(deps) {
     controllers.add(controller);
     const abort = () => controller.abort();
     res.on('close', abort);
+    const scope = req.tPaths.terrariumId;
+    let mayEvaluate = false;
     try {
       const options = selectionOptions(req.query);
+      // The archive walk may yield before the runner acquires ownership. Reserve at admission.
+      mayEvaluate = options.mode === 'daily-best' || [options.darkEnabled, options.blurEnabled, options.fogEnabled]
+        .some(enabled => enabled !== false);
+      if (mayEvaluate) qualityDownloads.set(scope, (qualityDownloads.get(scope) || 0) + 1);
       const select = () => selectRenderFrames(req.tPaths, {
         ...options, signal: controller.signal
       });
@@ -404,11 +434,19 @@ function createTimelapseRouter(deps) {
         res.setHeader('Retry-After', '1');
         return res.status(503).json({ code: err.code, retryable: true, error: 'Another timelapse is currently being prepared. Please wait a moment and try again.' });
       }
+      if (err.code === 'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE') {
+        return res.status(503).json({ code: err.code, error: 'Timelapse photo quality cache is unavailable. Please try again later.' });
+      }
       const cameraError = cameraConfigurationErrorResult(err);
       if (cameraError) return res.status(cameraError.status).json(cameraError.body);
       logger.error('Error compiling FFmpeg list:', err);
       res.status(500).send('Failed to compile FFmpeg list.');
     } finally {
+      if (mayEvaluate) {
+        const remaining = qualityDownloads.get(scope) - 1;
+        if (remaining > 0) qualityDownloads.set(scope, remaining);
+        else qualityDownloads.delete(scope);
+      }
       controllers.delete(controller);
       res.removeListener('close', abort);
     }

@@ -17,9 +17,15 @@ const { defaultCollector } = require('../tools/blue-whale/bw-c20-durable-admissi
 const { createProcessSupervisor, readProcIdentity } = require('./helpers/bw-c20-v11-process-supervisor');
 const { runCrashProbes } = require('./helpers/bw-c20-v11-crash-probes');
 const { runComparisonNegatives } = require('./helpers/bw-c20-v11-comparison-negatives');
+const { runWithRetainedSourceView } = require('./helpers/blue-whale-c20-retained-source-view');
 
 const workerPath = path.resolve(__dirname,
   '../tools/blue-whale/bw-c20-durable-admission/pilot-component-bootstrap-worker.js');
+const retainedSourcePreload = require.resolve('./helpers/bw-c20-v11-retained-source-preload');
+const RETAINED_SOURCE_FIXTURE_MODE = process.env.BW_C20_TEST_ENGINE_DIR === undefined &&
+  process.env.BW_V11_EVIDENCE_REQUIRED !== '1';
+const withFixtureSourceView = callback => RETAINED_SOURCE_FIXTURE_MODE
+  ? runWithRetainedSourceView(callback) : callback();
 const TERRARIUM = 'forest-1';
 const V11_FLAGS = Object.freeze({ care: true, weightPreference: true });
 
@@ -41,10 +47,10 @@ function jsonOutput(stdout) {
 }
 
 function runProcessComparison(params) {
-  return runPreparedPilotControlComparison(params);
+  return withFixtureSourceView(() => runPreparedPilotControlComparison(params));
 }
 
-const launchSupervised = createProcessSupervisor(workerPath);
+const launchSupervised = createProcessSupervisor(workerPath, { retainedSourceView: RETAINED_SOURCE_FIXTURE_MODE });
 
 function launch(phase, root, config, tag = phase, engineToolsDir = undefined) {
   const configFile = path.join(root, `${tag}.json`);
@@ -52,7 +58,10 @@ function launch(phase, root, config, tag = phase, engineToolsDir = undefined) {
   const env = { PATH: process.env.PATH, NODE_PATH: process.env.NODE_PATH,
     TMPDIR: process.env.TMPDIR, NODE_ENV: 'test' };
   if (engineToolsDir !== undefined) env.BW_C20_TEST_ENGINE_DIR = engineToolsDir;
-  return spawnSync(process.execPath, [workerPath, phase, configFile], {
+  const args = RETAINED_SOURCE_FIXTURE_MODE && engineToolsDir === undefined
+    ? ['--require', retainedSourcePreload, workerPath, phase, configFile]
+    : [workerPath, phase, configFile];
+  return spawnSync(process.execPath, args, {
     cwd: root, encoding: 'utf8', timeout: 240000, maxBuffer: 16 * 1024 * 1024, env
   });
 }
@@ -60,7 +69,9 @@ function launch(phase, root, config, tag = phase, engineToolsDir = undefined) {
 function launchLive(phase, root, config, tag = phase) {
   const configFile = path.join(root, `${tag}.json`);
   fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
-  const child = spawn(process.execPath, [workerPath, phase, configFile], {
+  const args = RETAINED_SOURCE_FIXTURE_MODE ? ['--require', retainedSourcePreload, workerPath, phase, configFile]
+    : [workerPath, phase, configFile];
+  const child = spawn(process.execPath, args, {
     cwd: root, env: { PATH: process.env.PATH, NODE_PATH: process.env.NODE_PATH,
       TMPDIR: process.env.TMPDIR, NODE_ENV: 'test' }, stdio: ['pipe', 'pipe', 'pipe']
   });
@@ -152,10 +163,10 @@ async function bootV11C1(root) {
   expectDead(first.phase1ProcessIdentity, p1.pid);
   expect(first).toMatchObject({ initialPreferenceGeneration: { status: 'NATIVE_GENERATED', preferred_unit: 'g' },
     c1PreferenceResult: { status: 'NATIVE_COMMITTED', preferred_unit: 'kg', preferenceVersion: '2' } });
-  const proof = readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
+  const proof = withFixtureSourceView(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
     trustedPin: first.trustedPin, expectedTerrariumId: config.terrariumId,
     expectedHeadSha256: first.c1HeadSha256,
-    expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] });
+    expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] }));
   expect(proof.enrollment).toMatchObject({ contractVersion: 11, weightPreferenceEnabled: true });
   expect(proof.enrollment.enabledCohorts).toEqual([
     'observation_append', 'profile_put', 'profile_delete', 'care_append', 'care_weight_unit_preference_replace'
@@ -200,9 +211,9 @@ function stableC2Snapshot(config) {
 function expectV11ReadRefused(config, first, allowCleanNoOp = false) {
   let proofError;
   try {
-    readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot, trustedPin: first.trustedPin,
+    withFixtureSourceView(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot, trustedPin: first.trustedPin,
       expectedTerrariumId: config.terrariumId, expectedHeadSha256: first.c1HeadSha256,
-      expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] });
+      expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] }));
   } catch (error) { proofError = error; }
   if (proofError) {
     expect(proofError).toMatchObject({ code: 'COMPARISON_PROOF_PROTECTED_TIPS_MISMATCH' });
@@ -291,10 +302,10 @@ describe('BW-C20 v11 actual weight-preference process proof', () => {
       expect(first.phase1ProcessIdentity).toEqual(p1.hostIdentity);
       expect(first).toMatchObject({ initialPreferenceGeneration: { status: 'NATIVE_GENERATED', preferred_unit: 'g' },
         c1PreferenceResult: { status: 'NATIVE_COMMITTED', preferred_unit: 'kg', preferenceVersion: '2' } });
-      const c1Proof = readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
+      const c1Proof = withFixtureSourceView(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
         trustedPin: first.trustedPin, expectedTerrariumId: config.terrariumId,
         expectedHeadSha256: first.c1HeadSha256,
-        expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] });
+        expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] }));
       expect(c1Proof.currentHead.ordinal).toBe('1');
       expect(c1Proof.protectedTips.weightPreferenceTip)
         .toEqual(c1Proof.signedHead.payload.weightUnitPreferenceTip);
@@ -326,9 +337,9 @@ describe('BW-C20 v11 actual weight-preference process proof', () => {
           writeFileBytes: write.nativeIO.nativeBufferBytes, tempFsyncCount: 1, parentFsyncCount: 1, renameCalls: 1 });
       }
       const cuts = expectedCuts(first, second);
-      const c2Proof = readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
+      const c2Proof = withFixtureSourceView(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
         trustedPin: first.trustedPin, expectedTerrariumId: TERRARIUM,
-        expectedHeadSha256: second.c2HeadSha256, expectedCuts: cuts });
+        expectedHeadSha256: second.c2HeadSha256, expectedCuts: cuts }));
       expect(c2Proof.candidateChain.map(candidate => candidate.ordinal)).toEqual(['1', '2']);
       expect(c2Proof.protectedTips.weightPreferenceTip.preferenceVersion).toBe('6');
       expect(c2Proof.protectedTips.weightPreferenceTip)
@@ -362,9 +373,9 @@ describe('BW-C20 v11 actual weight-preference process proof', () => {
         .toEqual(originalWeightBytes);
       expect(stableC2Snapshot(config)).toEqual(beforeP3);
 
-      const finalProof = readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
+      const finalProof = withFixtureSourceView(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
         trustedPin: first.trustedPin, expectedTerrariumId: TERRARIUM,
-        expectedHeadSha256: second.c2HeadSha256, expectedCuts: cuts });
+        expectedHeadSha256: second.c2HeadSha256, expectedCuts: cuts }));
       expect(finalProof.currentHead).toEqual(c2Proof.currentHead);
       expect(finalProof.signedHead).toEqual(c2Proof.signedHead);
       expect(finalProof.protectedTips).toEqual(c2Proof.protectedTips);
@@ -452,6 +463,23 @@ describe('BW-C20 v11 actual weight-preference process proof', () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   }, 900000);
 
+  // Only the stock fixture produces a historical C1 that can differ from actual-source reads.
+  // Native qualification registers no extra skipped case and never activates the retained view.
+  if (RETAINED_SOURCE_FIXTURE_MODE) {
+    test('actual candidate source rejects the otherwise valid historical C1 proof', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-v11-source-drift-'));
+      try {
+        const { config, first, proof } = await bootV11C1(root);
+        expect(proof.currentHead.ordinal).toBe('1');
+        expect(() => readPinnedComponentComparisonProof({ authorityRoot: config.authorityRoot,
+          trustedPin: first.trustedPin, expectedTerrariumId: config.terrariumId,
+          expectedHeadSha256: first.c1HeadSha256,
+          expectedCuts: [{ ordinal: '1', cutSha256: first.c1CutSha256, headSha256: first.c1HeadSha256 }] }))
+          .toThrow(expect.objectContaining({ code: 'SOURCE_CONTRACT_MISMATCH', message: expect.stringContaining('careContractDigest') }));
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }, 300000);
+  }
+
   test.each(FAULT_POINTS)('a real P2 weight-preference process dies and preserves classified residue at %s', async point => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `bw-v11-pref-fault-${point}-`));
     fs.chmodSync(root, 0o700);
@@ -494,9 +522,9 @@ describe('BW-C20 v11 actual weight-preference process proof', () => {
       const { config, first } = await bootV11C1(root);
       const before = completeSnapshot(config);
       const operationId = crypto.randomUUID();
-      const compResult = await processEvidence.executeCompanionPendingProbes({
+      const compResult = await withFixtureSourceView(() => processEvidence.executeCompanionPendingProbes({
         config, first, point, operationId
-      });
+      }));
       expect(compResult.faultWitness).toBe(point);
       expect(compResult.thrownCode).toBe(['after_h_object', 'after_h_manifest'].includes(point)
         ? 'CARE_PREFERENCE_HISTORY_REFUSED' : 'COMPANION_THROW');

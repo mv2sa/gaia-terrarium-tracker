@@ -136,13 +136,15 @@ test('composition wires media quality cache into container-local scratch, never 
   const { tmpdir } = require('os');
   const tmpdirSpy = jest.spyOn(os, 'tmpdir').mockReturnValue(scratch);
   try {
-    // 1. Default: disposable cache under TMPDIR, never derived from a keeper data root.
+    // 1. Bare factory calls retain the scratch fallback; creation stays lazy until first use.
     const g1 = createTimelapseServiceGroup({
       fs, path, rootDir: root, spawn: jest.fn(),
       timelapseDir: path.join(dir, 'timelapse'),
       Database
     });
     expect(g1.mediaQualityCache).toBeDefined();
+    expect(fs.existsSync(path.join(scratch, 'gaia-media-quality-cache', 'media-quality.sqlite3'))).toBe(false);
+    expect(g1.mediaQualityCache.get('terrarium', 'photo', 'identity')).toBeNull();
     expect(fs.existsSync(path.join(scratch, 'gaia-media-quality-cache', 'media-quality.sqlite3'))).toBe(true);
     expect(fs.lstatSync(path.join(scratch, 'gaia-media-quality-cache')).mode & 0o777).toBe(0o700);
     g1.mediaQualityCache.close();
@@ -152,6 +154,7 @@ test('composition wires media quality cache into container-local scratch, never 
     const g2 = createTimelapseServiceGroup({
       fs, path, rootDir: root, spawn: jest.fn(), env: { MEDIA_QUALITY_CACHE_DIR: override }, Database
     });
+    g2.mediaQualityCache.get('terrarium', 'photo', 'identity');
     expect(fs.existsSync(path.join(override, 'media-quality.sqlite3'))).toBe(true);
     g2.mediaQualityCache.close();
 
@@ -160,6 +163,7 @@ test('composition wires media quality cache into container-local scratch, never 
       fs, path, rootDir: root, spawn: jest.fn(),
       mediaQualityCacheDbPath: path.join(privateDir, 'explicit.sqlite3'), Database
     });
+    g3.mediaQualityCache.get('terrarium', 'photo', 'identity');
     expect(fs.existsSync(path.join(privateDir, 'explicit.sqlite3'))).toBe(true);
     g3.mediaQualityCache.close();
 
@@ -176,4 +180,25 @@ test('composition wires media quality cache into container-local scratch, never 
   } finally {
     tmpdirSpy.mockRestore();
   }
+});
+
+test('native cache defaults per notes installation and retains metrics across group recreation', () => {
+  const { createTimelapseServiceGroup } = require('../lib/server-wiring/timelapse-service-group');
+  const Database = require('better-sqlite3');
+  const notesDir = path.join(root, 'native', 'notes');
+  fs.mkdirSync(path.dirname(notesDir), { recursive: true });
+  const create = () => createTimelapseServiceGroup({ fs, path, os, rootDir: root, spawn: jest.fn(), Database, notesDir, env: {} });
+  const first = create();
+  first.mediaQualityCache.putBatch('tank', [{ path: '/frame.jpg', identity: 'frame-id', metrics: {
+    brightness_mean: 1, focus_score: 2, detail_score: 3, saturation_mean: 4,
+    underexposed_pixel_pct: 5, condensation_pct: 6
+  }, out_of_focus: false }]);
+  first.mediaQualityCache.close();
+  const second = create();
+  expect(second.mediaQualityCache.get('tank', '/frame.jpg', 'frame-id')).toMatchObject({ metrics: { focus_score: 2 } });
+  second.mediaQualityCache.close();
+  const notesOther = path.join(root, 'other-install', 'notes');
+  const other = createTimelapseServiceGroup({ fs, path, os, rootDir: root, spawn: jest.fn(), Database, notesDir: notesOther, env: {} });
+  expect(other.mediaQualityCache.get('tank', '/frame.jpg', 'frame-id')).toBeNull();
+  other.mediaQualityCache.close();
 });

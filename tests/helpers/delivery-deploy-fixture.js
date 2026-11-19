@@ -51,6 +51,16 @@ function fixture(options = {}) {
   let runningEnvironment;
   const state = { startFailure: false, daemon: 'synthetic-daemon', healthFailure: false, proof: {}, descriptor: false,
     indexAsImage: false, apiWrong: false, partialStart: false };
+  const mediaCacheRoot = path.join(installation, 'data', 'media-quality-cache');
+  if (options.realCompose) {
+    fs.mkdirSync(mediaCacheRoot, { mode: 0o700 });
+    const injected = Object.create(fs);
+    injected.lstatSync = file => {
+      const stat = fs.lstatSync(file);
+      return file === mediaCacheRoot ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
+    };
+    state.injectedFs = injected;
+  }
   const env = file => Object.fromEntries(fs.readFileSync(file, 'utf8').split(/\r?\n/).map(line => line.trim().replace(/^export\s+/, '')).filter(line => line.includes('=')).map(line => {
     const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1).replace(/ # pin$/, '').replace(/^'|'$/g, '')];
   }));
@@ -94,7 +104,8 @@ function fixture(options = {}) {
       const measured = targets.map(target => {
         const vol = app.volumes.find(v => v.target === target);
         if (!vol) throw Error(`unknown target ${target}`);
-        const st = fs.lstatSync(vol.source);
+        const fsInstance = state.injectedFs || fs;
+        const st = fsInstance.lstatSync(vol.source);
         return {
           target,
           path: target,
@@ -165,6 +176,7 @@ function fixture(options = {}) {
   }
   const deps = { run, home, now: () => time, sleep: async ms => { time += ms; },
     fetchVersion: async () => ({ version: state.apiWrong ? 'wrong' : running.version, revision: running.revision, appDataFormatVersion: 2 }),
+    ...(options.realCompose ? { fs: state.injectedFs } : {}),
     ...(options.defaultProbe ? {} : { probeInstallation }) };
   const api = createImageDeployment(deps);
   const key = plan => ({ stateDir, planHash: plan.planHash });

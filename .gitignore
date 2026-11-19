@@ -4,6 +4,7 @@ docker-compose.override.yml
 .env.*
 !.env.example
 data/
+**/.gaia-media-quality-cache-*/
 timelapse/
 public/timelapse.mp4
 public/timelapse/

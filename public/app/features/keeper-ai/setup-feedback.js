@@ -35,6 +35,9 @@ export function clearSetupFeedback(ctx) {
 }
 
 export function setupError(error, action, failure) {
+  if (action === 'care-test' && ['REQUEST_TIMEOUT', 'TIMEOUT'].includes(error?.code)) {
+    return { message: 'Care research test timed out. If a request was sent, the provider may still charge.', detail: 'No care sheet changed.' };
+  }
   if (error?.code === 'MODEL_NOT_VALIDATED') return { message: 'Keeper AI could not be enabled. Test the saved model first.' };
   const message = keeperError(error);
   if (action === 'test' && (/TEST_FAILED|REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(String(error?.code || '')) || message.includes('Reference: '))) {

@@ -39,6 +39,21 @@ test('private independent copies freeze encoder bytes despite later source or pa
   expect(fs.readdirSync(stagingRoot)).toEqual([]);
 });
 
+test('selection size check uses the shared cap and available-space admission with equality allowed', () => {
+  const staging = createTimelapseFrameStaging({ fs: { ...fs, statfsSync: spaciousStatfs }, path, stagingRoot,
+    maxStagingBytes: 150000 });
+  expect(() => staging.checkSelectedScratchBytes(150000)).not.toThrow();
+  expect(() => staging.checkSelectedScratchBytes(150001)).toThrow(expect.objectContaining({
+    code: 'TIMELAPSE_STAGING_LIMIT', storage: expect.objectContaining({ stage: 'selection', requestedBytes: 150001 })
+  }));
+  const noSpace = createTimelapseFrameStaging({ fs: { ...fs, statfsSync: () => ({
+    blocks: 100, bsize: 1000, bavail: 10
+  }) }, path, stagingRoot, reserveBytes: 10000, reserveFraction: 0, maxStagingBytes: 20000 });
+  expect(() => noSpace.checkSelectedScratchBytes(1)).toThrow(expect.objectContaining({
+    code: 'TIMELAPSE_STAGING_SPACE', storage: expect.objectContaining({ stage: 'selection', requestedBytes: 1 })
+  }));
+});
+
 test.each(['file', 'parent', 'parent-symlink', 'file-symlink', 'directory'])('rejects %s replacement before copying', async kind => {
   if (kind.startsWith('parent')) {
     fs.renameSync(path.dirname(source), path.join(root, 'old'));

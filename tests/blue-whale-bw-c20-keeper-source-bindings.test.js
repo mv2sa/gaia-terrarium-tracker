@@ -566,6 +566,7 @@ describe('BW-C20 retained Keeper source bindings canary verification', () => {
 
 describe('current unreviewed Keeper integration is not a new C20 source descendant', () => {
   const care = new Set(['v7', 'v8', 'v9', 'v10', 'v11_weight_preference']);
+  const auth = new Set(['v6', 'v6_birth']);
   test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('%s preserves the complete-tuple boundary', (key, flags) => {
     const options = Object.fromEntries(flags.map(flag => [flag, true]));
     const audit = auditWriterDispositions({ options });
@@ -573,15 +574,15 @@ describe('current unreviewed Keeper integration is not a new C20 source descenda
     const retained = runWithRetainedSourceView(() => computeSourceContractBindings(options));
     const current = computeSourceContractBindings(options);
     const changed = Object.keys(expected).filter(field => current[field] !== retained[field]);
-    const expectedReviewed = !care.has(key);
-    const expectedBasis = care.has(key) ? null : Object.hasOwn(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections, key)
+    const expectedReviewed = !care.has(key) && !auth.has(key);
+    const expectedBasis = expectedReviewed && Object.hasOwn(EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.affectedSelections, key)
       ? { label: 'reviewed-source-descendant', reviewId: EXPERIMENTAL_AUTH_SOURCE_DESCENDANT.reviewId }
-      : { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' };
+      : expectedReviewed ? { label: 'retained-reviewed-baseline', reviewId: 'd51541525ffacb99e16b13dbe84ae42ea1b38dac' } : null;
 
     expect(audit.valid).toBe(expectedReviewed);
     expect(audit.selection.reviewed).toBe(expectedReviewed);
     expect(audit.selection.matchedReviewBasis).toEqual(expectedBasis);
-    expect(changed).toEqual(care.has(key) ? ['careContractDigest'] : []);
+    expect(changed).toEqual(care.has(key) ? ['careContractDigest'] : auth.has(key) ? ['authContractDigest'] : []);
     expect(Object.fromEntries(Object.keys(expected).map(field => [field, retained[field]]))).toEqual(expected);
     expect(audit.selection.contractDigests).toEqual(Object.fromEntries(Object.entries(current)
       .filter(([field]) => field.endsWith('ContractDigest'))));
@@ -589,7 +590,7 @@ describe('current unreviewed Keeper integration is not a new C20 source descenda
       facet.careWorkflow && facet.status === 'native-fixture-reference')).toEqual([]);
   });
 
-  test('only the two declared predecessor inputs differ in the source-contract inventory', () => {
+  test('only three declared inventory inputs differ from the reviewed predecessor', () => {
     const inventory = new Set(Object.values(REVIEWED_SELECTION_FLAGS).flatMap(flags => Object.values(
       sourceContractInventory(Object.fromEntries(flags.map(flag => [flag, true])))).flat())
       .map(inventoryPathToRepoRelative));
@@ -598,7 +599,7 @@ describe('current unreviewed Keeper integration is not a new C20 source descenda
       cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     }).trim().split('\n').filter(file => inventory.has(file)).sort();
-    expect(changed).toEqual(['lib/source-ownership.js', 'package.json']);
+    expect(changed).toEqual(['lib/authorization.js', 'lib/source-ownership.js', 'package.json']);
   });
 
   test('retained views restore the actual reader after success, errors and asynchronous completion', async () => {

@@ -1,8 +1,8 @@
 # Offline Keeper AI state migration and lock cleanup
 
-This is a separately authorized operator procedure, not production-run approval. The Owner
-approved implementation and fixture tests; this delivery still stops before full commit CI.
-Never use these examples against real notes merely because this document exists.
+This is a separately authorized operator procedure, not production-run approval. The tooling is
+shipped in 3.16.27. The [Keeper AI tracker](../projects/project-keeper-ai.md) records which
+installation-specific steps have been verified and which still require authorization.
 
 ## Boundary
 
@@ -20,7 +20,7 @@ No network requests, provider tests, restart, care-data rewrite, credential expo
 retry is part of the command. Output is fixed operational metadata, not raw state.
 Everything under `auth/` remains excluded from ordinary exports, archives and diagnostics.
 
-## Prerequisites for any live use
+## Prerequisites for live apply, recovery or lock cleanup
 
 1. Obtain separate authorization for the exact reviewed candidate, installation and downtime.
    Complete required release gates first; focused tests are not a release receipt.
@@ -33,6 +33,11 @@ Everything under `auth/` remains excluded from ordinary exports, archives and di
 5. For lock cleanup, establish that PID inspection matches the recorded writer's namespace.
    Unknown visibility, permissions or ownership is not proof of death. If the namespace cannot
    be established, do not request automatic lock cleanup.
+6. For the shipped 3.16.27 CLI, choose a window away from both UTC and installation-local midnight,
+   when both dates agree throughout. The CLI normalizes the quota day in UTC, while the app uses
+   its local day. If the dates differ, the CLI can advance the stored usage bucket ahead of the
+   app's day, temporarily blocking dispatch. Setting `TZ` on the one-shot process does not change
+   this behavior. If the safe window cannot be verified, defer apply.
 
 `--confirm-runtime-stopped` and `--confirm-pid-namespace` are operator attestations, not
 programmatic proof that an unchanged legacy process cannot write.
@@ -49,6 +54,16 @@ Dry-run is the default. It creates no `auth/`, gates, locks or temporary files, 
 no source bytes or mtimes. Output reports only safe migration/lock conditions. Resolve every
 refusal before applying; a preview is never apply authority.
 
+For an authorized advisory preview on a deployed installation, the app may remain running. Use the
+exact running image and app UID/GID in a one-shot container with a read-only root filesystem, the
+verified notes bind mounted read-only, no network, and only the CLI entrypoint. In the approved
+maintenance window, repeat the preview after verifying all writers are stopped. For an existing
+installation with saved Keeper settings, expect `migration: legacy` and
+`canonical_lock: absent`. `empty` warrants verifying the mount; `prepared` needs separate recovery
+review; `committed` calls for verification rather than another apply. Check for the offline
+maintenance gate separately; the preview reports only the canonical lock. Do not treat a PID probe
+from an unrelated container namespace as evidence of abandonment.
+
 ## Explicit apply and pending recovery
 
 After separate live authorization and all prerequisite checks:
@@ -56,6 +71,9 @@ After separate live authorization and all prerequisite checks:
 ```bash
 npm run migrate:keeper-ai-state -- --notes-dir /absolute/path/to/notes --apply --confirm-runtime-stopped
 ```
+
+For container installs, use the same verified image, UID/GID and notes mount in a CLI-only one-shot
+with no network and a read-only root filesystem. Only the verified notes bind becomes writable.
 
 A prepared v2 file without its committed marker requires explicit recovery:
 
@@ -114,6 +132,13 @@ Require sanitized successful completion, released maintenance gate, exact commit
 valid private v2 and preserved keys/limits/consumed allowance. Retain private forward-recovery
 evidence without exporting credentials. Verify manual care separately. Provider activation,
 testing and restart each retain their own authorization boundaries.
+
+Verify credential preservation with a private equality check that emits only match or mismatch,
+never raw values or key hashes. After restart, compare sanitized settings and usage before any
+provider call; a configured indicator alone does not establish key equality. If the saved report
+validation is still current, do not rerun it just to confirm the migration. Care qualification is
+a separate Owner action that sends a synthetic species to the active provider with explicit consent
+and can incur charges.
 
 Evidence and exclusions live in the [Keeper tracker](../projects/project-keeper-ai.md);
 the [provider/care contract](../features/keeper-ai-provider-care-contract.md) remains binding.

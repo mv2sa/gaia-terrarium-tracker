@@ -663,6 +663,9 @@ test('real docker compose config: preview binds interpolation AND service env_fi
   expect(rendered.services.app.image).toBe(value.target.ref);
   expect(rendered.services.app.environment.TERRARIUM_IMAGE_REF).toBe(value.target.ref);
   expect(rendered.services.app.environment.UNRELATED).toBe('exact # value');
+  expect(rendered.services.app.environment.MEDIA_QUALITY_CACHE_DIR).toBe('/data/media-quality-cache');
+  expect(rendered.services.app.volumes).toContainEqual(expect.objectContaining({ type: 'bind',
+    source: path.join(value.installation, 'data', 'media-quality-cache'), target: '/data/media-quality-cache' }));
   expect(fs.readFileSync(value.envFile)).toEqual(replaceImage(value.before, value.target.ref));
   // Only config was delegated to real Docker; every daemon/lifecycle boundary remained synthetic.
   expect(value.calls.filter(call => call.argv.includes('up'))).toHaveLength(1);
@@ -677,10 +680,11 @@ test('real three-file Compose render reuses the closed recovery-overlay prefligh
   fs.mkdirSync(recoveryRoot, { mode: 0o700 });
   fs.appendFileSync(value.envFile, `SENSOR_RECOVERY_HOST_DIR=${recoveryRoot}\r\n`);
   value.input.composeFiles.push(overlay);
-  const injected = Object.create(fs);
+  const cacheFs = value.state.injectedFs;
+  const injected = Object.create(cacheFs);
   // Ownership remains synthetic; no host ownership mutation is authorized.
-  injected.lstatSync = file => {
-    const stat = fs.lstatSync(file);
+  injected.lstatSync = (file, ...args) => {
+    const stat = cacheFs.lstatSync(file, ...args);
     return file === recoveryRoot ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
   };
   value.state.injectedFs = injected;

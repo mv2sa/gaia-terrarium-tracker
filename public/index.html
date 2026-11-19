@@ -1260,6 +1260,16 @@
                   </div>
                 </div>
               </div>
+              <div id="timelapse-quality-cache" class="timelapse-quality-cache" role="group" aria-labelledby="timelapse-quality-cache-title" hidden>
+                <div class="timelapse-quality-cache-row">
+                  <div class="timelapse-quality-cache-copy">
+                    <strong id="timelapse-quality-cache-title">Photo quality cache</strong>
+                    <p id="timelapse-quality-cache-help">After clearing, the next quality-filtered request re-evaluates photos. Original photos and saved videos stay unchanged.</p>
+                  </div>
+                  <button type="button" id="btn-clear-timelapse-quality-cache" class="btn secondary" aria-describedby="timelapse-quality-cache-help" data-draft-policy="ignore" data-dirty-ignore="true">Clear quality cache</button>
+                </div>
+                <p id="timelapse-quality-cache-status" class="timelapse-quality-cache-status" role="status" aria-atomic="true"></p>
+              </div>
             </div>
             <form id="baseline-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
               <div class="settings-header">

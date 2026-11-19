@@ -59,6 +59,8 @@ describe('BW-v11 empirical evidence completeness boundary', () => {
       'tests/helpers/bw-c20-v11-comparison-negatives.js',
       'tests/helpers/bw-c20-v11-crash-probes.js',
       'tests/helpers/bw-c20-v11-process-supervisor.js',
+      'tests/helpers/bw-c20-v11-retained-source-preload.js',
+      'tests/helpers/blue-whale-c20-retained-source-view.js',
       'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
       'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
     ];
@@ -147,6 +149,8 @@ describe('BW-v11 empirical evidence completeness boundary', () => {
         'tests/helpers/bw-c20-v11-comparison-negatives.js',
         'tests/helpers/bw-c20-v11-crash-probes.js',
         'tests/helpers/bw-c20-v11-process-supervisor.js',
+      'tests/helpers/bw-c20-v11-retained-source-preload.js',
+      'tests/helpers/blue-whale-c20-retained-source-view.js',
         'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
         'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
       ];
@@ -284,6 +288,8 @@ describe('BW-v11 empirical evidence completeness boundary', () => {
         'tests/helpers/bw-c20-v11-comparison-negatives.js',
         'tests/helpers/bw-c20-v11-crash-probes.js',
         'tests/helpers/bw-c20-v11-process-supervisor.js',
+      'tests/helpers/bw-c20-v11-retained-source-preload.js',
+      'tests/helpers/blue-whale-c20-retained-source-view.js',
         'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
         'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
       ];
@@ -317,6 +323,26 @@ describe('BW-v11 empirical evidence completeness boundary', () => {
       contractModule.sourceContractInventory = origInv;
       fs.rmSync(tempRepo, { recursive: true });
     }
+  });
+
+  test('required evidence cannot become COMPLETE under historical source overlays', () => {
+    const historical = new V11ProcessEvidenceCollector({
+      sourceView: { mode: 'retained-reviewed', historicalInputs: [
+        { path: 'lib/authorization.js', size: 22201, sha256: '6a2f9d9c66bf4494095933772d9c8e139b19434acd4328077fdf7fb371cab66a' },
+        { path: 'lib/source-ownership.js', size: 49973, sha256: 'c1e65acd7ba83070054761afdd5c05f490a46eaad82fd8965519007bece61b43' },
+        { path: 'package.json', size: 9900, sha256: 'db1be4015cd2f6b24a16bb28b37672c66430e2f1f35255607f8dcb81eb2301cd' }
+      ] }
+    });
+    historical.targetPath = path.join(root, 'historical.json');
+    expect(() => historical.finalize({ required: true }))
+      .toThrow('required evidence must use actual source inputs with a valid descriptor');
+    expect(historical.packet.status).toBe('PARTIAL_RUN');
+
+    const invalid = new V11ProcessEvidenceCollector({ sourceView: { mode: 'actual', historicalInputs: [{}] } });
+    invalid.targetPath = path.join(root, 'invalid-source-view.json');
+    expect(() => invalid.finalize({ required: true }))
+      .toThrow('required evidence must use actual source inputs with a valid descriptor');
+    expect(invalid.packet.status).toBe('PARTIAL_RUN');
   });
 
   test('a criterion list or incomplete focused run cannot become COMPLETE', () => {

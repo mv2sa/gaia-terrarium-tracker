@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -40,7 +41,7 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def measure_frame(path, *, decode=decode_analysis_raster):
+def measure_frame(path, *, decode=decode_analysis_raster, expected_identity=None):
     """Decode once via a held descriptor; never emit a source path or exception."""
     result = {"status": "unavailable", "reason": "file_unavailable",
               "metrics": None, "out_of_focus": None}
@@ -48,6 +49,8 @@ def measure_frame(path, *, decode=decode_analysis_raster):
     try:
         descriptor = _open_frame(path)
         before = _identity(os.fstat(descriptor))
+        if expected_identity is not None and before != expected_identity:
+            return {**result, "reason": "file_changed"}
         raster = decode(f"/proc/self/fd/{descriptor}")
         metrics, out_of_focus = measure_raster(raster.pixels)
         if before != _identity(os.fstat(descriptor)) or before != _identity(os.stat(path)):
@@ -73,13 +76,22 @@ def serve(source, destination):
             return 2
         try:
             request = json.loads(line)
-            if (not isinstance(request, dict) or set(request) != {"id", "path"}
+            if (not isinstance(request, dict) or set(request) not in (
+                    {"id", "path"}, {"id", "path", "expected_identity"})
                     or not isinstance(request["id"], str) or not 1 <= len(request["id"]) <= 64
                     or not isinstance(request["path"], str) or not request["path"]):
                 return 2
+            expected_text = request.get("expected_identity")
+            expected_identity = None
+            if "expected_identity" in request:
+                if (not isinstance(expected_text, str) or len(expected_text) > 256
+                        or re.fullmatch(r"-?\d+:-?\d+:-?\d+:-?\d+:-?\d+", expected_text) is None):
+                    return 2
+                expected_identity = tuple(int(value) for value in expected_text.split(":"))
         except (ValueError, UnicodeError):
             return 2
-        response = {"id": request["id"], **measure_frame(request["path"])}
+        response = {"id": request["id"], **measure_frame(
+            request["path"], expected_identity=expected_identity)}
         destination.write(json.dumps(response, allow_nan=False) + "\n")
         destination.flush()
 

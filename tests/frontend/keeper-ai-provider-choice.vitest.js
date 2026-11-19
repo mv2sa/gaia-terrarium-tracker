@@ -20,8 +20,8 @@ describe('explicit provider selection, credentials and qualification', () => {
   });
   it('retains both saved keys, uses selected-provider cached catalogs, changes active only explicitly, and scopes care tests', async () => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
-    const record = model => ({ configured: true, model, model_name: model, validated: true, validation_state: 'validated', capabilities: { care: { ready: false, validation_state: 'not_tested' } } });
-    const data = { ...record('google-model'), provider: 'google', enabled: true, daily_limit: 20, usage: { calls: 4 }, providers: { google: record('google-model'), openai: record('openai-model') } };
+    const record = (model, careState = 'not_tested') => ({ configured: true, model, model_name: model, validated: true, validation_state: 'validated', capabilities: { care: { ready: false, validation_state: careState } } });
+    const data = { ...record('google-model'), provider: 'google', enabled: true, daily_limit: 20, usage: { calls: 4 }, providers: { google: record('google-model'), openai: record('openai-model', 'contract_changed') } };
     const calls = [];
     const api = createKeeperApi({ apiPathForTerrarium: path => path, fetch: vi.fn(async (url, init) => {
       calls.push({ url, ...init }); const path = new URL(url, 'http://local').pathname;
@@ -34,7 +34,10 @@ describe('explicit provider selection, credentials and qualification', () => {
     const ports = { api, isOwner: () => true, isAuthenticated: () => true, isDemo: () => false, getContextKey: () => 'same', configurationChanged: vi.fn(), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(false) };
     const ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document } };
     abort = new AbortController(); bindKeeperSettings(ctx, ports, { signal: abort.signal }); await loadKeeperSettings(ctx);
+    const careStatus = document.getElementById('keeper-care-test-state');
+    expect(careStatus.textContent).toBe('Care research: Not tested.');
     const select = document.getElementById('keeper-provider'); select.value = 'openai'; select.dispatchEvent(new Event('change')); await flush();
+    expect(careStatus.textContent).toBe('Care research: Retest needed.');
     expect(data.provider).toBe('google'); expect(data.enabled).toBe(true);
     expect(calls.at(-1).url).toBe('/api/keeper-ai/models?provider=openai');
     expect(document.getElementById('keeper-model').value).toBe('openai-model');
@@ -44,6 +47,7 @@ describe('explicit provider selection, credentials and qualification', () => {
     expect(data.provider).toBe('openai'); expect(data.enabled).toBe(false); expect(data.providers.google.configured).toBe(true); expect(data.providers.openai.configured).toBe(true);
     ports.showConfirmDialog.mockResolvedValue(true); document.getElementById('keeper-test-care').click(); await flush();
     expect(JSON.parse(calls.find(c => c.url.endsWith('/care/test')).body)).toEqual({ provider: 'openai' });
+    expect(ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Sends synthetic species, not your saved care records.') }));
     expect(document.getElementById('keeper-data-use').textContent).toContain('store:false');
   });
   it('retains refreshed inactive-provider candidates when the active provider has no key', async () => {

@@ -1,7 +1,7 @@
 # Timelapse media quality and the isolated quality cache — EX-09 contract
 
 Records the deterministic timelapse image-quality contract delivered by Ecdysis
-[EX-09](../projects/project-ecdysis.md) and the disposable cache that accelerates it. The
+[EX-09](../projects/project-ecdysis.md) and the derived cache that accelerates it. The
 [EX-09 feasibility record](../projects/ecdysis-ex09-feasibility.md) owns the keep/remove verdicts;
 this file owns the retained behavior and the isolation boundary.
 
@@ -189,28 +189,36 @@ shifts. Uses original framing when alignment is unavailable.” Preserve the exi
 
 ## Isolated media quality cache and progress telemetry
 
-The cache is a **disposable, isolated media sidecar**. It exists to stop re-decoding the same
-frame on every render, and it is the only place deterministic quality metrics are persisted.
+The cache is a **persistent, isolated media sidecar**. It avoids decoding the same unchanged photo
+for quality more than once, and it is the only place deterministic quality metrics are persisted.
 
 - **Never keeper history.** Metrics are never appended to `*-observations.jsonl`, never enter a
   Data Report or medical export, and never rewrite original media.
 - **Keying.** Rows are keyed `(terrarium_id, photo_path)` and validated against the frame's
   `dev:ino:size:mtimeMs:ctimeMs` identity plus the quality `profile_id`
   (`bounded-inter-area-1920-v4`). Any mismatch is a miss.
-- **Location.** Container-local scratch by default (`TMPDIR/gaia-media-quality-cache`) like the
-  timelapse staging root and the overview/timeline caches. `MEDIA_QUALITY_CACHE_DIR` may point at a
-  dedicated persistent mount that stays separate from `NOTES_DIR` and every authority store.
+- **Location.** Compose binds `MEDIA_QUALITY_CACHE_HOST_DIR` (default `./data/media-quality-cache`)
+  to `/data/media-quality-cache`. A native run without `MEDIA_QUALITY_CACHE_DIR` uses a private
+  sibling of `NOTES_DIR`, keyed by the normalized notes path. Both stay separate from photos,
+  public output, notes, backups, and authority stores. Older Compose layouts without the bind can
+  still run with container scratch, but are not durable across container recreation.
 - **Safety.** The root must be an absolute, resolved, private (no group/other bits), non-symlinked
   directory, and the database must be a regular file pre-created with `0600` mode (`O_NOFOLLOW`);
   otherwise construction fails closed rather than writing metrics into an untrusted location. An
   existing database is upgraded in place: missing metric columns are added with an idempotent
   `ALTER TABLE` before any read or write.
 - **Laziness & Telemetry.** Lookups happen only when a timelapse is prepared. Cache hits are emitted
-  without spawning the Python worker; misses are measured by the worker and written back in one
-  atomic transaction after a successful, non-aborted pass. Progress telemetry reflects the exact
-  cached proportion immediately, advancing smoothly as remaining uncached frames scan.
-- **Bounded retention.** The cache automatically prunes entries older than 2 years (730 days) on
-  every batch write transaction and expires them on read, preventing monotonic SQLite table growth
-  regardless of whether the cache is ephemeral in scratch or mounted persistently.
-- **Failure is bounded.** The cache is optional. A missing cache leaves the previously recorded
-  frame-selection behavior intact; losing the database only costs re-measurement.
+  without spawning the Python worker; misses are measured by the worker and valid, source-stable
+  results are committed before being reported. Cancellation, worker failure or later render failure
+  does not undo prior commits. Unavailable frames are not stored as successful evaluations.
+- **Retention and reuse.** Valid metrics do not expire by age or depend on the date range, mode,
+  filter switches, or sliders. Both accepted and rejected photos retain their measurements; the
+  selector keeps applying the current thresholds and Daily Best ranking to those measurements.
+- **Explicit reset.** The **Clear quality cache** confirmation names the selected terrarium in its
+  title, without repeating the panel's explanation in the body. Clearing affects only that
+  terrarium's measurements; it does not start a scan or change originals, generated videos, drafts,
+  or keeper data. The next selection that needs quality re-evaluates uncached photos. A conflicting
+  scan blocks clearing rather than repopulating the just-cleared cache with late writes.
+
+See [install and rollout](../install.md#timelapse-quality-cache) for host setup and how to keep a
+recoverable legacy cache. The application does not automatically adopt unrelated scratch files.

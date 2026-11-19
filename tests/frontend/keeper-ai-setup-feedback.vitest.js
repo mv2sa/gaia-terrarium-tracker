@@ -10,10 +10,10 @@ const el = id => document.getElementById(id);
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 
 describe('Keeper saved choices and retest feedback', () => {
-  let ctx, controller, data, requests, ports, catalog, cacheFailure, key, cacheGate;
+  let ctx, controller, data, requests, ports, catalog, cacheFailure, key, cacheGate, careTestFailure;
   beforeEach(() => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
-    controller = new AbortController(); cacheFailure = false; key = 1; requests = []; cacheGate = null;
+    controller = new AbortController(); cacheFailure = false; key = 1; requests = []; cacheGate = null; careTestFailure = null;
     data = { configured: true, enabled: false, validated: false, model: 'models/gemini-a', model_name: 'Gemini A', daily_limit: 20, usage: { calls: 0 } };
     catalog = ['a', 'b'].map(id => ({ id: `models/gemini-${id}`, name: `Gemini ${id.toUpperCase()}`, input_token_limit: 32000, output_token_limit: 8000 }));
     const api = createKeeperApi({ apiPathForTerrarium: path => path, fetch: vi.fn(async (url, init) => {
@@ -31,6 +31,11 @@ describe('Keeper saved choices and retest feedback', () => {
         Object.assign(data, body);
       }
       if (url.endsWith('/key') && init.method === 'DELETE') Object.assign(data, { configured: false, enabled: false, validated: false, model: null });
+      if (url.endsWith('/care/test')) {
+        if (careTestFailure === 'TIMEOUT') return new Promise(() => {});
+        if (careTestFailure) return { ok: false, status: 504, json: async () => ({ code: careTestFailure, message: 'Stale migration diagnosis' }) };
+        return { ok: true, json: async () => ({}) };
+      }
       if (url.endsWith('/test')) { data.validated = true; data.usage.calls += 2; }
       return { ok: true, json: async () => structuredClone(url.endsWith('/models') ? { models: catalog, cached: true } : data) };
     }) });
@@ -53,6 +58,51 @@ describe('Keeper saved choices and retest feedback', () => {
     await loadKeeperSettings(ctx);
     expect(el('keeper-enabled').disabled).toBe(false);
     expect(requests.some(request => request.url.endsWith('/models') && request.method === 'POST')).toBe(false);
+  });
+
+  it.each(['REQUEST_TIMEOUT', 'TIMEOUT'])('shows %s beside the care test without success, migration advice, or a retry', async code => {
+    vi.useFakeTimers();
+    Object.assign(data, { enabled: true, validated: true, capabilities: { care: { ready: false, validation_state: 'not_tested' } } });
+    careTestFailure = code;
+    const confirmation = deferred();
+    ports.showConfirmDialog.mockReturnValue(confirmation.promise);
+    await loadKeeperSettings(ctx);
+    el('keeper-test-care').click(); await settle();
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+    confirmation.resolve(true); await settle();
+    if (code === 'TIMEOUT') await vi.advanceTimersByTimeAsync(120000);
+
+    const error = el('keeper-model-error');
+    expect(error.hidden).toBe(false);
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.closest('.keeper-setup-step').contains(el('keeper-test-care'))).toBe(true);
+    expect(error.querySelector('[data-keeper-outcome]').textContent).toBe('Care research test timed out. If a request was sent, the provider may still charge.');
+    expect(error.querySelector('details p').textContent).toBe('No care sheet changed.');
+    expect(error.textContent).not.toMatch(/migration|nothing was sent/i);
+    expect(el('keeper-care-test-state').textContent).toBe('Care research: Not tested.');
+    expect(el('keeper-model-status').hidden).toBe(true);
+    expect(el('keeper-settings-error').hidden).toBe(true);
+    expect(el('keeper-enabled').checked).toBe(true);
+    expect(el('keeper-test-care').disabled).toBe(false);
+    const writes = requests.filter(request => request.method !== 'GET');
+    expect(writes.map(request => [request.method, request.url])).toEqual([['POST', '/api/keeper-ai/care/test']]);
+    expect(writes[0].signal.aborted).toBe(code === 'TIMEOUT');
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
+  it('does not report a test timeout when only the settings read timed out', async () => {
+    Object.assign(data, { enabled: true, validated: true });
+    const settings = vi.fn(ports.api.settings).mockImplementationOnce(ports.api.settings)
+      .mockRejectedValueOnce(Object.assign(new Error('Settings read deadline'), { code: 'TIMEOUT' }));
+    bindKeeperSettings(ctx, { ...ports, api: { ...ports.api, settings } }, { signal: controller.signal });
+    ports.showConfirmDialog.mockResolvedValue(true);
+    await loadKeeperSettings(ctx);
+    el('keeper-test-care').click(); await settle();
+    expect(el('keeper-model-error').hidden).toBe(false);
+    expect(el('keeper-model-error').textContent).not.toContain('Care research test timed out.');
+    expect(el('keeper-model-status').hidden).toBe(true);
+    expect(settings).toHaveBeenCalledTimes(3);
+    expect(requests.filter(request => request.method === 'POST').map(request => request.url)).toEqual(['/api/keeper-ai/care/test']);
   });
 
   it('distinguishes an upgrade retest from an untested model and exposes a monotonic countdown before dispatch', async () => {
@@ -304,6 +354,11 @@ describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
     const genericErr = setupError(new Error('Network drop'), 'test', 'Test failed');
     expect(genericErr.message).toBe('Test could not complete.');
     expect(genericErr.message).not.toMatch(/AI is off|remains off/i);
+
+    for (const code of ['REQUEST_TIMEOUT', 'TIMEOUT']) {
+      expect(setupError({ code }, 'test')).toEqual({ message: 'Test could not complete.', detail: 'The request did not finish in time. You can try again.' });
+    }
+    expect(setupError({ code: 'STATE_MIGRATION_PENDING' }, 'care-test').detail).toContain('Owner-reviewed state migration');
   });
 
   it('clears all setup feedback areas via clearSetupFeedback', () => {

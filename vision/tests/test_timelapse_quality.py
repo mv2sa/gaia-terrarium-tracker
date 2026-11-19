@@ -216,6 +216,20 @@ def test_replaced_path_while_descriptor_is_held_is_unavailable(tmp_path):
     assert worker.measure_frame(path, decode=replacing_decode)["reason"] == "file_changed"
 
 
+def test_expected_descriptor_identity_rejects_restored_path_aba(tmp_path, monkeypatch):
+    original = image(tmp_path)
+    expected = worker._identity(os.stat(original))
+    replacement = tmp_path / "replacement.png"
+    assert cv2.imwrite(str(replacement), np.full((80, 100, 3), 120, dtype=np.uint8))
+    real_open = worker._open_frame
+    monkeypatch.setattr(worker, "_open_frame", lambda _path: real_open(replacement))
+    decode = Mock()
+    result = worker.measure_frame(original, decode=decode, expected_identity=expected)
+    assert result["reason"] == "file_changed"
+    decode.assert_not_called()
+    assert worker._identity(os.stat(original)) == expected
+
+
 def test_jsonl_flushes_each_response_and_never_emits_private_paths(tmp_path):
     path = image(tmp_path)
     source = io.BytesIO((json.dumps({"id": "1", "path": str(path)}) + "\n" +
@@ -235,11 +249,24 @@ def test_jsonl_flushes_each_response_and_never_emits_private_paths(tmp_path):
                                   b'{"id":"","path":"/x"}\n',
                                   b'{"id":"1","path":null}\n',
                                   b'{"id":"1","path":""}\n',
-                                  b'{"id":"1","path":"/x","extra":1}\n'])
+                                  b'{"id":"1","path":"/x","extra":1}\n',
+                                  b'{"id":"1","path":"/x","expected_identity":1}\n',
+                                  b'{"id":"1","path":"/x","expected_identity":"1:2:3"}\n'])
 def test_invalid_protocol_fails_without_output(line):
     destination = io.StringIO()
     assert worker.serve(io.BytesIO(line), destination) == 2
     assert destination.getvalue() == ""
+
+
+def test_legacy_and_bound_identity_requests_are_supported(tmp_path):
+    path = image(tmp_path)
+    identity = ":".join(str(value) for value in worker._identity(os.stat(path)))
+    source = io.BytesIO((json.dumps({"id": "legacy", "path": str(path)}) + "\n" +
+                         json.dumps({"id": "bound", "path": str(path), "expected_identity": identity}) + "\n").encode())
+    destination = Mock(wraps=io.StringIO())
+    assert worker.serve(source, destination) == 0
+    responses = [json.loads(call.args[0]) for call in destination.write.call_args_list]
+    assert [response["status"] for response in responses] == ["measured", "measured"]
 
 
 def test_module_entrypoint_exits_with_protocol_status(monkeypatch):
