@@ -12,7 +12,7 @@ let dispose;
 
 function fixture(metadata = options()) {
   document.body.innerHTML = source;
-  const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [], experimentalFeatures: { status: 'on', enabled: true } } };
+  const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [], experimentalFeatures: { features: { blue_whale: true } } } };
   const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) };
   const controller = createSelectiveExportController(ctx, ports);
   dispose = controller.bind();

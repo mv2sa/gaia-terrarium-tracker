@@ -1,388 +1,306 @@
-import { subscribeAuthState } from './auth/role.js';
+import { readAuthState, subscribeAuthState } from './auth/role.js';
 import {
-  EXPERIMENTAL_STATE_KEY,
-  experimentalFeaturesEnabled,
-  experimentalIdentityEligible,
-  experimentalRecoveryAvailable,
-  isDemo,
-  hasProtectedRecoveryPointer,
-  hasSelectiveRestoreRecoveryPointer
+  EXPERIMENTAL_STATE_KEY, experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey,
+  experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
 
-/**
- * A deliberately small registry.  This is a reveal gate, not a feature/job
- * framework: each entry only describes the surfaces that should be discoverable
- * once the installation-wide switch is on.
- */
-const EXPERIMENTAL_FEATURE_REGISTRY = Object.freeze({
-  backupRestore: Object.freeze({
-    id: 'backup-restore',
-    label: 'Backup & Restore',
-    ownerOnly: true,
-    selectors: ['#data-protection-section']
-  }),
-  keeperAiSettings: Object.freeze({
-    id: 'keeper-ai-settings',
-    label: 'Keeper AI Settings',
-    ownerOnly: true,
-    selectors: ['#keeper-ai-settings-section']
-  }),
-  keeperAiReports: Object.freeze({
-    id: 'keeper-ai-reports',
-    label: 'Keeper AI in Reports',
-    ownerOnly: false,
-    selectors: ['#keeper-review']
-  })
-});
-
-const STATUS = Object.freeze({ UNKNOWN: 'unknown', OFF: 'off', ON: 'on', ERROR: 'error' });
-
-function makeState(ctx) {
-  const existing = ctx?.state?.[EXPERIMENTAL_STATE_KEY];
-  if (existing) return existing;
-  const value = {
-    status: STATUS.UNKNOWN,
-    enabled: false,
-    generation: 0,
-    request: null,
-    bound: false,
-    lastError: ''
-  };
-  if (ctx?.state) ctx.state[EXPERIMENTAL_STATE_KEY] = value;
-  return value;
-}
-
-function state(ctx) {
-  return ctx?.state?.[EXPERIMENTAL_STATE_KEY] || null;
-}
+const SETTINGS_URL = '/api/experimental-features';
+const ROWS = {
+  keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
+  blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' }
+};
+const UNKNOWN = { keeper_ai: null, blue_whale: null };
+const READ_ERROR = 'Couldn’t verify the saved setting. Reload to check.';
+const WRITE_ERROR = 'Couldn’t confirm the change. Reload to check.';
+const AUTHORITY_ERROR = 'Couldn’t verify the account or Demo Mode. Reload to check.';
+const SCOPE_CHANGE = 'The account or Demo Mode changed in another page. Reload this page before using experimental features.';
 
 function isOwner(ctx) {
-  return ctx?.state?.auth?.role === 'owner';
+  return ctx.state.auth?.role === 'owner' && experimentalIdentityEligible(ctx);
 }
 
-function identityKey(ctx) {
-  const auth = ctx?.state?.auth || {};
-  return JSON.stringify([auth.enabled === true, auth.authenticated === true, auth.role || null,
-    auth.userId || null, ctx?.state?.demoModeActive === true]);
-}
+const state = ctx => ctx.state[EXPERIMENTAL_STATE_KEY];
+const doc = ctx => ctx.deps?.document || globalThis.document;
+const node = (ctx, id) => doc(ctx)?.getElementById(id);
 
-function workStatus(ctx) {
-  try {
-    return ctx?.deps?.experimentalWorkStatus?.() || {};
-  } catch {
-    return {};
-  }
-}
-
-function statusMessage(ctx, status, error = '') {
-  if (status === STATUS.UNKNOWN) return 'Checking the installation-wide setting… No experimental requests will start until this check finishes.';
-  if (status === STATUS.ERROR) return error || 'The experimental-features setting could not be verified. Nothing experimental is shown. Retry when ready.';
-  if (status === STATUS.ON) return 'On. This only reveals experimental entry points; it does not enable AI, send provider requests, create keys, or start jobs.';
-  if (experimentalRecoveryAvailable(ctx) || workStatus(ctx).recoveryOnly) {
-    return hasSelectiveRestoreRecoveryPointer(ctx)
-      ? 'Off elsewhere. The already-staged archive remains available below for same-job recovery. No new upload or restore job can start.'
-      : 'Off elsewhere. A protected restore already in progress remains available below so it can be resumed or cancelled safely. No new experimental work can start.';
-  }
-  return 'Off. Experimental Backup & Restore and Keeper AI entry points stay hidden. Deterministic Reports and the historical archive remain available.';
-}
-
-function node(ctx, selector) {
-  return (ctx?.deps?.document || globalThis.document)?.querySelector(selector);
-}
-
-function registeredSurface(doc, key) {
-  return EXPERIMENTAL_FEATURE_REGISTRY[key].selectors
-    .map(selector => doc.querySelector(selector)).find(Boolean) || null;
-}
-
-function addRecoveryNotice(ctx, section, visible, message = '') {
-  if (!section) return;
+function addRecoveryNotice(section, message) {
   const notices = [...section.querySelectorAll('[data-experimental-recovery-notice]')];
   let notice = notices.shift();
   notices.forEach(duplicate => duplicate.remove());
-  if (!visible) {
-    notice?.remove();
-    return;
-  }
+  if (!message) { notice?.remove(); return; }
   if (!notice) {
-    notice = (ctx?.deps?.document || document).createElement('p');
+    notice = section.ownerDocument.createElement('p');
     notice.dataset.experimentalRecoveryNotice = '';
     notice.className = 'experimental-recovery-notice';
     notice.setAttribute('role', 'status');
-    const content = section.querySelector(':scope > .settings-section-content');
-    (content || section).prepend(notice);
+    (section.querySelector(':scope > .settings-section-content') || section).prepend(notice);
   }
-  notice.textContent = message || 'Experimental features were turned off elsewhere. Existing work remains visible so it can finish or be reconciled safely; no new experimental work can start.';
+  if (notice.textContent !== message) notice.textContent = message;
 }
 
-function renderSurfaces(ctx) {
-  const doc = ctx?.deps?.document || globalThis.document;
-  if (!doc) return;
-  ctx.actions?.refreshKeeperCare?.();
-  if (experimentalFeaturesEnabled(ctx) && !ctx.state.keeperCare?.status) ctx.actions?.enterKeeperCare?.();
-  const enabled = experimentalFeaturesEnabled(ctx);
-  const work = workStatus(ctx);
-  const recoveryOnly = !enabled && (experimentalRecoveryAvailable(ctx) || work.recoveryOnly === true || work.active === true);
-  const protectedRecoveryOnly = !enabled && (hasProtectedRecoveryPointer(ctx) || work.protectedRecoveryOnly === true);
-  const selectiveRecoveryOnly = !enabled && (hasSelectiveRestoreRecoveryPointer(ctx) || work.selectiveRecoveryOnly === true);
-  const owner = ctx?.state?.auth?.role === 'owner';
-  const eligible = experimentalIdentityEligible(ctx);
-
-  const card = doc.getElementById('experimental-features-section');
-  if (card) card.hidden = !owner || isDemo(ctx);
-
-  const backup = registeredSurface(doc, 'backupRestore');
-  if (backup) {
-    backup.hidden = !owner || isDemo(ctx) || (!enabled && !recoveryOnly);
-    backup.dataset.experimentalState = recoveryOnly ? 'recovery-only' : (enabled ? 'on' : 'off');
-    backup.classList.toggle('experimental-recovery-only', recoveryOnly);
-    addRecoveryNotice(ctx, backup, owner && recoveryOnly,
-      protectedRecoveryOnly && selectiveRecoveryOnly
-        ? 'This recovery-only exception preserves access to already-started protected and staged restores. It does not reopen backup choices, keys, destinations, or new exports.'
-        : protectedRecoveryOnly
-          ? 'This recovery-only exception preserves access to an already-started protected restore. It does not reopen backup choices, keys, destinations, or new exports.'
-          : selectiveRecoveryOnly
-            ? 'This recovery-only exception preserves access to the already-staged archive so it can be finished, resumed, or cancelled. It does not allow a new upload or restore job.'
-            : 'Experimental features were turned off elsewhere. Existing backup or destination work remains visible so it can finish or be reconciled safely; no new experimental work can start.');
-    const regular = doc.getElementById('experimental-backup-regular-controls');
-    if (regular) regular.hidden = false;
-  }
-
-  const keeperSettings = registeredSurface(doc, 'keeperAiSettings');
-  const keeperSettingsRecovery = !enabled && work.keeperSettingsActive === true;
-  if (keeperSettings) {
-    keeperSettings.hidden = !owner || isDemo(ctx) || (!enabled && !keeperSettingsRecovery);
-    keeperSettings.dataset.experimentalState = keeperSettingsRecovery ? 'recovery-only' : (enabled ? 'on' : 'off');
-    addRecoveryNotice(ctx, keeperSettings, owner && keeperSettingsRecovery,
-      'Experimental features were turned off elsewhere. The current Keeper AI setup action remains visible to finish; no new setup action can start.');
-  }
-
-  doc.querySelectorAll('.legacy-profile-export-section').forEach(section => {
-    section.hidden = !owner || !enabled;
-  });
-
-  const keeperReview = registeredSurface(doc, 'keeperAiReports');
-  const keeperActive = Boolean(work.keeperReviewActive);
-  if (keeperReview) {
-    const reviewRecovery = !enabled && keeperActive;
-    keeperReview.hidden = !eligible || (!enabled && !reviewRecovery);
-    keeperReview.dataset.experimentalState = reviewRecovery ? 'recovery-only' : (enabled ? 'on' : 'off');
-    keeperReview.classList.toggle('experimental-recovery-only', reviewRecovery);
-    if (reviewRecovery) {
-      let notice = keeperReview.querySelector(':scope > [data-experimental-recovery-notice]');
-      if (!notice) {
-        notice = doc.createElement('p');
-        notice.dataset.experimentalRecoveryNotice = '';
-        notice.className = 'experimental-recovery-notice';
-        notice.setAttribute('role', 'status');
-        keeperReview.prepend(notice);
-      }
-      notice.textContent = 'Experimental features were turned off elsewhere. Outstanding requests can finish, and this review and your question are kept. Re-enable experiments before sending again.';
-    } else keeperReview.querySelector(':scope > [data-experimental-recovery-notice]')?.remove();
-  }
+function paintSurface(section, eligible, enabled, recoveryMessage) {
+  if (!section) return;
+  const recovery = eligible && !enabled && Boolean(recoveryMessage);
+  section.hidden = !eligible || (!enabled && !recovery);
+  section.dataset.experimentalState = recovery ? 'recovery-only' : enabled ? 'on' : 'off';
+  addRecoveryNotice(section, recovery ? recoveryMessage : '');
 }
 
-function renderGateControl(ctx) {
+function backupRecoveryMessage(ctx, work) {
+  const protectedJob = work?.protectedRecoveryOnly || hasProtectedRecoveryPointer(ctx);
+  const stagedJob = work?.selectiveRecoveryOnly || hasSelectiveRestoreRecoveryPointer(ctx);
+  if (protectedJob && stagedJob) return 'Already-started protected and staged restores remain available. No new upload or backup can start.';
+  if (protectedJob) return 'The already-started protected restore remains available to resume or cancel. No new upload or backup can start.';
+  if (stagedJob) return 'The already-staged archive remains available to review, finish, resume or cancel. No new upload or restore job can start.';
+  return work?.active ? 'Current backup or destination work can finish or be checked. No new jobs can start while this setting is off or unverified.' : '';
+}
+
+function renderSurfaces(ctx, work) {
   const s = state(ctx);
-  const input = node(ctx, '#experimental-features-enabled');
-  const statusEl = node(ctx, '#experimental-features-status');
-  const retry = node(ctx, '#experimental-features-retry');
-  if (!input || !s) return;
-  const loading = s.status === STATUS.UNKNOWN;
-  const failed = s.status === STATUS.ERROR;
-  input.checked = s.status === STATUS.ON && s.enabled === true;
-  input.disabled = !isOwner(ctx) || loading || Boolean(s.request);
-  input.setAttribute('aria-busy', String(Boolean(s.request)));
-  input.setAttribute('aria-label', input.checked ? 'Turn off Experimental features' : 'Turn on Experimental features');
-  if (statusEl) {
-    statusEl.textContent = statusMessage(ctx, s.status, s.lastError);
-    statusEl.dataset.state = s.status;
+  const owner = isOwner(ctx);
+  const eligible = experimentalIdentityEligible(ctx);
+  const keeper = experimentalFeatureEnabled(ctx, 'keeper_ai');
+  const backup = experimentalFeatureEnabled(ctx, 'blue_whale');
+  const card = node(ctx, 'experimental-features-section');
+  if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
+  const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
+  paintSurface(node(ctx, 'data-protection-section'), owner, backup, backupRecovery);
+  paintSurface(node(ctx, 'keeper-ai-settings-section'), owner, keeper, work.keeper_ai?.settings
+    ? 'Current Keeper AI setup work and edits are kept. No new setup action can start while this setting is off or unverified.' : '');
+  paintSurface(node(ctx, 'keeper-review'), eligible, keeper, work.keeper_ai?.review
+    ? 'Outstanding requests can finish, and this review and your question are kept. New requests are paused while this setting is off or unverified.' : '');
+  ctx.actions?.syncExperimentalLegacyExport?.();
+  if (s.keeperAdmission !== keeper) {
+    s.keeperAdmission = keeper;
+    ctx.actions?.syncExperimentalKeeperAvailability?.(keeper);
+    if (keeper && !ctx.state.keeperCare?.status) ctx.actions?.enterKeeperCare?.();
   }
-  if (retry) {
-    retry.hidden = !failed;
-    retry.disabled = Boolean(s.request);
+  const backupAdmission = JSON.stringify([s.identity, backup, backupRecovery, experimentalRecoveryAuthorityVerified(ctx)]);
+  if (s.backupAdmission !== backupAdmission) {
+    s.backupAdmission = backupAdmission;
+    ctx.actions?.syncExperimentalBackupAvailability?.(backup);
   }
-  const section = node(ctx, '#experimental-features-section');
-  section?.setAttribute('aria-busy', String(Boolean(s.request)));
+}
+
+function renderControls(ctx) {
+  const s = state(ctx);
+  for (const [feature, row] of Object.entries(ROWS)) {
+    const input = node(ctx, `${row.id}-enabled`);
+    if (!input) continue;
+    const value = s.features[feature];
+    const error = s.errors[feature];
+    const saving = s.request?.feature === feature;
+    const checking = s.needsRefresh || (value === null && s.request && !s.request.feature);
+    const status = node(ctx, `${row.id}-status`);
+    const feedback = saving ? ['saving', 'Saving…'] : checking ? ['unknown', 'Checking saved setting…']
+      : error ? [error.kind, error.message]
+      : value === null ? ['unknown', 'Checking saved setting…']
+      : value ? ['on', row.on] : ['off', 'New experimental entry points stay hidden.'];
+    // Keep focus on the native switch during the save. Listeners also enforce aria-disabled.
+    input.disabled = false;
+    input.checked = value === true;
+    input.setAttribute('aria-disabled', String(!isOwner(ctx) || value === null || Boolean(s.request)));
+    input.setAttribute('aria-busy', String(saving || Boolean(checking)));
+    if (status) {
+      status.dataset.state = feedback[0];
+      if (status.textContent !== feedback[1]) status.textContent = feedback[1];
+    }
+  }
+}
+
+function workStatus(ctx) {
+  return ctx.deps?.experimentalWorkStatus?.() || {};
 }
 
 function render(ctx) {
-  renderGateControl(ctx);
-  renderSurfaces(ctx);
-  ctx?.actions?.syncExperimentalBackupAvailability?.(experimentalFeaturesEnabled(ctx));
+  renderControls(ctx);
+  renderSurfaces(ctx, workStatus(ctx));
 }
 
 async function decode(response) {
-  if (!response?.ok) throw new Error('The experimental-features setting could not be read.');
+  if (!response?.ok) throw new Error('Experimental settings unavailable');
   const payload = await response.json();
-  if (!payload || typeof payload.enabled !== 'boolean') throw new Error('The experimental-features response was not understood.');
-  return payload.enabled;
+  const features = payload?.features;
+  if (!features || Object.keys(payload).length !== 1 || Object.keys(features).length !== 2
+      || typeof features.keeper_ai !== 'boolean' || typeof features.blue_whale !== 'boolean') {
+    throw new Error('Invalid experimental settings');
+  }
+  return features;
 }
 
-function canRequest(ctx) {
-  return experimentalIdentityEligible(ctx);
+async function probeIdentity(fetchImpl, signal) {
+  const auth = await readAuthState(fetchImpl, { signal });
+  if (signal.aborted) throw new Error('Account check interrupted');
+  let demoModeActive = false;
+  if (auth.authenticated) {
+    const response = await fetchImpl('/api/demo/status', { cache: 'no-store', signal });
+    if (!response?.ok) throw new Error('Demo Mode status unavailable');
+    const demo = await response.json();
+    if (typeof demo?.provisioned !== 'boolean'
+      || (demo.expired !== undefined && typeof demo.expired !== 'boolean')
+      || (demo.oversized !== undefined && typeof demo.oversized !== 'boolean')) {
+      throw new Error('Demo Mode status unverified');
+    }
+    demoModeActive = demo.provisioned && !demo.expired && !demo.oversized;
+  }
+  return experimentalIdentityKey({ state: { auth, demoModeActive } });
 }
 
-async function read(ctx) {
-  const s = makeState(ctx);
-  const generation = ++s.generation;
-  const requestIdentity = identityKey(ctx);
-  s.request?.abort?.();
-  const controller = new AbortController();
-  s.request = controller;
-  s.status = STATUS.UNKNOWN;
-  s.enabled = false;
-  s.lastError = '';
-  render(ctx);
-  if (!canRequest(ctx)) {
-    if (generation === s.generation) {
-      s.request = null;
-      s.status = STATUS.OFF;
+function closeKeeperScope(ctx) {
+  ctx.actions?.invalidateKeeperCare?.();
+  ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
+  ctx.actions?.invalidateKeeperSettings?.({ access: true });
+}
+
+function setReadError(s, message, kind = 'error') {
+  const error = { message, kind };
+  s.features = UNKNOWN;
+  s.errors = { keeper_ai: error, blue_whale: error };
+}
+
+async function requestDecision(ctx, feature, enabled) {
+  const s = state(ctx);
+  if (!s?.bound || s.suspended || s.scopeChanged || s.identity !== experimentalIdentityKey(ctx)) return;
+  if (s.request) {
+    // Keep an already-dispatched save in its slot, but close both admissions now.
+    if (!feature && s.request.feature && !s.needsRefresh) {
+      s.needsRefresh = true;
+      s.authorityVerified = false;
       render(ctx);
     }
-    return false;
+    return;
   }
-  try {
-    const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
-    const response = await fetchImpl('/api/experimental-features', { cache: 'no-store', signal: controller.signal });
-    const enabled = await decode(response);
-    if (generation !== s.generation || controller.signal.aborted || requestIdentity !== identityKey(ctx)) return false;
-    s.enabled = enabled;
-    s.status = enabled ? STATUS.ON : STATUS.OFF;
-    s.lastError = '';
-    render(ctx);
-    return enabled;
-  } catch (error) {
-    if (generation !== s.generation || controller.signal.aborted || requestIdentity !== identityKey(ctx)) return false;
-    s.enabled = false;
-    s.status = STATUS.ERROR;
-    s.lastError = error?.name === 'AbortError'
-      ? 'The experimental-features check was interrupted. Nothing experimental is shown. Retry when ready.'
-      : 'The experimental-features setting could not be verified. Nothing experimental is shown. Retry when ready.';
-    render(ctx);
-    return false;
-  } finally {
-    if (s.request === controller) {
-      s.request = null;
-      renderGateControl(ctx);
-    }
-  }
-}
-
-async function write(ctx, enabled) {
-  const s = makeState(ctx);
-  if (!isOwner(ctx) || isDemo(ctx) || s.request) return false;
-  if (!enabled) {
-    const work = workStatus(ctx);
-    if (work.active === true) {
-      renderGateControl(ctx);
-      const statusEl = node(ctx, '#experimental-features-status');
-      if (statusEl) statusEl.textContent = work.message || 'Finish or cancel the active experimental work before turning this off. Nothing was changed.';
-      return false;
-    }
-  }
-  const generation = ++s.generation;
-  const requestIdentity = identityKey(ctx);
+  if (feature && !experimentalIdentityEligible(ctx)) return;
   const controller = new AbortController();
-  s.request = controller;
-  renderGateControl(ctx);
+  const request = { controller, feature };
+  const generation = s.identityGeneration;
+  s.request = request;
+  const ownsSlot = () => s.request === request && !controller.signal.aborted;
+  const current = () => ownsSlot() && !s.suspended && generation === s.identityGeneration && s.identity === experimentalIdentityKey(ctx);
+  if (!feature) {
+    s.features = UNKNOWN;
+    s.authorityVerified = false;
+    render(ctx);
+  } else renderControls(ctx);
+  let errorCopy = AUTHORITY_ERROR;
   try {
     const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
-    const response = await fetchImpl('/api/experimental-features', {
-      method: 'PUT',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
-      signal: controller.signal
-    });
-    const next = await decode(response);
-    if (generation !== s.generation || controller.signal.aborted || requestIdentity !== identityKey(ctx)) return false;
-    s.enabled = next;
-    s.status = next ? STATUS.ON : STATUS.OFF;
-    s.lastError = '';
-    render(ctx);
-    return next;
+    const options = { cache: 'no-store', signal: controller.signal };
+    if (!feature) {
+      const verified = await probeIdentity(fetchImpl, controller.signal);
+      if (!current()) return;
+      if (verified !== s.identity) {
+        // This tab still has the old dashboard scope. Don't publish the foreign scope
+        // into one subsystem or ship any read to the real flag endpoint from it.
+        s.scopeChanged = true;
+        setReadError(s, SCOPE_CHANGE, 'blocked');
+        closeKeeperScope(ctx);
+        return;
+      }
+      if (!experimentalIdentityEligible(ctx)) return;
+      s.authorityVerified = true;
+      renderSurfaces(ctx, workStatus(ctx));
+    }
+    errorCopy = READ_ERROR;
+    if (feature) Object.assign(options, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feature, enabled }) });
+    const features = await decode(await fetchImpl(SETTINGS_URL, options));
+    if (!current() || s.needsRefresh) return;
+    if (feature && features[feature] !== enabled) throw new Error('Save not confirmed');
+    s.features = features;
+    s.errors = {};
   } catch {
-    if (generation !== s.generation || controller.signal.aborted || requestIdentity !== identityKey(ctx)) return false;
-    s.enabled = false;
-    s.status = STATUS.ERROR;
-    s.lastError = 'The experimental-features setting could not be saved. Nothing experimental is shown. Retry when ready.';
-    render(ctx);
-    return false;
+    if (!current() || s.needsRefresh) return;
+    if (feature) {
+      s.features = { ...s.features, [feature]: null };
+      s.errors[feature] = { message: WRITE_ERROR, kind: 'error' };
+    } else {
+      setReadError(s, errorCopy);
+    }
   } finally {
-    if (s.request === controller) {
+    if (ownsSlot()) {
+      const canPaint = current();
       s.request = null;
-      renderGateControl(ctx);
+      // A held PUT can finish while cached, but no decisions or new reads belong here.
+      if (!s.suspended && s.needsRefresh) {
+        s.needsRefresh = false;
+        // The new GET closes the flags synchronously before any completed PUT paint.
+        await requestDecision(ctx);
+      } else if (canPaint) render(ctx);
     }
   }
 }
 
-function bind(ctx, { signal } = {}) {
-  const input = node(ctx, '#experimental-features-enabled');
-  const retry = node(ctx, '#experimental-features-retry');
-  if (!input || state(ctx)?.bound) return;
-  const gateState = makeState(ctx);
-  gateState.bound = true;
-  const options = signal ? { signal } : undefined;
-  input.addEventListener('change', () => void write(ctx, input.checked), options);
-  retry?.addEventListener('click', () => void read(ctx), options);
-  gateState.unsubscribeAuth?.();
-  gateState.unsubscribeAuth = subscribeAuthState(() => { void syncExperimentalIdentity(ctx); }, { signal });
-  const refresh = () => {
-    if (document.visibilityState === 'hidden' || !canRequest(ctx)) return;
-    void read(ctx);
-  };
-  ctx.deps?.window?.addEventListener('focus', refresh, options);
-  ctx.deps?.window?.addEventListener('pageshow', refresh, options);
-  ctx.deps?.document?.addEventListener('visibilitychange', refresh, options);
-  signal?.addEventListener('abort', () => {
-    const s = state(ctx);
-    s?.request?.abort?.();
-    s?.unsubscribeAuth?.();
-    if (s) { s.bound = false; s.unsubscribeAuth = null; }
-  }, { once: true });
-  render(ctx);
+function write(ctx, feature, enabled) {
+  const s = state(ctx);
+  if (!isOwner(ctx) || s.request || typeof s.features[feature] !== 'boolean' || s.features[feature] === enabled) {
+    renderControls(ctx);
+    return;
+  }
+  const work = !enabled && workStatus(ctx)[feature];
+  if (work?.active || work?.legacyActive) {
+    s.errors[feature] = { message: work.message, kind: 'blocked' };
+    renderControls(ctx);
+    return;
+  }
+  void requestDecision(ctx, feature, enabled);
+}
+
+function detachRead(s) {
+  if (!s.request || s.request.feature) return;
+  const request = s.request;
+  s.request = null;
+  request.controller.abort();
 }
 
 export function syncExperimentalIdentity(ctx) {
-  const s = makeState(ctx);
-  const nextIdentity = identityKey(ctx);
-  if (s.identityKey === nextIdentity) {
-    render(ctx);
-    return Promise.resolve(experimentalFeaturesEnabled(ctx));
-  }
-  ctx.actions?.invalidateKeeperCare?.();
-  s.identityKey = nextIdentity;
-  s.generation++;
-  s.request?.abort?.();
-  s.request = null;
-  s.enabled = false;
-  s.lastError = '';
-  if (!experimentalIdentityEligible(ctx)) {
-    ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
-    ctx.actions?.invalidateKeeperSettings?.({ access: true });
-    s.status = STATUS.OFF;
-    render(ctx);
-    return Promise.resolve(false);
-  }
-  s.status = STATUS.UNKNOWN;
+  const s = state(ctx);
+  if (!s?.bound) return;
+  const next = experimentalIdentityKey(ctx);
+  if (s.identity === next) { render(ctx); return; }
+  if (s.scopeChanged) return;
+  s.identityGeneration++;
+  detachRead(s);
+  Object.assign(s, { identity: next, features: UNKNOWN, errors: {}, authorityVerified: false });
+  closeKeeperScope(ctx);
   render(ctx);
-  return read(ctx);
+  if (experimentalIdentityEligible(ctx)) return requestDecision(ctx);
 }
 
-export async function initializeExperimentalFeatures(ctx, { signal } = {}) {
-  const s = makeState(ctx);
-  s.identityKey = identityKey(ctx);
-  s.status = STATUS.UNKNOWN;
-  s.enabled = false;
-  s.lastError = '';
-  bind(ctx, { signal });
-  if (!experimentalIdentityEligible(ctx)) {
-    s.status = STATUS.OFF;
-    render(ctx);
-    return false;
+export function initializeExperimentalFeatures(ctx, { signal } = {}) {
+  if (signal?.aborted || state(ctx)?.bound) return;
+  const s = ctx.state[EXPERIMENTAL_STATE_KEY] = {
+    bound: true, request: null, features: UNKNOWN, errors: {}, identity: experimentalIdentityKey(ctx), identityGeneration: 0,
+    authorityVerified: false, suspended: false
+  };
+  const options = signal ? { signal } : undefined;
+  for (const [feature, row] of Object.entries(ROWS)) {
+    const input = node(ctx, `${row.id}-enabled`);
+    input?.addEventListener('click', event => { if (input.getAttribute('aria-disabled') === 'true') event.preventDefault(); }, options);
+    input?.addEventListener('change', () => write(ctx, feature, input.checked), options);
   }
-  const enabled = await read(ctx);
+  subscribeAuthState(() => { void syncExperimentalIdentity(ctx); }, { signal });
+  const refresh = () => {
+    if (doc(ctx)?.visibilityState !== 'hidden') void requestDecision(ctx);
+  };
+  ctx.deps?.window?.addEventListener('focus', refresh, options);
+  ctx.deps?.window?.addEventListener('pagehide', event => {
+    if (!event.persisted || s.suspended) return;
+    s.identityGeneration++;
+    Object.assign(s, { suspended: true, features: UNKNOWN, authorityVerified: false, needsRefresh: false });
+    detachRead(s);
+    render(ctx);
+  }, options);
+  ctx.deps?.window?.addEventListener('pageshow', event => {
+    if (!s.suspended) { refresh(); return; }
+    if (!event.persisted) return;
+    s.suspended = false;
+    void requestDecision(ctx);
+  }, options);
+  doc(ctx)?.addEventListener('visibilitychange', refresh, options);
+  signal?.addEventListener('abort', () => {
+    s.request?.controller.abort();
+    Object.assign(s, { bound: false, request: null, features: UNKNOWN, authorityVerified: false });
+  }, { once: true });
   render(ctx);
-  return enabled;
+  return requestDecision(ctx);
 }

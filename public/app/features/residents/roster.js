@@ -113,6 +113,18 @@ function residentCardHeaderHtml(resident, index, primaryId, lifecycleReady) {
         </div>`;
 }
 
+function residentCardActionsHtml(resident, { archived = false, canArchive = false }) {
+  const id = escapeAttr(resident.id);
+  const name = escapeAttr(resident.name || resident.species || (archived ? 'Unnamed resident' : 'Resident'));
+  const archivedAttr = archived ? ' data-archived="true"' : '';
+  return `
+        <div class="resident-card-actions">
+          <button type="button" class="btn secondary resident-weight-action" data-resident-weights="${id}" data-resident-name="${name}"${archivedAttr} aria-label="Measurements for ${archived ? 'archived resident ' : ''}${name}">Measurements</button>
+          <button type="button" class="btn secondary resident-notes-action" data-resident-notes="${id}" data-resident-name="${name}"${archivedAttr} aria-label="Notes for ${name}">Notes</button>
+          ${canArchive ? `<button type="button" class="btn danger small resident-archive" data-resident-lifecycle-id="${id}" aria-label="Archive ${name}">Archive</button>` : ''}
+        </div>`;
+}
+
 export function renderResidentRoster(data = {}) {
   const container = document.getElementById('resident-roster');
   if (!container) return;
@@ -197,11 +209,7 @@ export function renderResidentRoster(data = {}) {
             }).join('')}
           </fieldset>
         </div>
-        <div class="resident-card-actions">
-          <button type="button" class="btn secondary resident-weight-action" data-resident-weights="${escapeAttr(resident.id)}" data-resident-name="${escapeAttr(resident.name || resident.species || 'Resident')}" aria-label="Measurements for ${escapeAttr(resident.name || resident.species || 'Resident')}">Measurements</button>
-          <button type="button" class="btn secondary resident-notes-action" data-resident-notes="${escapeAttr(resident.id)}" data-resident-name="${escapeAttr(resident.name || resident.species || 'Resident')}" aria-label="Notes for ${escapeAttr(resident.name || resident.species || 'Resident')}">Notes</button>
-          ${lifecycleReady ? `<button type="button" class="btn danger small resident-archive" data-resident-lifecycle-id="${escapeAttr(resident.id)}" aria-label="Archive ${escapeAttr(resident.name || resident.species || 'Resident')}">Archive</button>` : ''}
-        </div>
+        ${residentCardActionsHtml(resident, { canArchive: lifecycleReady })}
       </div>`;
   }).join('');
   updateResidentRosterControls(lifecycleReady, primaryId);
@@ -244,8 +252,7 @@ function renderArchivedResidentRoster(archived, lifecycleReady) {
           </div>
         </div>
         <p class="section-desc">Reason: ${escapeHtml(archiveReasonLabel(resident.archive_reason))}${dateRange ? ` \u00b7 ${escapeHtml(dateRange)}` : ''}</p>
-        <button type="button" class="btn secondary resident-weight-action" data-resident-weights="${escapeAttr(resident.id)}" data-resident-name="${escapeAttr(name)}" data-archived="true" aria-label="Measurements for archived resident ${escapeAttr(name)}">Measurements</button>
-        <button type="button" class="btn secondary resident-notes-action" data-resident-notes="${escapeAttr(resident.id)}" data-resident-name="${escapeAttr(name)}" data-archived="true" aria-label="Notes for ${escapeAttr(name)}">Notes</button>
+        ${residentCardActionsHtml(resident, { archived: true })}
       </div>`;
   }).join('');
 }

@@ -104,7 +104,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   const access = createBackupOwnerAccess(ctx, ports, el.root);
 
   const allowed = () => !model.disposed && access.allowed()
-    && (ports.isExperimentalEnabled() || model.busy || model.cancelBusy || hasUnresolvedAttempt());
+    && (ports.isExperimentalEnabled() || model.sourceState === 'preparing' || model.busy || model.cancelBusy || hasUnresolvedAttempt());
   const current = generation => !model.disposed && generation === model.generation
     && allowed() && scopeIdentity === access.identity() && model.surfaceActive;
 
@@ -137,7 +137,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
 
   function canCopy() {
     const selected = destinationForSelection();
-    return allowed() && model.surfaceActive && model.sourceState === 'ready' && model.source
+    return ports.isExperimentalEnabled() && allowed() && model.surfaceActive && model.sourceState === 'ready' && model.source
       && model.catalogFreshness === 'fresh' && model.catalogSourceKey === destinationSourceKey(model.source)
       && model.catalog?.state === 'available' && model.catalog.enabled === true
       && typeof model.catalog.config_revision === 'string' && selected?.state === 'available'
@@ -157,14 +157,14 @@ export function createBackupDestinationsController(ctx, capabilities) {
     const binding = currentReconciliationBinding();
     if (model.currentAttempt && model.requestBinding
         && !destinationAttemptMatchesBinding(model.currentAttempt, model.requestBinding)) return false;
-    return allowed() && model.surfaceActive && Boolean(binding)
+    return ports.isExperimentalEnabled() && allowed() && model.surfaceActive && Boolean(binding)
       && !model.busy && !model.cancelBusy
       && !destinationReconciliationBlockedCopy(binding, model.catalog, model.catalogFreshness)
       && (model.submissionUncertain || attemptIsUnresolved(model.currentAttempt));
   }
 
   function canReconcileStoredAttempt(attempt) {
-    if (!attemptIsUnresolved(attempt) || !model.remoteAttempts.some(item => item.attempt_id === attempt.attempt_id)
+    if (!ports.isExperimentalEnabled() || !attemptIsUnresolved(attempt) || !model.remoteAttempts.some(item => item.attempt_id === attempt.attempt_id)
         || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy) return false;
     if (model.currentAttempt && model.currentAttempt.attempt_id !== attempt.attempt_id
         && attemptIsUnresolved(model.currentAttempt)) return false;
@@ -188,7 +188,8 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function sourcePreparationBlocked() {
-    return !allowed() || !model.surfaceActive || model.busy || model.cancelBusy
+    return (!ports.isExperimentalEnabled() && model.sourceState !== 'preparing')
+      || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy
       || model.requestBinding !== null || hasUnresolvedAttempt();
   }
 
@@ -296,7 +297,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   async function loadCatalog() {
-    if (!allowed() || !model.surfaceActive || model.catalogFreshness === 'loading') return null;
+    if (!ports.isExperimentalEnabled() || !allowed() || !model.surfaceActive || model.catalogFreshness === 'loading') return null;
     model.catalogController?.abort();
     const controller = new AbortController();
     model.catalogController = controller;
@@ -371,7 +372,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
 
   function setSource(sourceValue) {
     if (hasUnresolvedAttempt()) throw new Error('An earlier destination attempt is unresolved. Keep its exact source and reconcile it before preparing another archive.');
-    if (!allowed() || !model.surfaceActive || model.sourceState !== 'preparing'
+    if (!access.allowed() || !model.surfaceActive || model.sourceState !== 'preparing'
         || model.sourcePreparationGeneration !== model.generation) {
       throw new Error('The active Owner Data & Support view changed during source preparation. No stale source was attached.');
     }
@@ -387,7 +388,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     model.catalogFreshness = 'idle';
     model.notice = '';
     render();
-    if (model.surfaceActive) void loadCatalog();
+    if (model.surfaceActive && ports.isExperimentalEnabled()) void loadCatalog();
     return model.source;
   }
 

@@ -308,7 +308,7 @@ test.describe('Issue #969 Real-App Draft Ownership and Idle-Return Browser Accep
 
   test('Positive control: visible diagnostic textarea typing blocks native unload and backgrounded unload; revert and scoped release clear blocker while unrelated draft is retained', async ({ page }) => {
     await installClockShim(page);
-    await setupGhostEditsFixture(page, { experimentalFeatures: true });
+    await setupGhostEditsFixture(page, { blueWhale: true });
 
     // 1. Include Overview -> Trends repeated native reload and resume path
     await page.goto('/?tab=tab-overview');

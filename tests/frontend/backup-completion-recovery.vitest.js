@@ -21,7 +21,7 @@ let dispose;
 
 function fixture() {
   document.body.innerHTML = source;
-  const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true } } };
+  const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { features: { blue_whale: true } } } };
   const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), isRecoveryAllowed: vi.fn(() => false), showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false),
     confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),

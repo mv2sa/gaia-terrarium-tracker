@@ -128,7 +128,7 @@ export const snapshot = (data = report(), overrides = {}) => ({
 export const absent = (scopeId = 'orchard') => ({ contract_version: 'keeper-report-latest-v1',
   scope: { id: scopeId, kind: 'enclosure' }, status: 'absent', saved_at: null, report: null });
 
-export function setupReportsTestContext() {
+export function setupReportsTestContext({ auth } = {}) {
   localStorage.clear();
   document.body.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
   const ctx = {
@@ -149,6 +149,7 @@ export function setupReportsTestContext() {
     },
     actions: {}
   };
+  if (auth) ctx.state.auth = auth;
   ctx.state.activeTerrarium = 'orchard';
   ctx.state.terrariumsRegistry = [
     { id: 'orchard', name: 'Example orchard' },

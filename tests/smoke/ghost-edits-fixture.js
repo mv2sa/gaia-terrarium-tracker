@@ -322,11 +322,11 @@ async function setupGhostEditsFixture(page, options = {}) {
     });
 
     if (url.pathname === '/api/auth/status') {
-      return fulfillJson(options.authStatus || { enabled: false, role: 'owner' });
+      return fulfillJson(options.authStatus || { enabled: false, authenticated: false, role: 'owner' });
     }
 
     if (url.pathname === '/api/experimental-features') {
-      return fulfillJson({ enabled: options.experimentalFeatures === true });
+      return fulfillJson({ features: { keeper_ai: false, blue_whale: options.blueWhale === true } });
     }
 
     if (url.pathname === '/api/auth/accounts') {

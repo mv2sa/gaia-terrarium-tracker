@@ -17,15 +17,16 @@ describe('experimental production composition seams', () => {
   it('keeps the shared app loader closed by default and requires an explicit experimental opt-in', async () => {
     await loadApp('?terrarium=gaia');
     const defaultState = (await import('../../public/app/app-state.js')).appState.experimentalFeatures;
-    expect(defaultState?.status).not.toBe('on');
+    expect(defaultState?.features?.keeper_ai).not.toBe(true);
+    expect(defaultState?.features?.blue_whale).not.toBe(true);
     expect(lastLoadedFetchMock.mock.calls.some(([input]) => {
       const path = pathOf(input);
       return path.startsWith('/api/backup/') || path.startsWith('/api/keeper-ai');
     })).toBe(false);
 
-    await loadApp('?terrarium=gaia', { experimental: true });
+    await loadApp('?terrarium=gaia', { experimental: 'blue_whale' });
     const optedInState = (await import('../../public/app/app-state.js')).appState.experimentalFeatures;
-    expect(optedInState).toMatchObject({ status: 'on', enabled: true });
+    expect(optedInState?.features).toEqual({ blue_whale: true });
   });
 
   it('does not read the real experimental setting for a Demo session during native shell boot', async () => {
@@ -68,21 +69,47 @@ describe('experimental production composition seams', () => {
     })).toBe(false);
   });
 
-  it('keeps native report navigation alive across persisted pagehide/pageshow', async () => {
+  it('keeps native report navigation alive and revalidates the decision after persisted pagehide/pageshow', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await loadApp('?terrarium=gaia', { generated: true });
     const fetchMock = lastLoadedFetchMock;
-    fetchMock.mockImplementation(input => pathOf(input) === '/api/terrariums'
-      ? Promise.resolve({ ok: true, json: async () => ({ scope: 'real', default_terrarium: 'gaia', terrariums: [{ id: 'gaia', name: 'Synthetic enclosure', role: 'animal' }] }) })
-      : Promise.resolve({ ok: true, json: async () => ({}) }));
+    const response = value => ({ ok: true, json: async () => value });
+    let saved = true, holdAuth = false, finishAuth;
+    const localDisabled = response({ enabled: false, authenticated: false, user: null });
+    fetchMock.mockImplementation(async input => {
+      switch (pathOf(input)) {
+        case '/api/auth/status': return holdAuth ? new Promise(resolve => { finishAuth = resolve; }) : localDisabled;
+        case '/api/experimental-features': return response({ features: { keeper_ai: saved, blue_whale: false } });
+        case '/api/terrariums': return response({ scope: 'real', default_terrarium: 'gaia', terrariums: [{ id: 'gaia', name: 'Synthetic enclosure', role: 'animal' }] });
+        default: return response({});
+      }
+    });
     const shellReady = new Promise(resolve => window.addEventListener('terrarium-app-shell-ready', resolve, { once: true }));
     document.dispatchEvent(new Event('DOMContentLoaded'));
     await shellReady;
+    const { appState } = await import('../../public/app/app-state.js');
+    const { experimentalRecoveryAuthorityVerified } = await import('../../public/app/core/experimental-access.js');
+    const { appContext } = await import('../../public/app/runtime-context.js');
+    await vi.waitFor(() => expect(appState.experimentalFeatures.features.keeper_ai).toBe(true));
+    expect(experimentalRecoveryAuthorityVerified(appContext)).toBe(true);
 
     const persistedHide = new Event('pagehide');
     Object.defineProperty(persistedHide, 'persisted', { value: true });
     window.dispatchEvent(persistedHide);
-    window.dispatchEvent(new Event('pageshow'));
+    expect(appState.experimentalFeatures.features.keeper_ai).toBeNull();
+    expect(experimentalRecoveryAuthorityVerified(appContext)).toBe(false);
+    holdAuth = true;
+    saved = false;
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    window.dispatchEvent(restored);
+    expect(appState.experimentalFeatures.features.keeper_ai).toBeNull();
+    expect(fetchMock.mock.calls.filter(([input]) => pathOf(input) === '/api/experimental-features')).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => pathOf(input) === '/api/demo/status')).toHaveLength(0);
+    finishAuth(localDisabled);
+    await vi.waitFor(() => expect(appState.experimentalFeatures.features.keeper_ai).toBe(false));
+    expect(experimentalRecoveryAuthorityVerified(appContext)).toBe(true);
+    expect(fetchMock.mock.calls.filter(([input]) => pathOf(input) === '/api/experimental-features')).toHaveLength(2);
 
     const reportsTab = document.querySelector('[data-tab="tab-reports"]');
     expect(reportsTab).toBeTruthy();
@@ -100,6 +127,38 @@ describe('experimental production composition seams', () => {
     expect(() => appContext.actions.invalidateKeeperSettings({ access: true })).not.toThrow();
   });
 
+  it('does not send an old review cleanup under a newly detected Demo scope', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const app = await loadApp('?terrarium=gaia', { generated: true });
+    const response = value => ({ ok: true, json: async () => value });
+    let remoteDemo = false;
+    const fetchMock = lastLoadedFetchMock;
+    fetchMock.mockImplementation(async input => {
+      switch (pathOf(input)) {
+        case '/api/auth/status': return response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'synthetic-owner' } });
+        case '/api/demo/status': return response({ provisioned: remoteDemo, expired: false, oversized: false });
+        case '/api/experimental-features': return response({ features: { keeper_ai: true, blue_whale: false } });
+        case '/api/terrariums': return response({ scope: 'real', default_terrarium: 'gaia', terrariums: [{ id: 'gaia', name: 'Synthetic enclosure', role: 'animal' }] });
+        default: return response({});
+      }
+    });
+    const owner = new AbortController();
+    const { appState } = await import('../../public/app/app-state.js');
+    try {
+      await app.initializeAppShell({ signal: owner.signal });
+      await vi.waitFor(() => expect(appState.experimentalFeatures.features.keeper_ai).toBe(true));
+      const review = appState.keeperReview;
+      Object.assign(review, { prepared: { review_id: 'synthetic-old-review' }, scopeId: 'gaia', identityKey: review.ports.getIdentityKey() });
+      expect(review.ports.canUseProvider()).toBe(true);
+      fetchMock.mockClear();
+      remoteDemo = true;
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(review.prepared).toBeNull());
+      expect(fetchMock.mock.calls.map(([url]) => pathOf(url))).toEqual(['/api/auth/status', '/api/demo/status']);
+      expect(appState.demoModeActive).toBe(false); // The optional gate did not rewrite the stale dashboard scope.
+    } finally { owner.abort(); }
+  });
+
   it('owns cold off-state pointer recovery requests under the native shell abort signal', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const app = await loadApp('?terrarium=gaia', { generated: true });
@@ -114,7 +173,7 @@ describe('experimental production composition seams', () => {
         enabled: true, authenticated: true, user: { id: 'synthetic-owner', role: 'owner' }
       }));
       if (path === '/api/demo/status') return Promise.resolve(response({ provisioned: false }));
-      if (path === '/api/experimental-features') return Promise.resolve(response({ enabled: false }));
+      if (path === '/api/experimental-features') return Promise.resolve(response({ features: { keeper_ai: false, blue_whale: false } }));
       if (path === '/api/terrariums') return Promise.resolve(response({
         scope: 'real', default_terrarium: 'gaia',
         terrariums: [{ id: 'gaia', name: 'Synthetic enclosure', role: 'animal' }]

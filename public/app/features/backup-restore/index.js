@@ -12,7 +12,7 @@ import { createSelectiveExportController } from './selective-export.js';
 import { createStagedRestoreController } from './staged-restore.js';
 import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
 import { createBackupDestinationsController } from './destinations.js';
-import { experimentalFeaturesEnabled, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
 let activeCtx = null;
 let selectiveExport;
 let stagedRestore;
@@ -29,6 +29,15 @@ function loadProtectedRestoreFeature() {
     return feature;
   });
   return protectedRestoreFeaturePromise;
+}
+
+function retryProtectedRestoreRecovery(current, signal, context = activeCtx) {
+  if (!current() || !experimentalRecoveryAuthorityVerified(context) || !hasProtectedRecoveryPointer(context)) return;
+  void loadProtectedRestoreFeature().then(feature => {
+    if (!current() || activeCtx !== context || !experimentalRecoveryAuthorityVerified(context)) return;
+    feature.init(context);
+    return feature.rehydrateProtectedRestoreJob({ signal, current });
+  });
 }
 
 // Shared with the file-input change guard below (`setupDataProtectionControls()`) -- one message,
@@ -79,8 +88,10 @@ function call(name, ...args) {
 
 function state() { return activeCtx?.state || {}; }
 
+const experimentalRole = () => experimentalIdentityEligible(activeCtx) ? currentRole() : null;
+
 function experimentalAllowed() {
-  return experimentalFeaturesEnabled(activeCtx);
+  return experimentalRole() === 'owner' && experimentalFeatureEnabled(activeCtx, 'blue_whale');
 }
 
 export function experimentalBackupWorkStatus() {
@@ -94,23 +105,29 @@ export function experimentalBackupWorkStatus() {
     || Boolean(selectiveModel?.operation)
     || Boolean(stagedModel?.busy)
     || Boolean(stagedRestore?.active?.())
+    || Boolean(backupKeyWorkflow?.active)
     || Boolean(destinationModel?.busy || destinationModel?.cancelBusy || destinationModel?.requestBinding)
     || protectedRecoveryActive || selectiveRecoveryActive;
   return {
     active,
-    recoveryOnly: protectedRecoveryActive || selectiveRecoveryActive,
     protectedRecoveryOnly: protectedRecoveryActive,
     selectiveRecoveryOnly: selectiveRecoveryActive,
-    message: 'Finish or cancel the active backup, restore, destination copy, or protected recovery before turning Experimental features off. Nothing was changed.'
+    message: 'Finish or cancel the current backup, restore, key, destination or protected export work before turning this off. Nothing was changed.'
   };
 }
 
 export function syncExperimentalBackupAvailability(enabled = experimentalAllowed()) {
   if (!activeCtx || !backupControlsBound) return;
-  const recoveryOnly = !enabled && (hasProtectedRecoveryPointer(activeCtx) || hasSelectiveRestoreRecoveryPointer(activeCtx));
-  if ((enabled || recoveryOnly) && !state().demoModeActive) {
+  const owner = currentRole() === 'owner' && experimentalIdentityEligible(activeCtx);
+  const recoveryOnly = owner && experimentalRecoveryAuthorityVerified(activeCtx) && !enabled
+    && (hasProtectedRecoveryPointer(activeCtx) || hasSelectiveRestoreRecoveryPointer(activeCtx));
+  if (owner && (enabled || recoveryOnly)) {
     setupDataProtectionControls({ signal: activeExperimentalSignal, recoveryOnly });
   }
+  backupKeyWorkflow?.sync();
+  backupDestinations?.sync();
+  selectiveExport?.sync();
+  stagedRestore?.sync();
 }
 function doc() { return dep('document') || (typeof document !== 'undefined' ? document : null); }
 function closeOnboarding(...args) { return call('closeOnboarding', ...args); }
@@ -725,7 +742,7 @@ function setupSelectiveBackupControls(signal) {
   if (!backupKeyWorkflow) {
     backupKeyWorkflow = createBackupKeyOwnerWorkflow(ctx, {
       document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole,
+      fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
       onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
@@ -739,14 +756,14 @@ function setupSelectiveBackupControls(signal) {
   }
   backupDestinations = createBackupDestinationsController(ctx, {
     document: doc(), window: ctx.deps.window || window,
-    fetch: (...args) => fetch(...args), currentRole,
+    fetch: (...args) => fetch(...args), currentRole: experimentalRole,
     isExperimentalEnabled: () => experimentalAllowed(),
     onStateChange: () => selectiveExport?.sync()
   });
   backupDestinations?.bind({ signal });
   selectiveExport = createSelectiveExportController(ctx, {
     document: doc(), window: ctx.deps.window || window,
-    fetch: (...args) => fetch(...args), currentRole, showToast,
+    fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast,
     isDestinationPreparationBlocked: () => backupDestinations?.isSourcePreparationBlocked() !== false,
     onDestinationPreparationState: state => state === 'preparing'
       ? backupDestinations?.beginSourcePreparation() === true
@@ -765,9 +782,9 @@ function setupSelectiveBackupControls(signal) {
   if (!stagedRestore) {
     stagedRestore = createStagedRestoreController(ctx, {
       document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole, showToast, showConfirmDialog,
+      fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast, showConfirmDialog,
       isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => false,
+      isRecoveryAllowed: () => hasSelectiveRestoreRecoveryPointer(ctx),
       anySettingsFormDirty, confirmDiscardSettingsChanges,
       onApplied: refreshAfterStagedRestore,
       getManagedRestoreSelections: () => backupKeyWorkflow?.getManagedRestoreSelections() || [],
@@ -775,10 +792,12 @@ function setupSelectiveBackupControls(signal) {
       cancelRestoreMaterial: () => backupKeyWorkflow?.cancelRestoreMaterial(),
       refreshKeyStatus: () => backupKeyWorkflow?.refresh(),
       isProtectedActive: () => Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
-      adoptProtectedJob: async job => {
+      adoptProtectedJob: async (job, { current = () => true } = {}) => {
+        if (!current()) return false;
         const feature = await loadProtectedRestoreFeature();
+        if (!current() || activeCtx !== ctx) return false;
         feature.init(ctx);
-        feature.adoptStagedProtectedRestoreJob(job);
+        return feature.adoptStagedProtectedRestoreJob(job, { current });
       },
       syncExport: () => selectiveExport?.sync()
     });
@@ -796,19 +815,19 @@ function setupStagedRestoreRecoveryControls(signal) {
   if (!backupKeyWorkflow) {
     backupKeyWorkflow = createBackupKeyOwnerWorkflow(ctx, {
       document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole,
+      fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => stagedRestore?.sync()
+      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
     });
     backupKeyWorkflow?.bind({ signal });
   }
   if (!stagedRestore) {
     stagedRestore = createStagedRestoreController(ctx, {
       document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole, showToast, showConfirmDialog,
+      fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast, showConfirmDialog,
       isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
+      isRecoveryAllowed: () => hasSelectiveRestoreRecoveryPointer(ctx),
       anySettingsFormDirty, confirmDiscardSettingsChanges,
       onApplied: refreshAfterStagedRestore,
       getManagedRestoreSelections: () => backupKeyWorkflow?.getManagedRestoreSelections() || [],
@@ -816,12 +835,14 @@ function setupStagedRestoreRecoveryControls(signal) {
       cancelRestoreMaterial: () => backupKeyWorkflow?.cancelRestoreMaterial(),
       refreshKeyStatus: () => backupKeyWorkflow?.refresh(),
       isProtectedActive: () => Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
-      adoptProtectedJob: async job => {
+      adoptProtectedJob: async (job, { current = () => true } = {}) => {
+        if (!current()) return false;
         const feature = await loadProtectedRestoreFeature();
+        if (!current() || activeCtx !== ctx) return false;
         feature.init(ctx);
-        feature.adoptStagedProtectedRestoreJob(job);
+        return feature.adoptStagedProtectedRestoreJob(job, { current });
       },
-      syncExport: () => {}
+      syncExport: () => selectiveExport?.sync()
     });
     stagedRestore.bind({ signal });
   } else {
@@ -859,12 +880,21 @@ export function setupDemoControls({ signal } = {}) {
 // file input at all and it still holds the original protected-archive selection.
 export function setupDataProtectionControls({ signal, recoveryOnly = false } = {}) {
   if (signal?.aborted) return;
-  if (!experimentalAllowed() && !recoveryOnly) return;
+  if (!experimentalAllowed() && !(recoveryOnly && currentRole() === 'owner'
+      && experimentalIdentityEligible(activeCtx) && experimentalRecoveryAuthorityVerified(activeCtx))) return;
   const bindingCtx = activeCtx;
+  const identity = experimentalIdentityKey(bindingCtx);
+  const current = () => !signal?.aborted && activeCtx === bindingCtx && identity === experimentalIdentityKey(bindingCtx);
   const root = doc()?.getElementById('data-protection-live-controls');
   const existingBinding = root && dataProtectionBindings.get(root);
-  if (existingBinding === true && !recoveryOnly) return;
-  if (existingBinding === 'recovery' && recoveryOnly) return;
+  if (existingBinding === true && !recoveryOnly) {
+    retryProtectedRestoreRecovery(current, signal, bindingCtx);
+    return;
+  }
+  if (existingBinding === 'recovery' && recoveryOnly) {
+    retryProtectedRestoreRecovery(current, signal, bindingCtx);
+    return;
+  }
   if (existingBinding === true && recoveryOnly) {
     // Turning the gate off does not dispose active work. Re-render existing controllers so their
     // new-work buttons close while current status, progress, refresh, cancel, and completion
@@ -873,6 +903,7 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
     backupDestinations?.sync();
     selectiveExport?.sync();
     stagedRestore?.sync();
+    retryProtectedRestoreRecovery(current, signal, bindingCtx);
     return;
   }
   if (root) {
@@ -901,23 +932,23 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
   if (recoveryOnly) {
     setupStagedRestoreRecoveryControls(signal);
     loadProtectedRestoreFeature().then(feature => {
-      if (signal?.aborted || activeCtx !== bindingCtx) return;
+      if (!current()) return;
       feature.init(bindingCtx);
       feature.setupProtectedRestoreControls({ signal });
-      feature.rehydrateProtectedRestoreJob();
+      feature.rehydrateProtectedRestoreJob({ signal, current });
     });
     registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
     return;
   }
   loadProtectedRestoreFeature().then(feature => {
-    if (signal?.aborted || activeCtx !== bindingCtx) return;
+    if (!current()) return;
     feature.init(bindingCtx);
     feature.setupProtectedRestoreControls({ signal });
     // Reload recovery: a protected restore job durably exists server-side even after the browser
     // reloads mid-recovery, so rehydrate any persisted job id/hash through the existing GET-by-id
     // status endpoint once, here, at initialization -- never inside `init()` itself, which is
     // re-invoked every time a protected archive is (re-)detected.
-    feature.rehydrateProtectedRestoreJob();
+    feature.rehydrateProtectedRestoreJob({ signal, current });
   });
   // Demo status is resolved before the install-wide gate so a demo session can
   // never query the real gate. When a real owner reloads, that ordering means

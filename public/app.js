@@ -67,8 +67,8 @@ import { createKeeperApi } from './app/features/keeper-ai/api.js';
 import { loadLatestReport as loadLatestReportForKeeper } from './app/features/reports/latest.js';
 import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-ai/identity.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
-import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from './app/features/keeper-ai/review.js';
-import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature } from './app/features/keeper-ai/setup.js';
+import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged, keeperReviewHasWork, syncKeeperReviewAdmission } from './app/features/keeper-ai/review.js';
+import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature, keeperSettingsHasWork, syncKeeperSettingsAdmission } from './app/features/keeper-ai/setup.js';
 import { initKeeperCare, bindKeeperCare, enterKeeperCare, invalidateKeeperCare, refreshKeeperCare } from './app/features/residents/keeper-care.js';
 import { createKeeperCarePorts } from './app/features/residents/keeper-care-ports.js';
 import { stageKeeperCareDraft } from './app/features/residents/care-profiles.js';
@@ -77,7 +77,8 @@ import {
   initializeExperimentalFeatures,
   syncExperimentalIdentity
 } from './app/features/experimental-features.js';
-import { experimentalFeaturesEnabled } from './app/core/experimental-access.js';
+import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
+import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
 import { initializeAppShell as initializeAppShellFeature } from './app/core/app-shell-initialization.js';
 import { markAppShellFailed, markAppShellReady } from './app/core/loading-splash.js';
@@ -363,14 +364,15 @@ const keeperCarePorts = createKeeperCarePorts({ ctx: appContext, getActiveTabId,
     compare: options => keeperApi.compareCare(options), test: options => keeperApi.testCare(options) } });
 const keeperReviewApi = routeKeeperReviewApi(keeperApi, createDemoKeeperApi(getKeeperReportContext), () => appState.demoModeActive);
 const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperReportContext, getActiveTabId,
-  canUseProvider: () => canUseKeeperProvider(appState.auth), getIdentityKey: () => keeperIdentityKey(appState.auth),
+  canUseProvider: () => !appState.experimentalFeatures?.scopeChanged && canUseKeeperProvider(appState.auth),
+  getIdentityKey: () => keeperIdentityKey(appState.auth),
   reloadSavedReport: async ({ scopeId, signal }) => {
     const view = appState.reportsView;
     if (scopeId !== appState.activeTerrarium || scopeId !== view?.scopeId || view.pending) return false;
     return loadLatestReportForKeeper(appContext, { signal });
   } };
 function loadKeeperSettings() {
-  if (!experimentalFeaturesEnabled(appContext)) return;
+  if (!experimentalFeatureEnabled(appContext, 'keeper_ai')) return;
   if (getActiveTabId() !== 'tab-settings' || appState.activeSettingsSubPage !== 'data-support') return;
   return loadKeeperSettingsFeature(appContext);
 }
@@ -381,7 +383,7 @@ function syncReportsScopeToUrl(scopeId) {
 
 function enterReports(options) {
   const result = enterReportsFeature(appContext, options);
-  if (experimentalFeaturesEnabled(appContext)) void enterKeeperReview(appContext);
+  if (experimentalFeatureEnabled(appContext, 'keeper_ai')) void enterKeeperReview(appContext);
   return result;
 }
 function invalidateReports(options = {}) { return invalidateReportsFeature(appContext, options); }
@@ -542,16 +544,14 @@ Object.assign(appContext.deps, {
     syncTrendChartsLayout,
     sensorAssignmentApi: undefined,
     sensorPurposeImporter: undefined,
-    experimentalWorkStatus: () => ({
-      ...experimentalBackupWorkStatus(),
-      keeperReviewActive: Boolean(appState.keeperReview?.busy || appState.keeperReview?.prepared || appState.keeperReview?.statusRequest),
-      keeperSettingsActive: Boolean(appState.keeperSettings?.busy || appState.keeperSettings?.keyConfirmation || appState.keeperSettings?.limitDraft !== null && appState.keeperSettings?.limitDraft !== undefined),
-      keeperCareActive: Boolean(appState.keeperCare?.busy),
-      active: Boolean(experimentalBackupWorkStatus().active || appState.keeperCare?.busy)
-        || Boolean(appState.keeperReview?.busy || appState.keeperReview?.prepared || appState.keeperReview?.statusRequest)
-        || Boolean(appState.keeperSettings?.busy || appState.keeperSettings?.keyConfirmation || appState.keeperSettings?.limitDraft !== null && appState.keeperSettings?.limitDraft !== undefined),
-      message: 'Finish or cancel the active backup, restore, destination copy, or Keeper review before turning Experimental features off. Nothing was changed.'
-    })
+    experimentalWorkStatus: () => {
+      const review = keeperReviewHasWork(appContext), settings = keeperSettingsHasWork(appContext);
+      return {
+        keeper_ai: { review, settings, active: review || settings || Boolean(appState.keeperCare?.busy),
+          message: 'Finish or close the current Keeper AI work before turning this off. Nothing was changed.' },
+        blue_whale: { ...experimentalBackupWorkStatus(), legacyActive: legacyProtectedExportActive() }
+      };
+    }
 });
 
 Object.assign(appContext.actions, {
@@ -614,9 +614,17 @@ Object.assign(appContext.actions, {
     populateSwitcher,
     setupDataProtectionControls,
     syncExperimentalBackupAvailability,
+    syncExperimentalLegacyExport,
+    syncExperimentalKeeperAvailability: enabled => {
+      syncKeeperReviewAdmission(appContext);
+      syncKeeperSettingsAdmission(appContext);
+      refreshKeeperCare(appContext);
+      if (!enabled) return;
+      if (getActiveTabId() === 'tab-reports' && !appState.keeperReview?.status) void enterKeeperReview(appContext);
+      if (!appState.keeperSettings?.data) void loadKeeperSettings();
+    },
     syncExperimentalIdentity: () => syncExperimentalIdentity(appContext),
     enterKeeperCare: () => enterKeeperCare(appContext),
-    refreshKeeperCare: () => refreshKeeperCare(appContext),
     invalidateKeeperCare: () => invalidateKeeperCare(appContext),
     invalidateKeeperReview: options => invalidateKeeperReview(appContext, options),
     invalidateKeeperSettings: options => invalidateKeeperSettings(appContext, options)

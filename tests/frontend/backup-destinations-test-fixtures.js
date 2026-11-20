@@ -92,7 +92,7 @@ export function ownerState(overrides = {}) {
     backupAvailabilityKnown: true,
     demoModeActive: false,
     evidenceEpoch: 0,
-    experimentalFeatures: { status: 'on', enabled: true },
+    experimentalFeatures: { features: { blue_whale: true } },
     activeSettingsSubPage: 'data-support',
     auth: { enabled: true, authenticated: true, role: 'owner', userId: 'synthetic-current-owner' },
     ...overrides
@@ -108,11 +108,11 @@ export function mountDestinationDom({ state = ownerState(), settingsActive = tru
 }
 
 export function createDestinationController({ state = ownerState(), fetchImpl = async () => jsonResponse(catalog()),
-  settingsActive = true, pollIntervalMs = 750 } = {}) {
+  settingsActive = true, pollIntervalMs = 750, isExperimentalEnabled = () => true } = {}) {
   const mounted = mountDestinationDom({ state, settingsActive });
   const fetch = vi.fn(fetchImpl);
   const controller = createBackupDestinationsController(mounted.ctx, {
-    document, window, currentRole, fetch, pollIntervalMs, isExperimentalEnabled: () => true
+    document, window, currentRole, fetch, pollIntervalMs, isExperimentalEnabled
   });
   const dispose = controller.bind();
   controller.sync();

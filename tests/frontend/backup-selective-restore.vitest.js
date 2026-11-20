@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
 const source = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
 const hash = 'a'.repeat(64);
@@ -15,7 +16,7 @@ const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
 let dispose;
 function fixture() {
   document.body.innerHTML = source;
-  const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true } } };
+  const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { features: { blue_whale: true } } } };
   const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), isRecoveryAllowed: vi.fn(() => false), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false), confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(), isProtectedActive: vi.fn(() => false), syncExport: vi.fn(), getManagedRestoreSelections: vi.fn(() => []), confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
   const controller = createStagedRestoreController(ctx, ports);
   dispose = controller.bind();
@@ -34,7 +35,7 @@ afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.r
 describe('upload-once staged restore', () => {
   it('keeps an interrupted same-job recovery available when the reveal flag is off', async () => {
     const f = fixture();
-    f.ctx.state.experimentalFeatures = { status: 'off', enabled: false };
+    f.ctx.state.experimentalFeatures = { features: { blue_whale: false }, identity: experimentalIdentityKey(f.ctx), authorityVerified: true };
     f.ports.isExperimentalEnabled.mockReturnValue(false);
     f.ports.isRecoveryAllowed.mockReturnValue(true);
     window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id: 'restore-2', sha256: hash, mode: 'overwrite' }));
@@ -52,7 +53,7 @@ describe('upload-once staged restore', () => {
 
   it('finishes completion-pending work off while refusing a new upload', async () => {
     const f = fixture();
-    f.ctx.state.experimentalFeatures = { status: 'error', enabled: false };
+    f.ctx.state.experimentalFeatures = { features: { blue_whale: null }, identity: experimentalIdentityKey(f.ctx), authorityVerified: true };
     f.ports.isExperimentalEnabled.mockReturnValue(false);
     f.ports.isRecoveryAllowed.mockReturnValue(true);
     window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id: 'restore-2', sha256: hash, mode: 'overwrite', completion_pending: true }));
@@ -129,8 +130,10 @@ describe('upload-once staged restore', () => {
   });
   it('adopts a protected job without a second upload or changing protected UI ownership', async () => {
     const f = fixture(); const protectedJob = job({ preview: { archive_scope: 'protected_resident_profile' } });
+    f.ports.adoptProtectedJob.mockReturnValue({ accepted: true, pointerStored: true });
     f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(protectedJob)); await f.controller.preview();
-    expect(f.ports.adoptProtectedJob).toHaveBeenCalledWith(protectedJob); expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.controller.active()).toBe(false);
+    expect(f.ports.adoptProtectedJob).toHaveBeenCalledWith(protectedJob, { current: expect.any(Function) });
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.controller.active()).toBe(false);
   });
   it('keeps keeper continuity additive and distinct from enclosure restores', async () => {
     const f = fixture(); f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview: { archive_scope: 'keeper_continuity', event_count: 2, additions: 1, no_ops: 1, conflicting_ids: [] } })));

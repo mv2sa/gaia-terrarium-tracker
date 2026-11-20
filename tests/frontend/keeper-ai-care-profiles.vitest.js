@@ -28,7 +28,7 @@ function fixture(overrides = {}) {
   const saved = baseline();
   document.body.innerHTML = `<form id="baseline-form"><div id="resident-roster">${saved.residents.map(r => `<div class="resident-card" data-resident-id="${r.id}"><input data-resident-field="species" value="${r.species}"><select data-resident-field="care_profile_id"><option value="">None</option><option value="p2"${r.care_profile_id ? ' selected' : ''}>B</option></select></div>`).join('')}</div><input id="manual-target" value="keeper target"><textarea id="manual-notes">private manual draft</textarea><div id="settings-care-profiles-section"><button id="btn-add-care-profile" type="button">Add Care Profile</button><div id="keeper-care-assistance"></div><div id="care-profiles"></div><textarea id="care-sheet"></textarea></div></form>`;
   let context = { scopeId: 'custom', epoch: 1, baseline: saved, isOwner: true, canUseProvider: true, isDemo: false, settingsLoaded: true, settingsBusy: false, ...overrides };
-  const ctx = { state: { activeTerrarium: 'custom', currentBaseline: saved, auth: { role: 'owner' }, experimentalFeatures: { status: 'on', enabled: true } }, deps: { document, escapeHtml, escapeAttr }, actions: {} };
+  const ctx = { state: { activeTerrarium: 'custom', currentBaseline: saved, auth: { role: 'owner' }, experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document, escapeHtml, escapeAttr }, actions: {} };
   initProfiles(ctx); renderCareProfiles(saved);
   const ports = { api: { status: vi.fn().mockResolvedValue(status()), draft: vi.fn().mockResolvedValue(dto()), compare: vi.fn().mockResolvedValue(dto('compare', 'Species B')), test: vi.fn() },
     getContext: () => context, getDraftFingerprint: () => JSON.stringify(snapshotFormFields(document.getElementById('baseline-form'))),
@@ -47,8 +47,8 @@ describe('saved species, consent and action-local care research', () => {
     expect(ports.api.status).not.toHaveBeenCalled(); expect(document.querySelector('[data-keeper-care-action]')).toBeNull();
   });
   it('fails closed on experiments Off/Unknown and AI Off/Unknown', async () => {
-    const { ctx, ports } = fixture(); ctx.state.experimentalFeatures.enabled = false; await enterKeeperCare(ctx);
-    expect(ports.api.status).not.toHaveBeenCalled(); ctx.state.experimentalFeatures.enabled = true;
+    const { ctx, ports } = fixture(); ctx.state.experimentalFeatures.features.keeper_ai = false; await enterKeeperCare(ctx);
+    expect(ports.api.status).not.toHaveBeenCalled(); ctx.state.experimentalFeatures.features.keeper_ai = true;
     ports.api.status.mockResolvedValue({ ...status(), enabled: false }); await enterKeeperCare(ctx);
     expect(document.querySelector('[data-keeper-care-action]')).toBeNull();
     ports.api.status.mockRejectedValue(new Error('private')); await enterKeeperCare(ctx);
@@ -152,7 +152,7 @@ describe('durable provenance and provider presentation', () => {
     expect(snapshotFormFields(document.getElementById('baseline-form'))).not.toEqual(before);
     expect(careMarkdownWithAttribution(sheet.value, readCardResearch(card), 'Species A')).toContain('origin — edited');
     card.querySelector('.care-profile-provenance button').click(); expect(readCardResearch(card)).toBeNull();
-    ctx.state.experimentalFeatures.enabled = false; expect(card.textContent).not.toContain('OpenAI');
+    ctx.state.experimentalFeatures.features.keeper_ai = false; expect(card.textContent).not.toContain('OpenAI');
   });
   it('renders OpenAI native inline clickable citations with no Google widget and inclusive output accounting', async () => {
     const { ctx, ports } = fixture(); ports.api.status.mockResolvedValue({ ...status(), provider: 'openai' });

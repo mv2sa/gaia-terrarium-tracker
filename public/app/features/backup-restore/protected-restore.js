@@ -9,12 +9,52 @@ import {
   protectedRestoreCheckpointPhaseLabel
 } from '../data-protection.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
+import { experimentalIdentityEligible, experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
 
 let activeCtx = null;
+let lifecycleGeneration = 0;
+let rehydrationGeneration = 0;
+let rehydrationInFlight = null;
+let pendingPreviewRecovery = null;
 
 export function init(ctx) {
+  if (activeCtx !== ctx) {
+    lifecycleGeneration += 1;
+    rehydrationGeneration += 1;
+    rehydrationInFlight = null;
+    pendingPreviewRecovery = null;
+  }
   activeCtx = ctx;
   return ctx;
+}
+
+function captureScope() {
+  const ctx = activeCtx;
+  return {
+    ctx,
+    identity: experimentalIdentityKey(ctx),
+    lifecycle: lifecycleGeneration,
+    rehydration: rehydrationGeneration,
+    jobId: state.jobId,
+    sha256: state.sha256,
+    status: state.status
+  };
+}
+
+function scopeVerified(snapshot, { exactJob = true } = {}) {
+  return Boolean(snapshot && activeCtx === snapshot.ctx
+    && experimentalIdentityKey(snapshot.ctx) === snapshot.identity
+    && experimentalRecoveryAuthorityVerified(snapshot.ctx)
+    && lifecycleGeneration === snapshot.lifecycle
+    && rehydrationGeneration === snapshot.rehydration
+    && (!exactJob || (state.jobId === snapshot.jobId && state.sha256 === snapshot.sha256
+      && state.status === snapshot.status)));
+}
+
+function sameScopeIdentity(snapshot) {
+  return Boolean(snapshot && activeCtx === snapshot.ctx
+    && experimentalIdentityEligible(snapshot.ctx)
+    && experimentalIdentityKey(snapshot.ctx) === snapshot.identity);
 }
 
 function dep(name) {
@@ -81,10 +121,19 @@ function persistProtectedRestoreJob() {
   if (!store) return;
   try {
     if (state.jobId && state.sha256) {
-      store.setItem(PROTECTED_RESTORE_STORAGE_KEY, JSON.stringify({ jobId: state.jobId, sha256: state.sha256 }));
+      persistProtectedRestorePointer(state.jobId, state.sha256, store);
     } else {
       store.removeItem(PROTECTED_RESTORE_STORAGE_KEY);
     }
+  } catch (_err) {
+    // Best-effort only -- losing the reload-recovery record never blocks the in-memory flow.
+  }
+}
+
+function persistProtectedRestorePointer(jobId, sha256, store = storage()) {
+  if (!store || !jobId || !sha256) return;
+  try {
+    store.setItem(PROTECTED_RESTORE_STORAGE_KEY, JSON.stringify({ jobId, sha256 }));
   } catch (_err) {
     // Best-effort only -- losing the reload-recovery record never blocks the in-memory flow.
   }
@@ -119,6 +168,9 @@ export function hasActiveProtectedRestoreJob() {
 }
 
 export function resetProtectedRestoreState() {
+  lifecycleGeneration += 1;
+  rehydrationGeneration += 1;
+  pendingPreviewRecovery = null;
   state.jobId = null;
   state.sha256 = null;
   state.preview = null;
@@ -204,9 +256,16 @@ async function previewJob(jobId) {
 }
 
 export async function handleProtectedRestoreDetected(file) {
+  const scope = captureScope();
+  if (!scopeVerified(scope)) return;
   try {
+    if (!scopeVerified(scope)) return;
     const uploaded = await uploadArchiveOnce(file);
+    if (sameSnapshotJob(scope)) persistProtectedRestorePointer(uploaded.id, uploaded.sha256);
+    if (!scopeVerified(scope)) return;
     const previewed = await previewJob(uploaded.id);
+    if (!scopeVerified(scope)) return;
+    lifecycleGeneration += 1;
     state.jobId = previewed.id;
     state.sha256 = previewed.sha256;
     state.preview = previewed.preview;
@@ -221,13 +280,21 @@ export async function handleProtectedRestoreDetected(file) {
 
 // The selective UI already uploaded and verified these bytes through the same job endpoints.
 // Adopting that exact id/hash preserves the protected flow without a second upload.
-export function adoptStagedProtectedRestoreJob(job) {
+export function adoptStagedProtectedRestoreJob(job, { current = () => true } = {}) {
+  const interruptedProtected = job?.protected_scope === 'protected_resident_profile' && job.status === 'interrupted';
+  if (!current() || !experimentalIdentityEligible(activeCtx) || typeof job?.id !== 'string' || !job.id
+      || !/^[a-f0-9]{64}$/.test(job.sha256 || '')
+      || (!interruptedProtected && job.preview?.archive_scope !== 'protected_resident_profile')) return false;
+  lifecycleGeneration += 1;
   state.jobId = job.id;
   state.sha256 = job.sha256;
-  state.preview = job.preview;
+  state.preview = job.preview || null;
   state.status = job.status;
+  state.checkpointPhase = job.checkpoint_phase || null;
   persistProtectedRestoreJob();
   renderProtectedRestorePanel();
+  const stored = readPersistedProtectedRestoreJob();
+  return { accepted: true, pointerStored: stored?.jobId === job.id && stored.sha256 === job.sha256 };
 }
 
 async function fetchJobStatus(jobId) {
@@ -254,6 +321,7 @@ async function fetchJobStatus(jobId) {
 // actions/status (Resume/Abort, checkpoint phase, or the non-actionable busy state) are restored
 // from the GET response alone.
 function commitRehydratedJob(persisted, { status, preview = null, checkpointPhase = null }) {
+  lifecycleGeneration += 1;
   state.jobId = persisted.jobId;
   state.sha256 = persisted.sha256;
   state.preview = preview;
@@ -263,18 +331,43 @@ function commitRehydratedJob(persisted, { status, preview = null, checkpointPhas
   renderProtectedRestorePanel();
 }
 
-export async function rehydrateProtectedRestoreJob() {
+export async function rehydrateProtectedRestoreJob(options = {}) {
   const persisted = readPersistedProtectedRestoreJob();
-  if (!persisted || state.jobId) return;
+  const { signal, current = () => true } = options;
+  if (!persisted || state.jobId || !current() || !experimentalRecoveryAuthorityVerified(activeCtx)) return;
+  if (rehydrationInFlight) return rehydrationInFlight.promise;
+  const context = activeCtx;
+  const identity = experimentalIdentityKey(context);
+  const lifecycle = lifecycleGeneration;
+  const generation = ++rehydrationGeneration;
+  const recoveryScopeStillCurrent = () => {
+    const latest = readPersistedProtectedRestoreJob();
+    return generation === rehydrationGeneration && context === activeCtx && experimentalIdentityEligible(context)
+      && identity === experimentalIdentityKey(context) && lifecycle === lifecycleGeneration
+      && !state.jobId && current() && latest?.jobId === persisted.jobId
+      && latest.sha256 === persisted.sha256;
+  };
+  const pending = pendingPreviewRecovery;
+  const reusePendingPreview = pending && pending.ctx === context && pending.identity === identity
+    && pending.lifecycle === lifecycle && pending.jobId === persisted.jobId
+    && pending.sha256 === persisted.sha256;
+  if (reusePendingPreview) pendingPreviewRecovery = null;
+  const promise = (async () => {
   let resp;
   let data;
-  try {
-    resp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(persisted.jobId)}`);
-    data = await readJsonResponse(resp);
-  } catch (_err) {
-    return;
+  if (reusePendingPreview) {
+    resp = { ok: true };
+    data = pending.data;
+  } else {
+    try {
+      const url = `/api/backup/restore/jobs/${encodeURIComponent(persisted.jobId)}`;
+      resp = signal ? await fetch(url, { signal }) : await fetch(url);
+      data = await readJsonResponse(resp);
+    } catch (_err) {
+      return;
+    }
   }
-  if (state.jobId) return;
+  if (!recoveryScopeStillCurrent()) return;
   if (!resp.ok) {
     if (data?.code === 'RESTORE_JOB_NOT_FOUND') clearPersistedProtectedRestoreJob();
     return;
@@ -296,15 +389,20 @@ export async function rehydrateProtectedRestoreJob() {
     commitRehydratedJob(persisted, { status: data.status, checkpointPhase: data.checkpoint_phase || null });
     return;
   }
+  if (data.status !== 'previewed' && data.status !== 'uploaded') return;
+  if (!experimentalRecoveryAuthorityVerified(context)) {
+    pendingPreviewRecovery = { ctx: context, identity, lifecycle, jobId: persisted.jobId, sha256: persisted.sha256, data };
+    return;
+  }
   let previewResp;
   let previewData;
   try {
-    previewResp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(persisted.jobId)}/preview`, { method: 'POST' });
+    previewResp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(persisted.jobId)}/preview`, { method: 'POST', ...(signal ? { signal } : {}) });
     previewData = await readJsonResponse(previewResp);
   } catch (_err) {
     return;
   }
-  if (state.jobId) return;
+  if (!recoveryScopeStillCurrent()) return;
   if (!previewResp.ok) {
     // A confirmed hash mismatch means the staged upload this pointer refers to no longer matches
     // what was recorded -- the exact same "never trust it" outcome as the id/sha256 checks above,
@@ -320,11 +418,21 @@ export async function rehydrateProtectedRestoreJob() {
     return;
   }
   commitRehydratedJob(persisted, { status: previewData.status, preview: previewData.preview || null, checkpointPhase: previewData.checkpoint_phase || null });
+  })();
+  const attempt = { promise, context, identity, lifecycle, jobId: persisted.jobId, sha256: persisted.sha256 };
+  rehydrationInFlight = attempt;
+  try {
+    return await promise;
+  } finally {
+    if (rehydrationInFlight === attempt) rehydrationInFlight = null;
+  }
 }
 
-async function refreshInterruptionState() {
+async function refreshInterruptionState(snapshot) {
+  if (!recoveryFollowupAllowed(snapshot)) return;
   try {
-    const job = await fetchJobStatus(state.jobId);
+    const job = await fetchJobStatus(snapshot.jobId);
+    if (!sameSnapshotJob(snapshot)) return;
     state.status = job.status === 'interrupted' ? 'interrupted' : job.status;
     state.checkpointPhase = job.checkpoint_phase || null;
   } catch (_err) {
@@ -333,35 +441,50 @@ async function refreshInterruptionState() {
   renderProtectedRestorePanel();
 }
 
-async function refreshEnclosureAfterProtectedChange() {
+function sameSnapshotJob(snapshot) {
+  return sameScopeIdentity(snapshot) && lifecycleGeneration === snapshot.lifecycle
+    && state.jobId === snapshot.jobId && state.sha256 === snapshot.sha256;
+}
+
+function recoveryFollowupAllowed(snapshot) {
+  return sameSnapshotJob(snapshot) && experimentalRecoveryAuthorityVerified(snapshot.ctx);
+}
+
+async function refreshEnclosureAfterProtectedChange(snapshot) {
+  if (!recoveryFollowupAllowed(snapshot)) return;
   await fetchTerrariums();
+  if (!recoveryFollowupAllowed(snapshot)) return;
   applyTerrariumSettings();
   await fetchConfig();
+  if (!recoveryFollowupAllowed(snapshot)) return;
   await refreshSettingsFormsForTerrarium(state.preview?.subject?.terrarium_id, { confirmDirty: false });
 }
 
 async function applyProtectedRestore() {
-  if (!state.jobId) return;
+  const snapshot = captureScope();
+  if (!snapshot.jobId || !['previewed', 'interrupted'].includes(snapshot.status)
+      || !scopeVerified(snapshot)) return;
   const confirmed = await showConfirmDialog({
     title: 'Apply protected restore?',
-    message: `This adds the archived resident's legacy profile/media to your terrarium. Confirm the exact archive code before continuing:\n\n${state.sha256}`,
+    message: `This adds the archived resident's legacy profile/media to your terrarium. Confirm the exact archive code before continuing:\n\n${snapshot.sha256}`,
     icon: '⚠️',
     confirmLabel: 'Apply protected restore',
     cancelLabel: 'Cancel',
     variant: 'danger'
   });
-  if (!confirmed) return;
+  if (!confirmed || !scopeVerified(snapshot)) return;
   // Same Settings dirty-confirmation contract v1's own Apply Restore uses: a destructive,
   // Settings-refreshing operation must never silently discard a keeper's unsaved Settings edits.
   if (anySettingsFormDirty()) {
     const discard = await confirmDiscardSettingsChanges({ reason: 'apply this protected restore' });
-    if (!discard) return;
+    if (!discard || !scopeVerified(snapshot)) return;
   }
-  await performProtectedApply();
+  await performProtectedApply(snapshot);
 }
 
 async function resumeProtectedRestore() {
-  if (!state.jobId) return;
+  const snapshot = captureScope();
+  if (!snapshot.jobId || snapshot.status !== 'interrupted' || !scopeVerified(snapshot)) return;
   const confirmed = await showConfirmDialog({
     title: 'Resume the interrupted restore?',
     message: 'This continues the same protected restore job from where it stopped.',
@@ -369,12 +492,12 @@ async function resumeProtectedRestore() {
     confirmLabel: 'Resume',
     cancelLabel: 'Cancel'
   });
-  if (!confirmed) return;
+  if (!confirmed || !scopeVerified(snapshot)) return;
   if (anySettingsFormDirty()) {
     const discard = await confirmDiscardSettingsChanges({ reason: 'resume this protected restore' });
-    if (!discard) return;
+    if (!discard || !scopeVerified(snapshot)) return;
   }
-  await performProtectedApply();
+  await performProtectedApply(snapshot);
 }
 
 function prepareProtectedDraftCommit() {
@@ -391,8 +514,9 @@ function prepareProtectedDraftCommit() {
   };
 }
 
-async function performProtectedApply() {
-  const btn = state.status === 'interrupted' ? resumeBtn() : applyBtn();
+async function performProtectedApply(snapshot) {
+  if (!scopeVerified(snapshot)) return;
+  const btn = snapshot.status === 'interrupted' ? resumeBtn() : applyBtn();
   const commitDraft = prepareProtectedDraftCommit();
   const originalText = btn?.textContent;
   if (btn) {
@@ -402,17 +526,20 @@ async function performProtectedApply() {
   state.status = 'applying';
   setDataProtectionBusy(true);
   try {
-    const resp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(state.jobId)}/apply`, {
+    const resp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(snapshot.jobId)}/apply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sha256: state.sha256, mode: 'additive' })
+      body: JSON.stringify({ sha256: snapshot.sha256, mode: 'additive' })
     });
     const data = await readJsonResponse(resp);
     if (!resp.ok) {
-      await refreshInterruptionState();
-      showToast(data.error || 'Protected restore could not be applied.', 'error');
+      if (sameSnapshotJob(snapshot)) {
+        await refreshInterruptionState(snapshot);
+        if (sameScopeIdentity(snapshot)) showToast(data.error || 'Protected restore could not be applied.', 'error');
+      }
       return;
     }
+    if (!sameSnapshotJob(snapshot)) return;
     state.status = 'applied';
     commitDraft();
     // Applied is terminal -- clear the reload-recovery record now, same as an aborted job.
@@ -420,12 +547,12 @@ async function performProtectedApply() {
     const restored = data.restored || {};
     showToast(`Protected restore applied: legacy profile ${restored.profile ? 'added' : 'unchanged'}, ${restored.media || 0} media file(s) added.`, 'success');
     renderProtectedRestorePanel();
-    await refreshEnclosureAfterProtectedChange();
+    await refreshEnclosureAfterProtectedChange(snapshot);
   } catch (err) {
-    showToast(err.message, 'error');
+    if (sameScopeIdentity(snapshot)) showToast(err.message, 'error');
   } finally {
-    setDataProtectionBusy(false);
-    if (btn) {
+    if (sameSnapshotJob(snapshot)) setDataProtectionBusy(false);
+    if (btn && sameSnapshotJob(snapshot)) {
       btn.disabled = false;
       btn.textContent = originalText || 'Apply protected restore';
     }
@@ -433,7 +560,8 @@ async function performProtectedApply() {
 }
 
 async function abortProtectedRestore() {
-  if (!state.jobId) return;
+  const snapshot = captureScope();
+  if (!snapshot.jobId || !['previewed', 'interrupted'].includes(snapshot.status) || !scopeVerified(snapshot)) return;
   const confirmed = await showConfirmDialog({
     title: 'Abort and roll back?',
     message: 'This rolls back whatever this protected restore already published (media, legacy profile, or enclosure baseline) and stops the job. This cannot be resumed afterward.',
@@ -442,10 +570,10 @@ async function abortProtectedRestore() {
     cancelLabel: 'Keep interrupted job',
     variant: 'danger'
   });
-  if (!confirmed) return;
+  if (!confirmed || !scopeVerified(snapshot)) return;
   if (anySettingsFormDirty()) {
     const discard = await confirmDiscardSettingsChanges({ reason: 'abort this protected restore' });
-    if (!discard) return;
+    if (!discard || !scopeVerified(snapshot)) return;
   }
   const btn = abortBtn();
   const commitDraft = prepareProtectedDraftCommit();
@@ -456,21 +584,25 @@ async function abortProtectedRestore() {
   }
   setDataProtectionBusy(true);
   try {
-    const resp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(state.jobId)}/abort`, { method: 'POST' });
+    if (!scopeVerified(snapshot)) return;
+    const resp = await fetch(`/api/backup/restore/jobs/${encodeURIComponent(snapshot.jobId)}/abort`, { method: 'POST' });
     const data = await readJsonResponse(resp);
     if (!resp.ok || data.status !== 'aborted') {
-      await refreshInterruptionState();
-      showToast(data.error || 'Roll back could not complete and still requires recovery.', 'error');
+      if (sameSnapshotJob(snapshot)) {
+        await refreshInterruptionState(snapshot);
+        if (sameScopeIdentity(snapshot)) showToast(data.error || 'Roll back could not complete and still requires recovery.', 'error');
+      }
       return;
     }
+    if (!sameSnapshotJob(snapshot)) return;
     showToast('Protected restore rolled back.', 'info');
     commitDraft();
     resetProtectedRestoreState();
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
-    setDataProtectionBusy(false);
-    if (btn) {
+    if (sameSnapshotJob(snapshot)) setDataProtectionBusy(false);
+    if (btn && sameSnapshotJob(snapshot)) {
       btn.disabled = false;
       btn.textContent = originalText || 'Abort & roll back';
     }

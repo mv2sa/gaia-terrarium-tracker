@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 export let lastLoadedFetchMock;
 
-export async function loadApp(search = '', { experimental = false, generated = false } = {}) {
+export async function loadApp(search = '', { experimental, generated = false } = {}) {
   vi.resetModules();
   if (generated) {
     const source = readFileSync('public/index.html', 'utf8');
@@ -39,7 +39,8 @@ export async function loadApp(search = '', { experimental = false, generated = f
   // reveal experimental controls or authorize their requests.
   if (experimental) {
     const { appState } = await import('../../../public/app/app-state.js');
-    appState.experimentalFeatures = { status: 'on', enabled: true };
+    appState.auth = { role: 'owner' };
+    appState.experimentalFeatures = { features: { [experimental]: true } };
   }
   lastLoadedFetchMock = fetchMock;
   return app;

@@ -1,5 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
-import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 import { careSheetSha256, canonicalCareSheet, provenanceFromCareResult } from '../../domain/care-research-provenance.js';
 import { careCandidates, comparableProfiles, careContextReady, careQualified, validCareResult, speciesKey } from './keeper-care-model.js';
 import { careNode, careButton, careFeedback, renderCareResult } from './keeper-care-view.js';
@@ -29,7 +29,7 @@ function relevantSnapshot(state, selected, saved = false) {
     .map(r => [r.id, speciesKey(r.species), r.care_profile_id || '']).sort(byIdentity) });
 }
 function ready(state) {
-  return careContextReady({ ...state.ports.getContext(), experimentsEnabled: experimentalFeaturesEnabled(state.ctx) });
+  return careContextReady({ ...state.ports.getContext(), experimentsEnabled: experimentalFeatureEnabled(state.ctx, 'keeper_ai') });
 }
 function capturedContextCurrent(state, c) {
   const now = state.ports.getContext();
@@ -55,7 +55,7 @@ export function initKeeperCare(ctx, ports) {
 function clearResult(state) {
   state.actionVersion++;
   state.controller?.abort(); state.controller = null; state.busy = false; state.result = null; state.captured = null; state.actionHost = null;
-  for (const node of state.doc.querySelectorAll('[data-keeper-care-result], [data-keeper-care-action="cancel"]')) node.remove();
+  for (const node of state.doc.querySelectorAll('[data-keeper-care-result], [data-keeper-care-action="cancel"], [data-keeper-care-paused]')) node.remove();
   for (const node of state.doc.querySelectorAll('[data-keeper-care-host]')) node.removeAttribute('aria-busy');
 }
 export function invalidateKeeperCare(ctx) {
@@ -108,8 +108,20 @@ export function refreshKeeperCare(ctx) {
   for (const button of state.doc.querySelectorAll('[data-keeper-care-action]')) {
     button.disabled = button.dataset.keeperCareAction === 'cancel' ? false : !qualified || state.busy;
   }
+  const currentHost = state.actionHost;
+  const paused = !experimentalFeatureEnabled(ctx, 'keeper_ai') && currentHost
+    && (state.busy || state.result || currentHost.querySelector(':scope > [data-keeper-care-status]'));
+  const pauseNotice = currentHost?.querySelector('[data-keeper-care-paused]');
+  if (paused && !pauseNotice) {
+    const notice = careNode(state.doc, 'p', 'New Keeper AI actions are paused while this setting is off or unverified. Your manual drafts are unchanged.', 'keeper-care-notice');
+    notice.dataset.keeperCarePaused = '';
+    notice.setAttribute('role', 'status');
+    currentHost.prepend(notice);
+  } else if (!paused) pauseNotice?.remove();
+  const choice = host.querySelector('.keeper-care-choice');
+  if (choice) choice.hidden = !qualified;
   if (!qualified) {
-    if (!state.result && !state.busy) { state.signature = ''; host.replaceChildren(); for (const node of state.doc.querySelectorAll('[data-keeper-care-profile]')) node.remove(); }
+    if (!state.result && !state.busy && !paused) { state.signature = ''; host.replaceChildren(); for (const node of state.doc.querySelectorAll('[data-keeper-care-profile]')) node.remove(); }
     return;
   }
   const context = state.ports.getContext();
@@ -152,9 +164,11 @@ export function enterKeeperCare(ctx) {
   const state = instances.get(ctx); if (!state || !ready(state)) return Promise.resolve();
   if (state.read) return state.read.promise;
   const version = state.version, context = state.ports.getContext(), controller = new AbortController();
-  const promise = Promise.resolve().then(() => state.ports.api.status({ signal: controller.signal })).then(status => {
+  const promise = Promise.resolve().then(() => {
+    if (!controller.signal.aborted && ready(state)) return state.ports.api.status({ signal: controller.signal });
+  }).then(status => {
     const now = state.ports.getContext();
-    if (state.version === version && now.scopeId === context.scopeId && now.epoch === context.epoch) state.status = status;
+    if (status && state.version === version && now.scopeId === context.scopeId && now.epoch === context.epoch) state.status = status;
   }).catch(() => { if (state.version === version) state.status = null; }).finally(() => {
     if (state.read?.controller === controller) state.read = null; refreshKeeperCare(ctx);
   });
@@ -241,5 +255,4 @@ export function bindKeeperCare(ctx, ports, { signal } = {}) {
     refreshKeeperCare(ctx);
   };
   for (const event of ['input', 'change']) state.doc.getElementById('baseline-form')?.addEventListener(event, edited, { signal: binding.signal });
-  state.doc.addEventListener('experimental-features-changed', () => { refreshKeeperCare(ctx); if (ready(state)) void enterKeeperCare(ctx); }, { signal: binding.signal });
 }

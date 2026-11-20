@@ -95,6 +95,14 @@ describe('authorization server integration', () => {
     const { app, root } = makeApp();
     const cookie = await setupUser(app, root, 'admin');
 
+    const featureState = await request(app).get('/api/experimental-features').set('Cookie', cookie);
+    expect(featureState.status).toBe(200);
+    expect(featureState.body).toEqual({ features: { keeper_ai: false, blue_whale: false } });
+    const featureWrite = await request(app).put('/api/experimental-features').set('Cookie', cookie)
+      .send({ feature: 'keeper_ai', enabled: true });
+    expect(featureWrite.status).toBe(200);
+    expect(featureWrite.body.features.keeper_ai).toBe(true);
+
     const config = await request(app).get('/api/config').set('Cookie', cookie);
     expect(config.status).toBe(200);
 
@@ -134,6 +142,13 @@ describe('authorization server integration', () => {
     expect(login.status).toBe(200);
     expect(login.body.user.role).toBe('keeper');
     const keeperCookie = login.headers['set-cookie'][0];
+
+    const featureState = await request(app).get('/api/experimental-features').set('Cookie', keeperCookie);
+    expect(featureState.status).toBe(200);
+    expect(featureState.body.features.keeper_ai).toBe(false);
+    const featureWrite = await request(app).put('/api/experimental-features').set('Cookie', keeperCookie)
+      .send({ feature: 'keeper_ai', enabled: false });
+    expect(featureWrite.status).toBe(403);
 
     const observations = await request(app).get('/api/observations').set('Cookie', keeperCookie);
     expect(observations.status).toBe(200);
@@ -196,6 +211,8 @@ describe('authorization server integration', () => {
     // remains reachable through Local Auth and the authorization gate.
     const demoFixtures = await request(app).get('/api/demo/fixtures').set('Cookie', cookie);
     expect(demoFixtures.status).toBe(200);
+    const featureState = await request(app).get('/api/experimental-features?terrarium=demo-arcadia').set('Cookie', cookie);
+    expect([403, 404]).toContain(featureState.status);
   }, 15000);
 
   test('unknown API routes fail closed', async () => {

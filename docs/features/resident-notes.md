@@ -164,7 +164,8 @@ Validation covers the whole enclosure:
 ## Surfaces
 
 - **Residents & Care:** a **Notes** action directly below **Measurements** on each active and
-  archived resident card opens the resident notes dialog (LB-05). New notes there are associated
+  archived resident card opens the resident notes dialog (LB-05). Both card types share the same
+  action layout: full-width on phones and compact at wider widths. New notes there are associated
   with that resident. The dialog has the weight dialog's privacy invalidation, draft protection,
   focus handling and reload blockers.
 - **Dialog reading and editing:** the dialog title and accessible name are **Notes: <name>**. There

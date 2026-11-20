@@ -44,6 +44,23 @@ function chooseDestination(id = DESTINATION_ID, acknowledge = true) {
 registerDestinationSourceTests();
 
 describe('C09 affirmative Owner and lazy Data & Support access', () => {
+  it('accepts only the exact in-flight source settlement while the feature gate is temporarily off', async () => {
+    let enabled = true;
+    const fetch = vi.fn(async () => jsonResponse(catalog()));
+    const h = createController({ fetchImpl: fetch, isExperimentalEnabled: () => enabled });
+    await waitForCatalog(fetch);
+    expect(h.controller.beginSourcePreparation()).toBe(true);
+    enabled = false;
+    h.controller.sync();
+    expect(h.controller.model.sourceState).toBe('preparing');
+    expect(() => h.controller.setSource(source({ sha256: 'c'.repeat(64) }))).not.toThrow();
+    expect(h.controller.model.source.sha256).toBe('c'.repeat(64));
+    expect(fetch.mock.calls.filter(([path]) => String(path).startsWith('/api/backup/destinations'))).toHaveLength(1);
+    expect(h.controller.beginSourcePreparation()).toBe(false);
+    enabled = true;
+    h.controller.sync();
+    await waitForCatalog(fetch, 2);
+  });
   it('does not construct DOM actions when the destination view is absent', () => {
     document.body.innerHTML = '';
     const controller = createBackupDestinationsController({ state: ownerState() }, {

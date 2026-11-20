@@ -1,4 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
+import { experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
 import { createBackupOwnerAccess } from './owner-access.js';
 import {
   latestBackupKeyExport,
@@ -158,13 +159,17 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   let actionController = null;
   let pending = null;
   let lastTrigger = null;
-  const access = createBackupOwnerAccess(ctx, ports, el.root);
+  // The key controls can be hidden while the parent restore view still owns the
+  // same-job key readback. Scope visibility follows that parent, not the controls.
+  const access = createBackupOwnerAccess(ctx, ports, el.root.parentElement);
   let scopeIdentity = access.identity();
   let surfaceActive = false;
 
   const surfaceAllowed = () => !disposed && access.allowed();
-  const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || busy || Boolean(pending));
+  const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || busy || loading || Boolean(pending));
   const restoreAllowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || ports.isRecoveryAllowed());
+  const authorityVerified = () => ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx);
+  const canConfirm = action => action.kind === 'restore' ? restoreAllowed() && authorityVerified() : ports.isExperimentalEnabled();
   const current = requestGeneration => requestGeneration === generation && allowed()
     && scopeIdentity === access.identity();
   const currentRestore = requestGeneration => requestGeneration === generation && restoreAllowed()
@@ -229,12 +234,12 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function freshReady() {
-    return allowed() && scopeIdentity === access.identity() && freshness === 'fresh' && status?.state === 'ready' && status.enabled === true
+    return ports.isExperimentalEnabled() && allowed() && scopeIdentity === access.identity() && freshness === 'fresh' && status?.state === 'ready' && status.enabled === true
       && status.recoveryRequired !== true && status.revision !== null;
   }
 
   function queueOperation(type, actionFields, { label, copy, variant = 'primary', ackText = '', trigger } = {}) {
-    if (!allowed() || freshness !== 'fresh' || !status || busy || pending) return;
+    if (!ports.isExperimentalEnabled() || !allowed() || freshness !== 'fresh' || !status || busy || pending) return;
     try {
       const { expectedRevision = status.revision, ...fields } = actionFields;
       const request = { opId: newOperationId(ports.window), expectedRevision, type, ...fields };
@@ -315,10 +320,50 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     }
   }
 
+  async function dispatchConfirmedAction(action, grant, actionSignal, requestGeneration) {
+    if (action.kind === 'operation') {
+      await sendOperation(action.request, grant, actionSignal);
+      if (!current(requestGeneration) || pending !== action) return;
+      closeAfterAction();
+      busy = false;
+      status = null;
+      freshness = 'idle';
+      notice = 'The Owner-confirmed request was sent. Checking the durable key status; do not repeat key creation or recovery publication if status is unavailable.';
+      render();
+      await refresh({ settling: true });
+      return;
+    }
+    if (action.kind === 'download') {
+      await downloadArtifact(action.request, grant, actionSignal, requestGeneration);
+      if (!current(requestGeneration) || pending !== action) return;
+      closeAfterAction();
+      busy = false;
+      render();
+      return;
+    }
+    if (action.kind === 'restore') {
+      const run = action.run;
+      action.run = null;
+      if (typeof run !== 'function') throw safeError('BACKUP_KEY_CONFIRM_UNAVAILABLE', 500);
+      let result;
+      try { result = await run({ request: action.request, grant }); }
+      finally { grant = null; }
+      if (!current(requestGeneration) || pending !== action) return;
+      closeAfterAction({ restoreFocus: false });
+      busy = false;
+      action.resolve(result);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     const action = pending;
     if (!action || busy || !allowed()) return;
+    if (!canConfirm(action)) {
+      el.error.textContent = 'Backup & Restore access is off or unverified. No confirmation was sent.';
+      el.error.hidden = false;
+      return;
+    }
     if (action.ackText && !el.ackCheck.checked) {
       el.error.textContent = 'Confirm the action-specific acknowledgement before continuing.';
       el.error.hidden = false;
@@ -359,41 +404,14 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
       }
       grant = confirmation.grant;
       if (!current(requestGeneration) || pending !== action) return;
-      if (action.kind === 'operation') {
-        await sendOperation(action.request, grant, actionSignal);
-        grant = null;
-        if (!current(requestGeneration) || pending !== action) return;
-        closeAfterAction();
-        busy = false;
-        status = null;
-        freshness = 'idle';
-        notice = 'The Owner-confirmed request was sent. Checking the durable key status; do not repeat key creation or recovery publication if status is unavailable.';
-        render();
-        await refresh();
+      if (!canConfirm(action)) {
+        // The confirmation may have reached the server; do not start its separate operation.
+        el.error.textContent = 'Backup & Restore visibility changed during confirmation. No key operation or download was started.';
+        el.error.hidden = false;
         return;
       }
-      if (action.kind === 'download') {
-        await downloadArtifact(action.request, grant, actionSignal, requestGeneration);
-        grant = null;
-        if (!current(requestGeneration) || pending !== action) return;
-        closeAfterAction();
-        busy = false;
-        render();
-        return;
-      }
-      if (action.kind === 'restore') {
-        const run = action.run;
-        action.run = null;
-        if (typeof run !== 'function') throw safeError('BACKUP_KEY_CONFIRM_UNAVAILABLE', 500);
-        let result;
-        try { result = await run({ request: action.request, grant }); }
-        finally { grant = null; }
-        if (!current(requestGeneration) || pending !== action) return;
-        closeAfterAction({ restoreFocus: false });
-        busy = false;
-        action.resolve(result);
-        return;
-      }
+      await dispatchConfirmedAction(action, grant, actionSignal, requestGeneration);
+      grant = null;
     } catch (error) {
       if (actionSignal.aborted || pending !== action || !current(requestGeneration)) return;
       const message = error?.safeCopy === true
@@ -460,7 +478,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   function renderActions() {
     el.actions.replaceChildren();
     const ownerAllowed = allowed();
-    const actionable = freshness === 'fresh' && status && ownerAllowed && !loading && !busy && !pending;
+    const actionable = ports.isExperimentalEnabled() && freshness === 'fresh' && status && ownerAllowed && !loading && !busy && !pending;
     if (!ownerAllowed || !status || !actionable) return;
     if (status.state === 'not-initialized') {
       button(d, el.actions, 'Initialize protected key storage', 'btn primary', event => {
@@ -553,7 +571,12 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
 
   function render() {
     if (!el.root) return;
-    if (el.root.hidden === allowed()) el.root.hidden = !allowed();
+    const show = allowed() && (ports.isExperimentalEnabled() || busy || Boolean(pending));
+    if (el.root.hidden === show) el.root.hidden = !show;
+    const confirmationOnly = !ports.isExperimentalEnabled() && pending?.kind === 'restore';
+    for (const item of el.root.children) {
+      if (item !== el.confirmation && item.hidden !== confirmationOnly) item.hidden = confirmationOnly;
+    }
     el.root.setAttribute('aria-busy', String(loading || busy));
     el.refresh.disabled = !allowed() || loading || busy || Boolean(pending);
     el.status.textContent = statusMessage({ allowed: allowed(), loading, freshness, status, notice });
@@ -565,8 +588,8 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     }
   }
 
-  async function refresh() {
-    if ((!allowed() && !restoreAllowed()) || loading || busy || pending) return null;
+  async function refresh({ settling = false } = {}) {
+    if (!surfaceAllowed() || !authorityVerified() || (!settling && !restoreAllowed()) || loading || busy || pending) return null;
     statusController?.abort();
     const controller = new AbortController();
     statusController = controller;
@@ -610,10 +633,10 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     const nextIdentity = access.identity();
     if (nextIdentity !== scopeIdentity) { scopeIdentity = nextIdentity; reset(); }
     render();
-    const nextActive = allowed() && access.active();
+    const nextActive = (allowed() || restoreAllowed()) && access.active();
     if (surfaceActive && !nextActive) reset();
     surfaceActive = nextActive;
-    if (nextActive && freshness === 'idle' && !loading) void refresh();
+    if (nextActive && ports.isExperimentalEnabled() && freshness === 'idle' && !loading) void refresh();
   }
 
   function reset() {
@@ -656,7 +679,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run }) {
-    if (!restoreAllowed() || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
+    if (!restoreAllowed() || !authorityVerified() || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
         || !DIGEST.test(sourceSha256 || '') || !['preview', 'apply'].includes(phase)
         || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || pending || busy) {
       return Promise.reject(Object.assign(new Error('Fresh Owner confirmation is unavailable. Re-enter the material and try again.'), { safeCopy: true }));
@@ -698,5 +721,6 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   return Object.freeze({ bind, refresh, reset, sync, getManagedSelection,
     getManagedSelectionSummary, getManagedRestoreSelections, confirmRestoreMaterial,
     cancelRestoreMaterial,
+    get active() { return busy || Boolean(pending); },
     get status() { return allowed() && scopeIdentity === access.identity() && freshness === 'fresh' ? status : null; } });
 }

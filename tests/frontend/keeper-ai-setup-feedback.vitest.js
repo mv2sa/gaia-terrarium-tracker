@@ -41,7 +41,7 @@ describe('Keeper saved choices and retest feedback', () => {
     }) });
     ports = { api, isAuthenticated: () => true, isOwner: () => true, isDemo: () => false, getContextKey: () => key,
       configurationChanged: vi.fn(), showConfirmDialog: vi.fn(), showToast: vi.fn() };
-    ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
+    ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document }, actions: {} };
     bindKeeperSettings(ctx, ports, { signal: controller.signal });
   });
   afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -58,6 +58,29 @@ describe('Keeper saved choices and retest feedback', () => {
     await loadKeeperSettings(ctx);
     expect(el('keeper-enabled').disabled).toBe(false);
     expect(requests.some(request => request.url.endsWith('/models') && request.method === 'POST')).toBe(false);
+  });
+
+  it.each([false, null])('keeps unsent key and consent drafts when Keeper visibility becomes %s during confirmation', async decision => {
+    Object.assign(data, { configured: false, model: null, model_name: null });
+    const confirmation = deferred();
+    ports.showConfirmDialog.mockReturnValue(confirmation.promise);
+    await loadKeeperSettings(ctx);
+    const keyField = el('keeper-api-key'), consent = el('keeper-key-consent');
+    keyField.value = 'synthetic-unsent-key';
+    consent.checked = true;
+    el('keeper-key-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(ports.showConfirmDialog).toHaveBeenCalledOnce();
+    ctx.state.experimentalFeatures.features.keeper_ai = decision;
+    confirmation.resolve(true);
+    await settle();
+
+    expect(requests.filter(request => request.method !== 'GET')).toEqual([]);
+    expect(keyField.value).toBe('synthetic-unsent-key');
+    expect(consent.checked).toBe(true);
+    expect(el('keeper-key-error').hidden).toBe(false);
+    expect(el('keeper-key-error').textContent).toContain('Key not sent. Keeper AI visibility is off or unverified.');
+    expect(el('keeper-key-error').textContent).not.toContain(keyField.value);
   });
 
   it.each(['REQUEST_TIMEOUT', 'TIMEOUT'])('shows %s beside the care test without success, migration advice, or a retry', async code => {
@@ -288,7 +311,7 @@ describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
     document.getElementById('keeper-ai-settings-section').hidden = false;
     document.getElementById('keeper-settings-controls').hidden = false;
-    ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document } };
+    ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document } };
   });
 
   afterEach(() => {

@@ -7,8 +7,8 @@ import { setupReportsTestContext, teardownReportsTestContext, snapshot, deferred
 
 let ctx, controller, changed, invalidated, busy;
 beforeEach(async () => {
-  ({ ctx, controller } = setupReportsTestContext());
-  ctx.state.experimentalFeatures = { status: 'on', enabled: true };
+  ({ ctx, controller } = setupReportsTestContext({ auth: { enabled: true, authenticated: true, role: 'owner', userId: 'synthetic-verified-owner' } }));
+  ctx.state.experimentalFeatures = { features: { keeper_ai: true } };
   document.getElementById('keeper-review').hidden = false;
   for (let i = 0; i < 5; i++) await Promise.resolve();
   changed = vi.fn(); invalidated = vi.fn(); busy = false;

@@ -320,6 +320,18 @@
 
 .resident-card-archived .resident-card-header {
   margin-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.resident-card-archived .resident-card-title {
+  display: block;
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resident-card-archived .resident-archived-actions {
+  margin-inline-start: auto;
 }
 
 .resident-archived-species {

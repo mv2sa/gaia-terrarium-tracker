@@ -1,15 +1,161 @@
 ---
 project: "Experimental Features"
 description: "Default-off, install-wide visibility for unproven features."
-status: paused
+status: active
 availability: "current"
-availability_note: "Default-off implementation is merged in #1101; production deployment and activation remain separately authorized."
-current: "#1101 merged; default-off visibility, picker, lightbox correction and C12-a preparation are in master."
-next: "Await separate target-bound deployment/Owner acceptance; C12 target execution and C20 operations remain held."
-updated: "2026-11-16"
+availability_note: "The default-off master switch is merged; independent switches and #1110 are in one combined qualification candidate."
+current: "The combined feature candidate is rebased onto the merged native CI fix; approved application and visual bytes are unchanged."
+next: "Pass exact full CI and independent source review, then merge and prepare the reviewed app-only rollout."
+updated: "2026-11-20"
 ---
 
 # Project Experimental Features
+
+## Independent switches follow-up (2026-11-19)
+
+Replace the former master switch with separately saved Keeper AI and Backup & Restore (Blue Whale)
+switches. The Owner chose to keep both visible on upgrade from legacy On; legacy Off and new installs
+stay off. The [feature contract](../features/experimental-features.md) owns the keyed API and safe
+transition behavior. This is a browser visibility change, not new API authorization, provider
+enablement, job admission or authority for offline Blue Whale tooling.
+
+The parent owns the contract and candidate. Separate backend, browser UI and fixture lanes own
+non-overlapping source. The isolated base `24ebcb64` passed all 70 cases in the six focused backend,
+authorization, auth-data exclusion and C20 source-descendant suites before implementation.
+
+| Step | Evidence / next action |
+| --- | --- |
+| EXF-06 Independent decisions | Exercise legacy and fresh state, both mixed states, one-feature updates, request suppression, roles and exact-job recovery. |
+| EXF-07 Visual checkpoint | Independently review actual desktop, narrow and enlarged-text captures; obtain Owner screenshot confirmation before `ci:all` or merge. |
+| EXF-08 Source delivery | Qualify one exact integrated candidate and obtain independent exact-head review before delivery. No deploy, live flag change, provider call, C12 or C20 operation is admitted. |
+
+The parent passes 75 focused backend cases and measures 100% in both changed modules. A synthetic
+mixed state written by the new service is refused without modification by the pinned prior service.
+The initial browser slice passes 78 focused frontend cases, build, bundle, design and five native
+Chromium scenarios. Independent visual review approves the split controls and recovery capture;
+actual desktop and phone screenshots are sent for Owner confirmation. Goldens remain unchanged.
+
+Initial structural preflight still refuses two unused exports and the backup-key submit-function
+size. Independent source review requires focused corrections for stale foreground admission, staged
+restore on Back/Forward, managed-key lookup during exact-job recovery, settled destination-source
+preparation, and Keeper key draft preservation. These are not accepted by green happy-path tests.
+Affected paths need independent delta review and replay before a full gate. No receipt or merge is
+claimed.
+
+The first parent browser replay passes the five split-toggle cases and two Arcadia cases. Eight
+dependent cases refuse: six fixture opt-in/identity mismatches and two managed exports with
+`BACKUP_EXPORT_FAILED`. A pinned-source control reproduces `BACKUP_ENCRYPTION_UNAVAILABLE` with the
+borrowed dependency tree; all 65 relevant tests pass with a matching lockfile install that includes
+the required ZIP codec. This corrects the test input, not the exporter. The enclosing tool deadline
+interrupts Evergreen; the parent verifies and drains its orphaned synthetic server without touching
+other operations or deleting the failed evidence.
+
+The integrated repair passes 76 backend and 288 frontend cases, build, bundle, design, complexity,
+dead-code and test hygiene. Real foreground checks fence unverified actions, queued saves retain
+their request, and Keeper key consent retains fields if visibility changed. Restore readback uses
+the actual encrypted-status DTO and exact job/hash; the managed-key workflow stays hidden until
+needed for fresh confirmation. Independent delta review and the new native replay are still owed.
+
+With lockfile-matched dependencies the next native replay passes all six split journeys, both real
+managed-backup journeys, two Arcadia, 15 Evergreen and 13 Evergreen visual cases. The three Owner
+preview images are byte-identical to their fresh captures. Five remaining smoke failures trace to
+test auth DTO shape or a route matcher missing its enclosure query; correct the fixtures, not the
+authority proof. The style-guide-only comparison delta reproduces against a passing pinned control;
+six inspected PNGs are synchronized without changing capture thresholds, and all seven focused
+comparisons pass in normal mode. This is not a full visual or release receipt.
+
+The final frontend correction separates verified foreground scope from flag readiness. Cached
+pre-suspension replies cannot reopen actions, and a raw uploaded recovery job can load key choices
+on explicit selection without any new encryption marker. Separate just-in-time recovery dispatch
+checks do not cancel already authorized server work. The shared heavy-run lease is held by another
+verified worktree; toolset preparation was not started. Owner screenshot confirmation and full
+candidate evidence remain outstanding.
+
+Independent review approves the recovery delta after exact staged-to-protected pointer handoff,
+resumable cold status/preview and verified routing of a protected fallback away from ordinary
+Cancel. If protected pointer storage is refused, the old pointer survives; the verified job scope
+still leads to the protected rollback confirmation. The scoped candidate passes 217 frontend
+cases, lint, hygiene, complexity, dead-code, build and bundle. The prior normal visual run passes
+91 cases and all 237 comparisons with no update mode. The full frontend and affected Chromium
+replay for the final delta remain in progress; no full-CI receipt is claimed.
+
+The final integrated source passes all **4,097 frontend tests**, all six split journeys, all eight
+previously affected smoke scenarios, 15 Evergreen browser cases and 13 Evergreen visual cases
+(all 12 comparisons). The 76 focused backend cases and unchanged authorization/C20 proofs pass.
+All three independently reviewed Owner preview PNGs match the final Chromium captures byte for
+byte. The isolated candidate remains uncommitted at `24ebcb64`, still the observed remote master
+base. Source delivery is paused for Owner screenshot confirmation and the occupied shared validation
+lease; the strict toolset and canonical hooks remain to be prepared when admission clears. No full
+CI, commit, push, merge, production setting change or deployment has been performed for this slice.
+
+During screenshot review, the Owner approves removing the dedicated check buttons from both rows.
+An unconfirmed save now calls for one short inline message, “Couldn’t confirm the change. Reload to
+check.” Reload reads rather than resends; unaffected work, verified-scope checks and unrelated
+settings retain their prior behavior. The revised actual screenshots still require confirmation
+before full CI or merge.
+
+The simpler feedback passes 51 focused frontend cases, build, HTML drift, design, hygiene and
+the targeted Chromium save-and-reload journey. Independent review approves the actual revised
+screenshot, and the Owner confirms it before directing a pause before full CI and merge. All six
+toggle browser cases in the already-launched replay pass; its failure-state PNG matches the
+approved image byte for byte. The targeted Style Guide run passes five cases and reports five
+snapshot mismatches. Captures are retained and no baselines were updated after the pause. No full
+gate, commit, push, merge or deployment was started. Read-only preflight sees remote master at
+`af3c6739`, ahead of the candidate's `24ebcb64` base. On resume, reconcile that base and review
+the visual differences before preparing the final gate.
+
+### Combined delivery with archived-resident actions (#1110)
+
+The Owner supersedes the earlier source holds for one combined candidate, full CI, reviewed merge
+and app-only deployment. The two approved, uncommitted source trees are retained. The receiving
+worktree verifies their unchanged `24ebcb64` inputs, imports non-overlapping source on `af3c6739`
+and regenerates shared HTML, CSS and project index. Neither the prior focused suites nor the
+separate visual approvals constitute acceptance of the combined tree. Resolve affected snapshot
+comparisons without changing thresholds, review the exact result, and run the complete local gate
+once on the freeze. This does not admit live flag activation, provider qualification, migration,
+hardware, key/data actions, C12 or C20. Deployment remains bound to its fresh reviewed image-only
+plan, with verified rollback inputs and separate Owner acceptance of the deployed app.
+
+The combined diagnostics pass 86 backend, 110 frontend and 21 Chromium cases, including archived
+actions at 390, 768 and 1280 px and at 200% phone text. The experimental failure-state
+capture still matches the approved screenshot byte for byte. Five existing Style Guide mismatches
+reproduce the toggle-only captures exactly. A separate desktop case timed out during concurrent
+toolset provisioning and passes its isolated replay in 22.5 seconds at the same deadline. The
+controlled toolset and canonical hooks are provisioned; focused results do not authorize delivery.
+
+Independent rendered review approves the five affected snapshots. Only those reviewed images are
+replaced, with each source capture checked byte for byte; the reviewed mobile care baseline is
+unchanged. The combined freeze requires a normal-mode focused replay, then the exact full gate. No
+test case, comparison threshold, browser deadline or acceptance condition is weakened.
+
+The first full run on `d22deeb4` failed in disk-dependent Node and Reports validation. After
+Owner-approved verified archival of two unused retired toolsets, the unchanged tree passes all
+23,686 executed Jest cases and all six Reports liveness cases, then fails two Keeper smoke cases
+that assumed Backup & Restore remained visible while its own switch was Off. The bounded test
+correction asserts retained Support & Diagnostics, hidden Backup & Restore, and no protected
+requests; an unknown scope also keeps Keeper setup hidden. Both targeted cases pass. Product code
+and reviewed captures are unchanged by this correction; exact full acceptance is still required.
+
+A later unchanged full run passed Reports liveness but all three native closeout scenarios
+refused at source preparation, before any child started. The delivery lane remained frozen until
+PR #1118 fixed the shared test fixture:
+disposed historical filesystem readers now delegate to the underlying reader instead of returning
+historical bytes during source capture. With the Owner's approval, the combined change rebases onto
+verified `origin/master` `ec0d5579`. All approved application, test and visual changes retain their
+prior bytes; the tracker index regenerates from the new base. The pipeline fix's receipt does not
+qualify this feature candidate, and the app-only rollout still requires its reviewed target plan.
+
+The rebased gate passed native closeout, Reports, and browser behavior but reproduced one mobile
+EX03 screenshot mismatch. The Settings example above the capture changed its fractional document
+position; the captured section's HTML, computed styles, and relative geometry matched the base.
+Replaying the measured base position with the existing test-only capture helper passed the unchanged
+comparison. Retain the golden and threshold, and verify the adjusted capture in the complete gate.
+
+The next run reached the final 390px toggle assertions, then exhausted the smoke test's 60-second
+budget during browser cleanup. The toggle journey still exercises all four states and saved PUTs in
+one session. A separate interrupted-restore journey starts with both controls and saved flags off;
+it retains the original exact-job request and recovery assertions at every viewport. Both tests keep
+the original deadline and require the complete gate; no product behavior or baseline changes.
 
 ## Objective and authority
 

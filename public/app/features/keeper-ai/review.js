@@ -6,7 +6,7 @@ import { clientContractError } from './api.js';
 import { actionViewport, finishReviewProgress, placeReviewFeedback, renderReviewError, revealReviewFeedback, stillAtAction } from './review-feedback.js';
 import { publishKeeperTurn } from './review-turn.js';
 import { reloadPreparationReport, renderPreparationError } from './preparation-feedback.js';
-import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 
 const PRESETS = Object.freeze({ overview: 'Find meaningful patterns and connections in this saved report, explain the supporting facts and evidence limits, and point out what I might have overlooked. Do not invent statistics or assume causes.',
   changed: 'What changed in this report? Connect recorded trends and changes only where this saved snapshot supports them.',
@@ -29,7 +29,7 @@ const context = ctx => view(ctx).ports.getReportContext();
 const identity = value => [value.epoch, value.scopeId, value.blocked, value.demo].join('|');
 const authority = ctx => context(ctx).demo || view(ctx).ports.canUseProvider() === true;
 const allowed = ctx => authority(ctx);
-const canStart = ctx => experimentalFeaturesEnabled(ctx) && authority(ctx);
+const canStart = ctx => experimentalFeatureEnabled(ctx, 'keeper_ai') && authority(ctx);
 const authorizationFailure = error => [401, 403].includes(error?.status)
   || /^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED|FORBIDDEN|UNAUTHORIZED)$/.test(String(error?.code || ''));
 const contextFailure = error => error?.status === 410 || /EXPIRED|CONTEXT|SNAPSHOT|STALE|NOT_FOUND/.test(String(error?.code || ''));
@@ -82,12 +82,26 @@ function ready(ctx) {
   return canStart(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && s?.configured && s.validated && s.enabled && s.usage?.calls < s.daily_limit));
 }
 
+const hasQuestionDraft = ctx => Boolean(node(ctx, 'keeper-question')?.value.trim() || node(ctx, 'keeper-followup')?.value.trim());
+
+export function keeperReviewHasWork(ctx) {
+  const v = view(ctx);
+  return Boolean(v?.busy || v?.prepared || v?.statusRequest || v?.preparationReload || hasQuestionDraft(ctx));
+}
+
+export function syncKeeperReviewAdmission(ctx) {
+  if (!view(ctx)?.ports || !node(ctx, 'keeper-review')) return;
+  renderKeeperAvailability(ctx);
+  renderSendAvailability(ctx);
+}
+
 function renderKeeperAvailability(ctx) {
   const v = view(ctx);
   if (!v?.ports || !node(ctx, 'keeper-review')) return;
   const c = context(ctx);
   setMessage(ctx, 'keeper-availability', [v.snapshotNotice, reviewAvailability(c, v.status, allowed(ctx))].filter(Boolean).join(' '));
-  node(ctx, 'keeper-prepare-form').hidden = !ready(ctx) || Boolean(v.prepared);
+  const showPausedDraft = allowed(ctx) && !experimentalFeatureEnabled(ctx, 'keeper_ai') && (v.busy || hasQuestionDraft(ctx));
+  node(ctx, 'keeper-prepare-form').hidden = (!ready(ctx) && !showPausedDraft) || Boolean(v.prepared);
   const report = c.snapshot?.report;
   setMessage(ctx, 'keeper-pinned', report ? `Using ${report.scope.name} · ${report.period.startDate} – ${report.period.endDate} · ${report.period.timezone} · ${c.demo ? 'synthetic snapshot' : `saved ${c.snapshot.saved_at}`}. The controls above do not change this snapshot.` : '');
 }
@@ -159,7 +173,7 @@ export async function enterKeeperReview(ctx) {
   if (!v?.ports || !node(ctx, 'keeper-review')) return;
   if (!ensureAccess(ctx)) return;
   renderKeeperAvailability(ctx);
-  if (!canStart(ctx) && !v.statusRequest) return;
+  if (!canStart(ctx)) return;
   if (context(ctx).demo) return;
   const contextKey = statusContext(ctx);
   if (v.statusRequest?.contextKey === contextKey && !v.statusRequest.controller.signal.aborted) return v.statusRequest.promise;
@@ -196,14 +210,21 @@ export async function enterKeeperReview(ctx) {
   return request.promise;
 }
 
+function renderSendAvailability(ctx) {
+  const v = view(ctx);
+  const blocked = v.busy || !canStart(ctx);
+  node(ctx, 'keeper-prepare').disabled = blocked;
+  node(ctx, 'keeper-generate').disabled = blocked || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
+  // `remaining` is null when the server sets no question cap; only a legacy server's explicit 0 stops follow-ups.
+  node(ctx, 'keeper-send-followup').disabled = blocked || v.sendBlocked || v.remaining === 0;
+}
+
 function setBusy(ctx, busy, message = '') {
   const v = view(ctx);
   v.busy = busy;
   node(ctx, 'keeper-review').setAttribute('aria-busy', String(busy));
-  for (const id of ['keeper-prepare', 'keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
-  node(ctx, 'keeper-generate').disabled = busy || !canStart(ctx) || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
-  // `remaining` is null when the server sets no question cap; only a legacy server's explicit 0 stops follow-ups.
-  node(ctx, 'keeper-send-followup').disabled = busy || !canStart(ctx) || v.sendBlocked || v.remaining === 0;
+  for (const id of ['keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
+  renderSendAvailability(ctx);
   setMessage(ctx, 'keeper-working', message);
   for (const [action, id] of [['prepare', 'keeper-prepare'], ['initial', 'keeper-generate'], ['followup', 'keeper-send-followup']]) node(ctx, id).setAttribute('aria-busy', String(busy && v.activeAction === action));
   node(ctx, 'keeper-followup-form').setAttribute('aria-busy', String(busy && v.activeAction === 'followup'));

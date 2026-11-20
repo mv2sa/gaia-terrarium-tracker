@@ -63,7 +63,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
     // Keeper AI smoke journeys explicitly opt into the install-wide reveal gate;
     // production remains default-off and the experimental-feature smoke spec
     // owns the off/on/error coverage.
-    if (url.pathname === '/api/experimental-features') return json({ enabled: true });
+    if (url.pathname === '/api/experimental-features') return json({ features: { keeper_ai: true, blue_whale: false } });
     if (url.pathname.startsWith('/api/keeper-ai')) {
       const body = request.postDataJSON();
       requests.push({ path: url.pathname, scope: url.searchParams.get('terrarium'), method: request.method(), body });

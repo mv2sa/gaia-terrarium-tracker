@@ -245,3 +245,89 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     expect(await (await context.request.get(`/api/caretaker-note?terrarium=${terrarium}&date=${date}`)).json()).toEqual(general); expect(errors).toEqual([]);
   });
 }
+
+async function residentCardGeometry(card) {
+  return card.evaluate(node => {
+    const box = selector => {
+      const { left, right, top, bottom, width, height } = node.querySelector(selector).getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    const header = node.querySelector('.resident-card-header');
+    return {
+      measurements: box('[data-resident-weights]'), notes: box('[data-resident-notes]'),
+      archive: node.querySelector('.resident-archive') ? box('.resident-archive') : null,
+      content: box('.resident-card-header'), headerOverflow: header.scrollWidth - header.clientWidth
+    };
+  });
+}
+
+for (const [width, height, textScale] of [[390, 844, 1], [390, 844, 2], [768, 1024, 1], [1280, 900, 1]]) {
+  test(`archived resident actions match the active layout at ${width}px and ${textScale * 100}% text`, async ({}, info) => {
+    const id = 'willow', name = 'Willow of the Silver Fern and Moss Hollow';
+    const epoch = async () => (await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json()).data.context_epoch;
+    const created = await context.request.post(`/api/residents?terrarium=${terrarium}`, { data: {
+      operation_id: randomUUID(), expected_context_epoch: await epoch(), resident: { id, name, species: 'Synthetic species' }, arrival_date: date
+    } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const archived = await context.request.post(`/api/residents/${id}/archive?terrarium=${terrarium}`, { data: {
+      operation_id: randomUUID(), expected_context_epoch: await epoch(), reason: 'rehomed', departure_date: '2026-01-04'
+    } });
+    expect(archived.ok(), await archived.text()).toBe(true);
+
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, textScale);
+    await expect(page.locator('html')).toHaveCSS('font-size', `${textScale * 16}px`);
+
+    const activeCard = page.locator('#resident-roster .resident-card[data-resident-id="fern"]');
+    const archivedCard = page.locator(`#resident-roster-archived .resident-card[data-resident-id="${id}"]`);
+    const archivedHeader = archivedCard.locator('.resident-card-header');
+    await expect(archivedHeader.locator('.resident-card-title')).toContainText(name);
+    await expect(archivedHeader.getByRole('button', { name: 'Legacy profile' })).toBeVisible();
+    await expect(archivedHeader.getByRole('button', { name: 'Reactivate' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const active = await residentCardGeometry(activeCard);
+    const history = await residentCardGeometry(archivedCard);
+    await info.attach('resident-card-geometry', { body: JSON.stringify({ width, textScale, active, archived: history }), contentType: 'application/json' });
+
+    for (const action of ['measurements', 'notes']) {
+      expect(history[action].width, `archived ${action} width`).toBeCloseTo(active[action].width, 1);
+      expect(history[action].left, `archived ${action} alignment`).toBeCloseTo(active[action].left, 1);
+      expect(history[action].height, `archived ${action} target height`).toBeGreaterThanOrEqual(44);
+      expect(history[action].width, `archived ${action} target width`).toBeGreaterThanOrEqual(44);
+    }
+    const activeGap = active.notes.top - active.measurements.bottom;
+    expect(activeGap).toBeGreaterThan(0);
+    expect(history.notes.top - history.measurements.bottom, 'archived action gap').toBeCloseTo(activeGap, 1);
+    expect(history.headerOverflow, 'long archived name and header controls fit').toBeLessThanOrEqual(0);
+    if (width <= 600) {
+      for (const card of [history, active]) {
+        expect(card.measurements.width).toBeCloseTo(card.content.width, 1);
+        expect(card.notes.width).toBeCloseTo(card.content.width, 1);
+      }
+      expect(active.archive.width).toBeCloseTo(active.content.width, 1);
+      expect(active.archive.top).toBeGreaterThan(active.notes.bottom);
+    } else {
+      expect(active.notes.width).toBeLessThan(active.measurements.width);
+      expect(active.archive.top).toBeCloseTo(active.notes.top, 1);
+      expect(active.archive.right).toBeCloseTo(active.content.right, 1);
+    }
+
+    const measurements = archivedCard.getByRole('button', { name: `Measurements for archived resident ${name}`, exact: true });
+    const notes = archivedCard.getByRole('button', { name: `Notes for ${name}`, exact: true });
+    await measurements.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#weight-title')).toHaveText(`Measurements: ${name}`);
+    await page.keyboard.press('Escape');
+    await expect(measurements).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(notes).toBeFocused();
+    await expect(notes).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#notes-title')).toHaveText(`Notes: ${name}`);
+    await page.keyboard.press('Escape');
+    await expect(notes).toBeFocused();
+  });
+}

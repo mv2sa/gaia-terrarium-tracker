@@ -1,4 +1,4 @@
-import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 export const providerDisplayName = id => id === 'openai' ? 'OpenAI' : 'Google';
 
 const CARE_VALIDATION_LABELS = new Map([
@@ -25,7 +25,7 @@ export function renderProviderSettings(ctx) {
   select.value = s.provider || 'google';
   const active = s.envelope?.provider || 'google';
   const name = providerDisplayName(s.provider);
-  const blocked = Boolean(s.busy || s.keyConfirmation || !s.data || !s.ports.isOwner() || !s.ports.isAuthenticated() || s.ports.isDemo() || !experimentalFeaturesEnabled(ctx));
+  const blocked = Boolean(s.busy || s.keyConfirmation || !s.data || !s.ports.isOwner() || !s.ports.isAuthenticated() || s.ports.isDemo() || !experimentalFeatureEnabled(ctx, 'keeper_ai'));
   select.disabled = blocked;
   doc.getElementById('keeper-provider-state').textContent = `Active provider: ${providerDisplayName(active)}. ${['google', 'openai'].map(id => `${providerDisplayName(id)} key: ${s.envelope?.providers?.[id]?.configured === true || (!s.envelope?.providers && id === 'google' && s.envelope?.configured) ? 'saved' : 'not connected'}`).join(' · ')}. No automatic fallback.`;
   const activate = doc.getElementById('keeper-activate-provider');

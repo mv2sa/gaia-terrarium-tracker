@@ -103,7 +103,8 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     openImageLightbox = vi.fn();
     appState.activeTerrarium = 'gaia';
     appState.demoModeActive = false;
-    appState.experimentalFeatures = { status: 'on', enabled: true };
+    appState.experimentalFeatures = { features: { blue_whale: true } };
+    appState.auth = { role: 'owner' };
     appState.currentBaseline = {
       context_epoch: EPOCH,
       primary_resident_id: null,

@@ -41,11 +41,16 @@ for (const [name, authStatus] of [['auth-disabled display Owner', { enabled: fal
     await expect(page.locator('#keeper-recheck')).toHaveCount(0);
     await page.locator('[data-tab="tab-settings"]').click();
     await page.locator('#settings-subpage-chip-data-support').click();
-    await expect(page.locator('#restore-mode')).toBeVisible();
+    await expect(page.locator('#support-diagnostics-section')).toBeVisible();
+    await expect(page.locator('#restore-mode')).toBeHidden();
     await expect(page.locator('#keeper-settings-controls')).toBeHidden();
-    await openKeeperSettings(page);
-    await expect(page.locator('#keeper-settings-status')).toContainText('requires a signed-in Owner');
-    await page.locator('#keeper-settings-retry').click();
+    if (authStatus.enabled === false) {
+      await openKeeperSettings(page);
+      await expect(page.locator('#keeper-settings-status')).toContainText('requires a signed-in Owner');
+      await page.locator('#keeper-settings-retry').click();
+    } else {
+      await expect(page.locator('#keeper-ai-settings-section')).toBeHidden();
+    }
     expect(f.requests).toEqual([]);
     expect(f.errors).toEqual([]);
   });

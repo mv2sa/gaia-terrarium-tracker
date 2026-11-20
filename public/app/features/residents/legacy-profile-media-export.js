@@ -15,7 +15,7 @@ import {
   protectedExportDisclosureSections
 } from '../data-protection.js';
 import { bindEvidenceMedia, mediaMarkup } from '../evidence/media.js';
-import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey } from '../../core/experimental-access.js';
 
 let activeCtx = null;
 let contextProvider = null;
@@ -65,6 +65,7 @@ const state = {
   mediaStatus: 'idle', // idle|loading|loaded|error
   media: [],
   exportStatus: 'idle', // idle|running|ready|failed
+  exportIdentity: null,
   exportJobId: null,
   exportError: null,
   // The job-progress summary as of the moment the export became ready, kept separately from the
@@ -111,6 +112,7 @@ export function resetLegacyProfileExportState() {
   state.mediaStatus = 'idle';
   state.media = [];
   state.exportStatus = 'idle';
+  state.exportIdentity = null;
   state.exportJobId = null;
   state.exportError = null;
   state.readySummary = null;
@@ -143,8 +145,8 @@ function mediaItemHtml(item) {
         slotLabel,
         `${residentName} ${slotLabel} identity reference photo`
       )}
-      <label class="legacy-profile-media-select">
-        <input type="checkbox" data-media-id="${escapeAttr(item.media_id)}" aria-label="${escapeAttr(`Include ${slotLabel} in protected export`)}">
+      <label class="legacy-profile-media-select"${exportEnabled() ? '' : ' hidden'}>
+        <input type="checkbox" data-media-id="${escapeAttr(item.media_id)}" aria-label="${escapeAttr(`Include ${slotLabel} in protected export`)}"${item.checked ? ' checked' : ''}>
         <span>${escapeHtml(slotLabel)}</span>
       </label>
     </div>`;
@@ -228,11 +230,34 @@ function setExportStatus(message) {
   if (el) el.textContent = message || '';
 }
 
+function exportEnabled() {
+  return activeCtx?.state?.auth?.role === 'owner' && experimentalFeatureEnabled(activeCtx, 'blue_whale');
+}
+
 function resetExportButton() {
   const btn = exportButton();
   if (!btn) return;
-  btn.disabled = false;
+  btn.disabled = !exportEnabled();
   btn.textContent = 'Create protected export';
+}
+
+export function legacyProtectedExportActive() {
+  return state.exportStatus === 'running' && state.exportIdentity === experimentalIdentityKey(activeCtx);
+}
+
+export function syncExperimentalLegacyExport() {
+  const section = document.querySelector('.legacy-profile-export-section');
+  if (!section) return;
+  const owner = activeCtx?.state?.auth?.role === 'owner' && experimentalIdentityEligible(activeCtx);
+  const enabled = exportEnabled();
+  const existing = owner && state.exportIdentity === experimentalIdentityKey(activeCtx);
+  section.hidden = !enabled && !existing;
+  const btn = exportButton();
+  if (btn) {
+    btn.hidden = !enabled;
+    btn.disabled = !enabled || legacyProtectedExportActive();
+  }
+  for (const label of mediaListEl()?.querySelectorAll('.legacy-profile-media-select') || []) label.hidden = !enabled;
 }
 
 function sleep(ms) {
@@ -244,13 +269,14 @@ function exportJobDone(job) {
 }
 
 async function pollExportJob(jobId, stillCurrent) {
-  for (;;) {
+  while (stillCurrent()) {
     const current = await fetchExportJob(jobId);
     if (!stillCurrent()) throw EXPORT_SUPERSEDED;
     setExportStatus(formatProtectedExportJobSummary(current));
     if (exportJobDone(current)) return current;
     await sleep(650);
   }
+  throw EXPORT_SUPERSEDED;
 }
 
 async function fetchExportJob(jobId) {
@@ -286,6 +312,7 @@ function markProtectedExportDownloadStarted() {
 async function runProtectedExport(mediaIds, terrariumId, residentId, residentName, stillCurrent) {
   const btn = exportButton();
   state.exportStatus = 'running';
+  state.exportIdentity = experimentalIdentityKey(activeCtx);
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Creating export…';
@@ -337,10 +364,11 @@ function focusSaveLegacyProfileButton() {
 }
 
 async function beginProtectedExport() {
-  if (!experimentalFeaturesEnabled(activeCtx)) {
-    setExportStatus('Experimental features are off. Protected export was not started.');
+  if (!exportEnabled()) {
+    setExportStatus('Backup & Restore visibility is off or unverified. Protected export was not started.');
     return;
   }
+  if (legacyProtectedExportActive()) return;
   const { dirty, terrariumId, residentId, residentName } = context();
   if (dirty) {
     setExportStatus(UNSAVED_PROFILE_EXPORT_MESSAGE);
@@ -354,7 +382,8 @@ async function beginProtectedExport() {
   // already proves this export has been superseded -- no separate terrarium/resident comparison
   // is needed on top of it.
   const myExportGeneration = exportGeneration;
-  const stillCurrent = () => myExportGeneration === exportGeneration;
+  const identity = experimentalIdentityKey(activeCtx);
+  const stillCurrent = () => myExportGeneration === exportGeneration && identity === experimentalIdentityKey(activeCtx);
   const mediaIds = selectedMediaIds(state.media);
   const confirmed = await showConfirmDialog({
     title: 'Create protected export?',
@@ -368,7 +397,7 @@ async function beginProtectedExport() {
     cancelLabel: 'Cancel',
     variant: 'danger'
   });
-  if (!confirmed || !stillCurrent()) return;
+  if (!confirmed || !stillCurrent() || !exportEnabled()) return;
   await runProtectedExport(mediaIds, terrariumId, residentId, residentName, stillCurrent);
 }
 
@@ -383,7 +412,7 @@ export function setupLegacyProfileMediaExportControls() {
   });
   body.addEventListener('change', event => {
     const checkbox = event.target.closest('[data-media-id]');
-    if (!checkbox) return;
+    if (!checkbox || !exportEnabled()) return;
     const item = state.media.find(candidate => candidate.media_id === checkbox.dataset.mediaId);
     if (item) item.checked = checkbox.checked;
   });

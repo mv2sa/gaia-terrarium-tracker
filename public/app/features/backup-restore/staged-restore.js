@@ -1,5 +1,6 @@
 import { requirePorts } from '../../core/ports.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
+import { experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
 import { stagedRestoreSummary, validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
 import { canonicalManagedSelection } from './owner-workflow-contract.js';
@@ -8,6 +9,9 @@ const STORAGE_KEY = 'terrarium_selective_restore_job_v2';
 const bindings = new WeakMap();
 const validJob = job => typeof job?.id === 'string' && Boolean(job.id) && /^[a-f0-9]{64}$/.test(job.sha256 || '');
 const validMode = mode => ['additive', 'overwrite'].includes(mode);
+const sameArchive = (left, right) => left?.id === right.id && left?.sha256 === right.sha256;
+const protectedArchive = job => job?.protected_scope === 'protected_resident_profile';
+const RECOVERY_AUTHORITY_UNAVAILABLE = 'The current account or Demo scope could not be verified. No restore material was sent. Check the same job and try again.';
 const COMPLETION_PENDING_MESSAGE = 'Restore files are applied, but completion is not recorded. Care entries remain paused. Finish this same restore to record completion.';
 const COMPLETION_UNVERIFIED_MESSAGE = 'Restore completion could not be verified. Care entries may remain paused. Refresh status before finishing this same archive.';
 const KEY_ACCOUNTING_WARNING = 'Managed key accounting is uncertain. The restored files remain applied; do not reapply them. Review key status separately.';
@@ -71,6 +75,8 @@ export function createStagedRestoreController(ctx, capabilities) {
   let requestController = null;
   let materialEpoch = ctx.state.evidenceEpoch || 0;
   let completionStatusUnverified = false;
+  let verifiedKeyJob = null;
+  let refreshOnReturn = false;
   const baseAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
     && !ctx.state.demoModeActive && ports.currentRole() === 'owner';
   const allowed = () => baseAllowed() && (ports.isExperimentalEnabled() || Boolean(model.busy) || active());
@@ -79,6 +85,32 @@ export function createStagedRestoreController(ctx, capabilities) {
   const active = () => Boolean(model.job && (completionPending() || !['applied', 'aborted'].includes(model.job.status)));
   const current = generation => allowed() && generation === model.generation && model.epoch === (ctx.state.evidenceEpoch || 0);
   const url = suffix => `/api/backup/restore/jobs/${encodeURIComponent(model.job.id)}${suffix}`;
+  const canStart = () => allowed() && (ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx));
+
+  function rememberJob(job) {
+    verifiedKeyJob = { id: job.id, sha256: job.sha256, epoch: model.epoch, identity: experimentalIdentityKey(ctx) };
+  }
+
+  function verifiedArchive() {
+    return verifiedKeyJob !== null && sameArchive(model.job, verifiedKeyJob)
+      && verifiedKeyJob.epoch === (ctx.state.evidenceEpoch || 0) && verifiedKeyJob.identity === experimentalIdentityKey(ctx);
+  }
+
+  function mayChooseRecoveryKey() {
+    return canStart() && verifiedArchive() && ['uploaded', 'previewed', 'interrupted'].includes(model.job.status);
+  }
+
+  function managedChoices() {
+    return ports.isExperimentalEnabled() || mayChooseRecoveryKey() ? ports.getManagedRestoreSelections() : [];
+  }
+
+  async function materialSourceChanged() {
+    syncMaterialFields();
+    if (materialSource() !== 'managed-key' || ports.isExperimentalEnabled() || !mayChooseRecoveryKey()
+      || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive() || managedChoices().length) return;
+    try { await ports.refreshKeyStatus(); } catch { /* No key was selected; choosing it again can retry. */ }
+    if (!disposed) syncMaterialFields();
+  }
 
   function materialSource() {
     return d.querySelector('[name="restore-material-source"]:checked')?.value || 'none';
@@ -91,7 +123,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (el.recoveryPanel) el.recoveryPanel.hidden = source !== 'recovery-file';
     if (el.managedKey) {
       const selected = el.managedKey.value;
-      const choices = ports.getManagedRestoreSelections();
+      const choices = managedChoices();
       const signature = choices.map(item => `${item.selection.keyId}:${item.selection.fingerprint}:${item.selection.expectedRevision}`).join('|');
       if (signature !== managedOptionsSignature) {
         managedOptionsSignature = signature;
@@ -160,7 +192,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       return { source, payload: { passphrase } };
     }
     if (source === 'managed-key') {
-      const choice = ports.getManagedRestoreSelections().find(item => item.selection.keyId === el.managedKey.value);
+      const choice = managedChoices().find(item => item.selection.keyId === el.managedKey.value);
       if (!choice) throw safeLocalError('Choose an available key generation. No other key or plaintext fallback will be tried.');
       const selection = choice.selection;
       let canonical;
@@ -205,7 +237,12 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   async function postRestoreAction(path, job, phase, mode, material, signal) {
+    const assertDispatch = () => {
+      if (signal.aborted || !canStart() || !sameArchive(model.job, job)) throw safeLocalError(RECOVERY_AUTHORITY_UNAVAILABLE);
+    };
+    assertDispatch();
     const send = async keyConfirmation => {
+      assertDispatch();
       const payload = { sha256: job.sha256, ...material.payload };
       if (phase === 'apply') payload.mode = mode;
       if (keyConfirmation) payload.keyConfirmation = keyConfirmation;
@@ -253,12 +290,13 @@ export function createStagedRestoreController(ctx, capabilities) {
     }
     const external = ctx.state.dataProtectionBusy && !model.busy;
     const protectedActive = ports.isProtectedActive();
-    const blocked = !allowed() || model.busy || external || protectedActive;
+    const blocked = !canStart() || model.busy || external || protectedActive;
     const stale = active() && model.epoch !== (ctx.state.evidenceEpoch || 0);
     const pending = completionPending();
     const inProgress = ['applying', 'aborting'].includes(model.job?.status);
     const reviewExisting = active() && !pending && !inProgress;
     const hasArchive = Boolean(el.file.files?.[0]);
+    el.file.closest('.data-protection-row')?.toggleAttribute('data-existing-restore', active() || model.busy);
     if ((pending || model.job?.status === 'interrupted') && validMode(model.job.mode)) el.mode.value = model.job.mode;
     el.preview.disabled = blocked || (active() ? !reviewExisting : !hasArchive);
     el.preview.textContent = reviewExisting ? (model.job?.status === 'interrupted' ? 'Review to prepare resume' : 'Review staged archive') : 'Preview archive';
@@ -267,7 +305,8 @@ export function createStagedRestoreController(ctx, capabilities) {
       : !model.preview || !['previewed', 'interrupted'].includes(model.job?.status));
     el.apply.textContent = pending ? 'Finish restore' : model.job?.status === 'interrupted' ? 'Resume restore' : 'Apply Restore';
     el.mode.disabled = blocked || pending || model.job?.status === 'interrupted' || model.preview?.archive_scope === 'keeper_continuity';
-    el.cancel.hidden = !active() || pending; el.cancel.disabled = blocked || pending || ['applying', 'aborting'].includes(model.job?.status);
+    el.cancel.hidden = !active() || pending || protectedArchive(model.job);
+    el.cancel.disabled = blocked || el.cancel.hidden || !verifiedArchive() || ['applying', 'aborting'].includes(model.job?.status);
     el.refresh.hidden = !active(); el.refresh.disabled = blocked;
     el.file.disabled = blocked || active();
     el.materialFields.disabled = blocked;
@@ -312,6 +351,8 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (model.busy) ctx.state.dataProtectionBusy = false;
     model.busy = false; model.preview = null; model.job = null;
     completionStatusUnverified = false;
+    verifiedKeyJob = null;
+    refreshOnReturn = false;
     model.epoch = ctx.state.evidenceEpoch || 0;
     materialEpoch = model.epoch;
     clearMaterialInputs();
@@ -337,6 +378,16 @@ export function createStagedRestoreController(ctx, capabilities) {
       : `${message}\n\nThe same staged archive remains available. ${replayCopy}`;
   }
 
+  async function handoffProtectedResult(result, generation, actorIdentity) {
+    const handoffCurrent = () => current(generation) && sameArchive(model.job, result) && experimentalIdentityKey(ctx) === actorIdentity;
+    if (!handoffCurrent()) return;
+    const adopted = await ports.adoptProtectedJob(result, { current: handoffCurrent });
+    if (!handoffCurrent() || adopted?.accepted !== true) return;
+    model.job = null;
+    model.preview = null;
+    if (adopted.pointerStored) persist();
+  }
+
   async function preview() {
     const focusTarget = d.activeElement === el.preview ? el.preview : null;
     render();
@@ -346,6 +397,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (!existing && !file) return;
     const generation = ++model.generation;
     model.epoch = ctx.state.evidenceEpoch || 0;
+    const actorIdentity = experimentalIdentityKey(ctx);
     materialEpoch = model.epoch;
     const controller = beginRequest();
     let material = null;
@@ -361,7 +413,7 @@ export function createStagedRestoreController(ctx, capabilities) {
         const uploaded = await request('/api/backup/restore/jobs', { method: 'POST', body: form, signal: controller.signal });
         if (!current(generation) || el.file.files?.[0] !== file) return;
         if (!validJob(uploaded)) throw safeLocalError('The staged archive confirmation could not be verified. Choose the archive and preview again.');
-        model.job = uploaded; job = uploaded; persist();
+        model.job = uploaded; job = uploaded; rememberJob(uploaded); persist();
       }
       if (!validJob(job)) throw safeLocalError('The staged archive confirmation could not be verified. Refresh status before continuing.');
       material = await captureMaterial('preview', job);
@@ -379,11 +431,11 @@ export function createStagedRestoreController(ctx, capabilities) {
       verifiedPreview(result.preview);
       if (result.preview.archive_scope === 'protected_resident_profile') {
         restoreFocus = null;
-        model.job = null; persist();
-        await ports.adoptProtectedJob(result);
+        await handoffProtectedResult(result, generation, actorIdentity);
         return;
       }
       model.job = { ...job, ...result, ...(validMode(job.mode) ? { mode: job.mode } : {}) };
+      rememberJob(model.job);
       if (restoreFocus) restoreFocus.job = model.job;
       model.preview = result.preview;
       el.output.textContent = stagedRestoreSummary(result.preview);
@@ -404,10 +456,12 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   async function refresh() {
-    if (!allowed() || !model.job || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive()) return;
+    if (!canStart() || !model.job || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive()) return;
+    verifiedKeyJob = null;
     model.epoch = ctx.state.evidenceEpoch || 0;
     materialEpoch = model.epoch;
     const generation = ++model.generation;
+    const actorIdentity = experimentalIdentityKey(ctx);
     const controller = beginRequest();
     busy(true);
     try {
@@ -427,8 +481,9 @@ export function createStagedRestoreController(ctx, capabilities) {
         ...(pending ? { completion_pending: true } : {}) };
       if (status.status !== 'applied') delete model.job.completion_pending;
       showKeyAccountingWarning(keyWarning);
-      if (keyWarning) {
+      if (keyWarning && canStart()) {
         try { await ports.refreshKeyStatus(); } catch { /* Keep the restore and key warnings visible. */ }
+        if (!current(generation) || model.job?.id !== status.id || model.job?.sha256 !== status.sha256) return;
       }
       const hasCompletionMarker = status.completion_pending !== undefined;
       const malformedCompletionMarker = status.status === 'applied' && hasCompletionMarker && typeof status.completion_pending !== 'boolean';
@@ -442,8 +497,14 @@ export function createStagedRestoreController(ctx, capabilities) {
       completionStatusUnverified = status.status === 'applied'
         ? !hasCompletionMarker && completionStatusUnverified
         : false;
+      rememberJob(model.job);
       persist();
       model.preview = null;
+      if (protectedArchive(model.job) && status.status === 'interrupted') {
+        el.output.textContent = 'This protected restore is interrupted. Use protected recovery to review its status or roll it back.';
+        await handoffProtectedResult(model.job, generation, actorIdentity);
+        return;
+      }
       if (!active()) {
         el.output.textContent = status.status === 'applied' && keyWarning
           ? 'Restore applied. The restored data remains in place. Do not apply this archive again.'
@@ -491,9 +552,10 @@ export function createStagedRestoreController(ctx, capabilities) {
         : `${mode === 'overwrite' ? 'Explicit overwrite may replace conflicting files in the listed enclosures.' : 'Additive restore refuses existing enclosure or file conflicts.'}${zones ? `\nAffected enclosures / reference zones: ${zones}.` : ''} Unselected data stays untouched. Each file is atomic, not the whole restore.${dormantNotice}\n\nArchive confirmation: ${job.sha256}`,
       confirmLabel: pending ? 'Finish restore' : job.status === 'interrupted' ? 'Resume restore' : 'Apply restore', cancelLabel: 'Cancel', variant: 'danger', icon: '⚠️',
       scrollable: true, reviewLabel: 'Restore confirmation details' });
-    if (!confirmed || !current(generation) || model.job !== job || el.mode.value !== mode) { clearMaterialInputs(); return; }
+    const stillConfirmed = () => canStart() && current(generation) && model.job === job && el.mode.value === mode;
+    if (!confirmed || !stillConfirmed()) { clearMaterialInputs(); return; }
     if (ports.anySettingsFormDirty() && !await ports.confirmDiscardSettingsChanges({ reason: 'apply this staged restore' })) { clearMaterialInputs(); return; }
-    if (!current(generation) || model.job !== job || el.mode.value !== mode || ctx.state.dataProtectionBusy) { clearMaterialInputs(); return; }
+    if (!stillConfirmed() || ctx.state.dataProtectionBusy) { clearMaterialInputs(); return; }
     model.job = { ...job, mode }; persist();
     const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
     const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
@@ -580,11 +642,11 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   async function cancel() {
-    if (!allowed() || !active() || completionPending() || model.busy || ctx.state.dataProtectionBusy) return;
+    if (!canStart() || !active() || !verifiedArchive() || protectedArchive(model.job) || completionPending() || model.busy || ctx.state.dataProtectionBusy) return;
     const generation = model.generation;
     const job = model.job;
     const confirmed = await ports.showConfirmDialog({ title: 'Cancel this staged restore?', message: 'This stops the staged restore and releases its recovery lock. Files already restored are not rolled back.', confirmLabel: 'Cancel restore', cancelLabel: 'Keep staged restore', variant: 'danger' });
-    if (!confirmed || !current(generation) || model.job !== job || ctx.state.dataProtectionBusy) { clearMaterialInputs(); return; }
+    if (!confirmed || !canStart() || !current(generation) || model.job !== job || ctx.state.dataProtectionBusy) { clearMaterialInputs(); return; }
     const requestGeneration = ++model.generation;
     const controller = beginRequest();
     const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
@@ -609,6 +671,7 @@ export function createStagedRestoreController(ctx, capabilities) {
 
   async function recover() {
     if ((!ports.isExperimentalEnabled() && !recoveryAdmission()) || model.job || ports.isProtectedActive()) return;
+    if (!ports.isExperimentalEnabled() && !experimentalRecoveryAuthorityVerified(ctx)) return;
     try {
       const record = JSON.parse(ports.window.localStorage.getItem(STORAGE_KEY) || 'null');
       if (!validJob(record)) return;
@@ -621,6 +684,13 @@ export function createStagedRestoreController(ctx, capabilities) {
     } catch { /* Corrupt or disabled storage does not authorize a restore. */ }
   }
 
+  function sync() {
+    render();
+    if (!refreshOnReturn || !canStart() || !model.job || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive()) return;
+    refreshOnReturn = false;
+    void refresh();
+  }
+
   function bind({ signal } = {}) {
     bindings.get(el.file)?.();
     const binding = new AbortController(); const options = { signal: binding.signal };
@@ -628,7 +698,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     el.apply.addEventListener('click', () => void apply(), options);
     el.cancel.addEventListener('click', () => void cancel(), options);
     el.refresh.addEventListener('click', () => void refresh(), options);
-    d.querySelectorAll('[name="restore-material-source"]').forEach(input => input.addEventListener('change', syncMaterialFields, options));
+    d.querySelectorAll('[name="restore-material-source"]').forEach(input => input.addEventListener('change', () => void materialSourceChanged(), options));
     el.managedKey?.addEventListener('change', syncMaterialFields, options);
     d.getElementById('terrarium-picker-list')?.addEventListener('click', () => queueMicrotask(render), options);
     d.getElementById('terrarium-switcher')?.addEventListener('change', () => queueMicrotask(render), options);
@@ -642,7 +712,28 @@ export function createStagedRestoreController(ctx, capabilities) {
       if (subpage && subpage.dataset.settingsSubPage !== 'data-support') clearOnViewChange();
     }, options);
     ports.window.addEventListener('popstate', clearOnViewChange, options);
-    ports.window.addEventListener('pagehide', reset, options);
+    ports.window.addEventListener('pagehide', event => {
+      if (!event.persisted) { reset(); return; }
+      // A bfcache snapshot keeps the exact job and completion state, but never
+      // material or an in-flight grant. Read status on return; do not replay writes.
+      ports.cancelRestoreMaterial?.();
+      clearMaterialInputs();
+      verifiedKeyJob = null;
+      refreshOnReturn = Boolean(model.job);
+      if (model.busy) {
+        model.generation++;
+        requestController?.abort();
+        requestController = null;
+        model.busy = false;
+        ctx.state.dataProtectionBusy = false;
+        model.preview = null;
+      }
+      render();
+    }, options);
+    ports.window.addEventListener('pageshow', event => {
+      if (event.persisted) sync();
+      else render();
+    }, options);
     el.file.addEventListener('change', () => {
       if (active() || ports.isProtectedActive()) { el.file.value = ''; ports.showToast(completionPending() ? 'Finish this restore before choosing another archive. Care entries remain paused.' : 'Finish or cancel the staged restore before choosing another archive.', 'error'); }
       else { reset(); el.output.textContent = 'Preview the selected archive before applying.'; }
@@ -655,5 +746,5 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (signal?.aborted) dispose(); else render();
     return dispose;
   }
-  return { bind, preview, apply, cancel, refresh, recover, reset, sync: render, active, model };
+  return { bind, preview, apply, cancel, refresh, recover, reset, sync, active, model };
 }

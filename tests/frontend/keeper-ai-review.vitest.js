@@ -58,7 +58,7 @@ beforeEach(() => {
       : path.includes('/evidence/') ? fact : { deleted: true };
     return { ok: true, json: async () => structuredClone(data) };
   }) });
-  ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document }, actions: {} };
+  ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document }, actions: {} };
   bindKeeperReview(ctx, reviewPorts(), { signal: controller.signal });
   storageSpy = vi.spyOn(Storage.prototype, 'setItem');
 });
@@ -99,7 +99,7 @@ describe('Keeper AI API-wired review', () => {
     await generate();
     el('keeper-followup').value = 'Which gap should I inspect first?';
     const before = requests.length;
-    ctx.state.experimentalFeatures = { status: 'off', enabled: false };
+    ctx.state.experimentalFeatures = { features: { keeper_ai: false } };
     await enterKeeperReview(ctx);
     expect(ctx.state.keeperReview.prepared).not.toBeNull();
     expect(el('keeper-followup').value).toBe('Which gap should I inspect first?');

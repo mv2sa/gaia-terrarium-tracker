@@ -1,145 +1,235 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { appState } from '../../public/app/app-state.js';
-import {
-  initializeExperimentalFeatures,
-  syncExperimentalIdentity,
-} from '../../public/app/features/experimental-features.js';
-import { experimentalFeaturesEnabled } from '../../public/app/core/experimental-access.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { initializeExperimentalFeatures, syncExperimentalIdentity } from '../../public/app/features/experimental-features.js';
+import { experimentalFeatureEnabled } from '../../public/app/core/experimental-access.js';
 
-function response(payload, ok = true) {
-  return { ok, json: () => Promise.resolve(payload) };
-}
+const response = (payload, ok = true) => ({ ok, json: async () => payload });
+const decision = (keeper_ai, blue_whale) => response({ features: { keeper_ai, blue_whale } });
+const byId = id => document.getElementById(id);
+const ui = row => Object.fromEntries(['enabled', 'status'].map(key => [key, byId(`experimental-${row}-${key}`)]));
+let lifecycle;
 
 function fixture(role = 'owner') {
-  document.body.innerHTML = `
-    <section id="experimental-features-section">
-      <input id="experimental-features-enabled" type="checkbox" />
-      <p id="experimental-features-status"></p>
-      <button id="experimental-features-retry" hidden>Retry</button>
-    </section>
+  const section = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8')
+    .match(/<section[^>]*id="experimental-features-section"[\s\S]*?<\/section>/)[0];
+  document.body.innerHTML = `${section}
     <section id="data-protection-section" hidden><div id="experimental-backup-regular-controls"></div><div id="protected-restore-panel" hidden></div></section>
-    <section id="keeper-ai-settings-section" hidden></section>
-    <section id="keeper-review" hidden></section>
-    <div class="legacy-profile-export-section" hidden></div>
-  `;
-  appState.auth = { role };
-  appState.demoModeActive = false;
+    <section id="keeper-ai-settings-section" hidden></section><section id="keeper-review" hidden></section>`;
+  lifecycle = new AbortController();
   const fetch = vi.fn();
-  const syncExperimentalBackupAvailability = vi.fn();
-  const ctx = {
-    state: { auth: appState.auth, demoModeActive: false },
-    deps: { document, window, fetch, experimentalWorkStatus: () => ({ active: false }) },
-    actions: { syncExperimentalBackupAvailability }
-  };
-  return { ctx, fetch, syncExperimentalBackupAvailability };
+  const auth = { enabled: role !== 'owner', authenticated: role !== 'owner', role, userId: role === 'owner' ? null : `${role}-fixture` };
+  const ctx = { state: { auth, demoModeActive: false }, deps: { document, window },
+    actions: { syncExperimentalBackupAvailability: vi.fn(), syncExperimentalKeeperAvailability: vi.fn() } };
+  const probe = vi.fn(async path => path === '/api/auth/status'
+    ? response({ enabled: auth.enabled, authenticated: auth.authenticated, user: auth.enabled ? { role, id: auth.userId } : null })
+    : response({ provisioned: ctx.state.demoModeActive }));
+  ctx.deps.fetch = (path, options) => path === '/api/experimental-features' ? fetch(path, options) : probe(path, options);
+  return { ctx, fetch, probe, load: () => initializeExperimentalFeatures(ctx, { signal: lifecycle.signal }) };
 }
 
-describe('installation-wide experimental feature reveal gate', () => {
-  beforeEach(() => {
-    document.body.innerHTML = '';
-    appState.auth = { role: 'owner' };
-    appState.demoModeActive = false;
-  });
+describe('installation-wide experimental switches', () => {
+  afterEach(() => { lifecycle?.abort(); window.localStorage.clear(); });
 
-  it('fails closed without requesting any gated surface when the persisted setting is off', async () => {
-    const { ctx, fetch, syncExperimentalBackupAvailability } = fixture();
-    fetch.mockResolvedValue(response({ enabled: false }));
-
-    await initializeExperimentalFeatures(ctx);
-
+  it.each([[false, false], [true, false], [false, true], [true, true]])('reveals only the saved pair (%s, %s)', async (keeper, backup) => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValue(decision(keeper, backup));
+    await load();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith('/api/experimental-features', expect.objectContaining({ cache: 'no-store' }));
-    expect(ctx.state.experimentalFeatures.status).toBe('off');
-    expect(experimentalFeaturesEnabled(ctx)).toBe(false);
-    expect(document.getElementById('data-protection-section').hidden).toBe(true);
-    expect(document.getElementById('keeper-ai-settings-section').hidden).toBe(true);
-    expect(document.getElementById('keeper-review').hidden).toBe(true);
-    expect(syncExperimentalBackupAvailability).toHaveBeenCalledWith(false);
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: keeper, blue_whale: backup });
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(keeper);
+    expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(backup);
+    expect(byId('data-protection-section').hidden).toBe(!backup);
+    expect(byId('keeper-ai-settings-section').hidden).toBe(!keeper);
+    expect(byId('keeper-review').hidden).toBe(!keeper);
+    expect(ctx.actions.syncExperimentalBackupAvailability).toHaveBeenCalledWith(backup);
+    expect(ctx.actions.syncExperimentalKeeperAvailability).toHaveBeenCalledWith(keeper);
   });
 
-  it('fails closed when the state bag is missing instead of treating a narrow context as an opt-in', async () => {
+  it('fails closed for missing state or unknown keys and does not inherit a sibling opt-in', () => {
     const { ctx, fetch } = fixture();
-    delete ctx.state.experimentalFeatures;
-    expect(experimentalFeaturesEnabled(ctx)).toBe(false);
-    expect(document.getElementById('data-protection-section').hidden).toBe(true);
-    expect(document.getElementById('keeper-review').hidden).toBe(true);
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
+    ctx.state.experimentalFeatures = { features: { blue_whale: true, new_feature: true } };
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
+    expect(experimentalFeatureEnabled(ctx, 'new_feature')).toBe(false);
+    expect(byId('data-protection-section').hidden).toBe(true);
+    expect(byId('keeper-review').hidden).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('reveals eligible surfaces after an exact PUT, without enabling work', async () => {
-    const { ctx, fetch } = fixture();
-    fetch.mockResolvedValueOnce(response({ enabled: false }));
-    await initializeExperimentalFeatures(ctx);
-    fetch.mockResolvedValueOnce(response({ enabled: true }));
-
-    const input = document.getElementById('experimental-features-enabled');
-    input.checked = true;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await vi.waitFor(() => {
-      expect(ctx.state.experimentalFeatures).toMatchObject({ status: 'on', enabled: true, request: null });
-      expect(input.checked).toBe(true);
-      expect(input.disabled).toBe(false);
-      expect(input.getAttribute('aria-busy')).toBe('false');
-      expect(document.getElementById('data-protection-section').hidden).toBe(false);
-      expect(document.getElementById('keeper-ai-settings-section').hidden).toBe(false);
-      expect(document.getElementById('keeper-review').hidden).toBe(false);
-    });
-
+  it('coalesces a foreground refresh behind a native save and never paints its stale result', async () => {
+    const { ctx, fetch, load, probe } = fixture();
+    fetch.mockResolvedValueOnce(decision(false, true));
+    await load();
+    let finish, finishRead;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+    const keeper = ui('keeper-ai'), backup = ui('blue-whale');
+    keeper.enabled.focus();
+    keeper.enabled.click();
+    expect(keeper.enabled.checked).toBe(false);
+    expect(keeper.status.textContent).toBe('Saving…');
+    expect(keeper.enabled.getAttribute('aria-busy')).toBe('true');
+    expect(backup.enabled.checked).toBe(true);
+    expect(backup.enabled.getAttribute('aria-busy')).toBe('false');
+    expect(backup.status.dataset.state).toBe('on');
+    expect(byId('keeper-review').hidden).toBe(true);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    backup.enabled.click();
+    expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(false);
+    expect(byId('data-protection-section').hidden).toBe(true);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenLastCalledWith('/api/experimental-features', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ enabled: true }), cache: 'no-store'
+      method: 'PUT', body: JSON.stringify({ feature: 'keeper_ai', enabled: true }), cache: 'no-store'
     }));
+    expect(fetch.mock.calls[1][1].signal.aborted).toBe(false);
+    finish(decision(true, true));
+    await vi.waitFor(() => expect(finishRead).toBeTypeOf('function'));
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(false);
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
+    expect(byId('keeper-review').hidden).toBe(true);
+    expect(byId('data-protection-section').hidden).toBe(true);
+    finishRead(decision(true, false));
+    await vi.waitFor(() => {
+      expect(ctx.state.experimentalFeatures).toMatchObject({ features: { keeper_ai: true, blue_whale: false }, request: null });
+      expect(keeper.enabled.checked).toBe(true);
+      expect(keeper.enabled.getAttribute('aria-disabled')).toBe('false');
+      expect(keeper.enabled.getAttribute('aria-busy')).toBe('false');
+      expect(byId('keeper-review').hidden).toBe(false);
+      expect(document.activeElement).toBe(keeper.enabled);
+      expect(byId('data-protection-section').hidden).toBe(true);
+    });
   });
 
-  it('refuses a local off transition while related work is active', async () => {
-    const { ctx, fetch } = fixture();
-    ctx.deps.experimentalWorkStatus = () => ({ active: true, message: 'Finish the protected restore first.' });
-    fetch.mockResolvedValueOnce(response({ enabled: true }));
-    await initializeExperimentalFeatures(ctx);
-    const input = document.getElementById('experimental-features-enabled');
-    input.checked = false;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+  it.each([['blue-whale', 'blue_whale', 'keeper-ai', 'keeper_ai'], ['keeper-ai', 'keeper_ai', 'blue-whale', 'blue_whale']])(
+    'blocks only the %s local Off transition when that feature has work', async (activeRow, active, idleRow, idle) => {
+      const { ctx, fetch, load } = fixture();
+      ctx.deps.experimentalWorkStatus = () => ({ [active]: { active: true, message: 'Finish the current work first.' } });
+      fetch.mockResolvedValueOnce(decision(true, true));
+      await load();
+      ui(activeRow).enabled.click();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(ui(activeRow).enabled.checked).toBe(true);
+      expect(ui(activeRow).status.dataset.state).toBe('blocked');
+      expect(ui(activeRow).status.textContent).toContain('Finish the current work first.');
 
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(input.checked).toBe(true);
-    expect(ctx.state.experimentalFeatures.status).toBe('on');
-    expect(document.getElementById('experimental-features-status').textContent).toContain('Finish the protected restore first.');
+      fetch.mockResolvedValueOnce(decision(active === 'keeper_ai', active === 'blue_whale'));
+      ui(idleRow).enabled.click();
+      expect(fetch).toHaveBeenLastCalledWith('/api/experimental-features', expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ feature: idle, enabled: false })
+      }));
+      await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features[idle]).toBe(false));
+      expect(byId('data-protection-section').hidden).toBe(active !== 'blue_whale');
+      expect(byId('keeper-review').hidden).toBe(active !== 'keeper_ai');
+    }
+  );
+
+  it('keeps only the active Keeper review reachable when Keeper is externally switched off', async () => {
+    const { ctx, fetch, load } = fixture();
+    let releaseFlags;
+    fetch.mockResolvedValueOnce(decision(true, true)).mockImplementationOnce(() => new Promise(resolve => { releaseFlags = resolve; }));
+    await load();
+    const question = document.createElement('textarea');
+    question.value = 'Synthetic unsent question';
+    byId('keeper-review').append(question);
+    ctx.deps.experimentalWorkStatus = () => ({ keeper_ai: { review: true, active: true }, blue_whale: { active: true } });
+    window.dispatchEvent(new Event('focus'));
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
+    expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(false);
+    expect(byId('data-protection-section').dataset.experimentalState).toBe('recovery-only');
+    expect(byId('keeper-review').hidden).toBe(false);
+    expect(byId('keeper-review').textContent).toContain('Outstanding requests can finish');
+    expect(byId('keeper-ai-settings-section').hidden).toBe(true);
+    expect(question.value).toBe('Synthetic unsent question');
+    await vi.waitFor(() => expect(releaseFlags).toBeTypeOf('function'));
+    ctx.deps.experimentalWorkStatus = () => ({ keeper_ai: { review: true, active: true } });
+    releaseFlags(decision(false, false));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false }));
+    expect(byId('data-protection-section').hidden).toBe(true);
+    expect(question.value).toBe('Synthetic unsent question');
   });
 
-  it('does not fetch the real endpoint for Demo sessions', async () => {
-    const { ctx, fetch } = fixture('demo');
+  it('isolates an unconfirmed save, offers no extra control and only rechecks on an ordinary foreground event', async () => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValueOnce(decision(true, true)).mockResolvedValueOnce(response({ features: { keeper_ai: false } }));
+    await load();
+    const backupSyncCount = ctx.actions.syncExperimentalBackupAvailability.mock.calls.length;
+    const keeper = ui('keeper-ai'), backup = ui('blue-whale');
+    keeper.enabled.focus();
+    keeper.enabled.click();
+    await vi.waitFor(() => expect(keeper.status.textContent).toBe('Couldn’t confirm the change. Reload to check.'));
+    expect(keeper.status.dataset.state).toBe('error');
+    expect(keeper.enabled.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(keeper.enabled);
+    expect(byId('experimental-features-section').querySelectorAll('button')).toHaveLength(0);
+    expect(backup.enabled.checked).toBe(true);
+    expect(backup.enabled.getAttribute('aria-disabled')).toBe('false');
+    expect(backup.status.dataset.state).toBe('on');
+    expect(byId('keeper-review').hidden).toBe(true);
+    expect(byId('data-protection-section').hidden).toBe(false);
+    expect(ctx.actions.syncExperimentalBackupAvailability).toHaveBeenCalledTimes(backupSyncCount);
+    keeper.enabled.click();
+    expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'PUT']);
+
+    fetch.mockResolvedValueOnce(decision(false, true));
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(keeper.status.dataset.state).toBe('off'));
+    expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'PUT', 'GET']);
+    expect(keeper.enabled.checked).toBe(false);
+    expect(document.activeElement).toBe(keeper.enabled);
+  });
+
+  it('does not fetch the real endpoint for a Demo session', async () => {
+    const { ctx, fetch, load } = fixture('demo');
     ctx.state.demoModeActive = true;
-    fetch.mockResolvedValue(response({ enabled: true }));
-
-    await initializeExperimentalFeatures(ctx);
-
+    await load();
     expect(fetch).not.toHaveBeenCalled();
-    expect(ctx.state.experimentalFeatures.status).toBe('off');
-    expect(document.getElementById('keeper-review').hidden).toBe(true);
+    expect(byId('experimental-features-section').hidden).toBe(true);
+    expect(byId('keeper-review').hidden).toBe(true);
   });
 
-  it('keeps malformed responses closed and presents a retryable error', async () => {
-    const { ctx, fetch } = fixture();
-    fetch.mockResolvedValue(response({ enabled: 'yes' }));
-
-    await initializeExperimentalFeatures(ctx);
-
-    expect(ctx.state.experimentalFeatures.status).toBe('error');
-    expect(experimentalFeaturesEnabled(ctx)).toBe(false);
-    expect(document.getElementById('experimental-features-retry').hidden).toBe(false);
-    expect(document.getElementById('data-protection-section').hidden).toBe(true);
+  it('allows Keeper to read the decision without exposing Owner controls or setup', async () => {
+    const { fetch, load } = fixture('keeper');
+    fetch.mockResolvedValue(decision(true, true));
+    await load();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(byId('experimental-features-section').hidden).toBe(true);
+    expect(byId('keeper-ai-settings-section').hidden).toBe(true);
+    expect(byId('data-protection-section').hidden).toBe(true);
+    expect(byId('keeper-review').hidden).toBe(false);
   });
 
-  it('reuses one recovery notice across repeated renders', async () => {
-    const { ctx, fetch } = fixture();
-    fetch.mockResolvedValue(response({ enabled: true }));
-    await initializeExperimentalFeatures(ctx);
-    ctx.state.experimentalFeatures = { status: 'off', enabled: false };
-    ctx.deps.experimentalWorkStatus = () => ({ active: true, selectiveRecoveryOnly: true });
+  it.each([{ enabled: true }, { features: { keeper_ai: true } }, { features: { keeper_ai: 'yes', blue_whale: true } },
+    { features: { keeper_ai: true, blue_whale: true, unknown: false } }])('closes both features when the read is malformed: %j', async payload => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValueOnce(decision(true, true)).mockResolvedValueOnce(response(payload));
+    await load();
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(ui('keeper-ai').status.dataset.state).toBe('error'));
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null });
+    for (const row of ['keeper-ai', 'blue-whale']) {
+      expect(ui(row).status.textContent).toBe('Couldn’t verify the saved setting. Reload to check.');
+      expect(ui(row).enabled.getAttribute('aria-disabled')).toBe('true');
+    }
+    expect(byId('experimental-features-section').querySelectorAll('button')).toHaveLength(0);
+    expect(byId('keeper-review').hidden).toBe(true);
+    expect(byId('data-protection-section').hidden).toBe(true);
+  });
 
-    await syncExperimentalIdentity(ctx);
-    await syncExperimentalIdentity(ctx);
-    await syncExperimentalIdentity(ctx);
-
+  it('reuses one backup-only recovery notice across repeated renders', async () => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValue(decision(false, false));
+    await load();
+    ctx.deps.experimentalWorkStatus = () => ({ blue_whale: { active: true, selectiveRecoveryOnly: true } });
+    syncExperimentalIdentity(ctx);
+    syncExperimentalIdentity(ctx);
+    syncExperimentalIdentity(ctx);
     expect(document.querySelectorAll('#data-protection-section [data-experimental-recovery-notice]')).toHaveLength(1);
+    expect(byId('keeper-review').hidden).toBe(true);
   });
 });

@@ -30,9 +30,9 @@ for (const width of [320, 1280]) {
   test(`EX05 composed persistence, restored inventory and setup at ${width}px`, async ({ page, request }, info) => {
     test.setTimeout(120_000);
     seedTrendsWorkspace();
-    const experimental = await request.put('/api/experimental-features', { data: { enabled: true } });
+    const experimental = await request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } });
     expect(experimental.status()).toBe(200);
-    expect(await experimental.json()).toEqual({ enabled: true });
+    expect(await experimental.json()).toEqual({ features: { keeper_ai: false, blue_whale: true } });
     const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
     // Synthetic pre-EX05 authority: no bioactive field. All writes below use real public APIs.
     const seeded = { ...original, ...inventory };

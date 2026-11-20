@@ -171,7 +171,7 @@ async function startWeightFixture({ sensorMap = false, shutdownControl = null, e
     if (experimentalFeatures) {
       const stateFile = path.join(result.fixtureRoot, 'notes', 'auth', 'experimental-features.json');
       fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(stateFile, '{"enabled":true}\n', { encoding: 'utf8', mode: 0o600 });
+      fs.writeFileSync(stateFile, '{"features":{"keeper_ai":false,"blue_whale":true}}\n', { encoding: 'utf8', mode: 0o600 });
     }
     return result;
   } catch (error) {

@@ -32,7 +32,7 @@ describe('explicit provider selection, credentials and qualification', () => {
       return { ok: true, json: async () => structuredClone(path.endsWith('/models') ? { cached: true, models: [{ id: `${provider}-model`, name: `${provider} model`, input_token_limit: 10000, output_token_limit: 8000 }] } : data) };
     }) });
     const ports = { api, isOwner: () => true, isAuthenticated: () => true, isDemo: () => false, getContextKey: () => 'same', configurationChanged: vi.fn(), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(false) };
-    const ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document } };
+    const ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document } };
     abort = new AbortController(); bindKeeperSettings(ctx, ports, { signal: abort.signal }); await loadKeeperSettings(ctx);
     const careStatus = document.getElementById('keeper-care-test-state');
     expect(careStatus.textContent).toBe('Care research: Not tested.');
@@ -70,7 +70,7 @@ describe('explicit provider selection, credentials and qualification', () => {
     }) });
     const ports = { api, isOwner: () => true, isAuthenticated: () => true, isDemo: () => false, getContextKey: () => 'same',
       configurationChanged: vi.fn(), showToast: vi.fn(), showConfirmDialog: vi.fn() };
-    const ctx = { state: { experimentalFeatures: { status: 'on', enabled: true } }, deps: { document } };
+    const ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document } };
     abort = new AbortController(); bindKeeperSettings(ctx, ports, { signal: abort.signal }); await loadKeeperSettings(ctx);
     const provider = document.getElementById('keeper-provider'); provider.value = 'openai'; provider.dispatchEvent(new Event('change')); await flush();
     document.getElementById('keeper-refresh-models').click(); await flush();

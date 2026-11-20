@@ -138,7 +138,8 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#data-protection-live-controls')).toBeHidden();
   await page.locator('#settings-subpage-chip-setup-hardware').click();
   await expect(page.locator('#experimental-features-section')).toBeHidden();
-  await expect(page.locator('#experimental-features-enabled')).not.toBeChecked();
+  await expect(page.locator('#experimental-keeper-ai-enabled')).not.toBeChecked();
+  await expect(page.locator('#experimental-blue-whale-enabled')).not.toBeChecked();
   await openSettingsSection(page, 'manage-terrariums-section');
   await expect(page.locator('#manage-terrariums-demo-unavailable')).toBeVisible();
   await expect(page.locator('#manage-terrariums-live-controls')).toBeHidden();

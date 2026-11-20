@@ -27,7 +27,7 @@ describe('Keeper care shell composition', () => {
     (await import('../../public/app/features/residents/keeper-care.js')).bindKeeperCare(ctx);
     const baseline = { context_epoch: 'a'.repeat(64), residents: [{ id: 'r', species: 'Synthetic species', active: true, care_profile_id: '' }], care_profiles: [] };
     app.__setCurrentBaselineForTest(baseline);
-    Object.assign(state, { auth: { enabled: true, authenticated: true, userId: 'owner', role: 'owner' }, activeTerrarium: 'habitat', baselineFormTerrarium: 'habitat', activeSettingsSubPage: 'residents-care', experimentalFeatures: { status: 'on', enabled: true } });
+    Object.assign(state, { auth: { enabled: true, authenticated: true, userId: 'owner', role: 'owner' }, activeTerrarium: 'habitat', baselineFormTerrarium: 'habitat', activeSettingsSubPage: 'residents-care', experimentalFeatures: { features: { keeper_ai: true } } });
     modules.renderCareProfiles(baseline);
     lastLoadedFetchMock.mockImplementation(async url => ({ ok: true, status: 200, json: async () => ({ configured: true, enabled: true, validated: true, provider: 'openai', model: 'synthetic', daily_limit: 20, usage: { calls: 0 }, capabilities: { care: { ready: true, validation_state: 'validated', thinking_level: 'HIGH', contract_version: CARE_CONTRACT } } }) }));
   });
@@ -61,7 +61,7 @@ describe('Keeper care shell composition', () => {
     expect(document.getElementById('keeper-care-assistance').textContent).toContain('OpenAI');
   });
   it('does not read or expose care when experimental visibility is unknown', async () => {
-    state.experimentalFeatures = { status: 'unknown', enabled: false };
+    state.experimentalFeatures = { features: { keeper_ai: null, blue_whale: true } };
     await ctx.actions.enterKeeperCare();
     expect(lastLoadedFetchMock.mock.calls.filter(([url]) => String(url).includes('/keeper-ai/status'))).toHaveLength(0);
     expect(document.querySelector('[data-keeper-care-action]')).toBeNull();
@@ -153,5 +153,23 @@ describe('Keeper care shell composition', () => {
     expect(oldHost.isConnected).toBe(false); expect(document.querySelector('[data-keeper-care-result]')).toBeNull();
     expect(document.querySelector('[data-keeper-care-action="cancel"]')).toBeNull(); expect(state.keeperCare.result).toBeNull();
     expect(state.keeperCare.actionHost).toBeNull(); expect(api.compare).toHaveBeenCalledTimes(1);
+  });
+  it('lets a dispatched care comparison settle after external Keeper Off without a new status read or send', async () => {
+    const { saved, api } = await realRoster();
+    const pending = deferred(), originalSaved = JSON.stringify(saved);
+    api.compare.mockReturnValue(pending.promise);
+    const compare = document.querySelector('[data-keeper-care-action="compare"]');
+    compare.click();
+    await vi.waitFor(() => expect(api.compare).toHaveBeenCalledTimes(1));
+    state.experimentalFeatures.features = { keeper_ai: false, blue_whale: true };
+    ctx.actions.syncExperimentalKeeperAvailability(false);
+    expect(compare.disabled).toBe(true);
+    expect(document.querySelector('[data-keeper-care-paused]').textContent).toContain('New Keeper AI actions are paused');
+    pending.resolve(result('compare'));
+    await vi.waitFor(() => expect(document.querySelector('[data-keeper-care-result]')).not.toBeNull());
+    expect(compare.disabled).toBe(true);
+    expect(api.compare).toHaveBeenCalledTimes(1);
+    expect(api.status).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(saved)).toBe(originalSaved);
   });
 });

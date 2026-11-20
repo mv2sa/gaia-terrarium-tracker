@@ -4,28 +4,40 @@ export const EXPERIMENTAL_STATE_KEY = 'experimentalFeatures';
 const PROTECTED_RESTORE_POINTER_KEY = 'terrarium_protected_restore_job_v1';
 const SELECTIVE_RESTORE_POINTER_KEY = 'terrarium_selective_restore_job_v2';
 
-const ON = 'on';
 const READABLE_ROLES = new Set(['owner', 'keeper']);
 
 function state(ctx) {
   return ctx?.state?.[EXPERIMENTAL_STATE_KEY] || null;
 }
 
-export function isDemo(ctx) {
+function isDemo(ctx) {
   return ctx?.state?.demoModeActive === true || currentRole() === 'demo';
 }
 
-function role(ctx) {
-  return ctx?.state?.auth?.role ?? currentRole();
-}
-
-export function experimentalFeaturesEnabled(ctx) {
-  const value = state(ctx);
-  return value?.status === ON && value.enabled === true && !isDemo(ctx);
+export function experimentalFeatureEnabled(ctx, feature) {
+  const decision = state(ctx);
+  return (feature === 'keeper_ai' || feature === 'blue_whale')
+    && decision?.features?.[feature] === true && experimentalIdentityEligible(ctx)
+    && !decision.suspended && !decision.needsRefresh && decision.request?.feature !== feature
+    && (decision.identity === undefined || decision.identity === experimentalIdentityKey(ctx));
 }
 
 export function experimentalIdentityEligible(ctx) {
-  return !isDemo(ctx) && READABLE_ROLES.has(role(ctx));
+  const auth = ctx?.state?.auth;
+  return !state(ctx)?.scopeChanged && !isDemo(ctx) && (auth?.enabled !== true || auth.authenticated === true)
+    && READABLE_ROLES.has(auth ? auth.role : currentRole());
+}
+
+export function experimentalIdentityKey(ctx) {
+  const auth = ctx?.state?.auth;
+  return JSON.stringify([auth?.enabled, auth?.authenticated, auth?.role, auth?.userId, isDemo(ctx)]);
+}
+
+// Only new Backup recovery needs this proof. Existing jobs keep their own settlement rules.
+export function experimentalRecoveryAuthorityVerified(ctx) {
+  const decision = state(ctx);
+  return decision?.authorityVerified === true && !decision.suspended
+    && decision.identity === experimentalIdentityKey(ctx) && experimentalIdentityEligible(ctx);
 }
 
 function hasPointer(windowObj, key, idKey) {
@@ -46,8 +58,4 @@ export function hasProtectedRecoveryPointer(ctx) {
 
 export function hasSelectiveRestoreRecoveryPointer(ctx) {
   return hasPointer(ctx?.deps?.window || globalThis, SELECTIVE_RESTORE_POINTER_KEY, 'id');
-}
-
-export function experimentalRecoveryAvailable(ctx) {
-  return hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx);
 }

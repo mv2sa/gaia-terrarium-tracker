@@ -62,7 +62,7 @@ async function openDataSupportSettings(page) {
 }
 
 async function enableExperimentalFeatures(page) {
-  const response = await page.request.put('/api/experimental-features', { data: { enabled: true } });
+  const response = await page.request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } });
   expect(response.ok()).toBeTruthy();
 }
 

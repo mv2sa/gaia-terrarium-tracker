@@ -170,8 +170,8 @@ an origin-only footer; importing Markdown never reconstructs trusted metadata.
 
 ## UX and transport
 
-Reuse the existing experimental visibility mechanism for new care entry points.
-No actions while experiment decision is Off/Unknown or AI is Off/Unknown.
+Care entry points use the [Keeper AI experimental switch](experimental-features.md), independent
+of Backup & Restore. No new actions while that switch or actual AI enablement is Off/Unknown.
 Off transitions preserve staged manual drafts. Demo reads no real credentials or data.
 Use action-local consent/progress/error, keyboard-accessible inline source links,
 no focus/scroll theft on completion, explicit Cancel with honest remote-charge wording.

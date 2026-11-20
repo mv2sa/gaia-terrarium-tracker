@@ -6,139 +6,142 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createExperimentalFeaturesRouter } = require('../routes/experimental-features');
-const {
-  STATE_MALFORMED,
-  STATE_UNREADABLE,
-  STATE_WRITE_FAILED,
-  INPUT_INVALID,
-  createExperimentalFeaturesService
-} = require('../lib/services/experimental-features');
+const { STATE_MALFORMED, STATE_UNREADABLE, STATE_WRITE_FAILED, INPUT_INVALID,
+  createExperimentalFeaturesService } = require('../lib/services/experimental-features');
 
 describe('routes/experimental-features', () => {
-  function createApp(service, logger = { error: jest.fn() }) {
+  function appFor(service, logger = { error: jest.fn() }) {
     const app = express();
     app.use(express.json());
     app.use(createExperimentalFeaturesRouter({ service, logger }));
-    return { app, logger };
+    return app;
   }
 
-  test('router factory accepts omitted dependencies for composition-time construction', () => {
+  test('factory uses the real router and default service wiring', async () => {
     expect(() => createExperimentalFeaturesRouter()).not.toThrow();
-  });
-
-  test('GET returns the exact state DTO and no-store header', async () => {
-    const { app } = createApp({ readExperimentalFeatures: jest.fn(() => ({ enabled: true })) });
-    const response = await request(app).get('/api/experimental-features');
-    expect(response.status).toBe(200);
-    expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.body).toEqual({ enabled: true });
-  });
-
-  test('GET maps malformed, unreadable, and unknown failures to static responses', async () => {
-    for (const [code, status, message] of [
-      [STATE_MALFORMED, 500, 'Experimental feature state is malformed.'],
-      [STATE_UNREADABLE, 503, 'Experimental feature state is unavailable.'],
-      ['INTERNAL_PATH_ERROR', 503, 'Experimental feature state is unavailable.']
-    ]) {
-      const logger = { error: jest.fn() };
-      const { app } = createApp({
-        readExperimentalFeatures: jest.fn(() => { throw Object.assign(new Error('/private/path'), { code }); })
-      }, logger);
-      const response = await request(app).get('/api/experimental-features');
-      expect(response.status).toBe(status);
-      expect(response.headers['cache-control']).toBe('no-store');
-      expect(response.body).toEqual({ error: message, code: code === 'INTERNAL_PATH_ERROR' ? STATE_UNREADABLE : code });
-      expect(response.text).not.toContain('/private/path');
-      expect(logger.error).toHaveBeenCalledWith('[experimental-features] Failed to read state.', { code: response.body.code });
-    }
-  });
-
-  test('PUT writes exact boolean DTOs and sets no-store', async () => {
-    const writeExperimentalFeatures = jest.fn(({ enabled }) => ({ enabled }));
-    const { app } = createApp({
-      readExperimentalFeatures: jest.fn(() => ({ enabled: false })),
-      writeExperimentalFeatures
-    });
-
-    const enabled = await request(app).put('/api/experimental-features').send({ enabled: true });
-    expect(enabled.status).toBe(200);
-    expect(enabled.headers['cache-control']).toBe('no-store');
-    expect(enabled.body).toEqual({ enabled: true });
-    expect(writeExperimentalFeatures).toHaveBeenCalledWith({ enabled: true });
-
-    const disabled = await request(app).put('/api/experimental-features').send({ enabled: false });
-    expect(disabled.status).toBe(200);
-    expect(disabled.body).toEqual({ enabled: false });
-  });
-
-  test('PUT rejects missing, non-boolean, array, and extra fields', async () => {
-    const { app } = createApp({
-      readExperimentalFeatures: jest.fn(() => ({ enabled: false })),
-      writeExperimentalFeatures: jest.fn()
-    });
-    const invalidBodies = [undefined, null, [], {}, { enabled: 'true' }, { enabled: 1 },
-      { enabled: null }, { enabled: true, extra: 1 }];
-
-    for (const body of invalidBodies) {
-      const response = body === undefined
-        ? await request(app).put('/api/experimental-features')
-        : await request(app).put('/api/experimental-features').send(body);
-      expect(response.status).toBe(400);
-      expect(response.headers['cache-control']).toBe('no-store');
-      expect(response.body).toEqual({
-        error: 'Request body must contain only an enabled boolean.',
-        code: INPUT_INVALID
-      });
-    }
-  });
-
-  test('PUT maps validation and write failures without exposing internal errors', async () => {
-    const validationLogger = { error: jest.fn() };
-    const validation = createApp({
-      readExperimentalFeatures: jest.fn(),
-      writeExperimentalFeatures: jest.fn(() => { throw Object.assign(new Error('invalid'), { code: INPUT_INVALID }); })
-    }, validationLogger);
-    const validationResponse = await request(validation.app).put('/api/experimental-features').send({ enabled: true });
-    expect(validationResponse.status).toBe(400);
-    expect(validationResponse.body).toEqual({
-      error: 'Request body must contain only an enabled boolean.',
-      code: INPUT_INVALID
-    });
-    expect(validationLogger.error).not.toHaveBeenCalled();
-
-    const logger = { error: jest.fn() };
-    const failure = createApp({
-      readExperimentalFeatures: jest.fn(),
-      writeExperimentalFeatures: jest.fn(() => { throw new Error('/private/path/write'); })
-    }, logger);
-    const response = await request(failure.app).put('/api/experimental-features').send({ enabled: true });
-    expect(response.status).toBe(500);
-    expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.body).toEqual({
-      error: 'Experimental feature state could not be saved.',
-      code: STATE_WRITE_FAILED
-    });
-    expect(response.text).not.toContain('/private/path/write');
-    expect(logger.error).toHaveBeenCalledWith('[experimental-features] Failed to write state.', { code: STATE_WRITE_FAILED });
-  });
-
-  test('router fallback uses the injected filesystem and shared service reader', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-features-route-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-features-default-route-'));
     try {
       const notesDir = path.join(root, 'notes');
-      fs.mkdirSync(notesDir, { recursive: true, mode: 0o700 });
       const app = express();
       app.use(express.json());
       app.use(createExperimentalFeaturesRouter({ fs, path, notesDir }));
-
-      expect((await request(app).get('/api/experimental-features')).body).toEqual({ enabled: false });
-      expect((await request(app).put('/api/experimental-features').send({ enabled: true })).body)
-        .toEqual({ enabled: true });
-      expect((await request(app).get('/api/experimental-features')).body).toEqual({ enabled: true });
-      expect(createExperimentalFeaturesService({ fs, path, notesDir }).readExperimentalFeatures())
-        .toEqual({ enabled: true });
+      const response = await request(app).get('/api/experimental-features');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ features: { keeper_ai: false, blue_whale: false } });
+      const put = await request(app).put('/api/experimental-features')
+        .send({ feature: 'keeper_ai', enabled: true });
+      expect(put.status).toBe(200);
+      expect(fs.statSync(path.join(notesDir, 'auth', 'experimental-features.json')).mode & 0o777).toBe(0o600);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test('GET and PUT expose exact DTOs with no-store', async () => {
+    const service = {
+      readExperimentalFeatures: jest.fn(() => ({ features: { keeper_ai: false, blue_whale: false } })),
+      writeExperimentalFeatures: jest.fn(input => ({ features: {
+          keeper_ai: input.feature === 'keeper_ai' && input.enabled,
+          blue_whale: input.feature === 'blue_whale' && input.enabled
+        } }))
+    };
+    const app = appFor(service);
+    const get = await request(app).get('/api/experimental-features');
+    expect(get.status).toBe(200);
+    expect(get.headers['cache-control']).toBe('no-store');
+    expect(get.body).toEqual({ features: { keeper_ai: false, blue_whale: false } });
+
+    const put = await request(app).put('/api/experimental-features').send({ feature: 'keeper_ai', enabled: true });
+    expect(put.status).toBe(200);
+    expect(put.headers['cache-control']).toBe('no-store');
+    expect(put.body).toEqual({ features: { keeper_ai: true, blue_whale: false } });
+    expect(service.writeExperimentalFeatures).toHaveBeenCalledWith({ feature: 'keeper_ai', enabled: true });
+    expect(service.writeExperimentalFeatures).toHaveBeenCalledTimes(1);
+
+  });
+
+  test('real service rejects invalid route payloads without modifying state', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-features-invalid-route-'));
+    try {
+      const notesDir = path.join(root, 'notes');
+      const file = path.join(notesDir, 'auth', 'experimental-features.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const original = '{"features":{"keeper_ai":true,"blue_whale":false}}\n';
+      fs.writeFileSync(file, original, { mode: 0o600 });
+      const app = appFor(createExperimentalFeaturesService({ fs, path, notesDir }));
+      for (const body of [undefined, null, [], {}, { enabled: true }, { feature: 'unknown', enabled: true },
+        { feature: 'blue_whale', enabled: false, extra: 1 },
+        { feature: 'keeper_ai', enabled: 'true' }, { feature: 'keeper_ai' }]) {
+        const call = request(app).put('/api/experimental-features');
+        if (body !== undefined) call.send(body);
+        const invalid = await call;
+        expect(invalid.status).toBe(400);
+        expect(invalid.headers['cache-control']).toBe('no-store');
+        expect(invalid.body.code).toBe(INPUT_INVALID);
+        expect(fs.readFileSync(file, 'utf8')).toBe(original);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.each([[STATE_MALFORMED, 500], [STATE_UNREADABLE, 503], ['toString', 503], [undefined, 503], [null, 503]])
+  ('GET fails closed for %s', async (code, status) => {
+    const logger = { error: jest.fn() };
+    const app = appFor({ readExperimentalFeatures: () => {
+      const error = new Error('private path and stack');
+      if (code === null) throw null;
+      if (code !== undefined) error.code = code;
+      throw error;
+    } }, logger);
+    const response = await request(app).get('/api/experimental-features');
+    expect(response.status).toBe(status);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const expectedCode = code === STATE_MALFORMED ? STATE_MALFORMED : STATE_UNREADABLE;
+    expect(response.body).toEqual({
+      error: expectedCode === STATE_MALFORMED ? 'Experimental feature state is malformed.'
+        : 'Experimental feature state is unavailable.',
+      code: expectedCode
+    });
+    expect(response.text).not.toMatch(/private|stack/i);
+    expect(logger.error).toHaveBeenCalledWith('[experimental-features] Failed to read state.', { code: expectedCode });
+  });
+
+  test('real service persists concurrent distinct HTTP feature updates', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-features-route-'));
+    try {
+      const notesDir = path.join(root, 'notes');
+      const app = appFor(createExperimentalFeaturesService({ fs, path, notesDir }));
+      const responses = await Promise.all([
+        request(app).put('/api/experimental-features').send({ feature: 'keeper_ai', enabled: true }),
+        request(app).put('/api/experimental-features').send({ feature: 'blue_whale', enabled: true })
+      ]);
+      expect(responses.map(response => response.status)).toEqual([200, 200]);
+      expect((await request(app).get('/api/experimental-features')).body).toEqual({
+        features: { keeper_ai: true, blue_whale: true }
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('PUT maps malformed, unavailable, and write failures to static errors', async () => {
+    const logger = { error: jest.fn() };
+    for (const [error, status, code] of [
+      [Object.assign(new Error('private'), { code: STATE_MALFORMED }), 500, STATE_MALFORMED],
+      [Object.assign(new Error('private'), { code: STATE_UNREADABLE }), 503, STATE_UNREADABLE],
+      [Object.assign(new Error('private'), { code: 'toString' }), 500, STATE_WRITE_FAILED],
+      [new Error('private'), 500, STATE_WRITE_FAILED]
+    ]) {
+      const app = appFor({ writeExperimentalFeatures: () => { throw error; } }, logger);
+      const response = await request(app).put('/api/experimental-features')
+        .send({ feature: 'keeper_ai', enabled: true });
+      expect(response.status).toBe(status);
+      expect(response.body.code).toBe(code);
+      expect(response.text).not.toContain('private');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(logger.error).toHaveBeenLastCalledWith('[experimental-features] Failed to write state.', { code });
+    }
+    expect(logger.error).toHaveBeenCalledTimes(4);
   });
 });

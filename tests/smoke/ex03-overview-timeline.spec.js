@@ -39,7 +39,7 @@ async function navigationGeometry(nav) {
   }));
 }
 
-async function fixture(page, { demo = false } = {}) {
+async function fixture(page, { demo = false, blueWhale = false } = {}) {
   const requests = [];
   const errors = [];
   let preparing = true;
@@ -58,7 +58,7 @@ async function fixture(page, { demo = false } = {}) {
     requests.push(url);
     const json = (data, status = 200, headers = {}) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
     if (url.pathname === '/api/auth/status') return json({ enabled: demo, authenticated: demo, configured: demo, role: 'owner' });
-    if (url.pathname === '/api/experimental-features') return json({ enabled: true });
+    if (url.pathname === '/api/experimental-features') return json({ features: { keeper_ai: false, blue_whale: blueWhale } });
     if (url.pathname === '/api/demo/status') return json({ provisioned: demo, terrariumId: enclosure.id });
     if (url.pathname === '/api/demo/reset') return json({ terrariumId: enclosure.id, anchorDate: '2026-07-10' });
     if (url.pathname === '/api/terrariums') return json({ scope: demo ? 'demo' : 'real', default_terrarium: enclosure.id, terrariums: [enclosure], needs_setup: false });
@@ -1051,7 +1051,7 @@ test('Timeline local clocks, independent toggles and image keyboard activation s
 });
 
 test('Settings opens each category first card, preserves deep links and uses spaced 44px setup controls', async ({ page }, info) => {
-  await fixture(page);
+  await fixture(page, { blueWhale: true });
   await page.goto('/?tab=tab-settings&settings=environmental-setup&section=settings-fans-section');
   await expect(page.locator('#settings-fans-section .settings-section-toggle')).toHaveAttribute('aria-expanded', 'true');
   expect(new URL(page.url()).searchParams.get('section')).toBe('settings-fans-section');

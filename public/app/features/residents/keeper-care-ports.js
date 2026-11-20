@@ -1,4 +1,4 @@
-import { experimentalFeaturesEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 
 export function createKeeperCarePorts({
   ctx,
@@ -41,7 +41,7 @@ export function createKeeperCarePorts({
       isOwner,
       canUseProvider: providerEligible,
       isDemo,
-      experimentsEnabled: experimentalFeaturesEnabled(ctx),
+      experimentsEnabled: experimentalFeatureEnabled(ctx, 'keeper_ai'),
       settingsLoaded,
       settingsBusy
     };

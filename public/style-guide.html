@@ -59,12 +59,15 @@
     </section>
     <section class="style-guide-section glass-card experimental-features-card" aria-labelledby="sg-experimental-title">
       <h2 id="sg-experimental-title"><span class="icon ph ph-flask" aria-hidden="true"></span> Experimental reveal gate <span class="experimental-badge">Experimental</span></h2>
-      <p class="section-desc">The installation-wide switch is default-off and Owner-only. It reveals entry points without enabling AI, provider requests, keys, schedules or jobs. Unknown and error states stay closed.</p>
+      <p class="section-desc">These Owner-only switches reveal entry points independently. Unknown and unverified settings stay closed to new work.</p>
       <div class="experimental-features-control">
-        <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-describedby="sg-experimental-status"><span class="keeper-check-label">Enable Experimental features</span><span class="switch-state" aria-hidden="true"></span></label>
+        <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-experimental-keeper-label" aria-describedby="sg-experimental-keeper-status" checked><span id="sg-experimental-keeper-label" class="keeper-check-label">Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label>
+        <p id="sg-experimental-keeper-status" class="experimental-features-status" data-state="on">Shows Keeper AI setup, Reports review and care research where available.</p>
+      </div>
+      <div class="experimental-features-control">
+        <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-experimental-backup-label" aria-describedby="sg-experimental-backup-status" aria-disabled="true" disabled><span id="sg-experimental-backup-label" class="keeper-check-label">Backup &amp; Restore (Blue Whale)</span><span class="switch-state" aria-hidden="true"></span></label>
         <div>
-          <p id="sg-experimental-status" class="experimental-features-status" data-state="on">On. This only reveals experimental entry points; it does not enable AI, send provider requests, create keys, or start jobs.</p>
-          <button type="button" class="btn secondary small">Retry setting check</button>
+          <p id="sg-experimental-backup-status" class="experimental-features-status" data-state="error">Couldn’t confirm the change. Reload to check.</p>
         </div>
       </div>
       <div class="style-guide-grid">
@@ -668,7 +671,7 @@ Recorded its new position.</textarea><div class="caretaker-modal-actions"><butto
   </div></section>
   <section class="style-guide-shell" aria-labelledby="sg-keeper-care-title" data-style-guide-keeper-care><div class="style-guide-section glass-card">
     <h2 id="sg-keeper-care-title">Care research · keeper review first</h2>
-    <p class="section-desc">Static synthetic examples only. No provider requests. New care actions require Experimental features and Keeper AI to be On; saved research attribution remains visible while either is Off.</p>
+    <p class="section-desc">Static synthetic examples only. No provider requests. Keeper AI must be shown and enabled to start new care actions. Saved research attribution stays visible.</p>
     <div class="keeper-care-assistance">
       <h4>Research a missing care profile <span class="experimental-badge">Experimental</span></h4>
       <p class="keeper-care-meta">OpenAI · example saved model · HIGH reasoning. One saved active species per explicit request.</p>

@@ -6,7 +6,7 @@ let restoreArchiveRequest;
 let showRestoreAuditActions;
 
 async function boot(search = '') {
-  const app = await loadApp(search, { experimental: true });
+  const app = await loadApp(search, { experimental: 'blue_whale' });
   ({ downloadBackupArchive, dryRunRestoreArchive, restoreArchiveRequest, showRestoreAuditActions } = await loadAppModules());
   return app;
 }

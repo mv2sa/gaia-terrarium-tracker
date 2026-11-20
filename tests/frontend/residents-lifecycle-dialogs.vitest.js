@@ -201,12 +201,20 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
       expect(cards[0].textContent).toContain('2025-01-01 \u2192 2026-01-10');
       expect(cards[0].querySelector('.resident-reactivate').dataset.residentLifecycleId).toBe('mango');
       expect(cards[1].textContent).toContain('Reason not recorded');
-      cards.forEach(card => {
-        expect(card.querySelector('.resident-card-actions')).toBeNull();
+      for (const [index, [id, name]] of [['mango', 'Mango'], ['legacy', 'Legacy']].entries()) {
+        const card = cards[index];
+        const actions = card.querySelector(':scope > .resident-card-actions');
+        const [measurements, notes] = actions.children;
+        expect(actions.children).toHaveLength(2);
+        expect(measurements.dataset.residentWeights).toBe(id);
+        expect(measurements.getAttribute('aria-label')).toBe(`Measurements for archived resident ${name}`);
+        expect(notes.dataset.residentNotes).toBe(id);
+        expect(notes.getAttribute('aria-label')).toBe(`Notes for ${name}`);
+        expect([measurements, notes].every(button => button.dataset.archived === 'true' && button.dataset.residentName === name)).toBe(true);
         expect(card.querySelector('.resident-archive')).toBeNull();
-        expect(card.querySelector('.resident-card-header .resident-reactivate')).not.toBeNull();
-        expect(card.querySelector('.resident-weight-action').dataset.archived).toBe('true');
-      });
+        expect(card.querySelector('.resident-card-header .resident-legacy-profile').dataset.residentLifecycleId).toBe(id);
+        expect(card.querySelector('.resident-card-header .resident-reactivate').dataset.residentLifecycleId).toBe(id);
+      }
     });
 
     it('never shows the archived section for the compatibility fallback (no context_epoch), even with inactive residents present', () => {

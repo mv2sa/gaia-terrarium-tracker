@@ -3,7 +3,9 @@ import {
   init as initBackupRestore,
   applyRestoreArchive,
   dryRunRestoreArchive,
-  setupDataProtectionControls
+  bindBackupRestoreControls,
+  setupDataProtectionControls,
+  syncExperimentalBackupAvailability
 } from '../../public/app/features/backup-restore/index.js';
 import { installUnloadGuard } from '../../public/app/core/unload-guard.js';
 // Imported directly (alongside the index.js wiring above) so the reload-rehydration tests can
@@ -12,11 +14,13 @@ import { installUnloadGuard } from '../../public/app/core/unload-guard.js';
 // a clean slate before each of those tests regardless of what an earlier test in this file left in
 // this module's shared singleton state.
 import * as protectedRestoreDirect from '../../public/app/features/backup-restore/protected-restore.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
 const PROTECTED_RESTORE_STORAGE_KEY = 'terrarium_protected_restore_job_v1';
 
 function fixtureHtml() {
   document.body.innerHTML = `
+    <div id="data-protection-live-controls">
     <input type="file" id="restore-archive-file">
     <select id="restore-mode"><option value="additive" selected>Additive only</option></select>
     <button id="btn-restore-dry-run">Dry Run</button>
@@ -29,6 +33,7 @@ function fixtureHtml() {
       <button id="btn-protected-restore-apply">Apply protected restore</button>
       <button id="btn-protected-restore-resume" hidden>Resume</button>
       <button id="btn-protected-restore-abort" hidden>Abort &amp; roll back</button>
+    </div>
     </div>
   `;
 }
@@ -75,7 +80,11 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     ctx = {
-      state: { activeTerrarium: 'gaia', dataProtectionBusy: false, experimentalFeatures: { status: 'on', enabled: true } },
+      state: {
+        activeTerrarium: 'gaia', dataProtectionBusy: false, demoModeActive: false,
+        auth: { enabled: true, authenticated: true, role: 'owner', userId: 'fixture-owner' },
+        experimentalFeatures: { features: { blue_whale: true }, authorityVerified: true }
+      },
       deps: {
         document,
         window,
@@ -104,6 +113,7 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
         setSelectedDateAndSync: vi.fn()
       }
     };
+    ctx.state.experimentalFeatures.identity = experimentalIdentityKey(ctx);
     initBackupRestore(ctx);
     setupDataProtectionControls();
   });
@@ -347,6 +357,54 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
       expect(document.getElementById('protected-restore-panel').hidden).toBe(true);
     });
 
+    it('preserves an exact recovery pointer without dispatch when authority proof is absent', async () => {
+      const pointer = JSON.stringify({ jobId: 'job-unverified', sha256: 'e'.repeat(64) });
+      localStorage.setItem(PROTECTED_RESTORE_STORAGE_KEY, pointer);
+      ctx.state.experimentalFeatures.authorityVerified = false;
+
+      await rehydrate();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY)).toBe(pointer);
+      expect(document.getElementById('protected-restore-panel').hidden).toBe(true);
+    });
+
+    it('resumes the exact deferred preview on verified sync without duplicating the status GET', async () => {
+      await flush();
+      const pointer = JSON.stringify({ jobId: 'job-previewed', sha256: 'b'.repeat(64) });
+      localStorage.setItem(PROTECTED_RESTORE_STORAGE_KEY, pointer);
+      let resolveStatus;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveStatus = resolve; }));
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+        id: 'job-previewed', status: 'previewed', sha256: 'b'.repeat(64), preview: PREVIEW
+      }));
+      protectedRestoreDirect.init(ctx);
+      const recovering = protectedRestoreDirect.rehydrateProtectedRestoreJob();
+      await flush();
+      ctx.state.experimentalFeatures.authorityVerified = false;
+      resolveStatus(await jsonResponse(200, {
+        id: 'job-previewed', status: 'previewed', sha256: 'b'.repeat(64)
+      }));
+      await recovering;
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith('/api/backup/restore/jobs/job-previewed');
+      expect(localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY)).toBe(pointer);
+      expect(document.getElementById('protected-restore-panel').hidden).toBe(true);
+
+      ctx.state.experimentalFeatures.authorityVerified = true;
+      const binding = new AbortController();
+      bindBackupRestoreControls(ctx, {}, { signal: binding.signal });
+      syncExperimentalBackupAvailability(true);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/backup/restore/jobs/job-previewed/preview',
+        expect.objectContaining({ method: 'POST' }));
+      expect(document.getElementById('protected-restore-panel').hidden).toBe(false);
+      expect(document.getElementById('btn-protected-restore-apply').hidden).toBe(false);
+      binding.abort();
+    });
+
     it('never clobbers an already-active in-memory job with a stale persisted record', async () => {
       fileInput();
       fetchMock.mockResolvedValueOnce(jsonResponse(409, { code: 'PROTECTED_RESTORE_JOB_REQUIRED' }));
@@ -473,6 +531,90 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
       await dryRunRestoreArchive();
       await flush();
     }
+
+    async function reachInterrupted() {
+      await reachPreviewed();
+      fetchMock.mockResolvedValueOnce(jsonResponse(500, { code: 'RESTORE_APPLY_INTERRUPTED' }));
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, {
+        id: 'job-1', status: 'interrupted', sha256: 'f'.repeat(64), checkpoint_phase: 'baseline:json'
+      }));
+      document.getElementById('btn-protected-restore-apply').click();
+      await flush();
+      expect(document.getElementById('btn-protected-restore-resume').hidden).toBe(false);
+    }
+
+    function pendingConfirmation(mock = showConfirmDialog) {
+      let resolve;
+      mock.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      return () => resolve(true);
+    }
+
+    it('does not apply after account scope changes while the primary confirmation is open', async () => {
+      await reachPreviewed();
+      const summary = document.getElementById('protected-restore-summary').textContent;
+      const pointer = localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY);
+      fetchMock.mockClear();
+      const confirm = pendingConfirmation();
+
+      document.getElementById('btn-protected-restore-apply').click();
+      await flush();
+      ctx.state.auth.userId = 'different-owner';
+      confirm();
+      await flush();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.getElementById('protected-restore-summary').textContent).toBe(summary);
+      expect(localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY)).toBe(pointer);
+      expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/applied/i), 'success');
+    });
+
+    it('does not resume a replaced job after dirty-settings confirmation', async () => {
+      await reachInterrupted();
+      anySettingsFormDirty.mockReturnValue(true);
+      const summaryBefore = document.getElementById('protected-restore-summary').textContent;
+      fetchMock.mockClear();
+      showConfirmDialog.mockResolvedValueOnce(true);
+      const confirmDiscard = pendingConfirmation(confirmDiscardSettingsChanges);
+
+      document.getElementById('btn-protected-restore-resume').click();
+      await flush();
+      expect(confirmDiscardSettingsChanges).toHaveBeenCalled();
+      protectedRestoreDirect.adoptStagedProtectedRestoreJob({
+        id: 'job-replaced', sha256: 'c'.repeat(64),
+        preview: { ...PREVIEW, subject: { ...PREVIEW.subject, resident_id: 'moss' } }, status: 'previewed'
+      });
+      const replacementSummary = document.getElementById('protected-restore-summary').textContent;
+      const replacementPointer = localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY);
+      expect(replacementSummary).not.toBe(summaryBefore);
+      confirmDiscard();
+      await flush();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.getElementById('protected-restore-summary').textContent).toBe(replacementSummary);
+      expect(localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY)).toBe(replacementPointer);
+      expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/applied/i), 'success');
+    });
+
+    it('does not abort a replaced job after the primary confirmation', async () => {
+      await reachInterrupted();
+      fetchMock.mockClear();
+      const confirm = pendingConfirmation();
+
+      document.getElementById('btn-protected-restore-abort').click();
+      await flush();
+      protectedRestoreDirect.adoptStagedProtectedRestoreJob({
+        id: 'job-replaced', sha256: 'd'.repeat(64), preview: PREVIEW, status: 'interrupted'
+      });
+      const replacementPointer = localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY);
+      const replacementSummary = document.getElementById('protected-restore-summary').textContent;
+      confirm();
+      await flush();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.getElementById('protected-restore-summary').textContent).toBe(replacementSummary);
+      expect(localStorage.getItem(PROTECTED_RESTORE_STORAGE_KEY)).toBe(replacementPointer);
+      expect(showToast).not.toHaveBeenCalledWith('Protected restore rolled back.', 'info');
+    });
 
     it('cancels Apply when Settings are dirty and the keeper declines to discard them', async () => {
       await reachPreviewed();

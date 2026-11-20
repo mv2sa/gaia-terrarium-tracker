@@ -11,6 +11,7 @@ import {
 // a clean slate before each of those tests regardless of what an earlier test in this file left in
 // this module's shared singleton state.
 import * as protectedRestoreDirect from '../../public/app/features/backup-restore/protected-restore.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
 const PROTECTED_RESTORE_STORAGE_KEY = 'terrarium_protected_restore_job_v1';
 
@@ -72,7 +73,11 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     ctx = {
-      state: { activeTerrarium: 'gaia', dataProtectionBusy: false, experimentalFeatures: { status: 'on', enabled: true } },
+      state: {
+        activeTerrarium: 'gaia', dataProtectionBusy: false, demoModeActive: false,
+        auth: { enabled: true, authenticated: true, role: 'owner', userId: 'fixture-owner' },
+        experimentalFeatures: { features: { blue_whale: true }, authorityVerified: true }
+      },
       deps: {
         document,
         window,
@@ -101,6 +106,7 @@ describe('Protected restore flow inside Backup & Restore (Evergreen EV-02 Phase 
         setSelectedDateAndSync: vi.fn()
       }
     };
+    ctx.state.experimentalFeatures.identity = experimentalIdentityKey(ctx);
     initBackupRestore(ctx);
     setupDataProtectionControls();
   });

@@ -458,9 +458,9 @@ test('native insecure HTTP randomness saves consecutive exact date records witho
 });
 
 test('v1 care restore uses one hash-bound upload and invalidates preview when another archive is selected', async () => {
-  const experimental = await context.request.put('/api/experimental-features', { data: { enabled: true } });
+  const experimental = await context.request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } });
   expect(experimental.status()).toBe(200);
-  expect(await experimental.json()).toEqual({ enabled: true });
+  expect(await experimental.json()).toEqual({ features: { keeper_ai: false, blue_whale: true } });
   await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
   const backup = await context.request.get('/api/backup/export'); expect(backup.status()).toBe(200); const archive = await backup.body();
   await page.locator('#settings-subpage-chip-data-support').click();

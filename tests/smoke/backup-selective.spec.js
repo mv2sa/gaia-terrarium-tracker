@@ -13,7 +13,7 @@ function seed() {
   // This smoke journey exercises the experimental Backup & Restore surface;
   // opt in at fixture scope rather than changing the production default.
   fs.mkdirSync(path.join(notes, 'auth'), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(notes, 'auth', 'experimental-features.json'), '{"enabled":true}\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(notes, 'auth', 'experimental-features.json'), '{"features":{"keeper_ai":false,"blue_whale":true}}\n', { mode: 0o600 });
   for (const id of ['smoke-enclosure', 'unselected-zone', 'room-reference']) {
     const dir = path.join(notes, id);
     if (fs.existsSync(dir)) {

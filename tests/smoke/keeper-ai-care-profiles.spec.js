@@ -130,7 +130,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
     const externalUrl = 'https://www.google.com/search?q=synthetic+species';
     page.on('request', request => { if (/\/api\/keeper-ai\//.test(request.url()) && request.method() === 'POST') providerPosts.push(request.url()); });
     await page.route('**/api/sensors/scan*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ channels: [] }) }));
-    await page.route('**/api/experimental-features', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled: true }) }));
+    await page.route('**/api/experimental-features', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ features: { keeper_ai: true, blue_whale: false } }) }));
     // Context routing intercepts the popup's first navigation. No real Google request is made.
     await page.context().route(externalUrl, route => {
       popupNavigations.push(route.request().url());
@@ -316,10 +316,27 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       validation_state: 'validated', capabilities: { care: { ready: false, validation_state: 'not_tested', thinking_level: 'HIGH', contract_version: 'keeper-ai-care-v2' } } });
     let active = 'google', enabled = true;
     const providerMutations = [];
+    await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        enabled: true,
+        authenticated: true,
+        configured: true,
+        role: 'owner',
+        user: { id: 'synthetic-provider-preview', role: 'owner' }
+      })
+    }));
+    await page.route('**/api/demo/status', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ provisioned: false, expired: false, oversized: false })
+    }));
+    await page.route(url => url.pathname === '/api/auth/accounts', route => route.fulfill({
+      json: { authority_revision: 1, accounts: [{ id: 'synthetic-provider-preview', username: 'preview-owner', role: 'owner', disabled: false, removed: false, revocation_pending: false }] }
+    }));
     await page.route('**/api/sensors/scan*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ channels: [] }) }));
     await page.route('**/api/backup/keys/status', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled: false, state: 'disabled', modelId: null, revision: null, keys: [], exports: [], operations: [], recoveryRequired: false }) }));
     await page.route('**/api/backup/destinations', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled: false, state: 'disabled', config_revision: null, destinations: [], attempts: [] }) }));
-    await page.route('**/api/experimental-features', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled: true }) }));
+    await page.route('**/api/experimental-features', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ features: { keeper_ai: true, blue_whale: false } }) }));
     await page.route('**/api/keeper-ai/**', route => {
       const request = route.request(), url = new URL(request.url());
       const body = request.method() === 'GET' ? {} : request.postDataJSON() || {};
@@ -333,12 +350,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
     });
     try {
       await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=data-support', { waitUntil: 'networkidle' });
-      await page.evaluate(async () => {
-        const { appContext: ctx } = await import(new URL('/app/runtime-context.js', location.href).href);
-        ctx.state.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'synthetic-provider-preview' };
-        const setup = await import(new URL('/app/features/keeper-ai/setup.js', location.href).href);
-        await setup.loadKeeperSettings(ctx);
-      });
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
       const heading = page.locator('#keeper-ai-settings-section .settings-section-toggle').first();
       if (await heading.getAttribute('aria-expanded') === 'false') await heading.click();
       await expect(page.locator('#keeper-provider')).toBeEnabled();

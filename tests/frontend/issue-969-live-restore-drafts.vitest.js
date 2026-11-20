@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
 import * as protectedRestore from '../../public/app/features/backup-restore/protected-restore.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { bindIdleReturn, hasUnsavedDrafts } from '../../public/app/core/idle-return.js';
+
+function verifyProtectedScope(ctx) {
+  ctx.state.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'synthetic-verified-owner' };
+  ctx.state.experimentalFeatures = { features: { blue_whale: true }, authorityVerified: true, identity: experimentalIdentityKey(ctx) };
+}
 
 const source = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
 const hash = 'c'.repeat(64);
@@ -49,7 +55,7 @@ describe('Live staged and protected restore draft completion (#969)', () => {
 
   function setupStagedFixture() {
     document.getElementById('data-protection-section').hidden = false;
-    const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { status: 'on', enabled: true }, evidenceEpoch: 0 } };
+    const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { features: { blue_whale: true } }, evidenceEpoch: 0 } };
     const ports = {
       document,
       window,
@@ -230,12 +236,13 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       actions: {}
     };
 
+    verifyProtectedScope(ctx);
     protectedRestore.init(ctx);
     protectedRestore.setupProtectedRestoreControls();
     protectedRestore.adoptStagedProtectedRestoreJob({
       id: 'job-prot-1',
       sha256: hash,
-      preview: { subject: { terrarium_id: 'gaia' } },
+      preview: { archive_scope: 'protected_resident_profile', subject: { terrarium_id: 'gaia' } },
       status: 'previewed'
     });
 
@@ -262,7 +269,7 @@ describe('Live staged and protected restore draft completion (#969)', () => {
     protectedRestore.adoptStagedProtectedRestoreJob({
       id: 'job-prot-2',
       sha256: hash,
-      preview: { subject: { terrarium_id: 'gaia' } },
+      preview: { archive_scope: 'protected_resident_profile', subject: { terrarium_id: 'gaia' } },
       status: 'interrupted'
     });
 
@@ -284,8 +291,9 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       showConfirmDialog: async () => true, readJsonResponse: r => r.json(),
       anySettingsFormDirty: () => false, fetchTerrariums: async () => {}, fetchConfig: async () => {},
       applyTerrariumSettings: () => {}, refreshSettingsFormsForTerrarium: async () => {} }, actions: {} };
+    verifyProtectedScope(ctx);
     protectedRestore.init(ctx); protectedRestore.setupProtectedRestoreControls();
-    protectedRestore.adoptStagedProtectedRestoreJob({ id: 'context-job', sha256: hash, preview: {}, status: 'previewed' });
+    protectedRestore.adoptStagedProtectedRestoreJob({ id: 'context-job', sha256: hash, preview: { archive_scope: 'protected_resident_profile' }, status: 'previewed' });
     let resolveBody;
     const body = new Promise(resolve => { resolveBody = resolve; });
     const fetchMock = vi.fn(async () => ({ ok: true, json: () => body }));

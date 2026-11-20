@@ -21,7 +21,7 @@ export const uuid = value => `50000000-0000-4000-8000-${String(value).padStart(1
 
 export function ownerContextState(role = 'owner') {
   return { backupAvailabilityKnown: true, demoModeActive: false, evidenceEpoch: 0,
-    experimentalFeatures: { status: 'on', enabled: true },
+    experimentalFeatures: { features: { blue_whale: true } },
     activeSettingsSubPage: 'data-support',
     auth: { enabled: true, authenticated: true, role, userId: 'synthetic-current-owner' } };
 }

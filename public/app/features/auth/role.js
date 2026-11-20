@@ -47,16 +47,36 @@ function publishAuthState(auth) {
   for (const listener of subscribers) listener(appState.auth);
 }
 
+function normalizedAuthState(auth = {}) {
+  const authenticated = auth.enabled === true && auth.authenticated === true;
+  const role = authenticated ? normalizeAuthRole(auth.user?.role) : DEFAULT_ROLE;
+  const userId = authenticated && typeof auth.user?.id === 'string' ? auth.user.id : null;
+  return { enabled: auth.enabled === true, authenticated, role, userId };
+}
+
+// Side-effect-free authority probe: transport failures cannot become a local-disabled Owner
+// fallback, and unchanged metadata must not notify subscribers that own active work/grants.
+export async function readAuthState(fetchImpl, { signal } = {}) {
+  const generation = requestGeneration;
+  const response = await fetchImpl('/api/auth/status', { cache: 'no-store', signal });
+  if (!response?.ok) throw new Error('Account status unavailable');
+  const auth = await response.json();
+  if (signal?.aborted || generation !== requestGeneration || typeof auth?.enabled !== 'boolean'
+    || typeof auth.authenticated !== 'boolean' || (auth.authenticated && (!auth.enabled
+      || typeof auth.user?.role !== 'string' || !auth.user.role.trim()
+      || typeof auth.user?.id !== 'string' || !auth.user.id.trim()))) {
+    throw new Error('Account status unverified');
+  }
+  return normalizedAuthState(auth);
+}
+
 export async function fetchAuthRole() {
   const generation = ++requestGeneration;
-  let next = { enabled: false, authenticated: false, role: DEFAULT_ROLE, userId: null };
+  let next = normalizedAuthState();
   try {
     const resp = await fetch('/api/auth/status');
     const auth = resp.ok ? await resp.json() : {};
-    const authenticated = auth.enabled === true && auth.authenticated === true;
-    const role = authenticated ? normalizeAuthRole(auth.user?.role) : DEFAULT_ROLE;
-    const userId = authenticated && typeof auth.user?.id === 'string' ? auth.user.id : null;
-    next = { enabled: auth.enabled === true, authenticated: auth.authenticated === true, role, userId };
+    next = normalizedAuthState(auth);
   } catch (_) { /* Unavailable metadata clears the last known account before notifying subscribers. */ }
   // A slower, older session read cannot replace a newer read (including a loss of access).
   if (generation === requestGeneration) publishAuthState(next);

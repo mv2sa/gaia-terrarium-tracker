@@ -8,7 +8,7 @@ const response = data => ({ ok: true, json: async () => data });
 const token = 'server-issued-preview-token';
 function fixture() {
   const file = new File(['original-archive'], 'backup.zip', { lastModified: 42, type: 'application/zip' });
-  const ctx = { state: { activeTerrarium: 'arbitrary', evidenceEpoch: 0, experimentalFeatures: { status: 'on', enabled: true } }, deps: { fetch: vi.fn(async () => response({ care_preimage_token: token })) }, actions: {} };
+  const ctx = { state: { activeTerrarium: 'arbitrary', evidenceEpoch: 0, experimentalFeatures: { features: { blue_whale: true } } }, deps: { fetch: vi.fn(async () => response({ care_preimage_token: token })) }, actions: {} };
   let selected = file;
   return { ctx, file, select: value => { selected = value; }, send: (apply = false, mode = 'overwrite') => requestRestoreArchive(ctx, selected, mode, apply, () => selected) };
 }
@@ -27,7 +27,7 @@ it.each(['', 'explicit-archive.zip'])('production restore sends the original fil
   const file = new File(['synthetic archive'], name, { type: 'application/zip' });
   const fetch = vi.fn(async () => response({}));
   vi.stubGlobal('fetch', fetch);
-  init({ state: { activeTerrarium: 'arbitrary', experimentalFeatures: { status: 'on', enabled: true } }, deps: { document: {
+  init({ state: { activeTerrarium: 'arbitrary', experimentalFeatures: { features: { blue_whale: true } } }, deps: { document: {
     getElementById: id => id === 'restore-mode' ? { value: 'overwrite' } : { files: [file] }
   } } });
   await restoreArchiveRequest();

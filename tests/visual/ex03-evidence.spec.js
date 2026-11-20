@@ -2,6 +2,7 @@ const { expect, test } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
 for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]]) {
   test(`EX03 evidence components ${name}`, async ({ page }) => {
@@ -44,7 +45,19 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
       expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await expectVisualComparison(section, 'visual:ex03-evidence:section', `ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    // The preceding split Settings examples change the mobile fractional document origin, not the evidence subject.
+    const capture = name === 'mobile' ? await stabilizeStyleGuideCaptureOrigin(section, 14 / 64) : null;
+    try {
+      if (capture) {
+        await test.info().attach('ex03-evidence-mobile-origin', {
+          body: JSON.stringify(capture.evidence),
+          contentType: 'application/json'
+        });
+      }
+      await expectVisualComparison(section, 'visual:ex03-evidence:section', `ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    } finally {
+      if (capture) await capture.restore();
+    }
     // Overview has no routine metadata disclosure; the original-photo action retains provenance.
     await expect(card.locator('.overview-camera details')).toHaveCount(0);
     const photo = card.getByRole('button', { name: /Open example camera photo/ });

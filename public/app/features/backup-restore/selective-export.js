@@ -67,7 +67,7 @@ export function createSelectiveExportController(ctx, capabilities) {
   const surfaceAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
     && ctx.state.demoModeActive !== true && ports.currentRole() === 'owner';
   const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || Boolean(model.operation));
-  const current = generation => allowed() && generation === model.generation && model.registry === ctx.state.terrariumsRegistry;
+  const current = generation => surfaceAllowed() && generation === model.generation && model.registry === ctx.state.terrariumsRegistry;
 
   function render() {
     const busy = Boolean(ctx.state.dataProtectionBusy) || ports.isRestoreActive();
@@ -126,7 +126,7 @@ export function createSelectiveExportController(ctx, capabilities) {
   }
 
   async function load() {
-    if (!allowed() || model.status === 'loading' || ctx.state.dataProtectionBusy) return;
+    if (!ports.isExperimentalEnabled() || !allowed() || model.status === 'loading' || ctx.state.dataProtectionBusy) return;
     reset();
     model.status = 'loading';
     const generation = model.generation;
@@ -153,11 +153,11 @@ export function createSelectiveExportController(ctx, capabilities) {
   }
 
   function sync() {
-    if (!allowed() || model.registry !== ctx.state.terrariumsRegistry) {
+    if (!surfaceAllowed() || model.registry !== ctx.state.terrariumsRegistry) {
       if (model.metadata || model.status !== 'idle' || model.operation) reset();
     }
     render();
-    if (allowed() && model.status === 'idle' && el.root.getClientRects().length && !el.root.closest('[hidden]')) void load();
+    if (ports.isExperimentalEnabled() && allowed() && model.status === 'idle' && el.root.getClientRects().length && !el.root.closest('[hidden]')) void load();
   }
 
   async function read(response) {
@@ -287,7 +287,7 @@ export function createSelectiveExportController(ctx, capabilities) {
     d.getElementById('backup-protected-profile-link')?.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      if (allowed() && !ctx.state.dataProtectionBusy) void ports.navigateProtectedProfile();
+      if (ports.isExperimentalEnabled() && allowed() && !ctx.state.dataProtectionBusy) void ports.navigateProtectedProfile();
     }, options);
     el.choices.addEventListener('change', event => {
       const input = event.target;

@@ -6,13 +6,16 @@ verification and deployment. The initial implementation is not authority to chan
 
 ## Product boundary
 
-- **Experimental features** is an install-wide, persistent Owner-controlled setting in
-  **Settings → Setup & Hardware**. The control remains discoverable while off.
-- Missing state defaults off, including on upgrade. Unknown/unreadable browser decisions fail
-  closed; do not briefly reveal controls before authoritative state arrives.
-- All Backup & Restore entry points, including protected archived-resident export/restore, and both
-  Keeper AI setup and Reports review are experimental. While enabled, eligible surfaces carry an
-  accessible **Experimental** label. Existing role, capability and Demo Mode restrictions still apply.
+- **Settings → Setup & Hardware → Experimental features** has independent, persistent,
+  install-wide switches. Only the Owner can change them. Each saves separately and remains
+  discoverable while off; there is no master switch.
+- **Keeper AI** (`keeper_ai`) controls provider setup, Reports review and care research/comparison.
+  **Backup & Restore (Blue Whale)** (`blue_whale`) controls all Backup & Restore entry points,
+  including destination controls and protected archived-resident export/restore. It does not
+  control Blue Whale offline tooling or operational holds.
+- Missing state defaults both off. Unknown or unreadable decisions fail closed for new actions;
+  do not reveal controls before the authoritative decision arrives. Eligible surfaces retain an
+  accessible **Experimental** marker, subject to existing role, capability and Demo Mode rules.
 - Deterministic Reports, manual resident/care workflows and the separate historical-original-file
   archive are not experimental in this classification.
 - Enabling experiments reveals access only. It never enables AI, validates a model, sends evidence,
@@ -31,15 +34,22 @@ may wrap onto separate lines when needed, without splitting the marker or reduci
 
 ## Trusted setting and HTTP boundary
 
-`GET /api/experimental-features` returns exactly `{ "enabled": false }` or `{ "enabled": true }`
-for authenticated Keepers and Owners under the existing authorization model. Owner-only
-`PUT /api/experimental-features` accepts exactly one boolean `enabled` field and returns the saved
-decision. Both responses use `Cache-Control: no-store`; errors are static and sanitized.
+`GET /api/experimental-features` returns exactly
+`{ "features": { "keeper_ai": false, "blue_whale": false } }` with the current booleans. Under
+the existing authorization model, Keepers and Owners can read it. Owner-only
+`PUT /api/experimental-features` accepts exactly a known `feature` ID and a boolean `enabled`.
+It updates only that feature against the latest saved state and returns the same full shape as GET.
+Both responses use `Cache-Control: no-store`; errors are static and sanitized.
 
 The decision is installation-local, not an enclosure preference. Its file lives beneath the existing
 auth-protected storage subtree, using private atomic writes. Existing auth-data exclusion/refusal
 rules keep it out of export and prevent restore from importing an enabled flag. Demo Mode must not
 read or mutate the real installation decision.
+
+Legacy `{ "enabled": true }` reveals both original features; legacy `false` and absent state
+leave both off. Reads never migrate the file. The first valid change writes the per-feature shape;
+unknown features or corrupt state must not be silently overwritten. A legacy build cannot interpret
+the new file. Preserve it for any rollback and never flatten a mixed setting to a legacy On value.
 
 This narrow control does not replace account/scope authorization or gate existing feature APIs.
 Hiding controls is not security. Direct API clients retain their existing policy; archive formats,
@@ -49,33 +59,37 @@ AI validation, per-send consent, request accounting and operational holds do not
 
 The shell binds the control closed and loads its optional decision without blocking retained
 monitoring or care views. Confirmed real-scope auth/demo transitions invalidate pending decisions;
-Demo never queries the real endpoint, and returning to real scope requires a fresh read. A persisted
-bfcache suspension keeps its owned listeners; final page disposal aborts the lifecycle.
+Demo never queries the real setting endpoint. Foreground checks verify account and Demo scope
+without resetting unchanged work. A different scope requires a reload. Back/Forward suspension
+invalidates pre-suspension reads, not a possibly dispatched save; return starts a fresh check and
+never replays a write. Final page disposal aborts the lifecycle.
 
-New actions require the enabled decision. Existing authorized requests may settle without treating
-Off or temporary Unknown as lost account authority. The control refuses a local disable while
-related work/drafts remain active; an external disable retains truthful progress/results and drafts,
-with new sends or unrelated jobs closed. It never implies a dispatched operation was cancelled.
+An unconfirmed save leaves only that switch unverified and shows “Couldn’t confirm the change.
+Reload to check.” Reloading reads what was saved; it never resends the change. There is no separate
+check button.
+
+New actions require the relevant feature's On decision. Existing authorized requests may settle
+without treating Off or temporary Unknown as lost account authority. A local disable may be refused
+only for that feature's active work or drafts. Activity in one feature must not block or reveal the
+other. An external disable retains truthful progress, results and drafts for that feature, with
+new actions closed. It never implies a dispatched operation was cancelled.
 
 Durable protected **and** ordinary staged-restore pointers permit an exact-job recovery-only
 exception. Status, review, resume, finish or cancellation retain the existing job/authority rules;
 encrypted recovery still requires matching material and the existing fresh Owner confirmation.
+New recovery requests wait for matching foreground authority, even when the flag decision fails.
+Selecting Managed key can read eligible choices for an already verified staged archive. It never
+selects a key or enables key management. No archive or restore status format changes are needed.
 Repeated gate paints do not replace the active recovery controller. Completing/cancelling a job
 does not permit another upload while Off. Only new choices/actions are hidden: recovery progress,
 status and cancellation remain reachable, with one explanatory notice rather than duplicate warnings.
 
 ## Keeper scope boundary
 
-The approved [provider/care slice](keeper-ai-provider-care-contract.md) explicitly adds
-new care research/comparison entry points to this existing visibility mechanism.
-Saved manual care text and accepted research attribution remain readable while Off;
-revealing a new action never validates a provider or supplies send consent.
-
-This setting classifies the existing Keeper AI Settings and Reports review entry points for
-visibility only. It does not redesign the current review, gate its existing APIs, authorize new
-provider actions or settle saved-content policy. Any future Keeper capability or server-side
-dispatch gate needs its own accepted contract and authorization. Merely enabling this visibility
-switch does not grant those permissions.
+The [provider/care contract](keeper-ai-provider-care-contract.md) defines separate provider
+enablement, validation and consent. The Keeper AI experimental switch changes visibility only.
+Saved manual care text and accepted research attribution remain readable while Off. Any future
+Keeper capability or server-side dispatch gate needs its own accepted contract and authorization.
 
 ## Verification
 
@@ -84,10 +98,11 @@ in `public/app/core/experimental-access.js` and reveal/badge styling in
 `public/css/28-experimental-features.css`. Edit CSS partials and regenerate the single served
 stylesheet; do not hand-edit `public/index.css`.
 
-Prove persistence/default-off and Owner-only mutation through service/route/auth tests. Prove actual
-browser request suppression, alternate entry points, off/on/unknown and in-flight transitions, demo
-isolation and stable Report/archive availability. Test both narrow and desktop layouts and enlarged
-text. Focused success is not a full-gate receipt, live deployment or physical-device acceptance.
+Prove default-off, legacy mapping, independent persistence and Owner-only mutation through
+service/route/auth tests. In the actual browser, exercise all four combinations, disabled-feature
+request suppression, in-flight work and exact-job recovery, Demo isolation, and stable Reports and
+archive access. Check desktop, narrow layouts and enlarged text. Focused success is not a full-gate
+receipt, live deployment or physical-device acceptance.
 
 Shared app fixtures default closed; experimental positive journeys explicitly opt in through their
 context or isolated installation API. Do not auto-enable experiments in a shared loader or add
