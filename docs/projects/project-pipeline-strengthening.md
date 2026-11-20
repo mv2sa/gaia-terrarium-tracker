@@ -4,12 +4,34 @@ description: "Reliable native qualification, narrow reservation admission and me
 status: active
 availability: "not-applicable"
 availability_note: "Reviewed optimizations and native qualification are delivered; the real v4 push remains unresolved. Capture and live holds remain."
-current: "Owner authorized source qualification and handoff preparation for reviewed diagnostics and shared closeouts; both prior pushes remain unknown."
-next: "Qualify one integrated candidate and bind its terminal review, then seek exact native-plan approval. Preserve both incidents and all operational holds."
-updated: "2026-11-17"
+current: "Native CI failure reproduced in a reused Jest worker. Prior diagnostic handoff and recovery approvals remain scoped; both prior pushes remain unknown."
+next: "Qualify and merge the fixture repair, then tell blocked lanes the verified revision. Prior recovery still needs receipt-bound review and exact-plan approval."
+updated: "2026-11-20"
 ---
 
 # Pipeline Strengthening
+
+## Native source capture in a reused Jest worker
+
+Two independent full runs on the same base refused all three native closeout scenarios at
+`prepare-source`, before any child or watchdog. A separate instrumented run passed those scenarios;
+that pass did not establish a repair. The original reports do not identify their individual workers.
+
+A same-worker reproduction identified a test-isolation defect. A Keeper audit installed a reader
+for three pinned historical source files, spied on it, restored the spy, then closed the view.
+During suite teardown Jest called the spy's restore callback again. It reinstalled the historical
+reader into the worker's shared `fs` module. All three native scenarios then saw a Git blob
+mismatch before launch, even though the files on disk had not changed. Before that real audit
+test ran, the same scenarios passed source capture in the same process.
+
+The repair belongs to the historical-source fixture, not to the native integrity check. Active
+scopes must still supply the reviewed historical bytes and detect tampering. Once a scope closes,
+even a saved or reinstalled reader must delegate to the underlying reader. Do not waive a blob
+mismatch, extend a watchdog, or rebase a dependent feature on the strength of a focused test.
+
+With the repair, the same real Keeper audit still passed, and all three native scenarios reached
+the deliberate post-capture stop with live bytes. This check launched no native child and issued
+no receipt. Exact-gate acceptance and the verified merge revision are separate delivery evidence.
 
 ## Keeper/C12 integration and measured-read checkpoint (2026-11-16)
 

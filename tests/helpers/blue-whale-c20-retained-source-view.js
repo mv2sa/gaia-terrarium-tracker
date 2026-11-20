@@ -43,18 +43,25 @@ function loadHistorical(relative) {
 function installRetainedSourceView() {
   // Load and verify data before replacing the reader. A plain scoped wrapper lets
   // existing Jest mutation spies layer on this real historical positive control.
-  const pinned = new Map(Object.keys(PINS).map(relative => [relative, loadHistorical(relative)]));
+  let pinned = new Map(Object.keys(PINS).map(relative => [relative, loadHistorical(relative)]));
   const original = fs.readFileSync;
-  fs.readFileSync = function retainedRead(target, ...args) {
-    if (typeof target !== 'string') return original.call(this, target, ...args);
+  function retainedRead(target, ...args) {
+    if (!pinned || typeof target !== 'string') return original.call(this, target, ...args);
     const relative = path.relative(ROOT, path.resolve(target)).split(path.sep).join('/');
     const bytes = pinned.get(relative);
     if (!bytes) return original.call(this, target, ...args);
     const options = args[0];
     const encoding = typeof options === 'string' ? options : options?.encoding;
     return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+  }
+  fs.readFileSync = retainedRead;
+  return () => {
+    if (!pinned) return;
+    // Jest teardown can reinstall a spy's saved reader after this scope closes.
+    // Revoke the bytes on the function itself, not just its place on fs.
+    pinned = null;
+    if (fs.readFileSync === retainedRead) fs.readFileSync = original;
   };
-  return () => { fs.readFileSync = original; };
 }
 
 function runWithRetainedSourceView(callback) {
