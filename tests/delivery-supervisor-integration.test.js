@@ -7,6 +7,7 @@ const { fork, execFileSync } = require('child_process');
 const { operation, sourceFactory } = require('../scripts/delivery/cli-process');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { verifySourceTermination } = require('../scripts/delivery/source-supervision-evidence');
+const { acquireSourceSupervisionAdmission } = require('../scripts/delivery/source-supervision-admission');
 const { waitForJsonFile } = require('./helpers/delivery-waits');
 const modulePath = name => JSON.stringify(path.resolve(__dirname, '../scripts', name));
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature', base: 'master', baseOid: 'c'.repeat(40) };
@@ -74,9 +75,37 @@ test('real read-only status directly reads source records without a worker or ev
   const result = await sourceFactory({ cwd: root }, { fork: forbidden, createSupervision: forbidden,
     createSourceSupervisionEvidence: forbidden }).status({});
   expect(result).toMatchObject({ ok: true, operations: [], readOnly: true, authority: false });
+  expect(result.capacity).toEqual({ state: 'known', native: { limit: 272, live: 0, pending: 0 },
+    journal: { limit: 256, operations: 0, pending: 0, observations: 0, recoveryIntents: 0 } });
   expect(forbidden).not.toHaveBeenCalled();
   expect(fs.existsSync(path.join(root, '.git/delivery-supervision-v1'))).toBe(false);
+  expect(fs.existsSync(path.join(root, '.git/delivery-supervision-admission-v1'))).toBe(false);
 });
+
+test('a real worker exit before native registration leaves no writer marker or native record', async () => {
+  const script = path.join(root, 'unregistered-worker.js');
+  fs.writeFileSync(script, 'process.once("message", () => { process.exitCode = 1; process.disconnect(); });\n');
+  const forkBeforeRegistration = (_file, args, setup) => { child = fork(script, args, setup); return child; };
+  expect(await operation('source', { cwd: root }, 'push', { fork: forkBeforeRegistration }))
+    .toMatchObject({ ok: false, cleanup: 'confirmed' });
+  expect(fs.existsSync(path.join(root, '.git/delivery-supervision-v1'))).toBe(false);
+  expect(fs.readdirSync(path.join(root, '.git/delivery-supervision-admission-v1/writers'))).toEqual([]);
+  const maintenance = acquireSourceSupervisionAdmission(root, 'maintenance');
+  maintenance.release();
+}, 20000);
+
+test('supervisor setup refusal never forks and releases its unused writer reservation', async () => {
+  const forkBeforeRegistration = jest.fn();
+  const setup = jest.fn(async () => { throw new Error('fixture socket setup unavailable'); });
+  expect(await operation('source', { cwd: root }, 'push', { fork: forkBeforeRegistration, createSupervision: setup }))
+    .toMatchObject({ ok: false, cleanup: 'unstarted', error: { code: 'SUPERVISION_ADMISSION_REFUSED' } });
+  expect(setup).toHaveBeenCalledTimes(1);
+  expect(forkBeforeRegistration).not.toHaveBeenCalled();
+  expect(fs.existsSync(path.join(root, '.git/delivery-supervision-v1'))).toBe(false);
+  expect(fs.readdirSync(path.join(root, '.git/delivery-supervision-admission-v1/writers'))).toEqual([]);
+  const maintenance = acquireSourceSupervisionAdmission(root, 'maintenance');
+  maintenance.release();
+}, 20000);
 
 test('actual PR IPC accepts a one-MiB private body with worst-case sixfold JSON escaping', async () => {
   const body = '\u0001'.repeat(1024 * 1024);

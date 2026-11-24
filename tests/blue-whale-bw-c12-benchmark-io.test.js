@@ -138,6 +138,11 @@ test('writable or aliased parent directories are not trusted', () => {
 
 test('capacity reuses C08 future demand, subtracts existing allocation and groups the shared pool', async () => {
   const assess = jest.fn(() => ({ status: 'sufficient', pools: [{}] }));
+  // This fixture tests the capacity arithmetic, not the current gate runner's load.
+  let availableKiB = 8 * 1024 ** 2;
+  const read = fs.readFileSync.bind(fs);
+  jest.spyOn(fs, 'readFileSync').mockImplementation((name, ...args) =>
+    name === '/proc/meminfo' ? `MemAvailable: ${availableKiB} kB\n` : read(name, ...args));
   const resources = make({ assess }); const locations = resources.createRoots();
   const child = resources.mkdir(path.join(locations.ssdRoot, 'one'));
   fs.writeFileSync(path.join(child, 'data'), Buffer.alloc(8192), { mode: 0o600 });
@@ -146,6 +151,8 @@ test('capacity reuses C08 future demand, subtracts existing allocation and group
   expect(allocations[0].phases.remaining.bytes).toBe(CALIBRATION.ssdBytes - value.ssdAllocatedBytes);
   expect(allocations[1].phases.remaining.bytes).toBe(CALIBRATION.archiveBytes - value.archiveAllocatedBytes + 32 * 1024 ** 3);
   expect(value.devicePools).toBe(1);
+  availableKiB--;
+  await expect(resources.capacity(() => 10000)).rejects.toMatchObject({ code: 'C12_MEMORY_RESERVE' });
 });
 
 test.each([['insufficient', 'C12_CAPACITY_INSUFFICIENT'], ['unknown', 'C12_CAPACITY_UNKNOWN']])

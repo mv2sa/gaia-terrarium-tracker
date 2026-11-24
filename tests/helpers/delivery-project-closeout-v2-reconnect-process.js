@@ -7,7 +7,6 @@ const { execFileSync, fork } = require('child_process');
 const { preparePrivateHook, posixQuote } = require('../../scripts/delivery/source-hook');
 const { makeEvidenceBoundCapture } = require('./delivery-project-closeout-v2');
 const { sourceEnvironment } = require('../../scripts/delivery/source-command');
-const supervision = require('../../scripts/local-ci/delivery-supervision');
 const { registerGroupsSynchronously } = require('./delivery-project-closeout-v2-isolation-child');
 
 const hookPath = require.resolve('../../scripts/delivery/delivery-hook-entry');
@@ -124,6 +123,8 @@ async function main(mode, file, args) {
   }
   const { runDelivery } = require(path.join(cwd, 'scripts/delivery/cli'));
   const { sourceFactory } = require(path.join(cwd, 'scripts/delivery/cli-process'));
+  // Check the observation with the same module instance the fixture CLI uses to create it.
+  const supervision = require(path.join(cwd, 'scripts/local-ci/delivery-supervision'));
   const outer = supervision.bridgeFromEnvironment();
   const registered = new Map();
   function onObservation(record) {
@@ -139,9 +140,6 @@ async function main(mode, file, args) {
     fresh.forEach(group => registered.set(group.pid, group.start));
   }
   const createSourceDelivery = mode === 'plan' ? sourceFactoryFor(config.cwd, config) : options => sourceFactory(options, {
-    // Both clients use this exact module instance for the native brand checked above.
-    createSupervision: supervision.createSupervision,
-    createSourceSupervisionEvidence: require('../../scripts/delivery/source-supervision-evidence').createSourceSupervisionEvidence,
     onObservation,
     fork: (_entry, _, opts) => fork(__filename, ['worker', file], { ...opts,
       env: { ...opts.env, NODE_PATH: config.dependencies } })

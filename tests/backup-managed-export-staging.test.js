@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { createBackupArchiveToFile } = require('../lib/backup-export');
 const { createBackupManagedExportStaging, managedExportJobFilePaths, openPrivateStagingRoot,
@@ -39,8 +40,7 @@ function exportRequest(client, encryption = selection, extra = {}) {
 }
 
 function privateStaging(label, options = {}) {
-  const parent = fs.mkdtempSync(path.join('/tmp/opencode', `${label}-`));
-  fs.chmodSync(parent, 0o700);
+  const parent = createPrivateFixtureScratch(`${label}-`);
   const stagingDir = path.join(parent, 'backup-export-staging');
   const now = { value: options.now || 1000 };
   const create = extra => createBackupManagedExportStaging({ stagingDir, nowFn: () => now.value,

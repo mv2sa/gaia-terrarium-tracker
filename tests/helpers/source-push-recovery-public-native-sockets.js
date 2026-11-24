@@ -85,6 +85,7 @@ async function createEffectBarrier(socketPath, socketDirectory) {
   const observed = new Promise((resolve, reject) => { resolveEffect = resolve; rejectEffect = reject; });
   observed.catch(() => {});
   const server = net.createServer(socket => {
+    if (closed) { socket.destroy(); return; }
     if (connection) { socket.destroy(); rejectEffect(new Error('Duplicate push reached the barrier.')); return; }
     connection = socket;
     let bytes = '';
@@ -109,11 +110,11 @@ async function createEffectBarrier(socketPath, socketDirectory) {
     abort() { if (connection && !closed) connection.write('abort\n'); },
     async close() {
       closed = true;
+      // No-op after a real event. Otherwise settle every waiter and release its arrival deadline.
+      rejectEffect(new Error('Push effect barrier closed before observation.'));
       connection?.destroy();
-      await closeUnixServer(server);
+      await closeUnixServer(server); // net.Server removes its Unix socket; don't unlink a later owner.
       server.removeListener('error', rejectEffect);
-      try { fs.unlinkSync(socketPath); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
   };
 }

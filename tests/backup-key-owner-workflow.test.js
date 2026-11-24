@@ -1,30 +1,43 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { runProfile } = require('./profiles/blue-whale-c07-owner-workflow.profile.js');
+const { runProfile, validateAdmission } = require('./profiles/blue-whale-c07-owner-workflow.profile.js');
+const { createPrivateFixtureScratch, createExternalFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { NATIVE_SHA256, validatePrivateDirectory } = require('./helpers/backup-key-lifecycle-integration-fixtures');
 const pinnedZip = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'blue-whale-c05a-artifacts.json'), 'utf8'));
 
-const TOOL_SCRATCH = '/tmp/opencode';
 let fixtureRoot;
 let successful = false;
 let profileReportPath;
-
-beforeAll(() => {
-  validatePrivateDirectory(TOOL_SCRATCH);
-  fixtureRoot = fs.mkdtempSync(path.join(TOOL_SCRATCH, 'c07-owner-workflow-jest-'));
-  fs.chmodSync(fixtureRoot, 0o700);
-  validatePrivateDirectory(fixtureRoot);
-});
 
 afterAll(() => {
   if (!fixtureRoot || !fs.existsSync(fixtureRoot)) return;
   if (successful && fs.readdirSync(fixtureRoot).length === 0) fs.rmdirSync(fixtureRoot);
 });
 
+test('profile admission keeps the report beside the empty private workflow fixture', () => {
+  const parent = createPrivateFixtureScratch('c07-admission-control-');
+  try {
+    const empty = createPrivateFixtureScratch('admit-', parent);
+    const other = createPrivateFixtureScratch('unrelated-workflow-', parent);
+    const checkAdmission = () => {
+      const { reportPath, reportRoot } = validateAdmission({ fixtureRoot: empty });
+      expect(reportRoot).toBe(path.dirname(empty));
+      expect(path.dirname(reportPath)).toBe(reportRoot);
+    };
+    checkAdmission();
+    fs.mkdirSync(path.join(other, 'synthetic-retained-case'), { mode: 0o700 });
+    expect(() => validateAdmission({ fixtureRoot: other })).toThrow('C07_OWNER_PROFILE_FIXTURE_ROOT_NOT_EMPTY');
+    checkAdmission();
+    expect(fs.readdirSync(other)).toEqual(['synthetic-retained-case']);
+  } finally { fs.rmSync(parent, { recursive: true }); }
+});
+
 test('generated authenticated Owner routes complete K1/R1/A, K2/R2/B, isolated recovery, wrong-pair, restart/replay, and loss proof', async () => {
+  const reportRoot = createExternalFixtureScratch('c07-owner-workflow-report-', process.env.EXTERNAL_SCRATCH_PARENT);
+  fixtureRoot = createPrivateFixtureScratch('c07-owner-workflow-jest-', reportRoot);
+  validatePrivateDirectory(fixtureRoot);
   const result = await runProfile(['--fixture-root', fixtureRoot]);
   profileReportPath = result.reportPath;
   expect(result.ok).toBe(true);

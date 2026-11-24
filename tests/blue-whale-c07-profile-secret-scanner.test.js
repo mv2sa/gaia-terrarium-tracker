@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { scanCaseForSecrets } = require('./profiles/blue-whale-c07-owner-workflow.profile.js');
 
 const MATERIAL = Buffer.from('generated-profile-scanner-secret-canary');
@@ -49,8 +50,7 @@ function seedOwnerArtifacts() {
 }
 
 beforeEach(() => {
-  caseRoot = fs.mkdtempSync(path.join('/tmp/opencode', 'c07-profile-secret-scanner-'));
-  fs.chmodSync(caseRoot, 0o700);
+  caseRoot = createPrivateFixtureScratch('c07-profile-secret-scanner-');
 });
 
 afterEach(() => {

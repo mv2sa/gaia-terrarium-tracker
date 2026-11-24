@@ -4,26 +4,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const NativeDatabase = require('better-sqlite3');
+const { createPrivateFixtureScratch } = require('./private-fixture-scratch');
 const { parseBackupKeyOwnerConfig } = require('../../lib/backup-key-owner-config');
 const { createBackupKeysService } = require('../../lib/services/backup-keys');
-
-const SCRATCH_PARENT = '/tmp/opencode';
 
 function uuid(number) {
   return `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 }
 
-function assertPrivateScratchParent() {
-  const stat = fs.lstatSync(SCRATCH_PARENT);
-  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() ||
-      (stat.mode & 0o7777) !== 0o700) throw new Error('C07_OWNER_SCRATCH_NOT_PRIVATE');
-}
-
 function mkdirPrivate(directory) { fs.mkdirSync(directory, { mode: 0o700 }); }
 
 function makeBackupKeyOwnerFixture(options = {}) {
-  assertPrivateScratchParent();
-  const root = fs.mkdtempSync(path.join(SCRATCH_PARENT, 'backup-key-owner-'));
+  const root = createPrivateFixtureScratch('backup-key-owner-');
   const notesDir = path.join(root, 'notes');
   const authDir = path.join(notesDir, 'auth');
   const sourceRoot = path.join(root, 'source');

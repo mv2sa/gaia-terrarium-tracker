@@ -55,6 +55,35 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
     'tests/source-push-recovery-native-observation.test.js', 'tests/source-ownership.test.js',
     'tests/delivery-source-inventory.test.js'
   ]) }),
+  Object.freeze({ id: 'supervision-retention', exact: Object.freeze([
+    'scripts/delivery/source-supervision-admission.js', 'scripts/delivery/source-supervision-retirement.js',
+    'scripts/delivery/source-supervision-retirement-view.js', 'tests/helpers/source-supervision-retirement-fixture.js',
+    'tests/helpers/source-supervision-admission-race.js'
+  ]), tests: Object.freeze([
+    'tests/delivery-source-supervision-admission.test.js', 'tests/delivery-source-supervision-retirement.test.js',
+    'tests/delivery-cli-process.test.js', 'tests/delivery-source-push-locator.test.js',
+    'tests/delivery-supervisor-integration.test.js'
+  ]) }),
+  Object.freeze({ id: 'source-capacity-contract', exact: Object.freeze([
+    'scripts/delivery/source-capacity-policy.js', 'scripts/delivery/source-capacity-status-projection.js'
+  ]), tests: Object.freeze([
+    'tests/delivery-source-capacity-projection.test.js', 'tests/delivery-source-journal.test.js',
+    'tests/delivery-cli-process.test.js', 'tests/delivery-source-supervision-retirement.test.js'
+  ]) }),
+  Object.freeze({ id: 'source-native-directory-lock', exact: Object.freeze(['scripts/delivery/source-native-directory-lock.js']),
+    tests: Object.freeze(['tests/delivery-source-history-adoption.test.js', 'tests/delivery-source-history-control.test.js',
+      'tests/delivery-source-supervision-evidence.test.js']) }),
+  Object.freeze({ id: 'source-history-retention', prefixes: Object.freeze([
+    'scripts/delivery/source-history-', 'tests/helpers/source-history-'
+  ]), exact: Object.freeze([
+    'tests/helpers/source-retention-test-repository.js', 'tests/helpers/source-supervision-legacy-retirement-fixture.js'
+  ]), tests: Object.freeze([
+    'tests/delivery-source-history-policy.test.js', 'tests/delivery-source-history-control.test.js',
+    'tests/delivery-source-history-bundle.test.js', 'tests/delivery-source-history-coordinator.test.js',
+    'tests/delivery-source-history-native-fixture.test.js', 'tests/delivery-source-history-integration.test.js',
+    'tests/delivery-source-supervision-retirement.test.js', 'tests/delivery-admin-lineage.test.js',
+    'tests/delivery-release-reservation-v2-lineage.test.js', 'tests/delivery-project-closeout-v2-qualification.test.js'
+  ]) }),
   Object.freeze({ id: 'process-supervision', exact: Object.freeze([
     'scripts/local-ci/delivery-supervision.js', 'tests/helpers/native-proc-stat-fixture.js'
   ]), tests: Object.freeze([

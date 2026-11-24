@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const SOURCE_RELATIVE = 'scripts/delivery/source-supervision-evidence.js';
-const VERIFIED_GUARD_SHA256 = '6d36ebc3fb9d1b2d73f1065789e5f335c2056ae7c0756a024d434c5eab8f66b9';
+const VERIFIED_GUARD_SHA256 = '7c8cf939109d7f0faa21354e00d2b3e3f5045489ec34a4bf4e2e3557367f9365';
 const CONTEXTS = new Set(['fixture-setup', 'cli-worker']);
 const OPERATIONS = new Set(['verify-current', 'verify-transferred']);
 const ERRNOS = new Set(['EACCES', 'EAGAIN', 'EBADF', 'EIO', 'EINVAL', 'EISDIR', 'EMFILE', 'ENFILE',
@@ -14,24 +14,24 @@ const LEGACY_IDENTITY_ERRNOS = new Set(['EACCES', 'EAGAIN', 'EBADF', 'EIO', 'EIN
   'ENFILE', 'ENOTDIR', 'EPERM', 'ESTALE', 'EOVERFLOW']);
 const STATES = new Set(['R', 'S', 'D', 'Z', 'T', 't', 'X', 'x', 'K', 'W', 'P', 'I']);
 const FENCES = new Map([
-  [352, ['strictAbsence', 'strictAbsence.owned-pid-presence-or-read-error']],
-  [355, ['strictAbsence', 'strictAbsence.owned-pid-presence']],
-  [373, ['strictAbsence', 'strictAbsence.proc-entry-read-or-terminal-conflict']],
-  [387, ['strictAbsence', 'strictAbsence.proc-membership-or-candidate-reappearance']],
-  [412, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [413, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [414, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [415, ['stableNativeProof', 'stableNativeProof.consistency-check']],
-  [416, ['stableNativeProof', 'stableNativeProof.proof-construction']],
-  [417, ['stableNativeProof', 'stableNativeProof.expected-proof']],
-  [116, ['readVerifiedChain', 'readVerifiedChain.chain-match']],
-  [570, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.view-validation']],
-  [573, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-reread']],
-  [575, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-consistency']],
-  [577, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-state']],
-  [581, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-operation']],
-  [589, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.old-snapshot']],
-  [591, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.reservation-reread']]
+  [531, ['strictAbsence', 'strictAbsence.owned-pid-presence-or-read-error']],
+  [534, ['strictAbsence', 'strictAbsence.owned-pid-presence']],
+  [552, ['strictAbsence', 'strictAbsence.proc-entry-read-or-terminal-conflict']],
+  [566, ['strictAbsence', 'strictAbsence.proc-membership-or-candidate-reappearance']],
+  [591, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [594, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [595, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [596, ['stableNativeProof', 'stableNativeProof.consistency-check']],
+  [597, ['stableNativeProof', 'stableNativeProof.proof-construction']],
+  [598, ['stableNativeProof', 'stableNativeProof.expected-proof']],
+  [130, ['readVerifiedChain', 'readVerifiedChain.chain-match']],
+  [772, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.view-validation']],
+  [775, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-reread']],
+  [777, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.recovery-consistency']],
+  [779, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-state']],
+  [783, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.current-operation']],
+  [791, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.old-snapshot']],
+  [793, ['verifyTransferredPushTermination', 'verifyTransferredPushTermination.reservation-reread']]
 ]);
 const PROC_FENCES = new Set([
   'strictAbsence.owned-pid-presence', 'strictAbsence.owned-pid-presence-or-read-error',
@@ -254,14 +254,14 @@ function rootLabels(pid, group, start, roots) {
 function fenceForLine(line) {
   const exact = FENCES.get(line);
   if (exact) return { function: exact[0], site: exact[1] };
-  if (line >= 99 && line <= 167) return { function: 'readVerifiedChain', site: 'readVerifiedChain.chain-validation' };
-  if (line >= 403 && line <= 415) return { function: 'stableNativeProof', site: 'stableNativeProof.consistency-check' };
-  if (line >= 420 && line <= 435) return { function: 'verifyCurrentPushTermination', site: 'verifyCurrentPushTermination.unclassified-guard' };
-  if (line >= 441 && line <= 452) return { function: 'captureCurrentReservation', site: 'captureCurrentReservation.reservation' };
-  if (line >= 453 && line <= 484) return { function: 'verifyClaimNativeBinding', site: 'verifyClaimNativeBinding.binding' };
-  if (line >= 485 && line <= 502) return { function: 'readOldPredecessorSnapshot', site: 'readOldPredecessorSnapshot.snapshot' };
-  if (line >= 503 && line <= 561) return { function: 'validateTransferredView', site: 'validateTransferredView.ownership' };
-  if (line >= 562 && line <= 594) return { function: 'verifyTransferredPushTermination', site: 'verifyTransferredPushTermination.postproof' };
+  if (line >= 111 && line <= 183) return { function: 'readVerifiedChain', site: 'readVerifiedChain.chain-validation' };
+  if (line >= 582 && line <= 596) return { function: 'stableNativeProof', site: 'stableNativeProof.consistency-check' };
+  if (line >= 617 && line <= 632) return { function: 'verifyCurrentPushTermination', site: 'verifyCurrentPushTermination.unclassified-guard' };
+  if (line >= 638 && line <= 649) return { function: 'captureCurrentReservation', site: 'captureCurrentReservation.reservation' };
+  if (line >= 650 && line <= 686) return { function: 'verifyClaimNativeBinding', site: 'verifyClaimNativeBinding.binding' };
+  if (line >= 687 && line <= 704) return { function: 'readOldPredecessorSnapshot', site: 'readOldPredecessorSnapshot.snapshot' };
+  if (line >= 705 && line <= 763) return { function: 'validateTransferredView', site: 'validateTransferredView.ownership' };
+  if (line >= 764 && line <= 796) return { function: 'verifyTransferredPushTermination', site: 'verifyTransferredPushTermination.postproof' };
   return null;
 }
 

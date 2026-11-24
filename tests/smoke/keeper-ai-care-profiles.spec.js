@@ -163,10 +163,10 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       } else {
         await expect(page.locator('iframe.keeper-care-suggestions')).toHaveCount(0);
       }
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-research-full.png`);
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-research-full.png`));
       await page.locator('.keeper-care-sources summary').first().click();
       await expect(page.locator('.keeper-care-sources a').first()).toBeVisible();
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-sources-full.png`);
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-sources-full.png`));
       if (provider === 'google') {
       const suggestions = page.locator('iframe.keeper-care-suggestions');
       await expect(suggestions).toHaveAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
@@ -199,7 +199,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       const sheet = page.locator('[data-care-profile-field="care_sheet"]');
       await expect(sheet).toHaveValue(await page.evaluate(() => window.__keeperCareFixture.content.trim()));
       await expect(page.locator('[data-care-research-metadata]')).toHaveValue(/"content_sha256":"[a-f0-9]{64}"/);
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-staged-full.png`);
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-staged-full.png`));
       await assignment.selectOption({ index: 1 }); // Explicit human assignment, not Use Draft.
       let rejectSave = true;
       await page.route('**/api/baseline?*', route => {
@@ -218,7 +218,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
         return { profiles: saved.care_profiles.length, assignment: saved.residents.find(item => item.active !== false).care_profile_id };
       });
       expect(refusedSaved).toEqual({ profiles: 0, assignment: '' });
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-413-preserved-full.png`);
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-413-preserved-full.png`));
       const saveResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/baseline' && response.request().method() === 'POST');
       await page.locator('#btn-save-baseline').click();
       expect((await saveResponse).ok()).toBe(true);
@@ -237,18 +237,18 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await dialog.getByRole('button', { name: 'Send this request', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Saved care sheet findings' })).toBeVisible();
       await page.locator('[data-keeper-care-result] h4').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/tmp/opencode/keeper-care-${provider}-${name}-comparison-viewport.png`, animations: 'disabled' });
-      await readableViewport(page, page.locator('[data-keeper-care-result] h4'), `/tmp/opencode/keeper-care-${provider}-${name}-comparison-viewport-clean.png`);
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-comparison-full.png`);
+      await page.screenshot({ path: info.outputPath(`keeper-care-${provider}-${name}-comparison-viewport.png`), animations: 'disabled' });
+      await readableViewport(page, page.locator('[data-keeper-care-result] h4'), info.outputPath(`keeper-care-${provider}-${name}-comparison-viewport-clean.png`));
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-comparison-full.png`));
       expect((await calls()).find(call => call.action === 'compare').body.expected_content_sha256).toMatch(/^[a-f0-9]{64}$/);
       await sheet.fill('Unsaved private manual edit');
       await expect(page.locator('.care-profile-provenance > details > summary')).toContainText('passage citations detached');
       await page.locator('.care-profile-provenance > details > summary').click();
       await page.locator('.care-profile-provenance').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/tmp/opencode/keeper-care-${provider}-${name}-edited-origin-viewport.png`, animations: 'disabled' });
+      await page.screenshot({ path: info.outputPath(`keeper-care-${provider}-${name}-edited-origin-viewport.png`), animations: 'disabled' });
       const originSummary = page.locator('.care-profile-provenance > details > summary');
-      await readableViewport(page, originSummary, `/tmp/opencode/keeper-care-${provider}-${name}-edited-origin-viewport-clean.png`);
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-edited-origin-full.png`);
+      await readableViewport(page, originSummary, info.outputPath(`keeper-care-${provider}-${name}-edited-origin-viewport-clean.png`));
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-edited-origin-full.png`));
       await expect(sheet).toHaveValue('Unsaved private manual edit');
       await expect(page.getByRole('button', { name: 'Use Draft', exact: true })).toHaveCount(0);
       await page.addStyleTag({ content: 'html { font-size: 200%; }' });
@@ -261,8 +261,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       expect(metrics.targets.every(height => height >= 44)).toBe(true);
       await expectNoHorizontalOverflow(page, page.locator('#settings-care-profiles-section'));
       await page.locator('.care-profile-provenance > details > summary').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `/tmp/opencode/keeper-care-${provider}-${name}-200-percent-viewport.png`, animations: 'disabled' });
-      await readableViewport(page, originSummary, `/tmp/opencode/keeper-care-${provider}-${name}-200-percent-viewport-clean.png`);
+      await page.screenshot({ path: info.outputPath(`keeper-care-${provider}-${name}-200-percent-viewport.png`), animations: 'disabled' });
+      await readableViewport(page, originSummary, info.outputPath(`keeper-care-${provider}-${name}-200-percent-viewport-clean.png`));
       // Real keyboard input, separate from screenshot evidence: native disclosure toggling and
       // Tab access must keep each focus target unobstructed at enlarged text sizes.
       await originSummary.click();
@@ -284,8 +284,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       const comparisonCitation = comparisonText.locator('a').first();
       await expect(comparisonCitation).toBeFocused();
       await expectUnobstructed(comparisonCitation);
-      await readableViewport(page, comparisonCitation, `/tmp/opencode/keeper-care-${provider}-${name}-comparison-200-percent-viewport-clean.png`);
-      await capturePreview(page, `/tmp/opencode/keeper-care-${provider}-${name}-200-percent-full.png`);
+      await readableViewport(page, comparisonCitation, info.outputPath(`keeper-care-${provider}-${name}-comparison-200-percent-viewport-clean.png`));
+      await capturePreview(page, info.outputPath(`keeper-care-${provider}-${name}-200-percent-full.png`));
       await page.evaluate(() => window.__keeperCareFixture.off());
       await expect(page.locator('[data-keeper-care-action], [data-keeper-care-result]')).toHaveCount(0);
       await expect(sheet).toHaveValue('Unsaved private manual edit');
@@ -365,27 +365,27 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       expect(providerMutations).toEqual([{ path: '/api/keeper-ai/settings', body: { provider: 'openai' } }]);
       await page.locator('#keeper-data-use summary').click();
       await expect(page.locator('[data-provider-disclosure="openai"]')).toBeVisible();
-      await capturePreview(page, `/tmp/opencode/keeper-provider-${name}-openai-full.png`);
-      await readableViewport(page, page.locator('#keeper-provider-heading'), `/tmp/opencode/keeper-provider-${name}-openai-configured-viewport-clean.png`);
+      await capturePreview(page, info.outputPath(`keeper-provider-${name}-openai-full.png`));
+      await readableViewport(page, page.locator('#keeper-provider-heading'), info.outputPath(`keeper-provider-${name}-openai-configured-viewport-clean.png`));
       await page.locator('#keeper-provider').selectOption('google');
       await expect(page.locator('#keeper-model')).toHaveValue('synthetic-google');
-      await capturePreview(page, `/tmp/opencode/keeper-provider-${name}-google-configured-full.png`);
-      await readableViewport(page, page.locator('#keeper-provider-heading'), `/tmp/opencode/keeper-provider-${name}-google-configured-viewport-clean.png`);
+      await capturePreview(page, info.outputPath(`keeper-provider-${name}-google-configured-full.png`));
+      await readableViewport(page, page.locator('#keeper-provider-heading'), info.outputPath(`keeper-provider-${name}-google-configured-viewport-clean.png`));
       for (const provider of ['google', 'openai']) {
         await page.locator('#keeper-provider').selectOption(provider);
         await page.locator('#keeper-remove-key').click();
         await page.getByRole('dialog').getByRole('button', { name: 'Remove key', exact: true }).click();
         await expect(page.locator('#keeper-key-entry')).toBeVisible();
         await expect(page.locator('#keeper-api-key')).toHaveValue('');
-        await capturePreview(page, `/tmp/opencode/keeper-provider-${name}-${provider}-unconfigured-full.png`);
-        await readableViewport(page, page.locator('#keeper-key-heading'), `/tmp/opencode/keeper-provider-${name}-${provider}-unconfigured-viewport-clean.png`);
+        await capturePreview(page, info.outputPath(`keeper-provider-${name}-${provider}-unconfigured-full.png`));
+        await readableViewport(page, page.locator('#keeper-key-heading'), info.outputPath(`keeper-provider-${name}-${provider}-unconfigured-viewport-clean.png`));
       }
       await page.addStyleTag({ content: 'html { font-size: 200%; }' });
       await page.waitForFunction(() => getComputedStyle(document.documentElement).fontSize === '32px');
       expect(await page.locator('#keeper-ai-settings-section').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await capturePreview(page, `/tmp/opencode/keeper-provider-${name}-200-percent-full.png`);
+      await capturePreview(page, info.outputPath(`keeper-provider-${name}-200-percent-full.png`));
       await expectNoHorizontalOverflow(page, page.locator('#keeper-ai-settings-section'));
-      await readableViewport(page, page.locator('#keeper-key-heading'), `/tmp/opencode/keeper-provider-${name}-200-percent-viewport-clean.png`);
+      await readableViewport(page, page.locator('#keeper-key-heading'), info.outputPath(`keeper-provider-${name}-200-percent-viewport-clean.png`));
       const providerSelect = page.locator('#keeper-provider');
       await providerSelect.focus();
       await expect(providerSelect).toBeFocused();
@@ -398,7 +398,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.keyboard.press('Tab');
       await expect(page.locator('#keeper-activate-provider')).toBeFocused();
       await expectUnobstructed(page.locator('#keeper-activate-provider'));
-      await readableViewport(page, page.locator('#keeper-provider-heading'), `/tmp/opencode/keeper-provider-${name}-200-percent-choice-viewport-clean.png`);
+      await readableViewport(page, page.locator('#keeper-provider-heading'), info.outputPath(`keeper-provider-${name}-200-percent-choice-viewport-clean.png`));
       expect(consoleErrors).toEqual([]);
     } finally { await cleanup(); }
   });

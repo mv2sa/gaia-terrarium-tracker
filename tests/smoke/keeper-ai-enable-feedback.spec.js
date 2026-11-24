@@ -96,16 +96,15 @@ for (const [name, width, enlarged] of [['desktop', 1280, false], ['320px with 20
     await expect(page.locator('#keeper-enabled')).toBeDisabled();
     await expect(page.locator('#toast-container .toast.success')).toHaveCount(0);
     expect(f.requests.filter(request => request.path.endsWith('/test'))).toHaveLength(1);
-    fs.mkdirSync('/tmp/opencode/keeper-settings-feedback', { recursive: true });
-    await page.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/test-rejection-viewport-${width}.png`, animations: 'disabled' });
-    fs.writeFileSync(`/tmp/opencode/keeper-settings-feedback/test-rejection-layout-${width}.json`, JSON.stringify(await page.evaluate(() => ({ width: innerWidth, height: innerHeight,
+    await page.screenshot({ path: testInfo.outputPath(`test-rejection-viewport-${width}.png`), animations: 'disabled' });
+    fs.writeFileSync(testInfo.outputPath(`test-rejection-layout-${width}.json`), JSON.stringify(await page.evaluate(() => ({ width: innerWidth, height: innerHeight,
       rootFontSize: getComputedStyle(document.documentElement).fontSize, focus: document.activeElement.id,
       outcome: document.querySelector('#keeper-model-error [data-keeper-outcome]').getBoundingClientRect().toJSON(),
       header: document.querySelector('.app-header').getBoundingClientRect().toJSON() })), null, 2));
-    fs.writeFileSync(`/tmp/opencode/keeper-settings-feedback/test-rejection-reveal-${width}.json`, JSON.stringify({ actionStartedAt, completedAt: await page.evaluate(() => scrollY) }, null, 2));
+    fs.writeFileSync(testInfo.outputPath(`test-rejection-reveal-${width}.json`), JSON.stringify({ actionStartedAt, completedAt: await page.evaluate(() => scrollY) }, null, 2));
     const modelStep = page.locator('[aria-labelledby="keeper-model-heading"]');
     await modelStep.screenshot({ path: testInfo.outputPath(`keeper-test-rejection-${width}.png`), animations: 'disabled' });
-    fs.copyFileSync(testInfo.outputPath(`keeper-test-rejection-${width}.png`), `/tmp/opencode/keeper-settings-feedback/test-rejection-${width}.png`);
+    fs.copyFileSync(testInfo.outputPath(`keeper-test-rejection-${width}.png`), testInfo.outputPath(`test-rejection-${width}.png`));
     const details = page.locator('#keeper-model-error details');
     await details.locator('summary').focus(); await page.keyboard.press('Enter');
     await expect(details).toHaveJSProperty('open', true);
@@ -120,7 +119,7 @@ for (const [name, width, enlarged] of [['desktop', 1280, false], ['320px with 20
     await expect(page.locator('#keeper-enable-status')).toBeHidden();
     await expect(page.locator('#keeper-settings-status')).toBeHidden();
     const limitStep = page.locator('[aria-labelledby="keeper-enable-heading"]');
-    await limitStep.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/limit-feedback-${width}.png`, animations: 'disabled' });
+    await limitStep.screenshot({ path: testInfo.outputPath(`limit-feedback-${width}.png`), animations: 'disabled' });
     f.setTest('ready');
     await button.click();
     await expect(page.locator('#keeper-model-status')).toHaveText('Test passed. Enable AI when ready.');
@@ -130,7 +129,7 @@ for (const [name, width, enlarged] of [['desktop', 1280, false], ['320px with 20
     await expect(page.locator('#keeper-limit-status')).toHaveText('Daily provider request limit saved.');
     await expect(page.locator('#toast-container .toast.success')).toContainText('Key and model test passed.');
     await expect(page.locator('#keeper-enabled')).not.toBeChecked();
-    await page.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/test-success-viewport-${width}.png`, animations: 'disabled' });
+    await page.screenshot({ path: testInfo.outputPath(`test-success-viewport-${width}.png`), animations: 'disabled' });
     expect(f.errors).toHaveLength(1); // The deliberate setup rejection is recorded, not whitelisted.
     expect(f.errors[0]).toMatch(/status of 422\b/);
     expect(f.rejectionAudit()).toBeUndefined();

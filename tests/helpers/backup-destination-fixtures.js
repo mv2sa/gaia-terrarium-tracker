@@ -2,8 +2,8 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { createExternalFixtureScratch } = require('./private-fixture-scratch');
 
 const REPO_ROOT = fs.realpathSync(path.resolve(__dirname, '../..'));
 
@@ -12,25 +12,9 @@ function isOutsideRepository(candidate) {
   return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
 }
 
-function privateTempParent() {
-  const candidates = [process.env.C09_TEST_ROOT, '/tmp/opencode', os.tmpdir()].filter(Boolean);
-  for (const candidate of candidates) {
-    try {
-      const resolved = fs.realpathSync(candidate);
-      const stat = fs.lstatSync(resolved);
-      if (stat.isDirectory() && isOutsideRepository(resolved) &&
-          (stat.uid === process.getuid() || stat.uid === 0) &&
-          ((stat.mode & 0o022) === 0 || (stat.uid === 0 && (stat.mode & 0o1000) !== 0))) return resolved;
-    } catch (_) { /* Try the next existing external fixture parent. */ }
-  }
-  throw new Error('C09 generated tests require an existing external private fixture parent.');
-}
-
 function createPrivateFixtureRoot(label = 'fixture') {
   const prefix = `blue-whale-c09-${String(label).replace(/[^a-zA-Z0-9_-]/g, '-')}-`;
-  const root = fs.mkdtempSync(path.join(privateTempParent(), prefix));
-  fs.chmodSync(root, 0o700);
-  return root;
+  return createExternalFixtureScratch(prefix, process.env.C09_TEST_ROOT);
 }
 
 function createPrivateDirectory(root, name) {

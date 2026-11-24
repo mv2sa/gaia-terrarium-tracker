@@ -1,0 +1,31 @@
+name: Documentation feedback
+description: Suggest a specific documentation correction or clarification.
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not use this form for suspected vulnerabilities; see SECURITY.md in the repository root.
+        Do not include secrets, setup tokens, environment or infrastructure details, animal-care records,
+        photos, backups, or unredacted diagnostics.
+  - type: input
+    id: location
+    attributes:
+      label: Document location
+      description: Give a repository-relative document path and, if useful, a heading. No private paths.
+      placeholder: "docs/install.md — Quick start"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed clarification
+      description: Explain what is unclear or inaccurate and suggest a concise correction.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and safety
+      options:
+        - label: I checked this report and included no private information.
+          required: true

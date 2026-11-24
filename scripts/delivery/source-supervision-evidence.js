@@ -10,6 +10,11 @@ const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-wri
 const { createSourceJournal } = require('./source-journal');
 const { createSourcePushRecoveryStore } = require('./source-push-recovery-store');
 const { canonicalBytes, domainHash } = require('./source-push-recovery-codec');
+const { writeExclusivePrivateFile, readPrivateRegularFile, sameFileState } = require('./admin-store-private');
+const { readOrdinaryReleasedPr, projectSettledNativePr } = require('./source-history-native-projection');
+const { readNativeRequestIds, readNames, directoryIdentity, absent } = require('./source-supervision-retirement-view');
+const { requiredNativeCapacity } = require('./source-capacity-policy');
+const { withSourceDirectoryLock } = require('./source-native-directory-lock');
 
 const ID = /^[a-f0-9]{32}$/;
 const MAX_BYTES = 131072;
@@ -50,13 +55,14 @@ function storage(cwd) {
     if (fs.realpathSync(target) !== target) fail();
     const stat = fs.lstatSync(target);
     if (privateMode && (stat.uid !== uid || stat.mode & 0o077)) fail();
+    return stat;
   }
   function ensure(target) {
-    try { directory(target, true); }
+    try { return directory(target, true); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
       directory(path.dirname(target));
-      fs.mkdirSync(target, { mode: 0o700 }); fsyncDirectory(fs, path.dirname(target)); directory(target, true);
+      fs.mkdirSync(target, { mode: 0o700 }); fsyncDirectory(fs, path.dirname(target)); return directory(target, true);
     }
   }
   function read(file) {
@@ -77,15 +83,18 @@ function storage(cwd) {
       return { value: JSON.parse(bytes), digest: hash(bytes) };
     } finally { fs.closeSync(fd); }
   }
-  function write(file, value, immutable = true) {
+  function write(file, value, immutable = true, writeFs = fs) {
     directory(path.dirname(file), true);
     try { read(file); if (immutable) fail(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const bytes = encode(value); if (Buffer.byteLength(bytes) > MAX_BYTES) fail();
-    writeFileAtomicDurable(fs, file, bytes);
+    writeFileAtomicDurable(writeFs, file, bytes);
     if (read(file).digest !== hash(bytes)) fail();
     return hash(bytes);
   }
   return { root, directory, ensure, read, write };
+}
+function assertHistoryIdle(common) {
+  require('./source-history-control').assertSourceHistoryIdle(common);
 }
 
 function currentOperation(cwd, operationId, stateDir) {
@@ -96,12 +105,17 @@ function currentOperation(cwd, operationId, stateDir) {
   if (!status || status.coordinationState !== 'current' || status.cleanupState !== 'not-recorded') fail();
   return operation;
 }
+function retirementView(root) {
+  return require('./source-supervision-retirement-view').readSourceSupervisionRetirementView(path.dirname(root));
+}
 function readVerifiedChain(cwd, operation, check = () => {}) {
   check();
   const store = storage(cwd);
+  const common = path.dirname(store.root);
+  assertHistoryIdle(common);
+  const retirementToken = retirementView(store.root).token;
   store.directory(store.root, true);
-  const entries = fs.readdirSync(store.root);
-  if (entries.length > 256 || entries.some(name => !ID.test(name))) fail();
+  const entries = readNativeRequestIds(store.root);
   const matches = [];
   for (const requestId of entries) {
     check();
@@ -162,8 +176,76 @@ function readVerifiedChain(cwd, operation, check = () => {}) {
     || previous.registrationSealed !== true) fail();
   const fileNames = ['registry.json', 'binding.json', 'head.json', 'seal.json',
     ...Array.from({ length: head.sequence }, (_, index) => `${index + 1}.json`)];
+  if (retirementView(store.root).token !== retirementToken) fail();
+  assertHistoryIdle(common);
   return { store, dir, requestId, binding, bindingDigest, registry, storedRegistry, head, seal, previous,
-    inventory, manifestPaths: fileNames.map(name => path.join(dir, name)).sort() };
+    inventory, retirementToken, manifestPaths: fileNames.map(name => path.join(dir, name)).sort() };
+}
+// Read-only eligibility check for a terminal request that never acquired a
+// source-journal binding. Throws the generic unavailable error for every
+// malformed, changing, bound, sealed, or live record; returns only closed facts.
+function inspectUnboundTerminalEvidence(cwd, requestId) {
+  const check = () => {};
+  if (typeof requestId !== 'string' || !ID.test(requestId)) fail();
+  const store = storage(cwd), root = store.root;
+  const common = path.dirname(root);
+  assertHistoryIdle(common);
+  store.directory(root, true);
+  const before = readNativeRequestIds(root);
+  if (!before.includes(requestId)) fail();
+  const dir = path.join(root, requestId);
+  store.directory(dir, true);
+  const registryFile = store.read(path.join(dir, 'registry.json'));
+  const registry = registryFile.value;
+  keys(registry, 'version,registryId,requestId,supervisor,owner,storageIdentity');
+  keys(registry.storageIdentity, 'device,inode,rootDevice,rootInode');
+  const inodes = new Map(), identity = directoryIdentity(dir, inodes), rootIdentity = directoryIdentity(root, inodes);
+  if (registry.version !== 1 || registry.requestId !== requestId || !ID.test(registry.registryId)
+    || !equal(registry.storageIdentity, { ...identity, rootDevice: rootIdentity.device, rootInode: rootIdentity.inode })) fail();
+  nativeIdentity(registry.owner); nativeIdentity(registry.supervisor);
+  const names = readNames(dir, 130);
+  if (names.includes('binding.json') || names.includes('seal.json')) fail();
+  const headFile = store.read(path.join(dir, 'head.json'));
+  const head = headFile.value;
+  keys(head, 'version,sequence,digest');
+  if (head.version !== 1 || !Number.isSafeInteger(head.sequence) || head.sequence < 1 || head.sequence > 128) fail();
+  const expected = ['registry.json', 'head.json', ...Array.from({ length: head.sequence }, (_, i) => `${i + 1}.json`)];
+  if (!equal(names.sort(), expected.sort())) fail();
+  let previous, digest = null, inventory;
+  const pinned = new Map([[path.join(dir, 'registry.json'), registryFile.digest],
+    [path.join(dir, 'head.json'), headFile.digest]]);
+  for (let sequence = 1; sequence <= head.sequence; sequence++) {
+    const stored = store.read(path.join(dir, `${sequence}.json`)), envelope = stored.value;
+    pinned.set(path.join(dir, `${sequence}.json`), stored.digest);
+    keys(envelope, 'version,registryId,previousDigest,record,groups,coordinators');
+    if (envelope.version !== 1 || envelope.registryId !== registry.registryId || envelope.previousDigest !== digest
+      || envelope.record.sequence !== sequence || envelope.record.requestId !== requestId
+      || !equal(envelope.record.owner, registry.owner) || !equal(envelope.record.supervisor, registry.supervisor)) fail();
+    extend(previous, envelope.record);
+    for (const kind of ['groups', 'coordinators']) {
+      if (!Array.isArray(envelope[kind]) || !equal(envelope[kind].map(item => item.native), envelope.record[kind])) fail();
+      const ids = new Set(), tokens = new Set();
+      for (const item of envelope[kind]) {
+        keys(item, 'registrationId,token,native');
+        if (!ID.test(item.registrationId) || !ID.test(item.token) || ids.has(item.registrationId) || tokens.has(item.token)) fail();
+        ids.add(item.registrationId); tokens.add(item.token);
+      }
+      if (inventory && inventory[kind].some(old => !envelope[kind].some(next => equal(old, next)))) fail();
+    }
+    inventory = envelope; previous = envelope.record; digest = stored.digest;
+  }
+  if (digest !== head.digest || previous.type !== 'terminal' || previous.status !== 'terminal-confirmed'
+    || previous.registrationSealed !== true) fail();
+  const chain = { requestId, registry, previous };
+  const bootId = strictAbsence(chain, check);
+  if (!equal(before, readNativeRequestIds(root)) || !equal(names, readNames(dir, 130)) ||
+    !equal(directoryIdentity(dir, inodes), identity)) fail();
+  for (const [file, expectedDigest] of pinned) if (store.read(file).digest !== expectedDigest) fail();
+  assertHistoryIdle(common);
+  const files = [...pinned].map(([file, sha]) => Object.freeze([path.basename(file), sha]))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return Object.freeze({ requestId, registryId: registry.registryId, sequence: head.sequence, digest, bootId,
+    identity: Object.freeze(identity), owner: Object.freeze(registry.owner), files: Object.freeze(files) });
 }
 function extend(previous, record) {
   keys(record, 'version,requestId,sequence,type,status,registrationSealed,supervisor,owner,groups,coordinators');
@@ -191,34 +273,107 @@ function extend(previous, record) {
   if (record.coordinators.some(value => !record.groups.some(group => group.pid === value.pgid))) fail();
 }
 
-function createSourceSupervisionEvidence({ cwd, requestId } = {}) {
+function allocateNativeRequest(store, requestId, required) {
+  const { nativePublicationRunway } = require('./source-supervision-admission');
+  const runway = nativePublicationRunway(path.dirname(store.root), requestId);
+  if (absent(store.root) && runway() < required) fail();
+  const root = store.ensure(store.root);
+  // Common is already held. Keep the bridge's separate flock on the native
+  // root across the final availability check and durable request mkdir.
+  return withSourceDirectoryLock(store.root, () => {
+    if (runway() < required) fail();
+    store.directory(store.root, true);
+    const dir = path.join(store.root, requestId);
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const allocated = store.directory(dir, true);
+    fsyncDirectory(fs, store.root);
+    return { dev: allocated.dev, ino: allocated.ino };
+  }, { expected: { device: root.dev, inode: root.ino }, privateMode: true });
+}
+
+function createSourceSupervisionEvidence({ cwd, requestId, method } = {}) {
   if (!ID.test(requestId)) fail();
+  const required = requiredNativeCapacity(method);
   const store = storage(cwd), registryId = randomId(), dir = path.join(store.root, requestId);
-  let previous, previousDigest = null, binding, poisoned = false;
+  const common = path.dirname(store.root), commonIdentity = directoryIdentity(common, new Map(), false);
+  let historyPublished = false;
+  let previous, previousDigest = null, binding, poisoned = false, ownedDirectory, ownedSeal;
   const groups = new Map(), coordinators = new Map();
+  function sealIdentity(expectedDigest, expectedIdentity) {
+    store.directory(dir, true);
+    const requestDirectory = fs.lstatSync(dir);
+    if (!ownedDirectory || requestDirectory.dev !== ownedDirectory.dev || requestDirectory.ino !== ownedDirectory.ino)
+      fail();
+    const stat = fs.lstatSync(path.join(dir, 'seal.json'));
+    if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || stat.mode & 0o077) fail();
+    if (stat.dev !== expectedIdentity.dev || stat.ino !== expectedIdentity.ino) fail();
+    const proof = store.read(path.join(dir, 'seal.json'));
+    if (proof.digest !== expectedDigest) fail();
+    const after = fs.lstatSync(path.join(dir, 'seal.json'));
+    if (after.dev !== stat.dev || after.ino !== stat.ino || after.nlink !== 1) fail();
+    return { dev: stat.dev, ino: stat.ino, digest: proof.digest };
+  }
+  function poisonSealCustody() {
+    const marker = path.join(dir, 'seal-custody-invalid');
+    let fd;
+    try {
+      store.directory(dir, true);
+      fd = fs.openSync(marker, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL |
+        fs.constants.O_NOFOLLOW, 0o600);
+      fs.fchmodSync(fd, 0o600);
+      fs.writeFileSync(fd, 'invalid\n'); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;
+      fsyncDirectory(fs, dir);
+    } catch (_) { if (fd !== undefined) try { fs.closeSync(fd); } catch (_) {} }
+  }
+  function invalidateOwnedSeal() {
+    if (!ownedDirectory) return;
+    try {
+      const directory = fs.lstatSync(dir);
+      if (!directory.isDirectory() || directory.dev !== ownedDirectory.dev || directory.ino !== ownedDirectory.ino
+          || directory.uid !== process.getuid() || directory.mode & 0o077) return;
+      const expected = ownedSeal;
+      if (!expected) return;
+      const sealPath = path.join(dir, 'seal.json'), current = fs.lstatSync(sealPath);
+      if (!current.isFile() || current.isSymbolicLink() || current.dev !== expected.dev || current.ino !== expected.ino
+          || current.uid !== process.getuid() || current.nlink !== 1 || current.mode & 0o077) {
+        poisonSealCustody(); return;
+      }
+      const proof = store.read(sealPath), after = fs.lstatSync(sealPath);
+      if (proof.digest !== expected.digest || after.dev !== expected.dev || after.ino !== expected.ino
+          || after.nlink !== 1 || !after.isFile()) { poisonSealCustody(); return; }
+      fs.unlinkSync(sealPath); fsyncDirectory(fs, dir);
+      ownedSeal = undefined;
+    } catch (_) {
+      if (ownedSeal) poisonSealCustody(); // Never unlink a seal whose identity is unavailable.
+    }
+  }
   function guarded(fn) {
     if (poisoned) fail();
     try { return fn(); } catch (_) {
       poisoned = true;
-      // A failed final directory fsync must not leave a readable apparent seal.
-      try { fs.unlinkSync(path.join(dir, 'seal.json')); fsyncDirectory(fs, dir); } catch (_) { /* fail closed in this recorder */ }
+      invalidateOwnedSeal();
       fail();
     }
   }
-  function onObservation(record) { return guarded(() => {
+  function onObservation(record) {
+    return guarded(() => previous ? persistObservation(record) :
+      withSourceDirectoryLock(common, () => persistObservation(record), { expected: commonIdentity }));
+  }
+  function persistObservation(record) {
     const native = require('../local-ci/delivery-supervision');
     if (!native.isSupervisionObservation(record) || record.requestId !== requestId) fail();
     extend(previous, record);
+    assertHistoryIdle(common);
     if (!previous) {
-      store.ensure(store.root);
-      if (fs.readdirSync(store.root).length >= 256) fail();
       // Exclusive request allocation. Never resume or repair an old writer.
-      fs.mkdirSync(dir, { mode: 0o700 }); fsyncDirectory(fs, store.root);
-      const allocated = fs.lstatSync(dir), allocatedRoot = fs.lstatSync(store.root);
+      ownedDirectory = allocateNativeRequest(store, requestId, required);
+      historyPublished = true;
+      const allocatedRoot = fs.lstatSync(store.root);
       store.write(path.join(dir, 'registry.json'), { version: 1, registryId, requestId,
         supervisor: record.supervisor, owner: record.owner,
-        storageIdentity: { device: allocated.dev, inode: allocated.ino, rootDevice: allocatedRoot.dev, rootInode: allocatedRoot.ino } });
+        storageIdentity: { device: ownedDirectory.dev, inode: ownedDirectory.ino, rootDevice: allocatedRoot.dev, rootInode: allocatedRoot.ino } });
     }
+    if (!historyPublished) fail();
     for (const [kind, map] of [['groups', groups], ['coordinators', coordinators]]) {
       for (const value of record[kind]) if (!map.has(value.pid)) map.set(value.pid,
         { registrationId: randomId(), token: randomId(), native: value });
@@ -228,12 +383,33 @@ function createSourceSupervisionEvidence({ cwd, requestId } = {}) {
     const digest = store.write(path.join(dir, `${record.sequence}.json`), envelope);
     store.write(path.join(dir, 'head.json'), { version: 1, sequence: record.sequence, digest }, false);
     if (record.type === 'terminal' && native.isConfirmedTerminationObservation(record) && binding) {
-      store.write(path.join(dir, 'seal.json'), { version: 1, sequence: record.sequence, digest,
-        bindingDigest: hash(encode(binding)), registryId, nativeConfirmed: true });
+      const seal = { version: 1, sequence: record.sequence, digest,
+        bindingDigest: hash(encode(binding)), registryId, nativeConfirmed: true };
+      const sealPath = path.join(dir, 'seal.json'), expectedDigest = hash(encode(seal));
+      const marker = path.join(dir, 'seal-publishing');
+      writeExclusivePrivateFile(marker, 'pending\n', { maxBytes: 32 });
+      const markerStat = fs.lstatSync(marker);
+      const sealFs = Object.create(fs);
+      sealFs.renameSync = (temporary, destination) => {
+        if (destination !== sealPath) fail();
+        const source = fs.lstatSync(temporary);
+        if (!source.isFile() || source.uid !== process.getuid() || source.nlink !== 1 || source.mode & 0o077) fail();
+        ownedSeal = { dev: source.dev, ino: source.ino, digest: expectedDigest };
+        fs.renameSync(temporary, destination);
+      };
+      store.write(sealPath, seal, true, sealFs);
+      if (!ownedSeal) fail();
+      ownedSeal = sealIdentity(expectedDigest, ownedSeal);
+      const fence = readPrivateRegularFile(marker, { maxBytes: 32 });
+      if (fence.text !== 'pending\n' || !sameFileState(markerStat, fence.stat) ||
+          !sameFileState(fence.stat, fs.lstatSync(marker))) fail();
+      fs.unlinkSync(marker); fsyncDirectory(fs, dir);
     }
+    assertHistoryIdle(common);
     previous = record; previousDigest = digest;
-  }); }
+  }
   function bindOperation(input) { return guarded(() => {
+    assertHistoryIdle(common);
     keys(input, 'operationId,requestId,owner,supervisor');
     if (!ID.test(input.operationId) || input.requestId !== requestId || !previous || previous.registrationSealed
       || previous.type !== 'registered' || !equal(previous.owner, input.owner) || !equal(previous.supervisor, input.supervisor)) fail();
@@ -244,6 +420,7 @@ function createSourceSupervisionEvidence({ cwd, requestId } = {}) {
       registryDigest: store.read(path.join(dir, 'registry.json')).digest };
     if (binding) { if (!equal(binding, value) || store.read(path.join(dir, 'binding.json')).digest !== hash(encode(binding))) fail(); }
     else { store.write(path.join(dir, 'binding.json'), value); binding = value; }
+    assertHistoryIdle(common);
   }); }
   return { onObservation, bindOperation };
 }
@@ -254,7 +431,8 @@ function verifySourceTermination({ cwd, stateDir, operation, signal } = {}) {
   if (!operation || !ID.test(operation.operationId)) fail();
   const actual = currentOperation(cwd, operation.operationId, stateDir);
   if (!equal(actual, operation)) fail();
-  const { binding, bindingDigest, storedRegistry, head, previous, inventory } = readVerifiedChain(cwd, operation, check);
+  const { store, binding, bindingDigest, storedRegistry, head, previous, inventory, retirementToken } =
+    readVerifiedChain(cwd, operation, check);
   // Recheck ALL group members and coordinator native identities, not PID absence.
   const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   if (boot !== operation.owner.boot) fail();
@@ -271,6 +449,7 @@ function verifySourceTermination({ cwd, stateDir, operation, signal } = {}) {
   for (const coordinator of previous.coordinators) {
     if (live.some(found => found.pid === coordinator.pid && (found.start !== coordinator.start || !['Z', 'X'].includes(found.state)))) fail();
   }
+  if (retirementView(store.root).token !== retirementToken) fail();
   check();
   return { version: 1, operationId: operation.operationId, owner: operation.owner, ownerState: 'terminated',
     registryId: binding.registryId, registryDigest: hash(encode([storedRegistry.digest, bindingDigest, head.digest])),
@@ -409,13 +588,31 @@ function stableNativeProof(cwd, operation, common, check, expectedProof) {
   const after = readVerifiedChain(cwd, operation, check);
   const thirdManifest = captureNativeManifest(common, after.manifestPaths, check);
   const secondBoot = strictAbsence(after, check);
-  if (firstBoot !== secondBoot || !equal(before.binding, after.binding)
+  if (firstBoot !== secondBoot || before.retirementToken !== middle.retirementToken ||
+    middle.retirementToken !== after.retirementToken || retirementView(after.store.root).token !== after.retirementToken ||
+    !equal(before.binding, after.binding)
     || before.bindingDigest !== after.bindingDigest || !equal(before.registry, after.registry)
     || !equal(before.previous, after.previous) || !equal(before.manifestPaths, after.manifestPaths)
     || !sameCanonical(firstManifest, secondManifest) || !sameCanonical(secondManifest, thirdManifest)) fail();
   const proof = nativeProof(after, secondBoot, thirdManifest);
   if (expectedProof && !sameCanonical(proof, expectedProof)) fail();
   return proof;
+}
+function inspectBoundPrTerminalEvidence({ cwd, requestId, operationId } = {}) {
+  if ([requestId, operationId].some(value => typeof value !== 'string' || !ID.test(value))) fail();
+  const store = storage(cwd), common = path.dirname(store.root);
+  assertHistoryIdle(common);
+  const journal = createSourceJournal({ cwd, commonDir: common });
+  const readState = () => readOrdinaryReleasedPr(journal, operationId);
+  const before = readState();
+  const check = () => {};
+  const proof = stableNativeProof(cwd, before, common, check);
+  if (proof.requestId !== requestId) fail();
+  assertHistoryIdle(common);
+  const after = readState();
+  if (!sameCanonical(before, after)) fail();
+  assertHistoryIdle(common);
+  return projectSettledNativePr(proof, before, path.join(store.root, requestId));
 }
 function verifyCurrentPushTermination({ cwd, operationId, signal } = {}) {
   const check = () => { if (signal?.aborted) fail(); };
@@ -454,8 +651,11 @@ function verifyClaimNativeBinding(cwd, claim, successor, check) {
   if (!ID.test(claim.requestId)) fail();
   check();
   const native = storage(cwd);
-  const entries = fs.readdirSync(native.root);
-  if (entries.length > 256 || entries.some(name => !ID.test(name)) || !entries.includes(claim.requestId)) fail();
+  const common = path.dirname(native.root);
+  assertHistoryIdle(common);
+  const retirementToken = retirementView(native.root).token;
+  native.directory(native.root, true);
+  if (!readNativeRequestIds(native.root).includes(claim.requestId)) fail();
   const dir = path.join(native.root, claim.requestId);
   native.directory(dir, true);
   check();
@@ -480,6 +680,8 @@ function verifyClaimNativeBinding(cwd, claim, successor, check) {
     || binding.generation !== successor.generation) fail();
   nativeIdentity(registry.supervisor);
   if (registry.supervisor.bootId !== registry.owner.bootId || registry.owner.bootId !== successor.owner.boot) fail();
+  if (retirementView(native.root).token !== retirementToken) fail();
+  assertHistoryIdle(common);
   check();
 }
 function readOldPredecessorSnapshot(common, plan, operation, check) {
@@ -594,4 +796,5 @@ function verifyTransferredPushTermination({ cwd, intentId, successorOperationId,
 }
 
 module.exports = { createSourceSupervisionEvidence, verifySourceTermination,
-  verifyCurrentPushTermination, verifyTransferredPushTermination };
+  verifyCurrentPushTermination, verifyTransferredPushTermination, inspectUnboundTerminalEvidence,
+  inspectBoundPrTerminalEvidence };

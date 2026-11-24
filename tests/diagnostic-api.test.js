@@ -557,6 +557,7 @@ describe('Context dump live telemetry', () => {
   describe('Diagnostic route wiring registered report scope resolution', () => {
     function setupDiagnosticMount(registryTerrariums, isReferenceFn = t => t?.role === 'reference') {
       let capturedOptions = null;
+      const notesDir = path.join(fs.mkdtempSync(path.join(testTempDir, 'wiring-')), 'notes');
       jest.isolateModules(() => {
         jest.doMock('../lib/services/diagnostic', () => ({
           createDiagnosticService: jest.fn(options => {
@@ -583,7 +584,7 @@ describe('Context dump live telemetry', () => {
           Database: jest.fn(() => { throw new Error('Disabled key management must not open storage.'); }),
           env: {},
           observability: { backupLogger: {}, diagnosticLogger: {} },
-          paths: { NOTES_DIR: '/tmp/notes', TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
+          paths: { NOTES_DIR: notesDir, TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
           constants: { REFERENCE_ZONE_ID: 'ambient' },
           infrastructure: {
             createDiagnosticsBundle: jest.fn(),

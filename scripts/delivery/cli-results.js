@@ -6,6 +6,7 @@ const { failureDiagnosticProperty, projectFailureDiagnostic } = require('./failu
 const { resourceReadinessSummary, RESOURCE_REFUSAL_ACTIONS } = require('../local-ci/resource-readiness');
 const { projectGateTimingsResult } = require('../local-ci/gate-timings');
 const { projectFrontendAdvisory } = require('./frontend-journeys');
+const { projectSourceCapacity } = require('./source-capacity-status-projection');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -266,7 +267,10 @@ function observationalResult(result, action) {
   const allocationGuard = allocationDescriptor && Object.hasOwn(allocationDescriptor, 'value')
     ? projectAllocationStatus(allocationDescriptor.value) : null;
   if (allocationDescriptor && (!allocationDescriptor.enumerable || !allocationGuard)) return refusal;
-  return { ok: true, ...flags, operations, ...(allocationGuard ? { allocationGuard } : {}) };
+  const capacityDescriptor = Object.getOwnPropertyDescriptor(result, 'capacity');
+  const capacity = capacityDescriptor ? projectSourceCapacity(
+    capacityDescriptor.enumerable && Object.hasOwn(capacityDescriptor, 'value') ? capacityDescriptor.value : undefined) : null;
+  return { ok: true, ...flags, operations, ...(allocationGuard ? { allocationGuard } : {}), ...(capacity ? { capacity } : {}) };
 }
 
 function coordinatorDiagnostics(result) {
@@ -942,7 +946,8 @@ function safeResult(result, action) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
     if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) {
       safe.error = { category: result.error.category,
-        ...(result.error.category === 'local-state' && HOOK_CODES.has(result?.error?.code) ? { code: result.error.code } : {}) };
+        ...(result.error.category === 'local-state' && (HOOK_CODES.has(result.error.code) ||
+          ['SUPERVISION_CAPACITY_FULL', 'SUPERVISION_ADMISSION_REFUSED', 'SOURCE_RUNWAY_INSUFFICIENT'].includes(result.error.code)) ? { code: result.error.code } : {}) };
     }
     if (action.startsWith('deploy ') && DEPLOY_CODES.has(result?.code)) {
       safe.code = result.code;

@@ -22,15 +22,9 @@ evidence for keeper review, not animal-health conclusions. [Safety and confidenc
 
 ## Quick start
 
-The default homelab install is one Docker Compose app. Review `.env` for port, timezone, and data paths.
-
-```bash
-cp .env.example .env
-npm run deploy:app
-```
-
-The [install guide](docs/install.md) covers data locations, existing installs, Local Auth, and optional
-camera and sensor setup. See [hardware](docs/hardware/README.md) and [troubleshooting](docs/troubleshooting/README.md).
+The source install uses Docker Compose, Node.js 22, and npm. Follow the [install guide](docs/install.md)
+to prepare a private configuration and fresh data directories before starting the app. See [hardware](docs/hardware/README.md)
+for optional sensors and cameras, or [troubleshooting](docs/troubleshooting/README.md) for help.
 
 ## Architecture & documentation
 
@@ -47,6 +41,8 @@ Private data stays outside Git in per-terrarium directories; integrations follow
 Use the smallest relevant check while working; `npm run ci:all` is the complete pre-merge gate.
 [Validation evidence](docs/agent/validation-evidence.md) explains focused versus complete checks and
 which evidence is local, hosted, or deployed.
+
+See [Contributing](CONTRIBUTING.md) for proposals and [Security](SECURITY.md) for private reporting.
 
 ## License
 

@@ -204,7 +204,11 @@ test.each(['push', 'pr', 'merge'])('%s requires binding and durable intent, reta
   expect(JSON.stringify(record)).not.toContain('PRIVATE');
   expect(f.state.events).toEqual(['binding', 'effect']);
   expect(f.state.effectCalls).toBe(1);
-  if (kind === 'merge') expect(record.reviewIdentity).toMatchObject({ policy: 'github-independent', reviewId: expect.any(String) });
+  if (kind === 'merge') {
+    expect(record.reviewIdentity).toMatchObject({ policy: 'github-independent', reviewId: expect.any(String) });
+  } else {
+    expect(Object.hasOwn(record.reviewIdentity, 'policy')).toBe(false);
+  }
 });
 
 test.each([
@@ -423,7 +427,7 @@ test.each([['pr', 'POST'], ['merge', 'PUT']])('default %s adapter sends private 
   });
   const result = await createSourceDelivery({ ...f.deps, remote: undefined })[kind](args);
   expect(result).toMatchObject({ ok: true, outcome: 'verified' });
-  if (kind === 'pr') expect(result.number).toBe(4);
+  expect(result.number).toBe(kind === 'pr' ? 4 : undefined);
 });
 
 test('request identity binds title/body hashes without retaining either string', async () => {
@@ -493,8 +497,10 @@ test.each(['push', 'pr', 'merge', 'merge-revoked'])('explicit afterOperationId %
   if (variant === 'merge-revoked') expect(result).toMatchObject({ ok: false, outcome: 'rejected', lockState: 'released', error: { category: 'review' } });
   else expect(result).toMatchObject({ ok: true, outcome: 'verified' });
   expect(verifyTerminationImpl).toHaveBeenCalledTimes(1);
-  if (kind === 'push') expect(f.deps.runPrePushImpl.mock.calls.length).toBe(1);
-  if (kind === 'merge') expect(f.remote.mock.calls.filter(([call]) => call.endpoint.includes('/reviews?')).length).toBeGreaterThanOrEqual(4);
+  expect(f.deps.runPrePushImpl.mock.calls.length).toBe(kind === 'push' ? 1 : 0);
+  const reviewCalls = f.remote.mock.calls.filter(([call]) => call.endpoint.includes('/reviews?')).length;
+  if (kind === 'merge') expect(reviewCalls).toBeGreaterThanOrEqual(4);
+  else expect(reviewCalls).toBeLessThan(4);
   expect(f.state.effectCalls).toBe(variant === 'merge-revoked' ? 0 : 1);
   expect(f.journal().read(old.operationId)).toEqual(oldRecord);
   expect(f.journal().readHandoff(result.operationId).predecessorId).toBe(old.operationId);

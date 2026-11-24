@@ -72,7 +72,7 @@ async function installFixture(page, { liveMode = 'ok', snapshotMode, enclosureNa
 }
 
 for (const width of [320, 390, 820, 1280]) {
-  test(`Overview camera is first, play is centered and keyboard focus follows unobscured live controls at ${width}px`, async ({ page }) => {
+  test(`Overview camera is first, play is centered and keyboard focus follows unobscured live controls at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const fixture = await installFixture(page);
@@ -98,7 +98,7 @@ for (const width of [320, 390, 820, 1280]) {
     expect(Math.abs(idle.media.width / idle.media.height - 1.6)).toBeLessThan(0.01);
     if (width >= 700) expect(idle.camera.right).toBeLessThanOrEqual(idle.sensors.left);
     else expect(idle.camera.bottom).toBeLessThanOrEqual(idle.sensors.top);
-    if ([390, 1280].includes(width)) await page.screenshot({ path: `/tmp/opencode/heading-overview-camera-${width}-idle.png`, fullPage: true });
+    if ([390, 1280].includes(width)) await page.screenshot({ path: testInfo.outputPath(`heading-overview-camera-${width}-idle.png`), fullPage: true });
     // Both photo paths remain separate from play, including when a pointer hits its image area.
     const photo = card.locator('[data-overview-snapshot-frame] .evidence-image-button');
     await expect(photo).toHaveAccessibleName(/File modified/);
@@ -144,8 +144,8 @@ for (const width of [320, 390, 820, 1280]) {
       if (key === 'Enter' && [390, 1280].includes(width)) {
         // Owner previews show the resting pointer appearance; keyboard focus was checked above.
         await card.locator('.overview-camera-heading h4').click();
-        await page.screenshot({ path: `/tmp/opencode/heading-overview-camera-${width}-live.png`, fullPage: true });
-        fs.writeFileSync(`/tmp/opencode/heading-camera-layout-${width}.json`, JSON.stringify({ width, idle, active }, null, 2));
+        await page.screenshot({ path: testInfo.outputPath(`heading-overview-camera-${width}-live.png`), fullPage: true });
+        fs.writeFileSync(testInfo.outputPath(`heading-camera-layout-${width}.json`), JSON.stringify({ width, idle, active }, null, 2));
         await toggle.focus();
       }
       await page.keyboard.press(key);

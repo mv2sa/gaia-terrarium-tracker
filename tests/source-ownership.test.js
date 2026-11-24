@@ -28,6 +28,10 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery/source-operations.js': ['exec'],
   'scripts/delivery/source-journal.js': ['execFileSync'],
   'scripts/delivery/source-supervision-evidence.js': ['execFileSync'],
+  'scripts/delivery/source-native-directory-lock.js': ['execFileSync'],
+  'scripts/delivery/source-supervision-admission.js': ['execFileSync'],
+  'scripts/delivery/source-history-isolation.js': ['execFileSync'],
+  'scripts/delivery/source-history-bundle.js': ['spawnSync'],
   'scripts/delivery/source-command.js': ['spawnImpl', 'runImpl'],
   'scripts/local-ci/delivery-preflight-profile.js': ['spawn'],
   'scripts/delivery/source-hook.js': ['exec'],
@@ -248,6 +252,11 @@ describe('executable source ownership', () => {
       ['delivery-source-command-gh', 'scripts/delivery/source-command.js', ['gh'], 'approved-platform-executable'],
       ['delivery-source-journal-common-dir', 'scripts/delivery/source-journal.js', ['git'], 'approved-platform-executable'],
       ['delivery-source-supervision-common-dir', 'scripts/delivery/source-supervision-evidence.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-native-directory-lock', 'scripts/delivery/source-native-directory-lock.js', ['flock'], 'approved-platform-executable'],
+      ['delivery-source-admission-git-scope', 'scripts/delivery/source-supervision-admission.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-history-fixture-common-dir', 'scripts/delivery/source-history-isolation.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-history-fixture-init', 'scripts/delivery/source-history-isolation.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-history-bundle-rename', 'scripts/delivery/source-history-bundle.js', ['python3'], 'repository-inline-source'],
       ['delivery-source-hook-git', 'scripts/delivery/source-hook.js', ['git'], 'approved-platform-executable'],
       ['delivery-change-impact-git', 'scripts/delivery/change-impact.js', ['git'], 'approved-platform-executable'],
       ['delivery-deploy-readiness-docker', 'scripts/delivery/deploy-readiness-docker.js', ['docker'], 'approved-platform-executable'],
@@ -283,6 +292,9 @@ describe('executable source ownership', () => {
     }
     expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/local-ci/delivery-preflight.js');
     expect(EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-source-transport').approvedExecutables).toEqual(['git']);
+    const directoryLock = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-source-native-directory-lock');
+    expect(directoryLock.invocation.replace(/\s+/g, ' ')).toBe(
+      "execFileSync('/usr/bin/flock', ['--exclusive', '--timeout', '1', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd]");
     const sourceCommandEntries = EXECUTION_SOURCE_INVENTORY.filter(item =>
       ['delivery-source-command-git', 'delivery-source-command-fetch-object'].includes(item.id));
     expect(sourceCommandEntries.map(item => item.invocation)).toEqual([

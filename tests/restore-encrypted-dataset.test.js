@@ -6,6 +6,7 @@ const path = require('path');
 const { openEncryptedRestoreDataset, isEncryptedRestoreDataset } = require('../lib/restore-encrypted-dataset');
 const { createEncryptedFixture, rewriteSmallFixture, sha256 } = require('./helpers/blue-whale-c06b-fixture');
 const { loadPinnedNativeZip } = require('../lib/backup-encrypted-zip');
+const { validateSelectiveManifest } = require('../lib/backup-manifest-v2-validation');
 const { createQuarantine, datasetLimits, checkDatasetSignal, privateDirectory, hashDescriptor,
   projectDatasetFailure } = require('../lib/restore-encrypted-dataset-io');
 
@@ -130,7 +131,7 @@ test.each(['validate', 'stat', 'validate-and-cleanup'])('setup failure preserves
   const error = await openEncryptedRestoreDataset({ ...fixture.options, fsImpl }).catch(error => error);
   expect(error.code).toBe('RESTORE_DATASET_IO_FAILED');
   expect(error.cleanup).toMatchObject({ quiescent: true, cleanupComplete: mode === 'validate' });
-  if (mode !== 'validate') expect(error.cleanup.retainedPaths).toEqual([
+  expect(error.cleanup.retainedPaths).toEqual(mode === 'validate' ? [] : [
     path.join(fixture.scratchParent, fs.readdirSync(fixture.scratchParent).find(name => name.startsWith('encrypted-restore-')))
   ]);
   expect(fs.statSync(foreign).isDirectory()).toBe(true); expect(JSON.stringify(error)).not.toContain(fixture.passphrase);
@@ -183,13 +184,19 @@ describe('shared parent inventory fixture', () => {
   beforeEach(async () => {
     const names = ['notes/habitat/photos/item.jpg', 'notes/habitat/photos/item.jpg-other/child.jpg',
       ...Array.from({ length: 128 }, (_, i) => `notes/habitat/photos/shared/generated-${i}.jpg`)];
-    added = names.map((name, i) => ({ name, bytes: Buffer.from(`independent payload ${i}`) }));
+    const photos = names.map((name, i) => ({ name, bytes: Buffer.from(`independent payload ${i}`) }));
+    const [file, nearPrefixChild, ...siblings] = photos;
+    added = [file, nearPrefixChild, siblings[0], siblings[1], siblings[64], siblings.at(-1)];
     options = await rewriteSmallFixture(fixture, rows => {
       const manifestRow = rows.find(row => row.name === 'backup-manifest.json');
       const manifest = JSON.parse(manifestRow.bytes);
-      for (const row of added) manifest.files.push({ path: row.name, category: 'uploads', terrarium_id: 'habitat',
-        size: row.bytes.length, sha256: sha256(row.bytes), transform: 'verbatim' });
-      manifestRow.bytes = Buffer.from(JSON.stringify(manifest));
+      const withPhotos = entries => ({ ...manifest, files: [...manifest.files, ...entries.map(row => ({
+        path: row.name, category: 'uploads', terrarium_id: 'habitat',
+        size: row.bytes.length, sha256: sha256(row.bytes), transform: 'verbatim'
+      }))] });
+      // Check the full 128-sibling manifest, then authenticate each distinct path relationship in the real ZIP.
+      expect(validateSelectiveManifest(withPhotos(photos), [...rows.map(row => row.name), ...names])).toMatchObject({ valid: true });
+      manifestRow.bytes = Buffer.from(JSON.stringify(withPhotos(added)));
       return [...rows, ...added];
     });
   });
@@ -198,6 +205,7 @@ describe('shared parent inventory fixture', () => {
     const source = await openEncryptedRestoreDataset(options);
     try { for (const row of added) expect(await source.readEntryBuffer(row.name)).toEqual(row.bytes); }
     finally { expect((await source.close()).cleanupComplete).toBe(true); }
+    expect(fs.readdirSync(fixture.scratchParent)).toEqual([]);
   });
 });
 
@@ -259,7 +267,7 @@ test('utility contracts reject invalid signals/parents and ignore untrusted clea
 
 test.each(['foreign-file', 'missing-file', 'unlink-failure', 'extra-file', 'root-swap'])('quarantine cleanup is ownership-bound: %s', async mode => {
   const fsImpl = mode === 'unlink-failure' ? { ...fs, unlinkSync() { throw new Error(fixture.passphrase); } } : fs;
-  const { quarantine, item } = storedPayload(fsImpl);
+  const { quarantine, item, bytes } = storedPayload(fsImpl);
   if (mode === 'foreign-file') {
     fs.renameSync(item.file, `${item.file}.owned`); fs.writeFileSync(item.file, 'foreign', { mode: 0o600 });
   }
@@ -270,7 +278,9 @@ test.each(['foreign-file', 'missing-file', 'unlink-failure', 'extra-file', 'root
   }
   const outcome = await quarantine.close();
   expect(outcome).toMatchObject({ quiescent: true, cleanupComplete: mode === 'missing-file' });
-  if (mode === 'foreign-file') expect(fs.readFileSync(item.file, 'utf8')).toBe('foreign');
+  const remaining = fs.existsSync(item.file) ? fs.readFileSync(item.file) : null;
+  const expected = { 'foreign-file': Buffer.from('foreign'), 'unlink-failure': bytes };
+  expect(remaining).toEqual(expected[mode] ?? null);
 });
 
 test.each(['short-read', 'read-error', 'bad-hash', 'bad-size', 'close-error'])('private buffer reads fail closed and settle: %s', async mode => {

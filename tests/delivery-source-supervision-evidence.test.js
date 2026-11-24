@@ -3,8 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { fork, execFileSync, spawn } = require('child_process');
-const { createSourceSupervisionEvidence, verifySourceTermination } = require('../scripts/delivery/source-supervision-evidence');
+const { fork, execFileSync, spawn, spawnSync } = require('child_process');
+const { createSourceSupervisionEvidence, verifySourceTermination, inspectBoundPrTerminalEvidence } =
+  require('../scripts/delivery/source-supervision-evidence');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { createSupervision } = require('../scripts/local-ci/delivery-supervision');
 const { waitForChildMessage, waitForChildClose } = require('./helpers/delivery-waits');
@@ -37,8 +38,9 @@ function treeBytes(dir) {
   };
   walk(dir); return result;
 }
-async function start({ bind = true, onBind, onObservation, extra = '', parentOperation } = {}) {
-  recorder = createSourceSupervisionEvidence({ cwd: root, requestId });
+async function start({ bind = true, onBind, onObservation, extra = '', parentOperation, method } = {}) {
+  const kind = method ?? 'merge';
+  recorder = createSourceSupervisionEvidence({ cwd: root, requestId, method });
   supervision = await createSupervision({ rootPid: () => child?.pid, requestId, termMs: 50, killMs: 1000,
     onObservation: value => { recorder.onObservation(value); onObservation?.(value); },
     onBindOperation: value => { recorder.bindOperation(value); return onBind?.(value); } });
@@ -48,15 +50,17 @@ async function start({ bind = true, onBind, onObservation, extra = '', parentOpe
     const { createSourceJournal } = require(${modulePath('delivery/source-journal')});
     const fs = require('fs');
     process.once('message', async control => {
+      let registered = false;
       try {
         const client = await connectSupervision(control);
+        registered = true;
         const journal = createSourceJournal({ cwd: process.cwd() });
-        const id = ${parentOperation ? JSON.stringify(parentOperation.operationId) : `journal.begin('merge', ${JSON.stringify(pin)}, 7, 'source-request', ${JSON.stringify(accepted)}).operationId`};
+        const id = ${parentOperation ? JSON.stringify(parentOperation.operationId) : `journal.begin(${JSON.stringify(kind)}, ${JSON.stringify(pin)}, ${kind === 'merge' ? 7 : null}, 'source-request', ${JSON.stringify(accepted)}).operationId`};
         ${bind ? 'await client.run(() => currentSupervision().bindOperation(id));' : ''}
         ${extra}
         fs.writeFileSync('effect', 'stand-in');
         process.send({ ok: true, operation: journal.read(id) });
-      } catch (_) { process.send({ ok: false }); }
+      } catch (_) { process.send({ ok: false, registered }); }
     });
     setInterval(() => {}, 1000);
   `);
@@ -72,6 +76,116 @@ async function terminated(options) {
   return result.operation;
 }
 const requestDir = () => path.join(root, '.git/delivery-supervision-v1', requestId);
+
+function seedNativeInventory(count) {
+  const store = path.dirname(requestDir());
+  fs.mkdirSync(store, { mode: 0o700 });
+  const ids = Array.from({ length: count }, (_, index) => index.toString(16).padStart(32, '0'));
+  for (const id of ids) {
+    const dir = path.join(store, id);
+    fs.mkdirSync(dir, { mode: 0o700 });
+    // Opaque count-only bytes, not a native observation, binding, or seal.
+    fs.writeFileSync(path.join(dir, 'fixture-only'), `${id}\n`, { mode: 0o600, flag: 'wx' });
+  }
+  const snapshot = () => ids.map(id => {
+    const dir = path.join(store, id);
+    return [fs.lstatSync(dir).ino, fs.lstatSync(path.join(dir, 'fixture-only')).ino, fs.readdirSync(dir), treeBytes(dir)];
+  });
+  expect(fs.readdirSync(store).sort()).toEqual(ids);
+  const before = snapshot();
+  return { store, ids, expectRetained: () => expect(snapshot()).toEqual(before) };
+}
+
+test.each([[256, 'pr'], [264, 'push'], [268, 'pr']])(
+  'with %i existing entries a real %s worker binds, performs the effect and leaves a verifiable chain',
+  async (count, method) => {
+    const { store, ids, expectRetained } = seedNativeInventory(count);
+    const operation = await terminated({ method });
+    expect(operation.kind).toBe(method);
+    expect(fs.readFileSync(path.join(root, 'effect'), 'utf8')).toBe('stand-in');
+    expect(fs.readdirSync(store).sort()).toEqual([...ids, requestId].sort());
+    expect(createSourceJournal({ cwd: root }).read(operation.operationId)).toEqual(operation);
+    const before = treeBytes(path.join(root, '.git'));
+    expect(verifySourceTermination({ cwd: root, operation })).toMatchObject({
+      operationId: operation.operationId, owner: operation.owner, ownerState: 'terminated',
+      registryComplete: true, groupsChecked: true, groups: [{ role: 'worker', identity: operation.owner }]
+    });
+    expect(treeBytes(path.join(root, '.git'))).toEqual(before);
+    expectRetained();
+  }
+);
+
+test.each([[256, undefined], [265, 'push'], [269, 'pr'], [270, 'merge'], [272, 'merge']])(
+  'with %i retained entries, stage %s cannot allocate a request or reach the journal or effect',
+  async (count, method) => {
+    const { store, ids, expectRetained } = seedNativeInventory(count);
+    const mkdir = jest.spyOn(fs, 'mkdirSync');
+    expect(await start({ method })).toEqual({ ok: false, registered: false });
+    expect(mkdir.mock.calls.map(([dir]) => dir)).not.toContain(requestDir());
+    expect(fs.readdirSync(store).sort()).toEqual(ids);
+    expect(fs.existsSync(path.join(root, '.git/delivery-source-v1'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'effect'))).toBe(false);
+    expectRetained();
+  }
+);
+
+test('an already-bound legacy no-stage owner can still terminate and seal above its original ceiling', async () => {
+  const { store, ids, expectRetained } = seedNativeInventory(255);
+  const { ok, operation } = await start();
+  expect(ok).toBe(true);
+  expect(fs.readdirSync(store).sort()).toEqual([...ids, requestId].sort());
+  expect(fs.readFileSync(path.join(root, 'effect'), 'utf8')).toBe('stand-in');
+  const binding = path.join(requestDir(), 'binding.json'), bytes = fs.readFileSync(binding);
+  const inode = fs.lstatSync(binding).ino;
+  expect(JSON.parse(bytes)).toMatchObject({ operationId: operation.operationId, owner: { pid: child.pid } });
+  expect(fs.existsSync(path.join(requestDir(), 'seal.json'))).toBe(false);
+  // Grow the fixture inventory without manufacturing another owner's evidence.
+  fs.mkdirSync(path.join(store, 'f'.repeat(32)), { mode: 0o700 });
+  expect(fs.readdirSync(store)).toHaveLength(257);
+  const [closed, stopped] = await Promise.all([waitForChildClose(child), supervision.terminate()]);
+  expect(closed.signal).toBe('SIGTERM');
+  expect(stopped.cleanup).toBe('confirmed');
+  expect(verifySourceTermination({ cwd: root, operation })).toMatchObject({
+    operationId: operation.operationId, owner: operation.owner, ownerState: 'terminated', registryComplete: true
+  });
+  expect(fs.lstatSync(binding).ino).toBe(inode);
+  expect(fs.readFileSync(binding)).toEqual(bytes);
+  expectRetained();
+});
+
+test('the bridge directory flock excludes a real eligible merge until the holder closes it', async () => {
+  const { store, ids, expectRetained } = seedNativeInventory(269);
+  const common = path.dirname(store), before = treeBytes(common);
+  const options = { cwd: root, timeout: 2000, env: { LC_ALL: 'C' } };
+  const probe = () => spawnSync('/usr/bin/flock',
+    ['--exclusive', '--nonblock', '--conflict-exit-code', '75', store, '/bin/true'],
+    { ...options, stdio: 'ignore' }).status;
+  const holder = fs.openSync(store, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+  try {
+    execFileSync('/usr/bin/flock', ['--exclusive', '--nonblock', '3'],
+      { ...options, stdio: ['ignore', 'ignore', 'ignore', holder] });
+    expect(probe()).toBe(75);
+    expect(await start({ method: 'merge' })).toEqual({ ok: false, registered: false });
+    expect(supervision.observation()).toMatchObject({ type: 'registered', requestId, owner: { pid: child.pid } });
+    expect(probe()).toBe(75);
+    expect(fs.readdirSync(store).sort()).toEqual(ids);
+    expect(fs.existsSync(path.join(common, 'delivery-source-v1'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'effect'))).toBe(false);
+    expect(treeBytes(common)).toEqual(before);
+    await Promise.all([waitForChildClose(child), supervision.terminate()]);
+    await supervision.close();
+    child = supervision = recorder = undefined;
+  } finally { fs.closeSync(holder); }
+
+  expect(probe()).toBe(0);
+  const operation = await terminated({ method: 'merge' });
+  expect(fs.readdirSync(store).sort()).toEqual([...ids, requestId].sort());
+  expect(fs.readFileSync(path.join(root, 'effect'), 'utf8')).toBe('stand-in');
+  expect(verifySourceTermination({ cwd: root, operation })).toMatchObject({
+    operationId: operation.operationId, registryComplete: true, groupsChecked: true
+  });
+  expectRetained();
+});
 
 test('native root binding persists before ACK/effect; exact duplicates revalidate; historical verifier is zero-write', async () => {
   const seen = [];
@@ -116,10 +230,46 @@ test('conflicting root binding poisons the supervisor', async () => {
   expect((await supervision.terminate()).cleanup).toBe('unknown');
 });
 
+test('bound PR evidence inspector rejects malformed and non-ordinary journal requests', async () => {
+  expect(() => inspectBoundPrTerminalEvidence({ cwd: root, requestId: 'bad', operationId: 'f'.repeat(32) })).toThrow();
+  const result = await start();
+  expect(() => inspectBoundPrTerminalEvidence({ cwd: root, requestId: 'd'.repeat(32),
+    operationId: result.operation.operationId })).toThrow();
+});
+
 test('cloned observations cannot become persisted native seals', async () => {
   const operation = await terminated();
   const clone = JSON.parse(JSON.stringify(supervision.observation()));
   expect(() => recorder.onObservation(clone)).toThrow();
+  expect(() => verifySourceTermination({ cwd: root, operation })).toThrow();
+});
+
+test('a refused fresh recorder cannot invalidate an earlier request seal or chain', async () => {
+  const observations = [];
+  const operation = await terminated({ onObservation: record => observations.push(record) });
+  const dir = requestDir(), before = treeBytes(dir);
+  const seal = path.join(dir, 'seal.json'), inode = fs.lstatSync(seal).ino;
+  const proof = verifySourceTermination({ cwd: root, operation });
+  const later = createSourceSupervisionEvidence({ cwd: root, requestId });
+  expect(() => later.onObservation(observations[0])).toThrow();
+  expect(fs.lstatSync(seal).ino).toBe(inode);
+  expect(treeBytes(dir)).toEqual(before);
+  expect(proof.registryComplete).toBe(true);
+  expect(verifySourceTermination({ cwd: root, operation })).toEqual(proof);
+});
+
+test('invalidating a recorder never removes a replaced non-owned seal', async () => {
+  const operation = await terminated();
+  const seal = path.join(requestDir(), 'seal.json');
+  const bytesBefore = fs.readFileSync(seal);
+  const replacement = path.join(requestDir(), 'replacement-temp');
+  fs.writeFileSync(replacement, bytesBefore, { mode: 0o600 });
+  fs.unlinkSync(seal);
+  fs.renameSync(replacement, seal);
+  const bytes = fs.readFileSync(seal);
+  expect(() => recorder.onObservation({})).toThrow();
+  expect(fs.readFileSync(seal)).toEqual(bytes);
+  expect(fs.existsSync(path.join(requestDir(), 'seal-custody-invalid'))).toBe(true);
   expect(() => verifySourceTermination({ cwd: root, operation })).toThrow();
 });
 
@@ -199,6 +349,31 @@ test('terminal seal directory-fsync failure cannot leave an apparent confirmed p
   expect(fs.existsSync(path.join(requestDir(), 'seal.json'))).toBe(false);
   expect(() => verifySourceTermination({ cwd: root, operation: result.operation })).toThrow();
 });
+
+test.each([['known seal', false], ['uninspectable seal', true]])(
+  'post-rename pre-fsync failure leaves no confirmed proof with a %s', async (_label, uninspectable) => {
+    const result = await start();
+    const seal = path.join(requestDir(), 'seal.json');
+    const rename = fs.renameSync, stat = fs.lstatSync;
+    let replaced = false;
+    const renameCut = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (to === seal) {
+        replaced = true;
+        throw Object.assign(new Error('seal renamed but not verified or synced'), { code: 'EIO' });
+      }
+    });
+    const statCut = jest.spyOn(fs, 'lstatSync').mockImplementation((file, ...args) => {
+      if (uninspectable && replaced && file === seal) throw Object.assign(new Error('seal custody unreadable'), { code: 'EIO' });
+      return stat(file, ...args);
+    });
+    try { await supervision.terminate(); }
+    finally { statCut.mockRestore(); renameCut.mockRestore(); }
+    expect(replaced).toBe(true);
+    expect(fs.existsSync(path.join(requestDir(), 'seal-publishing'))).toBe(true);
+    expect(fs.existsSync(seal)).toBe(uninspectable);
+    expect(() => verifySourceTermination({ cwd: root, operation: result.operation })).toThrow();
+  });
 
 test('fresh group scan refuses a live detached group even if owner is gone', async () => {
   const operation = await terminated();

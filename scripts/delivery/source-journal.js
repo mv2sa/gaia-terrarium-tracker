@@ -5,12 +5,17 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
+const { readPrivateRegularFile, sameFileState } = require('./admin-store-private');
 const { oid, slug, ref } = require('./source-state');
 const { readHistoricalMergeProof } = require('./source-reconcile');
 const { createSourcePushRecoveryStore, fenceAtomicRename } = require('./source-push-recovery-store');
 const { createSourceAllocationGuard } = require('./source-allocation-guard');
 const { canonicalBytes } = require('./source-push-recovery-codec');
 const { DIAGNOSTIC_KEYS, assertTerminalFailureData } = require('./source-failure-diagnostic');
+const { requiredSourceCapacity } = require('./source-capacity-policy');
+const { isOrdinarySourceHistoryAcceptance, nextSourceHistoryGeneration } = require('./source-history-policy');
+const { assertSourceHistoryIdle, proposeSourceHistoryId, consumeSourceHistoryId,
+  readSourceHistoryGenerationFloor } = require('./source-history-control');
 
 const ID = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -170,6 +175,12 @@ function createSourceJournal(options = {}) {
   const defaultStore = path.join(registry, 'operations');
   const store = options.stateDir === undefined ? defaultStore : options.stateDir;
   if (typeof store !== 'string' || !path.isAbsolute(store) || path.normalize(store) !== store) fail();
+  function assertHistoryIdle() { assertSourceHistoryIdle(common, disk); }
+  function proposeSourceHistoryOperationId() { return proposeSourceHistoryId(common, 'operation', disk); }
+  function nextGeneration(scope, { liveMaximum = 0, predecessorGeneration } = {}) {
+    const floor = readSourceHistoryGenerationFloor(common, scope, disk);
+    return nextSourceHistoryGeneration({ liveMaximum, archivedFloor: floor, predecessorGeneration });
+  }
   const pushStore = createSourcePushRecoveryStore({ fsImpl: disk, pathImpl: path, commonDir: common,
     registryDir: registry, storeDir: defaultStore });
   let pushRecovery;
@@ -189,6 +200,7 @@ function createSourceJournal(options = {}) {
   const inodes = new Map();
   const preparedSuccessors = new WeakMap();
   const preparedByOperationId = new Map();
+  const consumedHistoryPreparations = new WeakSet();
   let allocationBaseline = null;
   function ancestry(file) {
     const chain = [];
@@ -241,6 +253,35 @@ function createSourceJournal(options = {}) {
       return JSON.parse(bytes.subarray(0, length).toString('utf8'));
     } finally { disk.closeSync(fd); }
   }
+  function pinnedPrivateJSON(file) {
+    const parentPath = path.dirname(file);
+    directory(parentPath);
+    const parent = disk.lstatSync(parentPath);
+    const { bytes, text, stat } = readPrivateRegularFile(file, { fsImpl: disk, uid, maxBytes: MAX_BYTES, inodeMap: inodes });
+    directory(parentPath);
+    if (!sameFileState(parent, disk.lstatSync(parentPath))) fail();
+    const value = JSON.parse(text);
+    if (text !== JSON.stringify(value)) fail();
+    return { value, pin: { file, parent: [parent.dev, parent.ino, parent.mode, parent.uid, parent.ctimeMs, parent.mtimeMs],
+      leaf: [stat.dev, stat.ino, stat.mode, stat.uid, stat.nlink, stat.size, stat.ctimeMs, stat.mtimeMs],
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex') } };
+  }
+  function boundedEntries(directoryPath, maximum) {
+    let handle;
+    try {
+      handle = disk.opendirSync(directoryPath);
+      const entries = [];
+      for (;;) {
+        const entry = handle.readSync();
+        if (entry === null) break;
+        entries.push(entry.name);
+        if (entries.length > maximum) fail();
+      }
+      return entries;
+    } finally {
+      if (handle) handle.closeSync();
+    }
+  }
   function write(file, data, beforeRename) {
     directory(path.dirname(file));
     try { readJSON(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -260,8 +301,9 @@ function createSourceJournal(options = {}) {
     }
   }
   function list() {
+    assertHistoryIdle();
     try { directory(registry); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-    const entries = disk.readdirSync(registry);
+    const entries = boundedEntries(registry, MAX_RECORDS * 5 + 2);
     if (entries.length > MAX_RECORDS * 5 + 2) fail();
     const ids = entries.filter(name => /^[a-f0-9]{32}\.locator$/.test(name)).map(name => name.slice(0, -8));
     if (ids.length > MAX_RECORDS) fail();
@@ -280,6 +322,7 @@ function createSourceJournal(options = {}) {
     return value;
   }
   function read(operationId) {
+    assertHistoryIdle();
     if (!ID.test(operationId)) fail();
     const binding = locator(operationId);
     const record = readJSON(path.join(binding.stateDir, `${operationId}.json`));
@@ -296,10 +339,12 @@ function createSourceJournal(options = {}) {
       return current.boot === owner.boot && current.ticks === owner.ticks ? 'alive' : 'different-owner';
     } catch (_) { return 'unknown'; }
   }
-  const { run: allocate, runAsync: allocateAsync, setPhase: setAllocationPhase, status: allocationStatus } =
+  const { run: rawAllocate, runAsync: rawAllocateAsync, setPhase: setAllocationPhase, status: allocationStatus } =
     createSourceAllocationGuard({ fsImpl: disk, registryDir: registry, uid, directory,
       processIdentity: pid => processIdentity(disk, pid), ownerSchema, keys, liveness, canonicalBytes, fsyncDirectory,
       onRemoved: file => inodes.delete(file) });
+  const allocate = action => { assertHistoryIdle(); return rawAllocate(action); };
+  const allocateAsync = action => { assertHistoryIdle(); return rawAllocateAsync(action); };
   function cleanupState(operationId, bindingDigest) {
     let value;
     try { value = readJSON(path.join(registry, `${operationId}.cleanup`)); }
@@ -325,7 +370,7 @@ function createSourceJournal(options = {}) {
     if (!ID.test(operationId)) fail();
     const file = path.join(registry, `${operationId}.handoff`);
     directory(file);
-    if (disk.readdirSync(file).join(',') !== 'binding.json') fail();
+    if (boundedEntries(file, 1).join(',') !== 'binding.json') fail();
     const value = readJSON(path.join(file, 'binding.json'));
     if (value.successorId !== operationId) fail();
     const old = read(value.predecessorId), next = read(value.successorId);
@@ -333,17 +378,17 @@ function createSourceJournal(options = {}) {
     if (JSON.stringify(value.oldReservation) !== JSON.stringify(reservation(old))) fail();
     return value;
   }
-  function validateRegistry() {
-    const entries = disk.readdirSync(registry);
+  function validateRegistry({ allowMissingDefaultStore = false } = {}) {
+    const entries = boundedEntries(registry, MAX_RECORDS * 5 + 2);
     if (entries.length > MAX_RECORDS * 5 + 2) fail();
-    let pending = 0, observations = 0;
+    let pending = 0, observations = 0, recoveryIntents = 0;
     for (const name of entries) {
       const file = path.join(registry, name);
       if (name === '.allocation') { directory(file); continue; }
       if (name === 'operations') { directory(file); continue; }
       if (/^[a-f0-9]{32}\.locator$/.test(name)) {
         directory(file);
-        const children = disk.readdirSync(file);
+        const children = boundedEntries(file, 1);
         if (children.length !== 1 || children[0] !== 'binding.json') fail();
         locator(name.slice(0, -8));
       } else if (/^[a-f0-9]{32}\.cleanup$/.test(name)) {
@@ -354,13 +399,14 @@ function createSourceJournal(options = {}) {
       } else if (/^[a-f0-9]{64}\.lock$/.test(name)) {
         pending++;
         directory(file);
-        const children = disk.readdirSync(file);
+        const children = boundedEntries(file, 1);
         if (children.length !== 1 || children[0] !== 'owner.json') fail();
         readReservation(name.slice(0, -5));
       } else if (name === 'push-recovery-v1') {
         directory(file);
-        const intents = disk.readdirSync(file);
+        const intents = boundedEntries(file, MAX_RECOVERY_INTENTS);
         if (!intents.length || intents.length > MAX_RECOVERY_INTENTS || intents.some(intentId => !ID.test(intentId))) fail();
+        recoveryIntents = intents.length;
         const recovery = getPushRecovery();
         for (const intentId of intents) recovery.readPushRecovery(intentId);
       } else if (/^[a-f0-9]{32}-[a-f0-9]{32}\.observation$/.test(name)) {
@@ -376,18 +422,206 @@ function createSourceJournal(options = {}) {
     const ids = list();
     ids.forEach(read);
     const stores = new Set(ids.map(id => locator(id).stateDir));
-    stores.add(store);
+    // Only an absent, unreferenced destination can be omitted from observation.
+    // A present unused store still has to be clean; don't hide orphan records.
+    if (!allowMissingDefaultStore || stores.has(store)) stores.add(store);
+    else {
+      try { disk.lstatSync(store); stores.add(store); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
     for (const target of stores) {
       directory(target);
-      const files = disk.readdirSync(target);
+      const files = boundedEntries(target, MAX_RECORDS);
       if (files.length > MAX_RECORDS || files.some(name => !/^[a-f0-9]{32}\.json$/.test(name)
         || !ids.includes(name.slice(0, -5)) || locator(name.slice(0, -5)).stateDir !== target)) fail();
     }
-    return { ids, pending, observations };
+    return { ids, pending, observations, recoveryIntents };
+  }
+  function capacitySnapshot() {
+    assertHistoryIdle();
+    const guardBefore = allocationStatus();
+    if (guardBefore.state !== 'idle') fail();
+    try { directory(registry); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      try { directory(store); if (boundedEntries(store, 0).length) fail(); }
+      catch (storeError) { if (storeError.code !== 'ENOENT') throw storeError; }
+      try { disk.lstatSync(registry); fail(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (allocationStatus().state !== 'idle') fail();
+      return { limit: MAX_RECORDS, operations: 0, pending: 0, observations: 0, recoveryIntents: 0 };
+    }
+    const before = disk.lstatSync(registry);
+    const entriesBefore = boundedEntries(registry, MAX_RECORDS * 5 + 2).sort();
+    const bounds = validateRegistry({ allowMissingDefaultStore: true });
+    const entriesAfter = boundedEntries(registry, MAX_RECORDS * 5 + 2).sort();
+    const after = disk.lstatSync(registry);
+    if (before.dev !== after.dev || before.ino !== after.ino || before.mtimeMs !== after.mtimeMs
+      || before.ctimeMs !== after.ctimeMs || JSON.stringify(entriesBefore) !== JSON.stringify(entriesAfter)
+      || allocationStatus().state !== 'idle') fail();
+    return { limit: MAX_RECORDS, operations: bounds.ids.length, pending: bounds.pending,
+      observations: bounds.observations, recoveryIntents: bounds.recoveryIntents };
+  }
+  function historyCandidates(bounds, names) {
+    if (store !== defaultStore || bounds.pending || bounds.recoveryIntents ||
+        names.some(name => /^[a-f0-9]{32}\.handoff$/.test(name))) fail();
+    directory(defaultStore);
+    const storeStat = disk.lstatSync(defaultStore);
+    const operations = immutable(bounds.ids.map(id => read(id)));
+    let active = true;
+    const inspectPr = operationId => {
+      if (!active || !ID.test(operationId)) fail();
+      const operation = operations.find(item => item.operationId === operationId);
+      if (!operation || operation.kind !== 'pr' || operation.outcome !== 'verified'
+        || !isOrdinarySourceHistoryAcceptance(operation.acceptanceIdentity)
+        || !['intent', 'verification', 'terminal'].every(phase => operation.phases.some(item => item.phase === phase))
+        || cleanupState(operationId, operation.bindingDigest) !== 'released') fail();
+      const binding = locator(operationId);
+      if (binding.stateDir !== defaultStore || binding.storageIdentity.device !== storeStat.dev
+        || binding.storageIdentity.inode !== storeStat.ino
+        || names.some(name => name.startsWith(`${operationId}-`) && name.endsWith('.observation'))) fail();
+      const files = Object.freeze([`${operationId}.locator`, `${operationId}.cleanup`,
+        `operations/${operationId}.json`]);
+      return Object.freeze({ operationId, scopeId: scopeFor(operation.pin), generation: operation.generation,
+        bindingDigest: operation.bindingDigest, files });
+    };
+    const bundle = Object.freeze({ inspectPr, operations });
+    function close() { active = false; }
+    return { bundle, close, inspectPr };
+  }
+  function historyView() {
+    assertHistoryIdle();
+    if (allocationStatus().state !== 'idle') fail();
+    const capacity = capacitySnapshot();
+    const before = disk.lstatSync(registry);
+    const names = boundedEntries(registry, MAX_RECORDS * 5 + 2).sort();
+    const bounds = validateRegistry();
+    const selected = historyCandidates(bounds, names);
+    const records = selected.bundle.operations.map(operation => ({ operation,
+      binding: locator(operation.operationId), cleanup: cleanupState(operation.operationId, operation.bindingDigest) }));
+    const data = JSON.stringify({ capacity, names, records });
+    selected.close();
+    return { capacity, before, names, bounds, data };
+  }
+  function invokeHistoryCandidates(action, guarded) {
+    if (typeof action !== 'function' || store !== defaultStore) fail();
+    if (guarded) {
+      return allocate(() => {
+        const bounds = validateRegistry(), names = boundedEntries(registry, MAX_RECORDS * 5 + 2).sort();
+        const selected = historyCandidates(bounds, names);
+        let result;
+        try {
+          result = action(selected.bundle);
+          if (result && typeof result.then === 'function' || containsHistoryInspector(result, selected.bundle)) fail();
+        } finally { selected.close(); }
+        return result;
+      });
+    }
+    const before = historyView(), selected = historyCandidates(before.bounds, before.names);
+    let result;
+    try {
+      result = action(selected.bundle);
+      if (result && typeof result.then === 'function' || containsHistoryInspector(result, selected.bundle)) fail();
+    } finally { selected.close(); }
+    const after = historyView();
+    const beforeStat = before.before, afterStat = after.before;
+    if (before.data !== after.data || beforeStat.dev !== afterStat.dev || beforeStat.ino !== afterStat.ino
+      || beforeStat.mtimeMs !== afterStat.mtimeMs || beforeStat.ctimeMs !== afterStat.ctimeMs) fail();
+    return result;
+  }
+  function containsHistoryInspector(value, bundle, seen = new Set()) {
+    if (value === bundle || value === bundle.inspectPr) return true;
+    if (!value || typeof value !== 'object' || seen.has(value)) return false;
+    seen.add(value);
+    return Reflect.ownKeys(value).some(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor && Object.hasOwn(descriptor, 'value')
+        && containsHistoryInspector(descriptor.value, bundle, seen);
+    });
+  }
+  function withSourceHistoryAllocation(action) { return invokeHistoryCandidates(action, true); }
+  function inspectSourceHistoryCandidates(action) { return invokeHistoryCandidates(action, false); }
+  function nativeOnlyHistoryView() {
+    assertHistoryIdle();
+    if (store !== defaultStore) fail();
+    directory(registry);
+    const before = disk.lstatSync(registry);
+    const names = boundedEntries(registry, MAX_RECORDS * 5 + 2).filter(name => name !== '.allocation').sort();
+    const bounds = validateRegistry();
+    if (names.some(name => /^[a-f0-9]{32}\.handoff$/.test(name))) fail();
+    directory(defaultStore);
+    const externalPins = [];
+    const operations = bounds.ids.map(id => {
+      const operation = read(id), binding = locator(id), scope = scopeFor(operation.pin);
+      let reservation = null;
+      try { reservation = readReservation(scope); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (binding.stateDir !== defaultStore) {
+        if (binding.stateDir === common || binding.stateDir.startsWith(`${common}${path.sep}`) ||
+            common.startsWith(`${binding.stateDir}${path.sep}`)) fail();
+        const storeStat = disk.lstatSync(binding.stateDir), defaultStat = disk.lstatSync(defaultStore);
+        const commonStat = disk.lstatSync(common), registryStat = disk.lstatSync(registry);
+        if ([defaultStat, commonStat, registryStat].some(stat =>
+          storeStat.dev === stat.dev && storeStat.ino === stat.ino) || reservation !== null ||
+            operation.outcome !== 'verified' || operation.phases.at(-1)?.phase !== 'terminal' ||
+            !['intent', 'verification', 'terminal'].every(phase => operation.phases.some(item => item.phase === phase)) ||
+            cleanupState(id, operation.bindingDigest) !== 'released') fail();
+        const bindingFile = pinnedPrivateJSON(path.join(registry, `${id}.locator`, 'binding.json'));
+        const recordFile = pinnedPrivateJSON(path.join(binding.stateDir, `${id}.json`));
+        if (JSON.stringify(bindingFile.value) !== JSON.stringify(binding) ||
+            JSON.stringify(recordFile.value) !== JSON.stringify(operation)) fail();
+        externalPins.push({ operationId: id, binding: bindingFile.pin, record: recordFile.pin });
+      }
+      return { operation, binding, cleanup: cleanupState(id, operation.bindingDigest), scope, reservation };
+    });
+    const observations = names.filter(name => /^[a-f0-9]{32}-[a-f0-9]{32}\.observation$/.test(name))
+      .map(name => ({ name, value: readJSON(path.join(registry, name)) }));
+    const recoveries = [];
+    if (bounds.recoveryIntents) {
+      const recovery = getPushRecovery();
+      for (const intentId of boundedEntries(path.join(registry, 'push-recovery-v1'), MAX_RECOVERY_INTENTS).sort()) {
+        const value = recovery.readPushRecovery(intentId);
+        recoveries.push({ intentId, value });
+      }
+    }
+    const after = disk.lstatSync(registry);
+    if (before.dev !== after.dev || before.ino !== after.ino || before.mtimeMs !== after.mtimeMs ||
+        before.ctimeMs !== after.ctimeMs || JSON.stringify(names) !==
+        JSON.stringify(boundedEntries(registry, MAX_RECORDS * 5 + 2).filter(name => name !== '.allocation').sort())) fail();
+    for (const pin of externalPins) {
+      const bindingFile = pinnedPrivateJSON(path.join(registry, `${pin.operationId}.locator`, 'binding.json'));
+      const operation = operations.find(item => item.operation.operationId === pin.operationId);
+      const recordFile = pinnedPrivateJSON(path.join(operation.binding.stateDir, `${pin.operationId}.json`));
+      if (JSON.stringify(bindingFile.pin) !== JSON.stringify(pin.binding) ||
+          JSON.stringify(recordFile.pin) !== JSON.stringify(pin.record)) fail();
+    }
+    return { names, operations, observations, recoveries, registry: { dev: before.dev, ino: before.ino,
+      mtimeMs: before.mtimeMs, ctimeMs: before.ctimeMs }, bounds,
+      fingerprint: digest({ names, operations, observations, recoveries, externalPins }) };
+  }
+  function invokeNativeOnlyHistory(action, guarded) {
+    if (typeof action !== 'function' || store !== defaultStore) fail();
+    if (guarded) return allocate(() => {
+      const view = nativeOnlyHistoryView();
+      const result = action(view);
+      if (result && typeof result.then === 'function') fail();
+      return result;
+    });
+    if (allocationStatus().state !== 'idle') fail();
+    const before = nativeOnlyHistoryView(), result = action(before), after = nativeOnlyHistoryView();
+    if (result && typeof result.then === 'function' || before.fingerprint !== after.fingerprint ||
+        JSON.stringify(before.registry) !== JSON.stringify(after.registry) || allocationStatus().state !== 'idle') fail();
+    return result;
+  }
+  function inspectNativeOnlyHistoryCandidates(action) { return invokeNativeOnlyHistory(action, false); }
+  function withNativeOnlyHistoryAllocation(action) { return invokeNativeOnlyHistory(action, true); }
+  function assertDemand(bounds, method) {
+    const demand = requiredSourceCapacity(method);
+    if (Math.min(MAX_RECORDS - bounds.ids.length, MAX_RECORDS - bounds.pending) < demand) fail();
   }
   function prepare(kind, pin, number = null, requestIdentity, acceptanceIdentity = {}, reviewIdentity = {}, operationIdOverride) {
     const owner = processIdentity(disk, process.pid);
-    const operationId = operationIdOverride || options.operationId || crypto.randomBytes(16).toString('hex');
+    const operationId = operationIdOverride || options.operationId || proposeSourceHistoryOperationId()
+      || crypto.randomBytes(16).toString('hex');
     const location = { version: 1, operationId, stateDir: store, kind, pin: clone(pin), number, requestIdentity,
       acceptanceIdentity: clone(acceptanceIdentity), reviewIdentity: clone(reviewIdentity), owner, storageIdentity: null, generation: 1 };
     const record = { version: 1, operationId, kind, pin: clone(pin), number, requestIdentity,
@@ -398,6 +632,7 @@ function createSourceJournal(options = {}) {
     return { location, record };
   }
   function initialize(prepared, generation, existingOnly = false) {
+    assertHistoryIdle();
     const { location, record } = prepared;
     canonical(common);
     if (existingOnly) { directory(registry); directory(store); }
@@ -408,7 +643,16 @@ function createSourceJournal(options = {}) {
     record.bindingDigest = digest(location);
     recordSchema(record);
   }
-  function persistPrepared({ location, record }) {
+  function claimHistoryId(prepared) {
+    if (!consumedHistoryPreparations.has(prepared)) {
+      consumeSourceHistoryId(common, 'operation', prepared.record.operationId, disk);
+      consumedHistoryPreparations.add(prepared);
+    }
+  }
+  function persistPrepared(prepared) {
+    assertHistoryIdle();
+    claimHistoryId(prepared);
+    const { location, record } = prepared;
     const locationDir = path.join(registry, `${record.operationId}.locator`);
     disk.mkdirSync(locationDir, { mode: 0o700 }); fsyncDirectory(disk, registry);
     write(path.join(locationDir, 'binding.json'), location);
@@ -421,10 +665,12 @@ function createSourceJournal(options = {}) {
     initialize(prepared, 1);
     allocate(() => {
       const bounds = validateRegistry();
-      if (bounds.ids.length >= MAX_RECORDS || bounds.pending >= MAX_RECORDS || bounds.ids.includes(prepared.record.operationId)) fail();
+      assertDemand(bounds, kind);
+      if (bounds.ids.includes(prepared.record.operationId)) fail();
       const scope = scopeFor(prepared.record.pin);
       const previous = bounds.ids.map(read).filter(record => scopeFor(record.pin) === scope).map(record => record.generation);
-      initialize(prepared, Math.max(0, ...previous) + 1);
+      initialize(prepared, nextGeneration(scope, { liveMaximum: Math.max(0, ...previous) }));
+      claimHistoryId(prepared);
       // Neither incomplete locators nor incomplete/dead-owner scope locks are ever stolen.
       const lock = path.join(registry, `${scope}.lock`);
       disk.mkdirSync(lock, { mode: 0o700 }); fsyncDirectory(disk, registry);
@@ -441,6 +687,7 @@ function createSourceJournal(options = {}) {
     const file = path.join(locator(operationId).stateDir, `${operationId}.json`);
     let closed = false, poisoned = false;
     function owned() {
+      assertHistoryIdle();
       if (closed || poisoned) fail();
       const retained = readJSON(path.join(lock, 'owner.json'));
       if (JSON.stringify(retained) !== JSON.stringify(binding) || liveness(owner) !== 'alive') fail();
@@ -569,7 +816,8 @@ function createSourceJournal(options = {}) {
         const operation = read(id), scopeId = scopeFor(operation.pin);
         generations.set(scopeId, Math.max(generations.get(scopeId) || 0, operation.generation));
       }
-      allocationBaseline = { generations, ids: [...bounds.ids], pending: bounds.pending };
+      allocationBaseline = { generations, ids: [...bounds.ids], pending: bounds.pending,
+        recoveryIntents: bounds.recoveryIntents };
       try {
         setAllocationPhase('registry-validated');
         setAllocationPhase('awaiting-authorization');
@@ -581,13 +829,19 @@ function createSourceJournal(options = {}) {
   function prepareSuccessor({ execution, pin, acceptanceIdentity, reviewIdentity, generation }) {
     if (!allocationBaseline || !execution || typeof execution !== 'object' || !ID.test(execution.operationId)
       || !text(execution.requestIdentity) || !Number.isSafeInteger(generation) || generation < 2) fail();
+    const proposed = proposeSourceHistoryOperationId();
+    if (proposed && proposed !== execution.operationId) fail();
     pinSchema(pin); identity(acceptanceIdentity); identity(reviewIdentity);
+    if (Math.min(MAX_RECORDS - allocationBaseline.ids.length,
+      MAX_RECORDS - allocationBaseline.pending) < requiredSourceCapacity('recoverPush')
+      || allocationBaseline.recoveryIntents >= MAX_RECOVERY_INTENTS) fail();
     assertRecoverySuccessorSlot(execution.operationId);
     if (preparedByOperationId.has(execution.operationId)) fail();
     const scopeId = scopeFor(pin), maximum = allocationBaseline.generations.get(scopeId) || 0;
     if (generation !== maximum + 1 || store !== defaultStore) fail();
     const current = readReservation(scopeId);
     if (current.generation !== maximum) fail();
+    if (nextGeneration(scopeId, { liveMaximum: maximum, predecessorGeneration: current.generation }) !== generation) fail();
     const prepared = prepare('push', pin, null, execution.requestIdentity, acceptanceIdentity,
       reviewIdentity, execution.operationId);
     initialize(prepared, generation, true);
@@ -605,7 +859,7 @@ function createSourceJournal(options = {}) {
     try { pushStore.privateDirectoryMetadata(root); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     let entries = [];
-    try { entries = disk.readdirSync(root); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { entries = boundedEntries(root, MAX_RECOVERY_INTENTS); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (entries.length >= MAX_RECOVERY_INTENTS || entries.some(name => !ID.test(name))
       || entries.includes(claim.intentId)) fail();
     setAllocationPhase('claim-writing');
@@ -663,7 +917,7 @@ function createSourceJournal(options = {}) {
     const lockDirectory = path.join(registry, `${handoff.value.scopeId}.lock`);
     try {
       directory(lockDirectory);
-      const entries = disk.readdirSync(lockDirectory);
+      const entries = boundedEntries(lockDirectory, 1);
       if (entries.length !== 1 || entries[0] !== 'owner.json') fail();
       current = readReservation(handoff.value.scopeId);
     } catch (error) {
@@ -710,6 +964,20 @@ function createSourceJournal(options = {}) {
       if (current.boot === owner.boot && current.ticks === owner.ticks) fail();
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
+  function requireInertHigherPreparations(ids, scope, predecessor) {
+    const higher = ids.map(read).filter(record => scopeFor(record.pin) === scope && record.generation > predecessor.generation);
+    if (higher.length === 0) return;
+    const names = boundedEntries(registry, MAX_RECORDS * 5 + 2);
+    const preparation = ['created', 'authorized'];
+    for (const record of higher) {
+      if (record.generation !== predecessor.generation + 1 || record.outcome !== null ||
+          record.phases.length !== preparation.length || !record.phases.every(({ phase, data }, i) =>
+            phase === preparation[i] && Object.keys(data).length === 0) ||
+          cleanupState(record.operationId, record.bindingDigest) !== 'not-recorded' ||
+          names.some(name => name.startsWith(`${record.operationId}-`) && name.endsWith('.observation'))) fail();
+      if (readHandoff(record.operationId).predecessorId !== predecessor.operationId) fail();
+    }
+  }
   /** Trusted callbacks run fresh; no caller-supplied observation or Boolean unlock is accepted. */
   async function beginAfter(input) {
     keys(input, ['afterOperation', 'expectedGeneration', 'kind', 'pin', 'number', 'requestIdentity',
@@ -736,12 +1004,18 @@ function createSourceJournal(options = {}) {
     initialize(prepared, input.expectedGeneration + 1);
     await allocateAsync(async () => {
       const bounds = validateRegistry(), scope = scopeFor(prepared.record.pin);
-      if (bounds.ids.length >= MAX_RECORDS || bounds.ids.includes(prepared.record.operationId)) fail();
+      assertDemand(bounds, input.kind);
+      if (bounds.ids.includes(prepared.record.operationId)) fail();
       const current = readReservation(scope);
       if (current.operationId !== input.afterOperation || current.generation !== input.expectedGeneration) fail();
       const old = read(input.afterOperation);
       if (old.kind !== 'merge' || old.outcome === 'rejected' || !old.number
         || !old.phases.some(phase => phase.phase === 'intent')) fail();
+      // Only a validated, inert preparation may coexist with the current owner.
+      requireInertHigherPreparations(bounds.ids, scope, old);
+      initialize(prepared, nextGeneration(scope, {
+        liveMaximum: old.generation, predecessorGeneration: old.generation
+      }));
       const oldDigest = digest(old);
       requireTerminatedOwner(old.owner);
       const terminationEvidence = clone(await input.verifyTermination(immutable(clone(old)),
@@ -778,8 +1052,11 @@ function createSourceJournal(options = {}) {
     };
     return handle;
   }
-  return { begin, beginAfter, read, readHandoff, inspectCurrentPush,
-    readPushRecovery: intentId => getPushRecovery().readPushRecovery(intentId),
+  return { begin, beginAfter, read, readHandoff, inspectCurrentPush, capacitySnapshot,
+    inspectSourceHistoryCandidates, withSourceHistoryAllocation,
+    inspectNativeOnlyHistoryCandidates, withNativeOnlyHistoryAllocation,
+    proposeSourceHistoryOperationId,
+    readPushRecovery: intentId => { assertHistoryIdle(); return getPushRecovery().readPushRecovery(intentId); },
     beginPushRecovery: input => getPushRecovery().beginPushRecovery(input),
     allocationStatus,
     status: () => list().map(operationId => {

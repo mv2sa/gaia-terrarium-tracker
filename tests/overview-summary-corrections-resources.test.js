@@ -1,5 +1,6 @@
 'use strict';
 
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const {
   fs, path, express, request, createOverviewService, createSensorsService, createOverviewRouter,
   createPiClient, buildOverviewSensorSummary, DAY_MS, createSummaryEnvelope, SummarySourceOverflowError,
@@ -280,7 +281,7 @@ describe('Overview summary resource corrections', () => {
 
     test('qualifies the 64-probe envelope through Pi streaming, sensor reader, and summary calculation', async () => {
       const { spawnSync } = require('child_process');
-      const outputDir = fs.mkdtempSync(path.join('/tmp/opencode', 'summary-source-fences-'));
+      const outputDir = createPrivateFixtureScratch('summary-source-fences-');
       const outputPath = path.join(outputDir, 'qualification.json');
       const helperPath = path.join(__dirname, 'helpers', 'overview-summary-corrections-fixture.js');
       try {

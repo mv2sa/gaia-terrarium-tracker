@@ -6,6 +6,9 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const historyControl = require('../scripts/delivery/source-history-control');
+const { createSourceRetentionTestRepository } = require('./helpers/source-retention-test-repository');
+const { writeExclusivePrivateFile } = require('../scripts/delivery/admin-store-private');
 
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40),
   branch: 'feature', base: 'master', baseOid: 'c'.repeat(40) };
@@ -19,7 +22,75 @@ const filename = id => path.join(common, 'delivery-source-v1', 'operations', `${
 
 test('constructor, missing status and missing reads never create storage', () => {
   const store = journal(); expect(store.status()).toEqual([]);
+  expect(store.capacitySnapshot()).toEqual({ limit: 256, operations: 0, pending: 0, observations: 0, recoveryIntents: 0 });
   expect(() => store.read('a'.repeat(32))).toThrow();
+  expect(fs.readdirSync(common)).toEqual([]);
+});
+test('capacity snapshot rejects malformed registry without repairing it', () => {
+  const registry = path.join(common, 'delivery-source-v1');
+  fs.mkdirSync(registry, { mode: 0o700 });
+  fs.writeFileSync(path.join(registry, 'unexpected'), 'x', { mode: 0o600 });
+  expect(() => journal().capacitySnapshot()).toThrow();
+  expect(fs.readdirSync(registry)).toEqual(['unexpected']);
+});
+test('pending archive blocks journal readers and writer effects before mutation', () => {
+  const isolated = createSourceRetentionTestRepository();
+  try {
+    historyControl.initializeSourceHistoryControl(isolated);
+    const store = createSourceJournal({ commonDir: isolated.common });
+    const handle = store.begin('pr', pin, 7, 'request-1', accepted, {});
+    const operationFile = path.join(isolated.common, 'delivery-source-v1', 'operations', `${handle.operationId}.json`);
+    const before = fs.readFileSync(operationFile);
+    const root = path.join(isolated.common, historyControl.SOURCE_HISTORY_ROOT);
+    writeExclusivePrivateFile(path.join(root, historyControl.SOURCE_HISTORY_PENDING),
+      JSON.stringify({ version: 2, purpose: 'archive', requestId: 'd'.repeat(32) }));
+    expect(() => store.read(handle.operationId)).toThrow();
+    expect(() => store.status()).toThrow();
+    expect(() => handle.intent()).toThrow();
+    expect(fs.readFileSync(operationFile).equals(before)).toBe(true);
+    expect(fs.existsSync(path.join(isolated.common, 'delivery-source-v1', 'f'.repeat(32) + '.locator'))).toBe(false);
+  } finally { isolated.cleanup(); }
+});
+test('consumed operation ID cannot be replayed after its journal files are removed', () => {
+  const isolated = createSourceRetentionTestRepository();
+  try {
+    historyControl.initializeSourceHistoryControl(isolated);
+    const operationId = historyControl.proposeSourceHistoryId(isolated.common, 'operation');
+    const store = createSourceJournal({ commonDir: isolated.common, operationId });
+    const handle = store.begin('pr', pin, 7, 'request-1', accepted, {});
+    handle.finish('rejected'); handle.close();
+    expect(handle.operationId).toBe(operationId);
+    fs.rmSync(path.join(isolated.common, 'delivery-source-v1', `${operationId}.locator`), { recursive: true });
+    fs.rmSync(path.join(isolated.common, 'delivery-source-v1', `${operationId}.cleanup`));
+    fs.rmSync(path.join(isolated.common, 'delivery-source-v1', 'operations', `${operationId}.json`));
+    expect(() => store.begin('pr', pin, 7, 'request-1', accepted, {})).toThrow();
+    expect(() => createSourceJournal({ commonDir: isolated.common, operationId })
+      .begin('pr', pin, 7, 'request-1', accepted, {})).toThrow();
+    expect(fs.existsSync(path.join(isolated.common, 'delivery-source-v1', `${operationId}.locator`))).toBe(false);
+    expect(fs.readdirSync(path.join(isolated.common, 'delivery-source-v1')).filter(name => name.endsWith('.lock')))
+      .toEqual([]);
+  } finally { isolated.cleanup(); }
+});
+test('bounded directory reads stop at limit plus one and close the iterator', () => {
+  const registry = path.join(common, 'delivery-source-v1');
+  fs.mkdirSync(registry, { mode: 0o700 });
+  let reads = 0, closed = false;
+  const disk = Object.create(fs);
+  disk.opendirSync = () => ({
+    readSync() { reads++; return { name: `entry-${reads}` }; },
+    closeSync() { closed = true; }
+  });
+  expect(() => journal({ fsImpl: disk }).capacitySnapshot()).toThrow();
+  expect(reads).toBe(256 * 5 + 3);
+  expect(closed).toBe(true);
+});
+test('capacity snapshot does not report room in an uncatalogued external store', () => {
+  const stateDir = path.join(root, 'uncatalogued-state');
+  fs.mkdirSync(stateDir, { mode: 0o700 });
+  const file = `${'a'.repeat(32)}.json`;
+  fs.writeFileSync(path.join(stateDir, file), '{}', { mode: 0o600 });
+  expect(() => journal({ stateDir }).capacitySnapshot()).toThrow();
+  expect(fs.readdirSync(stateDir)).toEqual([file]);
   expect(fs.readdirSync(common)).toEqual([]);
 });
 test('durable ordered lifecycle retains identity and releases only known terminal results', () => {
@@ -29,6 +100,70 @@ test('durable ordered lifecycle retains identity and releases only known termina
   expect(store.read(handle.operationId)).toMatchObject({ outcome: 'verified', pin, acceptanceIdentity: { runId: 'run-1' } });
   expect(store.status()[0]).toMatchObject({ ownerLiveness: 'alive', authority: false });
   expect(begin(store).operationId).not.toBe(handle.operationId);
+});
+test('history allocation inspects only a released ordinary PR under its live lease', () => {
+  const store = journal(), handle = store.begin('pr', pin, 7, 'request-1', accepted, { reviewId: 'review-1' });
+  handle.intent(); handle.verification(); handle.finish('verified'); handle.close();
+  let escapedInspector;
+  const result = store.withSourceHistoryAllocation(({ inspectPr, operations }) => {
+    expect(operations).toHaveLength(1);
+    escapedInspector = inspectPr;
+    return inspectPr(handle.operationId);
+  });
+  expect(result).toMatchObject({ operationId: handle.operationId, generation: 1,
+    files: [`${handle.operationId}.locator`, `${handle.operationId}.cleanup`, `operations/${handle.operationId}.json`] });
+  expect(() => escapedInspector(handle.operationId)).toThrow();
+});
+test('read-only candidate preview matches guarded inspection without creating a lock', () => {
+  const store = journal(), handle = store.begin('pr', pin, 7, 'request-1', accepted, { reviewId: 'review-1' });
+  handle.intent(); handle.verification(); handle.finish('verified'); handle.close();
+  const registry = path.join(common, 'delivery-source-v1');
+  const before = fs.readdirSync(registry).sort();
+  const preview = store.inspectSourceHistoryCandidates(({ inspectPr, operations }) => {
+    expect(operations).toHaveLength(1);
+    return inspectPr(handle.operationId);
+  });
+  expect(preview).toMatchObject({ operationId: handle.operationId, files: expect.arrayContaining([
+    `${handle.operationId}.locator`, `${handle.operationId}.cleanup`, `operations/${handle.operationId}.json`
+  ]) });
+  expect(fs.readdirSync(registry).sort()).toEqual(before);
+  expect(fs.existsSync(path.join(registry, '.allocation'))).toBe(false);
+  const guarded = store.withSourceHistoryAllocation(({ inspectPr }) => inspectPr(handle.operationId));
+  expect(guarded).toEqual(preview);
+});
+test.each([
+  ['merge', accepted, 'verified'],
+  ['pr', { ...accepted, policy: 'admin' }, 'verified'],
+  ['pr', { ...accepted, receiptId: 'receipt-only' }, 'verified']
+])('history allocation refuses nonordinary candidate %s', (kind, acceptance, outcome) => {
+  const store = journal(), handle = store.begin(kind, pin, 7, 'request-1', acceptance, { reviewId: 'review-1' });
+  handle.intent(); handle.verification(); handle.finish(outcome); handle.close();
+  expect(() => store.withSourceHistoryAllocation(({ inspectPr }) => inspectPr(handle.operationId))).toThrow();
+  expect(() => store.inspectSourceHistoryCandidates(({ inspectPr }) => inspectPr(handle.operationId))).toThrow();
+});
+test('history preview fails closed for busy reservations, observations, and alternate stores', () => {
+  const busy = journal(), pending = begin(busy);
+  expect(() => busy.inspectSourceHistoryCandidates(() => null)).toThrow();
+  pending.finish('rejected'); pending.close();
+
+  const observed = journal(), handle = observed.begin('pr', pin, 7, 'request-1', accepted, {});
+  handle.intent(); handle.supervisorObservation('terminated'); handle.verification(); handle.finish('verified'); handle.close();
+  expect(() => observed.inspectSourceHistoryCandidates(({ inspectPr }) => inspectPr(handle.operationId))).toThrow();
+
+  const external = path.join(root, 'external');
+  const alternate = journal({ stateDir: external });
+  const foreign = alternate.begin('pr', pin, 7, 'request-2', accepted, {});
+  foreign.intent(); foreign.verification(); foreign.finish('verified'); foreign.close();
+  expect(() => alternate.inspectSourceHistoryCandidates(({ inspectPr }) => inspectPr(foreign.operationId))).toThrow();
+  const defaultStore = journal(), local = defaultStore.begin('merge', { ...pin, repo: 'owner/other' }, 8,
+    'request-3', accepted, {});
+  local.finish('rejected'); local.close();
+  expect(() => defaultStore.inspectSourceHistoryCandidates(({ inspectPr }) => inspectPr(foreign.operationId))).toThrow();
+});
+test('history allocation refuses while a scope reservation is pending', () => {
+  const store = journal(), handle = begin(store);
+  expect(() => store.withSourceHistoryAllocation(() => null)).toThrow();
+  handle.close();
 });
 test('sanitized failure diagnostics are accepted only on terminal phases', () => {
   const handle = begin(journal());
@@ -263,8 +398,34 @@ test('total indexed capacity is bounded across alternate stores', () => {
     fs.writeFileSync(path.join(binding.stateDir, `${operationId}.json`), JSON.stringify({ ...record, operationId, bindingDigest }), { mode: 0o600 });
   }
   expect(journal().status()).toHaveLength(256);
+  expect(journal().capacitySnapshot()).toMatchObject({ limit: 256, operations: 256 });
   expect(() => begin(journal({ stateDir: path.join(root, 'third-store') }))).toThrow();
   expect(fs.readdirSync(registry).filter(name => name.endsWith('.locator'))).toHaveLength(256);
+});
+test('push demand is checked at the independent operation threshold without partial allocation', () => {
+  const first = begin(journal()); first.finish('rejected'); first.close();
+  const registry = path.join(common, 'delivery-source-v1');
+  const template = JSON.parse(fs.readFileSync(path.join(registry, `${first.operationId}.locator`, 'binding.json')));
+  const record = journal().read(first.operationId), external = path.join(root, 'external');
+  fs.mkdirSync(external, { mode: 0o700 });
+  for (let index = 0; index < 247; index++) {
+    const operationId = index.toString(16).padStart(32, '0'), binding = { ...template, operationId, stateDir: external };
+    const stat = fs.lstatSync(external);
+    binding.storageIdentity = { device: stat.dev, inode: stat.ino };
+    const bindingDigest = crypto.createHash('sha256').update(JSON.stringify(binding)).digest('hex');
+    const dir = path.join(registry, `${operationId}.locator`); fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'binding.json'), JSON.stringify(binding), { mode: 0o600 });
+    fs.writeFileSync(path.join(external, `${operationId}.json`),
+      JSON.stringify({ ...record, operationId, bindingDigest }), { mode: 0o600 });
+  }
+  expect(journal().capacitySnapshot()).toMatchObject({ operations: 248, pending: 0 });
+  const atThreshold = journal().begin('push', { ...pin }, null, 'at-threshold', accepted, {});
+  atThreshold.finish('rejected');
+  expect(atThreshold.close().lockState).toBe('released');
+  expect(journal().capacitySnapshot()).toMatchObject({ operations: 249, pending: 0 });
+  const locatorsBefore = fs.readdirSync(registry).filter(name => name.endsWith('.locator')).length;
+  expect(() => journal().begin('push', { ...pin }, null, 'request-1', accepted, {})).toThrow();
+  expect(fs.readdirSync(registry).filter(name => name.endsWith('.locator')).length).toBe(locatorsBefore);
 });
 test.each(['unlink-before', 'unlink-after', 'lock-fsync', 'rmdir-before', 'rmdir-after', 'registry-fsync'])('close %s failure preserves verified outcome and uncertainty', fault => {
   const disk = Object.create(fs); let closing = false, lock;
@@ -291,7 +452,11 @@ test.each(['unlink-before', 'unlink-after', 'lock-fsync', 'rmdir-before', 'rmdir
   expect(journal().read(handle.operationId).outcome).toBe('verified');
   expect(journal().status()[0]).toMatchObject({ outcome: 'verified', cleanupState: 'started', cleanupUncertain: true });
   expect(() => handle.close()).toThrow(); expect(() => handle.supervisorObservation('terminated')).toThrow();
-  if (fs.existsSync(lock)) expect(() => begin(journal())).toThrow();
+  if (fs.existsSync(lock)) {
+    expect(() => begin(journal())).toThrow();
+  } else {
+    expect(['rmdir-after', 'registry-fsync']).toContain(fault);
+  }
 });
 test.each([{}, { ...accepted, candidateTree: 'd'.repeat(40) }, { ...accepted, comparisonBase: 'd'.repeat(40) },
   { ...accepted, runId: undefined }, { ...accepted, fingerprint: undefined }])('missing or mismatched acceptance refuses before intent', acceptance => {

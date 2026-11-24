@@ -490,8 +490,7 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await expectNativeKeeperControl(page, '#keeper-enabled', { checked: true, toggle: true, keyboard: true });
   await page.locator('#keeper-enabled').locator('..').screenshot({ path: testInfo.outputPath(`keeper-enable-control-${width}.png`), animations: 'disabled' });
   await page.locator('#keeper-ai-settings-section').screenshot({ path: testInfo.outputPath(`keeper-settings-${width}.png`), animations: 'disabled' });
-  fs.mkdirSync('/tmp/opencode/keeper-settings-feedback', { recursive: true });
-  fs.copyFileSync(testInfo.outputPath(`keeper-settings-${width}.png`), `/tmp/opencode/keeper-settings-feedback/settings-configured-${width}.png`);
+  fs.copyFileSync(testInfo.outputPath(`keeper-settings-${width}.png`), testInfo.outputPath(`settings-configured-${width}.png`));
   await page.locator('#keeper-model').selectOption('gemini-other');
   await page.locator('#keeper-save-model').click();
   await expect(page.locator('#keeper-enabled')).not.toBeChecked();

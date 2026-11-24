@@ -86,6 +86,26 @@ describe('bounded dependency-sensitive delivery test selection', () => {
       'tests/delivery-project-closeout-v2-native.test.js', 'tests/delivery-project-closeout-v2-native-failure.test.js'])].sort());
   });
 
+  test('retention fixture changes select coupled history and negative authority regressions', () => {
+    const records = parseNameStatusDiff(delta(['M', 'tests/helpers/source-history-native-fixture.js']));
+    const selected = selectDependentTests(records);
+    expect(selected.tests).toEqual(expect.arrayContaining([
+      'tests/delivery-source-history-integration.test.js', 'tests/delivery-source-history-coordinator.test.js',
+      'tests/delivery-release-reservation-v2-lineage.test.js', 'tests/delivery-project-closeout-v2-qualification.test.js'
+    ]));
+    expect(selected.unsupportedPaths).toEqual([]);
+  });
+
+  test('the native directory lock selects adoption, initialization and first-publication owners in addition to source operations', () => {
+    const select = file => selectDependentTests(parseNameStatusDiff(delta(['M', file])));
+    const generic = select('scripts/delivery/source-operations.js');
+    const lock = 'scripts/delivery/source-native-directory-lock.js';
+    const owners = ['tests/delivery-source-history-adoption.test.js', 'tests/delivery-source-history-control.test.js',
+      'tests/delivery-source-supervision-evidence.test.js'];
+    expect(select(lock)).toEqual({ tests: [...new Set([...generic.tests, ...owners])].sort(),
+      changedPaths: [lock], matchedPaths: [lock], unsupportedPaths: [] });
+  });
+
   test('helper-only recovery fixture changes select unchanged public/native recovery owners', () => {
     const helper = 'tests/helpers/source-push-recovery-transition-fixture.js';
     const expected = [
@@ -120,6 +140,18 @@ describe('bounded dependency-sensitive delivery test selection', () => {
       'M', 'tests/helpers/delivery-readonly-native-guards.js'
     ])));
     expect(selected.tests).toEqual(['tests/delivery-readonly-entrypoint.test.js']);
+    expect(selected.unsupportedPaths).toEqual([]);
+  });
+
+  test('retirement fixture selects native admission, archive, and locator owners', () => {
+    const selected = selectDependentTests(parseNameStatusDiff(delta([
+      'M', 'tests/helpers/source-supervision-retirement-fixture.js'
+    ])));
+    expect(selected.tests).toEqual([
+      'tests/delivery-cli-process.test.js', 'tests/delivery-source-push-locator.test.js',
+      'tests/delivery-source-supervision-admission.test.js', 'tests/delivery-source-supervision-retirement.test.js',
+      'tests/delivery-supervisor-integration.test.js'
+    ]);
     expect(selected.unsupportedPaths).toEqual([]);
   });
 

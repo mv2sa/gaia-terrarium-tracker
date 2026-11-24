@@ -4,16 +4,26 @@ This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera 
 
 ## Prerequisites
 
-- Docker Engine with the Docker Compose plugin.
-- A local checkout of this repository.
+- Docker Engine with the Docker Compose v2 plugin, version 2.24.0 or later.
+- Node.js 22 and npm on the host for the `npm run deploy:app` preflight and startup helper. You do not
+  need to run `npm install` on the host for this Compose path; the image build installs its own
+  runtime dependencies. The [controlled test toolset](agent/validation-evidence.md) is separate.
+- A fresh checkout of this repository for a first install.
 - A browser on the same trusted LAN/Tailscale/private network.
 
 Do not expose the app directly to the public internet. Use LAN-only access, Tailscale, or a reverse proxy you control.
 
 ## Quick start
 
+For a first-install rehearsal, use a disposable Docker host or VM with no existing Gaia app. The
+default container name and development image tag are shared on the same Docker engine: a new
+checkout or Compose project name alone does not isolate an existing installation. Keep the host on
+a trusted private network. Do not copy an existing installation's `.env`, mounts, or data.
+
+Copy the example only if the checkout has no `.env` yet:
+
 ```bash
-cp .env.example .env
+(umask 077; cp -n .env.example .env)
 ```
 
 Edit `.env` and review at least:
@@ -23,6 +33,7 @@ Edit `.env` and review at least:
 | `PORT` | `3003` | Change only if another local service already uses the port. |
 | `TZ` | `Etc/UTC` | Set to your local timezone, for example `America/New_York`. |
 | `APP_PASSWORD` / `SETUP_TOKEN` | `change-me` | Replace with local-only values; Local Auth persists its generated setup token under `NOTES_DIR`. |
+| `TERRARIUM_UID` / `TERRARIUM_GID` | `0` / `0` | For this disposable Linux rehearsal, set your numeric IDs from `id -u` and `id -g` and set both staging paths below. Matching the host IDs alone is insufficient. |
 | `NOTES_HOST_DIR` | `./data/notes` | Keep project-local for a first install. |
 | `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
 | `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera or external upload job writes frames. |
@@ -30,18 +41,59 @@ Edit `.env` and review at least:
 | `MEDIA_QUALITY_CACHE_HOST_DIR` | `./data/media-quality-cache` | Pre-create this private directory for the configured runtime user as described below. |
 | `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
 
-Pre-create the [timelapse quality cache directory](#timelapse-quality-cache), then start the app:
+Keep the development image settings, leave `PI_API_URL` and SMTP credentials blank, and do not
+configure camera, sensor, or AI provider access.
+
+In this fresh, disposable development container, the default backup staging directories are
+image-owned, not owned by your host UID. Set both paths in `.env` so the app can create its own
+private directories under the container's writable `/tmp`:
+
+```dotenv
+BACKUP_EXPORT_STAGING_DIR=/tmp/gaia-rehearsal-backup-export
+BACKUP_RESTORE_STAGING_DIR=/tmp/gaia-rehearsal-backup-restore
+```
+
+These are separate **container** paths, not host directories or new mounts. Keep them outside
+the notes and other data mounts. The app creates them with private permissions; recreating the
+container can discard staged jobs. Use this recipe only for synthetic data in the disposable
+rehearsal, not for durable backup/restore jobs or an existing installation.
+
+With the default project-local paths and your user's IDs configured, create the private bind
+directories from the fresh checkout:
 
 ```bash
+(umask 077; mkdir -p data/notes data/resident-profile-authority data/demo-notes \
+  data/timelapse data/generated-timelapse data/sensor-authority \
+  data/evergreen-installation-state data/media-quality-cache)
+```
+
+The [timelapse quality cache directory](#timelapse-quality-cache) must be canonical, owned by the
+configured IDs, and mode `0700`. If a path is not private or local to this rehearsal, stop rather
+than changing the permissions of another installation's files.
+
+Run the configuration check before starting the app:
+
+```bash
+npm run check:compose-env
 npm run deploy:app
 ```
 
-The deployment command first verifies that a configured `PI_API_URL` is present unchanged in
-the rendered app container environment. It also refuses to deploy without the checkout's local
-`.env`, preventing a disposable worktree from silently replacing the shared app with incomplete
-runtime configuration.
+The first command renders and validates the configuration without starting a service. The second
+runs the guard again before building and starting the app. The guard checks the local `.env`,
+development image policy, and cache bind. If `PI_API_URL` is configured, it must appear unchanged in
+the rendered app environment. Passing preflight alone does not prove a successful install.
 
-Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, the app should show the first terrarium setup wizard. Sensor telemetry and camera ingestion can be configured later. The app presents raw photos, manual records, sensor evidence and [deterministic Reports](features/reports-workspace.md). The old automated image-analysis, report and care-generation pipelines are retired; [optional AI review](features/keeper-ai-review.md) is a separate, bounded, on-demand capability.
+Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, create the first
+Owner account using the setup token under `NOTES_DIR`, then follow the terrarium setup wizard.
+Sensor telemetry and camera ingestion can be configured later. The app presents raw photos, manual
+records, sensor evidence and [deterministic Reports](features/reports-workspace.md). The old automated
+image-analysis, report and care-generation pipelines are retired;
+[optional AI review](features/keeper-ai-review.md) is a separate, bounded, on-demand capability.
+
+For the rehearsal, confirm that `/api/version` responds, complete setup with a throwaway terrarium
+and no optional integrations, then record and reload a synthetic observation. A successful render,
+image build, or version response on its own does not verify this workflow. When done, stop only
+the disposable project and discard only its synthetic data; do not prune shared Docker state.
 
 ## Data locations
 

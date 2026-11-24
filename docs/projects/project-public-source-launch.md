@@ -3,15 +3,22 @@ project: "Public Source Launch"
 description: "Least-intrusive public repository preparation while private development continues."
 status: paused
 availability: "not-applicable"
-availability_note: "Pinned audit and open findings recorded; scanner coverage remains partial. No public-source, deployment or activation clearance."
-current: "PUB-02 bounded read-only audit complete at b455b2ad; scanner skip and unresolved findings remain publication holds."
-next: "Keep private development active; obtain separate approval for PUB-03 and resolve recorded findings before any public-source upload."
-updated: "2026-11-17"
+availability_note: "Disposable onboarding and export rehearsal verified. Final-candidate privacy, rights and reporting checks remain open."
+current: "PUB-04 contributor guidance, clean install and scoped export rehearsal verified; final candidate and publication remain held."
+next: "Keep private development active; resolve remaining findings and verify reporting before qualifying the final export."
+updated: "2026-11-21"
 ---
 
 # Project Public Source Launch — Execution Tracker
 
 ## Current execution brief
+
+PUB-00 through PUB-02 are complete with open dispositions. The [PUB-03 closeout](#pub-03-offline-rehearsal-closeout--2026-11-19)
+records the completed offline rehearsal. The [PUB-04 handoff](#pub-04-verification-and-private-handoff--2026-11-21)
+records verified local work and authorization for private delivery after full CI and review. Public migration,
+upload, activation and live operations remain held; private development continues.
+
+### Historical execution brief — after PUB-02
 
 **Status:** PUB-00 coordination, PUB-01 inventory and the bounded PUB-02 read-only audit are complete.
 PUB-02 records findings and unresolved risks at the pinned private source, not clearance of those
@@ -282,7 +289,10 @@ reviewed, meet applicable exact-source acceptance and receive approval. Once the
 exists on the remote, subsequent pushes use its real tracking history. This does not globally redefine
 normal private/post-launch gate semantics.
 
-## Steps and milestone ledger
+## Steps and initial milestone ledger (historical)
+
+The state column records the original PUB-02 checkpoint. Use the current execution brief and dated
+checkpoints for later progress and authority. The dependencies and exit criteria below still apply.
 
 PUB-00, PUB-01 and the bounded PUB-02 audit are complete. Open dispositions remain publication gates.
 PUB-03 through PUB-09 remain **not started**; documentation does not complete their technical acceptance.
@@ -1173,3 +1183,78 @@ No publication audit, export, bootstrap implementation, application full gate, h
 repository visibility change, image operation or deployment is claimed by this documentation work.
 Future milestone evidence must distinguish focused qualification, full acceptance, hosted verification,
 Owner approval and actual production operations.
+
+## PUB-03 offline rehearsal closeout — 2026-11-19
+
+PUB-03 is complete within its offline rehearsal scope. This milestone supersedes earlier
+unstarted PUB-03 entries; PUB-04 through PUB-09 remain unstarted and separately held.
+
+Two independent rebuilds of the audited source reproduced the same 305-node graph; an independent
+fresh clone passed strict Git verification. All promised nodes were retained, including empty and
+side-branch commits. The exact approved recipe accounts for 22 replaced blob versions and 162
+historical reference edits. The replaced originals are absent even from unreachable storage. The
+independent file projection verified 1,356 changed historical path uses. Only the approved identity
+pair was changed, and invalidated signatures were removed. Focused documentation checks passed.
+
+The rehearsal used that verified graph as `E0` and built a distinct migration tip. Its
+allocation-status test improvement passed 66 focused cases. The shared comparison path checked
+baseline, incremental hygiene and migration whitespace in native disposable snapshots and the real
+local pre-push path. It rejected a ratchet increase and a fixed wait, delivered the migration tip to
+an empty local bare target, and refused initial-mode reuse once the target was nonempty. Genuine
+tracking history then exposed a follow-up that restored the old test hazards and accepted a distinct
+valid follow-up. Neither the final full gate nor the default production CLI was qualified; no
+ordinary acceptance receipt or hosted update was created.
+
+Exact test and runtime path contexts, ambiguous references, endpoint candidates, scanner findings,
+and media and rights holds remain recorded for before-upload review. The private evidence seal is
+`4fd55e865bb83e4d647876d921627bdb0b954c475d2628310c9c5910cdb46b9c`. Disposable stores were removed.
+This checkpoint grants no authority for public staging, integration or activation.
+
+## PUB-04 local contributor-readiness checkpoint — 2026-11-19
+
+The Owner authorized local PUB-04 preparation, superseding the earlier unstarted PUB-04 status.
+The [source install guide](../install.md) now distinguishes host Node.js and npm for the startup
+helper from dependencies installed inside the image. It documents fresh project-local bind roots,
+the cache ownership check, and private container staging for the chosen UID on a disposable host.
+[Contributor guidance](../../CONTRIBUTING.md), private [security guidance](../../SECURITY.md), and
+issue forms describe maintainer-controlled integration and safe synthetic submissions. A private
+reporting channel still needs an Owner decision and verification; none is claimed enabled.
+
+The pinned Compose guard and a separate real Compose render passed on a new example-derived
+configuration with eight distinct local binds, explicit export and restore staging paths, and no
+configured sensors, mail, or provider credentials. Missing `.env` and missing cache-directory
+controls refused for the expected reasons. The real staging helpers created distinct private
+UID-owned directories in a native fixture. The tests used no Docker daemon and ran no image build
+or app. These checks do not prove a newcomer can start the app and complete onboarding.
+
+The sealed residual audit was reconciled against its older source pin, not cleared on the newer
+source. Scanner candidates and limits, exact test/runtime path contexts, historical references,
+network candidates, media and rights remain held for candidate-bound review. No dependency upgrades,
+live exposure checks or credential actions were performed. Full merge CI and hosted actions remain
+on hold; no external contribution or workload was started.
+
+## PUB-04 verification and private handoff — 2026-11-21
+
+The fresh-install rehearsal supersedes the config-only limitation above. A disposable Docker host
+built and started the pinned source with the reviewed install guidance and eight fresh binds.
+The browser exercised initial Owner setup, synthetic terrarium onboarding, and saving a caretaker
+note. The note survived reload and matched a single persisted entry. No live services or animal
+records were used.
+
+The consolidated offline export rehearsal reproduced the 315 selected commits and approved
+parent relationships in two independent builds. A fresh clone passed strict Git verification.
+The resolved test fixture was absent from the disposable object store, including unreachable
+objects, and the separate readiness overlay matched its pinned tree. The private repository and
+its original signatures were untouched. The tracked test now uses an explicitly synthetic value;
+this tip change does not remove its historical counterpart from the private repository.
+
+The offline audit refresh grouped repeated findings and narrowed the remaining scanner and
+privacy reviews. An older test-fixture candidate remains a separate disposition. The Owner
+confirmed bounded use of the scoped brand assets, synthetic product screenshots, and the Arcadia
+demo clip. Preserve existing terms; these confirmations do not establish blanket rights, change
+the clip's recorded generation method, or clear other historical artwork and contributions.
+
+The Owner authorized rebasing, CI and delivery of this candidate to the existing private repository.
+This is not an upload to the proposed public home. Before any public upload, verify the private
+reporting channel, resolve remaining source and rights findings, and qualify the exact final export.
+Neither the offline rehearsal nor the install proof is a full CI receipt.

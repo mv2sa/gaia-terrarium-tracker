@@ -4,8 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { waitForChildClose } = require('./delivery-waits');
-const { createPrivateSocketDirectory, createEffectBarrier } = require('./source-push-recovery-public-native-sockets');
+const { createPrivateSocketDirectory, createEffectBarrier, raceWithDeadline, DEADLINE } =
+  require('./source-push-recovery-public-native-sockets');
 const { createSourceJournal } = require('../../scripts/delivery/source-journal');
 const { canonicalBytes, parsePlan } = require('../../scripts/delivery/source-push-recovery-policy');
 const { groupAlive, bridgeEnvironment, bridgeFromEnvironment } = require('../../scripts/local-ci/delivery-supervision');
@@ -14,6 +14,8 @@ const { packageReview } = require('../../scripts/delivery/review-package');
 
 const processEntry = require.resolve('./delivery-project-closeout-v2-reconnect-process');
 const cliEntry = require.resolve('../../scripts/delivery');
+const CLIENT_TIMEOUT_MS = 120000;
+const REAP_TIMEOUT_MS = 10000;
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const privateFile = (file, value) => fs.writeFileSync(file, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
 
@@ -49,18 +51,29 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
   // dependency directory for Node resolution, but Git source inputs remain fixture-local.
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
     HOME: home, NODE_PATH: dependencies, ...bridgeEnvironment(bridgeFromEnvironment()) };
-  const children = new Set();
+  const children = new Map();
   const socketDir = createPrivateSocketDirectory();
+  const socketIdentity = fs.lstatSync(socketDir);
   const journal = createSourceJournal({ cwd });
   const config = { cwd, evidence, bare: bareDir, log, home, dependencies };
   const ref = branch => String(gitRun(cwd, ['ls-remote', '--refs', bareDir, `refs/heads/${branch}`])).split('\t')[0];
 
   function run(entry, args) {
     const child = spawn(process.execPath, [entry, ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const closed = waitForChildClose(child, { timeoutMs: 120000, message: 'Owned reconnect client did not close.' });
-    closed.catch(() => {});
-    const record = { child, closed };
-    children.add(record);
+    // Only the actual close event releases this handle. Neither an error nor a deadline is a reap.
+    const closed = new Promise(resolve => child.once('close', (code, signal) => {
+      children.delete(child);
+      resolve({ code, signal });
+    }));
+    children.set(child, closed);
+    const failed = new Promise(resolve => child.on('error', error => resolve({ error })));
+    const work = raceWithDeadline(Promise.race([closed, failed]), CLIENT_TIMEOUT_MS);
+    async function settled() {
+      const end = await work;
+      if (end === DEADLINE) throw new Error('Owned reconnect client did not close in time.');
+      if (end.error) throw end.error;
+      return end;
+    }
     let output = '';
     let disconnected = false;
     child.stdout.on('data', chunk => { output += chunk; });
@@ -74,10 +87,9 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
       }
     });
     return { async result() {
-      const { code } = await closed;
-      children.delete(record);
+      const { code } = await settled();
       return { code, disconnected, value: output.trim() ? JSON.parse(output.trim()) : null };
-    }, disconnect() { child.stdout.destroy(); }, async settled() { await closed; children.delete(record); } };
+    }, disconnect() { child.stdout.destroy(); }, settled };
   }
   async function runStock(args) {
     const { code, value } = await run(cliEntry, [...args, '--cwd', cwd]).result();
@@ -104,7 +116,10 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
       const pin = pinFile(branch), locator = path.join(home, `${branch}-resume.json`);
       const client = start('launch', branch, ['source', 'push', '--pin', pin,
         '--admin-evidence', evidence.evidenceId, '--resume-file', locator], { cut: phase, socket: barrier.socketPath });
-      expect(await Promise.race([barrier.wait(), client.result().then(({ code, value }) => ({
+      // The after-effect event includes admission, the real pre-push hook and the Git update.
+      // Reserve the second half of the client budget for settlement; elapsed time never proves the effect.
+      const effect = phase === 'after-effect' ? barrier.wait(CLIENT_TIMEOUT_MS / 2) : barrier.wait();
+      expect(await Promise.race([effect, client.result().then(({ code, value }) => ({
         stoppedBefore: phase, code, category: value?.result?.error?.category || 'unavailable'
       }))])).toEqual({ phase });
       step(phase === 'before-intent' ? 'before-intent' : 'after-effect');
@@ -121,6 +136,7 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
     } finally { await barrier.close(); }
   }
 
+  let exerciseError;
   try {
     const before = await cut('no-effect-closeout', 'before-intent');
     expect(before.active).toMatchObject({ operationId: null, hasIntent: null });
@@ -184,19 +200,37 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
       state: 'confirmed', hasIntent: true, outcome: 'verified', cleanupState: 'released'
     } });
     expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(fixture.rootReceiptBytes);
+  } catch (error) {
+    exerciseError = error;
+    throw error;
   } finally {
-    for (const { child, closed } of children) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      await closed;
-    }
+    const errors = [];
+    await Promise.all([...children].map(async ([child, closed]) => {
+      const confirmation = raceWithDeadline(closed, REAP_TIMEOUT_MS);
+      try { if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); }
+      catch (error) { errors.push(error); }
+      if (await confirmation === DEADLINE) errors.push(new Error('Owned reconnect client close unproved.'));
+    }));
     const supervision = path.join(fixture.commonDir, 'delivery-supervision-v1');
-    if (fs.existsSync(supervision)) {
-      for (const request of fs.readdirSync(supervision)) {
-        const registry = JSON.parse(fs.readFileSync(path.join(supervision, request, 'registry.json'), 'utf8'));
-        if (groupAlive(registry.owner.pgid)) throw new Error('Owned fixture supervision cleanup unproved.');
-      }
+    let requests = [];
+    try { requests = fs.readdirSync(supervision); }
+    catch (error) { if (error.code !== 'ENOENT') errors.push(error); }
+    for (const request of requests) {
+      try {
+        const { owner } = JSON.parse(fs.readFileSync(path.join(supervision, request, 'registry.json'), 'utf8'));
+        if (!Number.isSafeInteger(owner?.pgid) || owner.pgid < 2 || groupAlive(owner.pgid)) {
+          throw new Error('Owned fixture supervision cleanup unproved.');
+        }
+      } catch (error) { errors.push(error); }
     }
-    fs.rmSync(socketDir, { recursive: true });
+    if (!errors.length) {
+      try {
+        const current = fs.lstatSync(socketDir);
+        if (current.dev !== socketIdentity.dev || current.ino !== socketIdentity.ino) throw new Error('Fixture socket directory changed.');
+        fs.rmdirSync(socketDir); // Only our empty directory; never discard unexpected entries.
+      } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(exerciseError ? [exerciseError, ...errors] : errors, 'Reconnect fixture cleanup unproved.');
   }
 }
 

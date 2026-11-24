@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
 const { createAuthRuntimeOwnership } = require('../lib/auth-v2/runtime-ownership');
 const { createOwnerAuthorityCoordinator } = require('../lib/owner-authority');
@@ -13,6 +16,9 @@ const { createPasskeyAuthApi } = require('../lib/auth-v2/passkey-auth-api');
 const { createMountAuthV2PreParser } = require('../lib/auth-v2/auth-v2-mount');
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+let scratch;
+beforeEach(() => { scratch = createPrivateFixtureScratch('auth-shutdown-'); });
+afterEach(() => { fs.rmSync(scratch, { recursive: true, force: true }); });
 function latch() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -25,7 +31,7 @@ function owner(runtimeLifecycle) {
     repository: { load: jest.fn(() => ({ operations: [], continuityOutbox: [] })), save: jest.fn() }, credentialCleanup: jest.fn(), publishAudit: jest.fn() });
 }
 function local(runtimeLifecycle, extra = {}) {
-  return createLocalAuthService({ notesDir: '/tmp/opencode/auth-shutdown-absent', runtimeLifecycle, ...extra });
+  return createLocalAuthService({ notesDir: path.join(scratch, 'absent'), runtimeLifecycle, ...extra });
 }
 
 test.each(['owner', 'local'])('%s queue reserves queued work before shutdown and retains accepted descendants', async kind => {
@@ -174,7 +180,7 @@ test.each([false, true])('probe tracks initialization and staging until settleme
   const adapter = { $context: context.promise, close: jest.fn() };
   let handler;
   const mount = createMountAuthV2PreParser({ env: { AUTH_V2_ENABLED: '1' }, runtimeLifecycle,
-    notesDir: '/tmp/opencode/auth-shutdown-absent', logger,
+    notesDir: path.join(scratch, 'absent'), logger,
     importImpl: async () => ({ createAuthV2Adapter: () => adapter }), stageLegacyMigration: () => staging.promise });
   const service = mount({ use: fn => { handler = fn; } });
   const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };

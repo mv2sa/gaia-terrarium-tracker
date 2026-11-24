@@ -300,7 +300,7 @@ describe('public CLI and native source-push recovery composition', () => {
       expect(native.captureComplete).toBe(true);
       expect(native.observations).toEqual(expect.arrayContaining([
         expect.objectContaining({ context: 'cli-worker', operation: 'verify-current', outcome: 'threw',
-          fence: expect.objectContaining({ function: 'readVerifiedChain', site: 'readVerifiedChain.chain-match', line: 116 }),
+          fence: expect.objectContaining({ function: 'readVerifiedChain', site: 'readVerifiedChain.chain-match', line: 130 }),
           procObservation: null })
       ]));
       const originFiles = fs.readdirSync(value.workerRecords).filter(name => name.endsWith('-failure.json'));

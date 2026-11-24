@@ -142,6 +142,28 @@ test('valid orphan preparation is inert; only a separately authorized successor 
   expect(journal().readHandoff(nextId).successorId).toBe(nextId); assertOld();
 });
 
+test.each(['intent', 'settled'])('stale reservation cannot transfer past a higher generation with %s evidence', async phase => {
+  const stale = fs.readFileSync(reservationFile);
+  const existing = await admission();
+  await existing.intent();
+  if (phase === 'settled') {
+    existing.verification(); existing.finish('verified'); existing.close();
+  }
+  const progressed = fs.readFileSync(path.join(registry, 'operations', `${nextId}.json`));
+  // Model contradictory retained metadata in this disposable fixture, without running any remote effect.
+  fs.mkdirSync(path.dirname(reservationFile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(reservationFile, stale, { mode: 0o600 });
+  remote.mockClear();
+  const verifyTermination = jest.fn(async record => termination(record)), replacementId = '8'.repeat(32);
+  await expect(journal({ operationId: replacementId }).beginAfter(request({ verifyTermination }))).rejects.toThrow();
+  expect(verifyTermination).not.toHaveBeenCalled();
+  expect(remote).not.toHaveBeenCalled();
+  expect(fs.readFileSync(reservationFile)).toEqual(stale);
+  expect(fs.readFileSync(path.join(registry, 'operations', `${nextId}.json`))).toEqual(progressed);
+  expect(() => journal().read(replacementId)).toThrow();
+  assertOld();
+});
+
 test('completed successor does not make its immutable handoff ID reusable', async () => {
   const handle = await admission(); handle.finish('rejected'); handle.close();
   await expect(admission()).rejects.toThrow();

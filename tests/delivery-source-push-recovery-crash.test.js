@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { createTransitionFixture } = require('./helpers/source-push-recovery-transition-fixture');
+const { waitForChildClose, waitForChildMessage } = require('./helpers/delivery-waits');
 
 const fixtures = new Set();
 const workers = new Set();
@@ -16,7 +17,10 @@ afterEach(async () => {
   for (const worker of workers) {
     if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill('SIGKILL');
   }
-  await Promise.all([...workers].map(worker => worker.exitPromise));
+  await Promise.all([...workers].map(async worker => {
+    if (worker.child.exitCode !== null || worker.child.signalCode !== null) return worker.exitPromise;
+    return waitForChildClose(worker.child, { timeoutMs: 10000, message: 'Crash fixture cleanup deadline.' });
+  }));
   workers.clear();
   for (const fixture of fixtures) fixture.cleanup();
   fixtures.clear();
@@ -40,7 +44,7 @@ const execution = { operationId: require('crypto').randomBytes(16).toString('hex
   requestId: require('crypto').randomBytes(16).toString('hex'),
   requestIdentity: 'worker-request-' + require('crypto').randomBytes(16).toString('hex') };
 fs.writeFileSync(config.executionPath, JSON.stringify(execution), { mode: 0o600 });
-let cutPaused = false, raceSnapshot;
+let cutPaused = false, raceSnapshot, raceReleased = false;
 function pauseAt(name) {
   if (cutPaused) return;
   cutPaused = true;
@@ -101,10 +105,16 @@ const authorize = async phase => {
     raceSnapshot = journal.inspectCurrentPush(plan.predecessor.operationId);
     if (typeof process.send !== 'function') throw new Error('test IPC unavailable');
     process.send({ type: 'race-ready' });
-    await new Promise(resolve => {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        process.off('message', onMessage);
+        reject(new Error('Race release barrier deadline.'));
+      }, config.releaseDeadlineMs);
       const onMessage = message => {
         if (message?.type !== 'race-go') return;
+        raceReleased = true;
         process.off('message', onMessage);
+        clearTimeout(timer);
         resolve();
       };
       process.on('message', onMessage);
@@ -120,8 +130,9 @@ const input = { plan: boundPlan, approval: boundApproval, execution, authorize, 
   try {
     const handle = await journal.beginPushRecovery(input);
     if (config.mode === 'race') {
+      if (!raceReleased) throw new Error('Race preparation without release.');
       const closed = handle.close();
-      fsOriginal.writeFileSync(config.resultPath, JSON.stringify({ result: 'prepared', operationId: execution.operationId,
+      fsOriginal.writeFileSync(config.resultPath, JSON.stringify({ result: 'prepared', raceReleased, operationId: execution.operationId,
         released: closed.released }), { mode: 0o600 });
       return;
     }
@@ -133,20 +144,22 @@ const input = { plan: boundPlan, approval: boundApproval, execution, authorize, 
       handle.response({});
     }
     fsOriginal.writeFileSync(config.resultPath, JSON.stringify({ result: 'completed', operationId: execution.operationId }), { mode: 0o600 });
-  } catch (_) {
-    fsOriginal.writeFileSync(config.resultPath, JSON.stringify({ result: 'refused' }), { mode: 0o600 });
-    process.exitCode = config.mode === 'race' ? 0 : 1;
+  } catch (error) {
+    const refused = config.mode === 'race' && raceReleased && error?.code === 'SOURCE_PUSH_RECOVERY_REFUSED';
+    fsOriginal.writeFileSync(config.resultPath, JSON.stringify({ result: refused ? 'refused' : 'fixture-error', raceReleased }),
+      { mode: 0o600 });
+    process.exitCode = refused ? 0 : 1;
   }
 })();
 `;
 }
 
-function launchWorker(fixture, { cut = null, mode = 'cut' } = {}) {
+function launchWorker(fixture, { cut = null, mode = 'cut', releaseDeadlineMs = 35000 } = {}) {
   const markerDir = path.join(fixture.root, 'markers');
   if (!fs.existsSync(markerDir)) fs.mkdirSync(markerDir, { mode: 0o700 });
   const workerId = crypto.randomBytes(6).toString('hex');
   const config = {
-    cut, mode, markerDir, common: fixture.common,
+    cut, mode, releaseDeadlineMs, markerDir, common: fixture.common,
     registryPath: fixture.plan.journal.registry.path, storePath: fixture.plan.journal.store.path,
     scopeId: fixture.plan.journal.scopeId, planPath: fixture.planPath, approvalPath: fixture.approvalPath,
     executionPath: path.join(fixture.root, `execution-${mode}-${cut || 'race'}-${workerId}.json`),
@@ -172,30 +185,40 @@ function launchWorker(fixture, { cut = null, mode = 'cut' } = {}) {
 }
 
 function waitForFile(worker, file) {
-  return new Promise((resolve, reject) => {
+  let timeout, finishEvent;
+  const event = new Promise((resolve, reject) => {
     let settled = false;
     let watcher;
     const finish = error => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
+      watcher?.removeListener('error', finish);
       watcher?.close(); watchers.delete(watcher);
       if (error) reject(error); else resolve();
     };
+    finishEvent = finish;
     const check = () => { if (fs.existsSync(file)) finish(); };
     watcher = fs.watch(path.dirname(file), (_event, name) => {
       if (!name || String(name) === path.basename(file)) check();
     });
+    watcher.once('error', finish);
     watchers.add(watcher);
     worker.exitPromise.then(({ code, signal }) => {
-      if (!fs.existsSync(file)) finish(new Error(`Worker exited before expected fixture marker (${signal || code}).`));
+      finish(fs.existsSync(file) ? undefined : new Error(`Worker exited before expected fixture marker (${signal || code}).`));
     });
     check();
+  });
+  timeout = setTimeout(() => finishEvent?.(new Error('Crash cut marker deadline.')), 30000);
+  return event.finally(() => {
+    clearTimeout(timeout);
   });
 }
 
 async function killWorker(worker) {
+  const closed = waitForChildClose(worker.child, { timeoutMs: 10000, message: 'SIGKILL child-close deadline.' });
   if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill('SIGKILL');
-  return worker.exitPromise;
+  return closed;
 }
 
 function lockOwner(fixture) {
@@ -263,7 +286,19 @@ describe('source push recovery abrupt process cuts', () => {
     expect(Boolean(successor?.phases.some(phase => phase.phase === 'intent')))
       .toBe(['after-intent', 'effect-before-response'].includes(cut));
     expect(Boolean(successor?.phases.some(phase => phase.phase === 'response'))).toBe(false);
-  });
+  }, 45000);
+
+  test('a ready worker that never receives release is a fixture failure, not a refusal', async () => {
+    const fixture = makeFixture();
+    const worker = launchWorker(fixture, { mode: 'race', releaseDeadlineMs: 100 });
+    const close = waitForChildClose(worker.child, { timeoutMs: 10000, message: 'Unreleased race worker close deadline.' });
+    const ready = waitForChildMessage(worker.child, { accept: message => message?.type === 'race-ready' });
+    const [exit] = await Promise.all([close, ready]);
+    expect(exit).toEqual({ code: 1, signal: null });
+    expect(JSON.parse(fs.readFileSync(worker.config.resultPath, 'utf8'))).toEqual({ result: 'fixture-error', raceReleased: false });
+    expect(lockOwner(fixture).operationId).toBe(fixture.predecessorId);
+    expect(fs.existsSync(fixture.store.pushRecoveryRoot)).toBe(false);
+  }, 45000);
 
   test('two real workers paused after the same predecessor proof can produce only one consumed successor', async () => {
     const fixture = createTransitionFixture(); fixtures.add(fixture);
@@ -271,23 +306,18 @@ describe('source push recovery abrupt process cuts', () => {
     fs.writeFileSync(oldRefWrites, '0\n', { mode: 0o600 });
     const first = launchWorker(fixture, { mode: 'race' });
     const second = launchWorker(fixture, { mode: 'race' });
-    const waitForReady = worker => new Promise((resolve, reject) => {
-      const onMessage = message => {
-        if (message?.type !== 'race-ready') return;
-        worker.child.off('message', onMessage);
-        resolve();
-      };
-      worker.child.on('message', onMessage);
-      worker.exitPromise.then(() => {
-        worker.child.off('message', onMessage);
-        reject(new Error('Race worker exited before its predecessor-read barrier.'));
-      });
-    });
-    await Promise.all([waitForReady(first), waitForReady(second)]);
+    const ready = worker => waitForChildMessage(worker.child, { accept: message => message?.type === 'race-ready',
+      timeoutMs: 30000, message: 'Race readiness barrier deadline.' });
+    await Promise.all([ready(first), ready(second)]);
+    const exits = Promise.all([
+      waitForChildClose(first.child, { timeoutMs: 10000, message: 'First race worker close deadline.' }),
+      waitForChildClose(second.child, { timeoutMs: 10000, message: 'Second race worker close deadline.' })
+    ]);
     first.child.send({ type: 'race-go' }); second.child.send({ type: 'race-go' });
-    const exits = await Promise.all([first.exitPromise, second.exitPromise]);
-    expect(exits.every(result => result.code === 0)).toBe(true);
+    const results = await exits;
+    expect(results.every(result => result.code === 0)).toBe(true);
     const outcomes = [first, second].map(worker => JSON.parse(fs.readFileSync(worker.config.resultPath, 'utf8')));
+    expect(outcomes.every(result => result.raceReleased === true)).toBe(true);
     expect(outcomes.filter(result => result.result === 'prepared')).toHaveLength(1);
     expect(outcomes.filter(result => result.result === 'refused')).toHaveLength(1);
     const winner = outcomes.find(result => result.result === 'prepared');
@@ -300,5 +330,5 @@ describe('source push recovery abrupt process cuts', () => {
     expect(Object.keys(committedView)).toEqual(['plan', 'approval', 'claim', 'handoff', 'successor', 'reservation']);
     expect(committedView.claim.operationId).toBe(winner.operationId);
     expect(committedView.reservation.operationId).toBe(winner.operationId);
-  }, 15000);
+  }, 45000);
 });

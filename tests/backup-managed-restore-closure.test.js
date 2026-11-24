@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createExternalFixtureScratch } = require('./helpers/private-fixture-scratch');
 
 const OWNER_PASSWORD = 'generated-owner-password';
 const MODEL_ID = '00000000-0000-4000-8000-000000070001';
@@ -229,7 +230,6 @@ function retainedRoots(fixtures, mounted, job, record) {
 }
 
 function writeEvidence(reportPath, report) {
-  fs.mkdirSync(path.dirname(reportPath), { recursive: true, mode: 0o700 });
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
 }
 
@@ -242,7 +242,8 @@ async function runFaultScenario(faultPhase) {
   let keyStatus;
   let restartKeyStatus;
   let preserve = true;
-  const reportPath = path.join('/tmp/opencode', `backup-managed-restore-closure-${faultPhase}-${process.pid}.json`);
+  const reportPath = path.join(createExternalFixtureScratch('backup-managed-restore-closure-', process.env.EXTERNAL_SCRATCH_PARENT),
+    `backup-managed-restore-closure-${faultPhase}-${process.pid}.json`);
   const factoryStart = closeControl.records.length;
 
   try {
@@ -388,7 +389,7 @@ async function runFaultScenario(faultPhase) {
         secretMaterialIncluded: false
       });
     }
-    console.info(`[C07 restore-close evidence] ${reportPath}`);
+    console.info(`[C07 restore-close evidence] ${path.basename(path.dirname(reportPath))}/${path.basename(reportPath)}`);
   }
 
   const faultRecord = closeControl.records.slice(factoryStart).find(record => record.failClose);

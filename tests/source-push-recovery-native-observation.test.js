@@ -214,7 +214,7 @@ describe('source-push recovery native verifier observations', () => {
       `  '  throw error;',`,
       `  '}',`,
       `  'strictAbsence'`,
-      `].join('\\n'), { filename: sourceFile, lineOffset: 352 });`,
+      `].join('\\n'), { filename: sourceFile, lineOffset: 531 });`,
       `const prepareBaseline = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');`,
       `const errorPrototypeNameBaseline = Object.getOwnPropertyDescriptor(Error.prototype, 'name');`,
       `const observerModule = require(observerFile);`,
@@ -271,7 +271,7 @@ describe('source-push recovery native verifier observations', () => {
     expect(output.result.runtime).toEqual({ execArgvEmpty: true, nodeOptionsAbsent: true });
     expect(output.result.positive).toMatchObject({ exactError: true, referencesRestored: true,
       record: { sourceVerified: true, captureComplete: true,
-        fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence', line: 355 },
+        fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence', line: 534 },
         procObservation: { identitySequence: 1, readType: 'string', groupValid: true, startValid: true } } });
     expect(output.result.negatives).toHaveLength(8);
     for (const negative of output.result.negatives) {
@@ -286,14 +286,14 @@ describe('source-push recovery native verifier observations', () => {
   }, 15000); // Isolated Node worker/IPC fixture, not a native-engine workload.
 
   test('applies semantic line mapping only to the pinned verifier source hash', () => {
-    expect(sourceSha256).toBe('6d36ebc3fb9d1b2d73f1065789e5f335c2056ae7c0756a024d434c5eab8f66b9');
+    expect(sourceSha256).toBe('7c8cf939109d7f0faa21354e00d2b3e3f5045489ec34a4bf4e2e3557367f9365');
     for (const options of [{ omitExpectedSourceSha256: true }, { expectedSourceSha256: '0'.repeat(64) }]) {
       let activeHarness;
       const identity = pid => {
         fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
         return { pid, parent: 1, group: 23, start: '321', state: 'S' };
       };
-      const expectedError = fenceError('strictAbsence', 355);
+      const expectedError = fenceError('strictAbsence', 534);
       activeHarness = harness({ ...options, identity, current() {
         activeHarness.supervisionModule.identity(91);
         throw expectedError;
@@ -368,7 +368,7 @@ describe('source-push recovery native verifier observations', () => {
     expect(fs.readFileSync).toBe(originalRead);
     expect(successHarness.observer.summary()).toMatchObject({ writerFailed: true, captureComplete: false });
 
-    const verifierError = fenceError('strictAbsence', 355);
+    const verifierError = fenceError('strictAbsence', 534);
     let activeHarness;
     const identity = pid => {
       fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -415,9 +415,9 @@ describe('source-push recovery native verifier observations', () => {
   });
 
   test.each([
-    [355, 'strictAbsence.owned-pid-presence'],
-    [352, 'strictAbsence.owned-pid-presence-or-read-error'],
-    [387, 'strictAbsence.proc-membership-or-candidate-reappearance']
+    [534, 'strictAbsence.owned-pid-presence'],
+    [531, 'strictAbsence.owned-pid-presence-or-read-error'],
+    [566, 'strictAbsence.proc-membership-or-candidate-reappearance']
   ])('attaches the same-read witness for successful identity presence at strictAbsence line %i', (line, site) => {
     const pid = line + 1000;
     let activeHarness;
@@ -445,9 +445,9 @@ describe('source-push recovery native verifier observations', () => {
     });
   });
 
-  test('classifies strictAbsence line 352 as an identity read error only when the captured read failed', () => {
+  test('classifies the strictAbsence guard as an identity read error only when the captured read failed', () => {
     const pid = 44, identityError = Object.assign(new Error('PRIVATE_IDENTITY_ERROR_CANARY'), { code: 'EIO' });
-    const verifierError = fenceError('strictAbsence', 352);
+    const verifierError = fenceError('strictAbsence', 531);
     let activeHarness;
     activeHarness = harness({ identity: value => {
       fs.readFileSync(`/proc/${value}/stat`, 'utf8');
@@ -463,7 +463,7 @@ describe('source-push recovery native verifier observations', () => {
       expect(tracker.reads).toBe(1);
     });
     expect(activeHarness.observer.records()[0]).toMatchObject({ verifierErrorClass: 'identity-read-error',
-      fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence-or-read-error', line: 352 },
+      fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence-or-read-error', line: 531 },
       lastIdentity: { outcome: 'known-errno', errno: 'EIO' },
       procObservation: { identitySequence: 1, readType: 'error', readErrorClass: 'known-errno', readErrno: 'EIO' }
     });
@@ -478,7 +478,7 @@ describe('source-push recovery native verifier observations', () => {
       fs.readFileSync(`/proc/${value}/stat`, 'utf8');
       throw identityError;
     };
-    const verifierError = fenceError('strictAbsence', 373);
+    const verifierError = fenceError('strictAbsence', 552);
     activeHarness = harness({ identity, current() {
       try { activeHarness.supervisionModule.identity(pid); }
       catch (_) { throw verifierError; }
@@ -491,7 +491,7 @@ describe('source-push recovery native verifier observations', () => {
     });
     const record = activeHarness.observer.records()[0];
     expect(record).toMatchObject({ verifierErrorClass: 'guard-refusal',
-      fence: { function: 'strictAbsence', site: 'strictAbsence.proc-entry-read-or-terminal-conflict', line: 373 },
+      fence: { function: 'strictAbsence', site: 'strictAbsence.proc-entry-read-or-terminal-conflict', line: 552 },
       lastIdentity: { outcome: 'identity-parse-or-unclassified', errno: null },
       procObservation: { readType: 'string', empty: text.length === 0, readErrorClass: 'none' } });
     if (text) expect(record.procObservation).toMatchObject({ parentValid: false, groupValid: false, startValid: false });
@@ -503,7 +503,7 @@ describe('source-push recovery native verifier observations', () => {
       recordedRootMembership: 'not-recorded-root' });
   });
 
-  test.each([326, 328, 337, 338, 346, 359, 366, 378, 381, 393])(
+  test.each([505, 507, 516, 517, 525, 538, 545, 557, 560, 572])(
     'leaves strictAbsence pre-read, confirmation and reappearance line %i unclassified without stale proc metadata', line => {
       const pid = 73;
       const identity = value => {
@@ -528,8 +528,8 @@ describe('source-push recovery native verifier observations', () => {
     });
 
   test.each([
-    ['verify-current', 'stableNativeProof', 415, 'stableNativeProof.consistency-check'],
-    ['verify-transferred', 'verifyTransferredPushTermination', 575,
+    ['verify-current', 'stableNativeProof', 596, 'stableNativeProof.consistency-check'],
+    ['verify-transferred', 'verifyTransferredPushTermination', 777,
       'verifyTransferredPushTermination.recovery-consistency']
   ])('does not attach strictAbsence proc metadata to a later %s fence', (operation, functionName, line, site) => {
     let activeHarness;
@@ -656,7 +656,7 @@ describe('source-push recovery native verifier observations', () => {
         successfulDirectories.push(path.basename(directory));
       }
       const directory = createNativeVerifierObservationDirectory(workerRecords, 'cli-worker');
-      const pid = 73, expectedError = fenceError('strictAbsence', 355);
+      const pid = 73, expectedError = fenceError('strictAbsence', 534);
       const supervisionModule = { identity(value) {
         fs.readFileSync(`/proc/${value}/stat`, 'utf8');
         return { pid: value, parent: 1, group: 23, start: '321', state: 'S' };
@@ -697,7 +697,7 @@ describe('source-push recovery native verifier observations', () => {
       expect(diagnostics.truncated).toBe(true);
       expect(diagnostics.captureComplete).toBe(false);
       expect(refusal).toMatchObject({ operation: 'verify-transferred', sequence: 17,
-        fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence', line: 355 },
+        fence: { function: 'strictAbsence', site: 'strictAbsence.owned-pid-presence', line: 534 },
         procObservation: { identitySequence: 1, readType: 'string', groupValid: true, startValid: true } });
       expect(diagnostics.summaries).toContainEqual(expect.objectContaining({
         context: refusal.context, processHash: refusal.processHash, verifierCalls: 17,

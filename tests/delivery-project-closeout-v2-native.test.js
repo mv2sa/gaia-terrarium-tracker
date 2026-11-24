@@ -6,7 +6,7 @@ const os = require('os');
 const { execFileSync, fork, spawnSync } = require('child_process');
 const { runDelivery } = require('../scripts/delivery/cli');
 const { prepareCheckout } = require('../scripts/delivery/checkout-prepare');
-const { validateHookReadiness } = require('../scripts/delivery/hook-readiness');
+const { safeHookPath, validateHookReadiness } = require('../scripts/delivery/hook-readiness');
 const { preparePrivateHook, readPrivate, verifyHookWitness, posixQuote } = require('../scripts/delivery/source-hook');
 const { runPrePush } = require('../scripts/local-ci/pre-push');
 const { createSourceDelivery } = require('../scripts/delivery/source-operations');
@@ -20,14 +20,14 @@ const {
 } =
   require('../scripts/delivery/project-closeout-profile');
 const { createProjectCloseoutStore, COMMANDS, canonicalJsonString } = require('../scripts/delivery/project-closeout-store');
-const { createCandidateSnapshot } = require('../scripts/local-ci/candidate-snapshot');
+const { createCandidateSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { runSnapshotProcess } = require('../scripts/local-ci/snapshot-process');
 const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { captureCandidate, sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
 const { makeGit } = require('../scripts/delivery/admin-acceptance-private');
 const { deriveCheckerClosure } = require('../scripts/delivery/project-closeout-qualification');
 const { resolveGateToolset } = require('../scripts/local-ci/toolchain-inputs');
-const { defaultToolRoot } = require('../scripts/local-ci/toolset-profile');
+const { assertPrivateRoot, defaultToolRoot, executionPaths } = require('../scripts/local-ci/toolset-profile');
 const { makeEvidenceBoundCapture, createProjectCloseoutFixture, sha256 } =
   require('./helpers/delivery-project-closeout-v2');
 const { closeoutFixtureSourceFiles } = require('./helpers/delivery-project-closeout-v2-source');
@@ -102,6 +102,32 @@ function closeoutProfileRoot(snapshotRoot) {
   return binding.origin;
 }
 
+function snapshotHuskyDependencies(snapshotRoot, expectedDigest) {
+  const dependencyRoot = path.join(snapshotRoot, 'node_modules');
+  if (!fs.lstatSync(dependencyRoot).isDirectory() || fs.realpathSync(dependencyRoot) !== dependencyRoot) {
+    throw new Error('Snapshot Husky dependencies must be a physical directory.');
+  }
+  if (dependencyFingerprint(dependencyRoot) !== expectedDigest) throw new Error('Snapshot Husky dependency digest differs.');
+  return dependencyRoot;
+}
+
+function fixtureHuskyToolset(profileRoot, snapshotRoot, digests) {
+  const toolRoot = defaultToolRoot(profileRoot);
+  if (snapshotRoot === undefined) {
+    const tools = resolveGateToolset({ cwd: profileRoot, toolRoot, readOnly: true });
+    if (tools.dependencyDigest !== digests.dependencyDigest || tools.toolchainDigest !== digests.toolchainDigest) {
+      throw new Error('Standalone Husky toolset differs from validation evidence.');
+    }
+    return tools;
+  }
+  assertPrivateRoot(toolRoot);
+  const { node } = executionPaths(toolRoot, {});
+  if (process.execPath !== node || safeHookPath(node, fs, { executable: true }).uid !== process.getuid()) {
+    throw new Error('Snapshot Husky installer requires the running profile Node.');
+  }
+  return { dependencyRoot: snapshotHuskyDependencies(snapshotRoot, digests.dependencyDigest), execution: { node } };
+}
+
 describe('project-closeout-v2 native public and hook composition', () => {
   let fixture;
   let admittedChild = false;
@@ -118,6 +144,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
     runScenario('public-cli-hook', async isolation => {
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const profileRoot = closeoutProfileRoot(sourceRoot);
+    const huskySnapshot = process.env.EX02_PYTHON_SNAPSHOT === undefined ? undefined : sourceRoot;
     fixture = await createProjectCloseoutFixture({ sourceRoot, advanceBeforeAnchorExport: true,
       sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
     const candidateCommit = fixture.commitCloseout();
@@ -179,9 +206,8 @@ describe('project-closeout-v2 native public and hook composition', () => {
     expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(rootReceiptBefore);
 
     process.stderr.write('[native-closeout] public six-command snapshot passed\n');
-    // The worker freshly resolved this unchanged toolset. Husky setup is read-only;
-    // the separate caller-mask test below exercises the owned profile under 002.
-    const toolset = resolveGateToolset({ cwd: profileRoot, toolRoot: defaultToolRoot(profileRoot), readOnly: true });
+    // Only the fixture installer needs these two inputs; the worker's fresh captures stay independent.
+    const toolset = fixtureHuskyToolset(profileRoot, huskySnapshot, evidence.componentDigests);
     const configHome = path.join(fixture.rootDir, 'config');
     fs.mkdirSync(configHome, { mode: 0o700 });
     const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, XDG_CONFIG_HOME: configHome,
@@ -471,6 +497,20 @@ describe('project-closeout-v2 native public and hook composition', () => {
     })).toThrow(/writable/);
     expect(fs.statSync(unsafeScratch).mode & 0o777).toBe(0o772);
   }));
+
+  test('fixture Husky refuses changed bytes in the materialized dependency tree', () => {
+    const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'husky-digest-'));
+    try {
+      const checkout = path.join(parent, 'checkout'), modules = path.join(checkout, 'node_modules');
+      fs.mkdirSync(modules, { recursive: true, mode: 0o700 });
+      const file = path.join(modules, 'fixture.js');
+      fs.writeFileSync(file, '1', { flag: 'wx', mode: 0o600 });
+      const digest = dependencyFingerprint(modules);
+      expect(snapshotHuskyDependencies(checkout, digest)).toBe(modules);
+      fs.writeFileSync(file, '2');
+      expect(() => snapshotHuskyDependencies(checkout, digest)).toThrow('Snapshot Husky dependency digest differs.');
+    } finally { fs.rmSync(parent, { recursive: true }); }
+  });
 
   test('reconnects after both interruption cuts and authorizes one typed successor', async () =>
     runScenario('closeout-reconnect', async isolation => {

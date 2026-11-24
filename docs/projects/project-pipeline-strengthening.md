@@ -4,12 +4,151 @@ description: "Reliable native qualification, narrow reservation admission and me
 status: active
 availability: "not-applicable"
 availability_note: "Reviewed optimizations and native qualification are delivered; the real v4 push remains unresolved. Capture and live holds remain."
-current: "Native CI failure reproduced in a reused Jest worker. Prior diagnostic handoff and recovery approvals remain scoped; both prior pushes remain unknown."
-next: "Qualify and merge the fixture repair, then tell blocked lanes the verified revision. Prior recovery still needs receipt-bound review and exact-plan approval."
-updated: "2026-11-20"
+current: "The 3.16.29 reservation merged without moving history. The permanent policy budgets each release stage against 272 native and 256 journal slots."
+next: "At eleven free slots, schedule maintenance. Live archival needs proven legacy-writer exclusion and approval; an app restart is a separate decision."
+updated: "2026-11-21"
 ---
 
 # Pipeline Strengthening
+
+## Native supervision capacity
+
+The combined feature was merged in PR #1119 after all 43 exact commands passed. The ledger-only
+3.16.29 reservation passed its eight checks and review, and its branch pushed successfully. PR
+creation then refused before native worker admission: the supervision registry was at its 256-record
+limit while the separate source journal was idle. No reservation PR was opened, and 3.16.28 remains
+the deployed app. The prior fixture repair (PR #1118) is already in the application's base.
+
+The Owner approved an isolated [retention qualification](../features/source-supervision-retention.md)
+and independent review. The verified application revision `8e6b6237` is the integration base. The
+scope is a disposable full-store control, an upgraded admission fence before locator creation, and
+exact retention of eligible unbound terminal records. Preserve all bound or unresolved native
+history. No live retirement, legacy cutover, release retry, deployment, or relief of prior operation
+  holds is authorized here. A reviewed adoption path for an already-full store is a separate gate.
+
+The focused baseline passed 452 tests. The integrated fixture reached 256 records, archived two
+real terminal-unbound chains, retained all 254 other entries, and admitted two supervised fixture
+requests. It also exercised cutoff refusal, a no-replace collision, a cut before parent fsync after
+rename, a cut between records, and byte tampering. An unfenced recorder can still claim the first
+freed slot in the isolated negative control; the upgraded fence is not a legacy-client cutoff.
+The existing two-worker recovery authorization and same native proof assertions are retained. The
+fixture is not production evidence or permission to write native history.
+
+Independent review caught an early-worker cleanup leak and a wedged registration fence on clean
+refusal. The bounded correction shows, with real subprocesses, that an exit before registration
+does not leave a writer marker and a second process can wait for and acquire the first-write fence.
+An ambiguous partial write still holds it. A final setup-refusal control also proves that the
+unused writer reservation is released without forking. The five-suite check passed all 105 tests.
+
+The isolated full gate passed all 43 commands and independent review bound the local retention head
+`81aa7f2f`. This did not install a cutover. The subsequent rollout preflight still found a full
+native registry and no 3.16.29 ledger reservation on master or image. The source journal had 243
+retained operations: 234 with recorded cleanup and nine without, including three nonterminal.
+Preserve those histories; an idle allocation guard is not cleanup proof.
+
+The Owner requested an enforceable [capacity contract](../features/source-supervision-retention.md#delivery-capacity-contract).
+The isolated implementation checks both stores before launching source commands and protects a
+two-slot margin in each at allocation. It reports current room without granting a reservation.
+Activation still requires a supported legacy-writer cutoff and a reviewed, repeatable response
+before exhaustion. The app rollout and unrelated recovery holds do not change.
+
+All 360 focused tests passed. In a disposable store with four native slots, the fixture created
+both a real native record and a journal operation for the PR and merge. Two slots remained, and the
+next ordinary write refused before fork. The existing concurrent recovery proof also passed. A
+read-only observation of the real repository reports zero native slots and thirteen journal slots;
+this is diagnosis, not a cutover or permission to retire any record.
+
+Review distinguished the eight-slot **per-push** guard from the full-release runway. App
+push/PR/merge spends three slots before the reservation push encounters the same floor. The
+read-only start signal now requires eleven free in both stores and is tested at eight, ten, and
+eleven; it never grants a reservation.
+
+### Finite history qualification
+
+The Owner approved a finite settled-history policy and requested the exact full gate after
+independent design review and implementation. The review approved an isolated cohort only. Both
+working stores retain their bounded capacity and runway. The archive has a configurable 90-day
+default for positively settled, unreferenced evidence; neither age nor a missing record authorizes
+retry. Leave merges, administrative lineage, live reservations, recovery and handoff components,
+and alternate-store evidence pinned. Removing history must not make an already-used receipt appear
+available again.
+
+Qualification uses newly created owned Git repositories, actual native supervision and journal
+allocation, and local stand-ins for remote effects. It must prove guarded archive and expiry across
+both stores, durable identity and generation fencing, and refusal after an interrupted transaction.
+It does not establish a production legacy-writer cutoff, close an unresolved live reservation,
+retire any real history, or change the reservation and deployment holds.
+
+All six isolated integration cases passed. At 256 records in both working stores, retiring one
+proven bound PR freed one slot per store. Repeating eligible retirement carried cumulative history
+past 256 without consuming working runway. With four free in both stores, PR and merge left two;
+with eleven free, two push/PR/merge sequences left five. Exact expiry did not revive stale
+identifiers, and a later operation advanced the generation after its predecessor left the working
+store. Expired locator lookup remained read-only and unqualified. An injected post-rename sync
+failure left a pending transaction that blocked authority reads in a fresh process. This is focused
+evidence, not a full-gate receipt or permission to operate on an existing store.
+
+The exact-source review required stronger repository identity, publication, and transaction
+boundaries before full CI. The correction pins the journal to the verified Git common directory,
+claims request IDs before publishing a locator, and separates an opaque transaction permit from
+read-only plans. A protected adoption anchor and independent checkpoint retain the fence through
+an interrupted final sync. Cold intent and completion evidence bind the archive's adoption date and
+payload; an altered manifest cannot shorten the expiry window. The targeted fault cases pass for
+both archive and expiry, including fresh-process refusal after the pending file disappears. The
+correction still needs a source re-review and the exact full gate. No live maintenance or release
+operation is authorized by these results.
+
+### Populated-store and release-runway rehearsal
+
+The earlier isolated finite-history candidate passed 43/43 full-gate commands (`150e5d93`); that
+receipt does not cover the new rehearsal. Disposable adoption at 256 records leaves both live
+inventories intact and preserves a genuine legacy PR binding. Fault injection exposed a completed
+checkpoint that became visible before its fsync; a durable fence now blocks fresh readers through
+that boundary. An exact pre-epoch locator can still observe a retained journal record without
+authority, while it cannot attach to a later request.
+
+The four-record batch is native-only. The focused rehearsal restores 256 → 252 → 256 or admits
+local PR and merge stand-ins for 256 → 252 → 254 while retaining unrelated journal history. It
+refuses drift or a torn batch; restoration requires both ID counters unchanged. This evidence
+does not constitute a live adapter or clearance for the real candidate cohort.
+
+The held 3.16.29 reservation passed the official non-publishing amd64/arm64 OCI rehearsal for
+application revision `8e6b6237` and reservation head `de0b10be`. The local build did not publish,
+merge the reservation, install a release, or restart the app. Actual writer exclusion for the same
+Git common directory, with old handles settled and four eligible identities, remains required.
+
+Exact isolated tree `ae63e9ed` passed 43/43 commands, including all browser and visual lanes
+(`89991092`). Independent review approved fixture scope only. The next isolated slice tests
+per-member legacy expiry after verified batch completion, including prior sibling custody and
+failed completion sync. It also includes settled external operations in native-only dependency
+checks without moving or changing any external evidence. The earlier receipt does not cover this
+slice. No host policy, live history, or release state changed.
+
+The finite-expiry and custody slice subsequently passed exact run `4a177709` (43/43). It proves
+that an explicitly selected eligible legacy record can expire without erasing unresolved evidence;
+it does not install archival on a live checkout.
+
+When the native store reached its former limit, the administrator authorized a bounded increase
+instead of deleting records. The independently reviewed driver counted and allocated in the same
+native directory with a 272-record bound and a two-slot reserve; the journal remained at 256.
+The target reservation passed the full gate (43/43, `12732617`) and independent review. PR #1121
+merged as `f203054d`, with the exact reviewed ledger tree and sole parent `8e6b6237`. Both the PR
+and merge operations verified and released their reservations. The 258 native records and 245
+journal operations then left fourteen and eleven slots respectively. No image publication or
+restart was required for that source handoff. The permanent candidate preserves the earlier
+expiry and custody guarantees while using those independent limits throughout normal delivery.
+
+Review identified two compatibility cases that a full 272-record fixture alone could not prove.
+In a fixture with 254 live records and two retired IDs, an unused ID saw eighteen free slots;
+both retired IDs were refused without changing either store. A recorder that checked space before
+adoption also refused after adoption finished. Kernel-lock probes verified that initial publication,
+populated adoption and empty initialization used the same Git-common directory lock. These checks
+apply to the upgraded code; they do not establish a cutoff for old binaries or permit live archival.
+
+The registered writer also checks the history format and publishes its marker under that lock.
+If initialization wins, a stale request leaves no marker. If the writer wins, initialization sees
+the marker and refuses. An unrelated pending request costs one slot, but its own ID is unavailable
+to a recorder without the matching permit.
 
 ## Native source capture in a reused Jest worker
 

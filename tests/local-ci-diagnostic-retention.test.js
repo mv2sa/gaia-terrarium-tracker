@@ -109,7 +109,7 @@ describe('diagnostic-retention helper', () => {
 
       const retention = createDiagnosticRetention({
         scratchDir: foreignScratch,
-        getuid: () => 99999 // different from current process UID
+        getuid: () => fs.lstatSync(foreignScratch).uid + 1
       });
 
       expect(() => retention.allocate()).toThrow(/UNSAFE_SCRATCH_ROOT.*foreign UID/);
@@ -296,7 +296,7 @@ describe('diagnostic-retention helper', () => {
     });
 
     it('refuses when owner file has foreign mode or foreign UID', () => {
-      let mockUid = 1000;
+      let mockUid = process.getuid();
       const retention = createDiagnosticRetention({ scratchDir, getuid: () => mockUid });
       const handle = retention.allocate();
       retention.completeRun(handle.runId);
@@ -306,7 +306,7 @@ describe('diagnostic-retention helper', () => {
       expect(retention.verifyRun(handle.runId)).toEqual({ ok: false, reason: 'FOREIGN_OWNER_MODE' });
 
       fs.chmodSync(ownerPath, 0o600);
-      mockUid = 9999; // change expected UID to simulate foreign caller
+      mockUid += 1; // change expected UID to simulate foreign caller
       expect(retention.verifyRun(handle.runId)).toEqual({ ok: false, reason: 'FOREIGN_UID' });
     });
 

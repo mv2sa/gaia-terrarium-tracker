@@ -169,6 +169,13 @@ a matching pushed ref or PR does not attribute that effect to an interrupted req
 HTTP errors and lost responses are inconclusive, not proof that nothing happened. Historical records
 never grant fresh acceptance, mutation, release or deployment authority.
 
+Native supervision has a separate record limit from the source journal. If the registry is full,
+do not remove entries, start from an alternate store, or repeat a refused write to test it. See
+[supervision capacity and retention](../features/source-supervision-retention.md) for what
+qualified retention can prove and why an already-full store needs a separately reviewed cutover.
+Use the read-only `source status` capacity snapshot before starting delivery. Budget the remaining
+steps plus the protected two-slot margin in both stores; a snapshot does not reserve those slots.
+
 Commands remain foreground and cancellable. Supervision covers admitted detached snapshot groups,
 including those launched through Git's pre-push hook. Cancellation stops owned local execution; it
 does not roll back a remote request. Missing termination evidence remains uncertain. Simultaneously

@@ -7,6 +7,7 @@ const path = require('path');
 const { createSourceJournal } = require('../../scripts/delivery/source-journal');
 const { createSourcePushRecoveryStore } = require('../../scripts/delivery/source-push-recovery-store');
 const { canonicalBytes, domainHash } = require('../../scripts/delivery/source-push-recovery-codec');
+const { verifySourceRetentionTestRepository } = require('../../scripts/delivery/source-history-isolation');
 
 const hash = seed => crypto.createHash('sha256').update(seed).digest('hex');
 const id = () => crypto.randomBytes(16).toString('hex');
@@ -14,11 +15,17 @@ const oid = value => value.repeat(40);
 const mkdirPrivate = directory => fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 
 function createTransitionFixture({ oldBranch = 'old-source', successorBranch = 'recovery-successor', unmerged = true,
-  closeout = false, fsImpl = fs } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-push-recovery-transition-'));
-  const common = path.join(root, 'common'), checkout = path.join(root, 'checkout');
-  const reviewDirectory = path.join(common, 'private-reviews'), inputDirectory = path.join(root, 'inputs');
-  for (const directory of [common, checkout, reviewDirectory, inputDirectory]) mkdirPrivate(directory);
+  closeout = false, fsImpl = fs, repository = null } = {}) {
+  if (repository) verifySourceRetentionTestRepository(repository);
+  const root = repository ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'source-push-recovery-transition-'));
+  const common = repository ? repository.common : path.join(root, 'common');
+  const checkout = repository ? repository.cwd : path.join(root, 'checkout');
+  const reviewDirectory = path.join(common, 'private-reviews'), inputDirectory = root && path.join(root, 'inputs');
+  if (repository) {
+    fs.mkdirSync(reviewDirectory, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.join(common, 'recovery-inputs'), { recursive: true, mode: 0o700 });
+  } else for (const directory of [common, checkout, reviewDirectory, inputDirectory]) mkdirPrivate(directory);
+  const actualInputDirectory = repository ? path.join(common, 'recovery-inputs') : inputDirectory;
   const journal = createSourceJournal({ commonDir: common, fsImpl });
   const oldPin = { repo: 'example/recovery', head: oid('1'), tree: oid('2'), branch: oldBranch,
     base: 'main', baseOid: oid('3') };
@@ -90,7 +97,7 @@ function createTransitionFixture({ oldBranch = 'old-source', successorBranch = '
       predecessorNoEffectProven: false, noPredecessorReplay: true, noPredecessorRefWrites: true, oneUse: true,
       postTransferFailure: 'retain-successor-reservation', unmergedBootstrap: unmerged } };
   const approvalBytes = canonicalBytes(approval);
-  const planPath = path.join(inputDirectory, 'plan.json'), approvalPath = path.join(inputDirectory, 'approval.json');
+  const planPath = path.join(actualInputDirectory, 'plan.json'), approvalPath = path.join(actualInputDirectory, 'approval.json');
   fs.writeFileSync(planPath, planBytes, { mode: 0o600 });
   fs.writeFileSync(approvalPath, approvalBytes, { mode: 0o600 });
   const boundPlan = store.readPrivateRecoveryInput(planPath, 'plan');
@@ -120,7 +127,7 @@ function createTransitionFixture({ oldBranch = 'old-source', successorBranch = '
 
   return { root, common, checkout, journal, store, plan, approval, planBytes, approvalBytes, boundPlan,
     boundApproval, planPath, approvalPath, predecessorId, before, nativeProof, execution, authorizationFor, verifyCurrent, verifyTransferred,
-    cleanup() { fs.rmSync(root, { recursive: true, force: true }); } };
+     cleanup() { if (root) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
 module.exports = { createTransitionFixture };

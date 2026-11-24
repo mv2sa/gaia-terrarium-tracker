@@ -79,7 +79,7 @@ describe('Keeper AI Care - Real Google Client HTTP Integration Suite', () => {
   let currentHttpRequest;
 
   const validContextEpoch = 'e1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2';
-  const dummyKey = 'AIzaSyD-care-http-integration-key-12345';
+  const dummyKey = 'test-only';
 
   beforeEach(async () => {
     fixture = createRuntimeFixture({ prefix: 'keeper-care-http-', canonicalProviderState: true });

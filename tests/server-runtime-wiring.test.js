@@ -1,5 +1,8 @@
 const express = require('express');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { setAppShellNoCacheHeaders, createServerRuntimeApp } = require('../lib/server-app-runtime');
 const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
 const { wireServerRoutes } = require('../lib/server-route-wiring');
@@ -141,20 +144,24 @@ test('app runtime wiring preserves static headers and app contracts', () => {
 });
 
 describe('Server route wiring restore mutation handling and session revocation', () => {
+  let scratch;
+  beforeEach(() => { scratch = createPrivateFixtureScratch('server-wiring-'); });
+  afterEach(() => { fs.rmSync(scratch, { recursive: true, force: true }); });
   function makeWiringDeps(overrides = {}) {
     const registeredTerrariums = [{ id: 'orchard', name: 'Orchard', role: 'animal' }];
     const lifecycle = createRuntimeLifecycle();
+    const fixtureRoot = fs.mkdtempSync(path.join(scratch, 'wiring-'));
     return {
       core: { fs: require('fs'), path: require('path'), crypto: require('crypto'), spawn: jest.fn() },
       Database: require('better-sqlite3'),
       env: { BACKUP_KEY_MANAGEMENT_ENABLED: '0' },
       paths: {
-        NOTES_DIR: '/tmp/notes',
+        NOTES_DIR: path.join(fixtureRoot, 'notes'),
         DEMO_NOTES_DIR: '/tmp/demo',
         STAGING_DIR: '/tmp/staging',
         PUBLIC_DIR: '/tmp/public',
         TIMELAPSE_DIR: '/tmp/tl',
-        REGISTRY_FILE: '/tmp/notes/terrariums.json',
+        REGISTRY_FILE: path.join(fixtureRoot, 'notes', 'terrariums.json'),
         TIMELAPSE_HD_SCALE_FILTER: ''
       },
       constants: {
@@ -264,7 +271,7 @@ describe('Server route wiring restore mutation handling and session revocation',
         getRegistryTerrariums: jest.fn(() => registeredTerrariums),
         isReferenceZone: jest.fn(t => t?.role === 'reference'),
         getSensorTerrariumParam: jest.fn(t => t?.id || t),
-        getTerrariumPaths: jest.fn(() => ({ notesDir: '/tmp/notes/orchard' })),
+        getTerrariumPaths: jest.fn(() => ({ notesDir: path.join(fixtureRoot, 'notes', 'orchard') })),
         slugifyTerrariumId: jest.fn(id => id),
         terrariumDataExistsOnDisk: jest.fn(() => true),
         readTerrariumManifest: jest.fn(() => null),

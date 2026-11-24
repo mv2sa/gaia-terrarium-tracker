@@ -24,13 +24,21 @@ async function sourceFixture(method = 'push', deps = {}, options = {}) {
   const child = new EventEmitter(); child.send = jest.fn();
   const evidence = { onObservation: jest.fn(), bindOperation: jest.fn() };
   const createSourceSupervisionEvidence = jest.fn(() => evidence);
+  const admissionLease = { release: jest.fn() };
+  const sourceSupervisionAdmission = { acquireSourceSupervisionAdmission: jest.fn(() => admissionLease),
+    assertSourceSupervisionAdmission: jest.fn(() => '/common'),
+    assertSourceSupervisionCapacity: jest.fn(() => ({ available: true })),
+    inspectSourceSupervisionCapacity: jest.fn(() => ({ limit: 272, live: 0, pending: 1 })),
+    registerSourceSupervision: jest.fn((_lease, _cwd, persist) => persist()) };
   let callbacks;
   const pending = operation('source', { cwd: '/checkout', ...options }, method, {
     fork: () => child, createSourceSupervisionEvidence,
     createSupervision: async value => {
       callbacks = value;
       return { control: {}, terminate: async () => ({ cleanup: 'confirmed' }), close: async () => {} };
-    }, ...deps
+     }, sourceSupervisionAdmission, createSourceJournal: () => ({ capacitySnapshot: () => ({
+       limit: 256, operations: 0, pending: 0, observations: 0, recoveryIntents: 0
+     }) }), ...deps
   });
   await Promise.resolve();
   const start = child.send.mock.calls[0]?.[0];
@@ -193,7 +201,13 @@ describe('delivery fixed child boundaries', () => {
     jest.spyOn(childProcess, 'fork').mockReturnValue(child);
     const pending = sourceFactory({ cwd: '/checkout', stateDir: '/private/state' }, {
       createSupervision: async () => ({ control: {}, terminate: async () => ({ cleanup: 'confirmed' }), close: async () => {} }),
-      createSourceSupervisionEvidence: () => ({ onObservation() {}, bindOperation() {} })
+      createSourceSupervisionEvidence: () => ({ onObservation() {}, bindOperation() {} }),
+      sourceSupervisionAdmission: { acquireSourceSupervisionAdmission: () => ({ release() {} }),
+        assertSourceSupervisionAdmission: () => '/common', assertSourceSupervisionCapacity: () => ({ available: true }),
+        inspectSourceSupervisionCapacity: () => ({ limit: 272, live: 0, pending: 1 }),
+        registerSourceSupervision: (_lease, _cwd, persist) => persist() },
+      createSourceJournal: () => ({ capacitySnapshot: () => ({ limit: 256, operations: 0, pending: 0,
+        observations: 0, recoveryIntents: 0 }) })
     })[method]({ operationId: 'op', stateDir: '/not-authority' });
     await Promise.resolve();
     expect(child.send).toHaveBeenCalledTimes(1);
@@ -308,7 +322,7 @@ describe('delivery fixed child boundaries', () => {
   });
   it.each(['push', 'pr', 'merge'])('requires the coordinator-owned evidence recorder for %s', async method => {
     const f = await sourceFixture(method); f.send('ready');
-    expect(f.createSourceSupervisionEvidence).toHaveBeenCalledWith({ cwd: '/checkout', requestId: f.start.requestId });
+    expect(f.createSourceSupervisionEvidence).toHaveBeenCalledWith({ cwd: '/checkout', requestId: f.start.requestId, method });
     const id = 'c'.repeat(32); f.bind(id);
     expect(f.evidence.bindOperation).toHaveBeenCalledWith(expect.objectContaining({ operationId: id }));
     f.send('result', { value: { ok: true, operationId: id } }); f.child.emit('close', 0, null);
@@ -322,15 +336,68 @@ describe('delivery fixed child boundaries', () => {
     expect(await f.pending).toEqual({ ok: true });
   });
   it('fails closed before fork if mandatory evidence creation fails', async () => {
-    const fork = jest.fn();
-    expect(await operation('source', { cwd: '/checkout' }, 'push', { fork,
-      createSourceSupervisionEvidence: () => { throw new Error('PRIVATE'); } })).toEqual({ ok: false, cleanup: 'unknown' });
+    const fork = jest.fn(), release = jest.fn();
+    const createSourceSupervisionEvidence = jest.fn(() => { throw new Error('PRIVATE'); });
+    const sourceSupervisionAdmission = { acquireSourceSupervisionAdmission: () => ({ release }),
+      assertSourceSupervisionAdmission: () => '/common', assertSourceSupervisionCapacity: () => ({ available: true }),
+      inspectSourceSupervisionCapacity: () => ({ limit: 272, live: 0, pending: 1 }) };
+    expect(await operation('source', { cwd: '/checkout' }, 'push', { fork, sourceSupervisionAdmission,
+      createSourceSupervisionEvidence, createSourceJournal: () => ({ capacitySnapshot: () => ({ limit: 256,
+        operations: 0, pending: 0, observations: 0, recoveryIntents: 0 }) }) })).toEqual({ ok: false, cleanup: 'unstarted',
+      error: { category: 'local-state', code: 'SUPERVISION_ADMISSION_REFUSED' } });
+    expect(createSourceSupervisionEvidence).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
     expect(fork).not.toHaveBeenCalled();
+  });
+  it.each(['operations', 'pending'])('refuses before evidence and fork when journal %s runway is insufficient', async field => {
+    const fork = jest.fn(), release = jest.fn(), recorder = jest.fn();
+    const sourceSupervisionAdmission = { acquireSourceSupervisionAdmission: () => ({ release }),
+      assertSourceSupervisionAdmission: () => '/common', assertSourceSupervisionCapacity: () => ({ available: true }),
+      inspectSourceSupervisionCapacity: () => ({ limit: 272, live: 0, pending: 1 }) };
+    const result = await operation('source', { cwd: '/checkout' }, 'push', { fork, sourceSupervisionAdmission,
+      createSourceJournal: () => ({ capacitySnapshot: () => ({ limit: 256, operations: field === 'operations' ? 249 : 0,
+        pending: field === 'pending' ? 249 : 0, observations: 0, recoveryIntents: 0 }) }),
+      createSourceSupervisionEvidence: recorder });
+    expect(result.error.code).toBe('SOURCE_RUNWAY_INSUFFICIENT');
+    expect(recorder).not.toHaveBeenCalled(); expect(fork).not.toHaveBeenCalled(); expect(release).toHaveBeenCalled();
+  });
+  it('admits PR at exactly four free native and journal slots including its own marker', async () => {
+    const f = await sourceFixture('pr', {
+      sourceSupervisionAdmission: { acquireSourceSupervisionAdmission: jest.fn(() => ({ release: jest.fn() })),
+        assertSourceSupervisionAdmission: () => '/common', assertSourceSupervisionCapacity: () => ({ available: true }),
+        inspectSourceSupervisionCapacity: () => ({ limit: 272, live: 268, pending: 1 }),
+        registerSourceSupervision: (_lease, _cwd, persist, check) => { check(); return persist(); } },
+      createSourceJournal: () => ({ capacitySnapshot: () => ({ limit: 256, operations: 252, pending: 0,
+        observations: 0, recoveryIntents: 0 }) })
+    });
+    expect(f.start.type).toBe('start');
+    f.send('ready'); f.send('result', { value: { ok: false } }); f.child.emit('close', 1, null);
+    await f.pending;
+  });
+  it('rechecks runway inside the registration fence before native evidence allocation', async () => {
+    const evidenceRecorder = jest.fn();
+    let reads = 0;
+    const sourceSupervisionAdmission = { acquireSourceSupervisionAdmission: () => ({ release: jest.fn() }),
+      assertSourceSupervisionAdmission: () => '/common', assertSourceSupervisionCapacity: () => ({ available: true }),
+      inspectSourceSupervisionCapacity: () => ({ limit: 272, live: 264, pending: 1 }),
+      registerSourceSupervision: (_lease, _cwd, persist, check) => { check(); return persist(); } };
+    const f = await sourceFixture('pr', {
+      sourceSupervisionAdmission,
+      createSourceJournal: () => ({ capacitySnapshot: () => {
+        reads += 1;
+        return { limit: 256, operations: reads === 1 ? 248 : 253, pending: 0, observations: 0, recoveryIntents: 0 };
+      } })
+    });
+    f.evidence.onObservation.mockImplementation(evidenceRecorder);
+    expect(() => f.callbacks.onObservation({ type: 'registered', sequence: 1 })).toThrow();
+    expect(evidenceRecorder).not.toHaveBeenCalled();
+    f.child.emit('close', 1, null); await f.pending;
   });
   it('runs the external extension before the mandatory recorder, with no post-seal extension', async () => {
     const order = [], f = await sourceFixture('push', { onObservation: record => { order.push(`extension:${record.type}`); } });
     f.evidence.onObservation.mockImplementation(record => { order.push(`mandatory:${record.type}`); });
-    f.callbacks.onObservation({ type: 'registered' }); f.callbacks.onObservation({ type: 'terminal' });
+    f.callbacks.onObservation({ type: 'registered', sequence: 1 });
+    f.callbacks.onObservation({ type: 'terminal', sequence: 2 });
     expect(order).toEqual(['extension:registered', 'mandatory:registered', 'extension:terminal', 'mandatory:terminal']);
     f.child.emit('close', 1, null); await f.pending;
   });

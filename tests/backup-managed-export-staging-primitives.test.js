@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createPrivateFixtureScratch } = require('./helpers/private-fixture-scratch');
 const { createBackupManagedExportStaging, managedExportJobFilePaths, openPrivateStagingRoot, assertRootPlacement,
   readPrivateFileAtRoot, inspectPrivateFileAtRoot, parseReceipt } = require('../lib/backup-managed-export-staging');
 const { selectionFor } = require('./helpers/backup-managed-owner-test-harness');
@@ -21,8 +22,7 @@ function seedSettledReceipt(manager, jobId, bytes = Buffer.from('generated encry
 }
 
 function privateStaging(label, options = {}) {
-  const parent = fs.mkdtempSync(path.join('/tmp/opencode', `${label}-`));
-  fs.chmodSync(parent, 0o700);
+  const parent = createPrivateFixtureScratch(`${label}-`);
   const stagingDir = path.join(parent, 'backup-export-staging');
   const now = { value: options.now || 1000 };
   const create = extra => createBackupManagedExportStaging({ stagingDir, nowFn: () => now.value,

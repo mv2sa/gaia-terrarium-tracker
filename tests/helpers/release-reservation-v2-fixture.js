@@ -40,7 +40,7 @@ const gitEnv = {
 function readIndexSnapshot(file) {
   const before = fs.lstatSync(file);
   if (!before.isFile() || before.isSymbolicLink() || before.uid !== process.getuid() ||
-      before.nlink !== 1 || before.size > MAX_SOURCE_INDEX_BYTES || fs.realpathSync(file) !== file) {
+      (before.mode & 0o022) !== 0 || before.nlink !== 1 || before.size > MAX_SOURCE_INDEX_BYTES || fs.realpathSync(file) !== file) {
     throw new Error('Pinned v2 fixture source index is unsafe or exceeds its bound.');
   }
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -98,8 +98,12 @@ function writePrivateIndex(file, bytes) {
   } finally { fs.closeSync(descriptor); }
 }
 
-function pinnedSourceTree(git) {
-  const index = path.resolve(PROJECT_ROOT, git.text(['rev-parse', '--path-format=absolute', '--git-path', 'index']));
+function pinnedSourceTree(git, { cwd = PROJECT_ROOT, execFileSyncImpl = execFileSync } = {}) {
+  cwd = path.resolve(cwd);
+  if (fs.realpathSync(cwd) !== cwd || typeof execFileSyncImpl !== 'function') {
+    throw new Error('Pinned v2 fixture working directory is unsafe.');
+  }
+  const index = path.resolve(cwd, git.text(['rev-parse', '--path-format=absolute', '--git-path', 'index']));
   const original = readIndexSnapshot(index);
   const privateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'release-reservation-v2-index-'));
   fs.chmodSync(privateRoot, 0o700);
@@ -107,23 +111,56 @@ function pinnedSourceTree(git) {
   const privateIndex = path.join(privateRoot, 'index');
   let tree;
   try {
-    if (fs.realpathSync(privateRoot) !== privateRoot || privateStat.uid !== process.getuid() ||
-        (privateStat.mode & 0o777) !== 0o700) throw new Error('Private pinned source index root is unsafe.');
+    const assertPrivateRoot = () => {
+      const current = fs.lstatSync(privateRoot);
+      if (!current.isDirectory() || current.isSymbolicLink() || current.uid !== process.getuid() ||
+          current.dev !== privateStat.dev || current.ino !== privateStat.ino ||
+          (current.mode & 0o777) !== 0o700 || fs.realpathSync(privateRoot) !== privateRoot) {
+        throw new Error('Private pinned source index root is unsafe.');
+      }
+    };
+    assertPrivateRoot();
     writePrivateIndex(privateIndex, original.bytes);
-    const runWithPrivateIndex = args => String(execFileSync('/usr/bin/git',
-      ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: PROJECT_ROOT, encoding: 'utf8',
-        env: { ...gitEnv, GIT_OPTIONAL_LOCKS: '0', GIT_ATTR_NOSYSTEM: '1', GIT_INDEX_FILE: privateIndex },
-        maxBuffer: 256 * 1024 * 1024 })).trim();
-    runWithPrivateIndex(['diff', '--quiet']);
-    tree = runWithPrivateIndex(['write-tree']);
-    if (!/^[a-f0-9]{40}$/.test(tree || '')) throw new Error('Pinned v2 fixture tree identity is malformed.');
+    assertPrivateRoot();
+    const runWithPrivateIndex = (selectedIndex, args, encoding = 'utf8') => {
+      assertPrivateRoot();
+      const result = execFileSyncImpl('/usr/bin/git',
+        ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding,
+          env: { ...gitEnv, GIT_OPTIONAL_LOCKS: '0', GIT_ATTR_NOSYSTEM: '1', GIT_INDEX_FILE: selectedIndex },
+          maxBuffer: 256 * 1024 * 1024 });
+      assertPrivateRoot();
+      return encoding === null ? result : String(result);
+    };
+    const inspectPrivateIndex = selectedIndex => {
+      // The ordinary view rejects even an empty intent-to-add path.
+      runWithPrivateIndex(selectedIndex, ['diff', '--quiet']);
+      const staged = runWithPrivateIndex(selectedIndex, ['ls-files', '--stage', '-v', '-z'], null);
+      const output = runWithPrivateIndex(selectedIndex, ['write-tree']);
+      const selectedTree = output.trim();
+      if (!/^[a-f0-9]{40}$/.test(selectedTree)) throw new Error('Pinned v2 fixture tree identity is malformed.');
+      return { staged, tree: selectedTree };
+    };
+    const firstView = inspectPrivateIndex(privateIndex);
+    tree = firstView.tree;
     const final = readIndexSnapshot(index);
-    const privateState = fs.lstatSync(privateRoot);
-    if (final.sha256 !== original.sha256 ||
-        JSON.stringify(final.identity) !== JSON.stringify(original.identity) ||
-        privateState.dev !== privateStat.dev || privateState.ino !== privateStat.ino ||
-        (privateState.mode & 0o777) !== 0o700 || fs.realpathSync(privateRoot) !== privateRoot) {
-      throw new Error('Pinned v2 fixture source or private index changed during tree capture.');
+    assertPrivateRoot();
+    if (final.sha256 !== original.sha256 || JSON.stringify(final.identity) !== JSON.stringify(original.identity)) {
+      if (final.identity.dev !== original.identity.dev || final.identity.mode !== original.identity.mode) {
+        throw new Error('Pinned v2 fixture source index trust attributes changed.');
+      }
+      const finalPrivateIndex = path.join(privateRoot, 'index-final');
+      assertPrivateRoot();
+      writePrivateIndex(finalPrivateIndex, final.bytes);
+      assertPrivateRoot();
+      const finalView = inspectPrivateIndex(finalPrivateIndex);
+      if (!firstView.staged.equals(finalView.staged) || firstView.tree !== finalView.tree) {
+        throw new Error('Pinned v2 fixture source index staged view changed during tree capture.');
+      }
+      const stable = readIndexSnapshot(index);
+      assertPrivateRoot();
+      if (stable.sha256 !== final.sha256 || JSON.stringify(stable.identity) !== JSON.stringify(final.identity)) {
+        throw new Error('Pinned v2 fixture source index remained unstable during equivalence proof.');
+      }
     }
   } finally {
     const current = fs.lstatSync(privateRoot);
@@ -728,4 +765,4 @@ function makeFixture({ historicalAgeMs = 0, omitProductionLeaf, fullTree = false
   };
 }
 
-module.exports = { makeFixture };
+module.exports = { makeFixture, pinnedSourceTree };

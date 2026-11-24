@@ -1,0 +1,29 @@
+# Contributing
+
+Start with a focused issue or pull request where repository access allows. Describe the problem,
+the proposed change, and how you checked it. Maintainers decide which changes to integrate and
+credit accepted contributions. A proposal does not grant direct write access or guarantee review
+or merge.
+
+## Before proposing a change
+
+- Read [installation guidance](docs/install.md) and [testing guidance](docs/operations/testing.md).
+- Keep changes limited to one issue. For behavior or data changes, explain the expected impact and
+  include a focused test or a way to reproduce the result with synthetic data.
+- Submit only code, text, or assets you have the right to contribute. Preserve required license and
+  attribution notices.
+- Use a disposable local environment. Do not test on an existing installation or copy real photos,
+  animal-care records, backups, configuration, or private infrastructure details into a contribution.
+
+## Checks
+
+Run the smallest relevant check and include the exact command and result in your proposal. For a
+project tracker change, use `npm run check:project-docs`. For a code change, see the
+[testing guide](docs/operations/testing.md) for running the affected test.
+
+A focused pass is not the repository's full merge gate. Public-fork checks are not yet qualified;
+do not assume a hosted check will run or that a fork can use private validation tools or data.
+
+## Reporting a security concern
+
+Do not report suspected vulnerabilities in a public issue or pull request. Follow [SECURITY.md](SECURITY.md).

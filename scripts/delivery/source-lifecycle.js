@@ -3,14 +3,16 @@
 const crypto = require('crypto');
 const { sourceRequestIdentity } = require('./source-request-identity');
 const { createSourceJournal } = require('./source-journal');
+const { proposeSourceHistoryId } = require('./source-history-control');
 const { reconcileSourceOperation } = require('./source-reconcile');
 const { fail, failure } = require('./source-errors');
 const supervision = require('../local-ci/delivery-supervision');
 const { terminalFailureData } = require('./source-failure-diagnostic');
 
 function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
-  const store = operationId => (deps.createSourceJournalImpl || createSourceJournal)({ cwd,
-    stateDir: deps.stateDir, fsImpl: disk, ...(operationId ? { operationId } : {}) });
+  const store = (operationId, commonDir) => (deps.createSourceJournalImpl || createSourceJournal)({ cwd,
+    stateDir: deps.stateDir, fsImpl: disk, ...(commonDir ? { commonDir } : {}),
+    ...(operationId ? { operationId } : {}) });
   const cancelled = () => { if (signal()?.aborted) fail('local-state'); };
   function trusted(name) {
     try {
@@ -40,7 +42,10 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
     responseMetadata = () => ({}), postcheck }) {
     cancelled();
     if (recovery && afterOperationId !== undefined) fail('argument');
-    const operationId = crypto.randomBytes(16).toString('hex');
+    const injectedJournal = typeof deps.createSourceJournalImpl === 'function';
+    const commonDir = injectedJournal ? undefined : require('./source-supervision-admission').sourceSupervisionCommon(cwd);
+    const proposedOperationId = injectedJournal ? null : proposeSourceHistoryId(commonDir, 'operation', disk);
+    const operationId = proposedOperationId || crypto.randomBytes(16).toString('hex');
     let journal;
     const requestIdentity = sourceRequestIdentity({ kind, pin, number, method, destination, title, body,
       requestId: deps.requestId });
@@ -96,7 +101,7 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       }
     }
     try {
-      journal = store(operationId);
+      journal = store(operationId, commonDir);
       if (afterOperationId !== undefined) {
         const old = journal.read(afterOperationId);
         handle = await journal.beginAfter({ afterOperation: afterOperationId, expectedGeneration: old.generation,
