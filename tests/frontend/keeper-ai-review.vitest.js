@@ -711,16 +711,29 @@ describe('Keeper AI API-wired review', () => {
     expect(el('keeper-prepare-form').hidden).toBe(true);
   });
 
-  it('keeps notes excluded unless explicitly selected and pins that choice for follow-ups', async () => {
+  it('shows that the opt-in can share notes and other saved report text, and pins the choice for follow-ups', async () => {
     await enterKeeperReview(ctx);
+    expect(el('keeper-include-notes').checked).toBe(false);
+    expect(el('keeper-include-notes').labels[0].textContent).toContain('Allow notes, care sheets, and instructions');
+    expect(el('keeper-notes-help').textContent).toContain('notes, saved care sheets, general instructions, and similar note fields');
+    expect(el('keeper-notes-help').textContent).toContain('if they’re in this saved report and fit the review limits');
+    expect(el('keeper-notes-help').textContent).toContain('resident origin');
+    expect(el('keeper-notes-help').textContent).toContain('redaction is limited');
     prepared.manifest.notes_included = true;
     el('keeper-include-notes').click();
     submit('keeper-prepare-form'); await settle();
     expect(requests[1].body.include_notes).toBe(true);
-    expect(el('keeper-manifest-content').textContent).toContain('note text will be sent');
+    const reportTextChoice = [...el('keeper-manifest-content').querySelectorAll('dt')].find(label => label.textContent === 'Notes, care sheets, and instructions');
+    expect(reportTextChoice.nextElementSibling.textContent).toBe('Allowed if present and within review limits');
+    expect(el('keeper-send-description').textContent).toContain('may include notes, saved care sheets, general instructions, and similar text');
+    expect(el('keeper-send-description').textContent).toContain('Redaction is limited');
     el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
-    expect(el('keeper-followup-context').textContent).toContain('Notes included');
-    expect(requests.findLast(request => request.url.includes('/turn?')).body).not.toHaveProperty('include_notes');
+    const choice = el('keeper-followup-context').textContent;
+    expect(choice).toBe('Notes, care sheets, and instructions may be included.');
+    el('keeper-followup').value = 'Which gaps matter most?';
+    submit('keeper-followup-form'); await settle();
+    expect(requests.findLast(request => request.url.includes('/turn?')).body).toEqual({ question: 'Which gaps matter most?', consent: true });
+    expect(el('keeper-followup-context').textContent).toBe(choice);
   });
 
   it('validates and focuses a custom question without generation on entry', async () => {

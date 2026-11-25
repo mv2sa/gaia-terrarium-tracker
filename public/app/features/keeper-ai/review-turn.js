@@ -17,7 +17,11 @@ export function publishKeeperTurn(ctx, data, question, followup, lease) {
   v.remaining = data.remaining_followups;
   field.value = '';
   const limits = v.prepared.limits || v.status?.limits || {};
-  node(ctx, 'keeper-followup-context').textContent = v.prepared.manifest.notes_included ? 'Notes included.' : 'Notes excluded.';
+  node(ctx, 'keeper-followup-context').textContent = v.local
+    ? 'Local Demo review. Nothing is sent to a provider.'
+    : (v.prepared.manifest.notes_included
+      ? 'Notes, care sheets, and instructions may be included.'
+      : 'Notes, care sheets, and instructions were not opted in. Other selected text can still be sent.');
   node(ctx, 'keeper-conversation-limits').textContent = limitsText(limits);
   if (anchored) {
     if (followup) {

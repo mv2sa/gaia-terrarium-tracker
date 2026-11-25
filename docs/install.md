@@ -1,6 +1,9 @@
 # Install guide
 
-This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors are optional; a first install can run in manual/app-only mode. Deterministic Reports need no AI provider or credentials. Optional Gemini evidence review is disabled by default and requires explicit setup and a requested review.
+This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors
+are optional; a first install can run in manual/app-only mode. Deterministic Reports need no AI
+provider or credentials. Optional Keeper AI is off by default. To use it, choose Google or OpenAI,
+pass the report test, then explicitly enable Keeper AI. Gaia never switches providers automatically.
 
 ## Prerequisites
 
@@ -95,8 +98,13 @@ Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh instal
 Owner account using the setup token under `NOTES_DIR`, then follow the terrarium setup wizard.
 Sensor telemetry and camera ingestion can be configured later. The app presents raw photos, manual
 records, sensor evidence and [deterministic Reports](features/reports-workspace.md). The old automated
-image-analysis, report and care-generation pipelines are retired;
-[optional AI review](features/keeper-ai-review.md) is a separate, bounded, on-demand capability.
+image-analysis, report and care-generation pipelines are retired. Optional
+[Keeper AI report review](features/keeper-ai-review.md) does not search the web. Caretaker notes,
+saved care sheets, general instructions, and similar note fields require opt-in; other selected
+fields, such as resident origin, can still contain text that is sent with limited redaction.
+After enabling Keeper AI, the Owner can separately qualify [care tools with provider-native
+search](features/keeper-ai-care-profiles.md). Each care send requires consent. Gaia supports
+monitoring, not veterinary advice. See [what is sent](beta-privacy-notice.md#optional-keeper-ai-what-leaves-this-installation).
 
 ### Synthetic manual-only rehearsal
 

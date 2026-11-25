@@ -14,7 +14,7 @@ Camera and sensor hardware are optional; manual-only use needs no AI provider or
 - **Overview & Timeline:** compare enclosure sources, review camera frames and live view, and browse notes and uploads. [UI contract](docs/features/overview-timeline.md)
 - **Trends:** inspect sensor histories, target ranges, and gaps. [Chart behavior](docs/features/chart-loading.md)
 - **Residents & care:** record notes, weights, and lengths. [Care records](docs/features/resident-notes.md)
-- **Reports:** generate deterministic summaries and download complete Markdown; optional bounded Gemini review is keeper-initiated. [Reports guide](docs/features/reports-workspace.md)
+- **Reports:** generate deterministic summaries and download Markdown without an AI key. Optional Keeper AI is off by default and sends only on explicit action to your selected Google or OpenAI provider. Caretaker notes, saved care sheets, and general instructions require opt-in for review; other selected fields can contain text. [Reports guide](docs/features/reports-workspace.md) · [Data flow](docs/beta-privacy-notice.md#optional-keeper-ai-what-leaves-this-installation)
 - **Media & data:** build timelapses and protect enclosure records. [Timelapse](docs/features/timelapse-media-quality.md) · [Backup/restore](docs/backup-restore-semantics.md)
 
 Monitoring support, **not veterinary advice**. Readings, images, trends, and optional AI review are

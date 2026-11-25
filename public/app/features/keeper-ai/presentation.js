@@ -95,7 +95,7 @@ export function reviewAvailability(c, s, permitted) {
   if (!permitted) return 'Keeper AI requires sign-in as an Owner or Keeper. Reports and downloads remain available.';
   if (c.snapshot && c.snapshot.scope?.id !== c.scopeId) return 'The selected enclosure has changed. Load its saved report above before preparing a review.';
   if (!c.snapshot?.report || (!c.demo && c.snapshot.status !== 'saved')) return 'Generate or load a saved report above before preparing a review.';
-  if (c.demo) return 'Synthetic demo · this review runs locally. No key, Google request, or real record is used.';
+  if (c.demo) return 'Synthetic demo · this review runs locally. No key, provider request, or real record is used.';
   if (!s) return 'AI availability has not loaded. Reopen Reports to check again.';
   if (!s.configured) return 'Keeper AI is not available, set it up in Keeper AI Settings.';
   if (!s.validated) return s.validation_state === 'contract_changed'
@@ -118,7 +118,7 @@ export function manifestHtml(manifest, question) {
   return `<p class="keeper-question-copy">${escapeText(question)}</p>${facts([
     ['Enclosure', manifest.scope_name], ['Dates', typeof period === 'string' ? period : `${period.startDate || period.start_date || 'Not provided'} – ${period.endDate || period.end_date || 'Not provided'}${period.timezone ? ` · ${period.timezone}` : ''}`],
     ['Provider / model', `${manifest.model.id === 'local-synthetic' ? 'Local demo — no provider request' : manifestProviderName(manifest)} · ${manifest.model.name || manifest.model.id} (${manifest.model.id})`],
-    ['Notes', manifest.notes_included ? 'Included · note text will be sent' : 'Excluded']
+    ['Notes, care sheets, and instructions', manifest.notes_included ? 'Allowed if present and within review limits' : 'Not opted in']
   ])}<details class="keeper-disclosure"><summary>Report evidence and limits</summary>${facts([
     ['Selected sections', describe(manifest.sections)], ['Evidence facts', manifest.evidence_count], ['Records', manifest.record_count],
     ['Compaction', typeof manifest.compaction === 'boolean' ? (manifest.compaction ? 'Some records summarized or bounded to fit this review' : 'No compaction') : describe(manifest.compaction)], ['Omissions', describe(manifest.omissions)]

@@ -107,11 +107,24 @@ describe('native OpenAI Responses adapter', () => {
     const b = JSON.parse(fetch.calls[1].init.body);
     expect(a).toMatchObject({ model: 'gpt-5.4-mini', tools: [{ type: 'web_search' }], tool_choice: 'required', reasoning: { effort: 'high' } });
     expect(a.input).toEqual(b.input);
+    expect(b.input).toEqual([{ role: 'user', content: 'Species: tortoise\n\nCare comparison context:\nwarm side' }]);
     expect(a.instructions).toEqual(b.instructions);
     expect(a).not.toHaveProperty('max_output_tokens');
     expect(a).toEqual(Object.fromEntries(Object.entries(b).filter(([name]) => !['store', 'max_output_tokens'].includes(name))));
     expect(b.store).toBe(false);
     expect(options.beforeRequest).toHaveBeenCalledTimes(2);
+  });
+
+  test('native care research sends only species and rejects extra history before dispatch', async () => {
+    const fetch = fakeFetch([{ input_tokens: 3 }]);
+    const client = createOpenAiClient({ fetch });
+    const options = { key, model: 'gpt-5.4-mini', species: 'Synthetic gecko' };
+    await client.countCareTokens(options);
+    expect(JSON.parse(fetch.calls[0].init.body).input)
+      .toEqual([{ role: 'user', content: 'Species: Synthetic gecko' }]);
+    await expect(client.countCareTokens({ ...options, history: ['synthetic private history'] }))
+      .rejects.toMatchObject({ code: 'CARE_INVALID_RESPONSE' });
+    expect(fetch.calls).toHaveLength(1);
   });
 
   test('refuses unknown models and reports sanitized transport failures without retry', async () => {

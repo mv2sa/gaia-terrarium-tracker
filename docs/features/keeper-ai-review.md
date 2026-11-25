@@ -1,9 +1,12 @@
 # Keeper AI on-demand review and follow-ups
 
-The approved [provider/care extension](keeper-ai-provider-care-contract.md) adds an
-explicit active Google/OpenAI provider with separate saved credentials and receipts.
-The Google-specific examples and earlier frozen contracts below describe the prior
-slice; report evidence, medical refusal and the 2,000-token output ceiling remain.
+The [provider/care extension](keeper-ai-provider-care-contract.md) adds an explicitly
+selected Google or OpenAI provider, separate write-only keys and qualification receipts, and no
+automatic fallback. Deterministic Reports do not require Keeper AI. For setup, consent and provider
+retention limits, see [what leaves the installation](../beta-privacy-notice.md#optional-keeper-ai-what-leaves-this-installation).
+Google-specific examples and earlier frozen API/compatibility details below describe the original
+slice unless explicitly noted; report evidence, medical refusal and the 2,000-token output ceiling
+still apply to both providers.
 
 This feature contract specifies the bounded, on-demand AI evidence review and interactive follow-ups
 capability (integrated KA-00 AI projection completion and KA-02 Gemini review). It defines frozen API
@@ -196,10 +199,11 @@ requests, and output remains capped at 2,000 tokens. Larger inputs can cost more
 One count and at most one generation use the identical assembled request; no automatic recount or
 generation retry is introduced. Stale or invalid model capability data fails closed.
 
-The full bounded committed, redacted conversation is sent alongside the original question,
-current follow-up and unchanged pinned evidence; no fixed two-exchange cutoff discards older model
-context. Prepared/current questions occur once in their respective request positions. Prior turns
-remain untrusted conversation, not quantitative or citation authority. A committed initial-turn flag
+The full bounded, committed conversation (redacted questions and redacted, validated replies) is sent
+alongside the redacted original question, current redacted follow-up and unchanged pinned evidence;
+no fixed two-exchange cutoff discards older context. Prepared/current questions occur once in their
+respective request positions. Prior turns remain untrusted conversation, not quantitative or
+citation authority. A committed initial-turn flag
 prevents a failed send from resetting initial-question matching or advancing the committed-turn count;
 failed sends never append orphan questions. Context-byte, expiration and response bounds remain,
 but bytes alone do not prove token fit. An oversized exact count fails without automatic trimming,
@@ -235,7 +239,10 @@ identify which boundary rejected a new response without exposing private payload
 
 ---
 
-## 1. Frozen API endpoints
+## 1. Original Google-slice API endpoints
+
+The [provider/care extension](keeper-ai-provider-care-contract.md#provider-settings-and-transport)
+describes provider selectors, status additions and the active-provider dispatch rules.
 
 All endpoints use prefix `/api/keeper-ai` and emit `Cache-Control: no-store`.
 
@@ -299,11 +306,14 @@ capacity, not a fixed application ceiling; it is unavailable when capability dat
 
 - **Request:** `{ "saved_at": "2026-10-15T08:00:00.000Z", "question": "Why did daytime humidity drop below target?", "include_notes": false }`
   - `saved_at` must match the completed report snapshot's ISO timestamp string from the server slot.
-  - `question` is maximum 1,500 characters. Notes opt-in is chosen before prepare and fixed per review.
+  - `question` is maximum 1,500 characters. The `include_notes` opt-in covers eligible notes, saved
+    care sheets, general instructions, and similar note fields. Other selected fields, such as
+    resident origin, can contain text even when it is off. Choose before preparation; the choice is
+    fixed across the review and its follow-ups.
 - Preparation reads a validated, bounded evidence projection of that exact saved slot through the
   supervised report worker. Complete artifact decoding and the shared projection builder stay off
   the HTTP event loop. The compact result has its own whole-envelope byte bound; it is not the
-  public Reports streaming response. No Google request or new report generation occurs here.
+  public Reports streaming response. No provider request or new report generation occurs here.
 - Worker, descriptor and spool leases settle before the result is admitted. Missing, changed,
   corrupt or oversized evidence cannot become a successful review. Actor, workspace, settings,
   model and restore authority are rechecked after the asynchronous read and before context creation.
@@ -396,14 +406,15 @@ Returns the allowlisted, typed evidence record from the pinned projection:
 
 1. **Prepare first:** When the user clicks **Analyze Evidence** in Reports, the client calls
    `POST /reviews/prepare`. The server resolves the latest snapshot, pins an immutable redacted
-   projection in memory, and returns the manifest without making any outbound Google calls.
+   projection in memory, and returns the manifest without making any outbound provider calls.
 2. **Server manifest presentation:** The UI displays the server manifest: date bounds, sections,
-   record/fact counts, compaction/omissions, model provenance, and notes warning.
+   record/fact counts, compaction/omissions, model provenance, and the notes and free-text choice.
 3. **Consent and initial turn:** The user confirms consent and sends the initial turn via
    `POST /reviews/:id/turn` (with question matching prepare).
-4. **Follow-ups:** The user reviews validated findings, inspects evidence citations via
-    `GET /reviews/:id/evidence/:evidenceId`, and may continue questions within request, model-input
-    and session bounds. `remaining_followups: null` is not treated as zero or replaced with a fixed ten.
+4. **Follow-ups:** The user reviews validated findings and can inspect evidence citations via local
+   `GET /reviews/:id/evidence/:evidenceId`. Pressing **Send follow-up** explicitly consents to that
+   turn with its new question, original question, the same evidence and committed conversation.
+   `remaining_followups: null` is not treated as zero or replaced with a fixed ten.
 5. **Session isolation and authorization:**
    - Review operations (`prepare`, `turn`, `evidence`, `delete`) are strictly bound to the **exact same
      authenticated user account**, active workspace, and enclosure. There is no Owner bypass.
@@ -418,8 +429,10 @@ Returns the allowlisted, typed evidence record from the pinned projection:
    - Best-effort `DELETE` cannot guarantee cancellation of in-flight outbound requests or execution on
       abrupt tab close; the server enforces a 30-minute idle TTL and a 2-hour hard lifetime cap as fallback.
 7. **Projection and consent:** Known keeper-authored notes, instructions, care-sheet text, descriptions,
-   observations and freeform summaries are excluded unless opted in. Included text is untrusted context,
-   never quantitative evidence. Typed configured targets and recorded measurements remain distinct.
+   observations and freeform summaries are excluded unless opted in. Only eligible saved-report text
+   is included, subject to pattern redaction and projection limits. The opt-in is not proof that all
+   private details were removed or that all text was sent. Included text is untrusted context, never
+   quantitative evidence. Typed configured targets and recorded measurements remain distinct.
    Report context, availability, comparisons and configuration provenance precede redundant window
    summaries and hourly detail under the deterministic projection policy. The provider text is bounded
    to 32,000 bytes (with room reserved for omissions); exact token counting enforces the selected model's supported input-token
@@ -430,7 +443,12 @@ Returns the allowlisted, typed evidence record from the pinned projection:
 
 ## 4. Provider protocol, safety, and accounting
 
-1. **Google Gemini protocol:**
+1. **Current provider boundary:** Both clients send the selected provider's saved key as an HTTPS
+   authentication header, never in the prompt. Report token counting and generation contain no
+   native search tools. OpenAI uses the Responses API, strict structured output, `store: false`
+   on generation and no remote conversation identifiers. Retention is governed by provider policy.
+
+   **Original Google Gemini protocol (still used for Google):**
    - Invocations use `generateContent` with stateless contents. Remote chains, Interaction sessions,
      tools, and server caches are prohibited.
    - Request config:
@@ -447,18 +465,20 @@ Returns the allowlisted, typed evidence record from the pinned projection:
      `approved_source_views` does not exist in the pinned projection, or forbidden certainty/medical
      words are present (`verified safe`, `guaranteed`, `animal is fine`, `normal range`, `diagnosed`, etc.).
    - Medical/emergency queries must emit veterinary refusal and direct keeper to a reptile veterinarian.
-     Controlled local replies are labelled **Handled locally · No Google request**, not attributed to the model.
+     A controlled local reply is identified separately from a provider response and makes no request
+     for that turn. A later provider-assisted follow-up can include it in the conversation context.
    - Quantity guards admit only typed recorded values and exact recorded chronology, not question text,
      notes, arbitrary metadata or confidence percentages borrowed from measurement coverage. Schema,
      citation, quantity and lexical checks are bounded guardrails, not proof of natural-language entailment.
    - Standard UI copy: *"AI can make mistakes. Check important findings against the evidence."* and
      *"Gaia Terrarium Tracker provides environmental monitoring support, not veterinary advice."*
-   - Review UI displays accessible provider (`Google`) and model provenance without generic placeholder text.
+   - Review UI displays the sending provider and model provenance without generic placeholder text.
 3. **Usage and throttling:**
    - Positive integer configurable daily cap (default 20 calls/day, Owner configurable in Settings).
      (Unlimited option is held for future roadmap; active contract enforces integer cap).
-   - Every outbound Google HTTP request (catalog, test, turn, retry) increments the current-day durable count.
-   - Strictly 1 outbound Google request globally install-wide; concurrent calls are rejected, not queued or
+   - Every outbound provider HTTP request (catalog, test, turn, care) increments the shared current-day
+     durable count.
+   - Strictly 1 outbound provider request globally install-wide; concurrent calls are rejected, not queued or
      retried automatically. A 30-second account cooldown applies after dispatch, including failed requests.
    - Explicit AI Save and saved history are deferred in this slice; retains 12-week roadmap contract without activation.
    - Demo mode uses synthetic fixtures only: zero key reads, zero outbound calls.

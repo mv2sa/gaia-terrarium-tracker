@@ -318,7 +318,11 @@ async function prepare(ctx) {
     Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: null, local: c.demo });
     node(ctx, 'keeper-manifest-content').innerHTML = manifestHtml(data.manifest, question);
     const provider = manifestProviderName(data.manifest);
-    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to a provider.' : `Your question and the selected report data will be sent to ${provider} for this review and any follow-ups you choose to send. No photos are included.`;
+    const reportText = includeNotes
+      ? 'With your opt-in, this may include notes, saved care sheets, general instructions, and similar text from the saved report that fits the review limits. Redaction is limited.'
+      : 'You have not opted in to notes, care sheets, or instructions. Other selected fields, such as resident origin, can still contain text that is sent. Redaction is limited.';
+    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to a provider.' : `Pressing Send & review can share your question and the selected report evidence with ${provider}. Gaia does not attach photos or add private file paths. ${reportText}`;
+    node(ctx, 'keeper-followup-help').textContent = c.demo ? 'Up to 1,500 characters. This follow-up stays in the local demo. Nothing is sent to a provider.' : `Up to 1,500 characters. Pressing Send follow-up can send ${provider} your new question and resend the same report evidence, including any notes or other text it contains. The original question and earlier questions and answers can also be sent again, within review limits and with limited redaction. Leave out personal or sensitive details.`;
     node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : `I agree to send this question and report data to ${provider}.`;
     node(ctx, 'keeper-generate').textContent = c.demo ? 'Run demo review' : 'Send & review';
     node(ctx, 'keeper-manifest').hidden = false;

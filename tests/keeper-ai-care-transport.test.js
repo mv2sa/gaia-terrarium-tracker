@@ -70,6 +70,23 @@ describe('Keeper AI Care Transport & Protocol Tests', () => {
       expect(userText).toContain('[redacted-key]');
     });
 
+    test('sends species alone for research and only supplied comparison text for comparison', async () => {
+      const fetch = jest.fn().mockImplementation(async () => fakeResponse(createSampleCareResponse()));
+      const client = createGoogleClient({ fetch });
+      const options = { key: dummyKey, model: 'gemini-4-flash', species: 'Synthetic gecko' };
+      await client.generateCareContent(options);
+      await client.generateCareContent({ ...options, careComparison: 'Synthetic saved care sheet' });
+      const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+      expect(bodies[0].contents).toEqual([{ role: 'user', parts: [{ text: 'Species: Synthetic gecko' }] }]);
+      expect(bodies[1].contents).toEqual([{ role: 'user', parts: [{
+        text: 'Species: Synthetic gecko\n\nCare comparison context:\nSynthetic saved care sheet'
+      }] }]);
+      expect(bodies.every(body => body.store === false)).toBe(true);
+      await expect(client.generateCareContent({ ...options, history: ['synthetic private history'] }))
+        .rejects.toMatchObject({ code: CARE_ERROR_CODES.CARE_INVALID_RESPONSE });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     test('invokes beforeRequest exactly once per HTTP call for countCareTokens and generateCareContent', async () => {
       let beforeCount = 0;
       const beforeRequest = jest.fn().mockImplementation(async () => {

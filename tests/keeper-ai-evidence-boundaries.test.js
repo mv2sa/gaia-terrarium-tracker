@@ -2,6 +2,12 @@
 
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
 const { validateModelResponse } = require('../lib/keeper-ai/safety-validator');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createKeeperAiService } = require('../lib/services/keeper-ai');
+const { createOpenAiClient } = require('../lib/keeper-ai/openai-client');
+const { createSampleCareResponse } = require('./helpers/keeper-ai-care-fixture');
 const {
   extractNumbers,
   extractSignedNumbers,
@@ -20,6 +26,150 @@ const {
   compactSectionRecords,
   sanitizeRecordForFact
 } = require('../lib/keeper-ai/projection-helpers');
+
+describe('provider HTTP report evidence boundaries', () => {
+  test.each(['google', 'openai'])('%s sends the pinned opt-in projection and committed follow-up history', async provider => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keeper-boundary-'));
+    let now = Date.UTC(2026, 10, 16);
+    const savedAt = new Date(now).toISOString();
+    const model = provider === 'google' ? 'gemini-4-argon' : 'gpt-5.4-mini';
+    const modelName = provider === 'google' ? 'Gemini 4 Argon' : 'GPT-5.4 Mini';
+    const residentOrigin = 'Synthetic captive origin';
+    const report = { scope: { id: 'primary', name: 'Synthetic enclosure', kind: 'enclosure' },
+      period: { startDate: '2026-11-15', endDate: '2026-11-16', timezone: 'UTC' },
+      temperature_unit: 'c', sections: [
+        { key: 'targets', label: 'Configured targets', state: 'included', records: [{
+          temperature_day: { min_c: 24, max_c: 28 }, photo: 'Synthetic photo attachment',
+          path: '/fixture/never-send-path', api_key: 'synthetic-embedded-key'
+        }] },
+        { key: 'notes', label: 'Caretaker notes', state: 'included', records: [{ notes: 'Synthetic opt-in note' }] },
+        { key: 'residents', label: 'Residents', state: 'included', records: [{ origin: residentOrigin }] },
+        // Matches profileSectionRecords in lib/report-model.js:94-101.
+        { key: 'profiles', label: 'Care profiles', state: 'included', records: [
+          { care_sheet: 'Synthetic saved care sheet' },
+          { general_instructions: 'Synthetic general instructions contact synthetic@example.com' }
+        ] }
+      ] };
+    const answer = { answer: 'The configured targets are available for review.',
+      evidence_backed_findings: [{ title: 'Targets', detail: 'The target is configured.',
+        evidence_ids: ['ev_targets_1'], review_order: 'Context', confidence: 'Medium' }],
+      missing_limited_evidence: ['Other conditions are not represented.'],
+      manual_questions_checks: ['Inspect the saved report.'], approved_source_views: ['ev_targets_1'] };
+    const calls = [];
+    const response = body => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    const fetch = jest.fn(async (url, init) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      calls.push({ url, body, method: init.method, headers: new Headers(init.headers) });
+      if (url.endsWith('/v1/models')) return response({ data: [{ id: model }] });
+      if (url.includes('/v1beta/models?')) return response({ models: [{ name: `models/${model}`, displayName: modelName,
+        supportedGenerationMethods: ['generateContent', 'countTokens'], inputTokenLimit: 1000000, outputTokenLimit: 32768 }] });
+      if (url.includes(':countTokens')) return response({ totalTokens: 100 });
+      if (url.endsWith('/input_tokens')) return response({ input_tokens: 100 });
+      if (provider === 'google') {
+        if (body.tools) return response(createSampleCareResponse());
+        return response({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(answer) }] } }],
+          usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 0 } });
+      }
+      if (body.tools) return response({ status: 'completed', output: [
+        { type: 'web_search_call', status: 'completed' },
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Care guidance.',
+          annotations: [{ type: 'url_citation', start_index: 0, end_index: 14, url: 'https://example.org/care' }] }] }
+      ], usage: { input_tokens: 100, output_tokens: 20 } });
+      return response({ status: 'completed', output: [{ type: 'message', role: 'assistant',
+        content: [{ type: 'output_text', text: JSON.stringify(answer) }] }], usage: { input_tokens: 100, output_tokens: 20 } });
+    });
+    try {
+      const owner = { id: 'owner-boundary', role: 'owner' };
+      const req = { auth: { user: owner }, query: { terrarium: 'primary' }, tPaths: { terrariumId: 'primary' } };
+      const service = createKeeperAiService({ notesDir: root, fs, path, clock: () => now, fetch,
+        openaiClient: createOpenAiClient({ fetch }), localAuthEnabled: () => true,
+        getLocalAuthService: () => ({ sessionFromRequest: () => ({ user: owner,
+          session: { id: 'session-boundary', userId: owner.id, expiresAt: new Date(now + 60000) } }) }),
+        diagnosticService: { getLatestReport: async () => ({ status: 'saved', saved_at: savedAt, report }) } });
+      const selected = { provider };
+      service.setKey({ req, body: { ...selected, key: 'synthetic-provider-key', consent: true } });
+      expect(calls).toHaveLength(0);
+      await service.listModels({ req, body: selected });
+      expect(calls[0]).toMatchObject({ method: 'GET', body: null });
+      expect(calls[0].headers.get(provider === 'google' ? 'x-goog-api-key' : 'authorization'))
+        .toBe(provider === 'google' ? 'synthetic-provider-key' : 'Bearer synthetic-provider-key');
+      now += 35000;
+      service.updateSettings({ req, body: selected });
+      service.updateSettings({ req, body: { ...selected, model } });
+      await service.runTest({ req, body: selected });
+      const synthetic = calls.filter(call => call.body && (call.url.includes(':generateContent') || call.url.endsWith('/v1/responses'))).at(-1);
+      expect(JSON.stringify(synthetic.body)).toContain('ENCLOSURE SNAPSHOT: Synthetic test');
+      expect(JSON.stringify(synthetic.body)).not.toContain('Synthetic opt-in note');
+      const callsBeforeEnable = calls.length;
+      await expect(service.testCare({ req, body: selected })).rejects.toMatchObject({ code: 'KEEPER_AI_DISABLED' });
+      expect(calls).toHaveLength(callsBeforeEnable);
+      service.updateSettings({ req, body: { ...selected, enabled: true } });
+      now += 35000;
+      await service.testCare({ req, body: selected });
+      const care = calls.filter(call => call.body && (call.url.includes(':generateContent') || call.url.endsWith('/v1/responses'))).at(-1);
+      expect(JSON.stringify(care.body)).toContain('Species: Pogona vitticeps');
+      expect(JSON.stringify(care.body)).not.toContain('Synthetic opt-in note');
+      const question = 'Review the configured targets.';
+      const followup = 'What else is recorded?';
+      const freeText = ['Synthetic opt-in note', 'Synthetic saved care sheet', 'Synthetic general instructions'];
+      const wireText = call => JSON.stringify(provider === 'google'
+        ? (call.body.generateContentRequest?.contents ?? call.body.contents) : call.body.input);
+      const beforePrepare = calls.length;
+      const defaultNotes = await service.prepareReview({ req, body: { saved_at: savedAt, question } });
+      expect(calls).toHaveLength(beforePrepare);
+      await expect(service.turnReview({ req, reviewId: defaultNotes.review_id, body: { question } }))
+        .rejects.toMatchObject({ code: 'CONSENT_REQUIRED' });
+      expect(calls).toHaveLength(beforePrepare);
+      now += 35000;
+      await service.turnReview({ req, reviewId: defaultNotes.review_id, body: { question, consent: true } });
+      const defaultCalls = calls.slice(beforePrepare);
+      expect(defaultCalls).toHaveLength(2);
+      for (const call of defaultCalls) {
+        for (const text of freeText) expect(wireText(call)).not.toContain(text);
+        expect(wireText(call)).toContain(residentOrigin);
+      }
+      const projection = buildReportProjection({ report, savedAt, includeNotes: true, model: { id: model, name: modelName } });
+      const prepared = await service.prepareReview({ req, body: { saved_at: savedAt, question, include_notes: true } });
+      expect(projection.projectionText).toContain('Synthetic opt-in note');
+      expect(projection.evidenceMap.get('ev_profiles_1').value.care_sheet)
+        .toEqual({ untrusted: true, text: 'Synthetic saved care sheet' });
+      expect(projection.evidenceMap.get('ev_profiles_2').value.general_instructions)
+        .toEqual({ untrusted: true, text: 'Synthetic general instructions contact [redacted-email]' });
+      const beforeOptInTurn = calls.length;
+      now += 35000;
+      const initial = await service.turnReview({ req, reviewId: prepared.review_id, body: { question, consent: true } });
+      now += 35000;
+      await service.turnReview({ req, reviewId: prepared.review_id, body: { question: followup, consent: true } });
+      const optedInCalls = calls.slice(beforeOptInTurn);
+      expect(optedInCalls).toHaveLength(4);
+      for (const call of optedInCalls) {
+        for (const text of freeText) expect(wireText(call)).toContain(text);
+        expect(wireText(call)).toContain(residentOrigin);
+        expect(wireText(call)).toContain('[redacted-email]');
+        expect(wireText(call)).not.toContain('synthetic@example.com');
+      }
+      const generations = calls.filter(call => call.body && !call.body.tools &&
+        (call.url.includes(':generateContent') || call.url.endsWith('/v1/responses')));
+      const [first, second] = generations.slice(-2).map(call => call.body);
+      const asTurns = body => provider === 'google'
+        ? body.contents.map(item => ({ role: item.role, text: item.parts[0].text }))
+        : body.input.map(item => ({ role: item.role === 'assistant' ? 'model' : item.role, text: item.content }));
+      const firstText = `${projection.projectionText}\nQuestion: ${question}`;
+      expect(asTurns(first)).toEqual([{ role: 'user', text: firstText }]);
+      expect(asTurns(second)).toEqual([{ role: 'user', text: firstText },
+        { role: 'model', text: JSON.stringify(initial.response) }, { role: 'user', text: followup }]);
+      expect(first.store).toBe(false);
+      expect(second.store).toBe(false);
+      const allBodies = JSON.stringify(calls.map(call => call.body));
+      for (const excluded of ['Synthetic photo attachment', '/fixture/never-send-path', 'synthetic-embedded-key', 'synthetic-provider-key']) {
+        expect(allBodies).not.toContain(excluded);
+      }
+      expect(calls.every(call => call.url.includes(provider === 'google' ? 'googleapis.com' : 'api.openai.com'))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('Keeper AI Evidence Boundaries & Exhaustive Branch Coverage', () => {
   describe('Safety rules numeric extraction and verification boundaries', () => {

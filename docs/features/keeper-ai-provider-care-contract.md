@@ -1,10 +1,12 @@
 # Keeper provider choice and grounded care — implementation contract
 
-Status: approved implementation, not released. The Keeper AI tracker owns evidence.
-This document supersedes earlier Google-only/no-search restrictions narrowly for the
-two official providers and explicit care actions below. It does not revive Oracle.
+The Google/OpenAI and native-search care paths below are implemented. The
+[Keeper AI tracker](../projects/project-keeper-ai.md) owns release, installation and live
+qualification evidence; source implementation and mocked success do not qualify an account
+or installation for live care. This contract supersedes earlier Google-only/no-search
+restrictions narrowly for the two official providers and explicit care actions, not Oracle.
 
-## Delivery boundary
+## Historical implementation-stage delivery boundary
 
 The later Owner request to combine this source with C12 and commit to the remote supersedes the
 pre-CI publication stop below for that combined candidate only. Required local gates, staging,
@@ -37,6 +39,20 @@ Changing a provider's key/model invalidates its receipts; A-to-B-to-A model chan
 do not revive an earlier receipt. Deleting active credentials never promotes another.
 Inactive credential changes preserve active receipts and shared allowance.
 
+The Owner's key confirmation permits installation-local storage and provider authentication.
+`PUT /key` does not dispatch; after saving a new key the browser initiates one catalog refresh.
+Provider requests authenticate with the selected provider's own key (`x-goog-api-key` for
+Google, `Authorization: Bearer` for OpenAI). The key does not enter the prompt and is never
+returned through settings/status. Catalog calls contain no report or care evidence. The
+explicit report-model test uses only a synthetic report and fixed question and does not
+request native search. Pass the report test and explicitly enable Keeper AI before attempting
+the optional native-search care test. Non-test report/care sends use the active provider, not
+the provider being edited. Report reviews exclude caretaker notes, saved care sheets, general
+instructions, and similar note fields unless you opt in for that review and its follow-ups. Other
+selected fields, such as resident origin, can still contain text that is sent with limited
+redaction. See the [data-flow notice](../beta-privacy-notice.md) for per-send consent and hosted
+retention limits.
+
 One coordinator owns install-wide concurrency, durable daily HTTP calls and account
 cooldown across report, care and both providers. Every actual dispatched request is
 charged before dispatch. No retry/recount/continuation or environment-key fallback.
@@ -44,7 +60,7 @@ Normalize usage without adding OpenAI reasoning twice to its inclusive output co
 Missing search/tool usage is unknown, not zero. HTTP quota is not a monetary ceiling.
 
 OpenAI uses official HTTPS endpoints, no redirects or configurable base URLs:
-`/v1/models`, `/v1/responses/input_tokens`, `/v1/responses`. Use `store:false`,
+`/v1/models`, `/v1/responses/input_tokens`, `/v1/responses`. Generation uses `store: false`,
 no remote conversations, previous-response chaining or background mode.
 Report requests use strict structured output and the same local safety/quantity
 validators; keep the 2,000-token output bound and immutable report projection.
@@ -94,8 +110,9 @@ before and after canonical-lock acquisition. HTTP cannot supply its inode/token-
 Retain `POST /care/test` (Owner), `/care/draft` and `/care/compare` (Owner/Keeper).
 The ordinary status DTO carries `capabilities.care` with `ready`, `validation_state`,
 `thinking_level:'HIGH'`, `contract_version` and native capability availability.
-Care qualification is distinct from report qualification; success never enables AI
-or replaces the report receipt. Advance care compatibility for the new content rules.
+Care qualification is distinct from report qualification and requires Keeper AI already enabled
+with a current report qualification. Care-test success does not enable AI or replace the report
+receipt. Advance care compatibility for the new content rules.
 The shared new care compatibility constant is `keeper-ai-care-v2`; the source-policy
 version is `keeper-care-sources-v1`. The old unmerged v1 care receipt does not qualify v2.
 
@@ -105,6 +122,15 @@ expected_content_sha256, consent:true }`; server loads saved sheet, not a client
 Use one shared canonical SHA-256 input of the saved sheet bytes for the comparison fence.
 Actor, scope, restore epoch, provider/key/model, selected identity/assignment and saved
 content are checked at admission, after awaits and before returning a result.
+An explicit Owner care test sends a built-in synthetic species, not saved care data.
+Real research and comparison each require fresh consent: research sends only the selected
+saved species as user data; comparison also sends the redacted saved sheet text, not a
+client echo or unrelated records. IDs, fingerprints and context fences stay in Gaia.
+Care sends use one token count and at most one generation with the care prompt; generation
+requests native search (`google_search` or `web_search`) and `store: false`. Native search
+may derive queries from the prompt and may cost extra. No photos, report history or
+separate keeper notes are attached. Pattern redaction cannot catch every private detail
+someone writes in a species label or sheet. Reports and report tests never request native search.
 
 Result keeps `action:'draft'|'compare'`, `species`, `profile_id`, native `content`,
 `sources:[{id,title,uri,verified_publisher:false}]`,

@@ -4,11 +4,15 @@ Gaia Terrarium Tracker is monitoring support, not veterinary advice. Use app fin
 
 ## Current evidence and historical tiers
 
-Current surfaces present raw photos, manual records and deterministic environmental evidence, with
-optional bounded Gemini review on explicit request—not AI/CV sightings, diagnoses, activity scores
-or generated care advice. AI review is an evidence-review aid, not confirmed animal-care evidence.
-Preserve these tier meanings
-when reading historical records; retirement does not upgrade a candidate into confirmed evidence.
+Current surfaces present raw photos, manual records and deterministic environmental evidence.
+Reports run locally without AI. Optional Keeper AI sends only on explicit request to the selected
+Google or OpenAI provider, with no automatic fallback. It can help interpret selected Report
+evidence or, where separately qualified, research and compare care guidance using provider-native
+search. Results are review aids, not confirmed animal-care evidence. The app does not infer AI/CV
+sightings, diagnose conditions, score activity, or automatically change care or enclosure targets.
+See [what is sent](beta-privacy-notice.md#optional-keeper-ai-what-leaves-this-installation). Preserve
+these tier meanings when reading historical records; retirement does not upgrade a candidate into
+confirmed evidence.
 
 | Tier | Use for | Meaning |
 | --- | --- | --- |
@@ -42,11 +46,15 @@ Missing data should stay explicit:
 - `Visibility unknown` when available camera evidence cannot establish visibility; no automated absence claim.
 - `Sensor connectivity status` for Pi/API/probe reachability checks; do not label sensor diagnostics as animal safety or welfare status.
 
-## Manual care and historical AI guidance
+## Manual care and AI-assisted guidance
 
-Saved care profiles and targets are keeper context, not veterinary validation. Historical generated
-care sheets, suggestions, diagnostics and report interpretations remain drafts/review aids, not
-current analysis. Earlier AI safety decisions remain in the [Oracle](projects/project-oracle.md) and
+Saved care profiles and targets are keeper context, not veterinary validation. In optional
+native-search care research, check the cited source, species applicability, measurement location and
+uncertainty before acting. A native citation does not establish quality or correctness. Comparisons
+are read-only assessments, never scores or approval; research does not set targets or save a draft
+on its own. Mocked verification is not qualification for live use. Historical generated care sheets,
+suggestions, diagnostics and report interpretations remain review aids, not current analysis.
+Earlier AI safety decisions remain in the [Oracle](projects/project-oracle.md) and
 [Mind Eye](projects/project-mind-eye.md) trackers. Urgent copy states measured facts and uncertainty,
 recommends manual review, and directs health/behavior concerns to a qualified veterinarian.
 

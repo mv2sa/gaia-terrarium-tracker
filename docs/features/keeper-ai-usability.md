@@ -16,7 +16,7 @@ runtime evidence belong in the [Keeper AI tracker](../projects/project-keeper-ai
   arbitrary property or raw exception is a diagnostic field.
 - Recovering a stale displayed report is a manual, current-scope read of the latest saved report.
   It never retries preparation, generates a report, changes provider configuration or contacts
-  Google. A confirmed completed read is distinct from retaining an older snapshot after failure.
+  an AI provider. A confirmed completed read is distinct from retaining an older snapshot after failure.
 - The eleven Include sections switches sit in one native disclosure, closed initially. A selected
   count reflects restored per-enclosure preferences and edits. Closing does not deselect sections;
   opening or closing makes no request or storage write. All-off remains a valid existing selection.
@@ -64,7 +64,8 @@ Healthy deployment is not physical Owner acceptance.
 
 ## Separate care capability
 
-[Keeper AI Care Profiles](keeper-ai-care-profiles.md) is a separate later capability and remains
-owed. Its HIGH reasoning and absence of an application token cap do not change report review.
-Google-grounding permission/provenance gates must be resolved rather than substituting a different
-source pathway or describing a preview-only result as complete profile assistance.
+[Grounded Care Profiles](keeper-ai-provider-care-contract.md) is implemented separately from report
+review. Its HIGH reasoning, native search and absence of an app token cap do not change report review.
+The [Keeper AI tracker](../projects/project-keeper-ai.md) distinguishes shipped source, Owner
+read-only smoke and separately held live-care qualification; a preview alone does not establish
+readiness or authorize staging, saving or a provider request.

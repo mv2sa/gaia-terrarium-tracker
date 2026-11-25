@@ -186,7 +186,7 @@ describe('Keeper AI review capacity, limits, and error handling', () => {
     response.remaining_followups = 0;
     await generate();
     expect(el('keeper-send-followup').disabled).toBe(true);
-    expect(el('keeper-followup-context').textContent).toBe('Notes excluded.');
+    expect(el('keeper-followup-context').textContent).toMatch(/not opted in.*Other selected text can still be sent/);
     document.querySelector('#keeper-followup-form [data-keeper-restart]').click();
     expect(document.activeElement).toBe(el('keeper-review-heading'));
     expect(el('keeper-prepare-form').hidden).toBe(false);
@@ -233,7 +233,7 @@ describe('Keeper AI review with no per-review question cap', () => {
   // The server states "no cap" with explicit nulls; it never sends an invented count.
   const noCap = () => { status.limits = { ...status.limits, followups: null }; prepared.limits = status.limits; response.remaining_followups = null; };
 
-  it('accepts twelve follow-ups, never stops on a count, and shows only the notes status', async () => {
+  it('accepts twelve follow-ups, never stops on a count, and shows only the free-text choice', async () => {
     noCap(); await generate();
     for (let i = 1; i <= 12; i++) {
       expect(el('keeper-send-followup').disabled).toBe(false);
@@ -244,24 +244,24 @@ describe('Keeper AI review with no per-review question cap', () => {
     expect(turnRequests()).toHaveLength(13);
     expect(ctx.state.keeperReview.remaining).toBeNull();
     expect(ctx.state.keeperReview.sendBlocked).toBeFalsy();
-    expect(el('keeper-followup-context').textContent).toBe('Notes excluded.');
+    expect(el('keeper-followup-context').textContent).toMatch(/not opted in.*Other selected text can still be sent/);
     expect(el('keeper-review').textContent).not.toMatch(/remaining|of 10|unlimited|infinite|per day/i);
     expect(el('keeper-send-followup').disabled).toBe(false);
   });
 
-  it('keeps the notes status accurate and shows no count when notes are included', async () => {
+  it('keeps the free-text choice accurate and shows no count when opted in', async () => {
     noCap(); prepared.manifest.notes_included = true;
     await prepareReview();
     el('keeper-include-notes').checked = true; el('keeper-include-notes').dispatchEvent(new Event('change'));
     await generate();
-    expect(el('keeper-followup-context').textContent).toBe('Notes included.');
+    expect(el('keeper-followup-context').textContent).toBe('Notes, care sheets, and instructions may be included.');
   });
 
   it.each([9, 3, 1])('keeps working with an older server that still sends %s remaining, showing no count', async remaining => {
     response.remaining_followups = remaining;
     await generate();
     expect(el('keeper-send-followup').disabled).toBe(false);
-    expect(el('keeper-followup-context').textContent).toBe('Notes excluded.');
+    expect(el('keeper-followup-context').textContent).toMatch(/not opted in.*Other selected text can still be sent/);
     await followUp('Another question for an older server?');
     expect(document.querySelectorAll('.keeper-turn')).toHaveLength(2);
   });
@@ -338,7 +338,7 @@ describe('Keeper AI review with no per-review question cap', () => {
       await followUp(`Which local synthetic gap is next, question ${i}?`);
     }
     expect(document.querySelectorAll('.keeper-turn')).toHaveLength(13);
-    expect(el('keeper-followup-context').textContent).toBe('Notes excluded.');
+    expect(el('keeper-followup-context').textContent).toBe('Local Demo review. Nothing is sent to a provider.');
     expect(el('keeper-conversation-limits').textContent).toMatch(/^Input limit unavailable \/ 2000 output-token limit · 30 minutes idle \/ 120 minutes total\.$/);
     expect(el('keeper-usage').textContent).toContain('0 provider requests');
     expect(requests).toHaveLength(0);

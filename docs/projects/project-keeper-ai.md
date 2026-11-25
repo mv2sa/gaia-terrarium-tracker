@@ -4,9 +4,9 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: paused
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "Offline Keeper state migration is verified; the same 3.16.27 app is healthy with its existing Google Reports validation and allowance preserved."
-next: "Keeper timeout/copy fix awaits full CI and delivery. Keep the provider retry, Chahoua trial and KA-03 on hold."
-updated: "2026-11-18"
+current: "#1124 consent and data-flow source is independently reviewed and Owner-preview approved. The #1116 timeout fix is source-merged, not verified deployed."
+next: "Run exact integrated CI and merge #1124 source only. Keep #1049 open for separate Owner read-only smoke and live care qualification; no deployment."
+updated: "2026-11-24"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -6041,3 +6041,20 @@ Browser and server care-test timeout cases show possible charges in the visible 
 automatic retry. All three targeted style-guide comparisons pass without baseline updates;
 this is not full visual inventory acceptance. The frontend build and bundle, documentation,
 architecture, complexity, size, repository test hygiene and scoped lint checks pass.
+
+## Consent and data-flow clarification — source-only candidate (#1124, 2026-11-24)
+
+Independent review and mocked Google and OpenAI token-count and generation requests verify the
+disclosure boundary: notes, saved care sheets and general instructions require opt-in, but other
+selected fields such as resident origin can still be sent. Redaction is limited. Setup follows
+report test, explicit enablement, then separate optional native-search care qualification.
+Independent visual review and Owner preview approval cover the expanded Keeper Settings change;
+the focused candidate uses only the three intended expanded snapshots (320, 390 and 1280 px).
+Exact integrated CI and source merge are pending. No release, public-launch candidate or deployment
+is authorized by this milestone.
+
+The timeout correction is already source-merged in #1116 at `24ebcb64`; deployment of that
+correction is not verified. The last verified installation evidence above remains 3.16.27.
+Issue #1049 remains open for a separate Owner read-only smoke of an existing saved Report and manual
+Care Profile, and for live care qualification under separate approval and fresh consent. The
+provider retry, unsaved Chahoua trial and KA-03 remain held; no live requests or operations occurred.
