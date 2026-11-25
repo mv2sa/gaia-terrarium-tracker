@@ -90,6 +90,22 @@ changes to source, dependencies, policy, toolchain, environment or comparison ba
 Component drift diagnostics identify the changed class without exposing raw environment values.
 Never fix a mismatch by editing a receipt, skipping a check or pretending focused coverage is full.
 
+Within the same checkout and evidence scope, serialize gate execution, receipt verification,
+inspection, review packaging and source mutations: even an inspection can acquire admission locks.
+Independent read-only review can proceed in parallel if it neither invokes those operations nor changes
+the candidate. Keep one handoff owner and wait for each native completion before starting the next
+dependent action. Check both the exit status and terminal result of every command, including each
+command in a chain; a later success cannot erase an earlier refusal.
+
+Allow the native operation's own time budget to finish rather than imposing a short shell-wrapper
+timeout; use a completion event where the execution environment supports one. Preserve native
+deadlines, cancellation and safety stops. A wrapper timeout is not proof of native termination or
+absence of a remote effect. Stop dependent work and use the observational paths below rather than
+replaying. Capture any necessary diagnostics privately and retain only sanitized evidence.
+A generic receipt refusal does not establish expiry, drift or contention. Preserve the refusal and
+check the candidate and evidence identities, lifetime and operation ownership before attributing a
+cause. A later pass alone does not explain the earlier failure.
+
 ## Source handoff
 
 Create a caller-owned mode-0700 artifact directory. Rich inputs are bounded, caller-owned,
@@ -137,6 +153,22 @@ and exclusively writes the artifact, descriptor and capture provenance. It canno
 or Owner acknowledgment, or rebind an old review to a new head. Unsafe or substituted outputs are never
 deleted during rollback; uncertain cleanup is reported. See executable help for input fields.
 
+Request review only after the final pin and acceptance identity are known. Retrieve the actual
+completed review message through the review system's supported interface, verifying its completion,
+real session/message IDs and exact bindings; a partial response or earlier review is not terminal
+approval. Export only the review text and required identifiers, not reasoning, tool payloads or
+unrelated conversation. Verify complete output before packaging and keep any transient capture private.
+
+The terminal export has exactly `version`, `kind`, `sessionId`, `messageId`, `role`, `state` and
+`text`: use version `1`, kind `terminal-review-message`, role `assistant` and state `completed`.
+The text is the reviewer's original structured JSON report, not a rewritten summary; its exact fields
+are `verdict`, `head`, `tree`, `baseOid`, `fingerprint`, `runId`, `findings` and `report`. Packaging
+requires `approve`, an empty findings array and a nonempty report. Resolve the operator from the authenticated
+source account and the author from the PR's actual author login, rather than display names. The
+reviewer identity and session must each differ from both operator and author counterparts; the
+reviewer session must match the exported message. Do not print credentials while establishing identity.
+These caller-provided identities remain attested provenance, not cryptographic authentication.
+
 PR titles accept no line ending or one terminal LF/CRLF. Body bytes are preserved. Closing directives
 need an explicit private `--issue-disposition` record: `{close:[references],keepOpen:[references]}`.
 Unqualified references bind to the current repository. `Do not close #983` still contains a closing
@@ -175,6 +207,9 @@ do not remove entries, start from an alternate store, or repeat a refused write 
 qualified retention can prove and why an already-full store needs a separately reviewed cutover.
 Use the read-only `source status` capacity snapshot before starting delivery. Budget the remaining
 steps plus the protected two-slot margin in both stores; a snapshot does not reserve those slots.
+At low capacity, do not start competing delivery sequences. Coordinate one owner for the selected
+sequence without interrupting active writers; recheck at each boundary because the snapshot does
+not reserve capacity.
 
 Commands remain foreground and cancellable. Supervision covers admitted detached snapshot groups,
 including those launched through Git's pre-push hook. Cancellation stops owned local execution; it
@@ -219,6 +254,11 @@ Worktrees share `origin/master`; a fetch elsewhere is not an originating-checkou
 Export derives its accepted base from genuine native records and exact merge proof, not a public
 override. Forward tracking-ref movement may remain eligible, but a changed candidate/toolset/branch,
 reboot, receipt replacement or expiry still refuses. Preserve the original evidence through handoff.
+Verify the attributable merge result, tree and sole parent/base, not merely the successful request.
+The [handoff contract](../features/delivery-qualification-handoff.md#immutable-merge-objects)
+requires local corroboration of the exact immutable squash object; missing objects are not permission
+to omit that check. Complete the native handoff or supported manual export before retiring the
+qualified context, and preserve unresolved outcomes for reconciliation rather than retrying merge.
 
 The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64. Use the
 returned evidence ID explicitly on each administrative `source push/pr/merge` and `artifact

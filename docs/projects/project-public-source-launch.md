@@ -3,10 +3,10 @@ project: "Public Source Launch"
 description: "Least-intrusive public repository preparation while private development continues."
 status: paused
 availability: "not-applicable"
-availability_note: "Disposable onboarding and export rehearsal verified. Final-candidate privacy, rights and reporting checks remain open."
-current: "PUB-04 contributor guidance, clean install and scoped export rehearsal verified; final candidate and publication remain held."
-next: "Keep private development active; resolve remaining findings and verify reporting before qualifying the final export."
-updated: "2026-11-21"
+availability_note: "Historical scoped rehearsals do not clear the current clean-host proof or final-candidate holds."
+current: "#1067 delivery guidance approved; #1123 install guidance updated, with isolated browser proof still open."
+next: "Complete #1123 isolated clean-host proof; resolve #1122 privacy, rights and reporting holds before final export qualification."
+updated: "2026-11-24"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -1258,3 +1258,17 @@ The Owner authorized rebasing, CI and delivery of this candidate to the existing
 This is not an upload to the proposed public home. Before any public upload, verify the private
 reporting channel, resolve remaining source and rights findings, and qualify the exact final export.
 Neither the offline rehearsal nor the install proof is a full CI receipt.
+
+## PUB-04 private source preparation — 2026-11-24
+
+The repository-owned delivery guidance for #1067 passed independent review. The synthetic,
+configuration-only check for #1123 exited 0 before and after restoring the private cache directory;
+wrong cache mode and missing cache each exited 1. No dedicated Docker daemon
+was available, and no build was approved in this slice. Resident-note persistence and report download
+have not been independently rehearsed on an isolated clean host; #1123 remains open for that browser
+proof. The earlier scoped install and offline export are historical evidence, not proof of these
+stronger criteria or the current candidate.
+
+Issue #1122 remains held for retained-history, privacy, media and rights dispositions and private reporting
+verification. No new export or target write occurred; this preparation does not clear a final public
+candidate, establish reporting availability, or authorize publication or deployment.

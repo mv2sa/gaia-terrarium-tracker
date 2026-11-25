@@ -5,13 +5,17 @@ This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera 
 ## Prerequisites
 
 - Docker Engine with the Docker Compose v2 plugin, version 2.24.0 or later.
-- Node.js 22 and npm on the host for the `npm run deploy:app` preflight and startup helper. You do not
-  need to run `npm install` on the host for this Compose path; the image build installs its own
-  runtime dependencies. The [controlled test toolset](agent/validation-evidence.md) is separate.
-- A fresh checkout of this repository for a first install.
+- Node.js 22 and npm on the host for the `npm run deploy:app` preflight and startup helper. You do
+  not need `npm install` on the host for this Compose path; the image build installs its own runtime
+  dependencies. The separate [controlled test toolset](agent/validation-evidence.md) uses Node
+  22.22.1; that tested version is not a separate install minimum.
+- A fresh checkout on a disposable Linux Docker host or VM, with a non-root user able to use Docker.
+  Image building requires network access to public image and package sources.
 - A browser on the same trusted LAN/Tailscale/private network.
 
-Do not expose the app directly to the public internet. Use LAN-only access, Tailscale, or a reverse proxy you control.
+The default port is published on host interfaces, not just loopback. Use a trusted private network
+and firewall; do not expose the app directly to the public internet. Docker access grants powerful
+host privileges. Use LAN-only access, Tailscale, or a reverse proxy you control.
 
 ## Quick start
 
@@ -32,7 +36,6 @@ Edit `.env` and review at least:
 | --- | --- | --- |
 | `PORT` | `3003` | Change only if another local service already uses the port. |
 | `TZ` | `Etc/UTC` | Set to your local timezone, for example `America/New_York`. |
-| `APP_PASSWORD` / `SETUP_TOKEN` | `change-me` | Replace with local-only values; Local Auth persists its generated setup token under `NOTES_DIR`. |
 | `TERRARIUM_UID` / `TERRARIUM_GID` | `0` / `0` | For this disposable Linux rehearsal, set your numeric IDs from `id -u` and `id -g` and set both staging paths below. Matching the host IDs alone is insufficient. |
 | `NOTES_HOST_DIR` | `./data/notes` | Keep project-local for a first install. |
 | `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
@@ -43,6 +46,8 @@ Edit `.env` and review at least:
 
 Keep the development image settings, leave `PI_API_URL` and SMTP credentials blank, and do not
 configure camera, sensor, or AI provider access.
+Local Auth generates its setup token under `NOTES_DIR`; create the Owner password in the browser,
+not in `.env`.
 
 In this fresh, disposable development container, the default backup staging directories are
 image-owned, not owned by your host UID. Set both paths in `.env` so the app can create its own
@@ -70,6 +75,9 @@ directories from the fresh checkout:
 The [timelapse quality cache directory](#timelapse-quality-cache) must be canonical, owned by the
 configured IDs, and mode `0700`. If a path is not private or local to this rehearsal, stop rather
 than changing the permissions of another installation's files.
+Check `stat -c '%u:%g %a' data/media-quality-cache` against `id -u` and `id -g`; a pre-existing
+directory is not fixed by `mkdir -p`. Stop if ownership or mode differs. This recipe assumes no
+user-namespace remapping; other Docker ownership mappings need separate host-specific preparation.
 
 Run the configuration check before starting the app:
 
@@ -90,10 +98,50 @@ records, sensor evidence and [deterministic Reports](features/reports-workspace.
 image-analysis, report and care-generation pipelines are retired;
 [optional AI review](features/keeper-ai-review.md) is a separate, bounded, on-demand capability.
 
-For the rehearsal, confirm that `/api/version` responds, complete setup with a throwaway terrarium
-and no optional integrations, then record and reload a synthetic observation. A successful render,
-image build, or version response on its own does not verify this workflow. When done, stop only
-the disposable project and discard only its synthetic data; do not prune shared Docker state.
+### Synthetic manual-only rehearsal
+
+This is a procedure to run, not a claim of a new successful rehearsal. Use only invented data and
+local throwaway account values; do not copy real records, credentials or photos. Do not use Arcadia,
+hardware, email, AI review, or external integrations for this check.
+For a scheduled rehearsal, record `node --version`, `npm --version`, `docker version` and
+`docker compose version` with the outcome; these commands do not themselves prove an install.
+Use a browser in the same time zone as the installation (`TZ` in `.env`, `Etc/UTC` by default).
+
+1. Confirm `http://localhost:3003/api/version` responds. At first visit, read the locally generated
+   token using the [Local Auth command](#local-auth-setup-token). Enter **Setup token**, **Admin
+   username**, **Email** (for example `keeper@example.com`), **Password** (at least 12 characters)
+   and **Confirm password**. Select **Continue**. Keep the password and token private.
+2. In **Welcome — Set Up Your First Terrarium**, enter `Synthetic enclosure` for **Terrarium
+   Name**, leave **Has camera (image history & timelapse)** and **Has sensors (climate telemetry)**
+   off, and select **Next**. Keep **This enclosure has an active resident** on. Enter `Synthetic
+   species` for **Resident Species** and `Synthetic resident` for **Resident Name**, then select **Next**.
+   Leave the optional care sheet empty and select **Create Terrarium**.
+3. After creation, record the installation's calendar date: run `TZ=Etc/UTC date +%F` on the host,
+   substituting your configured `TZ` if different. Select the synthetic enclosure in the header.
+   In **Timeline**, choose that date in the shared day picker and open **Caretaker Log**.
+   Select `Synthetic resident` under **Note for**, enter `Synthetic resident rehearsal note`, and
+   select **Save Note**. Confirm **Note saved for Synthetic resident.** and that the log closes.
+   Refresh, check the enclosure and date, then reopen
+   **Caretaker Log** and reselect the resident to verify the exact saved text. Select **Close**.
+4. Reopen **Caretaker Log** for the same date, select **Enclosure** under **Note for**, and save
+   `Synthetic general rehearsal note` with **Save Note**. Confirm **Caretaker note saved.** and
+   that the log closes. Refresh, verify the enclosure and date, then reopen the log with **Enclosure**
+   selected and verify the exact general note. Select **Close** before opening **Reports**.
+5. Open **Reports**, confirm the selected enclosure, keep **Notes** selected under **Include
+   sections**, and choose **Custom date range** under **Timeframe**. Set **Start date** and **End date**
+   to the date used for both notes. Select **Generate report** and wait for the saved report, up to
+   the 20-minute client deadline. Refresh and use **Reload saved report** if needed; confirm the
+   saved result returns without generating again. Select **Download Markdown
+   (.md)**, open the downloaded file locally, and verify it is nonempty, identifies the synthetic
+   enclosure and the selected date and time zone, and contains `Synthetic general rehearsal note`
+   under caretaker logs. Reports include general caretaker notes, not resident notes; verify the latter
+   separately as above. A version response, empty report or download prompt alone is not proof.
+6. If any step fails or exceeds its deadline, record the failure without claiming success or
+   automatically retrying generation. When finished, from this same disposable checkout run
+   `docker compose down`. Delete only the
+   synthetic checkout's `.env`, its `data/` directories, and the downloaded synthetic report after
+   checking their identity and ownership. Do not delete an existing installation's files or prune
+   shared Docker state. Container `/tmp` staging is disposable; no durable backup is implied.
 
 ## Data locations
 
@@ -110,8 +158,11 @@ The default Compose setup stores private app data in gitignored project-local fo
 
 The repository ignores `./data/` and `.env` so real animal records, photos, reports, and secrets are not committed or copied into Docker images by the default flow.
 
-Before the first non-root Docker deployment, pre-create every bind source—including
-`RESIDENT_PROFILE_AUTHORITY_HOST_DIR`—and chown it to `TERRARIUM_UID:TERRARIUM_GID`. If custom host
+Before a non-root Docker deployment, pre-create every bind source—including
+`RESIDENT_PROFILE_AUTHORITY_HOST_DIR`—with ownership matching `TERRARIUM_UID:TERRARIUM_GID`.
+Directories newly created by that host user in the rehearsal above need no `chown` or root action.
+For an existing or custom deployment, arrange ownership separately without changing another
+installation's files. If custom host
 or container paths are used, the profile-authority root must not equal, contain, or sit inside any
 notes, demo, camera, generated-media, sensor-authority, upload, replay, report, export, or restore
 staging root. Mixed absolute and relative host paths require
@@ -329,10 +380,11 @@ credential state can be inspected safely.
 
 ## Image execution modes
 
-Checkout-based installs keep the development values from `.env.example` and continue to use:
+Checkout-based installs keep the development values from `.env.example` and use the guarded
+startup path after preparing the directories above:
 
 ```bash
-docker compose up -d --build
+npm run deploy:app
 ```
 
 `TERRARIUM_IMAGE_MODE=development` builds target `development` with the temporary root-compatible
