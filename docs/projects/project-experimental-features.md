@@ -3,13 +3,36 @@ project: "Experimental Features"
 description: "Default-off, install-wide visibility for unproven features."
 status: active
 availability: "current"
-availability_note: "The default-off master switch is merged; independent switches and #1110 are in one combined qualification candidate."
-current: "The combined feature candidate is rebased onto the merged native CI fix; approved application and visual bytes are unchanged."
-next: "Pass exact full CI and independent source review, then merge and prepare the reviewed app-only rollout."
-updated: "2026-11-20"
+availability_note: "Independent Keeper AI and Backup & Restore switches and the initial archive action alignment are source-merged in PR #1119."
+current: "Owner approved both synthetic UI previews for #1127 and #1128; independent source review and focused verification are complete."
+next: "Lead runs exact integrated CI and merges the reviewed #1127/#1128 source follow-up if green; no deployment is planned."
+updated: "2026-11-24"
 ---
 
 # Project Experimental Features
+
+## Source-only UI follow-up (#1127 and #1128, 2026-11-24)
+
+PR #1119 (`8e6b6237`) already merged the independent switches and initial archived-resident action
+alignment. For this follow-up, independent source review and focused verification are complete, and
+the Owner approved both synthetic screenshot previews. Archived cards show the reason and dates
+before the equal-sized actions; the visible and accessible switch label is exactly **Backup & Restore**.
+
+The Lead's split checks passed 27/27 browser cases and 41 Vitest cases. Browser evidence includes
+visible focus, Tab order, Enter activation and focus return for all four archived-card actions at
+desktop and narrow viewports, including 200% text. After the label amendment, 34 Vitest cases and
+both targeted browser cases passed. Exact integrated CI and merge remain pending. This is source
+delivery only: no deployment is planned, and all existing operational holds remain in force.
+
+**#1088 disposition:** The existing merged implementation is sufficient for source closure, not
+live-installation acceptance. In `public/app/features/experimental-features.js`, `renderSurfaces`
+passes the independent `keeper_ai` decision to `paintSurface` for Keeper AI setup and Reports review.
+Off hides new entry points while preserving already-started work; `ready` in
+`public/app/features/residents/keeper-care.js` requires the same flag for new care actions.
+`expectSurfaces` in `tests/smoke/experimental-features.spec.js` checks both Off and Keeper Off /
+Backup On: setup and review are hidden, no Keeper AI requests are made, and deterministic Reports
+remain visible. The Off case in `tests/frontend/keeper-ai-care-profiles.vitest.js` also verifies no
+provider status read. No new gate was implemented and no remote issue state was changed.
 
 ## Independent switches follow-up (2026-11-19)
 

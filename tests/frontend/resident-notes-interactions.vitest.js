@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setup, history, item, response, el, edit, click, ready, deferred } from './notes-fixture.js';
 import { renderResidentRoster, init as initRoster } from '../../public/app/features/residents/roster.js';
+import { appState } from '../../public/app/app-state.js';
 import { escapeHtml } from '../../public/app/domain/html-escape.js';
 import { invalidateEvidenceViews } from '../../public/app/features/evidence/paging.js';
 import { loadApp } from './helpers/load-app.js';
@@ -18,12 +19,17 @@ async function bind(ctx) {
   listener = spy.mock.calls.find(([type]) => type === 'click')[1]; spy.mockRestore();
 }
 
-it('active and archived cards place one resident-named Notes action below Weight history and keep Archive last', () => {
+it.each([false, true])('keeps active actions in order and archived actions after the reason (Demo: %s)', demoMode => {
   document.body.innerHTML = '<div id="resident-roster"></div><section id="resident-roster-archived-section"><div id="resident-roster-archived"></div></section>';
   initRoster({ deps: { escapeHtml, escapeAttr: escapeHtml }, actions: {} });
-  renderResidentRoster({ context_epoch: 'a'.repeat(64), primary_resident_id: 'fern', care_profiles: [], residents: [
-    { id: 'fern', name: 'Fern <img>', species: 'Synthetic', active: true }, { id: 'moss', name: 'Moss', species: 'Synthetic', active: false }
-  ] });
+  const previousDemoMode = appState.demoModeActive;
+  try {
+    appState.demoModeActive = demoMode;
+    renderResidentRoster({ context_epoch: 'a'.repeat(64), primary_resident_id: 'fern', care_profiles: [], residents: [
+      { id: 'fern', name: 'Fern <img>', species: 'Synthetic', active: true },
+      { id: 'moss', name: 'Moss', species: 'Synthetic', active: false, archive_reason: 'rehomed', departure_date: '2026-01-04' }
+    ] });
+  } finally { appState.demoModeActive = previousDemoMode; }
   const active = document.querySelector('#resident-roster .resident-card'), archived = document.querySelector('#resident-roster-archived .resident-card');
   for (const card of [active, archived]) {
     const weight = card.querySelector('[data-resident-weights]'), notes = card.querySelector('[data-resident-notes]');
@@ -32,6 +38,12 @@ it('active and archived cards place one resident-named Notes action below Weight
   }
   expect(active.querySelector('.resident-card-actions').lastElementChild.matches('.resident-archive')).toBe(true);
   expect(active.querySelector('[data-resident-notes]').dataset.residentNotes).toBe('fern'); expect(active.querySelector('img')).toBeNull();
+  const reason = archived.querySelector('.resident-card-header + .section-desc');
+  expect(reason.textContent).toBe('Reason: Rehomed · 2026-01-04');
+  expect(reason.nextElementSibling.matches('.resident-archived-actions')).toBe(true);
+  expect(Array.from(reason.nextElementSibling.children, button => button.getAttribute('aria-label'))).toEqual([
+    ...(demoMode ? [] : ['Legacy profile for Moss']), 'Reactivate Moss', 'Measurements for archived resident Moss', 'Notes for Moss'
+  ]);
   expect(archived.querySelector('[data-resident-notes]').dataset.archived).toBe('true');
 });
 

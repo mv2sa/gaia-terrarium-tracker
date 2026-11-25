@@ -46,6 +46,30 @@ describe('installation-wide experimental switches', () => {
     expect(ctx.actions.syncExperimentalKeeperAvailability).toHaveBeenCalledWith(keeper);
   });
 
+  it('uses the short subtitle and keeps each live region mounted without adding an Off helper box', async () => {
+    const { fetch, load } = fixture();
+    fetch.mockResolvedValue(decision(false, false));
+    const card = byId('experimental-features-section');
+    expect(card.querySelector('.section-desc').textContent).toBe('Show or hide each feature across this installation.');
+    const rows = [ui('keeper-ai'), ui('blue-whale')];
+    const loaded = load();
+    for (const { enabled, status } of rows) {
+      expect(status.textContent).toBe('Checking saved setting…');
+      expect(status.classList.contains('visually-hidden')).toBe(false);
+      expect(status.getAttribute('role')).toBe('status');
+      expect(enabled.getAttribute('aria-describedby')).toBe(status.id);
+    }
+    await loaded;
+    for (const { enabled, status } of rows) {
+      expect(enabled.closest('.experimental-features-control').lastElementChild).toBe(status);
+      expect(status.dataset.state).toBe('off');
+      expect(status.textContent).toBe('');
+      expect(status.classList.contains('visually-hidden')).toBe(true);
+      expect(status.hidden).toBe(false);
+      expect(status.getAttribute('role')).toBe('status');
+    }
+  });
+
   it('fails closed for missing state or unknown keys and does not inherit a sibling opt-in', () => {
     const { ctx, fetch } = fixture();
     expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
@@ -69,6 +93,7 @@ describe('installation-wide experimental switches', () => {
     keeper.enabled.click();
     expect(keeper.enabled.checked).toBe(false);
     expect(keeper.status.textContent).toBe('Saving…');
+    expect(keeper.status.classList.contains('visually-hidden')).toBe(false);
     expect(keeper.enabled.getAttribute('aria-busy')).toBe('true');
     expect(backup.enabled.checked).toBe(true);
     expect(backup.enabled.getAttribute('aria-busy')).toBe('false');
@@ -164,6 +189,7 @@ describe('installation-wide experimental switches', () => {
     keeper.enabled.click();
     await vi.waitFor(() => expect(keeper.status.textContent).toBe('Couldn’t confirm the change. Reload to check.'));
     expect(keeper.status.dataset.state).toBe('error');
+    expect(keeper.status.classList.contains('visually-hidden')).toBe(false);
     expect(keeper.enabled.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(keeper.enabled);
     expect(byId('experimental-features-section').querySelectorAll('button')).toHaveLength(0);

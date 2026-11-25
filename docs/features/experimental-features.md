@@ -10,7 +10,7 @@ verification and deployment. The initial implementation is not authority to chan
   install-wide switches. Only the Owner can change them. Each saves separately and remains
   discoverable while off; there is no master switch.
 - **Keeper AI** (`keeper_ai`) controls provider setup, Reports review and care research/comparison.
-  **Backup & Restore (Blue Whale)** (`blue_whale`) controls all Backup & Restore entry points,
+  **Backup & Restore** (`blue_whale`) controls all Backup & Restore entry points,
   including destination controls and protected archived-resident export/restore. It does not
   control Blue Whale offline tooling or operational holds.
 - Missing state defaults both off. Unknown or unreadable decisions fail closed for new actions;
@@ -24,6 +24,10 @@ verification and deployment. The initial implementation is not authority to chan
   not strand an active operation, discard a draft or falsely report that a request was cancelled.
 - Future features, including smart power plugs and notifications, start behind the same small shared
   mechanism. Graduation requires an explicit classification change; no alternate flag framework.
+
+The switch card reads “Show or hide each feature across this installation.” A confirmed Off row
+shows its switch and Off state without helper copy or reserved helper space. Checking, saving and
+unresolved feedback stay visible and accessible; recovery notices stay with the affected feature.
 
 Experimental markers should be discreet, compact inline labels rather than control-sized pills.
 Keep the label readable and accessible; reducing a noninteractive marker must not reduce the touch

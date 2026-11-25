@@ -246,31 +246,30 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
   });
 }
 
-async function residentCardGeometry(card) {
-  return card.evaluate(node => {
+async function residentCardGeometry(card, selectors) {
+  return card.evaluate((node, selectors) => {
     const box = selector => {
-      const { left, right, top, bottom, width, height } = node.querySelector(selector).getBoundingClientRect();
-      return { left, right, top, bottom, width, height };
+      const element = selector ? node.querySelector(selector) : node;
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height, overflowX: element.scrollWidth - element.clientWidth, overflowY: element.scrollHeight - element.clientHeight };
     };
-    const header = node.querySelector('.resident-card-header');
-    return {
-      measurements: box('[data-resident-weights]'), notes: box('[data-resident-notes]'),
-      archive: node.querySelector('.resident-archive') ? box('.resident-archive') : null,
-      content: box('.resident-card-header'), headerOverflow: header.scrollWidth - header.clientWidth
-    };
-  });
+    return Object.fromEntries(Object.entries(selectors).map(([field, selector]) => [field, box(selector)]));
+  }, selectors);
 }
 
-for (const [width, height, textScale] of [[390, 844, 1], [390, 844, 2], [768, 1024, 1], [1280, 900, 1]]) {
-  test(`archived resident actions match the active layout at ${width}px and ${textScale * 100}% text`, async ({}, info) => {
+const historyActions = { measurements: '[data-resident-weights]', notes: '[data-resident-notes]' };
+for (const [width, height, textScale] of [[1280, 900, 1], [1280, 900, 2], [768, 1024, 1], [390, 844, 1], [390, 844, 2], [320, 760, 1], [320, 760, 2]]) {
+  test(`archived resident shows its reason before equal actions at ${width}px and ${textScale * 100}% text`, async ({}, info) => {
     const id = 'willow', name = 'Willow of the Silver Fern and Moss Hollow';
+    const species = 'Luminiverdianafruticosaargentissimamontanum synthetic morph';
+    const departure = '2026-01-04';
     const epoch = async () => (await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json()).data.context_epoch;
     const created = await context.request.post(`/api/residents?terrarium=${terrarium}`, { data: {
-      operation_id: randomUUID(), expected_context_epoch: await epoch(), resident: { id, name, species: 'Synthetic species' }, arrival_date: date
+      operation_id: randomUUID(), expected_context_epoch: await epoch(), resident: { id, name, species }, arrival_date: date
     } });
     expect(created.ok(), await created.text()).toBe(true);
     const archived = await context.request.post(`/api/residents/${id}/archive?terrarium=${terrarium}`, { data: {
-      operation_id: randomUUID(), expected_context_epoch: await epoch(), reason: 'rehomed', departure_date: '2026-01-04'
+      operation_id: randomUUID(), expected_context_epoch: await epoch(), reason: 'rehomed', departure_date: departure
     } });
     expect(archived.ok(), await archived.text()).toBe(true);
 
@@ -284,29 +283,23 @@ for (const [width, height, textScale] of [[390, 844, 1], [390, 844, 2], [768, 10
     const activeCard = page.locator('#resident-roster .resident-card[data-resident-id="fern"]');
     const archivedCard = page.locator(`#resident-roster-archived .resident-card[data-resident-id="${id}"]`);
     const archivedHeader = archivedCard.locator('.resident-card-header');
-    await expect(archivedHeader.locator('.resident-card-title')).toContainText(name);
-    await expect(archivedHeader.getByRole('button', { name: 'Legacy profile' })).toBeVisible();
-    await expect(archivedHeader.getByRole('button', { name: 'Reactivate' })).toBeVisible();
+    await expect(archivedHeader.locator('.resident-card-title')).toHaveText(`${name} (${species})`);
+    await expect(archivedCard.locator('.resident-card-header + .section-desc')).toHaveText(`Reason: Rehomed · ${date} → ${departure}`);
+    const group = archivedCard.locator('.section-desc + .resident-archived-actions');
+    await expect(group.getByRole('button')).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
-    const active = await residentCardGeometry(activeCard);
-    const history = await residentCardGeometry(archivedCard);
+    const active = await residentCardGeometry(activeCard, { ...historyActions, archive: '.resident-archive', content: '.resident-card-header' });
+    const history = await residentCardGeometry(archivedCard, {
+      card: null, header: '.resident-card-header', title: '.resident-card-title', reason: '.section-desc', group: '.resident-archived-actions',
+      legacy: '.resident-legacy-profile', reactivate: '.resident-reactivate', ...historyActions
+    });
     await info.attach('resident-card-geometry', { body: JSON.stringify({ width, textScale, active, archived: history }), contentType: 'application/json' });
 
-    for (const action of ['measurements', 'notes']) {
-      expect(history[action].width, `archived ${action} width`).toBeCloseTo(active[action].width, 1);
-      expect(history[action].left, `archived ${action} alignment`).toBeCloseTo(active[action].left, 1);
-      expect(history[action].height, `archived ${action} target height`).toBeGreaterThanOrEqual(44);
-      expect(history[action].width, `archived ${action} target width`).toBeGreaterThanOrEqual(44);
-    }
-    const activeGap = active.notes.top - active.measurements.bottom;
-    expect(activeGap).toBeGreaterThan(0);
-    expect(history.notes.top - history.measurements.bottom, 'archived action gap').toBeCloseTo(activeGap, 1);
-    expect(history.headerOverflow, 'long archived name and header controls fit').toBeLessThanOrEqual(0);
+    expect(active.notes.top - active.measurements.bottom).toBeGreaterThan(0);
+    expect(active.notes.left).toBeCloseTo(active.measurements.left, 1);
     if (width <= 600) {
-      for (const card of [history, active]) {
-        expect(card.measurements.width).toBeCloseTo(card.content.width, 1);
-        expect(card.notes.width).toBeCloseTo(card.content.width, 1);
-      }
+      expect(active.measurements.width).toBeCloseTo(active.content.width, 1);
+      expect(active.notes.width).toBeCloseTo(active.content.width, 1);
       expect(active.archive.width).toBeCloseTo(active.content.width, 1);
       expect(active.archive.top).toBeGreaterThan(active.notes.bottom);
     } else {
@@ -315,19 +308,67 @@ for (const [width, height, textScale] of [[390, 844, 1], [390, 844, 2], [768, 10
       expect(active.archive.right).toBeCloseTo(active.content.right, 1);
     }
 
-    const measurements = archivedCard.getByRole('button', { name: `Measurements for archived resident ${name}`, exact: true });
-    const notes = archivedCard.getByRole('button', { name: `Notes for ${name}`, exact: true });
-    await measurements.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#weight-title')).toHaveText(`Measurements: ${name}`);
-    await page.keyboard.press('Escape');
-    await expect(measurements).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(notes).toBeFocused();
-    await expect(notes).toHaveCSS('outline-style', 'solid');
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#notes-title')).toHaveText(`Notes: ${name}`);
-    await page.keyboard.press('Escape');
-    await expect(notes).toBeFocused();
+    expect(history.reason.top).toBeGreaterThanOrEqual(history.header.bottom);
+    expect(history.group.top).toBeGreaterThan(history.reason.bottom);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const [part, box] of Object.entries(history)) {
+      expect(box.overflowX, `${part} fits horizontally`).toBeLessThanOrEqual(0);
+      expect(box.overflowY, `${part} is not clipped vertically`).toBeLessThanOrEqual(1);
+    }
+
+    const buttons = [history.legacy, history.reactivate, history.measurements, history.notes];
+    const gap = await group.evaluate(node => parseFloat(getComputedStyle(node).gap));
+    expect(gap).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button.width).toBeGreaterThanOrEqual(44);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+      expect(button.width).toBeCloseTo(buttons[0].width, 1);
+      expect(button.height).toBeCloseTo(buttons[0].height, 1);
+      expect(button.left).toBeGreaterThanOrEqual(history.card.left);
+      expect(button.right).toBeLessThanOrEqual(history.card.right);
+    }
+    for (let i = 1; i < buttons.length; i++) {
+      const previous = buttons[i - 1];
+      const button = buttons[i];
+      const separation = button.top === previous.top ? button.left - previous.right : button.top - previous.bottom;
+      expect(separation, `gap before action ${i + 1}`).toBeCloseTo(gap, 1);
+    }
+
+    if ((textScale === 1 && [1280, 390].includes(width)) || (textScale === 2 && width === 320)) {
+      const label = `archived-resident-card-${width}px-${textScale * 100}pct`;
+      const reviewPath = info.outputPath(`${label}.png`);
+      // Element screenshots scroll the card past the sticky header; keep that chrome out of the card crop.
+      const header = page.locator('.app-header');
+      const visibility = await header.evaluate(node => {
+        const previous = [node.style.visibility, node.style.getPropertyPriority('visibility')];
+        node.style.setProperty('visibility', 'hidden', 'important');
+        return previous;
+      });
+      try { await archivedCard.screenshot({ path: reviewPath, animations: 'disabled' }); }
+      finally { await header.evaluate((node, [value, priority]) => node.style.setProperty('visibility', value, priority), visibility); }
+      await info.attach(label, { path: reviewPath, contentType: 'image/png' });
+    }
+
+    await activeCard.locator('.resident-archive').focus();
+    for (const [label, titleSelector, title] of [
+      [`Legacy profile for ${name}`, '#legacy-profile-modal-title', `Legacy profile — ${name}`],
+      [`Reactivate ${name}`, '#resident-lifecycle-modal-title', `Reactivate ${name}`],
+      [`Measurements for archived resident ${name}`, '#weight-title', `Measurements: ${name}`],
+      [`Notes for ${name}`, '#notes-title', `Notes: ${name}`]
+    ]) {
+      const action = group.getByRole('button', { name: label, exact: true });
+      await page.keyboard.press('Tab');
+      await expect(action).toBeFocused();
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect(action).toHaveCSS('outline-style', 'solid');
+      await expect(action).toHaveCSS('outline-width', '2px');
+      await page.keyboard.press('Enter');
+      const heading = page.locator(titleSelector);
+      await expect(heading).toBeVisible();
+      await expect(heading).toHaveText(title);
+      await page.keyboard.press('Escape');
+      await expect(heading).toBeHidden();
+      await expect(action).toBeFocused();
+    }
   });
 }

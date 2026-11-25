@@ -199,21 +199,24 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
       expect(cards).toHaveLength(2);
       expect(cards[0].textContent).toContain('Reason: Rehomed');
       expect(cards[0].textContent).toContain('2025-01-01 \u2192 2026-01-10');
-      expect(cards[0].querySelector('.resident-reactivate').dataset.residentLifecycleId).toBe('mango');
       expect(cards[1].textContent).toContain('Reason not recorded');
       for (const [index, [id, name]] of [['mango', 'Mango'], ['legacy', 'Legacy']].entries()) {
         const card = cards[index];
-        const actions = card.querySelector(':scope > .resident-card-actions');
-        const [measurements, notes] = actions.children;
-        expect(actions.children).toHaveLength(2);
+        const actions = card.querySelector(':scope > .resident-card-header + .section-desc + .resident-archived-actions');
+        expect(actions.children).toHaveLength(4);
+        const [legacy, reactivate, measurements, notes] = actions.children;
+        expect(legacy.matches('.resident-legacy-profile')).toBe(true);
+        expect(legacy.dataset.residentLifecycleId).toBe(id);
+        expect(legacy.getAttribute('aria-label')).toBe(`Legacy profile for ${name}`);
+        expect(reactivate.matches('.resident-reactivate')).toBe(true);
+        expect(reactivate.dataset.residentLifecycleId).toBe(id);
+        expect(reactivate.getAttribute('aria-label')).toBe(`Reactivate ${name}`);
         expect(measurements.dataset.residentWeights).toBe(id);
         expect(measurements.getAttribute('aria-label')).toBe(`Measurements for archived resident ${name}`);
         expect(notes.dataset.residentNotes).toBe(id);
         expect(notes.getAttribute('aria-label')).toBe(`Notes for ${name}`);
         expect([measurements, notes].every(button => button.dataset.archived === 'true' && button.dataset.residentName === name)).toBe(true);
         expect(card.querySelector('.resident-archive')).toBeNull();
-        expect(card.querySelector('.resident-card-header .resident-legacy-profile').dataset.residentLifecycleId).toBe(id);
-        expect(card.querySelector('.resident-card-header .resident-reactivate').dataset.residentLifecycleId).toBe(id);
       }
     });
 

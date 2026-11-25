@@ -13,6 +13,7 @@ function resetExperimentalState() {
 const FLAGS = '/api/experimental-features';
 const SETTINGS = '/?tab=tab-settings&settings=setup-hardware&section=experimental-features-section';
 const DATA_SUPPORT = '/?tab=tab-settings&settings=data-support';
+const BACKUP_LABEL = 'Backup & Restore';
 const pathOf = request => new URL(request.url()).pathname;
 
 function experimentalRequests(requests, feature) {
@@ -84,7 +85,7 @@ async function open(page, url) {
 function getSwitches(page) {
   return {
     keeper: page.getByRole('switch', { name: 'Keeper AI', exact: true }),
-    backup: page.getByRole('switch', { name: 'Backup & Restore (Blue Whale)', exact: true })
+    backup: page.getByRole('switch', { name: BACKUP_LABEL, exact: true })
   };
 }
 
@@ -92,6 +93,7 @@ async function expectPair(page, keeper_ai, blue_whale) {
   const { keeper, backup } = getSwitches(page);
   await expect(keeper).toHaveAttribute('id', 'experimental-keeper-ai-enabled');
   await expect(backup).toHaveAttribute('id', 'experimental-blue-whale-enabled');
+  await expect(page.locator('#experimental-blue-whale-label')).toHaveText(BACKUP_LABEL);
   await expect(keeper).toBeEnabled();
   await expect(backup).toBeEnabled();
   await expect(keeper).toBeChecked({ checked: keeper_ai });
@@ -136,11 +138,36 @@ async function expectFit(page) {
   }
 }
 
+async function expectCompactOffRows(page, count) {
+  const card = page.locator('#experimental-features-section');
+  await expect(card.locator('.section-desc')).toHaveText('Show or hide each feature across this installation.');
+  await expect(card).not.toContainText('New experimental entry points stay hidden.');
+  const status = card.locator('.experimental-features-status[data-state="off"]');
+  await expect(status).toHaveCount(count);
+  await settleTextLayout(page);
+  const layouts = await status.evaluateAll(regions => regions.map(region => {
+    const row = region.closest('.experimental-features-control');
+    const label = row.querySelector('.experimental-features-switch');
+    const style = getComputedStyle(row);
+    const verticalInsets = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+      .reduce((sum, key) => sum + parseFloat(style[key]), 0);
+    return {
+      message: region.textContent,
+      extraHeight: row.getBoundingClientRect().height - label.getBoundingClientRect().height - verticalInsets
+    };
+  }));
+  for (const layout of layouts) {
+    expect(layout.message).toBe('');
+    expect(layout.extraHeight, 'Off row reserves no height below its switch').toBeCloseTo(0, 0);
+  }
+}
+
 async function capture(page, info, filename, selector) {
   await settleTextLayout(page);
   const options = { path: info.outputPath(filename), animations: 'disabled' };
   if (selector) await page.locator(selector).screenshot(options);
   else await page.screenshot({ ...options, fullPage: true });
+  return options.path;
 }
 
 for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
@@ -151,7 +178,10 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await open(page, SETTINGS);
       await expectPair(page, false, false);
       await expectFit(page);
-      await capture(page, info, `experimental-${name}-both-off.png`, '#experimental-features-section');
+      await expectCompactOffRows(page, 2);
+      const bothOffFile = `experimental-${name}-both-off.png`;
+      const bothOffPath = await capture(page, info, bothOffFile, '#experimental-features-section');
+      await info.attach(bothOffFile, { path: bothOffPath, contentType: 'image/png' });
       expect(experimentalRequests(requests)).toEqual([]);
       await expectSurfaces(page, requests, { keeper: false, backup: false });
 
@@ -164,6 +194,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#settings-dirty-status')).toBeHidden();
       await open(page, SETTINGS);
       await expectPair(page, true, false);
+      await expectCompactOffRows(page, 1);
       await capture(page, info, `experimental-${name}-keeper-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: true, backup: false });
       if (width === 390) await capture(page, info, 'experimental-390-reports-keeper-only.png');
@@ -181,6 +212,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expectPair(page, false, true);
       await open(page, SETTINGS);
       await expectPair(page, false, true);
+      await expectCompactOffRows(page, 1);
       await capture(page, info, `experimental-${name}-backup-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: false, backup: true });
 
@@ -218,7 +250,9 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#backup-selective')).toBeVisible();
       await expect(page.locator('#backup-selection-fields')).toBeHidden();
       await expect(page.locator('#restore-archive-file')).toBeHidden();
-      await expect(page.locator('#data-protection-section [data-experimental-recovery-notice]')).toHaveCount(1);
+      const notice = page.locator('#data-protection-section [data-experimental-recovery-notice]');
+      await expect(notice).toHaveCount(1);
+      await expect(notice).toHaveAttribute('role', 'status');
       await capture(page, info, `experimental-${name}-recovery-only.png`);
       await page.locator('#btn-restore-apply').click();
       await expect(page.getByRole('dialog', { name: 'Finish this restore?' })).toContainText(`Archive confirmation: ${recoveryHash}`);
@@ -275,6 +309,7 @@ test('Experimental features fits 390px at 200% text and keeps its enabled badge 
     await expectPair(page, false, false);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await expectFit(page);
+    await expectCompactOffRows(page, 2);
     await capture(page, info, 'experimental-390-200pct-off.png', '#experimental-features-section');
     expect(serverErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -295,6 +330,7 @@ test('Read failures stay closed; an uncertain save affects only its own row unti
     await page.route(`**${FLAGS}`, route => route.fulfill({ status: 503, json: { error: 'synthetic unavailable' } }));
     await open(page, SETTINGS);
     for (const status of [keeperStatus, backupStatus]) await expect(status).toHaveText('Couldn’t verify the saved setting. Reload to check.');
+    await expect(keeper).toHaveAccessibleDescription('Couldn’t verify the saved setting. Reload to check.');
     await expect(keeper).toBeDisabled();
     await expect(backup).toBeDisabled();
     await expect(card.getByRole('button')).toHaveCount(0);
@@ -325,12 +361,14 @@ test('Read failures stay closed; an uncertain save affects only its own row unti
     await keeper.focus();
     await keeper.press('Space');
     await expect(keeper).toHaveAttribute('aria-busy', 'true');
+    await expect(keeper).toHaveAccessibleDescription('Saving…');
     await expect(backup).toHaveAttribute('aria-busy', 'false');
     await expect(backup).toBeChecked();
     await expect(keeper).not.toBeChecked();
     await capture(page, info, 'experimental-390-keeper-saving.png', '#experimental-features-section');
     release();
     await expect(keeperStatus).toHaveText('Couldn’t confirm the change. Reload to check.');
+    await expect(keeper).toHaveAccessibleDescription('Couldn’t confirm the change. Reload to check.');
     await expect(keeperStatus).toHaveAttribute('data-state', 'error');
     await expect(keeper).toBeDisabled();
     await expect(keeper).toBeFocused();
@@ -351,6 +389,7 @@ test('Read failures stay closed; an uncertain save affects only its own row unti
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     for (const status of [keeperStatus, backupStatus]) await expect(status).toHaveText('Checking saved setting…');
+    await expect(keeper).toHaveAccessibleDescription('Checking saved setting…');
     await expect(keeper).toBeDisabled();
     await expect(backup).toBeDisabled();
     await expect(page.locator('#keeper-ai-settings-section')).toHaveAttribute('hidden', '');

@@ -117,8 +117,14 @@ function residentCardActionsHtml(resident, { archived = false, canArchive = fals
   const id = escapeAttr(resident.id);
   const name = escapeAttr(resident.name || resident.species || (archived ? 'Unnamed resident' : 'Resident'));
   const archivedAttr = archived ? ' data-archived="true"' : '';
+  // The Legacy profile uses protected real-data endpoints and remains absent in Demo Mode.
+  const legacyProfile = archived && !appState.demoModeActive
+    ? `<button type="button" class="btn secondary resident-legacy-profile" data-resident-lifecycle-id="${id}" aria-label="Legacy profile for ${name}"><span class="icon ph ph-scroll" aria-hidden="true"></span> Legacy profile</button>`
+    : '';
   return `
-        <div class="resident-card-actions">
+        <div class="${archived ? 'resident-archived-actions' : 'resident-card-actions'}">
+          ${legacyProfile}
+          ${archived ? `<button type="button" class="btn secondary resident-reactivate" data-resident-lifecycle-id="${id}" aria-label="Reactivate ${name}">Reactivate</button>` : ''}
           <button type="button" class="btn secondary resident-weight-action" data-resident-weights="${id}" data-resident-name="${name}"${archivedAttr} aria-label="Measurements for ${archived ? 'archived resident ' : ''}${name}">Measurements</button>
           <button type="button" class="btn secondary resident-notes-action" data-resident-notes="${id}" data-resident-name="${name}"${archivedAttr} aria-label="Notes for ${name}">Notes</button>
           ${canArchive ? `<button type="button" class="btn danger small resident-archive" data-resident-lifecycle-id="${id}" aria-label="Archive ${name}">Archive</button>` : ''}
@@ -235,21 +241,10 @@ function renderArchivedResidentRoster(archived, lifecycleReady) {
   container.innerHTML = archived.map(resident => {
     const name = resident.name || resident.species || 'Unnamed resident';
     const dateRange = [resident.arrival_date, resident.departure_date].filter(Boolean).join(' \u2192 ');
-    // Evergreen EV-02: the Legacy profile action reaches real protected-profile/media/export
-    // endpoints, so it is omitted entirely in Demo Mode (mirrors the DEMO_GLOBAL_SURFACES pattern
-    // for other Owner-only real-data controls) rather than risk a synthetic Arcadia session ever
-    // reading or writing that separate protected-profile authority store.
-    const legacyProfileButton = appState.demoModeActive
-      ? ''
-      : `<button type="button" class="btn secondary small resident-legacy-profile" data-resident-lifecycle-id="${escapeAttr(resident.id)}"><span class="icon ph ph-scroll" aria-hidden="true"></span> Legacy profile</button>`;
     return `
       <div class="resident-card resident-card-archived" data-resident-id="${escapeAttr(resident.id)}">
         <div class="resident-card-header">
           <span class="resident-card-title">${escapeHtml(name)}${resident.species && resident.name ? ` <span class="resident-archived-species">(${escapeHtml(resident.species)})</span>` : ''}</span>
-          <div class="resident-archived-actions">
-            ${legacyProfileButton}
-            <button type="button" class="btn secondary small resident-reactivate" data-resident-lifecycle-id="${escapeAttr(resident.id)}">Reactivate</button>
-          </div>
         </div>
         <p class="section-desc">Reason: ${escapeHtml(archiveReasonLabel(resident.archive_reason))}${dateRange ? ` \u00b7 ${escapeHtml(dateRange)}` : ''}</p>
         ${residentCardActionsHtml(resident, { archived: true })}

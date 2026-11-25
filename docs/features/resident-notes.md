@@ -163,11 +163,14 @@ Validation covers the whole enclosure:
 
 ## Surfaces
 
-- **Residents & Care:** a **Notes** action directly below **Measurements** on each active and
-  archived resident card opens the resident notes dialog (LB-05). Both card types share the same
-  action layout: full-width on phones and compact at wider widths. New notes there are associated
-  with that resident. The dialog has the weight dialog's privacy invalidation, draft protection,
-  focus handling and reload blockers.
+- **Residents & Care:** a **Notes** action on each active and archived resident card opens the
+  resident notes dialog (LB-05). Active cards place **Notes** below **Measurements** and **Archive**
+  last, right-aligned on wide screens. Archived cards show the name and species, then the archive
+  reason and any recorded arrival and departure dates, then the available actions in order:
+  **Legacy profile**, **Reactivate**, **Measurements**, **Notes**. Archived actions are equal in
+  width and height and stack when space is tight. New notes are associated with that resident.
+  The dialog has the weight dialog's privacy invalidation, draft protection, focus handling and
+  reload blockers.
 - **Dialog reading and editing:** the dialog title and accessible name are **Notes: <name>**. There
   is no introductory paragraph. An **Add note** button sits above the note history; the form is
   hidden until it is pressed, then appears in its place above the history. Notes are newest date first,
@@ -190,8 +193,7 @@ Validation covers the whole enclosure:
   save time the draft is kept with a **Reload** action and nothing is resubmitted. Closing or
   replacing a submitted draft warns that it may already be saved. Authority loss clears private
   text immediately, without asking to retain it. Notes use their own unload guard, not the generic
-  idle-field draft map. Active card order is **Measurements**, **Notes**, **Archive** (last); Notes
-  sits below Measurements at every width, while Archive stays right-aligned on wide screens.
+  idle-field draft map.
 - **Day editor and Timeline:** the Daily Caretaker Log keeps its original layout plus one **Note
   for** dropdown (see below). Timeline resident-note cards are labeled with the resident's name
   (archived residents keep their name; an unknown ID is **Unknown resident**, never dropped), and

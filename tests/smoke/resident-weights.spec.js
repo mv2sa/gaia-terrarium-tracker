@@ -324,9 +324,11 @@ test('archived card keeps Weight history before Notes and the dialog fits themes
   const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
   const archived = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: null } });
   expect(archived.status(), await archived.text()).toBe(200); await page.reload();
-  const trigger = page.getByRole('button', { name: 'Measurements for archived resident Fern', exact: true });
-  expect(await trigger.evaluate(button => button.nextElementSibling.matches('[data-resident-notes]'))).toBe(true);
-  expect(await trigger.evaluate(button => (button.closest('.resident-card-actions') || button.nextElementSibling) === button.closest('.resident-card').lastElementChild)).toBe(true);
+  const card = page.locator(`#resident-roster-archived .resident-card-archived[data-resident-id="${resident}"]`);
+  await expect(card.locator(':scope > .section-desc')).toContainText('Reason: Rehomed');
+  const actions = card.locator(':scope > .section-desc + .resident-archived-actions:last-child');
+  const trigger = actions.getByRole('button', { name: 'Measurements for archived resident Fern', exact: true });
+  expect(await trigger.evaluate(button => button.nextElementSibling?.matches('[data-resident-notes]'))).toBe(true);
   await trigger.click(); await expect(page.locator('#weight-context')).toContainText('Archived resident');
   await correct(); await expect(page.locator('#weight-value')).toHaveValue('12.50');
   for (const [theme, width, height] of [['tropical', 390, 844], ['savannah', 820, 1180], ['treebark', 844, 390], ['wetlands', 320, 760]]) {

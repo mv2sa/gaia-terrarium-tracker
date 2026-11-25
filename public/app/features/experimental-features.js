@@ -92,18 +92,20 @@ function renderControls(ctx) {
     const saving = s.request?.feature === feature;
     const checking = s.needsRefresh || (value === null && s.request && !s.request.feature);
     const status = node(ctx, `${row.id}-status`);
-    const feedback = saving ? ['saving', 'Saving…'] : checking ? ['unknown', 'Checking saved setting…']
+    const [feedbackState, message] = saving ? ['saving', 'Saving…'] : checking ? ['unknown', 'Checking saved setting…']
       : error ? [error.kind, error.message]
       : value === null ? ['unknown', 'Checking saved setting…']
-      : value ? ['on', row.on] : ['off', 'New experimental entry points stay hidden.'];
+      : value ? ['on', row.on] : ['off', ''];
     // Keep focus on the native switch during the save. Listeners also enforce aria-disabled.
     input.disabled = false;
     input.checked = value === true;
     input.setAttribute('aria-disabled', String(!isOwner(ctx) || value === null || Boolean(s.request)));
     input.setAttribute('aria-busy', String(saving || Boolean(checking)));
     if (status) {
-      status.dataset.state = feedback[0];
-      if (status.textContent !== feedback[1]) status.textContent = feedback[1];
+      status.dataset.state = feedbackState;
+      // Take the empty Off status out of the layout, not out of the accessibility tree.
+      status.classList.toggle('visually-hidden', feedbackState === 'off');
+      if (status.textContent !== message) status.textContent = message;
     }
   }
 }

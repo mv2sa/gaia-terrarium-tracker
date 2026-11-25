@@ -315,23 +315,52 @@
 }
 
 .resident-card-archived {
-  opacity: 0.85;
+  container: archived-resident / inline-size;
+  overflow-wrap: anywhere;
 }
 
 .resident-card-archived .resident-card-header {
+  display: block;
   margin-bottom: 0;
-  flex-wrap: wrap;
 }
 
 .resident-card-archived .resident-card-title {
   display: block;
-  flex: 1 1 12ch;
-  min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+.resident-card-archived > .section-desc {
+  margin-block: var(--space-1) var(--space-3);
 }
 
 .resident-card-archived .resident-archived-actions {
-  margin-inline-start: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* Match the tallest action even if its label wraps onto an extra line. */
+  grid-auto-rows: 1fr;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.resident-archived-actions .btn {
+  width: 100%;
+  min-width: var(--touch-target-min);
+  margin-block: 0;
+  white-space: normal;
+}
+
+/* Use the card width in text-relative units so larger text stacks the actions sooner. */
+@container archived-resident (width >= 23rem) {
+  .resident-card-archived .resident-archived-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container archived-resident (width >= 44rem) {
+  .resident-card-archived .resident-archived-actions {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
 }
 
 .resident-archived-species {
