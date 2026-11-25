@@ -97,6 +97,14 @@ describe('owned-result validation diagnostics', () => {
     expect(persisted).not.toMatch(/"(?:message|stack|stdout|output|error|data)"\s*:/iu);
   });
 
+  test('startup failure cannot qualify even with otherwise successful settlement and completion', async () => {
+    const events = [], state = qualifiedResultState(events, JSON.stringify(jestSummary()));
+    state.startupDiagnostic = { pid: 1234, scenarioId, phase: 'childstartup', stage: 'connect', category: 'unknown' };
+    await expect(isolation.validateOwnedResultForTest(state, {}, { hardExpired: () => false }))
+      .rejects.toThrow('Owned child settlement or exit did not qualify.');
+    expect(state.validationFailure).toEqual({ stage: 'settlement', classification: 'settlement' });
+  });
+
   test('preparation failure metadata is restricted to registered fixed stages', () => {
     const canary = 'PRIVATE_PREPARATION_CANARY:/private/source/path';
     const state = { validationFailure: { stage: 'prepare-jest-config', classification: 'preparation',

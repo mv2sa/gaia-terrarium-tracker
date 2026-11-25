@@ -11,6 +11,7 @@ const { snapshotEnvironment } = require('../scripts/local-ci/snapshot-process');
 const { pythonLauncher } = require('../scripts/local-ci/toolset-prepare');
 const { createRequire } = require('module');
 const { receiptStore } = require('../scripts/local-ci/gate-receipt');
+const { gateStatus } = require('../scripts/local-ci/gate-status');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 // Composite real-Git/process/fsync work needs scheduling headroom; this Jest budget is not a product latency contract.
 jest.setTimeout(30000);
@@ -420,13 +421,23 @@ test('staged source mutation reverted during execution never affects snapshot ev
   expect(await ensureFullGate(deps)).toMatchObject({ success: true });
 });
 
-test('SIGTERM received during execution invalidates evidence before returning', async () => {
-  const deps = options({ run: async () => {
+test('SIGTERM during execution settles the snapshot and releases both owned locks without a receipt', async () => {
+  const store = receiptStore(root);
+  const gateLock = path.join(store.directory, 'lock');
+  let snapshotPath;
+  const deps = options({ run: async ({ cwd, signal }) => {
+    snapshotPath = cwd;
+    expect(fs.existsSync(gateLock) && fs.existsSync(leasePath())).toBe(true);
     process.emit('SIGTERM');
+    expect(signal.aborted).toBe(true);
     return [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }];
   } });
   expect(await ensureFullGate(deps)).toMatchObject({ success: false });
-  expect(receiptStore(root).read()).toBeNull();
+  expect(gateStatus({ cwd: root })).toMatchObject({
+    terminal: true, ownerLiveness: 'none', cleanupUnknown: false, run: { status: 'aborted' }
+  });
+  expect(store.read()).toBeNull();
+  expect([snapshotPath, gateLock, leasePath()].map(file => fs.existsSync(file))).toEqual([false, false, false]);
 });
 
 test('dirty tracked candidate invalidates earlier receipt without constructing a new snapshot', async () => {

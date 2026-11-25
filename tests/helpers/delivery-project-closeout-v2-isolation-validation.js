@@ -78,6 +78,7 @@ function safeEvidence(state) {
       ? state.closeInfo.signal : null,
     cleanup: state.cleanup || 'unstarted',
     ...(state.bodyFailure ? { bodyFailure: { ...state.bodyFailure } } : {}),
+    ...(state.startupDiagnosticRetained ? { startupDiagnostic: { ...state.startupDiagnostic } } : {}),
     ...(state.fatalCategory ? { fatalCategory: state.fatalCategory } : {}),
     ...(state.completion.body ? { loadedBoundary: { count: state.completion.body.loadedCount,
       sha256: state.completion.body.loadedSha256 } } : {}),

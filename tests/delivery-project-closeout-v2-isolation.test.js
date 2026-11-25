@@ -445,6 +445,128 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     fs.rmSync(root.directory, { recursive: true, force: true });
   });
 
+  test('pre-fixture startup failure reaches one bounded retained diagnostic without raw errors', async () => {
+    const { MARKER, retainStartupDiagnostic } = require('./helpers/delivery-project-closeout-v2-isolation-startup-diagnostics');
+    const { decodeJestOutput } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
+    const root = snapshotFixtureDirectory(), record = makeAdmission(root);
+    const frames = [], events = [], errors = [], sentinel = 'SECRET_SENTINEL';
+    const failure = Object.assign(new Error(sentinel), { code: 'ENOENT', stack: sentinel });
+    try {
+      await expect(runAdmittedScenario(record, () => { throw new Error('fixture entered'); }, {
+        control: {}, connectSupervisionImpl: async () => ({ run: () => Promise.reject(failure), close: () => {} }),
+        writeMarkerImpl: frame => frames.push(frame)
+      })).rejects.toBe(failure);
+      const state = { scenarioId: record.scenarioId, child: { pid: process.pid }, childIdentity: { pid: process.pid },
+        currentPhase: 'childstartup', phases: [{ phase: 'childstartup' }], closeSeen: true,
+        closeInfo: { code: 1 }, admission: record, stdout: Buffer.alloc(0),
+        witness: { append: event => events.push(event) } };
+      const collector = isolation.createMarkerCollectorForTest(state, () => errors.push(true));
+      collector.write(frames.join(''));
+      retainStartupDiagnostic(state, decodeJestOutput, 8192);
+      retainStartupDiagnostic(state, decodeJestOutput, 8192);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ kind: 'startup-diagnostic', stage: 'client-run',
+        category: 'filesystem-enoent', scenarioId: record.scenarioId, pid: process.pid });
+      expect(JSON.stringify(events)).not.toContain(sentinel);
+      expect(errors).toEqual([]);
+      for (const frame of [`${MARKER}${process.pid + 1}:public-cli-hook:connect:unknown\n`,
+        `${MARKER}${process.pid}:owned-snapshot-mask:connect:unknown\n`,
+        `${MARKER}${process.pid}:public-cli-hook:connect:${sentinel}\n`,
+        `${MARKER}${process.pid}:public-cli-hook:connect:unknown:${'x'.repeat(5000)}\n`]) {
+        isolation.createMarkerCollectorForTest({ ...state, startupDiagnostic: null },
+          () => errors.push(true)).write(frame);
+      }
+      expect(errors).toHaveLength(4);
+      expect(JSON.stringify(events)).not.toContain(sentinel);
+      const fallback = { ...state, startupDiagnostic: null, startupDiagnosticRetained: false, stdout: Buffer.from(JSON.stringify({
+        success: false, numRuntimeErrorTestSuites: 1, numTotalTestSuites: 1,
+        testResults: [{ name: record.sourcePath, message: sentinel }]
+      })) };
+      retainStartupDiagnostic(fallback, decodeJestOutput, 8192);
+      expect(events[1]).toMatchObject({ stage: 'suite-load', category: 'unknown' });
+      fallback.startupDiagnostic = null;
+      fallback.startupDiagnosticRetained = false;
+      fallback.stdout = Buffer.from(sentinel);
+      retainStartupDiagnostic(fallback, decodeJestOutput, 8192);
+      expect(events[2]).toMatchObject({ stage: 'unknown', category: 'unknown' });
+      fallback.startupDiagnostic = null;
+      fallback.startupDiagnosticRetained = false;
+      fallback.closeInfo = { code: null, signal: 'SIGKILL' };
+      retainStartupDiagnostic(fallback, decodeJestOutput, 8192);
+      expect(events).toHaveLength(3);
+      expect(JSON.stringify(events)).not.toContain(sentinel);
+    } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
+  });
+
+  test('startup failure rejects duplicate and late frames, and unknown errors remain private', async () => {
+    const { MARKER, retainStartupDiagnostic } = require('./helpers/delivery-project-closeout-v2-isolation-startup-diagnostics');
+    const { decodeJestOutput } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
+    const root = snapshotFixtureDirectory(), record = makeAdmission(root), frames = [];
+    const error = new Error('PRIVATE_STARTUP_SENTINEL');
+    try {
+      await expect(runAdmittedScenario(record, () => {}, { control: {},
+        connectSupervisionImpl: async () => { throw error; }, writeMarkerImpl: frame => frames.push(frame)
+      })).rejects.toBe(error);
+      const events = [], failures = [], state = { scenarioId: record.scenarioId, child: { pid: process.pid },
+        childIdentity: { pid: process.pid }, currentPhase: 'childstartup', phases: [{ phase: 'childstartup' }],
+        closeSeen: true, closeInfo: { code: 0, signal: null }, stdout: Buffer.alloc(0), admission: record,
+        masks: [], witness: { append: event => events.push(event) } };
+      const collector = isolation.createMarkerCollectorForTest(state, () => failures.push(true));
+      collector.write(frames[0]);
+      collector.write(frames[0]);
+      expect(failures).toHaveLength(1);
+      retainStartupDiagnostic(state, decodeJestOutput, 8192);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ stage: 'connect', category: 'unknown' });
+      const late = { ...state, startupDiagnostic: null, currentPhase: 'fixture' };
+      isolation.createMarkerCollectorForTest(late, () => failures.push(true))
+        .write(`${MARKER}${process.pid}:public-cli-hook:connect:unknown\n`);
+      expect(failures).toHaveLength(2);
+      expect(JSON.stringify({ events, frames })).not.toContain('PRIVATE_STARTUP_SENTINEL');
+    } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
+  });
+
+  test.each([
+    ['public-cli-hook', `${isolation.MASK_MARKER}public-set-077:022:077:${process.pid}:1\n`],
+    ['public-cli-hook', `@@CLOSEOUT_COMPLETE:v1:${process.pid}:public-cli-hook:body:0:-\n`],
+    ['closeout-reconnect', '[native-closeout-reconnect] before-intent\n'],
+    ['public-cli-hook', '@@CLOSEOUT_PHASE:v1:fixture\n'],
+    ['public-cli-hook', '[native-closeout] public six-command snapshot passed']
+  ])('refuses startup attribution when %s reports contradictory progress (%j)', (scenarioId, progress) => {
+    const { MARKER, retainStartupDiagnostic } = require('./helpers/delivery-project-closeout-v2-isolation-startup-diagnostics');
+    const { decodeJestOutput } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
+    const marker = `${MARKER}${process.pid}:${scenarioId}:connect:unknown\n`;
+    for (const [first, second] of [[marker, progress], [progress, marker]]) {
+      const events = [], fail = jest.fn();
+      const state = { scenarioId, child: { pid: process.pid }, childIdentity: { pid: process.pid },
+        currentPhase: 'childstartup', phases: [{ phase: 'childstartup', monotonicNs: '1' }],
+        masks: [], completion: { body: null, scenario: null }, groups: new Map(),
+        closeSeen: true, closeInfo: { code: 1 }, stdout: Buffer.alloc(0),
+        witness: { append: event => events.push(event) } };
+      const collector = isolation.createMarkerCollectorForTest(state, fail);
+      collector.write(first.endsWith('\n') ? first : `${first}\n`);
+      collector.write(second);
+      collector.finish();
+      expect(fail).toHaveBeenCalledTimes(1);
+      retainStartupDiagnostic(state, decodeJestOutput, 8192);
+      expect(events.map(event => event.kind)).not.toContain('startup-diagnostic');
+      expect(isolation.safeEvidenceForTest(state)).not.toHaveProperty('startupDiagnostic');
+    }
+  });
+
+  test('startup failure classifies a changing code getter once and never coerces a code object', () => {
+    const { MARKER, emitStartupFailure } = require('./helpers/delivery-project-closeout-v2-isolation-startup-diagnostics');
+    const write = jest.fn();
+    const code = jest.fn().mockReturnValueOnce('ENOENT').mockReturnValueOnce('PRIVATE_SENTINEL');
+    emitStartupFailure('public-cli-hook', 'connect', Object.defineProperty({}, 'code', { get: code }), write);
+    expect(code).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenLastCalledWith(`${MARKER}${process.pid}:public-cli-hook:connect:filesystem-enoent\n`);
+    const toString = jest.fn(() => 'ENOENT');
+    emitStartupFailure('public-cli-hook', 'connect', { code: { toString } }, write);
+    expect(toString).not.toHaveBeenCalled();
+    expect(write).toHaveBeenLastCalledWith(`${MARKER}${process.pid}:public-cli-hook:connect:unknown\n`);
+  });
+
   test('failure frames bind child/scenario and split-chunk fatal tokens yield metadata only', () => {
     const events = [], failures = [], state = { scenarioId: 'public-cli-hook', child: { pid: 41001 },
       phases: [{ phase: 'publicvalidation', monotonicNs: '1' }], masks: [], groups: new Map(),

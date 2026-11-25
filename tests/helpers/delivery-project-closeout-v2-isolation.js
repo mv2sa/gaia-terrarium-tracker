@@ -22,6 +22,8 @@ const {
 const { classifiedError, decodeJestOutput, runStage, safeEvidence, failureFromState } =
   require('./delivery-project-closeout-v2-isolation-validation');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
+const { MARKER: STARTUP_MARKER, emitStartupFailure, parseStartupMarker, retainStartupDiagnostic } =
+  require('./delivery-project-closeout-v2-isolation-startup-diagnostics');
 
 const WORK_BUDGET_MS = 280000;
 const HARD_ENVELOPE_MS = 299000;
@@ -317,7 +319,7 @@ function createPrivateDirectory(directory, fsImpl = fs) {
 
 function createMarkerCollector(state, fail) {
   let buffer = '';
-  const protocolPrefixes = [PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, COMPLETION_MARKER];
+  const protocolPrefixes = [PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, COMPLETION_MARKER, STARTUP_MARKER];
   function recordMask(line) {
     const match = /^@@CLOSEOUT_MASK:v1:([a-z0-9-]+):([0-7]{3}):([0-7]{3}):(\d+):(\d+)$/u.exec(line);
     if (!match) return fail();
@@ -365,6 +367,17 @@ function createMarkerCollector(state, fail) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     const fatal = fatalCategoryForLine(line);
     if (fatal) return recordFatalCategory(state, fatal, fail);
+    if (state.startupDiagnostic && (protocolPrefixes.some(prefix => line.startsWith(prefix)) ||
+        ORIGINAL_MARKERS.has(line) || line.startsWith('[native-closeout-reconnect] '))) {
+      state.startupProgressConflict ||= !line.startsWith(STARTUP_MARKER);
+      return fail();
+    }
+    if (line.startsWith(STARTUP_MARKER)) {
+      const diagnostic = parseStartupMarker(line, state);
+      if (!diagnostic) return fail();
+      state.startupDiagnostic = diagnostic;
+      return;
+    }
     if (line.startsWith(FAILURE_MARKER)) return recordBodyFailure(line);
     if (line.startsWith(COMPLETION_MARKER)) return recordCompletion(line);
     if (line.startsWith(PHASE_MARKER)) {
@@ -375,6 +388,7 @@ function createMarkerCollector(state, fail) {
     if (line.startsWith(MASK_MARKER)) return recordMask(line);
     const reconnect = /^\[native-closeout-reconnect\] (before-intent|after-effect|pre-intent-reconnected|unknown-reconnected|plan-prepared|successor-verified)$/u.exec(line);
     if (reconnect && state.scenarioId === 'closeout-reconnect') {
+      state.reconnectProgress = true;
       state.witness.append({ kind: 'reconnect-phase', phase: reconnect[1], monotonicNs: monotonicNs() });
     }
     const originalPhase = ORIGINAL_MARKERS.get(line);
@@ -396,11 +410,14 @@ function createMarkerCollector(state, fail) {
       }
     },
     finish() {
-      if (buffer.startsWith(PHASE_MARKER) || buffer.startsWith(MASK_MARKER) ||
+      if (buffer.startsWith(STARTUP_MARKER) || buffer.startsWith(PHASE_MARKER) || buffer.startsWith(MASK_MARKER) ||
           buffer.startsWith(COMPLETION_MARKER)) fail();
       else if (buffer.startsWith(FAILURE_MARKER)) fail();
       else if (fatalCategoryForLine(buffer)) recordFatalCategory(state, fatalCategoryForLine(buffer), fail);
-      else if (ORIGINAL_MARKERS.has(buffer)) recordPhase(state, ORIGINAL_MARKERS.get(buffer));
+      else if (ORIGINAL_MARKERS.has(buffer)) {
+        if (state.startupDiagnostic) { state.startupProgressConflict = true; fail(); }
+        else recordPhase(state, ORIGINAL_MARKERS.get(buffer));
+      }
       buffer = '';
     }
   };
@@ -590,7 +607,7 @@ async function validateOwnedResult(state, deps, deadline) {
   const checked = (stage, classification, action) => runStage(state, stage, classification, action);
   checked('settlement', 'settlement', () => {
     if (!state.closeSeen || state.cleanup !== 'confirmed' || state.watchdogFired || state.hardExpired || state.protocolFailure ||
-        state.bodyFailure || state.fatalCategory || !state.bodyComplete || !state.scenarioComplete ||
+        state.bodyFailure || state.startupDiagnostic || state.fatalCategory || !state.bodyComplete || !state.scenarioComplete ||
         !state.completion.body || !state.completion.scenario ||
         deadline.hardExpired() || state.closeAtMs >= WORK_BUDGET_MS || state.closeInfo.code !== 0 || state.closeInfo.signal !== null) {
       throw new Error('Owned child settlement or exit did not qualify.');
@@ -681,6 +698,7 @@ async function finishOrRetain(state, result, reason, deps, deadline, budgets) {
       return summary;
     } catch (_) { success = false; reason = 'validated-run-retained-after-cleanup-failure'; }
   }
+  retainStartupDiagnostic(state, decodeJestOutput, MAX_JEST_OUTPUT_BYTES);
   try { state.witness?.append({ kind: 'failure', reason, ...safeEvidence(state), monotonicNs: monotonicNs() }); }
   catch (_) { /* a lost witness is retained with the owned root */ }
   try { state.witness?.close(); } catch (_) { /* retain root when the evidence descriptor is uncertain */ }
@@ -745,7 +763,12 @@ async function runOwnedNativeScenario(scenarioId, dependencies = {}) {
 }
 
 async function runScenario(scenarioId, body, options = {}) {
-  const record = readScenarioAdmission(scenarioId, options.admissionOptions || {});
+  let record;
+  try { record = readScenarioAdmission(scenarioId, options.admissionOptions || {}); }
+  catch (error) {
+    emitStartupFailure(scenarioId, 'admission', error);
+    throw error;
+  }
   if (!record) return runOwnedNativeScenario(scenarioId, options.parentDependencies || {});
   options.onAdmitted?.(record);
   return runAdmittedScenario(record, body);

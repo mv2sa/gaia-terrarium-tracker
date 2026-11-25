@@ -8,6 +8,7 @@ const {
   clearAdmission, isRecord, readPrivateBytes, sha256, validateAdmissionShape, writePrivateFile
 } = require('./delivery-project-closeout-v2-isolation-admission');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
+const { emitStartupFailure } = require('./delivery-project-closeout-v2-isolation-startup-diagnostics');
 
 const PHASE_MARKER = '@@CLOSEOUT_PHASE:v1:';
 const MASK_MARKER = '@@CLOSEOUT_MASK:v1:';
@@ -191,10 +192,21 @@ function composeDeliverySupervision({ control, admissionRecord = activeAdmission
 
 async function runAdmittedScenario(record, body, dependencies = {}) {
   if (typeof body !== 'function') throw new Error('Owned child scenario body is missing.');
-  const controller = dependencies.control || supervision.bridgeFromEnvironment();
-  const client = await (dependencies.connectSupervisionImpl || supervision.connectSupervision)(controller);
+  let stage = 'bridge', controller, client;
+  const startupFailure = error => emitStartupFailure(record.scenarioId, stage, error, dependencies.writeMarkerImpl);
+  try {
+    controller = dependencies.control || supervision.bridgeFromEnvironment();
+    stage = 'connect';
+    client = await (dependencies.connectSupervisionImpl || supervision.connectSupervision)(controller);
+  } catch (error) { startupFailure(error); throw error; }
   activeAdmission = record;
-  activateAdmission(record);
+  try { stage = 'activate'; activateAdmission(record); }
+  catch (error) {
+    try { await client.close(); } catch (_) { /* Preserve the activation failure. */ }
+    activeAdmission = null;
+    startupFailure(error);
+    throw error;
+  }
   let currentPhase = 'fixture';
   const emit = dependencies.writeMarkerImpl || (value => process.stderr.write(value));
   const emitFailure = dependencies.writeFailureImpl || emit;
@@ -203,8 +215,11 @@ async function runAdmittedScenario(record, body, dependencies = {}) {
     createDeliverySupervision: () => composeDeliverySupervision({ control: controller }) });
   let runFailed = false, runFailure, result;
   let loadedManifest = null;
+  let enteredFixture = false;
   try {
+    stage = 'client-run';
     result = await client.run(async () => {
+      enteredFixture = true;
       phase('fixture');
       let bodyResult;
       try { bodyResult = await body(context); }
@@ -217,6 +232,7 @@ async function runAdmittedScenario(record, body, dependencies = {}) {
       return bodyResult;
     });
   } catch (error) {
+    if (!enteredFixture) startupFailure(error);
     runFailed = true;
     runFailure = error;
   } finally {

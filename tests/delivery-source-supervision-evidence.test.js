@@ -14,7 +14,7 @@ const modulePath = name => JSON.stringify(path.resolve(__dirname, '../scripts', 
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature', base: 'master', baseOid: 'c'.repeat(40) };
 const accepted = { runId: 'run-1', fingerprint: 'fingerprint-1', candidateTree: pin.tree, comparisonBase: pin.baseOid };
 const requestId = 'e'.repeat(32);
-let root, child, supervision, recorder;
+let root, child, workerState, supervision, recorder, extraGroup;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-supervision-'));
   execFileSync('/usr/bin/git', ['init', '-q'], { cwd: root });
@@ -22,11 +22,35 @@ beforeEach(() => {
 });
 afterEach(async () => {
   jest.restoreAllMocks();
-  if (supervision) { await supervision.terminate(); await supervision.close(); }
-  if (child) { try { process.kill(-child.pid, 'SIGKILL'); } catch (_) { /* Reaped. */ } }
-  fs.rmSync(root, { recursive: true, force: true });
-  supervision = child = recorder = undefined;
+  try { await cleanup(supervision, child, workerState, root, extraGroup); }
+  finally { supervision = child = workerState = recorder = extraGroup = undefined; }
 });
+async function cleanup(owner, worker, state, directory, hasExtraGroup) {
+  const errors = [];
+  let settled = true, termination;
+  if (owner) {
+    try { termination = await owner.terminate(); } catch (error) { errors.push(error); }
+    try { await owner.close(); } catch (error) { settled = false; errors.push(error); }
+  }
+  if (worker) {
+    if (!state.closed) {
+      const closed = waitForChildClose(worker);
+      try {
+        if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
+      } catch (error) { errors.push(error); }
+      try { await closed; } catch (error) { settled = false; errors.push(error); }
+    }
+  }
+  if (hasExtraGroup && termination?.cleanup !== 'confirmed') {
+    settled = false;
+    errors.push(new Error('Detached group settlement unknown; fixture retained'));
+  }
+  if (settled) {
+    try { fs.rmSync(directory, { recursive: true, force: true }); } catch (error) { errors.push(error); }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, 'Fixture cleanup failed');
+}
 function treeBytes(dir) {
   const result = {};
   const walk = target => {
@@ -65,6 +89,9 @@ async function start({ bind = true, onBind, onObservation, extra = '', parentOpe
     setInterval(() => {}, 1000);
   `);
   child = fork(script, [], { cwd: root, detached: true, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  workerState = { closed: false };
+  const state = workerState;
+  child.once('close', (code, signal) => { state.closed = true; state.code = code; state.signal = signal; });
   const message = waitForChildMessage(child, { closedValue: { ok: false } });
   child.send(supervision.control);
   return message;
@@ -317,6 +344,7 @@ test('unbound native terminal cannot grant historical authority and read failure
 });
 
 test('native registered detached group outlives worker; no seal grants authority until all groups stop', async () => {
+  extraGroup = true;
   const result = await start({ extra: `
     const detached = require('child_process').spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' });
     await client.registerGroup(detached.pid);
@@ -378,6 +406,7 @@ test.each([['known seal', false], ['uninspectable seal', true]])(
 test('fresh group scan refuses a live detached group even if owner is gone', async () => {
   const operation = await terminated();
   const sleeper = spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' });
+  const sleeperClosed = waitForChildClose(sleeper);
   try {
     const original = fs.readdirSync;
     const native = require('../scripts/local-ci/delivery-supervision');
@@ -385,5 +414,37 @@ test('fresh group scan refuses a live detached group even if owner is gone', asy
     jest.spyOn(fs, 'readdirSync').mockImplementation((file, ...args) => file === '/proc' ? [String(sleeper.pid)] : original(file, ...args));
     jest.spyOn(native, 'identity').mockImplementation(pid => ({ ...originalIdentity(pid), group: operation.owner.pid }));
     expect(() => verifySourceTermination({ cwd: root, operation })).toThrow();
-  } finally { process.kill(-sleeper.pid, 'SIGKILL'); }
+  } finally {
+    try { if (sleeper.exitCode === null && sleeper.signalCode === null) sleeper.kill('SIGKILL'); }
+    finally { await sleeperClosed; }
+  }
+});
+
+test('cleanup closes supervision and reaps the worker when termination fails', async () => {
+  expect((await start()).ok).toBe(true);
+  const worker = child, state = workerState, directory = root;
+  const owner = supervision, close = jest.spyOn(owner, 'close');
+  jest.spyOn(owner, 'terminate').mockRejectedValue(new Error('injected termination failure'));
+  await expect(cleanup(owner, worker, state, directory)).rejects.toThrow('injected termination failure');
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(state).toMatchObject({ closed: true, signal: 'SIGKILL' });
+  expect(fs.existsSync(directory)).toBe(false);
+  supervision = child = workerState = recorder = undefined;
+});
+
+test('cleanup retains scratch on unknown settlement and never signals a closed worker', async () => {
+  const worker = { kill: jest.fn() };
+  const owner = { terminate: async () => ({ cleanup: 'unknown' }), close: async () => {} };
+  await expect(cleanup(owner, worker, { closed: true }, root, true)).rejects.toThrow('Detached group settlement unknown');
+  expect(worker.kill).not.toHaveBeenCalled();
+  expect(fs.existsSync(root)).toBe(true);
+});
+
+test('cleanup retains scratch if supervision does not close', async () => {
+  const owner = {
+    terminate: async () => ({ cleanup: 'confirmed' }),
+    close: async () => { throw new Error('injected close failure'); }
+  };
+  await expect(cleanup(owner, undefined, undefined, root)).rejects.toThrow('injected close failure');
+  expect(fs.existsSync(root)).toBe(true);
 });

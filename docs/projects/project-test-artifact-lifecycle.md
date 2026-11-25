@@ -157,3 +157,21 @@ acceptance; this closeout does not claim that deployment has occurred. Retained 
 receipts, qualified delivery context and dirty or unmerged peer checkpoints remain preserved.
 No automatic shared-cache collector, Docker image deletion, operational hold removal, or broader
 test-producer cleanup is introduced or claimed.
+
+## Native Jest fixture follow-up
+
+- Run `2791ecda-72d8-48c7-a757-65796113bb23` on `942dadb7` failed only the native
+  `public-cli-hook` Jest scenario (34 commands passed; eight did not start). The child exited 1
+  before fixture entry, without a watchdog or registered group. Outer cleanup was clean; inner
+  cleanup and the original cause remain unknown. Retain only an allowlisted startup stage and
+  category in the existing witness. A passing selected cohort does not diagnose the old failure
+  or grant a full receipt.
+- For issue #1120, a disposable injected
+  termination rejection reproduced a leaked supervisor socket in the old fixture. After the
+  teardown correction, a deliberate assertion and termination failure exited naturally in three
+  seconds without Jest's open-handle warning, and the restored focused suite passed all 39 cases.
+  The historical two-hour hang's exact revision and cause were not established. The preexisting
+  detached-sleeper registration window remains separate from this regression.
+- The existing disposable full-gate test verifies that an interrupted coordinator records an
+  aborted result, publishes no receipt, and removes its snapshot and both owned locks on confirmed
+  cleanup. Use native background completion for long runs; no runner or timeout policy changed.
