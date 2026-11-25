@@ -4,12 +4,35 @@ description: "Scalable backup, storage, and disaster recovery."
 status: paused
 availability: "partial"
 availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. Representative qualification and live targets remain held."
-current: "Reviewed C12/Keeper tooling is merged in PR #1105; representative C12 remains unexecuted and capacity-blocked."
-next: "Deliver this tracker in the approved shared full-successor candidate; retain representative C12, C20 and all live-operation holds."
-updated: "2026-11-17"
+current: "Representative C12 stopped at capacity precheck; the source now records future refusal reasons without changing admission."
+next: "Retain the incomplete evidence and operational holds. A new representative attempt requires separate Owner approval."
+updated: "2026-11-25"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Representative C12 attempt and capacity diagnostics (2026-11-25)
+
+Run `c23d480e-3df0-4c3c-a486-61fdeba92453` on clean
+`56a731ede7f18a0eebffca68f565a368f4dd2a58` exited 1, `INCOMPLETE` /
+`C12_CAPACITY_UNKNOWN`, at capacity precheck `2-initial`, after trial 2 traced initialize
+settled but before traced initial backup. The untraced sequence had nine settled commands and
+both original-native-ID readbacks verified: 16,790 initial JPEGs / 17,211,285,758 bytes and
+46 appended / 46,411,920 bytes. Retained `trial-1.json` is explicitly provisional; there is no
+trial-2 result or report. First-trial disposable scratch was retired after proof; failed scratch
+was retained per contract, including about 16.1 GiB archive.
+
+At launch, about 698 GiB was free versus 119 GiB, with about 21.5 GiB memory and standard
+quotas inactive. Post-run free space was about 680 GiB; this is not failed-phase evidence.
+Deterministic C08 controls using the same verified device at 680 GiB and 680 GiB minus one block
+produce divergent/advisory pool reads mapping to capacity unknown; equal 119 GiB minus one
+block produces insufficiency. This is a possible mechanism only, not a historical cause.
+Terminal summary SHA-256:
+`61979c06ae31587c8f8c325243f003459eb369eb962c265b5e1df44e70221048`.
+
+The source diagnostics record a fixed reason for future capacity refusals in the existing private
+failure report. They do not change admission or identify the original cause. This is not retry
+approval, qualification or deployment. All C13/C14, C20 and live-operation holds remain in force.
 
 ## C12 shared-candidate transfer (2026-11-16)
 

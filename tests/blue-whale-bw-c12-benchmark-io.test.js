@@ -8,6 +8,8 @@ const { CALIBRATION } = require('./helpers/blue-whale-c12-benchmark');
 const { createC12Infrastructure, canonicalParent, captureCodeInputs } = require('./helpers/blue-whale-c12-benchmark-io');
 const { toolBindingPorts } = require('./helpers/blue-whale-c12-benchmark-fixture');
 const { RESTIC_PINNED_SHA256 } = require('../lib/backup-engine-restic');
+const { assessFutureAllocations } = require('../lib/backup-capacity-preflight');
+const { takeCapacityReason } = require('./helpers/blue-whale-c12-benchmark-errors');
 
 let root, plan, io;
 beforeEach(() => {
@@ -161,9 +163,43 @@ test.each([['insufficient', 'C12_CAPACITY_INSUFFICIENT'], ['unknown', 'C12_CAPAC
   await expect(resources.capacity(() => 10000)).rejects.toMatchObject({ code });
 });
 
+test.each([
+  ['equal low readings', 'low', 'INSUFFICIENT_CAPACITY'],
+  ['unavailable observation', 'unavailable', 'UNVERIFIED_OBSERVATION'],
+  ['changed identity', 'changed', 'UNVERIFIED_OBSERVATION']
+])('real C08 %s is classified without exposing readings', async (_label, mode, reason) => {
+  let stats = 0;
+  const assess = allocations => assessFutureAllocations(allocations, { effectiveUid: () => 10001, fs: {
+    lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => true }),
+    statSync: target => ({ dev: 1n, ino: mode === 'changed' && ++stats > 1 ? 3n :
+      target === allocations[0].targetPath ? 1n : 2n, isDirectory: () => true }),
+    statfsSync: () => {
+      if (mode === 'unavailable') throw Object.assign(Error('private'), { code: 'EACCES' });
+      return { bsize: 1n, blocks: 100000000000n, bavail: mode === 'low' ? 1n : 90000000000n };
+    }
+  } });
+  const resources = make({ assess }); resources.createRoots();
+  const error = await resources.capacity(() => 10000).catch(value => value);
+  expect(takeCapacityReason(error, error.code)).toBe(reason);
+  expect(takeCapacityReason(error, error.code)).toBeUndefined();
+});
+
+test('malformed and hostile optional diagnostics remain inconclusive without invoking getters', async () => {
+  let calls = 0;
+  const assessment = { status: 'unknown' };
+  Object.defineProperty(assessment, 'pools', { get() { calls++; throw Error('SECRET_SENTINEL'); } });
+  assessment.members = new Proxy([], { getOwnPropertyDescriptor() { throw Error('SECRET_SENTINEL'); } });
+  const resources = make({ assess: () => assessment }); resources.createRoots();
+  const error = await resources.capacity(() => 10000).catch(value => value);
+  expect(error.code).toBe('C12_CAPACITY_UNKNOWN');
+  expect(takeCapacityReason(error, error.code)).toBe('INCONCLUSIVE');
+  expect(calls).toBe(0);
+});
+
 test('allocation ceilings and missing memory measurements fail closed', async () => {
   const resources = make({ assess: () => ({ status: 'sufficient', pools: [] }) },
-    { ...CALIBRATION, ssdBytes: 0 }); resources.createRoots();
+    { ...CALIBRATION, ssdBytes: 0 }); const locations = resources.createRoots();
+  fs.writeFileSync(path.join(locations.ssdRoot, 'allocated'), Buffer.alloc(8192), { mode: 0o600 });
   await expect(resources.capacity(() => 10000)).rejects.toMatchObject({ code: 'C12_ALLOCATION_LIMIT' });
   const read = fs.readFileSync.bind(fs);
   jest.spyOn(fs, 'readFileSync').mockImplementation((name, ...args) => name === '/proc/meminfo' ? 'unknown' : read(name, ...args));

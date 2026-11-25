@@ -3,9 +3,11 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runC12Benchmark, runProfileCli } = require('./helpers/blue-whale-c12-benchmark');
+const { runC12Benchmark, runProfileCli, REPRESENTATIVE } = require('./helpers/blue-whale-c12-benchmark');
 const { profileFixture } = require('./helpers/blue-whale-c12-benchmark-fixture');
 const { safeCode, reconstruct } = require('./helpers/blue-whale-c12-benchmark-errors');
+const { createC12Infrastructure } = require('./helpers/blue-whale-c12-benchmark-io');
+const { assessFutureAllocations } = require('../lib/backup-capacity-preflight');
 
 let root, plan;
 beforeEach(() => {
@@ -107,6 +109,63 @@ test('capacity refusal starts no corpus or native workload', async () => {
   await expect(execute(f)).rejects.toMatchObject({ code: 'C12_CAPACITY_INSUFFICIENT', message: 'C12_CAPACITY_INSUFFICIENT' });
   expect(f.ports.source.generateC12Corpus).not.toHaveBeenCalled();
   expect(f.ports.createResticRepository).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('real C08 divergent pool preserves trial 1 when failure publication refused: %s', async refusePublication => {
+  const f = profileFixture(plan);
+  const assess = jest.fn(allocations => {
+    const divergent = f.state.repositories.size === 2 && f.state.measured.at(-1).measurements.length === 1;
+    const io = {
+      lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => true }),
+      statSync: target => ({ dev: 1n, ino: target === allocations[0].targetPath ? 1n : 2n, isDirectory: () => true }),
+      statfsSync: target => ({ bsize: 4096n, blocks: 200000000n,
+        bavail: 680n * 1024n ** 3n / 4096n - (divergent && target === allocations[1].targetPath ? 1n : 0n) })
+    };
+    const result = assessFutureAllocations(allocations, { fs: io, effectiveUid: () => 10001 });
+    result.SECRET_SENTINEL_KEY = 'SECRET_SENTINEL_VALUE';
+    return result;
+  });
+  const capacityIo = createC12Infrastructure({ plan, limits: REPRESENTATIVE,
+    source: { measureC12Allocation: async () => ({ allocatedBytes: 0 }) } }, { assess });
+  const createRoots = f.io.createRoots.getMockImplementation();
+  f.io.createRoots.mockImplementation(() => { capacityIo.createRoots(); return createRoots(); });
+  f.io.capacity.mockImplementation(check => capacityIo.capacity(check));
+  f.io.availableMemory.mockReturnValue(32 * 1024 ** 3);
+  const publish = f.io.publish.getMockImplementation();
+  f.io.publish.mockImplementation((leaf, value) => {
+    if (leaf === 'failure.json' && refusePublication) throw Error('SECRET_SENTINEL_VALUE');
+    capacityIo.publish(leaf, value); return publish(leaf, value);
+  });
+  const close = f.io.close.getMockImplementation();
+  f.io.close.mockImplementation(() => { capacityIo.close(); close(); });
+  // The fake C08 observations are independent of the host's available memory.
+  const read = fs.readFileSync.bind(fs);
+  jest.spyOn(fs, 'readFileSync').mockImplementation((name, ...args) =>
+    name === '/proc/meminfo' ? `MemAvailable: ${16 * 1024 ** 2} kB\n` : read(name, ...args));
+  try {
+    await expect(execute(f, false)).rejects.toMatchObject({ code: 'C12_CAPACITY_UNKNOWN', message: 'C12_CAPACITY_UNKNOWN' });
+    const archiveRoot = path.join(plan.archiveParent, `bw-c12-${plan.runId}`);
+    const failurePath = path.join(archiveRoot, 'failure.json');
+    if (refusePublication) expect(fs.existsSync(failurePath)).toBe(false);
+    else {
+      const failure = JSON.parse(read(failurePath, 'utf8'));
+      expect(failure).toEqual({ version: 1, runId: plan.runId, status: 'INCOMPLETE', authority: false,
+        phase: '2-initial', sourceWithheld: false, requiresSuccessfulProfileExit: true,
+        capacityReason: 'DIVERGENT_POOL_READS' });
+      expect(JSON.stringify(failure)).not.toContain('SECRET_SENTINEL');
+    }
+    const retained = JSON.parse(read(path.join(archiveRoot, 'trial-1.json'), 'utf8'));
+    expect(retained).toMatchObject({ authority: false, requiresSuccessfulProfileExit: true });
+    expect(fs.existsSync(path.join(archiveRoot, 'trial-2.json'))).toBe(false);
+    expect(fs.existsSync(path.join(archiveRoot, 'report.json'))).toBe(false);
+    expect(f.state.measured.at(-1).measurements).toHaveLength(1);
+    expect(f.state.actions.filter(([name]) => name === 'backup')).toHaveLength(3);
+    expect(f.state.reports.get('trial-1.json')).toMatchObject({ authority: false, requiresSuccessfulProfileExit: true });
+    expect(f.state.reports.has('trial-2.json')).toBe(false);
+    expect(f.state.reports.has('report.json')).toBe(false);
+    expect(f.io.retire).toHaveBeenCalledTimes(1);
+    expect(f.io.close).toHaveBeenCalledTimes(1);
+  } finally { jest.restoreAllMocks(); }
 });
 
 test('unknown initial bindings cannot be described as source-bound execution', async () => {

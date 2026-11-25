@@ -7,7 +7,7 @@ const { AbortController } = globalThis;
 const main = require('./helpers/blue-whale-c12-benchmark');
 const { inspectPoint } = require('./helpers/blue-whale-c12-benchmark-run');
 const { profileFixture } = require('./helpers/blue-whale-c12-benchmark-fixture');
-const { safeCode, reconstruct } = require('./helpers/blue-whale-c12-benchmark-errors');
+const { safeCode, reconstruct, capacityFailure, takeCapacityReason } = require('./helpers/blue-whale-c12-benchmark-errors');
 
 let root, plan;
 beforeEach(() => {
@@ -133,6 +133,140 @@ test('a failed diagnostic publication does not mask the original source failure'
     return publish(leaf, value);
   });
   await expect(run(f)).rejects.toMatchObject({ code: 'C12_SOURCE_FAILED' });
+});
+
+test('capacity diagnostic publication failure preserves the fixed primary and prior evidence', async () => {
+  const f = profileFixture(plan);
+  const error = capacityFailure({ pools: [], members: [] }, 'unknown');
+  f.io.capacity.mockRejectedValueOnce(error);
+  f.io.publish.mockImplementation(() => { throw Error('SECRET_SENTINEL'); });
+  await expect(run(f)).rejects.toMatchObject({ code: 'C12_CAPACITY_UNKNOWN', message: 'C12_CAPACITY_UNKNOWN' });
+  expect(f.io.retire).not.toHaveBeenCalled();
+  expect(f.io.close).toHaveBeenCalledTimes(1);
+});
+
+test('foreign capacity errors and unrelated failures never acquire a capacity diagnosis', async () => {
+  const f = profileFixture(plan);
+  f.io.capacity.mockRejectedValueOnce(Object.assign(Error('SECRET_SENTINEL'), {
+    code: 'C12_CAPACITY_UNKNOWN', capacityReason: 'SECRET_SENTINEL'
+  }));
+  await expect(run(f)).rejects.toMatchObject({ code: 'C12_CAPACITY_UNKNOWN' });
+  expect(f.state.reports.get('failure.json')).not.toHaveProperty('capacityReason');
+  expect(JSON.stringify(f.state.reports.get('failure.json'))).not.toContain('SECRET_SENTINEL');
+});
+
+test('an overriding primary code consumes and suppresses a branded diagnosis', () => {
+  const error = capacityFailure({ pools: [], members: [] }, 'unknown');
+  expect(takeCapacityReason(error, 'C12_OVERALL_DEADLINE')).toBeUndefined();
+  expect(takeCapacityReason(error, 'C12_CAPACITY_UNKNOWN')).toBeUndefined();
+});
+
+test('diagnostic extraction uses the original private code and never inspects a foreign proxy', () => {
+  const branded = capacityFailure({ pools: [], members: [] }, 'unknown');
+  branded.code = 'C12_OVERALL_DEADLINE';
+  expect(takeCapacityReason(branded, 'C12_OVERALL_DEADLINE')).toBeUndefined();
+  expect(takeCapacityReason(branded, 'C12_CAPACITY_UNKNOWN')).toBeUndefined();
+  const accesses = [];
+  const foreign = new Proxy({ SECRET_SENTINEL_KEY: 'SECRET_SENTINEL_VALUE' }, {
+    get(_target, key) { accesses.push(key); throw Error('SECRET_SENTINEL_VALUE'); },
+    getOwnPropertyDescriptor(_target, key) { accesses.push(key); throw Error('SECRET_SENTINEL_VALUE'); },
+    ownKeys() { accesses.push('ownKeys'); throw Error('SECRET_SENTINEL_VALUE'); }
+  });
+  expect(takeCapacityReason(foreign, 'C12_CAPACITY_UNKNOWN')).toBeUndefined();
+  expect(accesses).toEqual([]);
+});
+
+function divergentAssessment() {
+  const member = (id, available_bytes) => ({ id, available_bytes, pool_id: 'pool-1', status: 'sufficient',
+    process_identity: 'non_root', filesystem_grouping: 'pooled', filesystem_identity: 'verified_directory',
+    measurement_state: 'verified', target_state: 'ready', destination_ready: true, provisional: false,
+    demand_complete: true });
+  return { status: 'advisory', process_identity: 'non_root',
+    members: [member('ssd', '730144440320'), member('archive', '730144436224')],
+    pools: [{ id: 'pool-1', status: 'advisory', members: ['ssd', 'archive'],
+      filesystem_identity: 'verified_common_device', process_identity: 'non_root', capacity_readings: 'divergent',
+      available_bytes: null, provisional_members_excluded: false, demand_complete: true }] };
+}
+
+test('growing proxy array lengths are sampled once and index inspection stays bounded', () => {
+  const touches = [];
+  const growing = (values, label) => new Proxy(values, {
+    getOwnPropertyDescriptor(target, key) {
+      touches.push(`${label}:${String(key)}`);
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+      if (key === 'length' && touches.filter(value => value === `${label}:length`).length > 1) {
+        return { ...descriptor, value: Infinity };
+      }
+      return descriptor;
+    }
+  });
+  const assessment = divergentAssessment();
+  assessment.pools[0].members = growing(assessment.pools[0].members, 'nested');
+  assessment.pools = growing(assessment.pools, 'pools');
+  assessment.members = growing(assessment.members, 'members');
+  assessment.SECRET_SENTINEL_KEY = 'SECRET_SENTINEL_VALUE';
+  const error = capacityFailure(assessment, 'advisory');
+  expect(takeCapacityReason(error, error.code)).toBe('DIVERGENT_POOL_READS');
+  expect(touches).toEqual(['pools:length', 'pools:0', 'members:length', 'members:0', 'members:1',
+    'nested:length', 'nested:0', 'nested:1']);
+  expect(touches.join(',')).not.toContain('SECRET_SENTINEL');
+});
+
+test('divergence compares only the single validated reading snapshot per member', async () => {
+  const f = profileFixture(plan);
+  const assessment = divergentAssessment();
+  assessment.members[1].available_bytes = assessment.members[0].available_bytes;
+  let reads = 0;
+  assessment.members[1] = new Proxy(assessment.members[1], {
+    getOwnPropertyDescriptor(target, key) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+      if (key === 'available_bytes' && ++reads > 1) return { ...descriptor, value: 'SECRET_SENTINEL_VALUE' };
+      return descriptor;
+    }
+  });
+  f.io.capacity.mockRejectedValueOnce(capacityFailure(assessment, 'advisory'));
+  await expect(run(f)).rejects.toMatchObject({ code: 'C12_CAPACITY_UNKNOWN', message: 'C12_CAPACITY_UNKNOWN' });
+  expect(f.state.reports.get('failure.json')).toMatchObject({ capacityReason: 'INCONCLUSIVE' });
+  expect(JSON.stringify(f.state.reports.get('failure.json'))).not.toContain('SECRET_SENTINEL');
+  expect(reads).toBe(1);
+});
+
+test.each([
+  ['unknown verdict', a => { a.status = 'unknown'; }, 'unknown'],
+  ['missing member', a => { a.members.pop(); }],
+  ['wrong member role', a => { a.members[0].id = 'other'; }],
+  ['wrong pool membership', a => { a.members[0].pool_id = 'pool-2'; }],
+  ['equal readings', a => { a.members[0].available_bytes = a.members[1].available_bytes; }],
+  ['noncanonical reading', a => { a.members[0].available_bytes = '04096'; }],
+  ['unverified member', a => { a.members[0].measurement_state = 'unverified'; }],
+  ['excluded member', a => { a.pools[0].provisional_members_excluded = true; }],
+  ['incompatible pool verdict', a => { a.pools[0].status = 'sufficient'; }]
+])('contradictory divergent evidence remains inconclusive: %s', async (_label, mutate, status = 'advisory') => {
+  const f = profileFixture(plan);
+  const assessment = divergentAssessment();
+  assessment.SECRET_SENTINEL_KEY = 'SECRET_SENTINEL_VALUE';
+  mutate(assessment);
+  f.io.capacity.mockRejectedValueOnce(capacityFailure(assessment, status));
+  await expect(run(f)).rejects.toMatchObject({ code: 'C12_CAPACITY_UNKNOWN', message: 'C12_CAPACITY_UNKNOWN' });
+  expect(f.state.reports.get('failure.json')).toEqual({ version: 1, runId: plan.runId, status: 'INCOMPLETE',
+    authority: false, phase: 'admission', sourceWithheld: false, requiresSuccessfulProfileExit: true,
+    capacityReason: 'INCONCLUSIVE' });
+  expect(JSON.stringify(f.state.reports.get('failure.json'))).not.toContain('SECRET_SENTINEL');
+});
+
+test('CLI remains fixed when capacity diagnostics contain sentinel accessors', async () => {
+  const file = path.join(root, 'plan.json'); fs.writeFileSync(file, JSON.stringify(plan), { mode: 0o600 });
+  const f = profileFixture(plan);
+  let calls = 0;
+  const assessment = { status: 'unknown', members: [] };
+  Object.defineProperty(assessment, 'pools', { get() { calls++; return 'SECRET_SENTINEL'; } });
+  f.io.capacity.mockRejectedValueOnce(capacityFailure(assessment, 'unknown'));
+  const result = await main.runProfileCli(['--plan', file, '--execute', '--calibrate'], f);
+  expect(result).toMatchObject({ status: 'INCOMPLETE', failureCode: 'C12_CAPACITY_UNKNOWN' });
+  expect(result).not.toHaveProperty('capacityReason');
+  expect(f.state.reports.get('failure.json').capacityReason).toBe('INCONCLUSIVE');
+  expect(JSON.stringify([result, f.state.reports.get('failure.json')])).not.toContain('SECRET_SENTINEL');
+  expect(calls).toBe(0);
 });
 
 test('the independent overall timer aborts a blocked phase without a timing bypass', async () => {

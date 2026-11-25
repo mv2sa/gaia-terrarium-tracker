@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { assessFutureAllocations } = require('../../lib/backup-capacity-preflight');
 const { runBoundedCommand } = require('../../tools/blue-whale/bw-c20-synthetic-evaluation/safety');
-const { fail } = require('./blue-whale-c12-benchmark-errors');
+const { fail, capacityFailure } = require('./blue-whale-c12-benchmark-errors');
 const { RESTIC_PINNED_SHA256 } = require('../../lib/backup-engine-restic');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
@@ -171,8 +171,7 @@ function createC12Infrastructure({ plan, limits, source }, dependencies = {}) {
         phases: { remaining: { kind: 'exact', bytes: Math.max(0, maxArchive - archive.allocatedBytes) + 32 * GiB } } }
     ];
     const assessment = assess(allocations, { fs });
-    if (assessment.status !== 'sufficient') throw fail(assessment.status === 'insufficient'
-      ? 'C12_CAPACITY_INSUFFICIENT' : 'C12_CAPACITY_UNKNOWN');
+    if (assessment.status !== 'sufficient') throw capacityFailure(assessment, assessment.status);
     if (availableMemory() < 8 * GiB) throw fail('C12_MEMORY_RESERVE');
     return { status: assessment.status, ssdAllocatedBytes: ssd.allocatedBytes,
       archiveAllocatedBytes: archive.allocatedBytes, devicePools: assessment.pools.length,

@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { createC12Infrastructure } = require('./blue-whale-c12-benchmark-io');
-const { safeCode, fail } = require('./blue-whale-c12-benchmark-errors');
+const { safeCode, fail, takeCapacityReason } = require('./blue-whale-c12-benchmark-errors');
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -260,9 +260,11 @@ async function executeC12Profile({ plan, limits, calibration }, dependencies = {
     return report;
   } catch (error) {
     const failure = fail(abortCode || safeCode(error));
+    const capacityReason = takeCapacityReason(error, failure.code);
     primaryFailure = failure;
     try { if (locations) io.publish('failure.json', { version: 1, runId: plan.runId, status: 'INCOMPLETE',
-      authority: false, phase: state, sourceWithheld, requiresSuccessfulProfileExit: true }); } catch (_) { /* Retain earlier evidence. */ }
+      authority: false, phase: state, sourceWithheld, requiresSuccessfulProfileExit: true,
+      ...(capacityReason ? { capacityReason } : {}) }); } catch (_) { /* Retain earlier evidence. */ }
     throw failure;
   } finally {
     clearTimeout(timeout); clearInterval(memoryGuard);

@@ -5,7 +5,7 @@
 Later source-delivery authority: the Owner requests combining this reviewed tooling with Keeper AI
 and committing to the remote, explicitly without deployment. This supersedes the construction-stage
 staging/commit/full-CI pause below only for the combined source candidate and its required gates.
-It does not qualify the still-unexecuted representative workload or lift any operational hold.
+It does not qualify the incomplete representative workload or lift any operational hold.
 
 The Owner authorizes construction of one coherent C12 candidate, focused tests and independent
 review, then an explicit stop before staging, commit and full CI. The separately approved
@@ -51,6 +51,12 @@ Initial admission must cover the whole declared future peak plus reserve. Later 
 only future allocations, not already allocated bytes again, and pool paths on the same filesystem.
 Keep allocated blocks distinct from logical lengths; unknown quota/capacity is not unlimited space.
 Revalidate placement and capacity at significant phase boundaries. Runtime ENOSPC remains a failure.
+
+Private `failure.json` may include a fixed `capacityReason` from the already-made C08 assessment
+that refused: `DIVERGENT_POOL_READS` for divergent verified pool reads, `UNVERIFIED_OBSERVATION`
+for unavailable or unverified evidence, `INSUFFICIENT_CAPACITY` for a C08 insufficiency decision,
+or `INCONCLUSIVE` for other evidence. It does not require extra measurements or historical
+reconstruction and does not change admission, cleanup, resource bounds, CLI or retry authority.
 
 The RSS and available-memory guards are sampled, not kernel-enforced instantaneous RSS limits.
 Exact completed native memory accounting is separate below. Do not rely on swap or alter governors,
