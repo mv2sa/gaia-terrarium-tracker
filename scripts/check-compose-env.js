@@ -457,6 +457,13 @@ function validateResidentProfileHostBase({
   }
 }
 
+function renderComposeJson({ cwd, composeFiles = [], execFile = execFileSync, environment } = {}) {
+  const args = ['compose', ...composeFiles.flatMap(file => ['-f', file]), 'config', '--format', 'json'];
+  const options = { cwd, encoding: 'utf8' };
+  if (environment !== undefined) options.env = environment;
+  return execFile('docker', args, options);
+}
+
 function run({
   argv = [],
   cwd = path.resolve(__dirname, '..'),
@@ -483,18 +490,13 @@ function run({
   const sensorHistoryProfile = parsedArgs.sensorHistoryProfile;
   const composeFiles = validateComposeFiles({ cwd, composeFiles: requestedFiles, lstatSync, realpathSync });
   const sensorRecoveryProfile = validateInternalComposeFiles(cwd, configuredMode, composeFiles, sensorHistoryProfile);
-  const composeArgs = ['compose', ...composeFiles.flatMap(file => ['-f', file]), 'config', '--format', 'json'];
-  const renderedJson = execFile('docker', composeArgs, {
-    cwd,
-    encoding: 'utf8'
-  });
+  const renderedJson = renderComposeJson({ cwd, composeFiles, execFile });
   const composeConfig = JSON.parse(renderedJson);
   let baselineConfig;
   let rawSensorRecoveryOverlay;
   if (sensorRecoveryProfile) {
     const baselineFiles = expectedInternalComposeFiles(cwd);
-    const baselineArgs = ['compose', ...baselineFiles.flatMap(file => ['-f', file]), 'config', '--format', 'json'];
-    baselineConfig = JSON.parse(execFile('docker', baselineArgs, { cwd, encoding: 'utf8' }));
+    baselineConfig = JSON.parse(renderComposeJson({ cwd, composeFiles: baselineFiles, execFile }));
     try {
       rawSensorRecoveryOverlay = readFileSync(composeFiles[2], 'utf8');
     } catch (_) {
@@ -569,6 +571,7 @@ module.exports = {
   parseEnvValue,
   imageModeConfig,
   expectedModePolicy,
+  renderComposeJson,
   run,
   validatePiApiUrl,
   validateImagePolicy,

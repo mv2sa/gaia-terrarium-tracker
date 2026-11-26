@@ -27,6 +27,9 @@ default container name and development image tag are shared on the same Docker e
 checkout or Compose project name alone does not isolate an existing installation. Keep the host on
 a trusted private network. Do not copy an existing installation's `.env`, mounts, or data.
 
+Use the normal checkout umask of `022` so the non-root app can read the source files copied into
+the image. Use `077` only for private configuration and data creation as shown below.
+
 Copy the example only if the checkout has no `.env` yet:
 
 ```bash
@@ -75,24 +78,35 @@ directories from the fresh checkout:
   data/evergreen-installation-state data/media-quality-cache)
 ```
 
-The [timelapse quality cache directory](#timelapse-quality-cache) must be canonical, owned by the
-configured IDs, and mode `0700`. If a path is not private or local to this rehearsal, stop rather
-than changing the permissions of another installation's files.
-Check `stat -c '%u:%g %a' data/media-quality-cache` against `id -u` and `id -g`; a pre-existing
-directory is not fixed by `mkdir -p`. Stop if ownership or mode differs. This recipe assumes no
+The `data/` parent and all eight roots must be canonical, private directories with mode `0700`,
+owned by the same non-root host and configured runtime IDs. The eight roots must be distinct and
+empty, including the [timelapse quality cache](#timelapse-quality-cache). Check ownership and mode
+against `id -u` and `id -g`; `mkdir -p` does not fix pre-existing directories. Stop if any root
+is not suitable rather than changing another installation's files. This recipe assumes no
 user-namespace remapping; other Docker ownership mappings need separate host-specific preparation.
 
-Run the configuration check before starting the app:
+For this fresh default development checkout only, confirm the actual Compose binds are the expected
+default roots. From the configuration check through the first start, maintain exclusive custody:
+no other writers, services, or Compose overrides. Then run, as the unprivileged host user:
 
 ```bash
-npm run check:compose-env
+npm run check:compose-env &&
+node scripts/initialize-source-install-marker.js --apply &&
 npm run deploy:app
 ```
 
-The first command renders and validates the configuration without starting a service. The second
-runs the guard again before building and starting the app. The guard checks the local `.env`,
-development image policy, and cache bind. If `PI_API_URL` is configured, it must appear unchanged in
-the rendered app environment. Passing preflight alone does not prove a successful install.
+The first command is a read-only configuration preflight; it renders and validates without starting
+a service. The second is a one-time write, creating
+`./data/evergreen-installation-state/app-data-format.json` with mode `0600`, format 2, and
+`fresh_source_install` provenance. The standard `deploy:app` command runs the guard again before
+building and starting the app. The guard checks the local `.env`, development image policy, and
+cache bind. If `PI_API_URL` is configured, it must appear unchanged in the rendered app environment.
+Passing preflight alone does not prove a successful install.
+
+Never use the initializer to repair existing data or after an interruption. On a collision, unknown
+state, or partial operation, stop; there is no automatic recovery and the marker must not be replaced
+manually. This does not change rollback, restore, or migration rules, and does not promise that an
+older image can read the new provenance.
 
 Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, create the first
 Owner account using the setup token under `NOTES_DIR`, then follow the terrarium setup wizard.
@@ -125,7 +139,7 @@ Use a browser in the same time zone as the installation (`TZ` in `.env`, `Etc/UT
    species` for **Resident Species** and `Synthetic resident` for **Resident Name**, then select **Next**.
    Leave the optional care sheet empty and select **Create Terrarium**.
 3. After creation, record the installation's calendar date: run `TZ=Etc/UTC date +%F` on the host,
-   substituting your configured `TZ` if different. Select the synthetic enclosure in the header.
+   substituting your configured `TZ` if different. Confirm the synthetic enclosure is selected in the header.
    In **Timeline**, choose that date in the shared day picker and open **Caretaker Log**.
    Select `Synthetic resident` under **Note for**, enter `Synthetic resident rehearsal note`, and
    select **Save Note**. Confirm **Note saved for Synthetic resident.** and that the log closes.
@@ -144,7 +158,11 @@ Use a browser in the same time zone as the installation (`TZ` in `.env`, `Etc/UT
    enclosure and the selected date and time zone, and contains `Synthetic general rehearsal note`
    under caretaker logs. Reports include general caretaker notes, not resident notes; verify the latter
    separately as above. A version response, empty report or download prompt alone is not proof.
-6. If any step fails or exceeds its deadline, record the failure without claiming success or
+6. After the preceding steps succeed, restart the owned app once with `docker compose restart app`.
+   Confirm `/api/version` responds again. Sign in from a fresh session and verify both exact note
+   texts on the same date. Reload the saved report without another **Generate report** click,
+   download its Markdown, and compare it byte-for-byte with the previously downloaded file.
+7. If any step fails or exceeds its deadline, record the failure without claiming success or
    automatically retrying generation. When finished, from this same disposable checkout run
    `docker compose down`. Delete only the
    synthetic checkout's `.env`, its `data/` directories, and the downloaded synthetic report after
@@ -388,12 +406,14 @@ credential state can be inspected safely.
 
 ## Image execution modes
 
-Checkout-based installs keep the development values from `.env.example` and use the guarded
-startup path after preparing the directories above:
+For a fresh source install, follow the complete [Quick start](#quick-start). For subsequent starts
+of an already initialized, supported source install, use the guarded startup command:
 
 ```bash
 npm run deploy:app
 ```
+
+This command is not an initializer or a repair procedure.
 
 `TERRARIUM_IMAGE_MODE=development` builds target `development` with the temporary root-compatible
 user so existing bind mounts keep working before the installer migration. Do not use development

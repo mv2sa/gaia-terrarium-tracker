@@ -3,10 +3,10 @@ project: "Public Source Launch"
 description: "Least-intrusive public repository preparation while private development continues."
 status: paused
 availability: "not-applicable"
-availability_note: "Historical scoped rehearsals do not clear the current clean-host proof or final-candidate holds."
-current: "#1067 delivery guidance approved; #1123 install guidance updated, with isolated browser proof still open."
-next: "Complete #1123 isolated clean-host proof; resolve #1122 privacy, rights and reporting holds before final export qualification."
-updated: "2026-11-24"
+availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
+current: "#1123 fresh source install and restart verified in an isolated VM; #1122 and publication holds remain."
+next: "Resolve #1122 privacy, rights and reporting holds before qualifying the final public export."
+updated: "2026-11-26"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -1272,3 +1272,25 @@ stronger criteria or the current candidate.
 Issue #1122 remains held for retained-history, privacy, media and rights dispositions and private reporting
 verification. No new export or target write occurred; this preparation does not clear a final public
 candidate, establish reporting availability, or authorize publication or deployment.
+
+## PUB-04 clean source-install and restart proof — 2026-11-26
+
+The first occupied enclosure now writes an authority it can read back, and the fresh source guide
+initializes the format-2 marker before the first start. The initializer refuses nonempty roots or
+an existing marker; it does not repair established installations or change migration and restore rules.
+
+The exact app and install-guide tree `dc7e770cef30d54b85884aec4a05dfc1e2398bfc` was built in an
+isolated Ubuntu 24.04 x86-64 VM with Docker 29.1.3, Compose 2.40.3, Node 22.23.5 and npm 10.9.9.
+Browser proof used Chromium via Playwright 1.61.1. The real preflight and marker creation passed
+with eight empty private binds. The browser created the first Owner and occupied synthetic
+enclosure, saved and reloaded a resident note and a general note, then generated one deterministic
+report. After one restart the same image, container and mounts returned healthy. Both notes and the
+marker were unchanged on disk. A fresh sign-in reopened both notes and downloaded the identical
+1,647-byte Markdown with zero generation requests; SHA-256 was
+`54b1d20838b9bf31f857d9e8c676c0bb4a522108c18165ace2e6dc9ec62cfab4`.
+
+The successful run followed a refused restart on the earlier epoch-only candidate and a replay
+setup error that masked source permissions before the app could start. The corrected replay kept
+source extraction at `022` and private configuration/data at `077`. The disposable guest and its
+credentials were removed. The proof used no live data, hardware, mail, AI, or private images, and
+does not lift the #1122, public export, activation or production holds.
