@@ -6,7 +6,7 @@ Gaia Terrarium Tracker is monitoring support, not veterinary advice. Use app fin
 
 Current surfaces present raw photos, manual records and deterministic environmental evidence.
 Reports run locally without AI. Optional Keeper AI sends only on explicit request to the selected
-Google or OpenAI provider, with no automatic fallback. It can help interpret selected Report
+provider, with no automatic fallback. It can help interpret selected Report
 evidence or, where separately qualified, research and compare care guidance using provider-native
 search. Results are review aids, not confirmed animal-care evidence. The app does not infer AI/CV
 sightings, diagnose conditions, score activity, or automatically change care or enclosure targets.

@@ -1,12 +1,13 @@
 import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
-import { keeperError, manifestHtml, manifestProviderName, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
+import { keeperError, manifestHtml, manifestProviderName, reportSendDisclosure, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
 import { evidenceHtml } from './evidence.js';
 import { clientContractError } from './api.js';
 import { actionViewport, finishReviewProgress, placeReviewFeedback, renderReviewError, revealReviewFeedback, stillAtAction } from './review-feedback.js';
 import { publishKeeperTurn } from './review-turn.js';
 import { reloadPreparationReport, renderPreparationError } from './preparation-feedback.js';
 import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
+import { hostedByName, knownProvider, providerDisplayName, providerIdOf } from './providers.js';
 
 const PRESETS = Object.freeze({ overview: 'Find meaningful patterns and connections in this saved report, explain the supporting facts and evidence limits, and point out what I might have overlooked. Do not invent statistics or assume causes.',
   changed: 'What changed in this report? Connect recorded trends and changes only where this saved snapshot supports them.',
@@ -79,8 +80,11 @@ function setMessage(ctx, id, message) {
 
 function ready(ctx) {
   const c = context(ctx), s = view(ctx).status;
-  return canStart(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && s?.configured && s.validated && s.enabled && s.usage?.calls < s.daily_limit));
+  return canStart(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && knownProvider(providerIdOf(s)) && s?.configured && s.validated && s.enabled && s.provider_selection_required !== true && s.usage?.calls < s.daily_limit));
 }
+
+const pinnedProviderMatches = (status, manifest) => !status || !Object.hasOwn(status, 'provider')
+  || providerDisplayName(status.provider) === manifestProviderName(manifest);
 
 const hasQuestionDraft = ctx => Boolean(node(ctx, 'keeper-question')?.value.trim() || node(ctx, 'keeper-followup')?.value.trim());
 
@@ -192,7 +196,7 @@ export async function enterKeeperReview(ctx) {
     try {
       const status = await v.ports.api.status({ signal: request.controller.signal });
       if (!current()) return;
-      if (v.prepared && (status.model !== v.status?.model || !status.enabled || !status.validated)) invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
+      if (v.prepared && (status.model !== v.status?.model || !pinnedProviderMatches(status, v.prepared.manifest) || !status.enabled || !status.validated)) invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
       v.status = status;
       renderKeeperAvailability(ctx);
     } catch (error) {
@@ -272,7 +276,7 @@ async function operation(ctx, message, work, publish, action = 'prepare', questi
   } catch (error) {
     if (current()) {
       const authLost = authorizationFailure(error), code = String(error?.code || '');
-       const message = authLost ? AUTH_END_MESSAGE : keeperError(error);
+       const message = authLost ? AUTH_END_MESSAGE : keeperError(error, manifestProviderName(v.prepared?.manifest));
       if (authLost) {
         invalidateKeeperReview(ctx, { reason: 'auth' });
        } else if (action !== 'prepare' && contextFailure(error)) {
@@ -312,18 +316,22 @@ async function prepare(ctx) {
     let prepared;
     try { prepared = validatePrepared(data); }
     catch (error) { releaseContext(ctx, data, c.scopeId, c.demo, session); throw error; }
-    if (prepared.manifest.notes_included !== includeNotes) { releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw clientContractError('Notes choice mismatch'); }
+    if (prepared.manifest.notes_included !== includeNotes || (!c.demo && !pinnedProviderMatches(v.status, prepared.manifest))) {
+      releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw clientContractError('Prepared review does not match the reviewed choices');
+    }
     return prepared;
   }, (data, lease) => {
     Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: null, local: c.demo });
     node(ctx, 'keeper-manifest-content').innerHTML = manifestHtml(data.manifest, question);
     const provider = manifestProviderName(data.manifest);
+    const hosted = hostedByName(provider), recipient = hosted?.recipient ?? provider;
+    const sendDisclosure = reportSendDisclosure(hosted, data.limits);
     const reportText = includeNotes
       ? 'With your opt-in, this may include notes, saved care sheets, general instructions, and similar text from the saved report that fits the review limits. Redaction is limited.'
       : 'You have not opted in to notes, care sheets, or instructions. Other selected fields, such as resident origin, can still contain text that is sent. Redaction is limited.';
-    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to a provider.' : `Pressing Send & review can share your question and the selected report evidence with ${provider}. Gaia does not attach photos or add private file paths. ${reportText}`;
-    node(ctx, 'keeper-followup-help').textContent = c.demo ? 'Up to 1,500 characters. This follow-up stays in the local demo. Nothing is sent to a provider.' : `Up to 1,500 characters. Pressing Send follow-up can send ${provider} your new question and resend the same report evidence, including any notes or other text it contains. The original question and earlier questions and answers can also be sent again, within review limits and with limited redaction. Leave out personal or sensitive details.`;
-    node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : `I agree to send this question and report data to ${provider}.`;
+    node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to a provider.' : `Pressing Send & review can share your question and the selected report evidence with ${recipient}. Gaia does not attach photos or add private file paths. ${reportText}${sendDisclosure}`;
+    node(ctx, 'keeper-followup-help').textContent = c.demo ? 'Up to 1,500 characters. This follow-up stays in the local demo. Nothing is sent to a provider.' : `Up to 1,500 characters. Pressing Send follow-up can send ${recipient} your new question and resend the same report evidence, including any notes or other text it contains. The original question and earlier questions and answers can also be sent again, within review limits and with limited redaction. Leave out personal or sensitive details.${reportSendDisclosure(hosted)}`;
+    node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : `I agree to send this question and report data to ${recipient}.`;
     node(ctx, 'keeper-generate').textContent = c.demo ? 'Run demo review' : 'Send & review';
     node(ctx, 'keeper-manifest').hidden = false;
     node(ctx, 'keeper-send-consent').checked = false;
@@ -353,7 +361,7 @@ async function sendTurn(ctx, followup = false) {
       try {
         const status = await v.ports.api.status({ signal });
         if (!current()) return null;
-        if (status.model !== v.prepared.manifest.model.id || !status.enabled || !status.validated) throw Object.assign(new Error('Configuration changed'), { code: 'CONTEXT_CHANGED' });
+        if (status.model !== v.prepared.manifest.model.id || !pinnedProviderMatches(status, v.prepared.manifest) || !status.enabled || !status.validated) throw Object.assign(new Error('Configuration changed'), { code: 'CONTEXT_CHANGED' });
         return { ...data, currentStatus: status };
       } catch (error) {
         if (authorizationFailure(error) || contextFailure(error)) throw error;

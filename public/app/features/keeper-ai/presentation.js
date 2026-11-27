@@ -1,9 +1,11 @@
 import { clientContractError, sanitizeServerPreparation, sanitizeServerRejection, validLimits, validRemainingFollowups } from './api.js';
+import { canonicalProviderName, hostedByName, knownProvider, providerIdOf, retentionCopy } from './providers.js';
 
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 export const manifestProviderName = manifest => {
-  const provider = manifest?.provider || manifest?.model?.provider || 'google';
-  return ['openai', 'OpenAI'].includes(provider) ? 'OpenAI' : ['google', 'Google'].includes(provider) ? 'Google' : 'Unknown provider';
+  const name = canonicalProviderName(providerIdOf(manifest && Object.hasOwn(manifest, 'provider') ? manifest : manifest?.model));
+  return manifest && Object.hasOwn(manifest, 'provider') && manifest.model && Object.hasOwn(manifest.model, 'provider')
+    && name !== canonicalProviderName(manifest.model.provider) ? 'Unknown provider' : name;
 };
 const text = value => typeof value === 'string' && value.length <= 16000;
 const strings = value => Array.isArray(value) && value.length <= 100 && value.every(text);
@@ -47,7 +49,7 @@ export function keeperPreparationError(error) {
   return { message, reload: stale && (!preparation || preparation.reason.startsWith('saved_report_')) };
 }
 
-export function keeperError(error) {
+export function keeperError(error, provider) {
   const code = String(error?.code || '');
   if (code === 'STATE_OFFLINE_LOCKED') return 'Keeper AI is paused for offline maintenance. Do not reset keys or usage to bypass it. Manual care remains available.';
   if (code === 'STATE_MIGRATION_PENDING') return 'Keeper AI needs an Owner-reviewed state migration before this action can continue. Do not remove saved keys or reset usage to bypass it. Manual care remains available.';
@@ -67,6 +69,7 @@ export function keeperError(error) {
   if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'The provider is limiting requests. Wait before trying again.';
   if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
   if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. Change the question before sending another review; no raw response is displayed.';
+  if (code === 'INPUT_TOKEN_LIMIT_EXCEEDED' && hostedByName(provider)) return `This review exceeded the request limits for ${provider}. Start a new review and try a shorter question or leave optional notes off.`;
   if (/INPUT_TOKEN|INPUT_TOO|TOKEN_LIMIT/.test(code)) return 'This review is too large for this model. Choose a model with a larger input limit.';
   if (/FOLLOWUP|TURN_LIMIT/.test(code)) return 'This review has reached its question limit. Start a new review.';
   if (/MODEL|INCOMPATIBLE/.test(code)) return 'The selected model is unavailable, incompatible, or needs a new test. Ask the Owner to refresh candidates and test the selected model. No other model was used.';
@@ -86,8 +89,18 @@ export function usageText(usage = {}, limit) {
 // Never present a fixed fallback as that model's limit when the value is missing or invalid.
 export function limitsText(limits = {}) {
   const positive = value => Number.isSafeInteger(value) && value > 0;
+  if (positive(limits.request_bytes)) return `Gaia request size limit: ${byteSize(limits.request_bytes)} (not a token count) · ${limits.output_tokens || 2000} output-token limit · ${limits.idle_minutes || 30} minutes idle / ${limits.lifetime_minutes || 120} minutes total.`;
   const input = positive(limits.input_tokens) ? `${limits.input_tokens} input-token` : 'Input limit unavailable';
   return `${input} / ${limits.output_tokens || 2000} output-token limit · ${limits.idle_minutes || 30} minutes idle / ${limits.lifetime_minutes || 120} minutes total.`;
+}
+
+const byteSize = bytes => bytes % 1024 === 0 ? `${bytes / 1024} KiB` : `${bytes} bytes`;
+
+export function reportSendDisclosure(hosted, limits) {
+  if (!hosted) return '';
+  const size = Number.isSafeInteger(limits?.request_bytes) && limits.request_bytes > 0
+    ? ` Gaia limits the request to ${byteSize(limits.request_bytes)} in size, not an exact token count.` : '';
+  return ` ${retentionCopy} A provider-backed send uses one provider request, without web search or automatic fallback.${size}`;
 }
 
 export function reviewAvailability(c, s, permitted) {
@@ -97,6 +110,8 @@ export function reviewAvailability(c, s, permitted) {
   if (!c.snapshot?.report || (!c.demo && c.snapshot.status !== 'saved')) return 'Generate or load a saved report above before preparing a review.';
   if (c.demo) return 'Synthetic demo · this review runs locally. No key, provider request, or real record is used.';
   if (!s) return 'AI availability has not loaded. Reopen Reports to check again.';
+  if (!knownProvider(providerIdOf(s))) return 'The active provider is not recognized. Ask the Owner to check Keeper AI Settings.';
+  if (s.provider_selection_required === true) return 'No AI provider is active. The Owner can choose one in Keeper AI Settings.';
   if (!s.configured) return 'Keeper AI is not available, set it up in Keeper AI Settings.';
   if (!s.validated) return s.validation_state === 'contract_changed'
     ? 'Keeper AI was updated. The Owner needs to test the saved model again, then enable AI in Keeper AI Settings.'

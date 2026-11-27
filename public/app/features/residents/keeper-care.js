@@ -4,9 +4,10 @@ import { careSheetSha256, canonicalCareSheet, provenanceFromCareResult } from '.
 import { careCandidates, comparableProfiles, careContextReady, careQualified, validCareResult, speciesKey } from './keeper-care-model.js';
 import { careNode, careButton, careFeedback, renderCareResult } from './keeper-care-view.js';
 import { keeperCareErrorCopy } from './keeper-care-errors.js';
+import { CARE_UNAVAILABLE, hostedProvider, providerDisplayName, providerIdOf } from '../keeper-ai/providers.js';
 
 const instances = new WeakMap();
-const providerName = state => state.status?.provider === 'openai' ? 'OpenAI' : 'Google';
+const providerName = state => providerDisplayName(providerIdOf(state.status));
 const byIdentity = ([left], [right]) => left === right ? 0 : left < right ? -1 : 1;
 function profiles(state) {
   return [...state.doc.querySelectorAll('#care-profiles .care-profile-card')].map(card => ({ id: card.dataset.careProfileId,
@@ -39,7 +40,7 @@ function capturedContextCurrent(state, c) {
 }
 function current(state, c) {
   return capturedContextCurrent(state, c) && careQualified(state.status)
-    && state.status.model === c.model && (state.status.provider || 'google') === c.provider;
+    && state.status.model === c.model && providerIdOf(state.status) === c.provider;
 }
 function adoptable(state, c) {
   return ready(state) && current(state, c) && !c.stale && relevantSnapshot(state, c) === c.draftFingerprint;
@@ -121,7 +122,13 @@ export function refreshKeeperCare(ctx) {
   const choice = host.querySelector('.keeper-care-choice');
   if (choice) choice.hidden = !qualified;
   if (!qualified) {
-    if (!state.result && !state.busy && !paused) { state.signature = ''; host.replaceChildren(); for (const node of state.doc.querySelectorAll('[data-keeper-care-profile]')) node.remove(); }
+    if (!state.result && !state.busy && !paused) {
+      state.signature = '';
+      if (ready(state) && hostedProvider(state.status?.provider)) {
+        if (host.textContent !== CARE_UNAVAILABLE) host.replaceChildren(careNode(state.doc, 'p', CARE_UNAVAILABLE, 'keeper-care-notice'));
+      } else host.replaceChildren();
+      for (const node of state.doc.querySelectorAll('[data-keeper-care-profile]')) node.remove();
+    }
     return;
   }
   const context = state.ports.getContext();
@@ -205,7 +212,7 @@ async function runAction(state, button) {
   clearResult(state);
   const c = { ...context, ...values, version: state.version, actionVersion: state.actionVersion, stale: false,
     contextEpoch: context.baseline.context_epoch, savedFingerprint: relevantSnapshot(state, values, true),
-    provider: state.status.provider || 'google', model: state.status.model, draftFingerprint: relevantSnapshot(state, values) };
+    provider: providerIdOf(state.status), model: state.status.model, draftFingerprint: relevantSnapshot(state, values) };
   state.captured = c; state.actionHost = host; state.busy = true; host.setAttribute('aria-busy', 'true'); refreshKeeperCare(state.ctx);
   let sent = false;
   try {

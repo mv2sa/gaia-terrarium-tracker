@@ -1,7 +1,9 @@
 const { expect, test } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
-for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 320, height: 844 }], ['tablet', { width: 700, height: 900 }]]) {
+// Fractional document origins measured from live base 9504f403 (in 1/64 px).
+for (const [name, viewport, phase] of [['desktop', { width: 1280, height: 900 }, 39], ['mobile', { width: 320, height: 844 }, 56], ['tablet', { width: 700, height: 900 }, 42]]) {
   test(`keeper care static review, consent and recovery example on ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const providerRequests = [];
@@ -15,7 +17,20 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mob
     await expect(region).toContainText('HIGH reasoning');
     await expect(region).toContainText('up to 2 requests');
     expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await expectVisualComparison(region, 'visual:style-guide:keeper-care', `keeper-care-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    // Settle locator screenshot positioning before measuring the origin to restore.
+    await region.screenshot({ animations: 'disabled' });
+    const capture = await stabilizeStyleGuideCaptureOrigin(region, phase / 64);
+    try {
+      await expectVisualComparison(region, 'visual:style-guide:keeper-care', `keeper-care-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    } finally {
+      await capture.restore();
+      const restored = await region.evaluate(node => ({
+        style: node.previousElementSibling.getAttribute('style'), y: node.getBoundingClientRect().y + scrollY
+      }));
+      await test.info().attach(`keeper-care-origin-${name}`, { body: JSON.stringify({ ...capture.evidence, restored }), contentType: 'application/json' });
+      expect(restored.style).toBe(capture.evidence.originalStyle);
+      expect(Math.abs(restored.y - capture.evidence.beforeY)).toBeLessThanOrEqual(1 / 64);
+    }
     const consent = region.getByText('Request consent · example only', { exact: true });
     await consent.focus(); await page.keyboard.press('Enter');
     const checkbox = region.getByRole('checkbox', { name: /I understand this request/ });

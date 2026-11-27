@@ -1,12 +1,12 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
-status: paused
+status: active
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "#1124 consent and data-flow source is independently reviewed and Owner-preview approved. The #1116 timeout fix is source-merged, not verified deployed."
-next: "Run exact integrated CI and merge #1124 source only. Keep #1049 open for separate Owner read-only smoke and live care qualification; no deployment."
-updated: "2026-11-24"
+current: "Azure AI Foundry, OpenCode Zen, and OpenRouter are focused-verified for Reports; independent review and Owner preview approval passed."
+next: "Run the exact local gate through the CI queue coordinator. Keep new-provider Care, #1049 live acceptance, and deployment held."
+updated: "2026-11-26"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -6058,3 +6058,26 @@ correction is not verified. The last verified installation evidence above remain
 Issue #1049 remains open for a separate Owner read-only smoke of an existing saved Report and manual
 Care Profile, and for live care qualification under separate approval and fresh consent. The
 provider retry, unsaved Chahoua trial and KA-03 remain held; no live requests or operations occurred.
+
+## Hosted Report provider expansion — 2026-11-26
+
+The Owner approved Azure AI Foundry, OpenCode Zen, and OpenRouter within each API's limits.
+All three target Reports and follow-ups first, with one approved GPT-5.4 Mini route apiece.
+Microsoft Foundry's v1 Responses reference, OpenCode's Console inference reference and OpenRouter's
+published OpenAPI did not establish exact pre-generation counting. Instead, the Owner approved a
+conservative local cap on the entire outgoing payload, with exact counting unchanged on Google and
+direct OpenAI. Each provider has separate write-only credentials; no fallback, automatic retries,
+or native-search Care for the new providers. Native search, citations, and saved-provenance rollback
+need separate qualification before extending Care.
+
+The two-provider private state remains readable on rollback; while a hosted provider is selected,
+the old binary sees AI disabled, not an alternative recipient. Preserve shared usage and never
+restore old credentials or quota snapshots to make AI work. Source review, Owner visual approval,
+and the CI coordinator's grant precede delivery. Live inference, live Care acceptance (#1049), and
+deployment are not authorized by this milestone.
+
+Focused source verification exercised mocked provider dispatch, rollback with the predecessor's
+reader/writer, and browser setup at 320, 390, and 1280 px. Independent backend and visual reviews
+approved after corrections. The Owner approved the synthetic Settings preview and CI handoff;
+only the six affected Keeper screenshots were updated. Mocked success is not live provider
+qualification. The exact candidate still requires the coordinated full gate.

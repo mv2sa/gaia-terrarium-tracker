@@ -2,17 +2,15 @@ const { expect, test } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
-// Measured capture origins on the unchanged comparison base for these narrow crops.
-const narrowBaselinePhase = { 390: 6 / 64, 320: 49 / 64 };
-
+// Fractional document origins measured from live base 9504f403 (in 1/64 px).
 const viewports = [
-  ['desktop', 1280, 900],
-  ['tablet', 768, 900],
-  ['390', 390, 844],
-  ['320', 320, 760]
+  ['desktop', 1280, 900, 19],
+  ['tablet', 768, 900, 10],
+  ['390', 390, 844, 6],
+  ['320', 320, 760, 49]
 ];
 
-for (const [name, width, height] of viewports) {
+for (const [name, width, height, phase] of viewports) {
   test(`manual verified destinations fit and scroll at ${name}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
@@ -94,12 +92,19 @@ for (const [name, width, height] of viewports) {
     const reviewPath = info.outputPath(`backup-destinations-rendered-${name}.png`);
     await example.screenshot({ path: reviewPath, animations: 'disabled' });
     await info.attach(`backup-destinations-rendered-${name}`, { path: reviewPath, contentType: 'image/png' });
-    const phase = narrowBaselinePhase[name];
-    const capture = phase === undefined ? null : await stabilizeStyleGuideCaptureOrigin(example, phase);
+    const capture = await stabilizeStyleGuideCaptureOrigin(example, phase / 64);
     try {
       await expectVisualComparison(example, 'visual:style-guide:backup-destinations', `backup-destinations-${name}.png`, {
         animations: 'disabled', maxDiffPixelRatio: 0.005
       });
-    } finally { await capture?.restore(); }
+    } finally {
+      await capture.restore();
+      const restored = await example.evaluate(node => ({
+        style: node.previousElementSibling.getAttribute('style'), y: node.getBoundingClientRect().y + scrollY
+      }));
+      await info.attach(`backup-destinations-origin-${name}`, { body: JSON.stringify({ ...capture.evidence, restored }), contentType: 'application/json' });
+      expect(restored.style).toBe(capture.evidence.originalStyle);
+      expect(Math.abs(restored.y - capture.evidence.beforeY)).toBeLessThanOrEqual(1 / 64);
+    }
   });
 }

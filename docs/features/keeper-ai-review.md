@@ -4,9 +4,9 @@ The [provider/care extension](keeper-ai-provider-care-contract.md) adds an expli
 selected Google or OpenAI provider, separate write-only keys and qualification receipts, and no
 automatic fallback. Deterministic Reports do not require Keeper AI. For setup, consent and provider
 retention limits, see [what leaves the installation](../beta-privacy-notice.md#optional-keeper-ai-what-leaves-this-installation).
-Google-specific examples and earlier frozen API/compatibility details below describe the original
-slice unless explicitly noted; report evidence, medical refusal and the 2,000-token output ceiling
-still apply to both providers.
+Azure AI Foundry, OpenCode Zen, and OpenRouter add [report-only choices](../beta-privacy-notice.md#additional-report-providers)
+under the same setup, evidence, medical refusal and output rules. Google-specific examples below
+describe the original slice unless explicitly noted.
 
 This feature contract specifies the bounded, on-demand AI evidence review and interactive follow-ups
 capability (integrated KA-00 AI projection completion and KA-02 Gemini review). It defines frozen API
@@ -192,12 +192,20 @@ units cannot silently become unitless. Recorded ISO dates and schedule clocks st
 
 The provider projection stays within 32,000 bytes, with 72 bytes reserved for its fixed omission
 notice; whole-item omissions remain explicit. Complete deterministic Reports are unchanged.
-Exact provider token counting gates the complete request, including instructions, schema and
-history, against the selected model's cached, validated supported input limit. The Owner explicitly
-replaced the former fixed 16,000-token application ceiling; the daily limit still counts provider
+For Google and direct OpenAI, exact provider token counting gates the complete request, including
+instructions, schema and history, against the selected model's cached, validated input limit. The
+Owner replaced the former fixed 16,000-token application ceiling; the daily limit still counts provider
 requests, and output remains capped at 2,000 tokens. Larger inputs can cost more per request.
 One count and at most one generation use the identical assembled request; no automatic recount or
 generation retry is introduced. Stale or invalid model capability data fails closed.
+
+For Azure AI Foundry, OpenCode Zen, and OpenRouter, the Reports adapter checks the complete UTF-8
+JSON request (including schema, history, instructions and provider options) against a local 64 KiB
+cap before either charging the request allowance or dispatching. This is a byte cap, not an exact
+token count. An admitted turn makes one generation request using a curated model with ample
+context headroom and the existing 2,000-token output cap. Refusal, unknown capability, and invalid
+or over-limit provider output never trigger another request, trim the evidence, or advance history.
+These three providers have no native-search Care actions in this slice.
 
 The full bounded, committed conversation (redacted questions and redacted, validated replies) is sent
 alongside the redacted original question, current redacted follow-up and unchanged pinned evidence;
@@ -435,16 +443,16 @@ Returns the allowlisted, typed evidence record from the pinned projection:
    quantitative evidence. Typed configured targets and recorded measurements remain distinct.
    Report context, availability, comparisons and configuration provenance precede redundant window
    summaries and hourly detail under the deterministic projection policy. The provider text is bounded
-   to 32,000 bytes (with room reserved for omissions); exact token counting enforces the selected model's supported input-token
-   request ceiling including system instructions and history. Whole-item omissions are aggregated with
+    to 32,000 bytes (with room reserved for omissions); provider token counting or the local wire
+    cap covers the complete request including system instructions and history. Whole-item omissions are aggregated with
    exact path counts and recorded date bounds; an indivisible oversized essential fact fails closed.
 
 ---
 
 ## 4. Provider protocol, safety, and accounting
 
-1. **Current provider boundary:** Both clients send the selected provider's saved key as an HTTPS
-   authentication header, never in the prompt. Report token counting and generation contain no
+1. **Current provider boundary:** Authenticated requests send only the selected provider's saved key
+   as an HTTPS header, never in the prompt. Report token counting and generation contain no
    native search tools. OpenAI uses the Responses API, strict structured output, `store: false`
    on generation and no remote conversation identifiers. Retention is governed by provider policy.
 

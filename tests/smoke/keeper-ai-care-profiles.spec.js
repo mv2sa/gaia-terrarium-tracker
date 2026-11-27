@@ -354,7 +354,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       const heading = page.locator('#keeper-ai-settings-section .settings-section-toggle').first();
       if (await heading.getAttribute('aria-expanded') === 'false') await heading.click();
       await expect(page.locator('#keeper-provider')).toBeEnabled();
-      await expect(page.locator('#keeper-provider-state')).toContainText('Google key: saved · OpenAI key: saved');
+      await expect(page.locator('#keeper-provider-keys')).toContainText('Google key: saved · OpenAI key: saved');
       await page.locator('#keeper-provider').selectOption('openai');
       await expect(page.locator('#keeper-model')).toHaveValue('synthetic-openai');
       expect(active).toBe('google'); expect(providerMutations).toEqual([]);

@@ -1,3 +1,5 @@
+import { providerDisplayName, providerIdOf } from '../keeper-ai/providers.js';
+
 export const CARE_CONTRACT = 'keeper-ai-care-v2';
 export const speciesKey = value => String(value || '').trim().toLowerCase();
 
@@ -34,7 +36,7 @@ export function careContextReady(context) {
 
 export function careQualified(status) {
   const care = status?.capabilities?.care;
-  return status?.configured === true && status.enabled === true && status.validated === true
+  return ['google', 'openai'].includes(providerIdOf(status)) && status?.configured === true && status.enabled === true && status.validated === true
     && typeof status.model === 'string' && !!status.model && care?.ready === true
     && care.validation_state === 'validated' && care.thinking_level === 'HIGH'
     && care.contract_version === CARE_CONTRACT;
@@ -77,7 +79,7 @@ export function validCareResult(result, captured) {
   if (!provenance || !['Google', 'OpenAI'].includes(provenance.provider) || provenance.thinking_level !== 'HIGH'
     || provenance.contract_version !== CARE_CONTRACT || !text(provenance.model) || provenance.model !== captured.model
     || (provenance.model_version !== null && !text(provenance.model_version))
-    || (captured.provider && provenance.provider !== (captured.provider === 'openai' ? 'OpenAI' : 'Google'))
+    || (Object.hasOwn(captured, 'provider') && provenance.provider !== providerDisplayName(captured.provider))
     || !text(provenance.generated_at) || !Number.isFinite(Date.parse(provenance.generated_at))) return false;
   if (!result.usage || !['prompt_tokens', 'output_tokens', 'thinking_tokens', 'total_tokens'].every(key => count(result.usage[key]))
     || !(result.usage.tool_input_tokens === null || count(result.usage.tool_input_tokens))

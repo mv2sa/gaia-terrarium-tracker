@@ -282,7 +282,7 @@ describe('Keeper AI Owner Settings', () => {
     submit('keeper-key-form'); await settle();
     expect(requests).toHaveLength(1);
     expect(el('keeper-key-consent').getAttribute('aria-invalid')).toBe('true');
-    expect(document.querySelector('details').open).toBe(true);
+    expect(el('keeper-data-use').open).toBe(true);
     expect(ports.showConfirmDialog).not.toHaveBeenCalled();
     el('keeper-key-consent').click();
     const confirmation = deferred();
@@ -318,7 +318,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(data.enabled).toBe(true);
     expect(el('keeper-enable-status').textContent).toBe('Keeper AI enabled.');
     expect(el('keeper-enable-help').hidden).toBe(true);
-    expect(requests.filter(r => r.url.endsWith('/settings') && r.method === 'PUT').map(r => r.body)).toEqual([{ model: 'models/gemini-a', provider: 'google' }, { enabled: true }]);
+    expect(requests.filter(r => r.url.endsWith('/settings') && r.method === 'PUT').map(r => r.body)).toEqual([{ model: 'models/gemini-a', provider: 'google' }, { enabled: true, provider: 'google' }]);
     expect(el('keeper-settings-usage').textContent).toContain('3 / 20 provider requests');
     expect(ports.configurationChanged).toHaveBeenCalledTimes(3);
     expect(requests.every(r => !r.url.includes('terrarium='))).toBe(true);

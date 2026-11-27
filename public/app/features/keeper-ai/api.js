@@ -1,3 +1,5 @@
+import { knownProvider } from './providers.js';
+
 const PREFIX = '/api/keeper-ai';
 const SERVER_REJECTIONS = Object.freeze({
   provider_output: ['OUTPUT_TRUNCATED', 'INVALID_OUTPUT_JSON', 'INVALID_OUTPUT_PARTS', 'INVALID_OUTPUT_USAGE'],
@@ -37,11 +39,12 @@ function retryAfterValue(value) {
 const validFollowupCap = value => value === null || (Number.isSafeInteger(value) && value > 0);
 export const validRemainingFollowups = value => value === null || (Number.isSafeInteger(value) && value >= 0);
 export const validLimits = limits => !limits || typeof limits !== 'object' || Array.isArray(limits)
-  || !Object.hasOwn(limits, 'followups') || validFollowupCap(limits.followups);
+  || ((!Object.hasOwn(limits, 'followups') || validFollowupCap(limits.followups))
+    && (!Object.hasOwn(limits, 'request_bytes') || (Number.isSafeInteger(limits.request_bytes) && limits.request_bytes > 0)));
 
 function statusResponse(data) {
   if (!data || !['configured', 'enabled', 'validated'].every(key => typeof data[key] === 'boolean')
-    || (Object.hasOwn(data, 'provider') && !['google', 'openai'].includes(data.provider))
+    || (Object.hasOwn(data, 'provider') && !knownProvider(data.provider))
     || !(data.model === null || typeof data.model === 'string')
     || !Number.isInteger(data.daily_limit) || data.daily_limit < 1
     || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0

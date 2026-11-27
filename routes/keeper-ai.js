@@ -10,7 +10,7 @@ const SAFE_CODES = new Set([...Object.values(ERROR_CODES), ...Object.values(CARE
   'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
   'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
   'STATE_WRITE_FAILED', 'STATE_MIGRATION_PENDING', 'STATE_OFFLINE_LOCKED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
-  'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'RESPONSE_TOO_LARGE',
+  'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'HOSTED_PROVIDER_API_ERROR', 'RESPONSE_TOO_LARGE',
   'RESIDENT_NOT_FOUND', 'CARE_PROFILE_NOT_FOUND', 'CARE_PROFILE_EXISTS', 'CARE_TARGET_SELECTION_REQUIRED']);
 
 function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
@@ -27,7 +27,7 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
       } catch (error) {
         const code = SAFE_CODES.has(error.code) ? error.code : 'KEEPER_AI_ERROR';
         let status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 500;
-        if (['GOOGLE_API_ERROR', 'OPENAI_API_ERROR'].includes(code) && [400, 401, 403, 404].includes(status)) {
+        if (['GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'HOSTED_PROVIDER_API_ERROR'].includes(code) && [400, 401, 403, 404].includes(status)) {
           status = 502;
         }
         const auth = isAuthError(code, status);

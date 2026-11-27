@@ -70,6 +70,8 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 #keeper-ai-settings-section > h3 { color: var(--section-heading-color); }
 #keeper-ai-settings-section .keeper-setup-step h4 { color: var(--text-primary); }
 .keeper-setup-step.keeper-stack { grid-template-columns: minmax(0, 1fr); }
+#keeper-ai-settings-section .keeper-setup-step .section-desc { margin: 0; }
+.keeper-connection-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .keeper-setup-step .keeper-notice, .keeper-setup-step .keeper-error { margin: 0; }
 .keeper-setup-step .keeper-notice { border-left-color: var(--accent-info); }
 .keeper-setup-step [data-keeper-outcome] { display: block; }
@@ -82,6 +84,6 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 .keeper-key-consent .keeper-actions a { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 600px) {
   .keeper-review, .keeper-manifest, .keeper-finding, .keeper-setup-step { padding: var(--space-4); }
-  .keeper-facts { grid-template-columns: minmax(0, 1fr); }
+  .keeper-facts, .keeper-connection-fields { grid-template-columns: minmax(0, 1fr); }
   .keeper-actions > .btn { flex: 1 1 180px; }
 }

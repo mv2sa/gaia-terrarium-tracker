@@ -738,7 +738,8 @@
   width: 100%;
 }
 
-.form-group input[type="text"],
+/* Azure connection fields keep their .form-control styling with or without an explicit text type. */
+.form-group input[type="text"]:not(:where(#keeper-azure-resource, #keeper-azure-deployment, #sg-keeper-azure-resource, #sg-keeper-azure-deployment)),
 .form-group input[type="date"],
 .form-group input[type="number"],
 .form-group textarea,
@@ -754,7 +755,7 @@
   width: 100%;
 }
 
-.form-group input[type="text"]:focus,
+.form-group input[type="text"]:not(:where(#keeper-azure-resource, #keeper-azure-deployment, #sg-keeper-azure-resource, #sg-keeper-azure-deployment)):focus,
 .form-group input[type="date"]:focus,
 .form-group input[type="number"]:focus,
 .form-group textarea:focus,

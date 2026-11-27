@@ -54,6 +54,17 @@ describe('saved species, consent and action-local care research', () => {
     ports.api.status.mockRejectedValue(new Error('private')); await enterKeeperCare(ctx);
     expect(document.querySelector('[data-keeper-care-action]')).toBeNull();
   });
+  it.each(['azure_foundry', 'opencode_zen', 'openrouter'])('preserves manual care without offering AI actions for %s', async provider => {
+    const { ctx, ports } = fixture();
+    ports.api.status.mockResolvedValue({ ...status(), provider, capabilities: { care: { ready: false, validation_state: 'unsupported' } } });
+    await enterKeeperCare(ctx);
+    expect(document.getElementById('keeper-care-assistance').textContent).toContain('AI Care research and comparison aren’t available with this provider. Manual care is still available.');
+    expect(document.querySelector('[data-keeper-care-action]')).toBeNull();
+    expect(document.querySelector('[data-care-profile-field="care_sheet"]').value).toBe('Saved sheet B');
+    expect(document.getElementById('btn-add-care-profile').disabled).toBe(false);
+    expect(ports.showConfirmDialog).not.toHaveBeenCalled();
+    expect(ports.api.draft).not.toHaveBeenCalled(); expect(ports.api.compare).not.toHaveBeenCalled();
+  });
   it('deduplicates exact active species and blocks existing unassigned nonblank guidance', () => {
     const saved = baseline(); saved.residents.push({ id: 'same', species: ' species a ', active: true }, { id: 'old', species: 'Other', active: false });
     saved.care_profiles.push({ id: 'unassigned', species: 'species a', care_sheet: 'existing' });

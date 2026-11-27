@@ -1,4 +1,5 @@
 import { clientContractError } from './api.js';
+import { hostedProvider } from './providers.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const now = ctx => ctx.deps.document.defaultView.performance.now();
@@ -40,6 +41,7 @@ export function updateCooldown(ctx, data, refresh) {
 
 export function testDisabledReason(ctx, candidate) {
   const s = ctx.state.keeperSettings, data = s.data;
+  if (s.editConnection) return 'Finish or cancel the connection change before testing.';
   if (!data?.configured) return 'Connect a key before testing.';
   if (!data.model) return 'Choose and save a model before testing.';
   if (node(ctx, 'keeper-model').value !== data.model) return 'Save your selected model before testing.';
@@ -47,7 +49,8 @@ export function testDisabledReason(ctx, candidate) {
   const remaining = cooldownRemaining(ctx);
   if (remaining) return `Test available in ${remaining}s · pause after the last AI request on this account.`;
   if (data.usage.calls >= data.daily_limit) return 'Daily request limit reached. Review the limit below or wait until the next usage day.';
-  return s.busy ? 'Finish the current action before testing.' : 'Test uses synthetic data and two provider requests. It leaves AI off.';
+  const requests = hostedProvider(s.provider) ? 'one provider request' : 'two provider requests';
+  return s.busy ? 'Finish the current action before testing.' : `Test uses synthetic data and ${requests}. It leaves AI off.`;
 }
 
 export function enableDisabledReason(data, selection) {

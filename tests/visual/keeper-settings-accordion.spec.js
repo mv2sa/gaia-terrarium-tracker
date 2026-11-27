@@ -4,13 +4,16 @@ const { test, expect } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
 
 const publicRoot = path.join(__dirname, '../../public');
-const settingsModulePath = require.resolve('../../public/app/features/settings/state.js');
-const settingsModuleUrl = `/${path.relative(publicRoot, settingsModulePath).split(path.sep).join('/')}`;
+const publicModuleUrl = modulePath => `/${path.relative(publicRoot, modulePath).split(path.sep).join('/')}`;
+const settingsModuleUrl = publicModuleUrl(require.resolve('../../public/app/features/settings/state.js'));
+const keeperSetupUrl = publicModuleUrl(require.resolve('../../public/app/features/keeper-ai/setup.js'));
+const componentsUrl = publicModuleUrl(require.resolve('../../public/components.js'));
 const keeperSource = fs.readFileSync(path.join(publicRoot, 'html/10-tab-settings-system-engine-oracle.html'), 'utf8');
 const supportSource = fs.readFileSync(path.join(publicRoot, 'html/14-tab-settings-data-protection-support-manage.html'), 'utf8');
 
 async function openAccordions(page, width) {
   await page.setViewportSize({ width, height: 900 });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1(?::|\/))/i, route => route.abort());
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ body: '', contentType: 'text/css' }));
   // Use the served stylesheet and real Settings initializer without widening the style-guide auth bypass.
   await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(publicRoot, new URL(route.request().url()).pathname)) }));
@@ -34,6 +37,73 @@ async function openAccordions(page, width) {
     await document.fonts.ready;
   }, { keeperSource, supportSource, settingsModuleUrl });
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
+}
+
+async function loadSyntheticKeeperSettings(page) {
+  await page.evaluate(async ({ keeperSetupUrl, componentsUrl }) => {
+    const { bindKeeperSettings, loadKeeperSettings } = await import(keeperSetupUrl);
+    const { showConfirmDialog } = await import(componentsUrl);
+    const google = { configured: false, model: null, validated: false };
+    const azure = { configured: true, model: 'gpt-5.4-mini', validated: true,
+      connection: { resource: 'gaia-lab', deployment: 'gpt-5.4-mini' }, capabilities: { care: { validation_state: 'unsupported', ready: false } }, limits: { request_bytes: 65536 } };
+    const dto = { ...google, provider: 'google', enabled: false, daily_limit: 20, usage: { calls: 0 }, providers: { google, azure_foundry: azure } };
+    const models = () => ({ models: [{ id: azure.connection.deployment, name: 'GPT-5.4 Mini', input_token_limit: 272000, output_token_limit: 128000 }] });
+    const ctx = { state: { experimentalFeatures: { features: { keeper_ai: true } } }, deps: { document } };
+    bindKeeperSettings(ctx, { isOwner: () => true, isAuthenticated: () => true, isDemo: () => false, getContextKey: () => 'synthetic',
+      configurationChanged: () => {}, showConfirmDialog, showToast: () => {}, api: {
+        settings: async () => structuredClone(dto), cachedModels: async () => ({ ...models(), cached: true }), models: async () => models(),
+        saveKey: async draft => {
+          if (draft.provider !== 'azure_foundry' || draft.key !== 'synthetic-key' || draft.consent !== true) throw new Error('Invalid synthetic connection request');
+          azure.connection = { resource: draft.resource, deployment: draft.deployment }; azure.model = null; azure.validated = false;
+        }, removeKey: () => {}, updateSettings: () => {}, test: () => {}, testCare: () => {}
+      } });
+    await loadKeeperSettings(ctx);
+  }, { keeperSetupUrl, componentsUrl });
+}
+
+async function captureAzureConnection(keeper, info, width) {
+  const keySection = keeper.getByRole('region', { name: '1. Connect a key' });
+  await keeper.getByLabel('Provider to configure').selectOption('azure_foundry');
+  await expect(keeper.locator('#keeper-provider-state')).toHaveText('Active provider: Google.');
+  await expect(keeper.locator('#keeper-care-test-state')).toHaveText('AI Care research and comparison aren’t available with this provider. Manual care is still available.');
+  await expect(keeper.getByRole('button', { name: 'Test native-search care research' })).toBeHidden();
+  await expect(keySection.locator('#keeper-azure-saved-deployment')).toHaveText('gpt-5.4-mini');
+  await keySection.screenshot({ path: info.outputPath(`keeper-azure-saved-${width}.png`), animations: 'disabled' });
+  await keySection.getByRole('button', { name: 'Change connection' }).click();
+  const resource = keySection.getByLabel('Azure resource name'), deployment = keySection.getByLabel('Azure deployment name');
+  const key = keySection.getByLabel('New Azure AI Foundry API key'), save = keySection.getByRole('button', { name: 'Save connection Experimental' });
+  await expect(resource).toBeFocused();
+  await expect(resource).toHaveValue('gaia-lab');
+  await expect(deployment).toHaveValue('gpt-5.4-mini');
+  await expect(key).toBeEmpty();
+  await keySection.screenshot({ path: info.outputPath(`keeper-azure-edit-${width}.png`), animations: 'disabled' });
+  await resource.fill('https://gaia-lab.openai.azure.com');
+  await save.click();
+  await expect(resource).toBeFocused();
+  await expect(resource).toHaveAttribute('aria-invalid', 'true');
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await resource.fill('gaia-lab');
+  await deployment.fill('.reports-next');
+  await save.click();
+  await expect(deployment).toBeFocused();
+  await expect(deployment).toHaveAttribute('aria-invalid', 'true');
+  await keySection.getByRole('button', { name: 'Cancel change' }).click();
+  await expect(keySection.getByRole('button', { name: 'Change connection' })).toBeFocused();
+  await expect(keySection.locator('#keeper-azure-saved-deployment')).toHaveText('gpt-5.4-mini');
+  await keySection.getByRole('button', { name: 'Change connection' }).click();
+  await deployment.fill('reports.v2');
+  await key.fill('synthetic-key');
+  await keySection.getByRole('checkbox').check();
+  await save.click();
+  const dialog = keeper.page().getByRole('dialog', { name: 'Confirm Azure AI Foundry data use before saving a key' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('synthetic-key');
+  await dialog.screenshot({ path: info.outputPath(`keeper-azure-consent-${width}.png`), animations: 'disabled' });
+  await dialog.getByRole('button', { name: 'Save key', exact: true }).click();
+  await expect(keySection.locator('#keeper-azure-saved-deployment')).toHaveText('reports.v2');
+  await expect(keeper.locator('#keeper-model option').last()).toHaveAttribute('value', 'reports.v2');
+  await expect(keySection.getByRole('button', { name: 'Remove saved key' })).toBeEnabled();
+  await expect(keeper.locator('#keeper-provider-state')).toHaveText('Active provider: Google.');
 }
 
 async function geometry(locator) {
@@ -97,8 +167,9 @@ for (const width of [320, 390, 1280]) {
     await expectVisualComparison(page.locator('#keeper-accordion-comparison'), 'visual:keeper-settings-accordion:collapsed', `keeper-settings-collapsed-${width}.png`, { animations: 'disabled' });
   });
 
-  test(`Keeper expanded Settings content is unchanged at ${width}px`, async ({ page }, info) => {
+  test(`Keeper expanded Settings stays readable at ${width}px`, async ({ page }, info) => {
     await openAccordions(page, width);
+    await loadSyntheticKeeperSettings(page);
     const keeper = page.locator('#keeper-ai-settings-section');
     const toggle = keeper.getByRole('button', { name: 'Keeper AI Settings Experimental', exact: true });
     await toggle.focus();
@@ -130,7 +201,7 @@ for (const width of [320, 390, 1280]) {
     await openAccordions(page, width);
     const keeper = page.locator('#keeper-ai-settings-section');
     await keeper.getByRole('button', { name: 'Keeper AI Settings Experimental', exact: true }).click();
-    await keeper.locator('#keeper-key-entry').evaluate(element => { element.hidden = false; });
+    await loadSyntheticKeeperSettings(page);
     const actions = await keeper.locator('.keeper-actions .btn:has(.experimental-badge-action)').evaluateAll(buttons => buttons.map(button => {
       const marker = button.querySelector('.experimental-badge-action');
       const box = button.getBoundingClientRect(), badge = marker.getBoundingClientRect();
@@ -154,5 +225,6 @@ for (const width of [320, 390, 1280]) {
     expect(await keeper.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await fs.promises.writeFile(info.outputPath(`keeper-actions-${width}-geometry.json`), JSON.stringify(actions, null, 2));
     await keeper.screenshot({ path: info.outputPath(`keeper-actions-${width}.png`), animations: 'disabled' });
+    await captureAzureConnection(keeper, info, width);
   });
 }

@@ -265,7 +265,7 @@ The old automated care/target/diagnostic/report generators and versioned safety/
 Optional Keeper AI defaults off; Owner setup, matching key/model capability tests and explicit enablement
 precede per-send consent. Care source presentation, draft staging and saved attribution follow the provider/care contract above; review citations, limitations and action-local failures follow the
 [current review contract](docs/features/keeper-ai-review.md), not the [retired provenance/routing rules](docs/features/historical-analysis-design.md#safety-and-confidence-language).
-No photos or private file paths are sent; notes require explicit report inclusion. Demo makes no provider calls.
+No photos or private file paths are sent; notes require explicit report inclusion. Demo makes no provider calls. Provider selection is distinct from activation. Show the pinned recipient at send time, distinguish a local request-size cap from a token limit, and explain what remains available when a capability is unsupported.
 
 Setup and restore copy must not imply certification. Avoid "verified safe," "certified," "guaranteed," "production-ready," "healthy range," "normal range," "safe range," "unsafe range," "animal is fine," "no issue detected," "confirmed absent," and diagnostic terms such as "diagnosed" for app-computed states.
 

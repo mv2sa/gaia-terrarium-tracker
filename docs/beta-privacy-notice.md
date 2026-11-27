@@ -2,8 +2,8 @@
 
 Deterministic Reports run on your installation and need no AI provider or API key. Experimental
 Keeper AI is optional and off by default. When configured and enabled, it can send selected data to
-the active provider, Google or OpenAI, only on explicit user actions. It never switches providers
-or retries a send automatically.
+the active provider only on explicit user actions. It never switches providers or retries a send
+automatically.
 
 ## Historical informational card
 
@@ -42,23 +42,24 @@ An Owner separately allows experimental visibility, connects a key and confirms 
 data-use disclosure, and selects the active provider. Pass the report-model test, then explicitly
 enable Keeper AI. Only then can the Owner run the optional native-search care test.
 Saving a key, passing either test or enabling Keeper AI is not consent to send care records or Reports.
-Both providers' keys can be saved, but only the provider selected for a setup operation, or the
+Keys can be saved separately, but only the provider selected for a setup operation, or the
 active provider for a report or care send, is contacted. Gaia stores keys in protected local auth
-state and does not return them through its settings or status responses. Each provider request
-sends that provider's own key in an HTTPS authentication header, not as prompt content.
+state and does not return them through its settings or status responses. Authenticated requests
+send only that provider's key in an HTTPS header, not as prompt content.
 
-| Action | Data sent to Google or OpenAI |
+| Action | Data sent to the selected provider |
 | --- | --- |
 | Open settings or read cached model choices | Nothing. These are local reads. |
-| Save a new key or refresh model choices | Saving is a local write. The setup screen then initiates one catalog refresh; the Owner can also request a refresh. Discovery sends the key for authentication and catalog request metadata (e.g. Google pagination), not keeper records. A refresh can use more than one HTTP request. |
-| Test the saved report model | The selected model receives an app-generated test question and synthetic report evidence for input counting and, if admitted, generation. No saved records or native search are used. |
+| Save a new key or refresh model choices | Saving is a local write. The setup screen can initiate discovery, which shares only catalog request metadata and, where required, the key. Azure's configured deployment is listed locally; OpenRouter's catalog is public. Discovery never sends keeper records. |
+| Test the saved report model | The selected model receives an app-generated test question and synthetic report evidence. Google and direct OpenAI first receive it for token counting. No saved records or native search are used. |
 | Prepare a saved Report | Nothing. Gaia prepares a bounded, redacted evidence selection from that saved Report and shows its scope and notes choice before sending. |
 | Send a review or follow-up | The initial consent checkbox and Send action let Gaia share selected evidence and the redacted question. Caretaker notes, saved care sheets, general instructions, and similar note fields are excluded unless you opt in before preparation. Other selected fields, such as resident origin, can still contain text that is sent. Redaction and evidence limits apply. The choice stays fixed for the review. Each deliberate follow-up send can share the same evidence and original question, earlier questions and replies, and the new redacted question. No native search is used. |
 | Test native-search care research | The Owner confirms a separate test using a built-in synthetic species, not the installation's care records. It requests the selected provider's native search and does not save a care sheet. |
 | Research a care profile or compare a saved one | Each action asks for separate confirmation. Research sends one selected saved species; comparison also sends the text of its saved care sheet, not an unsaved edit. Text is redacted before dispatch. No report history, separate keeper notes, photos, or unrelated records are attached. Comparison is read-only; staging a research draft and saving it are separate keeper actions. |
 
-On admitted AI sends, the provider receives the prompt for token counting and receives it again if
-generation proceeds. A local medical refusal or a no-evidence reply makes no request for that turn;
+On admitted Google and direct OpenAI sends, the provider receives the prompt for token counting
+and receives it again if generation proceeds. Other report providers use a local size check and
+receive the prompt once if generation proceeds. A local refusal or no-evidence reply makes no request;
 a later provider-assisted follow-up can include earlier turns in its context. Report evidence
 excludes photos, private path fields and unrelated records. Redaction covers recognized patterns
 and is not a guarantee that arbitrary identifying or sensitive text is removed. Check the selected
@@ -69,7 +70,7 @@ That provider may run queries derived from the prompt; Gaia does not send its ow
 search request. Native search may have separate charges. The installation's shared daily HTTP
 request allowance is not a spending or search-query limit.
 
-Generation requests use `store: false` and do not create remote conversations. This is not a
+Gaia does not create remote conversations and disables optional storage where supported. This is not a
 promise of zero retention. [Google's Gemini API terms](https://ai.google.dev/gemini-api/terms)
 distinguish paid and unpaid use; unpaid content may be used to improve products and may be human
 reviewed. Paid service does not rule out abuse monitoring or operational retention. OpenAI says API
@@ -86,6 +87,23 @@ animal-health determinations, or veterinary advice are supported. See the
 [review contract](features/keeper-ai-review.md),
 [care contract](features/keeper-ai-provider-care-contract.md), and
 [safety guidance](safety-confidence.md).
+
+## Additional report providers
+
+- **Azure AI Foundry:** Enter an Azure OpenAI resource name and a deployment of GPT-5.4 Mini.
+  Gaia derives the Microsoft HTTPS endpoint from the resource name. Listing this deployment is
+  local; only a successful synthetic test verifies access. Review Microsoft's
+  [data handling guidance](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy).
+- **OpenCode Zen:** Discovery sends the scoped Console key to the [OpenCode catalog](https://opencode.ai/docs/console/api/models/).
+  Console and the underlying model provider's applicable terms and settings govern handling.
+  OpenCode's in-app free models are not supported here.
+- **OpenRouter:** The public catalog request sends no API key or keeper data. Report requests
+  authenticate to OpenRouter, which forwards selected evidence and conversation text to its
+  OpenAI upstream. Gaia disables upstream fallback and requests no data collection; this is not
+  a guarantee of zero retention. See [OpenRouter data handling](https://openrouter.ai/docs/guides/privacy/data-collection).
+
+These three providers do not receive native-search Care requests. Manual Care Profiles and
+deterministic Reports continue to work regardless of the active AI provider.
 
 ## Historical consent records and restore
 
