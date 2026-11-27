@@ -4,8 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 const { runPrePush } = require('../scripts/local-ci/pre-push');
-const { preparePrivateHook, validateDescriptor, verifyHookWitness, readPrivate } = require('../scripts/delivery/source-hook');
+const { preparePrivateHook, validateDescriptor, verifyHookWitness, readPrivate,
+  readHookFailureDiagnostic } = require('../scripts/delivery/source-hook');
 const { RELEASE_RESERVATION_V2_CLASS } = require('../scripts/delivery/admin-change-policy');
 
 const GIT_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
@@ -210,6 +212,66 @@ describe('administrative pre-push adapter', () => {
         requestIdentity: 'd'.repeat(64), pin, acceptanceIdentity })).toThrow();
     } finally { hook.cleanup(); }
   });
+
+  test('stock v4 launcher refuses changed tracked working bytes and records only the bound pre-push stage', () => {
+    const pin = { repo: 'owner/repo', head: repo.head, tree: repo.tree, branch: 'topic', base: 'master', baseOid: repo.base };
+    const acceptanceIdentity = { runId: '01234567-89ab-4cde-8f01-23456789abcd', fingerprint: 'f'.repeat(64),
+      candidateTree: repo.tree, comparisonBase: repo.base, policy: RELEASE_RESERVATION_V2_CLASS, receiptId: EVIDENCE_ID };
+    const operationId = 'c'.repeat(32);
+    const requestIdentity = 'd'.repeat(64);
+    const expectedRemoteOid = '0'.repeat(repo.head.length);
+    const coverageDir = path.join(root, 'v8-observation');
+    fs.mkdirSync(coverageDir, { mode: 0o700 });
+    const hook = preparePrivateHook({ cwd: repo.cwd, stateDir: root, pin, acceptanceIdentity,
+      operationId, requestIdentity, expectedRemoteOid });
+    try {
+      expect(hook.descriptor.version).toBe(4);
+      // The first index entry stays clean so V8 distinguishes the branch from the enclosing callback.
+      const trackedFile = path.join(repo.cwd, 'base.txt');
+      const driftedBytes = 'synthetic working-byte change\n';
+      fs.writeFileSync(trackedFile, driftedBytes);
+
+      // V8 observes the executed branch without a preload or alternate hook entrypoint.
+      const child = spawnSync(path.join(hook.hooksPath, 'pre-push'), ['origin', 'https://github.com/owner/repo.git'], {
+        cwd: repo.cwd, input: `${repo.head} ${repo.head} refs/heads/topic ${expectedRemoteOid}\n`,
+        encoding: 'utf8', env: { ...GIT_ENV, HOME: root, NODE_V8_COVERAGE: coverageDir },
+        timeout: 10000, killSignal: 'SIGKILL'
+      });
+      expect(child.error?.code).toBeUndefined();
+      expect(child.signal).toBeNull();
+      expect(child.status).toBe(1);
+      expect(child.stdout).toBe('');
+      expect(child.stderr).toBe('Delivery hook refused.\n');
+
+      const readFailure = descriptor => readHookFailureDiagnostic({ descriptor, descriptorPath: hook.descriptorPath });
+      expect(readFailure(hook.descriptor)).toEqual({ version: 1, kind: 'hook-failure', operationId, requestIdentity,
+        hookStage: 'pre-push' });
+      expect(readFailure({ ...hook.descriptor, operationId: 'e'.repeat(32) })).toBeNull();
+      expect(readFailure({ ...hook.descriptor, requestIdentity: 'e'.repeat(64) })).toBeNull();
+      expect(fs.existsSync(hook.witnessPath)).toBe(false);
+      expect(fs.existsSync(path.join(repo.cwd, '.git', 'ex02-full-gate'))).toBe(false);
+      expect(repo.git(['diff', '--cached', '--name-only'])).toBe('');
+      expect(repo.git(['diff', '--name-only'])).toBe('base.txt');
+      expect(fs.readFileSync(trackedFile, 'utf8')).toBe(driftedBytes);
+
+      const reports = fs.readdirSync(coverageDir);
+      expect(reports).toHaveLength(1);
+      const { result } = JSON.parse(fs.readFileSync(path.join(coverageDir, reports[0]), 'utf8'));
+      const candidateFile = require.resolve('../scripts/local-ci/candidate-inputs');
+      const source = fs.readFileSync(candidateFile, 'utf8');
+      const candidateScript = result.find(script => script.url === pathToFileURL(candidateFile).href);
+      const blocks = candidateScript?.functions.filter(entry => entry.isBlockCoverage).flatMap(entry => entry.ranges);
+      const driftThrow = blocks?.find(({ startOffset, endOffset }) => {
+        const block = source.slice(startOffset, endOffset).trim();
+        return block.startsWith('throw ') && block.includes('Index and working bytes/modes differ') &&
+          block.includes('CANDIDATE_SOURCE_DRIFT');
+      });
+      expect(driftThrow?.count).toBe(1);
+      const toolsetUrl = pathToFileURL(require.resolve('../scripts/local-ci/toolchain-inputs')).href;
+      const toolset = result.find(script => script.url === toolsetUrl);
+      expect(toolset?.functions.find(entry => entry.functionName === 'resolveGateToolset')?.ranges[0].count ?? 0).toBe(0);
+    } finally { hook.cleanup(); }
+  }, 15000);
 
   test('passes descriptor operation identity only as release-reservation-v2 in-flight authority', async () => {
     const selection = { kind: 'release-reservation-v2', acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: EVIDENCE_ID };
