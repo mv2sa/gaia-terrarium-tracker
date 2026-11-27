@@ -1,5 +1,9 @@
 const { expect, test } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
+
+// Measured capture origins on the unchanged comparison base for these narrow crops.
+const narrowBaselinePhase = { 390: 6 / 64, 320: 49 / 64 };
 
 const viewports = [
   ['desktop', 1280, 900],
@@ -90,8 +94,12 @@ for (const [name, width, height] of viewports) {
     const reviewPath = info.outputPath(`backup-destinations-rendered-${name}.png`);
     await example.screenshot({ path: reviewPath, animations: 'disabled' });
     await info.attach(`backup-destinations-rendered-${name}`, { path: reviewPath, contentType: 'image/png' });
-    await expectVisualComparison(example, 'visual:style-guide:backup-destinations', `backup-destinations-${name}.png`, {
-      animations: 'disabled', maxDiffPixelRatio: 0.005
-    });
+    const phase = narrowBaselinePhase[name];
+    const capture = phase === undefined ? null : await stabilizeStyleGuideCaptureOrigin(example, phase);
+    try {
+      await expectVisualComparison(example, 'visual:style-guide:backup-destinations', `backup-destinations-${name}.png`, {
+        animations: 'disabled', maxDiffPixelRatio: 0.005
+      });
+    } finally { await capture?.restore(); }
   });
 }

@@ -773,3 +773,35 @@ The optional `project-closeout-v2` command returns only `DELIVERY_OPERATION_REFU
 tracker candidate and issues no evidence. No v2 classification or authority is claimed, and no
 guard or record was changed to force admission. Use a fresh ordinary exact full-gate run for the
 post-merge lifecycle/index update instead.
+
+## Timelapse playback buffer trial (#1135)
+
+The Owner chose one independent, default-off switch. When it is on, normal Play buffers up to
+three seconds of video before starting, with a seven-second wait limit. There is no separate
+player setting or Play action. The existing camera, encoding and saved-video contracts stay intact.
+The setting is stored under the protected auth tree without rewriting either older switch.
+
+With identical 1080p synthetic media and interrupted delivery, the paired preview reduced a
+1.12-second playback stall to zero and increased usable startup by 0.49 seconds. The 4K desktop
+pair did not reduce stalls. This supports a bounded experiment, not a broader performance guarantee
+or a claim about the deployed path. The earlier keyframe change is excluded.
+
+Acceptance for this slice requires the real Owner toggle, normal-playback and fallback checks,
+independent review and Owner approval of desktop/mobile previews before the exact full gate. No
+live flag activation or deployment is included.
+
+Focused source and browser checks passed, including Owner switching at desktop and 390px. The
+desktop, tablet, and mobile Style Guide comparisons passed without replacing baselines. The Owner
+approved independently reviewed desktop and mobile previews. Exact full-gate and source delivery
+evidence remain separate.
+
+The first full gate failed only the narrow Backup Destinations screenshot comparisons. A base
+control reproduced the candidate’s crop shift with unchanged content and relative layout. The
+owning visual test now aligns those two crops to their measured base origins and passes all four
+viewports without replacing baselines or changing tolerances. A new exact full gate is required.
+
+Pre-gate review found that a deferred Play could outlive disabling the experiment, and Reload
+could trigger buffering again. A native Firefox control reproduced late playback on the old
+candidate and confirmed that the corrected player stays paused after media arrives. Focused tests
+also cover programmatic Reload at both zero and nonzero positions and delayed Pause notifications.
+These corrections do not change the approved visuals.

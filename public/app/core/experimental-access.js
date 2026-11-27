@@ -16,7 +16,7 @@ function isDemo(ctx) {
 
 export function experimentalFeatureEnabled(ctx, feature) {
   const decision = state(ctx);
-  return (feature === 'keeper_ai' || feature === 'blue_whale')
+  return (feature === 'keeper_ai' || feature === 'blue_whale' || feature === 'timelapse_buffer')
     && decision?.features?.[feature] === true && experimentalIdentityEligible(ctx)
     && !decision.suspended && !decision.needsRefresh && decision.request?.feature !== feature
     && (decision.identity === undefined || decision.identity === experimentalIdentityKey(ctx));

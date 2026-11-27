@@ -874,6 +874,10 @@
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-blue-whale-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-blue-whale-label" aria-describedby="experimental-blue-whale-status" disabled><span id="experimental-blue-whale-label" class="keeper-check-label">Backup &amp; Restore</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-blue-whale-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
               </div>
+              <div class="experimental-features-control">
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-timelapse-buffer-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-timelapse-buffer-label" aria-describedby="experimental-timelapse-buffer-status" disabled><span id="experimental-timelapse-buffer-label" class="keeper-check-label">Timelapse playback buffer</span><span class="switch-state" aria-hidden="true"></span></label>
+                <p id="experimental-timelapse-buffer-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
             </section>
             <!-- Dashboard Configuration -->
             <div class="settings-section glass-card" id="dashboard-config-section">
@@ -1238,6 +1242,13 @@
                           <button type="button" class="timelapse-speed-btn active" data-speed="1">1×</button>
                           <button type="button" class="timelapse-speed-btn" data-speed="1.5">1.5×</button>
                           <button type="button" class="timelapse-speed-btn" data-speed="2">2×</button>
+                        </div>
+                      </div>
+                      <div id="timelapse-playback-buffer" class="timelapse-playback-buffer" hidden>
+                        <span class="experimental-badge">Experimental</span>
+                        <div class="timelapse-playback-buffer-copy">
+                          <p id="timelapse-playback-buffer-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                          <p>Normal Play buffers briefly before starting.</p>
                         </div>
                       </div>
                       <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage"></div>

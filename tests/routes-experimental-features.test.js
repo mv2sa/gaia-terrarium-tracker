@@ -125,6 +125,38 @@ describe('routes/experimental-features', () => {
     }
   });
 
+  test('timelapse HTTP updates stay separate and malformed leaf fails closed', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-timelapse-route-'));
+    try {
+      const notesDir = path.join(root, 'notes');
+      const directory = path.join(notesDir, 'auth');
+      const oldFile = path.join(directory, 'experimental-features.json');
+      const leaf = path.join(directory, 'experimental-timelapse-buffer.json');
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(oldFile, '{"enabled":true}\n');
+      const app = appFor(createExperimentalFeaturesService({ fs, path, notesDir }));
+      expect((await request(app).get('/api/experimental-features')).body)
+        .toEqual({ features: { keeper_ai: true, blue_whale: true } });
+      const on = await request(app).put('/api/experimental-features')
+        .send({ feature: 'timelapse_buffer', enabled: true });
+      expect(on.status).toBe(200);
+      expect(on.body.features.timelapse_buffer).toBe(true);
+      expect(fs.readFileSync(oldFile, 'utf8')).toBe('{"enabled":true}\n');
+      const off = await request(app).put('/api/experimental-features')
+        .send({ feature: 'timelapse_buffer', enabled: false });
+      expect(off.body).toEqual({ features: { keeper_ai: true, blue_whale: true } });
+      fs.writeFileSync(leaf, '{"enabled":1}');
+      expect((await request(app).get('/api/experimental-features')).body.features)
+        .toEqual({ keeper_ai: true, blue_whale: true, timelapse_buffer: null });
+      expect((await request(app).put('/api/experimental-features')
+        .send({ feature: 'timelapse_buffer', enabled: true })).status).toBe(500);
+      expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":1}');
+      expect(fs.readFileSync(oldFile, 'utf8')).toBe('{"enabled":true}\n');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('PUT maps malformed, unavailable, and write failures to static errors', async () => {
     const logger = { error: jest.fn() };
     for (const [error, status, code] of [

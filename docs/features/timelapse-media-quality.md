@@ -84,6 +84,22 @@ output naming, downscaling and stabilization do not change the original-photo li
 Invalid explicit ranges are rejected by render/source-list APIs with a safe structured 400; the UI
 never retries them as unrestricted selections.
 
+## Saved-video playback — #1135
+
+**Timelapse playback buffer** is a single, default-off, installation-wide switch that only the Owner
+can change in **Settings → Setup & Hardware → Experimental features**. There is no separate play
+button or per-enclosure preference. When the saved-video player is eligible and the setting is
+confirmed On, using its native Play control aims to buffer 3 continuous seconds ahead from the
+current position (or the rest of a shorter video), waiting at most 7 seconds before continuing when
+possible. If the hold cannot be used, fall back to native playback. The extra wait does not guarantee
+uninterrupted playback. Off or unverified settings leave native playback unchanged.
+
+A compact **Experimental** badge and inline, polite status appear by the enabled player without
+covering the video or its controls. The playback hold uses the current source without resetting or
+replacing it. Source changes clear pending playback and its status. Open, Download, Reload, source
+coverage, the Generate-only primary action, encoding and image quality, and the live camera are
+unchanged.
+
 ## Selection contract
 
 Selection behaves differently per mode.

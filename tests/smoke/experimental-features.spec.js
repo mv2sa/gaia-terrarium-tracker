@@ -8,6 +8,7 @@ const { seedTrendsWorkspace, createSmokePage } = require('./trends-loading-helpe
 function resetExperimentalState() {
   const notes = getSmokeNotesDir();
   fs.rmSync(path.join(notes, 'auth', 'experimental-features.json'), { force: true });
+  fs.rmSync(path.join(notes, 'auth', 'experimental-timelapse-buffer.json'), { force: true });
 }
 
 const FLAGS = '/api/experimental-features';
@@ -178,7 +179,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await open(page, SETTINGS);
       await expectPair(page, false, false);
       await expectFit(page);
-      await expectCompactOffRows(page, 2);
+      await expectCompactOffRows(page, 3);
       const bothOffFile = `experimental-${name}-both-off.png`;
       const bothOffPath = await capture(page, info, bothOffFile, '#experimental-features-section');
       await info.attach(bothOffFile, { path: bothOffPath, contentType: 'image/png' });
@@ -194,7 +195,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#settings-dirty-status')).toBeHidden();
       await open(page, SETTINGS);
       await expectPair(page, true, false);
-      await expectCompactOffRows(page, 1);
+      await expectCompactOffRows(page, 2);
       await capture(page, info, `experimental-${name}-keeper-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: true, backup: false });
       if (width === 390) await capture(page, info, 'experimental-390-reports-keeper-only.png');
@@ -212,7 +213,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expectPair(page, false, true);
       await open(page, SETTINGS);
       await expectPair(page, false, true);
-      await expectCompactOffRows(page, 1);
+      await expectCompactOffRows(page, 2);
       await capture(page, info, `experimental-${name}-backup-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: false, backup: true });
 
@@ -279,6 +280,101 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
   });
 }
 
+for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844]]) {
+  test(`Timelapse buffer flag controls normal Play at ${name}`, async ({}, info) => {
+    test.setTimeout(60_000);
+    const { page, cleanup, requests, consoleErrors, serverErrors } =
+      await prepareExperimentalPage(info, { width, height });
+    const videoUrl = '/synthetic-timelapse.mp4';
+    const clip = path.resolve(__dirname, '../../public/demo/arcadia/media/arcadia-timelapse-clip.mp4');
+    try {
+      await page.route('**/api/timelapse/render-status*', route => route.fulfill({
+        json: { status: 'idle', videoExists: true, videoUrl }
+      }));
+      await page.route('**/api/timelapse/videos*', route => route.fulfill({ json: { videos: [] } }));
+      await page.route(`**${videoUrl}*`, route => route.fulfill({ path: clip, contentType: 'video/mp4' }));
+      await open(page, SETTINGS);
+      await expectPair(page, false, false);
+      const toggle = page.getByRole('switch', { name: 'Timelapse playback buffer', exact: true });
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).not.toBeChecked();
+      await capture(page, info, `timelapse-buffer-${name}-owner-off.png`, '#experimental-features-section');
+      await toggle.click();
+      await expect(toggle).toBeChecked();
+      await expect.poll(() => requests.filter(request => pathOf(request) === FLAGS && request.method() === 'PUT')
+        .map(request => request.postDataJSON())).toEqual([{ feature: 'timelapse_buffer', enabled: true }]);
+      expect(await (await page.request.get(FLAGS)).json()).toEqual({
+        features: { keeper_ai: false, blue_whale: false, timelapse_buffer: true }
+      });
+      await capture(page, info, `timelapse-buffer-${name}-owner-on.png`, '#experimental-features-section');
+
+      const openPlayer = async () => {
+        await open(page, '/?tab=tab-settings&settings=timelapse-capture');
+        const player = page.locator('#timelapse-player');
+        await expect(page.locator('#timelapse-player-card')).toBeVisible();
+        await expect(player).toHaveAttribute('controls', '');
+        await expect(player).not.toHaveAttribute('preload', 'auto');
+        await expect(page.locator('#timelapse-playback-buffer button')).toHaveCount(0);
+        return player;
+      };
+      const player = await openPlayer();
+      const indicator = page.locator('#timelapse-playback-buffer');
+      await expect(indicator).toBeVisible();
+      await capture(page, info, `timelapse-buffer-${name}-enabled.png`, '#timelapse-player-card');
+
+      // Deterministic media-state seam: this proves the native play-event gate,
+      // not buffering speed or a real browser's media performance.
+      await player.evaluate(video => {
+        let paused = false;
+        Object.defineProperties(video, {
+          paused: { configurable: true, get: () => paused },
+          buffered: { configurable: true, get: () => ({ length: 0 }) },
+          duration: { configurable: true, get: () => 30 },
+          currentTime: { configurable: true, get: () => 0 },
+          seeking: { configurable: true, get: () => false },
+          error: { configurable: true, get: () => null },
+          pause: { configurable: true, value: () => { paused = true; video.dispatchEvent(new Event('pause')); } }
+        });
+        video.dispatchEvent(new Event('play'));
+      });
+      await expect(player).toHaveJSProperty('paused', true);
+      await expect(player).toHaveAttribute('preload', 'auto');
+      await expect(page.locator('#timelapse-playback-buffer-status')).toHaveText('Buffering video…');
+      await capture(page, info, `timelapse-buffer-${name}-buffering.png`, '#timelapse-player-card');
+
+      await open(page, SETTINGS);
+      await expect(toggle).toBeChecked();
+      await toggle.click();
+      await expect(toggle).not.toBeChecked();
+      expect(requests.filter(request => pathOf(request) === FLAGS && request.method() === 'PUT')
+        .map(request => request.postDataJSON())).toEqual([
+        { feature: 'timelapse_buffer', enabled: true }, { feature: 'timelapse_buffer', enabled: false }
+      ]);
+      await expectPair(page, false, false);
+      const offPlayer = await openPlayer();
+      await expect(indicator).toBeHidden();
+      const paused = await offPlayer.evaluate(video => {
+        let wasPaused = false;
+        Object.defineProperties(video, {
+          paused: { configurable: true, get: () => false },
+          buffered: { configurable: true, get: () => ({ length: 0 }) },
+          pause: { configurable: true, value: () => { wasPaused = true; } }
+        });
+        video.dispatchEvent(new Event('play'));
+        return wasPaused;
+      });
+      expect(paused).toBe(false);
+      await expect(offPlayer).not.toHaveAttribute('preload', 'auto');
+      await expect(page.locator('#timelapse-playback-buffer-status')).toBeEmpty();
+      expect(serverErrors).toEqual([]);
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      await cleanup();
+      resetExperimentalState();
+    }
+  });
+}
+
 test('Experimental features fits 390px at 200% text and keeps its enabled badge compact', async ({}, info) => {
   const { page, cleanup, consoleErrors, serverErrors } = await prepareExperimentalPage(info, { width: 390, height: 844 });
   try {
@@ -309,7 +405,7 @@ test('Experimental features fits 390px at 200% text and keeps its enabled badge 
     await expectPair(page, false, false);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await expectFit(page);
-    await expectCompactOffRows(page, 2);
+    await expectCompactOffRows(page, 3);
     await capture(page, info, 'experimental-390-200pct-off.png', '#experimental-features-section');
     expect(serverErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

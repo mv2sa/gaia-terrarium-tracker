@@ -1,22 +1,32 @@
 /* v8 ignore start -- Timelapse player DOM orchestration extracted from public/app.js; covered by focused Vitest and smoke tests. */
 import * as timelapse from './timelapse.js';
+import { bindTimelapsePlaybackBuffer } from './timelapse-playback-buffer.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 
 let timelapsePlayerCard = null;
 let timelapsePlayer = null;
 let linkWatchTimelapse = null;
 let linkDownloadTimelapse = null;
 let timelapsePlayerMeta = null;
+let playbackBuffer = null;
+let reloadGeneration = 0;
 
 export function init(ctx) {
+  reloadGeneration++;
+  playbackBuffer?.destroy();
   timelapsePlayerCard = document.getElementById('timelapse-player-card');
   timelapsePlayer = document.getElementById('timelapse-player');
   linkWatchTimelapse = document.getElementById('link-watch-timelapse');
   linkDownloadTimelapse = document.getElementById('link-download-timelapse');
   timelapsePlayerMeta = document.getElementById('timelapse-player-meta');
+  playbackBuffer = bindTimelapsePlaybackBuffer(timelapsePlayer,
+    document.getElementById('timelapse-playback-buffer-status'),
+    () => experimentalFeatureEnabled(ctx, 'timelapse_buffer'));
   return ctx;
 }
 
 function setTimelapsePlayerVisible(visible) {
+  if (!visible) { reloadGeneration++; playbackBuffer?.cancel(); }
   if (!timelapsePlayerCard) return;
   timelapsePlayerCard.hidden = !visible;
   if (!visible && timelapsePlayer) {
@@ -75,13 +85,14 @@ function renderTimelapsePosterUnavailableNotice(show) {
 
 function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, posterUrl = null, coverage = null, quality = null) {
   if (!timelapsePlayerCard || !timelapsePlayer || !videoUrl) return;
-
   const playerUrl = timelapse.timelapseUrlWithCacheBust(videoUrl, videoStats);
   const posterCacheKey = videoStats?.mtime || videoStats?.size || Date.now();
   const posterUnavailable = !posterUrl;
   setTimelapsePlayerVisible(true);
 
   if (timelapsePlayer.src !== new URL(playerUrl, window.location.origin).href) {
+    reloadGeneration++;
+    playbackBuffer?.cancel();
     timelapsePlayer.src = playerUrl;
     timelapsePlayer.load();
   }
@@ -108,23 +119,33 @@ function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, poster
   renderTimelapseCoverage(coverage, quality);
 }
 
+export function syncTimelapsePlaybackBuffer() {
+  playbackBuffer?.sync();
+}
+
 function reloadTimelapsePlayer() {
+  const generation = ++reloadGeneration;
+  playbackBuffer?.cancel();
   if (!timelapsePlayer || !timelapsePlayer.src) return;
-  const wasPaused = timelapsePlayer.paused;
-  const currentTime = timelapsePlayer.currentTime;
-  timelapsePlayer.load();
+  const player = timelapsePlayer;
+  const buffer = playbackBuffer;
+  const source = player.getAttribute('src');
+  const wasPaused = player.paused;
+  const currentTime = player.currentTime;
+  player.load();
   const restorePlayback = () => {
+    if (generation !== reloadGeneration || player !== timelapsePlayer || source !== player.getAttribute('src')) return;
     if (Number.isFinite(currentTime) && currentTime > 0) {
-      timelapsePlayer.currentTime = currentTime;
+      player.currentTime = currentTime;
     }
     if (!wasPaused) {
-      timelapsePlayer.play().catch(() => {});
+      buffer.resume();
     }
   };
-  if (timelapsePlayer.readyState >= HTMLMediaElement.HAVE_METADATA) {
+  if (player.readyState >= HTMLMediaElement.HAVE_METADATA) {
     restorePlayback();
   } else {
-    timelapsePlayer.addEventListener('loadedmetadata', restorePlayback, { once: true });
+    player.addEventListener('loadedmetadata', restorePlayback, { once: true });
   }
 }
 

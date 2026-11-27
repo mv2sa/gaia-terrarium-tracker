@@ -81,16 +81,16 @@ describe('experimental feature lifecycle transitions', () => {
       .mockResolvedValueOnce(response({ enabled: true, authenticated: true, user: { id: 'owner-a', role: 'owner' } }));
     vi.stubGlobal('fetch', authFetch);
     await b();
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null, timelapse_buffer: null });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     await b();
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
     expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
     ownerRead.resolve(decision(false, true));
-    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true }));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true, timelapse_buffer: false }));
     keeperRead.resolve(decision(true, false));
     await keeperRead.promise;
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true, timelapse_buffer: false });
     controller.abort();
     vi.unstubAllGlobals();
   });
@@ -104,14 +104,14 @@ describe('experimental feature lifecycle transitions', () => {
     await initial;
     ctx.state.demoModeActive = true;
     await syncExperimentalIdentity(ctx);
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null, timelapse_buffer: null });
     expect(fetch).toHaveBeenCalledTimes(1);
     ctx.state.demoModeActive = false;
     const returned = syncExperimentalIdentity(ctx);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     second.resolve(decision(false, true));
     await returned;
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: true, timelapse_buffer: false });
     controller.abort();
   });
 
@@ -132,7 +132,7 @@ describe('experimental feature lifecycle transitions', () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     second.resolve(decision(false, false));
     await rebound;
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false, timelapse_buffer: false });
     secondLife.abort();
   });
 
@@ -152,7 +152,7 @@ describe('experimental feature lifecycle transitions', () => {
     await syncExperimentalIdentity(ctx);
     expect(fetch).toHaveBeenCalledTimes(2);
     pending.resolve(decision(true, true));
-    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false }));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false, timelapse_buffer: false }));
     expect(document.getElementById('keeper-review').hidden).toBe(true);
     expect(document.getElementById('data-protection-section').hidden).toBe(true);
     controller.abort();
@@ -253,7 +253,7 @@ describe('experimental feature lifecycle transitions', () => {
 
   it.each(['off', 'unverified'])('cannot repaint a held cached GET after one live return (%s)', async outcome => {
     const stale = deferred(), returned = deferred();
-    const decodeStale = vi.fn(async () => ({ features: { keeper_ai: true, blue_whale: true } }));
+    const decodeStale = vi.fn(async () => ({ features: { keeper_ai: true, blue_whale: true, timelapse_buffer: false } }));
     const fetch = vi.fn().mockResolvedValueOnce(decision(true, true)).mockReturnValueOnce(stale.promise).mockReturnValueOnce(returned.promise);
     const { ctx, controller, probe } = gateFixture(fetch);
     await initializeExperimentalFeatures(ctx, { signal: controller.signal });
@@ -281,7 +281,7 @@ describe('experimental feature lifecycle transitions', () => {
     stale.resolve({ ok: true, json: decodeStale });
     await vi.waitFor(() => expect(decodeStale).toHaveBeenCalledOnce());
     expect(ctx.state.experimentalFeatures.features).toEqual(outcome === 'off'
-      ? { keeper_ai: false, blue_whale: false } : { keeper_ai: null, blue_whale: null });
+      ? { keeper_ai: false, blue_whale: false, timelapse_buffer: false } : { keeper_ai: null, blue_whale: null, timelapse_buffer: null });
     expect(experimentalRecoveryAuthorityVerified(ctx)).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(3);
     controller.abort();
@@ -315,7 +315,7 @@ describe('experimental feature lifecycle transitions', () => {
     expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(false);
     expect(experimentalRecoveryAuthorityVerified(ctx)).toBe(true);
     returned.resolve(decision(true, false));
-    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: true, blue_whale: false }));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: true, blue_whale: false, timelapse_buffer: false }));
     expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'PUT', 'GET']);
     controller.abort();
   });

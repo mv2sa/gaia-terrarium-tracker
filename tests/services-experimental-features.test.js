@@ -80,6 +80,67 @@ describe('experimental-features service', () => {
     });
   });
 
+  test('timelapse uses a private separate leaf and preserves the rollback codec', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const legacy = '{"enabled":true}\n';
+    fs.writeFileSync(file, legacy);
+    const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
+    const service = createExperimentalFeaturesService({ fs, path, notesDir });
+    expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
+    expect(service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true })).toEqual({
+      features: { keeper_ai: true, blue_whale: true, timelapse_buffer: true }
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":true}\n');
+    expect(fs.statSync(leaf).mode & 0o777).toBe(0o600);
+    expect(service.readExperimentalFeatures().features.timelapse_buffer).toBe(true);
+    service.writeExperimentalFeatures({ feature: 'blue_whale', enabled: false });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      features: { keeper_ai: true, blue_whale: false }
+    });
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":true}\n');
+    expect(service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: false })).toEqual({
+      features: { keeper_ai: true, blue_whale: false }
+    });
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":false}\n');
+    expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: false } });
+  });
+
+  test.each(['{bad', '{}', '{"enabled":true,"extra":1}', '{"enabled":"true"}', 'null'])
+  ('malformed timelapse leaf %s is isolated and cannot be overwritten', bytes => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
+    fs.writeFileSync(leaf, bytes);
+    const service = createExperimentalFeaturesService({ fs, path, notesDir });
+    expect(service.readExperimentalFeatures()).toEqual({
+      features: { keeper_ai: false, blue_whale: false, timelapse_buffer: null }
+    });
+    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+      .toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
+    expect(service.writeExperimentalFeatures({ feature: 'keeper_ai', enabled: true })).toEqual({
+      features: { keeper_ai: true, blue_whale: false, timelapse_buffer: null }
+    });
+    expect(fs.readFileSync(leaf, 'utf8')).toBe(bytes);
+  });
+
+  test('unreadable timelapse leaf is isolated and old corrupt state is never overwritten', () => {
+    const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
+    const wrappedFs = { ...fs, readFileSync: (target, ...args) => {
+      if (target === leaf) throw Object.assign(new Error('private'), { code: 'EACCES' });
+      return fs.readFileSync(target, ...args);
+    } };
+    const service = createExperimentalFeaturesService({ fs: wrappedFs, path, notesDir });
+    expect(service.readExperimentalFeatures().features.timelapse_buffer).toBeNull();
+    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+      .toThrow(expect.objectContaining({ code: STATE_UNREADABLE }));
+    expect(service.writeExperimentalFeatures({ feature: 'blue_whale', enabled: true }).features)
+      .toEqual({ keeper_ai: false, blue_whale: true, timelapse_buffer: null });
+    fs.writeFileSync(file, '{bad');
+    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+      .toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
+    expect(fs.readFileSync(file, 'utf8')).toBe('{bad');
+  });
+
   test('rejects malformed canonical and legacy storage without modifying bytes', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     for (const value of [

@@ -14,12 +14,18 @@ function fixture(role = 'owner') {
     .match(/<section[^>]*id="experimental-features-section"[\s\S]*?<\/section>/)[0];
   document.body.innerHTML = `${section}
     <section id="data-protection-section" hidden><div id="experimental-backup-regular-controls"></div><div id="protected-restore-panel" hidden></div></section>
-    <section id="keeper-ai-settings-section" hidden></section><section id="keeper-review" hidden></section>`;
+    <section id="keeper-ai-settings-section" hidden></section><section id="keeper-review" hidden></section>
+    <div id="timelapse-playback-buffer" hidden></div>`;
+  if (!byId('experimental-timelapse-buffer-enabled')) {
+    byId('experimental-features-section').insertAdjacentHTML('beforeend',
+      '<input type="checkbox" id="experimental-timelapse-buffer-enabled"><span id="experimental-timelapse-buffer-status"></span>');
+  }
   lifecycle = new AbortController();
   const fetch = vi.fn();
   const auth = { enabled: role !== 'owner', authenticated: role !== 'owner', role, userId: role === 'owner' ? null : `${role}-fixture` };
   const ctx = { state: { auth, demoModeActive: false }, deps: { document, window },
-    actions: { syncExperimentalBackupAvailability: vi.fn(), syncExperimentalKeeperAvailability: vi.fn() } };
+    actions: { syncExperimentalBackupAvailability: vi.fn(), syncExperimentalKeeperAvailability: vi.fn(),
+      syncExperimentalTimelapsePlayback: vi.fn() } };
   const probe = vi.fn(async path => path === '/api/auth/status'
     ? response({ enabled: auth.enabled, authenticated: auth.authenticated, user: auth.enabled ? { role, id: auth.userId } : null })
     : response({ provisioned: ctx.state.demoModeActive }));
@@ -36,7 +42,7 @@ describe('installation-wide experimental switches', () => {
     await load();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith('/api/experimental-features', expect.objectContaining({ cache: 'no-store' }));
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: keeper, blue_whale: backup });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: keeper, blue_whale: backup, timelapse_buffer: false });
     expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(keeper);
     expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(backup);
     expect(byId('data-protection-section').hidden).toBe(!backup);
@@ -81,6 +87,62 @@ describe('installation-wide experimental switches', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('saves only the buffer switch and closes the surface while its decision is pending or off', async () => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValueOnce(decision(true, false));
+    await load();
+    expect(experimentalFeatureEnabled(ctx, 'timelapse_buffer')).toBe(false);
+    expect(byId('timelapse-playback-buffer').hidden).toBe(true);
+    fetch.mockResolvedValueOnce(response({ features: { keeper_ai: true, blue_whale: false, timelapse_buffer: true } }));
+    ui('timelapse-buffer').enabled.click();
+    expect(fetch).toHaveBeenLastCalledWith('/api/experimental-features', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ feature: 'timelapse_buffer', enabled: true })
+    }));
+    await vi.waitFor(() => expect(byId('timelapse-playback-buffer').hidden).toBe(false));
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(true);
+    const syncCount = ctx.actions.syncExperimentalTimelapsePlayback.mock.calls.length;
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    ui('timelapse-buffer').enabled.click();
+    expect(byId('timelapse-playback-buffer').hidden).toBe(true);
+    expect(ctx.actions.syncExperimentalTimelapsePlayback.mock.calls.length).toBeGreaterThan(syncCount);
+    finish(response({ features: { keeper_ai: true, blue_whale: false } }));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features.timelapse_buffer).toBe(false));
+  });
+
+  it.each(['keeper', 'demo'])('only reveals buffering to an eligible %s', async role => {
+    const { ctx, fetch, load } = fixture(role);
+    if (role === 'demo') ctx.state.demoModeActive = true;
+    fetch.mockResolvedValue(response({ features: { keeper_ai: false, blue_whale: false, timelapse_buffer: true } }));
+    await load();
+    expect(byId('timelapse-playback-buffer').hidden).toBe(role === 'demo');
+  });
+
+  it('hides buffering when a Keeper loses authentication', async () => {
+    const { ctx, fetch, load } = fixture('keeper');
+    fetch.mockResolvedValue(response({ features: { keeper_ai: false, blue_whale: false, timelapse_buffer: true } }));
+    await load();
+    expect(byId('timelapse-playback-buffer').hidden).toBe(false);
+    ctx.state.auth.authenticated = false;
+    await syncExperimentalIdentity(ctx);
+    expect(byId('timelapse-playback-buffer').hidden).toBe(true);
+  });
+
+  it('keeps existing features available when only the buffer decision is unreadable', async () => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValue(response({ features: { keeper_ai: true, blue_whale: true, timelapse_buffer: null } }));
+    await load();
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(true);
+    expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(true);
+    expect(experimentalFeatureEnabled(ctx, 'timelapse_buffer')).toBe(false);
+    expect(byId('keeper-review').hidden).toBe(false);
+    expect(byId('data-protection-section').hidden).toBe(false);
+    expect(byId('timelapse-playback-buffer').hidden).toBe(true);
+    expect(ui('timelapse-buffer').enabled.getAttribute('aria-disabled')).toBe('true');
+    expect(ui('timelapse-buffer').status.dataset.state).toBe('error');
+    expect(ui('timelapse-buffer').status.textContent).toBe('Couldn’t verify the saved setting. Reload to check.');
+  });
+
   it('coalesces a foreground refresh behind a native save and never paints its stale result', async () => {
     const { ctx, fetch, load, probe } = fixture();
     fetch.mockResolvedValueOnce(decision(false, true));
@@ -121,7 +183,7 @@ describe('installation-wide experimental switches', () => {
     expect(byId('data-protection-section').hidden).toBe(true);
     finishRead(decision(true, false));
     await vi.waitFor(() => {
-      expect(ctx.state.experimentalFeatures).toMatchObject({ features: { keeper_ai: true, blue_whale: false }, request: null });
+      expect(ctx.state.experimentalFeatures).toMatchObject({ features: { keeper_ai: true, blue_whale: false, timelapse_buffer: false }, request: null });
       expect(keeper.enabled.checked).toBe(true);
       expect(keeper.enabled.getAttribute('aria-disabled')).toBe('false');
       expect(keeper.enabled.getAttribute('aria-busy')).toBe('false');
@@ -174,7 +236,7 @@ describe('installation-wide experimental switches', () => {
     await vi.waitFor(() => expect(releaseFlags).toBeTypeOf('function'));
     ctx.deps.experimentalWorkStatus = () => ({ keeper_ai: { review: true, active: true } });
     releaseFlags(decision(false, false));
-    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false }));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: false, blue_whale: false, timelapse_buffer: false }));
     expect(byId('data-protection-section').hidden).toBe(true);
     expect(question.value).toBe('Synthetic unsent question');
   });
@@ -231,13 +293,14 @@ describe('installation-wide experimental switches', () => {
   });
 
   it.each([{ enabled: true }, { features: { keeper_ai: true } }, { features: { keeper_ai: 'yes', blue_whale: true } },
+    { features: { keeper_ai: true, blue_whale: true, timelapse_buffer: 'yes' } },
     { features: { keeper_ai: true, blue_whale: true, unknown: false } }])('closes both features when the read is malformed: %j', async payload => {
     const { ctx, fetch, load } = fixture();
     fetch.mockResolvedValueOnce(decision(true, true)).mockResolvedValueOnce(response(payload));
     await load();
     window.dispatchEvent(new Event('focus'));
     await vi.waitFor(() => expect(ui('keeper-ai').status.dataset.state).toBe('error'));
-    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null });
+    expect(ctx.state.experimentalFeatures.features).toEqual({ keeper_ai: null, blue_whale: null, timelapse_buffer: null });
     for (const row of ['keeper-ai', 'blue-whale']) {
       expect(ui(row).status.textContent).toBe('Couldn’t verify the saved setting. Reload to check.');
       expect(ui(row).enabled.getAttribute('aria-disabled')).toBe('true');

@@ -614,6 +614,7 @@ Object.assign(appContext.actions, {
     populateSwitcher,
     setupDataProtectionControls,
     syncExperimentalBackupAvailability,
+    syncExperimentalTimelapsePlayback: () => timelapsePlayerFeature.syncTimelapsePlaybackBuffer(),
     syncExperimentalLegacyExport,
     syncExperimentalKeeperAvailability: enabled => {
       syncKeeperReviewAdmission(appContext);

@@ -13,7 +13,10 @@ verification and deployment. The initial implementation is not authority to chan
   **Backup & Restore** (`blue_whale`) controls all Backup & Restore entry points,
   including destination controls and protected archived-resident export/restore. It does not
   control Blue Whale offline tooling or operational holds.
-- Missing state defaults both off. Unknown or unreadable decisions fail closed for new actions;
+- **Timelapse playback buffer** (`timelapse_buffer`) makes normal Play buffer briefly before
+  starting a saved video. It adds no separate player button, does not prefetch on enable, and
+  does not affect the live camera. See the [player contract](timelapse-media-quality.md#saved-video-playback--1135).
+- Missing state defaults all features off. Unknown or unreadable decisions fail closed for new actions;
   do not reveal controls before the authoritative decision arrives. Eligible surfaces retain an
   accessible **Experimental** marker, subject to existing role, capability and Demo Mode rules.
 - Deterministic Reports, manual resident/care workflows and the separate historical-original-file
@@ -38,8 +41,10 @@ may wrap onto separate lines when needed, without splitting the marker or reduci
 
 ## Trusted setting and HTTP boundary
 
-`GET /api/experimental-features` returns exactly
-`{ "features": { "keeper_ai": false, "blue_whale": false } }` with the current booleans. Under
+`GET /api/experimental-features` returns
+`{ "features": { "keeper_ai": false, "blue_whale": false } }` with the current booleans.
+It also includes `timelapse_buffer: true` when enabled, or `null` when the saved setting cannot be
+read. Omitting that key means Off, including when reading an older server. Under
 the existing authorization model, Keepers and Owners can read it. Owner-only
 `PUT /api/experimental-features` accepts exactly a known `feature` ID and a boolean `enabled`.
 It updates only that feature against the latest saved state and returns the same full shape as GET.
@@ -50,7 +55,11 @@ auth-protected storage subtree, using private atomic writes. Existing auth-data 
 rules keep it out of export and prevent restore from importing an enabled flag. Demo Mode must not
 read or mutate the real installation decision.
 
-Legacy `{ "enabled": true }` reveals both original features; legacy `false` and absent state
+The buffer switch uses a sibling file beneath the same protected subtree, leaving the two-feature
+file readable by prior versions even when the new switch is on. Failure to read or save the buffer
+setting must not change either original setting.
+
+Legacy `{ "enabled": true }` reveals both original features but never the playback buffer; legacy `false` and absent state
 leave both off. Reads never migrate the file. The first valid change writes the per-feature shape;
 unknown features or corrupt state must not be silently overwritten. A legacy build cannot interpret
 the new file. Preserve it for any rollback and never flatten a mixed setting to a legacy On value.
