@@ -466,6 +466,12 @@ function acquireHeavyRunLease({ fsImpl: io = fs, leasePath = defaultLeasePath(),
 
 const activeAdmissions = new WeakMap();
 
+// This observes only an exact local capability, never a PID, path or token
+// reported by a scheduler. Failed or interrupted release remains unconfirmed.
+function heavyRunAdmissionReleased(admission) {
+  return activeAdmissions.get(admission)?.released === true;
+}
+
 function assertHeavyRunAdmission(admission, { fsImpl: io = fs, procRoot = '/proc' } = {}) {
   const state = admission && typeof admission === 'object' ? activeAdmissions.get(admission) : null;
   if (!state || state.released) throw new Error('Local-CI heavy-run admission is unavailable or released.');
@@ -527,6 +533,7 @@ module.exports = {
   assertSnapshotReadiness,
   acquireHeavyRunLease,
   assertHeavyRunAdmission,
+  heavyRunAdmissionReleased,
   candidateInodeEstimate,
   defaultLeasePath,
   formatResourceReadiness,

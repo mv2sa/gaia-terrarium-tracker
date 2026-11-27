@@ -196,6 +196,23 @@ describe('bounded dependency-sensitive delivery test selection', () => {
     expect(() => expect(selected.filter(file => file !== 'tests/local-ci-cli.test.js')).toEqual(expected)).toThrow();
   });
 
+  test('AE-02 adapter and worktree fixture changes select their admission and ownership tests', () => {
+    const changed = ['scripts/local-ci/ae02/transport.js', 'tests/helpers/local-ci-ae02-state-fixture.js'];
+    const selected = selectDependentTests(parseNameStatusDiff(
+      changed.map(file => delta(['M', file])).join('')
+    ));
+    expect(selected.matchedPaths).toEqual(changed);
+    expect(selected.unsupportedPaths).toEqual([]);
+    expect(selected.tests).toEqual([
+      'tests/local-ci-ae02-cli.test.js',
+      'tests/local-ci-ae02-probe.test.js',
+      'tests/local-ci-ae02-state.test.js',
+      'tests/local-ci-ae02-transport.test.js',
+      'tests/local-ci-resource-admission.test.js',
+      'tests/source-ownership.test.js'
+    ]);
+  });
+
   test('execution-closure production changes select both inventory and independent qualification canaries', () => {
     const records = parseNameStatusDiff(delta(['M', 'scripts/delivery/project-closeout-dependencies.js']));
     const expected = [

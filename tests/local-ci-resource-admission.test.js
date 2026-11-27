@@ -1,7 +1,7 @@
 'use strict';
 
 const { main } = require('../scripts/local-ci/cli');
-const { acquireHeavyRunLease, assertHeavyRunAdmission } = require('../scripts/local-ci/resource-readiness');
+const { acquireHeavyRunLease, assertHeavyRunAdmission, heavyRunAdmissionReleased } = require('../scripts/local-ci/resource-readiness');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,10 +17,13 @@ describe('local-CI resource admission ownership', () => {
     try {
       const release = acquireHeavyRunLease({ leasePath, admissionObserver: () => ({ status: 'clear' }) });
       expect(assertHeavyRunAdmission(release.admission)).toBe(true);
+      expect(heavyRunAdmissionReleased(release.admission)).toBe(false);
+      expect(heavyRunAdmissionReleased({ ...release.admission })).toBe(false);
       expect(() => acquireHeavyRunLease({ leasePath, admissionObserver: () => ({ status: 'clear' }) }))
         .toThrow('blocks snapshot admission');
       expect(fs.existsSync(leasePath)).toBe(true);
       release();
+      expect(heavyRunAdmissionReleased(release.admission)).toBe(true);
       expect(() => assertHeavyRunAdmission(release.admission)).toThrow('unavailable or released');
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });

@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: paused
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "AE-00 plan frozen; AE-01 external-worktree and Jest discovery hygiene delivered; later milestones deferred."
-next: "Paused until the Owner authorizes AE-02 validation admission; keep heavy validation serialized meanwhile."
-updated: "2026-10-27"
+current: "AE-01 delivered. AE-02 probe verified; exact review found portability and detached FIFO gaps before publication."
+next: "Validate the corrected AE-02 candidate, then deliver the probe-only change. Retest Queues when a stock Dagu release includes #4242."
+updated: "2026-11-27"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -18,10 +18,97 @@ imposing agent-specific workflow requirements on external contributors. The appr
 combines supported external worktrees, bounded validation admission, automatic continuation,
 truthful developer commands, and concise authoritative guidance.
 
+AE-01 is delivered. The Owner authorized **AE-02 source and disposable verification only** on
+2026-11-26. Live activation, actual queued validation, and AE-03–07 remain deferred.
+
+## AE-02 delivery follow-up (2026-11-27)
+
+[Dagu PR #4242](https://github.com/dagucloud/dagu/pull/4242) passed hosted frontend CI and
+merged upstream. The fix is not in v2.27.0. Continue using stock Workflow History for disposable
+monitoring until a release with the fix passes the Queues smoke.
+
+The first exact Gaia gate failed in a native project-closeout fixture after its six nested
+commands passed; the failure did not reproduce in isolation. The separately authorized full
+gate passed all 43 commands on the original AE-02 tree. Exact independent delivery review then
+found test fixtures that required an OpenCode temporary directory, an expired-predecessor
+case that could strand a detached request, and insufficient validation of the worker checkout's
+parent directories. Correcting these requires a fresh exact-candidate receipt. The prior receipt
+does not cover the corrections. No live operation is authorized.
+
+## AE-02 execution brief (2026-11-26)
+
+The stock Dagu v2.27.0 disposable pilot passed 11 checks at capacity one after independent review
+and correction, including normal FIFO/no overlap, exact-ID cancellation without disturbing another
+waiter, watcher reattachment after a clean service restart, authenticated read and refusal of eight
+mutations, and existing native lease behavior on a private fixture path. It did not run a full gate,
+exercise the live lease, prove strict ordering under damaged scheduler state, or test browser
+rendering.
+
+The Chromium smoke verified one running and one queued probe on stock Community Queues.
+Queue detail still displays **Dequeue selected** and enables it after selecting a queued row,
+despite both run and write permissions being off. The button was not clicked. The tagged
+[batch action](https://github.com/dagucloud/dagu/blob/v2.27.0/ui/src/features/queues/hooks/useQueueBatchDequeue.ts)
+calls exact-ID dequeue for each selection; the authenticated request returned HTTP 403 and
+left the synthetic target queued. This is an unmet browser usability criterion, not an
+observed mutation bypass. No Dagu patch or alternate UI is approved.
+
+The follow-up confirmed that v2.27.0 is still the latest stable release and reproduced the failure
+in Chromium with a fresh download matching the previously attested archive. Queue detail has no
+supported setting to hide the controls, and the upstream default branch still renders them.
+Tracked in [Dagu #4241](https://github.com/dagucloud/dagu/issues/4241). Retest a stock release
+with the fix before returning to the Queues view.
+
+Downgrading to v2.3.11 is not a workaround: its queue card exposes **Clear**, which dequeues jobs.
+Stock v2.27.0 Workflow → History is the owner-approved interim monitor. Two disposable Chromium
+runs showed the running and queued probe together, with no named job controls visible before or
+after selecting either run. History abbreviates IDs to eight characters, so use the exact-ID CLI for
+reattachment and FIFO position. It is not a queue overview. The owner approved History for
+the interim probe-monitor criterion and a separate upstream fix for Queues. This does not
+authorize full-gate execution, repository delivery, or live queue activation.
+
+The owner authorized one stock Gaia full-gate invocation on the exact AE-02 candidate. Send the
+coordinator that candidate's identity and wait for explicit handoff before starting. This
+does not authorize a push, merge, live queue, or deployment. The separate upstream Dagu UI work
+uses only disposable fixtures and does not take the Gaia lease.
+
+[Dagu PR #4242](https://github.com/dagucloud/dagu/pull/4242) proposes hiding select and dequeue
+controls when `run_dags` is off while keeping the run lists visible. Independent review,
+the focused red/green regressions, UTC frontend suite (10,129 passes and six expected
+failures), typecheck, build, and read-only/operator Chromium checks passed locally.
+CodeRabbit reported no actionable comments. GitHub's upstream CI and Frontend CI runs
+require maintainer action and did not run jobs. The candidate build is not a stock release
+and is not used by AE-02.
+
+AE-02 uses opt-in stock Dagu dispatch and its mutation-disabled local dashboard rather than building a
+second scheduler or UI. Private Gaia Git-common records enforce the earliest unresolved request,
+one confirmed admission, bounded wait, cancellation before start, and conservative recovery.
+Gaia's existing native lease remains authoritative. Dagu can launch only a fixed, non-authorizing
+probe; Dagu job status is never a gate receipt. The probe watcher can detach and reattach by
+exact ID without resubmitting; that does not change the policy for later real validation.
+
+The disposable adapter trial used the attested, SHA-256-pinned Dagu binary, two linked worktrees,
+and private process, loopback, and `/tmp` namespaces. It observed shared FIFO positions,
+targeted cancellation, exact-ID reattachment across a clean Dagu restart, and a probe completing
+after the real readiness interval. A duplicate worker returned nonzero. In a synthetic fault,
+the later unconfirmed dispatch refused without clearing the older ticket. No receipt was written.
+Stock local `status` accepted the present exact ID and rejected a missing exact ID. An independent
+clone had empty admission state and rejected the other repository's ID. A separate native process
+held the isolated default lease and blocked a contender before releasing it; the worker's brief
+lease itself was not directly observed. Independent re-review closed four findings covering FIFO
+on lost confirmation, removal of HTTP from run confirmation, historical completion replay, and
+invalid-profile reservation.
+All 272 focused tests passed, including native admission, pre-push and gate fixture tests,
+source ownership, and adapter regressions. This is not an exact-candidate full gate.
+
+Normal `npm run ci:all` and pre-push remain available without Dagu. There is no deployment, live
+queue enrollment, capacity increase, automatic retry, or OpenCode/OpenChamber change in AE-02.
+The next separately authorized result is an opt-in standalone full gate with an exact receipt;
+pre-push and other entrypoints are not part of the first real pilot.
+
+## AE-01 execution brief (2026-10-12)
+
 This delivery implements only **AE-01**. The remaining roadmap is durable but deferred; this
 tracker does not authorize AE-02 or later work.
-
-## Current execution brief (2026-10-12)
 
 **Status:** AE-00 decisions are frozen and AE-01 is implemented in the intended destination state,
 subject to focused checks, exact integrated full-gate acceptance, independent review, PR merge,
@@ -72,7 +159,7 @@ worktree root. OpenCode and OpenChamber remain official and unmodified; no OMOS 
 | --- | --- | --- |
 | AE-00 Contract and evidence plan | Complete | Interview decisions, evidence path, exclusions, ownership, and estimates frozen in this tracker. |
 | AE-01 External worktree and discovery hygiene | Complete in this delivery milestone; PR acceptance required | Private external root for future lanes; root-relative Jest test/module exclusions; real parent/lane discovery regression; corrected validation guidance. |
-| AE-02 Admission core | Deferred; not authorized | Private Git-common FIFO state, capacity one, two-hour waits, cancellation, bounded history, CLI/JSON status, and fixed probe. |
+| AE-02 Admission core | Probe verified; interim History approved | Private Git-common FIFO guard with stock Dagu dispatch, capacity one, two-hour waits, cancellation, bounded history, CLI/JSON status, and fixed probe. Exact-candidate gate and live use remain on hold. |
 | AE-03 Runner and candidate integration | Deferred; not authorized | Full gate/pre-push, Node coverage, and exclusive toolset lifecycle use one admission boundary without self-deadlock or candidate drift. |
 | AE-04 Continuation and recovery | Deferred; not authorized | OpenChamber wake, process-tree cancellation, conservative crash reconciliation, and one bounded contention retry. |
 | AE-05 Capacity-two qualification | Deferred; not authorized | Slot-specific scratch/ports, pressure guard, optional cgroups, three clean paired trials, and throughput evidence. |
@@ -114,7 +201,10 @@ git diff --check
 Focused evidence is diagnostic only. The exact integrated candidate still requires
 `npm run ci:all`, independent review, delivery PR acceptance, and merged-tree verification.
 
-## Deferred architecture
+## Deferred runner and continuation architecture
+
+The original design below is retained for the runner and continuation contracts. AE-02 replaces
+its custom scheduler with the stock Dagu dispatcher and private Gaia start guard above.
 
 The deferred scheduler is an on-demand, file-backed coordinator under the canonical Git common
 directory. It retains existing per-worktree receipts and locks beneath admission. Requests progress
@@ -139,7 +229,7 @@ stabilize.
 
 ## Exclusions and holds
 
-- AE-02 through AE-07 are deferred and require new Owner authorization.
+- AE-02 live activation and AE-03 through AE-07 require new Owner authorization.
 - Do not coordinate independent clones, unrelated repositories, backups, or arbitrary commands.
 - Do not migrate current nested worktrees automatically.
 - Do not modify OpenCode or OpenChamber, fork OMOS, change models, or pin host updates.
@@ -149,6 +239,8 @@ stabilize.
 - Public repository conversion, hosted PR CI, community policy, and capacity three are separate.
 
 ## Estimate retained for deferred work
+
+Historical AE-01 estimate; current authorization follows the AE-02 execution brief.
 
 The complete AE roadmap is estimated at 48–74 active agent hours plus 8–18 machine hours, with
 7–12 days expected elapsed delivery under one integration owner. AE-01 is the only authorized

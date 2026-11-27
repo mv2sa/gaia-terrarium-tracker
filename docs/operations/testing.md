@@ -35,6 +35,9 @@ or establish a full-gate receipt. Snapshot construction alone neither acquires e
 nor authorizes tests. Unknown cleanup retains coordination ownership; no automatic lease reclamation
 or permission to remove another run's state is provided.
 
+The optional [AE-02 developer queue](../features/agent-validation-admission.md) is probe-only;
+it does not replace this native admission or require Dagu for contributors.
+
 Named cohorts disclose source identity, complete selected case inventories, native report references,
 policy settings and measured durations. Browser discovery and execution must agree; missing, extra,
 skipped, malformed, retried or unknown selected cases refuse success. The configured worker maximum
