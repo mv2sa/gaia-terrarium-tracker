@@ -41,6 +41,14 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
     'tests/local-ci-ae02-transport.test.js', 'tests/local-ci-ae02-cli.test.js',
     'tests/local-ci-resource-admission.test.js', 'tests/source-ownership.test.js'
   ]) }),
+  Object.freeze({ id: 'ae03-pilot', prefixes: Object.freeze([
+    'scripts/local-ci/ae03/', 'tests/helpers/local-ci-ae03-'
+  ]), tests: Object.freeze([
+    'tests/local-ci-ae03-handoff.test.js', 'tests/local-ci-ae03-live-base.test.js', 'tests/local-ci-ae03-runner.test.js',
+    'tests/local-ci-ae03-supervise.test.js', 'tests/local-ci-ae03-native-evidence.test.js',
+    'tests/local-ci-resource-admission.test.js', 'tests/local-ci-full-gate.test.js',
+    'tests/local-ci-delivery-test-selection.test.js', 'tests/source-ownership.test.js'
+  ]) }),
   Object.freeze({ id: 'source-operations', prefixes: Object.freeze(['scripts/delivery/source-']), exact: Object.freeze([
     'scripts/delivery/readonly-remote.js', 'scripts/delivery/cli-process.js', 'scripts/delivery/cli-worker.js',
     'scripts/delivery/delivery-hook-entry.js'

@@ -1,11 +1,11 @@
 ---
 project: "Agent Enablement"
 description: "Reliable agent worktrees, validation concurrency, continuation, and repository guidance."
-status: paused
+status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "AE-01 delivered. AE-02 probe verified; exact review found portability and detached FIFO gaps before publication."
-next: "Validate the corrected AE-02 candidate, then deliver the probe-only change. Retest Queues when a stock Dagu release includes #4242."
+current: "AE-02 merged in #1138. AE-03 local adapter passed focused checks, disposable stock Dagu and independent review; no host activation."
+next: "Coordinate the exact implementation full gate; live activation and the one real Dagu dispatch remain separately held."
 updated: "2026-11-27"
 ---
 
@@ -20,6 +20,34 @@ truthful developer commands, and concise authoritative guidance.
 
 AE-01 is delivered. The Owner authorized **AE-02 source and disposable verification only** on
 2026-11-26. Live activation, actual queued validation, and AE-03–07 remain deferred.
+
+## AE-03 standalone pilot (2026-11-27)
+
+AE-02 source merged via [#1138](https://github.com/mv2sa/terrarium-tracker/pull/1138) at
+`3eeeb6692a2ec4d1069313a73c5b3d82e0d0c3d3`. The Owner authorized local implementation of the
+first AE-03 slice. Its single observable result is one fresh native full gate dispatched by
+stock Dagu for a coordinator-approved, exact ready candidate. The existing managed queue is
+manual and remains the coordinator's responsibility. The native gate and lease remain unchanged.
+
+| Slice | State | Acceptance |
+| --- | --- | --- |
+| AE-03 standalone pilot | Focused and disposable qualification; independent review approved; no live authorization | Exact full gate for the implementation still needs a coordinator slot. The later one-shot activation needs a separate grant and exact native receipt, cleanup, and manual rollback proof. |
+
+Read-only independent re-review accepted the namespace binding, monotonic confirmation wait,
+preclaim cancellation, and graceful stop changes. Stock Dagu v2.27.0 was checksum- and
+attestation-verified. The disposable success, stop, and cancel scenarios passed with one inert
+effect on success, confirmed inert worker settlement on stop, and API 403 plus exact local
+dequeue on cancel. No real gate, host lease, or fresh History UI rendering was exercised.
+
+The first ordinary AE-03 gate (`e5873b48`) stopped at the EV-04 structure check: 18 commands
+passed, one failed, and 24 did not start. It settled cleanly without a receipt. The correction
+inventories the four retained name references without changing the checker or the trusted
+repository identity. A fresh exact gate must qualify the corrected tree on the current base.
+
+Pre-push, standalone coverage, toolset lifecycle, broader enrollment, retries, source operations,
+deployment, and AE-04–07 remain out of this slice. C12, Keeper, and unrelated holds are unchanged.
+See the [pilot contract](../features/agent-validation-admission.md#one-shot-standalone-gate-pilot)
+for evidence and the handoff boundary.
 
 ## AE-02 delivery follow-up (2026-11-27)
 

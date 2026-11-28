@@ -72,3 +72,117 @@ enables **Dequeue selected** after a row is selected on the queue detail page. W
 write permissions off, the action's per-run API returns HTTP 403 and leaves the request queued.
 Do not use Queues as the read-only monitor until
 [Dagu #4241](https://github.com/dagucloud/dagu/issues/4241) is fixed and verified in a stock release.
+
+## One-shot standalone gate pilot
+
+The AE-03 pilot is opt-in and does not install or start a service. It dispatches one exact
+`npm run ci:all` request under the existing native lease. It does not replace, persist, or
+reorder the coordinator's manual queue. The coordinator alone records the durable handoff,
+suppresses the manual copy, and reserves the heavy-work slot until reconciliation completes.
+An owner-issued grant and that handoff are prerequisites, not side effects of enqueue.
+
+- Use a dedicated clean, private checkout and already-qualified toolset, private external SSD
+  scratch, and stock Dagu v2.27.0 with attestation and the existing release digest pin. The live
+  process must share the normal host UID, `/tmp`, and mount and PID namespaces. The grant binds
+  these at submission from a normal host shell. Disposable namespaces never prove live admission.
+- Pin exact HEAD, tree, comparison base, source, policy, dependencies, toolchain, controlled
+  environment, and aggregate fingerprint. Keep managed starts held during manual source and
+  pre-push receipt-verification windows, even when source reuses a receipt. The coordinator
+  checks authoritative upstream before enqueue and freezes known candidate/ref/toolset writers
+  through settlement. The worker rechecks the full local pin after readiness and requires
+  fresh authoritative base proof before claiming. Recheck upstream again before acceptance.
+  No uncommitted candidate or `DESIGN_REVIEWED` assertion is used by the pilot. This is not
+  an atomic remote ref lock or protection against a hostile same-UID writer.
+- A durable one-shot dispatch claim serializes cancellation and launch. It does not hold or
+  emulate the native lease. A lost response, missed latest start, duplicate worker, or process
+  restart never grants replay. The latest-start deadline is separate from the bounded execution
+  budget; the budget does not change gate timeouts.
+- Before launch, record cancellation before requesting exact dequeue. After the claim, exact
+  stop requests graceful cancellation; keep the slot held when child settlement or native
+  cleanup is unknown. A lost viewer may inspect the same ID, not resume or resubmit it.
+- Workflow → History remains read-only and shows abbreviated IDs. Match the full request and
+  Dagu IDs at the local CLI; only fresh, exact native `passed` (not `reused`) evidence plus
+  confirmed native/worker cleanup establishes pilot success. Dagu success and `gate status`
+  are observations, not receipt verification. Keep secrets, stdio, and raw evidence private.
+- For rollback, disarm first. Retain the reservation and evidence until the coordinator
+  positively rules out a queued or delayed duplicate and confirms live ownership and
+  native cleanup are settled. A missing Dagu ID alone is not proof. Only the coordinator
+  restores manual dispatch. No lock clearing, automatic retry, or automated unhold.
+
+Inert/disposable evidence, exact full-gate qualification for the implementation, and a
+single live activation are separate steps. None confers source, push, recovery, merge,
+deployment, toolset lifecycle, or broader enrollment authority.
+
+### Operator handoff
+
+Use the candidate checkout itself as the fixed worker checkout; it must contain the reviewed
+adapter and stock gate entrypoint, use the prepared worktree-local toolset, and contain no
+checkout/ancestor `node_modules`, project `.npmrc`, or custom `ci:all` lifecycle hooks. Run
+validation with umask `022`; keep state, profile, scratch, and evidence owner-only.
+
+In the **approved** profile only, put `profile.json` under `<git-common>/ae03-dagu-v1/profile/`.
+It binds `binary`, `sha256`, `port`, `username`, `password`, `workerCheckout`, and `scratchParent`.
+Use `ae03/profile.js` `templates` for `config.yaml`, `base.yaml`, and the sole
+`dags/ci-all.yaml`. The other profile subdirectories are `data`, `logs`, `proc`, and `queue`.
+Do not put the profile, credentials, grant, or Dagu output in Git. Live profile startup and
+the candidate's queue handoff require separate authorization.
+
+The coordinator's private grant file contains `id` (32 lowercase hexadecimal characters),
+`queueItem` (the coordinator's opaque queue identifier), `candidate`, `expiresAt`, and
+`runtimeMs`. Both times are milliseconds; the latest-start deadline must be at most two hours
+from submission and within the authorized parent window. Use separate execution headroom.
+Capture `candidate` in the worker checkout without recording raw tool paths or environment:
+
+```sh
+node -e 'const p = require("./scripts/local-ci/ae03/runner"); console.log(JSON.stringify(p.projectPin(p.readCandidate(process.cwd()))))'
+```
+
+The only pilot commands are:
+
+```sh
+node scripts/local-ci/ae03/cli.js submit /absolute/private/grant.json
+node scripts/local-ci/ae03/cli.js status REQUEST_ID
+node scripts/local-ci/ae03/cli.js confirm-start REQUEST_ID
+node scripts/local-ci/ae03/cli.js cancel REQUEST_ID
+node scripts/local-ci/ae03/cli.js stop REQUEST_ID
+```
+
+`submit` prechecks the pin, pristine native state, and scratch before enqueue; `status` does
+not submit or refresh acceptance. When the exact worker reports `awaiting-live-base`, the
+coordinator runs `confirm-start` from its trusted host shell. It performs one bounded GET of
+Gaia's authoritative GitHub `master`; no operator-supplied SHA, network call from the worker,
+credential handoff, or ref write is permitted. The worker waits on private state events for
+at most 90 seconds. Proof 30 seconds old or more at dispatch, missing proof, or a stale or
+unavailable observation cannot launch the gate. `cancel` is for pre-claim work; `stop` records
+the post-claim request before using the exact Dagu ID. A successful stop request alone proves
+no cleanup.
+`nativeReceiptMatched` reports a historical observation, not fresh verification or new
+authority. There is no reset, rearm, retry, or automatic return to the manual queue.
+
+The worker allows up to two minutes to observe graceful settlement; the stock Dagu workflow
+gives its worker three minutes before Dagu's own escalation. These are outer cleanup bounds,
+not timings promised by the native gate. A reboot or invalid clock fences off the grant. If
+the pilot CLI cannot observe or record a stop, the coordinator can request stock local Dagu
+`stop --run-id=REQUEST_ID ci-all` with the already-pinned config and local context. That is
+only a stop request, not permission to clear locks, retry, or release the slot.
+
+### Disposable qualification
+
+For each `mode` (`success`, `stop`, `cancel`), use a different empty, owner-only `0700`
+directory for `EVIDENCE` and a verified stock binary at `DAGU`. On a supported merged-`/usr`
+Linux host, run from the adapter checkout:
+
+```sh
+timeout 90s bwrap --unshare-all --die-with-parent --tmpfs / \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+  --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+  --bind "$EVIDENCE" /tmp/ae03-evidence --dir /tools --ro-bind "$DAGU" /tools/dagu \
+  --ro-bind "$PWD" /src --remount-ro / --chdir /src \
+  --clearenv --setenv PATH /usr/bin:/bin --setenv AE03_DISPOSABLE_OPT_IN yes \
+  /bin/sh -c 'umask 022; exec /usr/bin/node "$@"' sh \
+  /src/tests/helpers/local-ci-ae03-disposable.js --inside /tools/dagu "$mode"
+```
+
+This checks the exact-ID handoff, refusal to replay, stop, and preclaim cancellation with an
+inert payload. The cancel scenario also checks that the authenticated browser dequeue API
+returns 403. It does not rerender the History UI, exercise the live lease, or run Gaia CI.

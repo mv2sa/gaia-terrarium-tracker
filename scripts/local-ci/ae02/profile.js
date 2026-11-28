@@ -127,4 +127,4 @@ function loadProfile(store, { createStore, verifyBinary = validateBinary } = {})
   return { binary: profile.binary, dir, config, workflow };
 }
 
-module.exports = { loadProfile, templates, PIN };
+module.exports = { loadProfile, templates, PIN, checkEntry, readChecked, validateBinary, safeArgument };
