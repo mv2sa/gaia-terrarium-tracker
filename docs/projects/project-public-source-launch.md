@@ -4,9 +4,9 @@ description: "Least-intrusive public repository preparation while private develo
 status: paused
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "#1123 fresh source install and restart verified in an isolated VM; #1122 and publication holds remain."
-next: "Resolve #1122 privacy, rights and reporting holds before qualifying the final public export."
-updated: "2026-11-26"
+current: "Offline #1122 batch 0 staged; the scanner refused with no accepted coverage. A mock-only diagnostic passed; publication remains held."
+next: "Review any new pilot separately; resolve retained-history privacy, artwork rights, and private reporting before qualifying a final public export."
+updated: "2026-11-27"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -1294,3 +1294,18 @@ setup error that masked source permissions before the app could start. The corre
 source extraction at `022` and private configuration/data at `077`. The disposable guest and its
 credentials were removed. The proof used no live data, hardware, mail, AI, or private images, and
 does not lift the #1122, public export, activation or production holds.
+
+## PUB-04 offline audit pilot checkpoint — 2026-11-27
+
+The #1122 pilot staged 256 file and path inputs in batch 0 from a pinned private snapshot. The
+scanner exited 2 with a generic refusal; no inputs were accepted as scanned. Both phases settled,
+and removal of the raw scratch was verified. No retry or later batch ran.
+
+Independent review and a mock-only CLI test verified a fixed reason code for unmatched diagnostics
+without exposing raw diagnostic text, paths, or test data. No scanner executable ran in that test.
+It does not identify the original refusal cause. A new real pilot requires separate review and an
+explicit resource grant.
+
+Issue #1122 remains open. Retained-history privacy, media and artwork rights, and a verified private
+reporting route are still outstanding. The final public export is not qualified; target staging,
+upload, publication, activation, and production work remain held.
