@@ -86,6 +86,61 @@ only; they do not fabricate per-case flake evidence. Any failed attempt keeps th
 Private ledgers must be bounded, owner-only and race-safe; unsafe persistence is an error, not a
 silently discarded warning. No result grants gate reuse or automatic quarantine.
 
+### Recurring full-gate failures
+
+This is a coordinator practice, not an automated merge gate. On the first failure, preserve the run
+and candidate identities and the failing case or command; classify it as a case failure or
+infrastructure/unknown. Fix a confirmed product or safety regression on its first occurrence.
+Scoped reproductions are diagnostic and do not erase a previous full-gate red result.
+
+On the second distinct executed full-gate run with the same stable case, or a clearly related
+command/infrastructure incident, among the last 30 executed full gates in this local shared Git
+repository, the coordinator expects one deduplicated tracking item before requeueing affected work.
+Use a private item if external posting is not authorized. Name an owner, record the previous
+mitigation and evidence, and specify a differentiated hypothesis and action. Unaffected lanes may
+continue. Another retry, similar timeout increase or snapshot refresh is not the default response.
+For example, replace a timing-dependent wait with synchronization on the actual event and verify
+it; merely increasing the timeout again is not a differentiated fix. If the failing case is unknown,
+fix reporting or capture enough scoped command/infrastructure evidence rather than inventing a case.
+
+Cross-commit recurrence alone proves neither flakiness nor a shared cause. Suspected nondeterminism
+requires case-level pass/fail evidence with comparable matching candidate, toolset, configuration,
+environment and seed. Count independent full-gate run IDs once: receipt reuse and targeted repeats
+do not add runs. Missing, skipped, truncated or incompatible evidence is never green. If recurrence
+follows a fix, reopen the same item and choose a new approach. Close manually only after a
+demonstrable fix under relevant conditions and five normal comparable post-fix case passes; missing
+or no-longer-retained evidence leaves the fix unproven. Command-only incidents require scoped
+infrastructure proof, not fabricated test-case passes.
+
+Use `npm run delivery -- gate status` and inspect `recurrence`. It reads the last 30 **retained
+observations** from this host and Git repository, shared across linked worktrees. Older versions,
+abruptly killed processes, and unavailable storage can leave gaps. `no-history` and `unavailable`
+are not evidence of consistency. Jest case records use a repository-relative test file and a hashed
+identity; confirm the case with scoped diagnostics before acting. Vitest, Playwright and pytest have
+command-level history only. A missing case or evidence that aged out of the window cannot count
+toward closure. The advisory never changes gate acceptance or automatically closes an item.
+See the [recurrence project](../projects/project-ci-failure-recurrence.md) for verification evidence.
+
+`recurrence.nativeStartup` groups positively closed observations for the two reviewed native
+closeout parent cases, independently of Jest case and command history. A repeated row requires two
+different failed full-gate runs at the same observed startup boundary. The optional record is
+cooperative same-user evidence, not proof of writer identity, common cause, a flake, or safe
+re-entry. Missing reports, drift, witness saturation and unknown nested settlement cannot count.
+`observedRuns` and `unavailableRuns` partition the entire retained full-gate window (`window.runCount`).
+`unavailableRuns` is a coverage gap, not a failure count: it includes passing and aborted runs and
+runs where Node never ran. Old v1 rows remain readable; recurrence code predating native rows
+refuses a shared history containing them and does not overwrite it.
+
+Only the separately admitted, opt-in `diagnostic-native-closeout-v2` failure qualifies: normal
+exits (Jest 1, private wrapper 86, runner 1), not self-SIGKILL. Require a canonical typed failure
+paired with a cooperative empty-child seal and actual runner registration and releases. Verify
+held admission and exact snapshot source and dependencies before reading the bounded, same-owner
+enum-only `nativeStartup` summary and retiring the snapshot. Do not read or retain raw output. Unknown
+settlement, timeout, abort, drift, force or missing proof refuses readout. `observed` lists up to
+two boundaries; `not-observed` requires both pinned cases to pass in a verified failed run.
+Missing, unavailable and clean results are inconclusive. The advisory changes no verdict or
+full-gate acceptance, grants no release or re-entry authority, and writes no history or receipt.
+
 The default hygiene gate compares AST-token finding identities and occurrence counts with raw Git
 blobs at `LOCAL_CI_COMPARISON_BASE` (or `origin/master` outside the coordinator). Unchanged legacy
 findings are disclosed, not copied into a new baseline file; new duplicates or changed hazardous

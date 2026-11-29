@@ -157,6 +157,11 @@ function cleanVisionBasetemp({ rmImpl = fs.rmSync, root = repoRoot() } = {}) {
 // python-stage command for defensive consistency).
 function buildCommandEnv(command, { baseEnv = process.env, opts = {} } = {}) {
   const env = { ...baseEnv, TMPDIR: tmpScratchDir(opts) };
+  if (command.id === 'test-coverage-python') {
+    env.COVERAGE_FILE = path.resolve(env.TMPDIR, '.coverage.sensors');
+  } else if (command.id === 'test-vision-pytest') {
+    env.COVERAGE_FILE = path.resolve(env.TMPDIR, '.coverage.vision');
+  }
   if (command.needsSensorsEnv) {
     env.TERRARIUM_SENSORS_DIR = sensorsScratchDir(opts);
     env.PYTHONPATH = '.';

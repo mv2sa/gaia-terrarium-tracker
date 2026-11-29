@@ -233,6 +233,29 @@ describe('local-ci scratch-env', () => {
   describe('buildCommandEnv', () => {
     const opts = { root: FAKE_ROOT };
 
+    it('keeps the two stock Python coverage data files distinct in prepared scratch', () => {
+      const { ALL_STAGE_COMMANDS } = require('../scripts/local-ci/command-manifest');
+      const baseEnv = { COVERAGE_FILE: '/untrusted/inherited', PATH: '/usr/bin' };
+      const inherited = process.env.COVERAGE_FILE;
+      const contexts = [
+        ['test-coverage-python', '.coverage.sensors'],
+        ['test-vision-pytest', '.coverage.vision']
+      ];
+      for (const [id, name] of contexts) {
+        const command = ALL_STAGE_COMMANDS.find(item => item.id === id);
+        expect(command).toBeDefined();
+        const env = scratchEnv.buildCommandEnv(command, { baseEnv, opts });
+        expect(env.COVERAGE_FILE).toBe(path.join(env.TMPDIR, name));
+        expect(path.isAbsolute(env.COVERAGE_FILE)).toBe(true);
+        expect(env.PATH).toBe('/usr/bin');
+      }
+      for (const id of ['plain', 'test-coverage-python-extra', '../test-vision-pytest']) {
+        expect(scratchEnv.buildCommandEnv({ id }, { baseEnv, opts }).COVERAGE_FILE).toBe('/untrusted/inherited');
+      }
+      expect(baseEnv.COVERAGE_FILE).toBe('/untrusted/inherited');
+      expect(process.env.COVERAGE_FILE).toBe(inherited);
+    });
+
     it('always injects a repo-local TMPDIR, never a shared /tmp', () => {
       const env = scratchEnv.buildCommandEnv({ id: 'plain' }, { baseEnv: {}, opts });
       expect(env.TMPDIR).toBe(scratchEnv.tmpScratchDir(opts));

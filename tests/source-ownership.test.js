@@ -507,6 +507,37 @@ describe('executable source ownership', () => {
     ]));
   });
 
+  test('fixed native diagnostic delegate inventories its Python fork and exact Node replacement', () => {
+    const callsite = 'scripts/local-ci/native-diagnostic-delegate.py';
+    const records = EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === callsite);
+    expect(records).toHaveLength(2);
+    expect(records.find(item => item.id === 'local-ci-native-diagnostic-delegate-fork')).toMatchObject({
+      invocation: 'run: os.fork()', executable: 'python3', source: callsite, classification: 'repository-module'
+    });
+    expect(records.find(item => item.id === 'local-ci-native-diagnostic-delegate-node')).toMatchObject({
+      invocation: 'run: os.execve(node, [node, runner_path, "diagnostic-native-closeout-v2"], dict(os.environ))',
+      executable: 'node', source: 'scripts/local-ci/snapshot-runner.js', classification: 'repository-module'
+    });
+    const bridge = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'local-ci-native-diagnostic-delegate');
+    expect(bridge).toMatchObject({ callsite: 'scripts/local-ci/native-diagnostic-delegate-transport.js',
+      source: callsite, executable: 'python3', classification: 'repository-module' });
+    const file = path.join(ROOT, callsite), source = fs.readFileSync(file, 'utf8');
+    const calls = pythonExecutionCalls(file, source);
+    expect(calls).toHaveLength(2);
+    for (const item of records) expect(calls.filter(call => call.startsWith(item.invocation))).toHaveLength(1);
+    for (const expression of ['os.fork()', 'os.execve(node, [node, runner_path, "diagnostic-native-closeout-v2"], dict(os.environ))']) {
+      const indent = expression === 'os.fork()' ? '    ' : '            ';
+      const duplicate = source.replace(expression, `${expression}\n${indent}${expression}`);
+      const duplicateCalls = pythonExecutionCalls(file, duplicate);
+      const entry = records.find(item => item.invocation === `run: ${expression}`);
+      expect(duplicateCalls.filter(call => call.startsWith(entry.invocation))).toHaveLength(2);
+      const extra = pythonExecutionCalls(file, `${source}\ndef unexpected():\n    ${expression}\n`);
+      const unmatched = extra.find(call => call.startsWith(`unexpected: ${expression}`));
+      expect(unmatched).toBeDefined();
+      expect(records.filter(item => unmatched.startsWith(item.invocation))).toHaveLength(0);
+    }
+  });
+
   test('controlled tools inventory mirror, flake runner, schema python AST parsers, and portable receipts', () => {
     expect(APPROVED_PLATFORM_EXECUTABLES.has('bwrap')).toBe(true);
 

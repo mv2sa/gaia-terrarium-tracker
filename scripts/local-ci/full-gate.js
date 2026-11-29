@@ -111,6 +111,8 @@ async function executeCandidateRun(ctx) {
   ctx.executionStarted = true;
   ctx.results = await run({ cwd: ctx.disposable.cwd, origin: cwd, candidate, signal: controller.signal, commands, registerConsumer: store.registerConsumer });
   ctx.disposable.verify();
+  try { ctx.recurrence = ctx.readJestEvidence(ctx.disposable.cwd, candidate); }
+  catch (_) { ctx.recurrenceWarning = true; }
   ctx.nativeIdentityComplete = !ctx.results.some(result => result.signal || result.status === 'error');
   await new Promise(resolve => setImmediate(resolve));
   if (controller.signal.aborted || now() < startedAt || getBootId() !== boot) throw new Error('Full gate interrupted or clock changed.');
@@ -119,7 +121,8 @@ async function executeCandidateRun(ctx) {
     throw new Error('Full gate requires every exact command, including visuals, to pass.');
   }
   ctx.nativeIdentityComplete = false;
-  ctx.disposable.verify();
+  try { ctx.disposable.verify(); }
+  catch (error) { ctx.recurrence = null; throw error; }
   ctx.nativeIdentityComplete = true;
   ctx.evidencePath = ctx.evidence.preserve({ snapshot: ctx.disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results: ctx.results, nativeIdentityComplete: ctx.nativeIdentityComplete });
   ctx.disposable.cleanup(); ctx.disposable = null;
@@ -132,6 +135,7 @@ async function executeCandidateRun(ctx) {
     throw new Error(`Candidate inputs changed during the full gate. Changed components: ${ctx.drift.join(', ')}.`);
   }
   const endedAt = now();
+  ctx.recurrenceEndedAt = endedAt;
   if (controller.signal.aborted || endedAt < startedAt || endedAt - startedAt > 86400000) throw new Error('Full gate interrupted or clock changed.');
   const { fingerprint, candidateTree, sourceDigest, policyDigest, dependencyDigest, toolchainDigest, environmentDigest, comparisonBase } = candidate;
   store.publish({ version: 1, status: 'passed', runId, fingerprint, candidateTree, sourceDigest, policyDigest,
@@ -147,18 +151,64 @@ async function executeCandidateRun(ctx) {
     candidate: { fingerprint, candidateTree },
     cleanupState: 'clean'
   }, token);
+  ctx.recurrencePassed = true;
   return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath: ctx.evidencePath, verifiedCandidate: verified, receiptDrift: ctx.receiptDrift,
     ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}) };
+}
+
+function recordRecurrence(ctx, recordGateRecurrence) {
+  if (!ctx.executionStarted) return;
+  try {
+    const seen = new Set();
+    let nodeExitCode;
+    const normalized = ctx.results.flatMap(result => {
+      const command = ALL_STAGE_COMMANDS.find(item => commandIdentity(item) === result.id || item.id === result.id);
+      if (!command || seen.has(command.id)) return [];
+      seen.add(command.id);
+      if (command.id === 'test') nodeExitCode = result.exitCode;
+      const signal = /^SIG(?:ABRT|BUS|FPE|HUP|ILL|INT|KILL|PIPE|QUIT|SEGV|TERM)$/.test(result.signal || '')
+        ? result.signal : null;
+      const status = ['pass', 'fail', 'error', 'skipped', 'skipped-by-fail-fast', 'cancelled'].includes(result.status) && (!result.signal || signal)
+        ? result.status : 'error';
+      return [{ id: command.id, status, signal }];
+    });
+    const node = normalized.find(result => result.id === 'test');
+    const comparable = !ctx.cleanupUncertain && !ctx.controller.signal.aborted && !ctx.drift.length &&
+      ['pass', 'fail'].includes(node?.status) && !node.signal;
+    const native = comparable && ctx.nativeIdentityComplete && !ctx.recurrencePassed &&
+      node.status === 'fail' && nodeExitCode === 1 ? ctx.recurrence?.native : null;
+    const recorded = recordGateRecurrence({ cwd: ctx.cwd, runId: ctx.runId, candidate: ctx.candidate,
+      startedAt: ctx.startedAt, endedAt: ctx.recurrenceEndedAt ?? ctx.startedAt,
+      outcome: ctx.cleanupUncertain || ctx.controller.signal.aborted ? 'aborted'
+        : ctx.recurrencePassed ? 'passed' : 'failed',
+      commands: normalized, jest: comparable ? ctx.recurrence?.jest ?? null : null,
+      ...(native ? { native } : {}) });
+    if (recorded === false) ctx.recurrenceWarning = true;
+  } catch (_) { ctx.recurrenceWarning = true; }
+  if (ctx.recurrenceWarning) {
+    try { console.warn('Local CI recurrence diagnostics unavailable.'); } catch (_) { /* Diagnostics are optional. */ }
+  }
 }
 
 function handleGateFailure(error, ctx) {
   let cleanupUnknown = error.cleanupUnknown === true;
   const { cwd, runId, candidate, startedAt, now, results, nativeIdentityComplete, controller, executionStarted, disposable, evidence, unlock, force, revocationStarted, receiptDrift, revoke, store } = ctx;
   if (error.code === 'CANDIDATE_SOURCE_DRIFT') ctx.drift = ['source-bytes'];
+  if ((ctx.recurrence?.jest || ctx.recurrence?.native) && !cleanupUnknown && !ctx.drift.length && !controller.signal.aborted) {
+    // The verified snapshot binds its files, but the runner also uses the live prepared
+    // toolset. Failed candidates do not reach the normal final identity fence. Recheck
+    // only when projected Jest or native evidence exists, under this same admission.
+    try {
+      assertHeavyRunAdmission(ctx.admission);
+      if (!compareCandidate(candidate, ctx.capture({ cwd, env: ctx.env }))) ctx.recurrence = null;
+      assertHeavyRunAdmission(ctx.admission);
+    } catch (_) { ctx.recurrence = null; }
+  }
   let evidencePath = ctx.evidencePath;
   if (evidence && !cleanupUnknown) {
     const details = { runId, candidate, startedAt, endedAt: now(), status: 'failed', results,
       nativeIdentityComplete: nativeIdentityComplete && !controller.signal.aborted };
+    ctx.recurrenceEndedAt = details.endedAt;
     try { evidencePath = evidence.preserve({ ...details, snapshot: executionStarted ? disposable?.cwd : undefined }); }
     catch (_) {
       error = Object.assign(new Error(`${error.message} Gate evidence retention failed.`), { cleanupUnknown });
@@ -200,13 +250,15 @@ function handleGateFailure(error, ctx) {
     const preserveHistorical = !executionStarted && !force && !revocationStarted && ctx.drift.length === 0 && receiptDrift.length === 0;
     try {
       if (!preserveHistorical && !cleanupUnknown) revoke();
+      const endedAt = now();
+      ctx.recurrenceEndedAt = endedAt;
       store.recordRun?.({
         version: 1,
         runId,
         phase: 'terminal',
         status: controller.signal.aborted ? 'aborted' : 'failed',
         startedAt,
-        endedAt: now(),
+        endedAt,
         terminal: true,
         candidate: candidate ? { fingerprint: candidate.fingerprint, candidateTree: candidate.candidateTree } : null,
         cleanupState: cleanupUnknown ? 'unknown' : cleanupState
@@ -229,13 +281,15 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   run = runFullCandidate, now = Date.now, getBootId = bootId,
   commands, inspector = createCandidateInspector, scratchParent, evidenceFactory = gateEvidence,
   signal: externalSignal, validateCandidate, resourceObservers = {}, leasePath = defaultLeasePath(),
-  acquireLease = acquireHeavyRunLease, onResourceReadiness } = {}) {
+  acquireLease = acquireHeavyRunLease, onResourceReadiness,
+  readJestEvidence = (snapshotPath, candidate) => require('./recurrence-jest').readJestEvidence(snapshotPath, candidate),
+  recordGateRecurrence = input => require('./gate-recurrence').recordGateRecurrence(input) } = {}) {
   const ctx = {
     cwd, force, env, capture, snapshot, run, now, getBootId, scratchParent, evidenceFactory, resourceObservers, onResourceReadiness,
     runId: crypto.randomUUID(), startedAt: now(), results: [], drift: [], receiptDrift: [],
     executionStarted: false, nativeIdentityComplete: false, revocationStarted: false,
     cleanupUncertain: false, disposable: null, evidence: null, evidencePath: undefined,
-    resourceReadiness: null, releaseHeavyLease: null, admission: null
+    resourceReadiness: null, releaseHeavyLease: null, admission: null, readJestEvidence
   };
   const controller = new AbortController();
   ctx.controller = controller;
@@ -317,6 +371,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
       try { ctx.releaseHeavyLease(); ctx.releaseHeavyLease = null; ctx.admission = null; }
       catch (_) { ctx.cleanupUncertain = true; }
     }
+    recordRecurrence(ctx, recordGateRecurrence);
     if (ctx.cleanupUncertain) return { success: false, reused: false, error: ctx.failedMessage || 'Full gate cleanup unconfirmed.', cleanupUnknown: true,
       ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}),
       ...(ctx.failureSummary ? { failureSummary: ctx.failureSummary } : {}) };

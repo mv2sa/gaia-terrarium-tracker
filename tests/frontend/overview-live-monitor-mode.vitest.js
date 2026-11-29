@@ -393,18 +393,33 @@ describe('live monitor mode — honest states, teardown, and pause', () => {
   });
 
   it('releases the ramp slot and starts the next tile when a stalled first frame times out', async () => {
-    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 1 });
-    fixture.ctx.deps.liveFrameTimeoutMs = 30;
-    await boot(fixture);
+    vi.useFakeTimers();
+    try {
+      const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 1 });
+      fixture.ctx.deps.liveFrameTimeoutMs = 30;
+      await boot(fixture);
 
-    // Only cam-0 starts (cap 1); its frame never resolves, so cam-1 must wait.
-    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
-    await sleep(20);
-    expect(fixture.liveCalls()).toBe(1);
+      // Only cam-0 starts (cap 1); its frame never resolves, so cam-1 must wait.
+      expect(fixture.liveCalls()).toBe(1);
+      expect(fixture.liveCallsFor('cam-0')).toBe(1);
+      expect(fixture.liveCallsFor('cam-1')).toBe(0);
+      await vi.advanceTimersByTimeAsync(29);
+      expect(fixture.liveCalls()).toBe(1);
+      expect(fixture.liveCallsFor('cam-1')).toBe(0);
 
-    // The frame timeout aborts cam-0 and frees the slot, so cam-1 starts.
-    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2), { timeout: 1000 });
-    expect(cardFor('cam-0').querySelector('[data-overview-live-status]').textContent).toMatch(/did not respond/i);
+      // The frame timeout aborts cam-0 and frees the slot, so cam-1 starts.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fixture.liveCalls()).toBe(2);
+      expect(fixture.liveCallsFor('cam-1')).toBe(1);
+      expect(cardFor('cam-0').querySelector('[data-overview-live-status]').textContent).toMatch(/did not respond/i);
+    } finally {
+      try {
+        syncLiveMonitorMode(false);
+        stopLiveCameraFeeds();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
   });
 
   it('does not start a queued tile when the tab is hidden or the setting is off', async () => {

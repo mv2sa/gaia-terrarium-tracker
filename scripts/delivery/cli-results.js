@@ -331,6 +331,13 @@ function gateStatusResult(result) {
   }
   const timings = gateStatusTimings(result);
   if (timings !== undefined) safe.timings = timings;
+  let recurrence;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(result, 'recurrenceEvidence');
+    if (descriptor) recurrence = require('../local-ci/gate-recurrence-view').projectGateRecurrence(
+      Object.hasOwn(descriptor, 'value') ? descriptor.value : null);
+  } catch (_) { recurrence = { status: 'unavailable' }; }
+  if (recurrence !== undefined) safe.recurrence = recurrence;
   return safe;
 }
 

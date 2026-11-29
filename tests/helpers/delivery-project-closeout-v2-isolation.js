@@ -19,7 +19,7 @@ const {
   createBabelExpectedMapProvider, manifestFromEntries, mergeExecutedCoverage, readCoverageFile,
   readEligibleManifest, readLoadedManifest
 } = require('./delivery-project-closeout-v2-isolation-coverage');
-const { classifiedError, decodeJestOutput, runStage, safeEvidence, failureFromState } =
+const { classifiedError, decodeJestOutput, runStage, safeEvidence, failureFromState, attachNativeStartup } =
   require('./delivery-project-closeout-v2-isolation-validation');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
 const { MARKER: STARTUP_MARKER, emitStartupFailure, parseStartupMarker, retainStartupDiagnostic } =
@@ -96,22 +96,29 @@ function createWitnessWriter(file, fsImpl = fs) {
     fsImpl.closeSync(fd);
     throw new Error('Owned witness file creation failed.');
   }
-  let size = 0, events = 0, closed = false;
+  let size = 0, events = 0, closed = false, appendFailed = false;
   return {
     append(value) {
-      if (closed || ++events > MAX_WITNESS_EVENTS) throw new Error('Owned witness event bound exceeded.');
-      const buffer = Buffer.from(`${JSON.stringify(value)}\n`);
-      if (buffer.length > 2048 || size + buffer.length > MAX_WITNESS_BYTES) throw new Error('Owned witness size bound exceeded.');
-      const current = fsImpl.fstatSync(fd), byPath = fsImpl.lstatSync(file);
-      if (current.dev !== identity.dev || current.ino !== identity.ino || current.nlink !== 1 ||
-          (current.mode & 0o7777) !== 0o600 || byPath.dev !== identity.dev || byPath.ino !== identity.ino ||
-          byPath.nlink !== 1 || !byPath.isFile() || byPath.isSymbolicLink()) throw new Error('Owned witness identity changed.');
-      let offset = 0;
-      while (offset < buffer.length) offset += fsImpl.writeSync(fd, buffer, offset, buffer.length - offset);
-      fsImpl.fsyncSync(fd);
-      size += buffer.length;
+      try {
+        if (closed || ++events > MAX_WITNESS_EVENTS) throw new Error('Owned witness event bound exceeded.');
+        const buffer = Buffer.from(`${JSON.stringify(value)}\n`);
+        if (buffer.length > 2048 || size + buffer.length > MAX_WITNESS_BYTES) throw new Error('Owned witness size bound exceeded.');
+        const current = fsImpl.fstatSync(fd), byPath = fsImpl.lstatSync(file);
+        if (current.dev !== identity.dev || current.ino !== identity.ino || current.nlink !== 1 ||
+            (current.mode & 0o7777) !== 0o600 || byPath.dev !== identity.dev || byPath.ino !== identity.ino ||
+            byPath.nlink !== 1 || !byPath.isFile() || byPath.isSymbolicLink()) throw new Error('Owned witness identity changed.');
+        let offset = 0;
+        while (offset < buffer.length) offset += fsImpl.writeSync(fd, buffer, offset, buffer.length - offset);
+        fsImpl.fsyncSync(fd);
+        size += buffer.length;
+      } catch (error) { appendFailed = true; throw error; }
     },
-    close() { if (!closed) { closed = true; fsImpl.closeSync(fd); } }
+    close() {
+      if (closed) return false;
+      closed = true;
+      fsImpl.closeSync(fd);
+      return !appendFailed && events < MAX_WITNESS_EVENTS && size < MAX_WITNESS_BYTES;
+    }
   };
 }
 
@@ -207,9 +214,12 @@ function startTermination(state, deps = {}) {
     try { captureChildIdentity(state, deps); } catch (_) { /* no signal without an exact process identity */ }
   }
   if (!state.supervision || !state.childIdentity || !preflightOwnedTermination(state, deps)) {
+    state.firstTermination = 'refused';
     state.terminationPromise = Promise.resolve({ cleanup: 'unknown' });
     return state.terminationPromise;
   }
+  state.firstTermination = 'called';
+  state.terminationRoot = state.groups.has(state.childIdentity.pid) ? 'registered' : 'observed';
   state.terminationPromise = Promise.resolve().then(() => state.supervision.terminate());
   state.terminationPromise.catch(() => {});
   return state.terminationPromise;
@@ -699,10 +709,19 @@ async function finishOrRetain(state, result, reason, deps, deadline, budgets) {
     } catch (_) { success = false; reason = 'validated-run-retained-after-cleanup-failure'; }
   }
   retainStartupDiagnostic(state, decodeJestOutput, MAX_JEST_OUTPUT_BYTES);
-  try { state.witness?.append({ kind: 'failure', reason, ...safeEvidence(state), monotonicNs: monotonicNs() }); }
+  let terminalAppended = false, witnessClosed = false;
+  try {
+    if (state.witness) {
+      state.witness.append({ kind: 'failure', reason, ...safeEvidence(state), monotonicNs: monotonicNs() });
+      terminalAppended = true;
+    }
+  }
   catch (_) { /* a lost witness is retained with the owned root */ }
-  try { state.witness?.close(); } catch (_) { /* retain root when the evidence descriptor is uncertain */ }
-  throw failureFromState(state, reason);
+  try { witnessClosed = state.witness?.close() === true; }
+  catch (_) { /* retain root when the evidence descriptor is uncertain */ }
+  const primary = failureFromState(state, reason);
+  if (terminalAppended && witnessClosed) attachNativeStartup(state);
+  throw primary;
 }
 
 async function runOwnedNativeScenario(scenarioId, dependencies = {}) {
@@ -812,6 +831,8 @@ module.exports = {
   validatePhaseWitness,
   safeEvidenceForTest: safeEvidence,
   validateOwnedResultForTest: validateOwnedResult,
+  finishOrRetainForTest: finishOrRetain,
+  createWitnessWriterForTest: createWitnessWriter,
   runOwnedNativeScenario,
   runScenario
 };

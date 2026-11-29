@@ -11,6 +11,7 @@ const { spawnSync } = require('child_process');
 const PYTHON_AST_BATCH = [
   'import ast, json, sys',
   'SUBPROCESS = {"run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}',
+  'OS_EXECUTION = {"fork", "execve"}',
   'files = json.load(sys.stdin)["files"]',
   'def scan(source):',
   '    records = []',
@@ -20,7 +21,8 @@ const PYTHON_AST_BATCH = [
   '        if isinstance(node, ast.Call):',
   '            func = node.func',
   '            if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)',
-  '                    and func.value.id == "subprocess" and func.attr in SUBPROCESS):',
+  '                    and ((func.value.id == "subprocess" and func.attr in SUBPROCESS)',
+  '                         or (func.value.id == "os" and func.attr in OS_EXECUTION))):',
   '                segment = ast.get_source_segment(source, node)',
   '                prefix = ".".join(scope)',
   '                records.append((prefix + ": " + segment) if prefix else segment)',

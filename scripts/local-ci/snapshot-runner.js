@@ -37,7 +37,8 @@ async function executeWithMode(mode) {
       throw new Error('Administrative binding in diagnostic runner is forbidden.');
     }
     const { executeNativeQualificationDiagnostic } = require('./native-qualification-profile');
-    return executeNativeQualificationDiagnostic({ cwd, baseEnv: { ...process.env }, mode });
+    return executeNativeQualificationDiagnostic({ cwd, baseEnv: { ...process.env }, mode,
+      internalTerminal: mode === 'diagnostic-native-closeout-v2' });
   }
   if (mode === 'delivery-preflight') {
     const { executeDeliveryPreflight } = require('./delivery-preflight-profile');
@@ -187,7 +188,11 @@ if (require.main === module) {
       startup.on('error', reject);
       startup.on('end', () => admission === 'admitted\n' ? resolve() : reject(new Error('Admission refused.')));
     }).then(() => execute(process.argv[2]));
-  }).then(result => fs.writeFileSync(3, JSON.stringify(result))).catch(fail);
+  }).then(result => {
+    fs.writeFileSync(3, JSON.stringify(result));
+    if (process.argv[2] === 'diagnostic-native-closeout-v2' &&
+        require('./native-diagnostic-terminal').isTerminalFrame(result)) process.exitCode = 1;
+  }).catch(fail);
 }
 
 module.exports = { execute, SNAPSHOT_CHILD_UMASK, PROJECT_CLOSEOUT_V2_MODE };

@@ -15,6 +15,15 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const refused = () => ({ status: 'refused', run: null, lastPhase: 'unknown', terminal: false, ownerLiveness: 'unknown', cleanupUnknown: true });
 const empty = () => ({ run: null, lastPhase: 'none', terminal: false, ownerLiveness: 'none', cleanupUnknown: false });
 
+function attachRecurrence(status, cwd) {
+  let evidence;
+  try { evidence = require('./gate-recurrence').readGateRecurrence({ cwd }); }
+  catch (_) { evidence = { status: 'unavailable' }; }
+  // Opaque evidence is never serialized by programmatic status consumers.
+  Object.defineProperty(status, 'recurrenceEvidence', { value: evidence });
+  return status;
+}
+
 function safeDirectory(directory, io) {
   const stat = io.lstatSync(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o077) || io.realpathSync(directory) !== directory) throw new Error('Unsafe gate status directory.');
@@ -68,7 +77,7 @@ function gateStatus({ cwd = process.cwd(), currentBootId, fsImpl: io = fs } = {}
         const status = empty();
         const timings = readGateTimings({ gitDir, fsImpl: io });
         if (timings !== null) status.timings = projectGateTimings(timings);
-        return status;
+        return attachRecurrence(status, cwd);
       }
       throw error;
     }
@@ -122,7 +131,7 @@ function gateStatus({ cwd = process.cwd(), currentBootId, fsImpl: io = fs } = {}
     }
     const timings = readGateTimings({ gitDir, fsImpl: io });
     if (timings !== null) status.timings = projectGateTimings(timings);
-    return status;
+    return attachRecurrence(status, cwd);
   } catch (_) { return refused(); }
 }
 

@@ -183,6 +183,16 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
     'tests/detect-flaky-tests.test.js', 'tests/gandalf-flake-diagnostics.test.js',
     'tests/local-ci-browser-node-inventory.test.js'
   ]) }),
+  Object.freeze({ id: 'gate-recurrence', exact: Object.freeze([
+    'scripts/local-ci/gate-recurrence.js', 'scripts/local-ci/gate-recurrence-view.js',
+    'scripts/local-ci/recurrence-jest.js', 'scripts/local-ci/gate-evidence.js',
+    'scripts/local-ci/gate-status.js', 'scripts/local-ci/full-gate.js',
+    'scripts/local-ci/node-tests.js', 'scripts/delivery/cli-results.js'
+  ]), tests: Object.freeze([
+    'tests/local-ci-gate-recurrence.test.js', 'tests/local-ci-gate-recurrence-view.test.js',
+    'tests/local-ci-gate-recurrence-integration.test.js', 'tests/local-ci-recurrence-jest.test.js',
+    'tests/local-ci-gate-evidence.test.js', 'tests/local-ci-resource-node-boundary.test.js'
+  ]) }),
   Object.freeze({ id: 'static-writer-catalog', exact: Object.freeze([
     'tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data.js'
   ]), tests: Object.freeze([

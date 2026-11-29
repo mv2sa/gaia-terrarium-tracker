@@ -1,5 +1,4 @@
 const { fork } = require('child_process');
-const { once } = require('events');
 const fs = require('fs');
 const path = require('path');
 
@@ -60,105 +59,176 @@ async function startWeightFixture({ sensorMap = false, shutdownControl = null, e
   if (shutdownControl) childEnv.EX04_TEST_SHUTDOWN_CONTROL = shutdownControl;
   const child = fork(require.resolve('./ex04-server'), [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: childEnv });
   let sequence = 0, fixtureRoot = null, stopOutcome = null, retentionRequested = false, cleanupReady = false;
+  let stopPromise, resolveStop, rejectStop, stopTimer, fault = null, exited = false, exitCode, exitSignal;
+  let writesPending = 0, finalizationSent = false, finalizationReview = false, closed = false, readyReject, readyTimer;
+  let deletionAckCompleted = false, terminalStopped = false;
+  child.on('error', () => {
+    uncertain();
+    if (readyReject && !fixtureRoot) readyReject(fault);
+  });
+  child.once('exit', (code, signal) => {
+    exited = true;
+    exitCode = code;
+    exitSignal = signal;
+    if (stopPromise) settle();
+  });
+  child.once('close', () => {
+    closed = true;
+    clearTimeout(readyTimer);
+    if (!fixtureRoot && readyReject) readyReject(fault || fixtureError('EX04_FIXTURE_EXITED_BEFORE_READY', null));
+    if (stopPromise) settle();
+  });
+  function uncertain() {
+    retentionRequested = true;
+    if (!fault) fault = fixtureError('EX04_FIXTURE_STOP_UNCERTAIN', fixtureRoot, stopOutcome);
+    if (rejectStop) rejectStop(fault);
+  }
+  function sendShutdown(message) {
+    if (exited || closed || !child.connected) { uncertain(); return; }
+    writesPending++;
+    let completed = false;
+    const complete = error => {
+      if (completed) return;
+      completed = true;
+      writesPending--;
+      if (error) uncertain();
+      else if (message.action === 'finalize-stop' && message.preserveRoot === false) deletionAckCompleted = true;
+      maybeFinalize();
+      settle();
+    };
+    try { child.send(message, complete); }
+    catch (error) { complete(error); }
+  }
+  function maybeFinalize() {
+    if (!cleanupReady || terminalStopped || finalizationSent || finalizationReview || writesPending || exited || closed || !stopPromise) return;
+    finalizationReview = true;
+    const preserve = fault || preserveRootAtFinalizationAck();
+    finalizationReview = false;
+    if (writesPending || exited || closed || terminalStopped) return;
+    if (!child.connected) { uncertain(); return; }
+    finalizationSent = true;
+    sendShutdown({ action: 'finalize-stop', preserveRoot: Boolean(fault || retentionRequested || preserve) });
+  }
+  function settle() {
+    if (!stopPromise) return;
+    if (fault) {
+      rejectStop(fault);
+      if (exited || closed) clearTimeout(stopTimer);
+      return;
+    }
+    if (closed && (!exited || !stopOutcome)) {
+      uncertain();
+      clearTimeout(stopTimer);
+      return;
+    }
+    if (!exited || writesPending) return;
+    if (exitCode !== 0 || exitSignal || (stopOutcome && stopOutcome.failureCode)) {
+      clearTimeout(stopTimer);
+      rejectStop(fixtureError(stopOutcome?.failureCode || 'EX04_FIXTURE_STOP_FAILED', fixtureRoot, stopOutcome));
+      return;
+    }
+    if (!stopOutcome) return;
+    clearTimeout(stopTimer);
+    if (!validStopOutcome(stopOutcome, fixtureRoot) || stopOutcome.lifecycleStatus !== 'drained' ||
+        (stopOutcome.rootRemoved && !deletionAckCompleted) ||
+        (retentionRequested && !stopOutcome.rootPreserved) || (!retentionRequested && !stopOutcome.rootRemoved)) {
+      rejectStop(fixtureError('EX04_FIXTURE_STOP_FAILED', fixtureRoot, stopOutcome));
+      return;
+    }
+    resolveStop(stopOutcome);
+  }
   const preserveRootPredicates = [];
+  function requiresRetention(predicate) {
+    // Only an explicit false authorizes deletion; true, unknown, and thrown predicates retain.
+    try { return Reflect.apply(predicate, undefined, []) !== false; }
+    catch (_) { return true; }
+  }
   function preserveRootAtFinalizationAck() {
     if (retentionRequested) return true;
     for (const predicate of preserveRootPredicates) {
-      let decision;
-      try { decision = Reflect.apply(predicate, undefined, []); }
-      catch (_) { decision = undefined; }
-      // Only an explicit false authorizes deletion; true, unknown, and thrown predicates retain.
-      if (decision !== false) { retentionRequested = true; break; }
+      if (requiresRetention(predicate)) { retentionRequested = true; break; }
     }
     return retentionRequested;
   }
   for (const stream of [child.stdout, child.stderr]) stream.resume();
   const requests = new Map();
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(fixtureError('EX04_FIXTURE_STARTUP_TIMEOUT', fixtureRoot)), 20000);
+    readyReject = error => { clearTimeout(readyTimer); reject(error); };
+    const timer = readyTimer = setTimeout(() => readyReject(fixtureError('EX04_FIXTURE_STARTUP_TIMEOUT', fixtureRoot)), 20000);
     child.once('exit', (code, signal) => {
       clearTimeout(timer);
       if (!fixtureRoot) reject(fixtureError('EX04_FIXTURE_EXITED_BEFORE_READY', null));
     });
     child.on('message', message => {
       if (message.ready) {
+        // Shutdown readiness and deletion ACKs belong to the first validated root.
+        if (fixtureRoot) {
+          if (message.fixtureRoot !== fixtureRoot) uncertain();
+          return;
+        }
         try {
           fixtureRoot = validateFixtureRoot(message.fixtureRoot);
           clearTimeout(timer);
           resolve({ ...message, fixtureRoot });
         } catch { clearTimeout(timer); reject(fixtureError('EX04_FIXTURE_ROOT_INVALID')); }
       } else if (message.stopped) {
+        terminalStopped = true;
+        if (!validStopOutcome(message, fixtureRoot) ||
+            (message.lifecycleStatus !== 'drained' && !message.failureCode) ||
+            (stopOutcome && (message.fixtureRoot !== stopOutcome.fixtureRoot ||
+              message.lifecycleStatus !== stopOutcome.lifecycleStatus ||
+              message.failureCode !== stopOutcome.failureCode ||
+              message.rootRemoved !== stopOutcome.rootRemoved ||
+              message.rootPreserved !== stopOutcome.rootPreserved))) uncertain();
         stopOutcome = message;
+        settle();
       } else if (message.cleanupReady) {
-        cleanupReady = true;
         if (message.fixtureRoot !== fixtureRoot || message.lifecycleStatus !== 'drained' ||
-            message.failureCode !== null || message.removeRequested !== true) retentionRequested = true;
-        if (child.connected) {
-          const preserve = preserveRootAtFinalizationAck();
-          try { child.send({ action: 'finalize-stop', preserveRoot: preserve }); }
-          catch {
-            retentionRequested = true;
-            try { child.send({ action: 'retain-root' }); } catch (_) { /* Disconnect also keeps the generated root. */ }
-          }
-        }
+            message.failureCode !== null || message.removeRequested !== true) uncertain();
+        else cleanupReady = true;
+        maybeFinalize();
       } else if (message.id) requests.get(message.id)?.(message);
       else if (message.error) {
+        if (fixtureRoot) { uncertain(); return; }
         try { fixtureRoot = validateFixtureRoot(message.fixtureRoot); } catch { /* No trusted root metadata. */ }
         clearTimeout(timer);
         reject(fixtureError(/^EX04_[A-Z0-9_]+$/.test(message.error) ? message.error : 'EX04_STARTUP_FAILED', fixtureRoot));
       }
     });
   });
-  let stopPromise;
   const stop = options => {
     let intent;
     try { intent = validStopOptions(options); }
     catch (error) { return Promise.reject(error); }
     if (intent.preserveRoot) retentionRequested = true;
-    if (intent.preserveRootIf && !preserveRootPredicates.includes(intent.preserveRootIf)) {
-      preserveRootPredicates.push(intent.preserveRootIf);
+    if (intent.preserveRootIf) {
+      if (finalizationSent && !retentionRequested) {
+        if (finalizationReview) retentionRequested = true;
+        else {
+          finalizationReview = true;
+          if (requiresRetention(intent.preserveRootIf)) retentionRequested = true;
+          finalizationReview = false;
+        }
+      } else if (!finalizationSent && !preserveRootPredicates.includes(intent.preserveRootIf)) {
+        preserveRootPredicates.push(intent.preserveRootIf);
+      }
     }
     if (stopPromise) {
-      if (intent.preserveRoot && stopOutcome?.rootRemoved) {
+      if (retentionRequested && stopOutcome?.rootRemoved) {
         return Promise.reject(fixtureError('EX04_RETENTION_TOO_LATE', fixtureRoot, stopOutcome));
       }
-      if (intent.preserveRootIf && cleanupReady && child.connected) {
-        const preserve = preserveRootAtFinalizationAck();
-        try { child.send({ action: 'finalize-stop', preserveRoot: preserve }); }
-        catch { retentionRequested = true; }
-      } else if (retentionRequested && child.connected) {
-        try {
-          child.send(cleanupReady ? { action: 'finalize-stop', preserveRoot: true } : { action: 'retain-root' });
-        } catch (_) { /* disconnect also makes retention sticky in the child */ }
-      }
+      if (retentionRequested && child.connected && !exited && !closed) sendShutdown({ action: 'retain-root' });
+      else maybeFinalize();
       return stopPromise;
     }
-    stopPromise = (async () => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        if (child.exitCode !== 0 || !validStopOutcome(stopOutcome, fixtureRoot) || stopOutcome.failureCode) {
-          throw fixtureError(stopOutcome?.failureCode || 'EX04_FIXTURE_STOP_UNCERTAIN', fixtureRoot, stopOutcome);
-        }
-        if ((retentionRequested && !stopOutcome.rootPreserved) ||
-            (!retentionRequested && !stopOutcome.rootRemoved)) {
-          throw fixtureError('EX04_FIXTURE_STOP_UNCERTAIN', fixtureRoot, stopOutcome);
-        }
-        return stopOutcome;
-      }
-      const exited = once(child, 'exit');
-      const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
-      try { child.send({ action: 'stop', preserveRoot: retentionRequested }); }
-      catch { clearTimeout(timer); throw fixtureError('EX04_FIXTURE_STOP_UNCERTAIN', fixtureRoot, stopOutcome); }
-      let code;
-      try { [code] = await exited; }
-      catch { clearTimeout(timer); throw fixtureError('EX04_FIXTURE_STOP_UNCERTAIN', fixtureRoot, stopOutcome); }
-      clearTimeout(timer);
-      if (code !== 0 || !validStopOutcome(stopOutcome, fixtureRoot) || stopOutcome.failureCode ||
-          (retentionRequested && !stopOutcome.rootPreserved) ||
-          (!retentionRequested && (stopOutcome.lifecycleStatus !== 'drained' || !stopOutcome.rootRemoved))) {
-        throw fixtureError(stopOutcome?.failureCode || 'EX04_FIXTURE_STOP_FAILED', fixtureRoot, stopOutcome);
-      }
-      return stopOutcome;
-    })();
+    stopPromise = new Promise((resolve, reject) => { resolveStop = resolve; rejectStop = reject; });
+    if (!closed) stopTimer = setTimeout(() => {
+      uncertain();
+      if (!exited && !closed) child.kill('SIGKILL');
+    }, 10000);
+    if (fault) uncertain();
+    if (exited || closed) settle();
+    else sendShutdown({ action: 'stop', preserveRoot: retentionRequested });
     return stopPromise;
   };
   try {

@@ -1,5 +1,9 @@
 'use strict';
 
+const path = require('path');
+const { ADVISORY, NATIVE_CASES, nativeCaseName, snapshotDigest, parseNativeAttachment } =
+  require('../../scripts/local-ci/recurrence-jest');
+
 const STAGE_CLASSIFICATIONS = Object.freeze({
   settlement: Object.freeze(['settlement']),
   'json-decode': Object.freeze(['oversize', 'invalid-utf8', 'invalid-json', 'trailing-data']),
@@ -95,6 +99,30 @@ function failureFromState(state, reason) {
   return error;
 }
 
+function attachNativeStartup(state) {
+  try {
+    const { admission, sourceRoot, startupDiagnostic, scenarioId } = state;
+    if (!Object.hasOwn(NATIVE_CASES, scenarioId) || !admission || !state.startupDiagnosticRetained ||
+        !state.closeSeen || !state.supervisionClosed || state.cleanup !== 'confirmed' || state.termination?.cleanup !== 'confirmed' ||
+        state.protocolFailure || state.watchdogFired || state.hardExpired || state.fatalCategory ||
+        !Number.isInteger(state.closeInfo?.code) || state.closeInfo.code <= 0 || state.closeInfo.signal !== null ||
+        typeof sourceRoot !== 'string' || path.basename(sourceRoot) !== 'checkout' ||
+        process.env.EX02_PYTHON_SNAPSHOT !== path.join(path.dirname(sourceRoot), 'python-source.json')) return;
+    const expectState = globalThis.expect?.getState();
+    if (expectState?.currentTestName !== nativeCaseName(scenarioId) || !Array.isArray(expectState.suppressedErrors) ||
+        expectState.suppressedErrors.length !== 0) return;
+    const { stage, category } = startupDiagnostic;
+    const gaiaNativeObservation = parseNativeAttachment({
+      version: 1, scenario: scenarioId, stage, category, snapshotDigest: snapshotDigest(sourceRoot),
+      candidateTree: admission.sourceIdentity.candidateTree, sourceDigest: admission.sourceIdentity.sourceDigest,
+      testSha256: admission.testSha256, startup: stage === 'unknown' ? 'unattributed' : stage === 'suite-load' ? stage : 'marker',
+      root: state.terminationRoot, termination: state.firstTermination, witness: 'closed', settlement: 'confirmed'
+    }, sourceRoot);
+    // This adds one constant Jest advisory line, never a different Error or lifecycle action.
+    if (gaiaNativeObservation) expectState.suppressedErrors.push({ message: ADVISORY, gaiaNativeObservation });
+  } catch (_) { /* Optional, cooperative evidence cannot replace the primary error. */ }
+}
+
 function compoundValueEnd(text, start) {
   let depth = 0, inString = false, escaped = false;
   for (let index = start; index < text.length; index++) {
@@ -168,4 +196,4 @@ function decodeJestOutput(output, maxBytes) {
   }
 }
 
-module.exports = { classifiedError, safeFailureEvidence, runStage, safeEvidence, failureFromState, decodeJestOutput };
+module.exports = { classifiedError, safeFailureEvidence, runStage, safeEvidence, failureFromState, decodeJestOutput, attachNativeStartup };

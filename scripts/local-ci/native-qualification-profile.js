@@ -11,6 +11,8 @@ const { PREFLIGHT_TEST_FILES } = require('./delivery-preflight-profile');
 
 const DEFAULT_DIAGNOSTIC_MODE = 'diagnostic-native-closeout-v2';
 const BROWSER_NODE_DIAGNOSTIC_MODE = 'diagnostic-browser-node-v1';
+// Internal wrapper protocol only; never a Jest or snapshot exit status.
+const HANDLED_NATIVE_FAILURE_EXIT = 86;
 
 const DIAGNOSTIC_MODES = Object.freeze([
   'diagnostic-native-closeout-v2',
@@ -55,8 +57,11 @@ function buildDiagnosticCommand(mode) {
   if (!files) {
     throw new Error('INVALID_DIAGNOSTIC_MODE');
   }
-  const entry = "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
-    JSON.stringify(files) + `,nativeMode:${JSON.stringify(mode)}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})`;
+  const entry = mode === DEFAULT_DIAGNOSTIC_MODE
+    ? "const n=require('./scripts/local-ci/node-tests');n.runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
+      JSON.stringify(files) + `,nativeMode:${JSON.stringify(mode)}}).then(r=>{process.exitCode=r.exitCode},e=>{process.exitCode=n.isHandledNativeFailure(e)?n.HANDLED_NATIVE_FAILURE_EXIT:1})`
+    : "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
+      JSON.stringify(files) + `,nativeMode:${JSON.stringify(mode)}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})`;
   return Object.freeze({
     id: mode,
     stage: 'node',
@@ -251,6 +256,7 @@ async function executeNativeQualificationDiagnostic({
   signal,
   mode = DEFAULT_DIAGNOSTIC_MODE,
   runCommandImpl = spawnCommand,
+  internalTerminal = false,
   now = () => performance.now()
 } = {}) {
   if (!DIAGNOSTIC_MODES.includes(mode)) {
@@ -274,7 +280,6 @@ async function executeNativeQualificationDiagnostic({
 
   const check = () => { if (signal?.aborted) throw new Error('NATIVE_DIAGNOSTIC_CANCELLED'); };
   check();
-
   prepareScratch({ opts: { root: cwd } });
   const env = buildCommandEnv(profileCommand, { baseEnv, opts: { root: cwd } });
   env.TMPDIR = laneTmpDir(tmpScratchDir({ root: cwd }), mode);
@@ -325,6 +330,15 @@ async function executeNativeQualificationDiagnostic({
   }
 
   check();
+  if (internalTerminal === true && mode === DEFAULT_DIAGNOSTIC_MODE && runCommandImpl === spawnCommand &&
+      validResult(profileCommand, commandResult) && commandResult.status === 'fail' &&
+      commandResult.exitCode === HANDLED_NATIVE_FAILURE_EXIT && commandResult.signal === null &&
+      !commandResult.error && !commandResult.cleanupUnknown && !commandResult.timedOut && !commandResult.cancelled) {
+    const { readHandledReport, FRAME } = require('./native-diagnostic-terminal');
+    readHandledReport(cwd);
+    check();
+    return FRAME;
+  }
   if (
     !validResult(profileCommand, commandResult) ||
     commandResult.status !== 'pass' ||
@@ -357,6 +371,7 @@ async function executeNativeQualificationDiagnostic({
 module.exports = {
   DEFAULT_DIAGNOSTIC_MODE,
   BROWSER_NODE_DIAGNOSTIC_MODE,
+  HANDLED_NATIVE_FAILURE_EXIT,
   DIAGNOSTIC_MODES,
   REGISTERED_JEST_DIAGNOSTIC_MODES,
   isRegisteredJestDiagnosticMode,

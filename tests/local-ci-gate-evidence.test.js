@@ -128,6 +128,15 @@ test('optional timings do not consume core traversal entries at the exact entry 
   ]));
 });
 
+test('unsafe recurrence sidecar does not affect core artifact retention or its entry budget', () => {
+  const file = write('.local-ci-tmp/node-coverage-Ab123/native-jest-recurrence.json');
+  fs.unlinkSync(file);
+  fs.symlinkSync('/nonexistent', file);
+  const slot = gateEvidence(root, { entries: 7, bytes: 1024, summary: 1024 * 1024 }).preserve(details());
+  const summary = JSON.parse(fs.readFileSync(path.join(slot, 'summary.json'), 'utf8'));
+  expect(summary).toMatchObject({ entries: 7, retentionFailed: false, artifacts: [] });
+});
+
 test.each(['substitute-and-fail', 'foreign-existing'])('optional output preserves %s ownership', kind => {
   nativeTimings();
   let replacement;

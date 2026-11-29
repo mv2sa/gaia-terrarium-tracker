@@ -36,7 +36,8 @@ function copyArtifacts(snapshot, target, limits, { browserOnly = false, budget =
   let { entries, bytes } = budget;
   const artifacts = [];
   function walk(relative, accepts) {
-    if (/^\.local-ci-tmp\/node-coverage-[A-Za-z0-9]+\/native-jest-suite-timings\.json$/.test(relative)) return;
+    // Optional observations are outside blocking artifact retention and its entry budget.
+    if (/^\.local-ci-tmp\/node-coverage-[A-Za-z0-9]+\/native-jest-(?:suite-timings|recurrence)\.json$/.test(relative)) return;
     if (++entries > limits.entries) throw fail('entry-limit');
     const file = path.join(snapshot, relative);
     let stat;

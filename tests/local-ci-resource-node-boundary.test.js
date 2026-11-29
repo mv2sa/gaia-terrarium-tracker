@@ -7,6 +7,7 @@ const { spawnSync, execFileSync } = require('child_process');
 const { acquireHeavyRunLease, assertHeavyRunAdmission } = require('../scripts/local-ci/resource-readiness');
 const { captureCandidate, digest, gateEnvironment } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
+const { readJestRecurrence } = require('../scripts/local-ci/recurrence-jest');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 
 const repo = path.resolve(__dirname, '..');
@@ -41,7 +42,7 @@ function resourceObservers() {
 function writeActualNodeTestEntry(root) {
   const localCi = path.join(root, 'scripts/local-ci');
   fs.mkdirSync(localCi, { recursive: true, mode: 0o700 });
-  for (const file of ['node-tests.js', 'node-coverage.js', 'node-coverage-inventory.js', 'jest-suite-timings.js']) {
+  for (const file of ['node-tests.js', 'node-coverage.js', 'node-coverage-inventory.js', 'jest-suite-timings.js', 'recurrence-jest.js']) {
     fs.copyFileSync(path.join(repo, 'scripts/local-ci', file), path.join(localCi, file));
   }
   // The actual CLI path below uses the real coverage policy/inventory and Jest. These
@@ -75,12 +76,13 @@ function tinyCoverageFixture(root) {
   fs.writeFileSync(path.join(root, 'lib/a.js'), "module.exports = 'backend';\n");
   fs.writeFileSync(path.join(root, 'routes/b.js'), "module.exports = 'route';\n");
   fs.writeFileSync(path.join(root, 'scripts/c.js'), "module.exports = 'script';\n");
-  fs.writeFileSync(path.join(root, 'sample.test.js'), `
+  fs.mkdirSync(path.join(root, 'tests'), { mode: 0o700 });
+  fs.writeFileSync(path.join(root, 'tests/sample.test.js'), `
 test('covers the tiny complete source inventory', () => {
-  expect(require('./server')).toBe('server');
-  expect(require('./lib/a')).toBe('backend');
-  expect(require('./routes/b')).toBe('route');
-  expect(require('./scripts/c')).toBe('script');
+  expect(require('../server')).toBe('server');
+  expect(require('../lib/a')).toBe('backend');
+  expect(require('../routes/b')).toBe('route');
+  expect(require('../scripts/c')).toBe('script');
 });
 `);
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
@@ -130,6 +132,10 @@ test('actual node-tests.js CLI reaches real Jest/coverage under an outer private
     const scratchEntries = fs.readdirSync(path.join(root, '.local-ci-tmp'));
     const runDir = path.join(root, '.local-ci-tmp', scratchEntries.find(name => name.startsWith('node-coverage-')));
     expect(fs.existsSync(path.join(runDir, 'native-jest-outcomes.json'))).toBe(true);
+    expect(readJestRecurrence(root)).toEqual({
+      version: 1, seed: '42', observed: 1, omitted: 0,
+      cases: [{ id: expect.stringMatching(/^[a-f0-9]{64}$/), file: 'tests/sample.test.js', status: 'passed' }]
+    });
 
     expect(assertHeavyRunAdmission(release.admission)).toBe(true);
     expect(fs.readFileSync(ownerFile)).toEqual(ownerBefore);

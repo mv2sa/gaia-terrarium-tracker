@@ -196,6 +196,21 @@ describe('bounded dependency-sensitive delivery test selection', () => {
     expect(() => expect(selected.filter(file => file !== 'tests/local-ci-cli.test.js')).toEqual(expected)).toThrow();
   });
 
+  test('recurrence storage-only changes select the unchanged evidence owners', () => {
+    const file = 'scripts/local-ci/gate-recurrence.js';
+    const result = selectDependentTests(parseNameStatusDiff(delta(['M', file])));
+    expect(result.matchedPaths).toEqual([file]);
+    expect(result.unsupportedPaths).toEqual([]);
+    expect(result.tests).toEqual([
+      'tests/local-ci-gate-evidence.test.js',
+      'tests/local-ci-gate-recurrence-integration.test.js',
+      'tests/local-ci-gate-recurrence-view.test.js',
+      'tests/local-ci-gate-recurrence.test.js',
+      'tests/local-ci-recurrence-jest.test.js',
+      'tests/local-ci-resource-node-boundary.test.js'
+    ]);
+  });
+
   test('AE-02 adapter and worktree fixture changes select their admission and ownership tests', () => {
     const changed = ['scripts/local-ci/ae02/transport.js', 'tests/helpers/local-ci-ae02-state-fixture.js'];
     const selected = selectDependentTests(parseNameStatusDiff(

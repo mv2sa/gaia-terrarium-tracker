@@ -11,12 +11,35 @@ const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('
 const { coverageInventory } = require('./node-coverage-inventory');
 const { parseTestReport } = require('../detect-flaky-tests');
 const { projectJestSuiteTimings, suiteTimingEnvelope } = require('./jest-suite-timings');
+const { NATIVE_FILE, projectJestRecurrence, projectNativeStartup, serializeJestEvidence, exactNativeStartupDiagnostic,
+  nativeDiagnosticBinding, projectDiagnosticNativeStartup, unavailableNativeStartup,
+  projectDiagnosticFailureBoundary } = require('./recurrence-jest');
 const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES, SELECTED_NODE_INVENTORY_MODE } = require('./diagnostic-report');
 const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE, BROWSER_NODE_DIAGNOSTIC_MODE,
-  isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
+  HANDLED_NATIVE_FAILURE_EXIT, isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
 
 const JEST_MAX_WORKERS = 4;
 const NATIVE_SEED = 42;
+const handledNativeFailures = new WeakSet();
+const isHandledNativeFailure = error => error instanceof Error && handledNativeFailures.has(error);
+
+function completeFailedNativeReport(raw, root) {
+  const suites = raw?.testResults;
+  if (raw?.success !== false || raw.wasInterrupted !== false || raw.numRuntimeErrorTestSuites !== 0 ||
+      !Array.isArray(suites) || suites.length !== 1 || suites[0]?.name !== path.join(root, NATIVE_FILE) ||
+      suites[0].status !== 'failed' || !Array.isArray(suites[0].assertionResults)) return false;
+  const rows = suites[0].assertionResults, names = new Set();
+  for (const row of rows) {
+    if (typeof row?.fullName !== 'string' || !row.fullName || names.has(row.fullName) ||
+        !['passed', 'failed'].includes(row.status) || !Array.isArray(row.failureMessages) ||
+        !Array.isArray(row.failureDetails) || row.failureMessages.length !== row.failureDetails.length ||
+        (row.status === 'passed') !== (row.failureMessages.length === 0) ||
+        row.failureMessages.some(message => typeof message !== 'string' || !message)) return false;
+    names.add(row.fullName);
+  }
+  const failed = rows.filter(row => row.status === 'failed').length;
+  return failed > 0 && raw.numTotalTests === rows.length && raw.numFailedTests === failed;
+}
 
 // Shared executable instrumentation policy. Diagnostics change selection/reporting only.
 function instrumentedArguments(jestBin, args, runDir, { testLocationInResults = false } = {}) {
@@ -46,10 +69,12 @@ function diagnosticFailureCategory(error, { parsed, signal, mode } = {}) {
 
 function verifyDiagnosticScratch(root, scratch) {
   const uid = process.getuid();
+  let scratchIdentity;
   for (const [directory, privateMode] of [[root, false], [scratch, true]]) {
     const stat = fs.lstatSync(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || fs.realpathSync(directory) !== directory ||
         privateMode && (stat.mode & 0o077)) throw new Error('DIAGNOSTIC_SCRATCH_UNSAFE');
+    if (privateMode) scratchIdentity = stat;
   }
   for (let current = root; ; current = path.dirname(current)) {
     const stat = fs.lstatSync(current);
@@ -58,6 +83,7 @@ function verifyDiagnosticScratch(root, scratch) {
         (stat.mode & 0o022) && !stickyTemp || fs.realpathSync(current) !== current) throw new Error('DIAGNOSTIC_SCRATCH_ANCESTRY_UNSAFE');
     if (current === path.dirname(current)) break;
   }
+  return scratchIdentity;
 }
 
 function saveSafeDiagnosticReport(file, report) {
@@ -94,7 +120,21 @@ function selectedSourceIdentity(root, files) {
     const bytes = fs.readFileSync(fullPath);
     return [file, stat.mode & 0o7777, bytes.length, createHash('sha256').update(bytes).digest('hex')];
   });
-  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+  return { identity: createHash('sha256').update(JSON.stringify(entries)).digest('hex'),
+    testSha256: entries.length === 1 && entries[0][0] === NATIVE_FILE ? entries[0][3] : null };
+}
+
+function diagnosticNativeSource(root, env, before, after, binding) {
+  if (!binding || !before?.testSha256 || before.identity !== after?.identity || before.testSha256 !== after.testSha256) return null;
+  const current = nativeDiagnosticBinding(root, env);
+  if (binding.tree !== current?.tree || binding.origin !== current.origin) return null;
+  // The stock binding pins the expected tree. Use the same source observation
+  // as the native fixture to verify that tree, the complete source digest, and
+  // the selected file bytes (without treating the attachment as a verifier).
+  const actual = require('./candidate-inputs').sourceIdentity(root);
+  const testSha256 = actual.entries.find(entry => entry.path === NATIVE_FILE)?.sha256;
+  return actual.candidateTree === binding.tree && testSha256 === before.testSha256
+    ? { candidateTree: actual.candidateTree, sourceDigest: actual.sourceDigest, testSha256 } : null;
 }
 
 function nativePositiveStatus(parsed, nativeMode) {
@@ -128,49 +168,80 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   const selectedNode = sourceBoundInventoryMode === SELECTED_NODE_INVENTORY_MODE;
   const repro = diagnosticReproduction(files, nativeMode, selectedNode ? SELECTED_NODE_INVENTORY_MODE : undefined);
   const scratch = safeDirectory(root, '.local-ci-tmp', fs);
-  verifyDiagnosticScratch(root, scratch);
+  const scratchIdentity = verifyDiagnosticScratch(root, scratch);
   const reportSlot = path.join(scratch, 'delivery-diagnostic-report.json');
   try { fs.lstatSync(reportSlot); throw new Error('DIAGNOSTIC_REPORT_SLOT_OCCUPIED'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   const runDir = fs.mkdtempSync(path.join(scratch, 'instrumented-diagnostic-'));
   fs.chmodSync(runDir, 0o700);
   const identity = fs.lstatSync(runDir);
+  const nativeStartupDiagnostic = exactNativeStartupDiagnostic(nativeMode, files);
+  const nativeDiagnosticSlot = nativeStartupDiagnostic ? { mode: nativeMode, directory: runDir,
+    runIdentity: identity, scratchIdentity } : undefined;
   const checkAbort = () => { if (signal?.aborted) throw new Error('DIAGNOSTIC_CANCELLED'); };
   let commandStarted = false;
   let sourceBefore = null;
   let sourceAfter = null;
+  let expectedBinding = null;
+  let failedJest = false;
+  let handledFailure = false;
   let execution;
   function persistSafeFailure(error) {
     let parsed = { error: 'MISSING_REPORT', testCases: [] };
+    let rawForNative;
+    const observe = nativeStartupDiagnostic && failedJest && !signal?.aborted;
     try { parsed = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
-      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore } : {}) }); }
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore?.identity } : {}),
+      ...(observe ? { nativeDiagnosticSlot, observeNativeReport: raw => { rawForNative = raw; } } : {}) }); }
     catch (_) { parsed = { error: 'INVALID_REPORT', testCases: [] }; }
     let after = sourceAfter;
     try { after ||= selectedSourceIdentity(root, files); } catch (_) { after = null; }
+    let nativeStartup = nativeStartupDiagnostic ? unavailableNativeStartup : undefined;
+    let source = null;
+    if (rawForNative && !signal?.aborted) {
+      try {
+        source = diagnosticNativeSource(root, env, sourceBefore, after, expectedBinding);
+        nativeStartup = projectDiagnosticNativeStartup(rawForNative, root, source);
+      } catch (_) { /* Advisory source/projection errors do not replace the original diagnostic. */ }
+    }
+    let nativeFailureBoundary;
+    if (source && rawForNative && failedJest && !signal?.aborted && !parsed.error && !parsed.infrastructureFailure &&
+        completeFailedNativeReport(rawForNative, root)) {
+      try { nativeFailureBoundary = projectDiagnosticFailureBoundary(rawForNative, root, source); }
+      catch (_) { /* Optional projection never changes the primary diagnostic. */ }
+    }
     const outcome = !commandStarted ? 'not-started' : Number.isSafeInteger(error?.exitCode) ? 'failed' : 'infrastructure-unknown';
     const category = diagnosticFailureCategory(error, { parsed, signal,
       mode: sourceBoundInventoryMode || nativeMode });
     const summary = safeTestReport({ parsed, files, outcome, exitCode: error?.exitCode, signal: error?.signal, repro,
-      sourceIdentity: sourceBefore, sourceStable: Boolean(sourceBefore && after && sourceBefore === after),
+      sourceIdentity: sourceBefore?.identity ?? null, sourceStable: Boolean(sourceBefore && after && sourceBefore.identity === after.identity),
       nativeMode: browserNode ? undefined : nativeMode,
       diagnosticMode: sourceBoundInventoryMode || nativeMode,
       ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode } : {}),
-      criticalPositiveStatus: nativePositiveStatus(parsed, browserNode ? undefined : nativeMode), execution, failureCategory: category });
-    const target = path.join(scratch, 'delivery-diagnostic-report.json');
+      criticalPositiveStatus: nativePositiveStatus(parsed, browserNode ? undefined : nativeMode), execution, failureCategory: category,
+      nativeStartup: signal?.aborted && nativeStartupDiagnostic ? unavailableNativeStartup : nativeStartup,
+      nativeFailureBoundary });
     verifyDiagnosticScratch(root, scratch);
-    saveSafeDiagnosticReport(target, summary);
+    saveSafeDiagnosticReport(reportSlot, summary);
+    handledFailure = Boolean(nativeStartupDiagnostic && failedJest && !signal?.aborted && source &&
+      rawForNative && completeFailedNativeReport(rawForNative, root) && !parsed.error && !parsed.infrastructureFailure &&
+      summary.outcome === 'failed' && summary.exitCode === 1 && summary.signal === null &&
+      summary.failureCategory === 'child-failed' && summary.source?.stable === true &&
+      summary.caseInventory?.complete === true && summary.testCases.some(item => item.status === 'failed'));
     return summary;
   }
   const execute = (args, showConfig = false) => new Promise((resolve, reject) => {
     checkAbort();
     const child = spawn(process.execPath, args, { cwd: root, env, signal, stdio: ['ignore', showConfig ? 'pipe' : 'ignore', 'ignore'] });
-    let output = '', failure;
+    let output = '', failure, spawned = false;
+    if (nativeStartupDiagnostic && !showConfig) child.once('spawn', () => { spawned = true; });
     child.on('error', () => { failure = new Error('DIAGNOSTIC_CHILD_FAILED'); });
     if (showConfig) child.stdout.on('data', data => {
       output += data;
       if (output.length > 4 * 1024 * 1024) { failure = new Error('DIAGNOSTIC_CONFIG_LIMIT'); child.kill(); }
     });
     child.on('close', (code, childSignal) => {
+      if (spawned && !failure && code === 1 && childSignal === null && !signal?.aborted) failedJest = true;
       if (failure || code !== 0 || childSignal) {
         const error = failure || new Error('DIAGNOSTIC_CHILD_FAILED');
         error.exitCode = Number.isSafeInteger(code) ? code : null;
@@ -183,6 +254,7 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   try {
     checkAbort();
     sourceBefore = selectedSourceIdentity(root, files);
+    if (nativeStartupDiagnostic) expectedBinding = nativeDiagnosticBinding(root, env);
     const command = instrumentedArguments(jestBin, ['--runTestsByPath', ...files], runDir,
       { testLocationInResults: sourceBoundInventory });
     const normalized = JSON.parse(await execute([...command, '--showConfig'], true));
@@ -197,14 +269,14 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     await execute(command);
     checkAbort();
     const parsedReport = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
-      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore } : {}) });
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore.identity } : {}) });
     if (parsedReport.error) {
       const failureCategory = ['BROWSER_NODE_CASE_LIMIT', 'SELECTED_NODE_CASE_LIMIT'].includes(parsedReport.error) ? 'report-budget'
         : parsedReport.error === 'NATIVE_INVENTORY_SOURCE_DRIFT' ? 'source-drift' : 'native-inventory-invalid';
       throw Object.assign(new Error('DIAGNOSTIC_CASE_INVENTORY_INVALID'), { code: parsedReport.error, failureCategory });
     }
     sourceAfter = selectedSourceIdentity(root, files);
-    if (sourceBefore !== sourceAfter) throw Object.assign(new Error('DIAGNOSTIC_SOURCE_DRIFT'), {
+    if (sourceBefore.identity !== sourceAfter.identity) throw Object.assign(new Error('DIAGNOSTIC_SOURCE_DRIFT'), {
       code: 'DIAGNOSTIC_SOURCE_DRIFT', failureCategory: 'source-drift' });
     const criticalPositiveStatus = nativePositiveStatus(parsedReport, browserNode ? undefined : nativeMode);
     if (DIAGNOSTIC_MODE_CRITICAL_POSITIVE[nativeMode] && criticalPositiveStatus !== 'passed') throw new Error('DIAGNOSTIC_CRITICAL_POSITIVE_INVALID');
@@ -233,7 +305,7 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     await inspect({ normalized, expectedFiles, coverageMap });
     checkAbort();
     const diagnosticReport = safeTestReport({ parsed: parsedReport, files, outcome: 'passed', exitCode: 0, signal: null, repro,
-      sourceIdentity: sourceBefore, sourceStable: sourceBefore === sourceAfter,
+      sourceIdentity: sourceBefore.identity, sourceStable: sourceBefore.identity === sourceAfter.identity,
       nativeMode: browserNode ? undefined : nativeMode,
       diagnosticMode: sourceBoundInventoryMode || nativeMode,
       ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode } : {}), criticalPositiveStatus, execution });
@@ -249,6 +321,7 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     safeError.signal = typeof error?.signal === 'string' ? error.signal : null;
     safeError.diagnosticReport = diagnosticReport;
     safeError.cancelled = signal?.aborted === true;
+    if (handledFailure && !safeError.cancelled) handledNativeFailures.add(safeError);
     throw safeError;
   } finally {
     try { verifyDiagnosticScratch(root, scratch); }
@@ -268,7 +341,10 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
 function captureNativeReport({ root, runDir, result, io, logger }) {
   const raw = path.join(runDir, 'native-jest-report.json');
   try {
-    const report = parseTestReport(raw, 'jest', [], { root, projectSuiteTimings: projectJestSuiteTimings });
+    let native = null;
+    const report = parseTestReport(raw, 'jest', [], { root, projectSuiteTimings: projectJestSuiteTimings,
+      observeNativeReport: result.status === 1 && !result.signal && !result.error
+        ? parsed => { native = projectNativeStartup(parsed, root); } : undefined });
     const suiteTimings = report.suiteTimings;
     const failed = report.testCases.some(test => test.status === 'failed');
     const incomplete = Boolean(result.error || result.signal || ![0, 1].includes(result.status) || report.error ||
@@ -287,6 +363,13 @@ function captureNativeReport({ root, runDir, result, io, logger }) {
     io.writeFileSync(path.join(runDir, 'native-jest-outcomes.json'), safeBytes, { flag: 'wx', mode: 0o600 });
     io.writeFileSync(path.join(root, '.local-ci-tmp/gate-native-jest.json'),
       JSON.stringify({ version: 1, directory: path.basename(runDir) }), { flag: 'wx', mode: 0o600 });
+    if (!incomplete || native) {
+      try {
+        const recurrence = serializeJestEvidence(incomplete ? null : projectJestRecurrence(report), native);
+        if (recurrence) io.writeFileSync(path.join(runDir, 'native-jest-recurrence.json'),
+          recurrence, { flag: 'wx', mode: 0o600 });
+      } catch (_) { /* Optional recurrence evidence cannot affect the gate or existing evidence. */ }
+    }
     if (suiteTimings) {
       try {
         io.writeFileSync(path.join(runDir, 'native-jest-suite-timings.json'),
@@ -495,4 +578,4 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
 // Execution exclusion belongs to ci:node/ci:all and controlled diagnostic
 // coordinators. This selected executor must not reacquire its parent's lease.
 if (require.main === module) process.exitCode = runNodeTests({ args: process.argv.slice(2) }).exitCode;
-module.exports = { runNodeTests, runInstrumentedDiagnostic };
+module.exports = { runNodeTests, runInstrumentedDiagnostic, isHandledNativeFailure, HANDLED_NATIVE_FAILURE_EXIT };

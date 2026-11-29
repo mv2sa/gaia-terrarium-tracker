@@ -4,12 +4,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isUtf8 } = require('buffer');
 const { spawnSync, execFileSync } = require('child_process');
 const { FlakeLedger } = require('./local-ci/flake-ledger');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
   formatResourceReadiness } = require('./local-ci/resource-readiness');
 const { BROWSER_NODE_DIAGNOSTIC_MODE, SELECTED_NODE_INVENTORY_MODE, exactBrowserNodeFiles,
   validSelectedNodeFiles, buildBrowserNodeInventory, buildSelectedNodeInventory } = require('./local-ci/diagnostic-report');
+const { exactNativeStartupDiagnostic } = require('./local-ci/recurrence-jest');
 
 const MAX_RUNS_ALLOWED = 50;
 const MAX_WORKERS_ALLOWED = 16;
@@ -431,8 +433,28 @@ function parseAssertionCases(suites, relativeFiles, root, { requireComplete = fa
   return { testCases, suiteFiles: [...suiteFiles].sort() };
 }
 
+// Advisory projection is stricter than the generic report parser. The normal
+// Jest CLI may create the file as 0644; its exact two parent slots are 0700.
+function privateNativeDirectory(dir, expected) {
+  const stat = fs.lstatSync(dir);
+  return stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o7777) === 0o700 &&
+    fs.realpathSync(dir) === dir && (!expected || stat.dev === expected.dev && stat.ino === expected.ino);
+}
+
+function privateNativeReport(file, root, before, after, slot) {
+  if (typeof root !== 'string' || path.resolve(root) !== root || path.basename(file) !== 'native-jest-report.json') return false;
+  const directory = path.dirname(file), scratch = path.join(root, '.local-ci-tmp');
+  const prefix = slot ? /^instrumented-diagnostic-[a-zA-Z0-9]+$/ : /^node-coverage-[a-zA-Z0-9]+$/;
+  if (path.dirname(directory) !== scratch || !prefix.test(path.basename(directory)) ||
+      slot && (directory !== slot.directory || !slot.runIdentity || !slot.scratchIdentity)) return false;
+  const uid = process.getuid();
+  return privateNativeDirectory(scratch, slot?.scratchIdentity) && privateNativeDirectory(directory, slot?.runIdentity) &&
+    [before, after, fs.lstatSync(file)].every(s => s.isFile() && s.uid === uid && s.nlink === 1 &&
+    !(s.mode & 0o7022) && ['dev', 'ino', 'mode', 'size', 'mtimeMs', 'ctimeMs'].every(key => s[key] === before[key]));
+}
+
 function parseTestReport(reportPath, runner, relativeFiles, { root, requireComplete = false, inventoryMode, sourceIdentity,
-  projectSuiteTimings } = {}) {
+  projectSuiteTimings, observeNativeReport, nativeDiagnosticSlot } = {}) {
   const browserInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
   const selectedNodeInventory = inventoryMode === SELECTED_NODE_INVENTORY_MODE;
   const sourceBoundInventory = browserInventory || selectedNodeInventory;
@@ -444,12 +466,12 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
     return { error: 'MISSING_REPORT', testCases: [] };
   }
 
-  let raw;
+  let raw, nativeReadable = false;
   try {
     const stat = fs.lstatSync(reportPath);
     if (!stat.isFile() || stat.nlink !== 1 || fs.realpathSync(reportPath) !== path.resolve(reportPath) ||
         stat.size > 64 * 1024 * 1024) return { error: 'UNSAFE_OR_OVERSIZE_REPORT', testCases: [] };
-    const fd = fs.openSync(reportPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const fd = fs.openSync(reportPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     try {
       const opened = fs.fstatSync(fd);
       if (opened.ino !== stat.ino || opened.dev !== stat.dev) throw new Error('REPORT_CHANGED');
@@ -460,6 +482,13 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
       if (length !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs ||
           after.ctimeMs !== stat.ctimeMs) throw new Error('REPORT_CHANGED');
       raw = buffer.subarray(0, length).toString('utf8');
+      if (runner === 'jest' && typeof observeNativeReport === 'function') {
+        try {
+          nativeReadable = (nativeDiagnosticSlot === undefined || requireComplete && !sourceBoundInventory &&
+            exactNativeStartupDiagnostic(nativeDiagnosticSlot?.mode, relativeFiles)) &&
+            privateNativeReport(reportPath, root, stat, after, nativeDiagnosticSlot) && isUtf8(buffer.subarray(0, length));
+        } catch (_) { /* Untrusted advisory input does not change the ordinary parser. */ }
+      }
     } finally { fs.closeSync(fd); }
   } catch (_) {
     return { error: 'REPORT_READ_ERROR', testCases: [] };
@@ -470,6 +499,9 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
     parsed = JSON.parse(raw);
   } catch (_) {
     return { error: 'REPORT_PARSE_ERROR', testCases: [] };
+  }
+  if (nativeReadable) {
+    try { observeNativeReport(parsed); } catch (_) { /* Advisory only. */ }
   }
 
   const testCases = [];

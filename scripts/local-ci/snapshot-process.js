@@ -47,7 +47,12 @@ function snapshotEnvironment(candidate, origin, cwd) {
     PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
 }
 
-function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath, cohort }) {
+function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath, cohort,
+  settledNativeDiagnostic = false }) {
+  if (typeof settledNativeDiagnostic !== 'boolean' ||
+      settledNativeDiagnostic && (mode !== 'diagnostic-native-closeout-v2' || typeof registerConsumer !== 'function')) {
+    throw new Error('Invalid settled native diagnostic option.');
+  }
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
   const projectCloseoutV2Mode = mode === 'admin-project-closeout-v2';
   const diagnosticMode = ['diagnostic-native-closeout-v2', 'diagnostic-native-cohort-v1', 'diagnostic-native-companions-v1'].includes(mode);
@@ -102,12 +107,17 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
   fs.accessSync(node, fs.constants.X_OK);
   if (node.split(path.sep).includes('node_modules')) throw new Error('Unsafe Node executable.');
   if (signal.aborted) throw new Error('Snapshot run interrupted.');
+  if (settledNativeDiagnostic) {
+    return require('./native-diagnostic-delegate-transport').runNativeDelegate({
+      cwd, candidate, env, signal, registerConsumer
+    });
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], {
       cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe']
     });
     let output = '', failure = null, release, consumerRelease, closed = false, settled = false;
-    let expectedStart;
+    let expectedStart, admitted = false, premature = false, forced = false;
     const retainFailure = error => { failure ||= error instanceof Error ? error : new Error('Snapshot run interrupted or invalid output.'); };
     const signalOwnedGroup = () => {
       try {
@@ -126,6 +136,7 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
     const abort = () => stop();
     signal.addEventListener('abort', abort, { once: true });
     child.stdio[3].on('data', data => {
+      if (!admitted) premature = true;
       if (output.length + data.length > 1024 * 1024) stop();
       else output += data.toString('utf8');
     });
@@ -137,14 +148,16 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
       if (registerConsumer) consumerRelease = await registerConsumer({ pid: child.pid });
       if (supervision) release = await supervision.registerGroup(child.pid);
       if (closed || signal.aborted || supervision?.signal.aborted) return stop();
+      child.stdio[4].once('finish', () => { admitted = true; });
       child.stdio[4].end('admitted\n');
     }).catch(error => stop(error));
-    child.on('close', code => {
+    child.on('close', (code, closeSignal) => {
       closed = true;
       let cleanupConfirmed = false;
       const finalize = async () => {
         await admission;
         if (groupAlive(child.pid)) {
+          forced = true;
           retainFailure(new Error('Snapshot consumer group outlived its runner.'));
           signalOwnedGroup();
           const deadline = Date.now() + POLICY.killMs;
@@ -155,10 +168,26 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
         }
         // Registration is released only after positive group termination, and
         // persistence/transport failures settle the promise as uncertain cleanup.
-        consumerRelease?.();
-        release?.();
+        if (mode === 'diagnostic-native-closeout-v2' && code === 1 && closeSignal === null) {
+          await consumerRelease?.();
+          await release?.();
+        } else {
+          consumerRelease?.();
+          release?.();
+        }
         cleanupConfirmed = true;
-        if (failure || code !== 0 || signal.aborted) throw failure || new Error('Snapshot runner failed.');
+        if (failure || code !== 0 || signal.aborted) {
+          const error = failure || new Error('Snapshot runner failed.');
+          if (!failure && code === 1 && closeSignal === null && !signal.aborted && !supervision?.signal.aborted &&
+              mode === 'diagnostic-native-closeout-v2' && admitted && !premature && !forced &&
+              typeof consumerRelease === 'function' && Buffer.byteLength(output) <= 512) {
+            try {
+              const { FRAME } = require('./native-diagnostic-terminal');
+              if (output === JSON.stringify(FRAME)) error.nativeDiagnosticObservation = { ...FRAME };
+            } catch (_) { /* Failed transport never changes the primary verdict. */ }
+          }
+          throw error;
+        }
         const result = JSON.parse(output);
         if (diagnosticMode) {
           const { validateNativeDiagnosticResult } = require('./native-qualification-profile');

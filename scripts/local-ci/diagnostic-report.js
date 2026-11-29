@@ -6,6 +6,8 @@ const path = require('path');
 const { DIAGNOSTIC_MODES, DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE,
   BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
 const { SELECTED_NODE_INVENTORY_MODE } = require('./delivery-preflight-profile');
+const { exactNativeStartupDiagnostic, parseDiagnosticNativeStartup, unavailableNativeStartup,
+  parseDiagnosticFailureBoundary } = require('./recurrence-jest');
 
 const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
 const MAX_BROWSER_NODE_CASES = 900;
@@ -224,6 +226,19 @@ function boundReport(report, maxBytes = MAX_REPORT_BYTES) {
   return report;
 }
 
+function withNativeStartup(report, input, budget) {
+  const { nativeMode, files, outcome, exitCode, signal, sourceStable, failureCategory, nativeStartup } = input;
+  if (nativeStartup === undefined || !exactNativeStartupDiagnostic(nativeMode, files)) return report;
+  const boundary = outcome === 'failed' && exitCode === 1 && !signal && sourceStable === true && failureCategory === 'child-failed'
+    ? parseDiagnosticNativeStartup(nativeStartup) : unavailableNativeStartup;
+  for (const projection of [boundary, unavailableNativeStartup]) {
+    const extended = { ...report, nativeStartup: projection };
+    if (Buffer.byteLength(JSON.stringify(extended)) <= budget) return extended;
+  }
+  // Optional evidence may not turn a previously retainable summary into a budget failure.
+  return report;
+}
+
 function safeNativeModeSummary(nativeMode, criticalPositiveStatus) {
   if (nativeMode === undefined) return null;
   if (nativeMode === BROWSER_NODE_DIAGNOSTIC_MODE) return null;
@@ -332,7 +347,8 @@ function inventoryCases({ parsed, cases, expected, browserInventory, selectedNod
 }
 
 function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourceIdentity, sourceStable,
-  nativeMode, diagnosticMode = nativeMode, inventoryMode, criticalPositiveStatus, execution, failureCategory }) {
+  nativeMode, diagnosticMode = nativeMode, inventoryMode, criticalPositiveStatus, execution, failureCategory, nativeStartup,
+  nativeFailureBoundary }) {
   if (!['passed', 'failed', 'not-started', 'infrastructure-unknown'].includes(outcome)) throw new Error('Invalid diagnostic outcome.');
   const browserInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
   const selectedNodeInventory = inventoryMode === SELECTED_NODE_INVENTORY_MODE;
@@ -417,7 +433,7 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
   }
   const reportBudget = browserInventory ? BROWSER_NODE_REPORT_BYTES
     : selectedNodeInventory ? SELECTED_NODE_REPORT_BYTES : MAX_REPORT_BYTES;
-  try { return boundReport(report, reportBudget); }
+  try { boundReport(report, reportBudget); }
   catch (error) {
     if ((!browserInventory && !selectedNodeInventory) || error.code !== 'DIAGNOSTIC_REPORT_LIMIT') throw error;
     report.failureCategory = 'report-budget';
@@ -426,6 +442,17 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
     return browserInventory ? boundedBrowserReport(report, observedCaseCount)
       : boundedSelectedNodeReport(report, observedCaseCount);
   }
+  const result = withNativeStartup(report, { nativeMode, files, outcome, exitCode, signal, sourceStable, failureCategory, nativeStartup }, reportBudget);
+  if (exactNativeStartupDiagnostic(nativeMode, files) && result.outcome === 'failed' && result.exitCode === 1 &&
+      result.signal === null && result.source?.stable === true && result.failureCategory === 'child-failed' &&
+      result.caseInventory.complete === true) {
+    const boundary = parseDiagnosticFailureBoundary(nativeFailureBoundary);
+    if (boundary) {
+      const extended = { ...result, nativeFailureBoundary: boundary };
+      if (Buffer.byteLength(JSON.stringify(extended)) <= reportBudget) return extended;
+    }
+  }
+  return result;
 }
 
 module.exports = { safeRelative, safeTestReport, safeNativeModeSummary, safeExecution, testDigest, cohortReproduction,
