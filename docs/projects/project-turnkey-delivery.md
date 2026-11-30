@@ -4,9 +4,9 @@ description: "Reliable, efficient repository-owned validation, source delivery a
 status: complete
 availability: "current"
 availability_note: "Repository-owned setup, receipt-aware source delivery, release identity planning and image-only deployment commands are implemented."
-current: "Fresh guarded 3.16.25 rollout succeeded on its first attempt and passed separate native verification; delivery tooling and diagnostics are complete."
-next: "Owner read-only Timelapse checks remain in the feature tracker; retain rollback/evidence and all unrelated operational holds."
-updated: "2026-11-15"
+current: "The fresh Ubuntu 26.04 delivery runbook covers system tools, private setup, safe hooks and daemon-free Compose."
+next: "Use the runbook for new delivery hosts. Track Owner Timelapse checks and release holds in their existing records."
+updated: "2026-11-29"
 ---
 
 # Turnkey Delivery
@@ -74,6 +74,7 @@ If lower lifecycle primitives are factored, preserve the migration flow and its 
 | TD-02 Integrated implementation | Complete | One CLI composes setup/doctor, source handoff, immutable release identity and deployment/recovery; final core schemas mapped and smoke-tested. |
 | TD-03 End-to-end verification | Complete, exact-gate condition below | Parent verified 625 focused tests, stable prepared-runtime startup and four actual engine cases; final independent integration review approved. |
 | TD-04 Delivery and handoff | Final gated candidate | Operator runbook and index synchronized; exact-tree receipt and merged identity are retained in PR/execution evidence, not inferred from this tracker. |
+| Fresh-host provisioning (#1151) | Implemented | [Ubuntu runbook](../operations/delivery-fresh-host.md) and cold-start doctor regressions. The PR records the disposable-host qualification and exact full-gate result. |
 
 ## Verification strategy
 

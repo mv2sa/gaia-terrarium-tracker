@@ -7,7 +7,7 @@ const { resolveGateToolset } = require('./toolchain-inputs');
 const { assertLinuxProfile, systemTool, execute, defaultToolRoot, preparedTools } = require('./toolset-profile');
 const { resolveGithubCli: defaultGithubCli } = require('../delivery/source-tools');
 const { validateHookReadiness } = require('../delivery/hook-readiness');
-const { HEADROOM_BYTES, assessResourceReadiness } = require('./resource-readiness');
+const { HEADROOM_BYTES, assessResourceReadiness, resourceReadinessRefusal } = require('./resource-readiness');
 const { DOCKER_ACTION, COMPOSE_ACTION, checkDockerClient, checkComposePlugin, checkComposeRender } = require('./compose-readiness');
 const { hookEnvironment } = require('./hook-environment');
 
@@ -98,16 +98,20 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
   if (scratchCheck?.status === 'ready') {
     const readiness = assessResourceReadiness({ target: scratchParent, requiredBytes: 0, requiredInodes: 1,
       headroomBytes: HEADROOM_BYTES, fsImpl: io, observers: resourceObservers });
-    const capacityBlocked = ['insufficient', 'unavailable'].includes(readiness.disk.status) ||
-      ['insufficient', 'unavailable'].includes(readiness.inodes.status);
-    const admissionBlocked = ['active', 'unknown', 'unavailable'].includes(readiness.admission.status);
-    checks.push({ id: 'resource-readiness', status: capacityBlocked || admissionBlocked ? 'blocked' : readiness.status, readiness,
-      ...(capacityBlocked || admissionBlocked ? { action: 'Choose scratch storage with known free blocks and inodes, and wait until no local-CI heavy run is active or uncertain.' }
-        : readiness.status === 'conditional' ? { action: 'Storage is not performance-qualified or quota status is not fully observable; review the explicit unknown/unverified fields before relying on a strict resource guarantee.' } : {}) });
+    const refusal = resourceReadinessRefusal(readiness);
+    const resourceCheck = { id: 'resource-readiness', status: refusal ? 'blocked' : readiness.status, readiness };
+    if (refusal?.category === 'scratch-storage-unqualified') {
+      resourceCheck.action = 'Choose scratch on SSD storage that Linux can identify as nonrotational.';
+    } else if (refusal) {
+      resourceCheck.action = 'Choose scratch storage with known free blocks and inodes, and wait until no local-CI heavy run is active or uncertain.';
+    } else if (readiness.status === 'conditional') {
+      resourceCheck.action = 'Quota status is not fully observable. Review any user or project limits before starting the gate.';
+    }
+    checks.push(resourceCheck);
   }
   check('toolset', () => resolveToolset({ cwd, fsImpl: io, run, platform, arch, readOnly: true }),
     `Toolset is missing, stale, unsupported or unsafe. Inspect prerequisites, then prepare explicitly: ${SETUP}. No automatic repair was attempted.`);
-  return { version: 1, readOnly: true, success: checks.every(item => item.status === 'ready'), checks };
+  return { version: 1, readOnly: true, success: checks.every(item => item.status !== 'blocked'), checks };
 }
 
 module.exports = { inspectDoctor };

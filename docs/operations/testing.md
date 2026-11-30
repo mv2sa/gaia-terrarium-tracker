@@ -55,8 +55,8 @@ unknown; no automatic recovery or permission to remove its state is implied.
 
 ## Prerequisites and scratch
 
-Use a clean external checkout and explicitly prepare its controlled toolset using the
-[validation guide](../agent/validation-evidence.md#controlled-toolset-explicit-preparation-bounded-platform).
+Start with the [fresh Ubuntu delivery host runbook](delivery-fresh-host.md) or use a clean external
+checkout with the [controlled toolset](../agent/validation-evidence.md#controlled-toolset-explicit-preparation-bounded-platform).
 Preparation can download/install tools; checking never silently installs missing dependencies.
 Ordinary checkout `node_modules` supports focused diagnosis, not full acceptance. Changing package,
 lock or requirement inputs requires explicit toolset retirement/preparation; do not edit readiness

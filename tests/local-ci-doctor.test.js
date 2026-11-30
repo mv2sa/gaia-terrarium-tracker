@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { execFileSync, spawnSync } = require('child_process');
 const { inspectDoctor } = require('../scripts/local-ci/doctor');
 const { checkDockerClient, checkComposeRender } = require('../scripts/local-ci/compose-readiness');
 
@@ -28,12 +29,12 @@ describe('Compose host readiness', () => {
     fsImpl.realpathSync = () => '/usr/local/bin/docker';
     expect(() => checkDockerClient(fsImpl)).toThrow('/usr/bin/docker');
   });
-  it('renders a synthetic model using only isolated system configuration', () => {
+  it('renders the default empty host IP using only isolated system configuration', () => {
     const run = jest.fn(() => '{"services":{"probe":{"image":"busybox"}}}');
     checkComposeRender({ fsImpl: hostFiles(), run });
     expect(run).toHaveBeenCalledWith('/usr/bin/docker', expect.arrayContaining(['compose', 'config', '/dev/null']), {
       cwd: '/', env: { HOME: '/nonexistent', PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-      input: expect.stringContaining('image: busybox'), stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 65536
+      input: expect.stringContaining('host_ip: ""'), stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 65536
     });
     run.mockReturnValue('{}');
     expect(() => checkComposeRender({ fsImpl: hostFiles(), run })).toThrow('system-wide');
@@ -95,18 +96,49 @@ describe('read-only delivery doctor', () => {
       for (const spy of writes) expect(spy).not.toHaveBeenCalled();
     } finally { writes.forEach(spy => spy.mockRestore()); }
   });
-  it('reports observable capacity separately from unknown storage and quota status', () => {
-    options.resourceObservers = {
-      capacity: () => ({ disk: { freeBytes: 2 * 1024 ** 3 }, inodes: { freeInodes: 10000 } }),
-      storage: () => ({ status: 'unavailable', performanceClass: 'unknown' }),
-      quota: () => ({ visibility: 'unavailable', status: 'unknown' }),
-      admission: () => ({ status: 'clear' })
-    };
+  it('reports unknown quota as advisory when mandatory storage and admission checks pass', () => {
+    options.resourceObservers.quota = () => ({ visibility: 'mount-options', status: 'unknown' });
+    const report = inspectDoctor(options);
+    expect(report.success).toBe(true);
+    expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'conditional',
+      action: expect.stringContaining('Quota'), readiness: { quota: { status: 'unknown' },
+        storage: { performanceClass: 'solid-state' }, admission: { status: 'clear' } } });
+  });
+  it.each([['unavailable', 'unknown'], ['available', 'rotational']])('blocks %s scratch storage classified as %s', (status, performanceClass) => {
+    options.resourceObservers.storage = () => ({ status, performanceClass });
     const report = inspectDoctor(options);
     expect(report.success).toBe(false);
-    expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'conditional',
-      readiness: { status: 'conditional', disk: { status: 'sufficient' }, inodes: { status: 'sufficient' },
-        storage: { performanceClass: 'unknown' }, quota: { status: 'unknown' }, admission: { status: 'clear' } } });
+    expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'blocked',
+      action: expect.stringContaining('SSD'), readiness: { storage: { status, performanceClass } } });
+  });
+  it('blocks competing validation even when scratch and quota are otherwise ready', () => {
+    options.resourceObservers.admission = () => ({ status: 'active' });
+    const report = inspectDoctor(options);
+    expect(report.success).toBe(false);
+    expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'blocked',
+      action: expect.stringContaining('wait'), readiness: { admission: { status: 'active' } } });
+  });
+  it('starts the public doctor before any third-party Node dependencies are installed', () => {
+    execFileSync('/usr/bin/git', ['init', '--initial-branch=master', '--quiet', cwd]);
+    const preloader = path.join(cwd, 'builtins-only.cjs');
+    fs.writeFileSync(preloader, `const { isBuiltin, registerHooks } = require('node:module');
+const { isAbsolute } = require('node:path');
+registerHooks({ resolve(specifier, context, nextResolve) {
+  if (!isBuiltin(specifier) && !isAbsolute(specifier) && !specifier.startsWith('.')) {
+    throw new Error('Unexpected dependency during bootstrap: ' + specifier);
+  }
+  return nextResolve(specifier, context);
+} });\n`);
+    const cli = path.join(__dirname, '../scripts/delivery.js');
+    const child = spawnSync(process.execPath, ['--require', preloader, cli, 'doctor', '--scratch-parent', scratch], {
+      cwd, env: { PATH: '/usr/bin:/bin', HOME: cwd, LC_ALL: 'C' }, encoding: 'utf8', timeout: 15000
+    });
+    expect(child.error).toBeUndefined();
+    expect(child.stderr).toBe('');
+    expect(child.status).toBe(1);
+    expect(JSON.parse(child.stdout)).toMatchObject({ ok: false, readOnly: true, checks: expect.arrayContaining([
+      expect.objectContaining({ id: 'toolset', status: 'blocked' })
+    ]) });
   });
   it('distinguishes a noncanonical Docker client from an unusable system Compose plugin', () => {
     options.inspectDockerClient.mockImplementationOnce(() => { throw new Error('PRIVATE Docker path'); });

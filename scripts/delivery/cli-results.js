@@ -27,7 +27,6 @@ const RELEASE_PREVIEW_STATES = new Set(['unknown', 'available', 'reserved-matchi
 const RELEASE_ACTIVITY = new Set(['unknown', 'active', 'unresolved', 'none-observed']);
 const RELEASE_NEXT_ACTIONS = new Set(['verify-existing', 'refresh-source', 'inspect-blockers', 'reserve']);
 const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2', 'release-reservation-v2']);
-const RELEASE_RESERVATION_V2_CLASS = require('./release-reservation-v2-store').ACCEPTANCE_CLASS;
 const ADMIN_COMPONENTS = ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'];
 const PROJECT_CLOSEOUT_V2_COMPONENTS = [
   'sourceDigest', 'policyDigest', 'checkerDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'
@@ -885,8 +884,7 @@ function adminValidationResult(result) {
   if (evidence.kind === 'release-reservation-v2-evidence') {
     try { require('./release-reservation-v2-store').validateEvidenceSchema(evidence); }
     catch (_) { return refusal; }
-    if (evidence.acceptanceClass !== RELEASE_RESERVATION_V2_CLASS ||
-        evidence.evidenceId !== result.evidenceId && result.evidenceId !== undefined ||
+    if (evidence.evidenceId !== result.evidenceId && result.evidenceId !== undefined ||
         evidence.sourceAnchorId !== result.applicationAnchorId && result.applicationAnchorId !== undefined) return refusal;
     return { ok: true, readOnly: false, acceptanceClass: evidence.acceptanceClass,
       evidenceId: evidence.evidenceId, applicationAnchorId: evidence.sourceAnchorId,

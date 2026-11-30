@@ -8,7 +8,15 @@ const { execute } = require('./toolset-profile');
 const DOCKER = '/usr/bin/docker';
 const EMPTY_HOME = '/nonexistent';
 const DOCKER_ACTION = 'Install the root-owned Docker CLI as a regular executable at /usr/bin/docker.';
-const COMPOSE_ACTION = 'Install a trusted system-wide Docker Compose CLI plugin (for example, /usr/local/lib/docker/cli-plugins/docker-compose). The gate needs docker compose config with an isolated home, without a daemon.';
+const COMPOSE_ACTION = 'Install a trusted system-wide Docker Compose CLI plugin that can render an empty host IP with an isolated home and without a daemon. See docs/operations/delivery-fresh-host.md.';
+const PROBE = `services:
+  probe:
+    image: busybox
+    ports:
+      - target: 80
+        published: "8080"
+        host_ip: ""
+`;
 
 function checkDockerClient(io = fs) {
   if (io.realpathSync(DOCKER) !== DOCKER) throw new Error(DOCKER_ACTION);
@@ -29,7 +37,7 @@ function checkComposeRender({ fsImpl: io = fs, run = execute } = {}) {
     '--project-directory', '/', '--env-file', '/dev/null', '-f', '-', 'config', '--format', 'json'], {
     cwd: '/',
     env: { HOME: EMPTY_HOME, PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-    input: 'services:\n  probe:\n    image: busybox\n',
+    input: PROBE,
     stdio: ['pipe', 'pipe', 'pipe'],
     timeout: 10000,
     maxBuffer: 65536

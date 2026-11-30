@@ -20,14 +20,11 @@ local coordinator and release/Compose policies; it does not introduce hosted tes
 
 ## Setup once; diagnose before expensive work
 
-```sh
-npm run delivery -- doctor --scratch-parent /absolute/private/scratch
-npm run delivery -- setup --node-distribution /absolute/path/node-v22.22.1-linux-x64.tar.xz
-npm run delivery -- checkout prepare
-```
-
-Supply `--shellcheck` and `--hadolint` only when the corresponding trusted system tool is absent;
-see [qualified toolset preparation](../agent/validation-evidence.md#controlled-toolset-explicit-preparation-bounded-platform).
+Follow the [fresh Ubuntu delivery host runbook](delivery-fresh-host.md) for the host packages,
+checkout, read-only preflight, private toolset, and hook setup in dependency order. On an existing
+host, use `node scripts/delivery.js doctor --scratch-parent /absolute/private/scratch` to see what
+needs attention. See the [toolset reference](../agent/validation-evidence.md#controlled-toolset-explicit-preparation-bounded-platform)
+for supported inputs and optional private tools.
 Setup uses `077` only in its child; ordinary tests retain their documented mask. Existing/incomplete
 toolsets refuse implicit replacement: use the documented explicit retirement path and preserve its
 evidence. Do not delete locks or change dependency permissions to make readiness pass.

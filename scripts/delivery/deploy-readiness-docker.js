@@ -5,7 +5,6 @@ const os = require('os');
 const path = require('path');
 const util = require('util');
 const childProcess = require('child_process');
-const { verifyExecutableSecurity } = require('./deploy-readiness');
 
 const execFilePromisified = util.promisify(childProcess.execFile);
 
@@ -357,6 +356,7 @@ async function collectDeployReadinessObservations({
     const isContextValid = typeof ctx === 'string' && /^[A-Za-z0-9_.-]+$/.test(ctx) && ctx.length <= 128;
 
     const dockerBin = '/usr/bin/docker';
+    const { verifyExecutableSecurity } = require('./deploy-readiness');
     const isDockerSecure = verifyExecutableSecurity(dockerBin, fsImpl);
 
     if (isDockerSecure && configResult.ok && isContextValid) {
