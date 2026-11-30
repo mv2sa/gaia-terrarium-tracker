@@ -74,6 +74,35 @@ describe('A2-12.1 release container contract', () => {
     expect(dockerfile).not.toContain('HEALTHCHECK');
   });
 
+  test('selects application files and packaged workers in the shared runtime stage', () => {
+    const runtimeBase = read('Dockerfile').split('FROM ${NODE_IMAGE} AS runtime-base')[1];
+    const runtimeSources = runtimeBase.replace(/\\\r?\n\s*/g, ' ')
+      .split(/\r?\n/)
+      .filter(line => /^(COPY|ADD) /.test(line))
+      .flatMap(line => line.split(/\s+/).slice(1, -1).filter(arg => !arg.startsWith('--')));
+
+    expect(runtimeSources).toEqual(expect.arrayContaining([
+      'server.js', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'lib/', 'routes/', 'public/',
+      'vision/requirements.txt', 'vision/*.py', 'scripts/media-thumbnail.py',
+      'scripts/evergreen-startup-probe-cli.js', 'scripts/evergreen-baseline-migration-cli.js',
+      'scripts/evergreen/startup-probe.js', 'scripts/evergreen/baseline-markdown-renderer.js',
+      'scripts/evergreen/app-data-format-marker.js', 'scripts/evergreen/update-journal.js',
+      'scripts/blue-whale-backup.js', 'scripts/migrate-sensor-authority-v9.js',
+      'scripts/migrate-sensor-authority-v10.js'
+    ]));
+    for (const broadSource of ['.', './', '*', './*', 'scripts', 'scripts/', 'vision', 'vision/']) {
+      expect(runtimeSources).not.toContain(broadSource);
+    }
+  });
+
+  test('excludes repository docs, test fixtures and asset authoring files from the image context', () => {
+    expect(read('.dockerignore').split(/\r?\n/)).toEqual(expect.arrayContaining([
+      'docs', 'tests', 'vision/benchmarks', 'vision/fixtures', 'vision/tests',
+      'brand', 'public/css', 'public/html', 'public/demo/arcadia/source',
+      'lib/services/README.md', 'routes/README.md', '**/AGENTS.md'
+    ]));
+  });
+
   test('excludes signing material and release/test staging from the image context', () => {
     const ignored = read('.dockerignore').split(/\r?\n/);
 

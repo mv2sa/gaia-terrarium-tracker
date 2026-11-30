@@ -10,6 +10,18 @@ public/timelapse.mp4
 sensors
 # Dev-only authoring/review tooling (not a runtime asset)
 tools
+docs
+tests
+vision/benchmarks
+vision/fixtures
+vision/tests
+brand
+public/css
+public/html
+public/demo/arcadia/source
+lib/services/README.md
+routes/README.md
+**/AGENTS.md
 .git
 cosign.key*
 *.sig

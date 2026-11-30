@@ -52,7 +52,29 @@ RUN groupadd --system --gid 10001 terrarium \
     && chmod 0700 /data/backup-export-staging /data/backup-restore-staging
 
 COPY --from=deps --chown=terrarium:terrarium /app/node_modules ./node_modules
-COPY --chown=terrarium:terrarium . .
+
+# Source Compose and release share the same application files and built-in assets.
+COPY --chown=terrarium:terrarium server.js package.json LICENSE THIRD_PARTY_NOTICES.md ./
+COPY --chown=terrarium:terrarium lib/ ./lib/
+COPY --chown=terrarium:terrarium routes/ ./routes/
+COPY --chown=terrarium:terrarium public/ ./public/
+COPY --chown=terrarium:terrarium vision/*.py ./vision/
+COPY --chown=terrarium:terrarium scripts/media-thumbnail.py ./scripts/
+
+# Deployment and supervised cutover run these Evergreen probes and migration in the image.
+COPY --chown=terrarium:terrarium scripts/evergreen-startup-probe-cli.js \
+    scripts/evergreen-baseline-migration-cli.js ./scripts/
+COPY --chown=terrarium:terrarium scripts/evergreen/app-data-format-marker.js \
+    scripts/evergreen/startup-probe.js scripts/evergreen/baseline-markdown-renderer.js \
+    scripts/evergreen/update-journal.js ./scripts/evergreen/
+
+# Recovery runbooks invoke these CLIs inside the image alongside their helpers.
+COPY --chown=terrarium:terrarium scripts/blue-whale-backup.js scripts/blue-whale-apply-context.js \
+    scripts/migrate-sensor-authority-v9.js scripts/migrate-sensor-authority-v10.js \
+    scripts/sensor-authority-migration-v9-backup.js scripts/sensor-authority-migration-v9-lib.js \
+    scripts/sensor-authority-migration-v9-manifest.js scripts/sensor-authority-migration-v10-backup.js \
+    scripts/sensor-authority-migration-v10-lib.js scripts/sensor-authority-v10-offline-migration.js ./scripts/
+
 RUN python3 -B -c "import cv2, numpy, PIL, vision.analysis_profile, vision.timelapse_quality, vision.timelapse_stabilization_worker"
 
 ARG IMAGE_REVISION
