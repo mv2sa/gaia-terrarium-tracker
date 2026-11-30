@@ -6,7 +6,7 @@ const request = require('supertest');
 const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
 const { createRuntimeHandlers } = require('../lib/runtime-handlers');
 const { createRuntimeRouter, injectRuntimeHandlers, runtimeCallback } = require('../lib/runtime-router');
-const { createRuntimeProcess } = require('../lib/runtime-process');
+const { createRuntimeProcess, resolveListenTarget } = require('../lib/runtime-process');
 const { pipeRuntimeStream, sendRuntimeFile } = require('../lib/runtime-streams');
 const { createRuntimeStatic } = require('../lib/runtime-static');
 const { createAuthRuntimeOwnership } = require('../lib/auth-v2/runtime-ownership');
@@ -17,6 +17,25 @@ const response = () => {
   for (const method of ['status', 'end', 'destroy', 'redirect']) res[method] = jest.fn(() => res);
   return res;
 };
+
+test.each([undefined, ''])('no explicit bind host (%p) preserves Node’s default listener', bindHost => {
+  expect(resolveListenTarget({ port: '3003', bindHost })).toBe('3003');
+});
+
+test.each(['127.0.0.1', '::1'])('uses the explicit IP address %s for a normal runtime', bindHost => {
+  expect(resolveListenTarget({ port: '3003', bindHost })).toEqual({ port: '3003', host: bindHost });
+});
+
+test.each(['localhost', 'https://127.0.0.1:3003', ' '])('refuses invalid bind address %p', bindHost => {
+  expect(() => resolveListenTarget({ port: '3003', bindHost })).toThrow(
+    expect.objectContaining({ code: 'BIND_HOST_INVALID' })
+  );
+});
+
+test('restored runtime takes precedence over an explicit bind address', () => {
+  expect(resolveListenTarget({ port: '3003', bindHost: '0.0.0.0', restored: true }))
+    .toEqual({ port: '3003', host: '127.0.0.1' });
+});
 
 test('process binding defaults use the real process without forcing exit', async () => {
   const before = new Map(['SIGTERM', 'SIGINT'].map(signal => [signal, process.listeners(signal)]));

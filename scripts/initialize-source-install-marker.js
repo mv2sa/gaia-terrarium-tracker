@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { validateImagePolicy, imageModeConfig, renderComposeJson } = require('./check-compose-env');
 const { FILE, FRESH_SOURCE, readRaw } = require('../lib/app-data-format-marker-core');
 const { fsyncDirectory } = require('../lib/atomic-write');
+const { openPrivateStagingRoot } = require('../lib/backup-managed-export-staging');
 
 const BINDS = [
   ['notes', '/data/notes'],
@@ -17,6 +18,27 @@ const BINDS = [
   ['evergreen-installation-state', '/data/evergreen-installation-state'],
   ['media-quality-cache', '/data/media-quality-cache']
 ];
+
+const STATE_ROOT = 'evergreen-installation-state';
+const NATIVE_ROOTS = {
+  NOTES_DIR: 'notes',
+  RESIDENT_PROFILE_AUTHORITY_DIR: 'resident-profile-authority',
+  DEMO_NOTES_DIR: 'demo-notes',
+  TIMELAPSE_DIR: 'timelapse',
+  SENSOR_AUTHORITY_DIR: 'sensor-authority',
+  EVERGREEN_INSTALLATION_STATE_DIR: STATE_ROOT,
+  MEDIA_QUALITY_CACHE_DIR: 'media-quality-cache',
+  BACKUP_EXPORT_STAGING_DIR: 'backup-export-staging',
+  BACKUP_RESTORE_STAGING_DIR: 'backup-restore-staging',
+  UPLOAD_STAGING_DIR: 'upload-staging',
+  TMPDIR: 'tmp'
+};
+// Keep the first-start profile closed so unchecked environment overrides cannot
+// point the documented native launch at other state or enable integrations.
+const NATIVE_ENV_KEYS = new Set([
+  ...Object.keys(NATIVE_ROOTS), 'PATH', 'HOME', 'LANG', 'TZ', 'PORT', 'BIND_HOST',
+  'NODE_ENV', 'PI_API_URL', 'TRUST_PROXY', 'LOCAL_AUTH_COOKIE_SECURE'
+]);
 
 function refuse() { throw new Error('Fresh source initialization refused; verify the documented fresh-install prerequisites.'); }
 
@@ -60,9 +82,8 @@ function checkConfiguration(root, config, envContent, uid, gid) {
   }
 }
 
-function inspectRoots(root, uid, gid, allowedTemp) {
-  const data = path.join(root, 'data');
-  const dirs = [data, ...BINDS.map(([name]) => path.join(data, name))];
+function inspectRoots({ data, names }, uid, gid, allowedTemp) {
+  const dirs = [data, ...names.map(name => path.join(data, name))];
   const identities = dirs.map(dir => {
     const stat = fs.lstatSync(dir);
     if (!stat.isDirectory() || stat.isSymbolicLink() || fs.realpathSync(dir) !== dir ||
@@ -71,19 +92,17 @@ function inspectRoots(root, uid, gid, allowedTemp) {
   });
   if (new Set(identities).size !== identities.length) refuse();
   const entries = fs.readdirSync(data).sort();
-  if (entries.join('\0') !== BINDS.map(([name]) => name).sort().join('\0')) refuse();
-  for (const [name] of BINDS) {
+  if (entries.join('\0') !== [...names].sort().join('\0')) refuse();
+  for (const name of names) {
     const entriesInDir = fs.readdirSync(path.join(data, name));
-    if (name === 'evergreen-installation-state' && allowedTemp) {
+    if (name === STATE_ROOT && allowedTemp) {
       if (entriesInDir.length !== 1 || entriesInDir[0] !== allowedTemp) refuse();
     } else if (entriesInDir.length) refuse();
   }
   return identities;
 }
 
-function run({ argv = [], cwd = path.resolve(__dirname, '..'), execFile,
-  environment = process.env, uid = process.getuid(), gid = process.getgid(), now = () => new Date() } = {}) {
-  if (argv.length !== 1 || argv[0] !== '--apply') refuse();
+function composeLayout({ cwd, execFile, environment, uid, gid }) {
   const root = path.resolve(cwd);
   if (fs.realpathSync(root) !== root || !fs.lstatSync(root).isDirectory()) refuse();
   if (Object.keys(environment).some(key => key.startsWith('COMPOSE_'))) refuse();
@@ -97,8 +116,27 @@ function run({ argv = [], cwd = path.resolve(__dirname, '..'), execFile,
   // Match the file discovery used by the documented preflight and deploy:app.
   const rendered = renderComposeJson({ cwd: root, execFile, environment });
   checkConfiguration(root, JSON.parse(rendered), envContent, uid, gid);
-  const identities = inspectRoots(root, uid, gid);
-  const state = path.join(root, 'data', 'evergreen-installation-state');
+  return { data: path.join(root, 'data'), names: BINDS.map(([name]) => name) };
+}
+
+function nativeLayout(environment, uid, gid) {
+  if (!uid || !gid || Object.keys(environment).some(key => !NATIVE_ENV_KEYS.has(key))) refuse();
+  if (environment.PI_API_URL || (environment.NODE_ENV !== undefined && environment.NODE_ENV !== 'production')) refuse();
+  if (!environment.NOTES_DIR || !path.isAbsolute(environment.NOTES_DIR)) refuse();
+  const data = path.dirname(environment.NOTES_DIR);
+  for (const [key, name] of Object.entries(NATIVE_ROOTS)) {
+    if (environment[key] !== path.join(data, name)) refuse();
+  }
+  // Startup opens this staging root through Linux directory descriptors and
+  // verifies every ancestor. Check the same boundary before publishing.
+  const { fd } = openPrivateStagingRoot(fs, path, environment.BACKUP_EXPORT_STAGING_DIR, false);
+  fs.closeSync(fd);
+  return { data, names: Object.values(NATIVE_ROOTS) };
+}
+
+function publishMarker(layout, uid, gid, now) {
+  const identities = inspectRoots(layout, uid, gid);
+  const state = path.join(layout.data, STATE_ROOT);
   const tempName = `.fresh-source-${crypto.randomBytes(16).toString('hex')}.tmp`;
   const temp = path.join(state, tempName);
   const bytes = Buffer.from(`${JSON.stringify({ schema_version: 1, app_data_format_version: 2,
@@ -117,7 +155,7 @@ function run({ argv = [], cwd = path.resolve(__dirname, '..'), execFile,
       fs.writeFileSync(fd, bytes);
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
-    if (inspectRoots(root, uid, gid, tempName).some((id, i) => id !== identities[i])) refuse();
+    if (inspectRoots(layout, uid, gid, tempName).some((id, i) => id !== identities[i])) refuse();
     const tempStat = fs.lstatSync(temp);
     if (!tempStat.isFile() || tempStat.nlink !== 1 || `${tempStat.dev}:${tempStat.ino}` !== tempIdentity) refuse();
     fs.linkSync(temp, path.join(state, FILE));
@@ -138,6 +176,16 @@ function run({ argv = [], cwd = path.resolve(__dirname, '..'), execFile,
   }
 }
 
+function run({ argv = [], cwd = path.resolve(__dirname, '..'), execFile,
+  environment = process.env, uid = process.getuid(), gid = process.getgid(), now = () => new Date() } = {}) {
+  const native = argv.length === 2 && argv.includes('--native') && argv.includes('--apply');
+  if (!native && (argv.length !== 1 || argv[0] !== '--apply')) refuse();
+  const layout = native
+    ? nativeLayout(environment, uid, gid)
+    : composeLayout({ cwd, execFile, environment, uid, gid });
+  return publishMarker(layout, uid, gid, now);
+}
+
 if (require.main === module) {
   try {
     run({ argv: process.argv.slice(2) });
@@ -148,4 +196,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { BINDS, checkConfiguration, inspectRoots, run };
+module.exports = { BINDS, run };

@@ -4,10 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const net = require('net');
-const { spawn, spawnSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { once } = require('events');
 const Database = require('better-sqlite3');
+const { unusedPort, launchServer, stopServer, assertLoopbackListener } = require('./helpers/gaia-http-process');
 
 const engineDir = process.env.BW_C20_TEST_ENGINE_DIR;
 const nativeTest = engineDir ? test : test.skip;
@@ -68,80 +68,6 @@ function sourceExpectations(roots) {
       mtimeMs: fs.statSync(mediaFile).mtimeMs, terrariumId: cameraOwner.id
     }
   };
-}
-
-async function unusedPort() {
-  const server = net.createServer();
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return port;
-}
-
-async function launchServer(env, session = null) {
-  const options = {
-    cwd: path.resolve(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe']
-  };
-  const script = path.resolve(__dirname, '../server.js');
-  const child = session ? session.launchWriter('server', [script], options) : spawn(process.execPath, [script], options);
-  let outputBytes = 0;
-  let tail = '';
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('Real Gaia startup timed out')), 15000);
-    function finish(error) {
-      clearTimeout(timer);
-      child.removeListener('exit', exited);
-      child.removeListener('error', failed);
-      child.stdout.removeListener('data', data);
-      child.stderr.removeListener('data', data);
-      if (error) {
-        child.stdout.resume();
-        child.stderr.resume();
-        const closed = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, 'close');
-        child.kill('SIGKILL');
-        closed.then(() => reject(error), () => reject(error));
-      } else resolve();
-    }
-    function exited(code) {
-      finish(Object.assign(new Error(`Real Gaia exited before readiness (${code})`), { exitCode: code }));
-    }
-    function failed() { finish(new Error('Real Gaia process could not start')); }
-    function data(bytes) {
-      outputBytes += bytes.length;
-      if (outputBytes > 65536) return finish(new Error('Real Gaia startup output exceeded its bound'));
-      tail = (tail + bytes.toString()).slice(-4096);
-      if (tail.includes(`listening on port ${env.PORT}`)) finish();
-    }
-    child.once('exit', exited);
-    child.once('error', failed);
-    child.stdout.on('data', data);
-    child.stderr.on('data', data);
-  });
-  child.stdout.resume();
-  child.stderr.resume();
-  return child;
-}
-
-async function stopServer(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const closed = once(child, 'close');
-  const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
-  child.kill('SIGTERM');
-  try { await closed; } finally { clearTimeout(timer); }
-}
-
-function assertLoopbackListener(child, port) {
-  const portHex = Number(port).toString(16).toUpperCase().padStart(4, '0');
-  const addresses = [];
-  for (const table of ['tcp', 'tcp6']) {
-    const rows = fs.readFileSync(`/proc/${child.pid}/net/${table}`, 'utf8').trim().split('\n').slice(1);
-    for (const row of rows) {
-      const fields = row.trim().split(/\s+/);
-      const [address, localPort] = fields[1].split(':');
-      if (localPort === portHex && fields[3] === '0A') addresses.push(address);
-    }
-  }
-  expect(addresses).toEqual(['0100007F']);
 }
 
 nativeTest('native manual recovery serves real authenticated Gaia with source and capture roots absent, including restart', async () => {
@@ -230,7 +156,7 @@ nativeTest('native manual recovery serves real authenticated Gaia with source an
       expect(code).toBe(0);
     }
     await writeReport('create');
-    sourceChild = await launchServer(sourceEnv, fixture.session);
+    ({ child: sourceChild } = await launchServer(sourceEnv, fixture.session));
     await expect(service.capture({ session: fixture.session, paths: fixture.roots, repos }))
       .rejects.toMatchObject({ code: 'SOURCE_LEASE_BUSY' });
     await stopServer(sourceChild);
@@ -275,7 +201,7 @@ nativeTest('native manual recovery serves real authenticated Gaia with source an
     outbound.length = 0;
     const env = {
       PATH: process.env.PATH || '/usr/bin:/bin', HOME: runtimeWork, TMPDIR: runtimeWork, LANG: 'C.UTF-8', TZ: 'Etc/UTC',
-      PORT: String(await unusedPort()), GAIA_RESTORED_JOB: jobPath,
+      PORT: String(await unusedPort()), BIND_HOST: '0.0.0.0', GAIA_RESTORED_JOB: jobPath,
       NOTES_DIR: restoredPaths.notesDir, RESIDENT_PROFILE_AUTHORITY_DIR: restoredPaths.profileDir,
       TIMELAPSE_DIR: restoredPaths.timelapseDir, SENSOR_AUTHORITY_DIR: restoredPaths.authorityDir,
       EVERGREEN_INSTALLATION_STATE_DIR: restoredPaths.installationStateDir,
@@ -345,7 +271,7 @@ nativeTest('native manual recovery serves real authenticated Gaia with source an
       expect(live.status).toBe(503);
       expect(outbound).toEqual([]);
     }
-    child = await launchServer(env);
+    ({ child } = await launchServer(env));
     assertLoopbackListener(child, env.PORT);
     expect((await call('/api/baseline', { authenticated: false })).status).toBe(401);
     expect((await json('/api/auth/status', { authenticated: false })).configured).toBe(false);
@@ -367,7 +293,7 @@ nativeTest('native manual recovery serves real authenticated Gaia with source an
     await assertRecoveredHttp();
     await stopServer(child);
     child = null;
-    child = await launchServer(env);
+    ({ child } = await launchServer(env));
     assertLoopbackListener(child, env.PORT);
     // Ordinary bootstrap can recreate a token file; it must not reopen first-owner setup.
     expect((await json('/api/auth/status', { authenticated: false })).configured).toBe(true);

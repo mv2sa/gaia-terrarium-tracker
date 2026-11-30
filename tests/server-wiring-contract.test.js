@@ -133,7 +133,7 @@ test('server source preserves lifecycle construction, injection, and fail-stop s
     'await baselineActivation.verify();',
     'await recoverFeedbackBeforeStartup(',
     'startSchedulers({ runtime, cron',
-    'runtimeProcess.listen(app, PORT'
+    'runtimeProcess.listen(app,'
   ].map(token => source.indexOf(token));
   expect(order.every(index => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((a, b) => a - b));

@@ -1,7 +1,7 @@
 'use strict';
 
 const { createRuntimeLifecycle } = require('./lib/runtime-lifecycle');
-const { createRuntimeProcess } = require('./lib/runtime-process');
+const { createRuntimeProcess, resolveListenTarget } = require('./lib/runtime-process');
 const runtimeLifecycle = createRuntimeLifecycle();
 const runtimeProcess = require.main === module ? createRuntimeProcess({ runtimeLifecycle }) : null;
 
@@ -422,8 +422,9 @@ const { app, runtime } = createHttpRuntime({ runtimeConstants, runtimeLifecycle,
   restoredInstallationGate: restoredContext?.restoredGate });
 app.__baselineActivation = baselineActivation;
 
-const PORT = process.env.PORT || 3003;
 if (require.main === module) {
+  const PORT = process.env.PORT || 3003;
+  const listenTarget = resolveListenTarget({ port: PORT, bindHost: process.env.BIND_HOST, restored: restoredContext?.enabled });
   void runtimeProcess.start(async () => {
     if (!restoredContext?.enabled) {
       if (!TERRARIUM_HELPERS_ONLY) {
@@ -461,7 +462,8 @@ if (require.main === module) {
       writeSensorLogAtomic, sensorHistorySource: SENSOR_HISTORY_SOURCE,
       sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
       demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
-    runtimeProcess.listen(app, PORT && restoredContext?.enabled ? { port: PORT, host: '127.0.0.1' } : PORT, () => console.log(`Gaia Terrarium Tracker Backend listening on port ${PORT}`));
+    const listener = runtimeProcess.listen(app, listenTarget, () =>
+      console.log(`Gaia Terrarium Tracker Backend listening on port ${listener.address()?.port ?? PORT}`));
   });
 }
 

@@ -1,7 +1,7 @@
 # Install guide
 
-This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors
-are optional; a first install can run in manual/app-only mode. Deterministic Reports need no AI
+This guide covers Docker Compose and a [native Linux manual-only install](#native-linux-manual-only-install).
+Camera and external sensors are optional. Deterministic Reports need no AI
 provider or credentials. Optional Keeper AI is off by default. To use it, choose Google or OpenAI,
 pass the report test, then explicitly enable Keeper AI. Gaia never switches providers automatically.
 
@@ -169,6 +169,111 @@ Use a browser in the same time zone as the installation (`TZ` in `.env`, `Etc/UT
    synthetic checkout's `.env`, its `data/` directories, and the downloaded synthetic report after
    checking their identity and ownership. Do not delete an existing installation's files or prune
    shared Docker state. Container `/tmp` staging is disposable; no durable backup is implied.
+
+## Native Linux manual-only install
+
+Use a fresh source checkout on Linux with Node.js 22, npm, Bash, and a dedicated unprivileged
+Linux account. npm needs network access to install the locked production dependencies. If npm
+builds a native dependency from source, install Python 3, make, and a C++ toolchain. The manual
+workflow below needs neither Docker nor the optional camera, sensor, and image-processing tools.
+
+From the source checkout, install the runtime dependencies:
+
+```bash
+HUSKY=0 npm ci --omit=dev
+```
+
+Create a fresh private state tree and a separate configuration file. Stop if either path already
+exists. Use the same account to initialize and run Gaia, with exclusive access to these directories
+through first startup. The initializer requires each root and the state parent to be canonical,
+distinct, mode `0700`, and owned by the running user and group. Each root must be empty. Choose a
+state location under directories owned by the running user or root and protected from group and
+other writes.
+
+```bash
+gaia_state=$(realpath -m -- "$HOME/.local/share/gaia-terrarium")
+gaia_config="$HOME/.config/gaia-terrarium.env"
+(
+  umask 077
+  set -C
+  test ! -e "$gaia_config" && test ! -L "$gaia_config" &&
+    mkdir -p -- "$(dirname -- "$gaia_state")" "$(dirname -- "$gaia_config")" &&
+    mkdir -- "$gaia_state" &&
+    cd "$gaia_state" &&
+    mkdir notes resident-profile-authority demo-notes timelapse sensor-authority \
+      evergreen-installation-state media-quality-cache backup-export-staging \
+      backup-restore-staging upload-staging tmp &&
+    cat > "$gaia_config" <<EOF
+NODE_ENV=production
+TZ=Etc/UTC
+PORT=3003
+BIND_HOST=127.0.0.1
+PI_API_URL=
+NOTES_DIR="$gaia_state/notes"
+RESIDENT_PROFILE_AUTHORITY_DIR="$gaia_state/resident-profile-authority"
+DEMO_NOTES_DIR="$gaia_state/demo-notes"
+TIMELAPSE_DIR="$gaia_state/timelapse"
+SENSOR_AUTHORITY_DIR="$gaia_state/sensor-authority"
+EVERGREEN_INSTALLATION_STATE_DIR="$gaia_state/evergreen-installation-state"
+MEDIA_QUALITY_CACHE_DIR="$gaia_state/media-quality-cache"
+BACKUP_EXPORT_STAGING_DIR="$gaia_state/backup-export-staging"
+BACKUP_RESTORE_STAGING_DIR="$gaia_state/backup-restore-staging"
+UPLOAD_STAGING_DIR="$gaia_state/upload-staging"
+TMPDIR="$gaia_state/tmp"
+EOF
+)
+```
+
+From the checkout, initialize once and then start Gaia. These commands use the same configuration
+file and a clean environment so existing shell exports cannot redirect storage or enable integrations.
+
+```bash
+gaia_config="$HOME/.config/gaia-terrarium.env"
+env -i PATH="$PATH" HOME="$HOME" node --env-file="$gaia_config" \
+  scripts/initialize-source-install-marker.js --native --apply &&
+  (umask 077; env -i PATH="$PATH" HOME="$HOME" node --env-file="$gaia_config" server.js)
+```
+
+The initializer writes `evergreen-installation-state/app-data-format.json` with mode `0600` and
+format-2 fresh-install provenance. A refusal means stop and inspect the installation paths. Never
+use this command to repair or replace a marker or initialize populated state.
+
+### Native first Owner setup
+
+On the Gaia host, open `http://127.0.0.1:3003`. When the setup screen prompts for the token, read it
+from a private, unrecorded terminal. The command writes directly to your terminal so it stays out
+of redirected output and service logs.
+
+```bash
+cat -- "$HOME/.local/share/gaia-terrarium/notes/setup-token.txt" > /dev/tty
+```
+
+Create the Owner account with an email, username, and a password of at least 12 characters.
+Create an enclosure with **Has camera** and **Has sensors** off. Stop Gaia with Ctrl+C and restart
+with only the foreground command below. Sign in and confirm the enclosure still appears.
+
+```bash
+gaia_config="$HOME/.config/gaia-terrarium.env"
+(umask 077; env -i PATH="$PATH" HOME="$HOME" node --env-file="$gaia_config" server.js)
+```
+
+### Native Tailscale Serve (optional)
+
+`BIND_HOST` accepts an IPv4 or IPv6 address. If unset or empty, Gaia uses Node's default wildcard
+listener. Restored instances always bind to IPv4 loopback. Compose host publication uses
+`TERRARIUM_HOST_BIND`.
+
+Keep `BIND_HOST=127.0.0.1` in the native configuration file. Add `TRUST_PROXY=loopback` and
+`LOCAL_AUTH_COOKIE_SECURE=1`, then restart Gaia. Enable HTTPS certificates for the tailnet and
+forward the private HTTPS endpoint to Gaia. [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
+
+```bash
+tailscale serve --bg --https=3443 http://127.0.0.1:3003
+ss -ltn 'sport = :3003'
+```
+
+Confirm that Gaia's local listener is only `127.0.0.1:3003`. Sign in from a tailnet device at
+`https://<host>.<tailnet>.ts.net:3443` using the URL printed by Tailscale Serve.
 
 ## Data locations
 
@@ -394,7 +499,8 @@ Treat the token like a local admin recovery secret. Do not paste it into logs, s
 ### Recover a forgotten Local Auth password
 
 1. Open `/recover` from the same LAN/Tailscale installation.
-2. Read the current setup token with the host command above.
+2. Read the current setup token with the host command above or the
+   [native token command](#native-first-owner-setup).
 3. Enter the Owner email or username, a new password of at least 12 characters, and confirmation.
 4. After success, sign in again. Recovery signs out every existing session for that account and
    atomically replaces `setup-token.txt`; reread the file before any future recovery.

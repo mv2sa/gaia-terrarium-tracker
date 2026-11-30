@@ -298,7 +298,7 @@ test('activation through the retained strict registry treats absence as a fresh 
 test('server source places verification before recovery, schedulers, and listen', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const verification = 'await baselineActivation.verify()';
-  for (const subsequent of ['await recoverFeedbackBeforeStartup', 'startSchedulers({', 'runtimeProcess.listen(app, PORT']) {
+  for (const subsequent of ['await recoverFeedbackBeforeStartup', 'startSchedulers({', 'runtimeProcess.listen(app,']) {
     expect(source).toContain(verification);
     expect(source).toContain(subsequent);
     expect(source.indexOf(verification)).toBeLessThan(source.indexOf(subsequent));

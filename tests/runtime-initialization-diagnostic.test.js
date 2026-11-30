@@ -32,6 +32,7 @@ describe('runtime-initialization-diagnostic', () => {
       ['ENOSPC', 'resource-limit'],
       ['ENOMEM', 'resource-limit'],
       ['ENOENT', 'filesystem'],
+      ['BIND_HOST_INVALID', 'configuration'],
       ['NOTES_DIR_REQUIRED', 'configuration'],
       ['SENSOR_HISTORY_SOURCE_INVALID', 'configuration'],
       ['PROFILE_AUTHORITY_UNAVAILABLE', 'configuration'],

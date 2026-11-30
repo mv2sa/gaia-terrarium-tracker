@@ -22,11 +22,10 @@ evidence for keeper review, not animal-health conclusions. [Safety and confidenc
 
 ## Quick start
 
-For a manual-only first install, use a disposable Linux host on a trusted private network with Docker
-Engine, the Compose v2 plugin (2.24.0 or later), Node.js 22, and npm. Building requires access to
-public image and package sources. Follow the [install guide](docs/install.md) for private configuration,
-guarded startup, and a synthetic rehearsal. See [hardware](docs/hardware/README.md) for optional
-sensors and cameras, or [troubleshooting](docs/troubleshooting/README.md) for help.
+Start on a trusted private network with [Docker Compose](docs/install.md#prerequisites) or use the
+[native Linux manual-only install](docs/install.md#native-linux-manual-only-install) with Node.js 22
+and npm. See [hardware](docs/hardware/README.md) for optional sensors and cameras, or
+[troubleshooting](docs/troubleshooting/README.md) for help.
 
 ## Architecture & documentation
 
