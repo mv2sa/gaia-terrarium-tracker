@@ -35,7 +35,7 @@ function developmentComposeConfig(overrides = {}) {
         pull_policy: 'build',
         build: { target: 'development' },
         user: '0:0',
-        environment: {},
+        environment: { PORT: '3003' },
         healthcheck: {
           test: ['CMD', 'node', '-e', 'const p=process.env.PORT||3003;get(`http://127.0.0.1:${p}/api/version`)']
         },
@@ -264,7 +264,7 @@ describe('Compose environment preflight', () => {
   test('renders Compose and accepts a matching configured Pi URL', () => {
     const execFile = jest.fn(() => JSON.stringify({
       ...developmentComposeConfig({
-        environment: { PI_API_URL: 'http://pi:8080' }
+        environment: { PORT: '3003', PI_API_URL: 'http://pi:8080' }
       })
     }));
     const logger = { log: jest.fn() };
@@ -416,7 +416,7 @@ describe('Compose environment preflight', () => {
       cwd: '/repo',
       existsSync: () => true,
       readFileSync: () => 'TERRARIUM_HOST_BIND=127.0.0.1\nPORT=3004\n',
-      execFile: () => JSON.stringify(developmentComposeConfig({ ports })),
+      execFile: () => JSON.stringify(developmentComposeConfig({ ports, environment: { PORT: '3004' } })),
       logger: { log: jest.fn() }
     });
 
@@ -432,6 +432,44 @@ describe('Compose environment preflight', () => {
       ['wrong protocol', [{ ...loopbackPort, protocol: 'udp' }]]
     ])('rejects a %s mapping', (_description, ports) => {
       expect(() => runPreflight(ports)).toThrow('TERRARIUM_HOST_BIND requires exactly one TCP mapping');
+    });
+  });
+
+  describe('rendered app port safety', () => {
+    const message = 'Compose preflight failed: rendered app PORT must be a decimal port from 1 to 65535.';
+    const runModel = (environment, ports) => run({
+      cwd: '/repo',
+      existsSync: () => true,
+      readFileSync: () => 'PORT=3003\n',
+      execFile: () => JSON.stringify(developmentComposeConfig({ environment, ports })),
+      logger: { log: jest.fn() }
+    });
+
+    test.each([undefined, null, '', '3003-3003', '3003-3004', '3x', ' 3003', '3003\n', '٣٠٠٣', '0', '65536', 3003])(
+      'rejects invalid rendered PORT %p without echoing it', port => {
+        try {
+          runModel({ PORT: port }, []);
+          throw new Error('Expected PORT refusal');
+        } catch (error) {
+          expect(error.message).toBe(message);
+        }
+      }
+    );
+
+    test.each(['1', '65535', '03003'])('accepts scalar rendered PORT %s without publication', port => {
+      expect(() => runModel({ PORT: port }, [])).not.toThrow();
+    });
+
+    test('accepts a single custom published port and host address', () => {
+      expect(() => runModel({ PORT: '3003' }, [
+        { target: 3003, published: '8080', host_ip: '127.0.0.1', protocol: 'tcp' }
+      ])).not.toThrow();
+    });
+
+    test('rejects extra mappings even when the rendered PORT is valid', () => {
+      expect(() => runModel({ PORT: '3003' }, [
+        { target: 3003, published: '3003' }, { target: 3003, published: '8080' }
+      ])).toThrow('Compose preflight failed: non-internal runtime must not publish multiple app ports.');
     });
   });
 

@@ -29,15 +29,37 @@ describe('Compose host readiness', () => {
     fsImpl.realpathSync = () => '/usr/local/bin/docker';
     expect(() => checkDockerClient(fsImpl)).toThrow('/usr/bin/docker');
   });
-  it('renders the default empty host IP using only isolated system configuration', () => {
-    const run = jest.fn(() => '{"services":{"probe":{"image":"busybox"}}}');
+  const model = () => ({ services: {
+    default: { image: 'busybox', ports: [{ target: 3003, published: '3003', protocol: 'tcp', mode: 'ingress' }] },
+    loopback: { image: 'busybox', ports: [{ target: 3003, published: '3003', protocol: 'tcp', mode: 'ingress', host_ip: '127.0.0.1' }] }
+  } });
+  it('renders default and loopback port bindings using only isolated system configuration', () => {
+    const run = jest.fn(() => JSON.stringify(model()));
     checkComposeRender({ fsImpl: hostFiles(), run });
-    expect(run).toHaveBeenCalledWith('/usr/bin/docker', expect.arrayContaining(['compose', 'config', '/dev/null']), {
-      cwd: '/', env: { HOME: '/nonexistent', PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-      input: expect.stringContaining('host_ip: ""'), stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 65536
+    expect(run).toHaveBeenCalledWith('/usr/bin/docker', ['compose', '--project-name', 'gaia-readiness',
+      '--project-directory', '/', '--env-file', '/dev/null', '-f', '-', 'config', '--format', 'json'], {
+      cwd: '/', env: { HOME: '/nonexistent', PATH: '/usr/bin:/bin', LC_ALL: 'C', GAIA_PROBE_BIND: '127.0.0.1' },
+      input: expect.stringContaining('${GAIA_PROBE_UNSET:+[${GAIA_PROBE_UNSET:-}]:}${GAIA_PROBE_PORT:-3003}:${GAIA_PROBE_PORT:-3003}'),
+      stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 65536
     });
-    run.mockReturnValue('{}');
-    expect(() => checkComposeRender({ fsImpl: hostFiles(), run })).toThrow('system-wide');
+    expect(run.mock.calls[0][2].input).toContain('${GAIA_PROBE_BIND:+[${GAIA_PROBE_BIND:-}]:}${GAIA_PROBE_PORT:-3003}:${GAIA_PROBE_PORT:-3003}');
+  });
+  it.each([
+    ['missing service', m => { delete m.services.default; }],
+    ['missing image', m => { delete m.services.default.image; }],
+    ['wrong image', m => { m.services.loopback.image = 'other'; }],
+    ['missing ports', m => { delete m.services.loopback.ports; }],
+    ['extra mapping', m => { m.services.default.ports.push({}); }],
+    ['default host IP', m => { m.services.default.ports[0].host_ip = ''; }],
+    ['wrong loopback', m => { m.services.loopback.ports[0].host_ip = '0.0.0.0'; }],
+    ['wrong target', m => { m.services.default.ports[0].target = 3004; }],
+    ['wrong published port', m => { m.services.loopback.ports[0].published = '3004'; }],
+    ['wrong protocol', m => { m.services.default.ports[0].protocol = 'udp'; }],
+    ['wrong mode', m => { m.services.loopback.ports[0].mode = 'host'; }]
+  ])('rejects %s in the rendered model', (_label, mutate) => {
+    const result = model();
+    mutate(result);
+    expect(() => checkComposeRender({ fsImpl: hostFiles(), run: () => JSON.stringify(result) })).toThrow('system-wide');
   });
 });
 

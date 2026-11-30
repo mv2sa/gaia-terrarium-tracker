@@ -8,14 +8,16 @@ const { execute } = require('./toolset-profile');
 const DOCKER = '/usr/bin/docker';
 const EMPTY_HOME = '/nonexistent';
 const DOCKER_ACTION = 'Install the root-owned Docker CLI as a regular executable at /usr/bin/docker.';
-const COMPOSE_ACTION = 'Install a trusted system-wide Docker Compose CLI plugin that can render an empty host IP with an isolated home and without a daemon. See docs/operations/delivery-fresh-host.md.';
+const COMPOSE_ACTION = 'Install a trusted system-wide Docker Compose CLI plugin that can render the default and loopback port bindings with an isolated home and without a daemon. See docs/operations/delivery-fresh-host.md.';
 const PROBE = `services:
-  probe:
+  default:
     image: busybox
     ports:
-      - target: 80
-        published: "8080"
-        host_ip: ""
+      - "\${GAIA_PROBE_UNSET:+[\${GAIA_PROBE_UNSET:-}]:}\${GAIA_PROBE_PORT:-3003}:\${GAIA_PROBE_PORT:-3003}"
+  loopback:
+    image: busybox
+    ports:
+      - "\${GAIA_PROBE_BIND:+[\${GAIA_PROBE_BIND:-}]:}\${GAIA_PROBE_PORT:-3003}:\${GAIA_PROBE_PORT:-3003}"
 `;
 
 function checkDockerClient(io = fs) {
@@ -36,13 +38,22 @@ function checkComposeRender({ fsImpl: io = fs, run = execute } = {}) {
   const rendered = JSON.parse(run(DOCKER, ['compose', '--project-name', 'gaia-readiness',
     '--project-directory', '/', '--env-file', '/dev/null', '-f', '-', 'config', '--format', 'json'], {
     cwd: '/',
-    env: { HOME: EMPTY_HOME, PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+    env: { HOME: EMPTY_HOME, PATH: '/usr/bin:/bin', LC_ALL: 'C', GAIA_PROBE_BIND: '127.0.0.1' },
     input: PROBE,
     stdio: ['pipe', 'pipe', 'pipe'],
     timeout: 10000,
     maxBuffer: 65536
   }));
-  if (rendered?.services?.probe?.image !== 'busybox') throw new Error(COMPOSE_ACTION);
+  const validPort = (service, host) => {
+    const model = rendered?.services?.[service];
+    if (model?.image !== 'busybox') return false;
+    const ports = model.ports;
+    if (!Array.isArray(ports) || ports.length !== 1) return false;
+    const port = ports[0];
+    return port && port.target === 3003 && port.published === '3003' && port.protocol === 'tcp' && port.mode === 'ingress' &&
+      (host === undefined ? !Object.hasOwn(port, 'host_ip') : port.host_ip === host);
+  };
+  if (!validPort('default') || !validPort('loopback', '127.0.0.1')) throw new Error(COMPOSE_ACTION);
 }
 
 function assertComposeReadiness() {

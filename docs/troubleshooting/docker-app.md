@@ -80,7 +80,7 @@ Do not remove the MTU setting unless your private network path has been tested.
 An internal installation must deploy with the preflight and both Compose files:
 
 ```bash
-npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml
+npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml &&
 docker compose -f docker-compose.yml -f docker-compose.internal.yml up -d --no-build app
 ```
 

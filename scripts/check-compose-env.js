@@ -176,6 +176,13 @@ function validateVersionHealthcheck(composeConfig) {
   }
 }
 
+function validateRenderedPort(composeConfig) {
+  const port = composeConfig?.services?.app?.environment?.PORT;
+  if (typeof port !== 'string' || !port || /[^0-9]/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw new Error('Compose preflight failed: rendered app PORT must be a decimal port from 1 to 65535.');
+  }
+}
+
 function validateHostBinding(envContent, composeConfig) {
   const hostBind = parseEnvValue(envContent, 'TERRARIUM_HOST_BIND');
   if (!hostBind) return;
@@ -520,7 +527,11 @@ function run({
   validatePiApiUrl(expected, composeConfig);
   const imageMode = validateImagePolicy(envContent, composeConfig);
   validateVersionHealthcheck(composeConfig);
+  validateRenderedPort(composeConfig);
   validateHostBinding(envContent, composeConfig);
+  if (imageMode !== 'internal' && (composeConfig.services.app.ports || []).length > 1) {
+    throw new Error('Compose preflight failed: non-internal runtime must not publish multiple app ports.');
+  }
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
   if (imageMode === 'internal') {

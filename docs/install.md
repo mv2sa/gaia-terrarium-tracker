@@ -40,7 +40,7 @@ Edit `.env` and review at least:
 
 | Setting | Default | What to do |
 | --- | --- | --- |
-| `PORT` | `3003` | Change only if another local service already uses the port. |
+| `PORT` | `3003` | A single port number, not a range. Change only if another local service already uses the port. |
 | `TERRARIUM_HOST_BIND` | unset | Set to `127.0.0.1` for a Tailscale-only install. Leave unset for trusted LAN access. |
 | `TZ` | `Etc/UTC` | Set to your local timezone, for example `America/New_York`. |
 | `TERRARIUM_UID` / `TERRARIUM_GID` | `0` / `0` | For this disposable Linux rehearsal, set your numeric IDs from `id -u` and `id -g` and set both staging paths below. Matching the host IDs alone is insufficient. |
@@ -546,7 +546,7 @@ A maintainer-controlled internal installation deploys from the checkout with bot
 after the purpose-built preflight:
 
 ```bash
-npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml
+npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml &&
 docker compose -f docker-compose.yml -f docker-compose.internal.yml up -d --no-build app
 ```
 
@@ -567,7 +567,7 @@ profile; see the [backup and storage (Blue Whale) tracker](projects/project-blue
 for its sanitized receipt.
 
 ```bash
-npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml --compose-file docker-compose.sensor-recovery.yml
+npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml --compose-file docker-compose.sensor-recovery.yml &&
 docker compose -f docker-compose.yml -f docker-compose.internal.yml -f docker-compose.sensor-recovery.yml up -d --no-build --no-deps app
 ```
 

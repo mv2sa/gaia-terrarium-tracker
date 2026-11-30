@@ -39,27 +39,14 @@ root-owned regular `/usr/bin/docker` executable.
 sudo apt-get install --no-install-recommends docker-ce-cli
 ```
 
-Install the verified [Compose v2.24.0 release](https://github.com/docker/compose/releases/tag/v2.24.0)
-as a root-owned system-wide plugin for delivery validation. This version renders the repository's
-default port binding, which specifies an empty `host_ip`. The gate renders configuration with an
-isolated home and requires no daemon, Docker group membership, registry access, or container.
+Install the Docker Compose CLI plugin as a root-owned system-wide plugin for delivery validation:
 
 ```sh
-(
-  set -eu
-  compose_dir=$(mktemp -d)
-  trap 'rm -rf -- "$compose_dir"' EXIT
-  cd "$compose_dir"
-  curl -fLsS -o docker-compose-linux-x86_64 \
-    https://github.com/docker/compose/releases/download/v2.24.0/docker-compose-linux-x86_64
-  printf '%s  %s\n' \
-    43fb39c0bc24ac796123935032eddcfb57a7acd9216badeb10714c986ea1e090 \
-    docker-compose-linux-x86_64 | sha256sum --check
-  sudo install -d -m 0755 /usr/local/lib/docker/cli-plugins
-  sudo install -o root -g root -m 0755 docker-compose-linux-x86_64 \
-    /usr/local/lib/docker/cli-plugins/docker-compose
-)
+sudo apt-get install --no-install-recommends docker-compose-plugin
 ```
+
+The gate checks that the plugin renders both the default and loopback port bindings with an
+isolated home. It requires no daemon, Docker group membership, registry access, or container.
 
 ## 2. Create a safe checkout and scratch directory
 
