@@ -145,8 +145,11 @@ test('exercises a real 30-day V10 server-history report with a pre-POST independ
     expect(sensorsService.historySource).toBe('server');
 
     const store = createReportLatestStore({ fs, path, notesDir: root, dateFactory: () => new Date() });
+    const activeReportProgress = new Map();
+    const publishedProgress = jest.spyOn(activeReportProgress, 'set');
     const { service } = createService(root, {
       sensorsService,
+      activeReportProgress,
       reportLatestStore: store,
       dateFactory: () => new Date(),
       resolveRegisteredReportScope: id => id === TERRARIUM_ID ? { id, kind: 'enclosure' } : null,
@@ -198,6 +201,10 @@ test('exercises a real 30-day V10 server-history report with a pre-POST independ
     const successfulProgressRequests = measuredRequests.filter(sample => sample.statusCode === 200 && sample.valid === true && !sample.error);
     const maximumSuccessfulProgressRequestMs = Math.max(0, ...successfulProgressRequests.map(sample => sample.requestMs));
     const phases = [...new Set(currentReceipts.map(sample => sample.stage).filter(Boolean))];
+    const producerPhases = [...new Set(publishedProgress.mock.calls
+      .map(([, entry]) => entry)
+      .filter(entry => entry.reportId === OBSERVED_REPORT_ID && entry.stage)
+      .map(entry => entry.stage))];
     const cursorReceipts = currentReceipts.filter(sample => sample.stage === 'acquisition' && sample.cursorDate);
     const firstReceiptMs = currentReceipts[0]?.postMs ?? null;
     const profile = {
@@ -225,6 +232,7 @@ test('exercises a real 30-day V10 server-history report with a pre-POST independ
       firstCurrentReceiptMs: firstReceiptMs,
       maximumCurrentReceiptGapMs: Number(maximumReceiptGapMs.toFixed(1)),
       currentPhases: phases,
+      producerPhases,
       cursorSamples: cursorReceipts.length,
       savedReportBytes: Buffer.byteLength(postBody.report?.markdown || ''),
       reportPeriodDays: postBody.report?.period?.timeframe,
@@ -269,7 +277,10 @@ test('exercises a real 30-day V10 server-history report with a pre-POST independ
     expect(currentReceipts.length).toBeGreaterThan(1);
     expect(cursorReceipts.length).toBeGreaterThan(0);
     expect(phases).toContain('acquisition');
-    expect(phases).toContain('calculation');
+    // HTTP polling can miss a short-lived checkpoint between requests. Verify
+    // phase publication directly and retain the independent HTTP liveness checks.
+    expect(producerPhases).toContain('calculation');
+    expect(phases.every(phase => producerPhases.includes(phase))).toBe(true);
     expect(currentPercentages.length).toBeGreaterThan(1);
     expect(currentPercentages.every((pct, index) => index === 0 || pct >= currentPercentages[index - 1])).toBe(true);
     expect(currentPercentages.every(pct => pct >= 0 && pct < 100)).toBe(true);

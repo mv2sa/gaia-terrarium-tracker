@@ -85,6 +85,31 @@ function checkNodeModulesFreshness({ stagesToRun, existsSyncImpl, statSyncImpl, 
   return [];
 }
 
+function checkNodePermissions({ stagesToRun, root, existsSyncImpl, statSyncImpl, umask }) {
+  if (!stagesToRun.includes('node')) return [];
+  const findings = [];
+  if (umask !== 0o022) {
+    findings.push(finding('error', 'node', 'Node fixtures require umask 022. Run (umask 022; npm run ci:node).'));
+  }
+  const permissionChecks = [
+    {
+      file: 'node_modules/husky/husky', label: 'The installed Husky bridge',
+      remedy: 'Reinstall checkout dependencies with (umask 022; npm ci).', bootstrappable: true
+    },
+    {
+      file: 'scripts/delivery/delivery-hook-entry.js', label: 'The delivery hook entry',
+      remedy: 'Remove write access for group and others with chmod go-w scripts/delivery/delivery-hook-entry.js.'
+    }
+  ];
+  for (const { file, label, remedy, bootstrappable } of permissionChecks) {
+    const target = path.join(root, file);
+    if (existsSyncImpl(target) && (statSyncImpl(target).mode & 0o022)) {
+      findings.push(finding('error', 'node', `${label} is group- or other-writable. ${remedy}`, bootstrappable));
+    }
+  }
+  return findings;
+}
+
 function checkExternalLintTools({ stagesToRun, spawnImpl }) {
   if (!stagesToRun.includes('lint')) {
     return [];
@@ -153,12 +178,13 @@ function defaultExecImpl(command, options) {
 function runTier1Checks(
   stagesToRun,
   { execImpl = defaultExecImpl, spawnImpl = spawnSync, existsSyncImpl = fs.existsSync, statSyncImpl = fs.statSync,
-    root = repoRoot(), resourceTarget = root, resourceObservers = {} } = {}
+    root = repoRoot(), resourceTarget = root, resourceObservers = {}, umask = process.umask() } = {}
 ) {
   let resourceReadiness = null;
   const findings = [
     ...checkGitHistory({ stagesToRun, execImpl, root }),
     ...checkNodeModulesFreshness({ stagesToRun, existsSyncImpl, statSyncImpl, root }),
+    ...checkNodePermissions({ stagesToRun, root, existsSyncImpl, statSyncImpl, umask }),
     ...checkExternalLintTools({ stagesToRun, spawnImpl }),
     ...checkPlaywrightCache({ stagesToRun, spawnImpl, existsSyncImpl })
   ];
@@ -190,12 +216,12 @@ function runTier1Checks(
 function describeTier1Failure(findings) {
   const errors = findings.filter(item => item.level === 'error');
   const anyBootstrappable = errors.some(item => item.bootstrappable);
-  const manualOnly = errors.filter(item => !item.bootstrappable);
+  const missingLintTools = errors.some(item => item.stage === 'lint' && !item.bootstrappable);
   const parts = ['preflight failed; see errors above.'];
   if (anyBootstrappable) {
     parts.push('Re-run with --bootstrap to install the missing dependencies it is able to install (npm ci / Playwright browsers).');
   }
-  if (manualOnly.length > 0) {
+  if (missingLintTools) {
     parts.push('--bootstrap does not install external lint tools (ruff/yamllint/shellcheck/hadolint); install those yourself using the hints logged above.');
   }
   return parts.join(' ');

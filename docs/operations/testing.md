@@ -64,6 +64,11 @@ records or substitute borrowed dependencies. Use command-local `umask 0077` duri
 preparation; group-writable npm payloads created under a permissive umask are rejected by the native
 ownership checks. Retire incomplete preparation before retrying; never weaken those checks.
 
+For checkout diagnostics, use `(umask 022; npm run ci:node)`. The Node stage checks the
+permission mask and refuses group- or other-writable Husky bridge and delivery hook entry files
+before starting tests. If the bridge was installed with wider permissions, reinstall checkout dependencies with
+`(umask 022; npm ci)` first. This is separate from preparing the private toolset above.
+
 Full acceptance requires the complete staged candidate and refuses unrelated untracked or unstaged
 inputs. Preserve user work in its original checkout instead of stashing/resetting it to pass a gate.
 Use `--scratch-parent /absolute/private/disk-backed-directory` when OS temp is too small. Never erase

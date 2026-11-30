@@ -215,18 +215,21 @@ test('frontend-only: explicit today renders authoritative trailing buckets in al
     const geometry = [];
     for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }, { width: 700, height: 900 }, { width: 1280, height: 900 }]) {
       await page.setViewportSize(viewport);
-      await expect.poll(async () => (await chartEvidence(page)).every(chart => chart.width <= viewport.width)).toBe(true);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const layout = await collectLayoutMetrics(page, `${viewport.width}px`);
-      expect(layout.hasHorizontalOverflow).toBe(false);
-      expect(layout.cards.every(card => card.wrapperHeight >= 200 && card.wrapperWidth > 0)).toBe(true);
-      const resizedCharts = await chartEvidence(page);
-      for (const [index, chart] of resizedCharts.entries()) {
-        expect(Math.abs(chart.width - layout.cards[index].wrapperWidth)).toBeLessThanOrEqual(1);
-        expect(Math.abs(chart.height - layout.cards[index].wrapperHeight)).toBeLessThanOrEqual(1);
-        expect(chart.area.right).toBeLessThanOrEqual(chart.width);
-        expect(chart.area.bottom).toBeLessThanOrEqual(chart.height);
-      }
+      let layout;
+      await expect(async () => {
+        layout = await collectLayoutMetrics(page, `${viewport.width}px`);
+        expect(layout.hasHorizontalOverflow).toBe(false);
+        expect(layout.cards.every(card => card.wrapperHeight >= 200 && card.wrapperWidth > 0)).toBe(true);
+        const resizedCharts = await chartEvidence(page);
+        expect(resizedCharts).toHaveLength(ALL_CHART_KEYS.length);
+        for (const [index, chart] of resizedCharts.entries()) {
+          expect(chart.width).toBeLessThanOrEqual(viewport.width);
+          expect(Math.abs(chart.width - layout.cards[index].wrapperWidth)).toBeLessThanOrEqual(1);
+          expect(Math.abs(chart.height - layout.cards[index].wrapperHeight)).toBeLessThanOrEqual(1);
+          expect(chart.area.right).toBeLessThanOrEqual(chart.width);
+          expect(chart.area.bottom).toBeLessThanOrEqual(chart.height);
+        }
+      }).toPass({ timeout: 5000 });
       const timelines = await timelineEvidence(page);
       expect(timelines.map(timeline => timeline.key)).toEqual(['sensorTemp', 'sensorHumidity']);
       for (const timeline of timelines) {

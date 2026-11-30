@@ -90,6 +90,21 @@ describe('local-ci preflight', () => {
     });
   });
 
+  it.each([
+    [0o022, 0o600, []],
+    [0o002, 0o664, ['umask 022', 'Husky bridge', 'delivery hook entry']],
+    [0o077, 0o600, ['umask 022']]
+  ])('reports Node permission failures before admission (mask %i, bridge mode %i)', (umask, mode, messages) => {
+    const { ok, findings } = runTier1Checks(['node'], {
+      umask,
+      existsSyncImpl: () => true,
+      statSyncImpl: () => ({ mtimeMs: 1, mode }),
+      resourceObservers: readyBrowserResourceObservers()
+    });
+    expect(ok).toBe(messages.length === 0);
+    expect(findings.map(item => item.message)).toEqual(messages.map(message => expect.stringContaining(message)));
+  });
+
   describe('runTier1Checks — external lint tools (lint stage only)', () => {
     const baseDeps = { execImpl: () => 'false\n', existsSyncImpl: () => true, statSyncImpl: () => ({ mtimeMs: 100 }) };
 
@@ -274,6 +289,14 @@ describe('local-ci preflight', () => {
       ]);
       expect(message).toContain('Re-run with --bootstrap');
       expect(message).toContain('--bootstrap does not install external lint tools');
+    });
+
+    it('omits unrelated lint installation advice for a Node permission failure', () => {
+      const message = describeTier1Failure([
+        { level: 'error', stage: 'node', message: 'Node fixtures require umask 022.', bootstrappable: false }
+      ]);
+      expect(message).toContain('preflight failed');
+      expect(message).not.toContain('external lint tools');
     });
 
     it('ignores warn-level findings entirely (only errors drive the message)', () => {

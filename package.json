@@ -34,7 +34,7 @@
     "check:schema-versions": "node scripts/check-schema-versions.js",
     "check:test-hygiene": "node scripts/check-test-hygiene.js",
     "check:server-wiring": "jest --coverage=false --runInBand tests/server-wiring-contract.test.js tests/server-runtime-wiring.test.js",
-    "lint": "npm run lint:js ; npm run lint:py ; npm run lint:css ; npm run lint:html ; npm run lint:yaml ; npm run lint:md ; npm run lint:sh ; npm run lint:docker",
+    "lint": "node scripts/local-ci/lint.js",
     "lint:js": "eslint .",
     "lint:py": "ruff check .",
     "lint:css": "stylelint \"public/**/*.css\"",
@@ -146,6 +146,7 @@
     ],
     "setupFiles": ["<rootDir>/tests/jest-setup.js"],
     "testPathIgnorePatterns": [
+      "<rootDir>/[.]local-ci-tmp/",
       "/node_modules/",
       "<rootDir>/.slim/",
       "/tests/arcadia-browser/",
@@ -155,6 +156,7 @@
       "/tests/smoke/"
     ],
     "modulePathIgnorePatterns": [
+      "<rootDir>/[.]local-ci-tmp/",
       "<rootDir>/.slim/"
     ],
     "coverageThreshold": {
