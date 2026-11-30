@@ -44,7 +44,11 @@ services:
       RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR: ${RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR:-}
       PUBLIC_TIMELAPSE_HOST_DIR: ${PUBLIC_TIMELAPSE_HOST_DIR:-./data/generated-timelapse}
     ports:
-      - "${PORT:-3003}:${PORT:-3003}"
+      - target: ${PORT:-3003}
+        published: "${PORT:-3003}"
+        host_ip: "${TERRARIUM_HOST_BIND:-}"
+        protocol: tcp
+        mode: ingress
     volumes:
       - ${NOTES_HOST_DIR:-./data/notes}:${NOTES_DIR:-/data/notes}
       - ${RESIDENT_PROFILE_AUTHORITY_HOST_DIR:-./data/resident-profile-authority}:${RESIDENT_PROFILE_AUTHORITY_DIR:-/data/resident-profile-authority}

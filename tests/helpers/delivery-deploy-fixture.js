@@ -53,6 +53,10 @@ function fixture(options = {}) {
     indexAsImage: false, apiWrong: false, partialStart: false };
   const mediaCacheRoot = path.join(installation, 'data', 'media-quality-cache');
   if (options.realCompose) {
+    // Compose resolves the named context even for config-only operations.
+    execFileSync('/usr/bin/docker', ['context', 'create', input.context,
+      '--docker', `host=unix://${path.join(base, 'unused.sock')}`],
+    { env: { PATH: '/usr/bin:/bin', HOME: home }, stdio: 'pipe' });
     fs.mkdirSync(mediaCacheRoot, { mode: 0o700 });
     const injected = Object.create(fs);
     injected.lstatSync = file => {

@@ -409,6 +409,32 @@ describe('Compose environment preflight', () => {
       .toThrow('Deploy from the configured canonical checkout');
   });
 
+  describe('configured host port binding', () => {
+    const loopbackPort = { target: 3004, published: '3004', host_ip: '127.0.0.1', protocol: 'tcp' };
+    const publishAll = { target: 3004, published: '3004', protocol: 'tcp' };
+    const runPreflight = ports => run({
+      cwd: '/repo',
+      existsSync: () => true,
+      readFileSync: () => 'TERRARIUM_HOST_BIND=127.0.0.1\nPORT=3004\n',
+      execFile: () => JSON.stringify(developmentComposeConfig({ ports })),
+      logger: { log: jest.fn() }
+    });
+
+    test('accepts a single loopback mapping on the configured port', () => {
+      expect(() => runPreflight([loopbackPort])).not.toThrow();
+    });
+
+    test.each([
+      ['missing', []],
+      ['all interfaces', [publishAll]],
+      ['added all-interface mapping', [loopbackPort, publishAll]],
+      ['wrong port', [{ ...loopbackPort, published: '3003' }]],
+      ['wrong protocol', [{ ...loopbackPort, protocol: 'udp' }]]
+    ])('rejects a %s mapping', (_description, ports) => {
+      expect(() => runPreflight(ports)).toThrow('TERRARIUM_HOST_BIND requires exactly one TCP mapping');
+    });
+  });
+
   describe('Resident profile host base validation', () => {
     const cwd = '/var/gaia/terrarium-tracker';
     const realpathSync = p => p;

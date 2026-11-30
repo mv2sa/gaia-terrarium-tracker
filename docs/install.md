@@ -41,6 +41,7 @@ Edit `.env` and review at least:
 | Setting | Default | What to do |
 | --- | --- | --- |
 | `PORT` | `3003` | Change only if another local service already uses the port. |
+| `TERRARIUM_HOST_BIND` | unset | Set to `127.0.0.1` for a Tailscale-only install. Leave unset for trusted LAN access. |
 | `TZ` | `Etc/UTC` | Set to your local timezone, for example `America/New_York`. |
 | `TERRARIUM_UID` / `TERRARIUM_GID` | `0` / `0` | For this disposable Linux rehearsal, set your numeric IDs from `id -u` and `id -g` and set both staging paths below. Matching the host IDs alone is insufficient. |
 | `NOTES_HOST_DIR` | `./data/notes` | Keep project-local for a first install. |
@@ -263,7 +264,14 @@ use `tailscale funnel`.
 **Prerequisite:** Ensure the tailnet's **HTTPS Certificates** feature is enabled in your Tailscale admin
 console (under DNS settings); Tailscale Serve prompts or fails without it.
 
-1. Forward an HTTPS port on the host's Tailscale address to the container's published port (default `3003`):
+1. For Tailscale-only access, set `TERRARIUM_HOST_BIND=127.0.0.1` in `.env`. Set it before
+   the first-install preflight, or use `npm run deploy:app` to apply it to an existing source
+   install. Preflight checks that Compose renders exactly one TCP mapping for `PORT` on the
+   configured address. Remove any previous loopback-specific `ports` override so Compose uses
+   the mapping in the base file. Docker Engine versions before 28 have a
+   [local-network exception for loopback-published ports](https://docs.docker.com/engine/network/port-publishing/#publishing-ports).
+
+   Forward an HTTPS port on the host's Tailscale address to the container's published port (default `3003`):
 
    ```bash
    tailscale serve --bg --https=3443 http://127.0.0.1:3003
@@ -298,9 +306,7 @@ console (under DNS settings); Tailscale Serve prompts or fails without it.
    **Security caveat:** Trusting the bridge gateway IP is only safe when the published container port is not
    directly reachable by untrusted LAN clients. Because Docker's proxy rewrites direct LAN connections to the
    same gateway address, trusting that address allows a direct LAN client to spoof `X-Forwarded-For`.
-   **Safer variant:** If untrusted LAN clients share the network, bind the published port on the host strictly
-   to loopback (e.g. in a gitignored `docker-compose.override.yml`: `ports: ["127.0.0.1:3003:3003"]`) so only
-   `tailscale serve` on the host can reach the container.
+   Use the loopback setting in step 1 on networks shared with untrusted LAN clients.
 
 3. Configure session cookie security:
 
@@ -320,7 +326,8 @@ console (under DNS settings); Tailscale Serve prompts or fails without it.
 
 5. **Verification:** Open `https://<host>.<tailnet>.ts.net:3443` in a browser on a tailnet-connected device.
    Confirm that the browser displays a trusted padlock with no certificate warnings and that signing in
-   succeeds.
+   succeeds. For a Tailscale-only setup, check `docker compose ps` for a single `127.0.0.1` port mapping
+   and confirm the host's LAN address does not answer on the app port from another device.
 
 6. **Rollback:** To stop serving only this app over Tailscale (leaving other tailnet services intact):
 

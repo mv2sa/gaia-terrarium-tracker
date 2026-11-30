@@ -176,6 +176,20 @@ function validateVersionHealthcheck(composeConfig) {
   }
 }
 
+function validateHostBinding(envContent, composeConfig) {
+  const hostBind = parseEnvValue(envContent, 'TERRARIUM_HOST_BIND');
+  if (!hostBind) return;
+
+  const ports = composeConfig.services.app.ports || [];
+  const port = ports[0];
+  const expectedPort = parseEnvValue(envContent, 'PORT') || '3003';
+  if (ports.length !== 1 || port?.host_ip !== hostBind ||
+      String(port.target) !== expectedPort || String(port.published) !== expectedPort ||
+      (port.protocol || 'tcp') !== 'tcp') {
+    throw new Error('Compose preflight failed: TERRARIUM_HOST_BIND requires exactly one TCP mapping for PORT on the configured host address. Check shell variables and Compose overrides.');
+  }
+}
+
 function parsePreflightArgs(argv) {
   const composeFiles = [];
   let sensorHistoryProfile = SENSOR_HISTORY_PROFILE_DORMANT;
@@ -506,6 +520,7 @@ function run({
   validatePiApiUrl(expected, composeConfig);
   const imageMode = validateImagePolicy(envContent, composeConfig);
   validateVersionHealthcheck(composeConfig);
+  validateHostBinding(envContent, composeConfig);
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
   if (imageMode === 'internal') {

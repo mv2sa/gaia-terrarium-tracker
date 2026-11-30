@@ -113,12 +113,12 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await expect(page.locator('#system-dialog-modal')).toBeHidden();
     await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
     await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
-    expect(checklistRequests).toEqual([]);
-    expect(summaryRequests).toContainEqual({ terrarium: terrariumId, selection: selectionKey });
     const card = page.locator(`[data-enclosure="${terrariumId}"]`);
     const temperature = card.locator('[data-summary-metric="temperature"]');
     await expect(temperature).toContainText('24 hrs Temperature Mean');
     await expect(temperature).toContainText('25°C');
+    expect(checklistRequests).toEqual([]);
+    expect(summaryRequests).toContainEqual({ terrarium: terrariumId, selection: selectionKey });
     await expect(temperature).toContainText(/partly available|partial/i);
     const humidity = card.locator('[data-summary-metric="humidity"]');
     await expect(humidity).toContainText('24 hrs Humidity Mean');

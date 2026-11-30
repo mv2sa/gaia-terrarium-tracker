@@ -108,8 +108,8 @@ If you front the app with `tailscale serve` or a reverse proxy:
   so Express ignores `X-Forwarded-For` and `X-Forwarded-Proto`. Run `docker network inspect <project>_default`
   to find the gateway address, set `TRUST_PROXY=<gateway-ip>` in `.env`, and restart.
   _Security note:_ Trusting the bridge gateway IP is safe only when the published container port is not directly
-  reachable by untrusted LAN clients (which also arrive via that gateway). For a safer setup, bind the published
-  port on the host to `127.0.0.1:3003:3003` in a `docker-compose.override.yml`.
+  reachable by untrusted LAN clients (which also arrive via that gateway). Set
+  `TERRARIUM_HOST_BIND=127.0.0.1` in `.env` and redeploy to bind the published port to host loopback.
 - **Sign-ins fail over plain LAN HTTP:** Check `LOCAL_AUTH_COOKIE_SECURE` in `.env`. If set to `1`, the
   browser rejects the session cookie over unencrypted HTTP. Keep it `0` while LAN HTTP access coexists with
   Tailscale HTTPS (note the trade-off: `0` means session cookies lack the `Secure` flag even over HTTPS).
