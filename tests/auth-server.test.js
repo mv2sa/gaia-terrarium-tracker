@@ -170,6 +170,7 @@ describe('Local Auth server gate', () => {
     expect(second.body.code).toBe('AUTH_ALREADY_CONFIGURED');
   });
 
+  // Real password hashing across both setups and the login attempts can exceed Jest's default timeout.
   test('logs in with password and rate-limits repeated account failures', async () => {
     const { app, root } = makeApp();
     const setupToken = await readSetupToken(app, root);
@@ -203,7 +204,7 @@ describe('Local Auth server gate', () => {
     const loginPage = await request(fresh.app).get('/login');
     expect(loginPage.text).toContain('<title>Sign in</title>');
     expect(loginPage.text).toContain('<h1 id="auth-title">Sign in</h1>');
-  });
+  }, 15000);
 
   test('redirects browser page requests and allows explicit style-guide test bypass', async () => {
     let made = makeApp();

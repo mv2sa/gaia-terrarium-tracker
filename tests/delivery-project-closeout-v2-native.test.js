@@ -516,11 +516,11 @@ describe('project-closeout-v2 native public and hook composition', () => {
     runScenario('closeout-reconnect', async isolation => {
       const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
       const toolRoot = closeoutProfileRoot(sourceRoot);
+      const huskySnapshot = process.env.EX02_PYTHON_SNAPSHOT === undefined ? undefined : sourceRoot;
       fixture = await createProjectCloseoutFixture({ sourceRoot, sourceFiles: closeoutFixtureSourceFiles(sourceRoot),
         rootParent: isolation.rootParent });
       const candidate = fixture.commitCloseout();
       isolation.phase('publicvalidation');
-      const tools = resolveGateToolset({ cwd: toolRoot, toolRoot: defaultToolRoot(toolRoot), readOnly: true });
       const runSnapshot = isolation.createDeliverySupervision();
       // Reuse the qualified toolset within this owned diagnostic. The real snapshot still
       // runs the exact six commands and verifies its candidate and dependency copies.
@@ -535,6 +535,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
       expect(issued).toMatchObject({ exitCode: 0, result: { commandCount: 6, fullRun: false, receiptPublished: false } });
       const evidence = createProjectCloseoutStore({ commonDir: fixture.commonDir }).readEvidence(issued.result.evidenceId);
       expect(evidence.commands).toEqual(COMMANDS);
+      const tools = fixtureHuskyToolset(toolRoot, huskySnapshot, evidence.componentDigests);
       isolation.phase('Husky');
       const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
       await prepareCheckout({ cwd: fixture.repoDir, env: hookEnv, resolveToolset: () => tools });

@@ -625,7 +625,13 @@
     <h2 id="sg-notes-title">Resident notes</h2><p class="section-desc">Synthetic keeper-entered notes. Each note belongs to one resident; the general day note stays unchanged.</p>
     <div class="style-guide-notes">
       <section class="notes-record" aria-labelledby="sg-notes-list-title"><h3 id="sg-notes-list-title">Notes: Fern</h3>
-        <button type="button" class="btn primary notes-add-action">Add note</button><h3>Recorded notes</h3>
+        <button type="button" class="btn primary notes-add-action">Add note</button><h3 id="sg-notes-history-title">Recorded notes</h3>
+        <div class="notes-filters" role="group" aria-labelledby="sg-notes-history-title">
+          <div class="form-field"><label class="form-label" for="sg-notes-search">Find in current notes</label><input id="sg-notes-search" class="form-control" type="search" value="cork" autocomplete="off" data-dirty-ignore="true"></div>
+          <div class="form-field"><label class="form-label" for="sg-notes-filter-date">On date</label><input id="sg-notes-filter-date" class="form-control" type="date" autocomplete="off" data-dirty-ignore="true"></div>
+          <button type="button" class="btn tertiary">Clear filters</button>
+        </div>
+        <p class="notes-filter-status section-desc" role="status">1 matching note</p>
         <div class="notes-record-header"><h4>Oct 1, 2026</h4><span class="notes-edited evidence-meta">Edited</span></div>
         <p class="notes-text">Changed the cork perch.
 Recorded the new position beside the climbing branch.</p><p class="evidence-meta">Entered Oct 1, 2026, 2:10 PM UTC · Keeper</p>
@@ -635,7 +641,7 @@ Recorded the new position beside the climbing branch.</p><p class="evidence-meta
       </section>
       <section class="notes-record" aria-labelledby="sg-notes-empty-title"><h3 id="sg-notes-empty-title">Resident notes · Empty</h3><button type="button" class="btn primary notes-add-action">Add note</button><p>No notes for this resident yet.</p><p class="section-desc">Choose Add note to record a note for this resident.</p></section>
       <section class="notes-record" aria-labelledby="sg-notes-error-title"><h3 id="sg-notes-error-title">Notes unavailable</h3><p role="alert">Notes could not be loaded.</p><button type="button" class="btn secondary">Retry loading</button></section>
-      <section class="notes-record" aria-labelledby="sg-notes-unavailable-title"><h3 id="sg-notes-unavailable-title">Unavailable history</h3><h4>Sep 30, 2026</h4><p class="section-desc">This note's history could not be read.</p><p class="section-desc">Some note records could not be read.</p></section>
+      <section class="notes-record" aria-labelledby="sg-notes-unavailable-title"><h3 id="sg-notes-unavailable-title">Unavailable history</h3><p class="section-desc">Some note records could not be read.</p><p class="notes-filter-status section-desc" role="status">No matches in readable notes. Results are incomplete.</p><h4>Sep 30, 2026</h4><p class="section-desc">This note's history could not be read.</p></section>
       <section class="notes-editor" aria-labelledby="sg-notes-editor-title"><h3 id="sg-notes-editor-title">Add note</h3>
         <div class="form-group"><label for="sg-notes-date">Note date</label><input id="sg-notes-date" type="date" class="custom-date-input" value="2026-10-01"><span class="evidence-meta">Calendar dates · UTC</span></div>
         <div class="form-group"><label for="sg-notes-text">Note</label><textarea id="sg-notes-text" rows="5" data-preserve-whitespace="true" aria-describedby="sg-notes-characters">Replaced the cork perch.</textarea><span id="sg-notes-characters" class="evidence-meta">3977 characters remaining</span></div>

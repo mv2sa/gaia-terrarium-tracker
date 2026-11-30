@@ -1,5 +1,6 @@
 import { renderEmptyState, renderErrorState } from '../../../components.js';
 import { formatWeightDate, validDate } from '../weights/values.js';
+import { currentNoteFilter } from './values.js';
 
 function notesContentMarkup() {
   return `
@@ -12,10 +13,18 @@ function notesContentMarkup() {
         </fieldset>
          <div class="notes-editor-actions"><button type="submit" class="btn primary" id="notes-save">Save note</button><button type="button" class="btn secondary" data-notes-cancel>Cancel</button></div>
        </form><p id="notes-save-status" role="status" aria-live="polite" hidden></p></div>
-      <h3 id="notes-history-title">Recorded notes</h3>
+      <h3 id="notes-history-title" tabindex="-1">Recorded notes</h3>
+      <div id="notes-filters" class="notes-filters" role="group" aria-labelledby="notes-history-title" hidden>
+        <div class="form-field"><label class="form-label" for="notes-search">Find in current notes</label><input id="notes-search" class="form-control" type="search" autocomplete="off" data-dirty-ignore="true"></div>
+        <div class="form-field"><label class="form-label" for="notes-filter-date">On date</label><input id="notes-filter-date" class="form-control" type="date" autocomplete="off" data-dirty-ignore="true"></div>
+        <button type="button" class="btn tertiary" data-notes-clear-filters>Clear filters</button>
+      </div>
       <p id="notes-load-status" role="status" aria-live="polite" hidden></p><button type="button" class="btn secondary" data-notes-reload hidden>Retry loading</button>
       <p id="notes-skipped" class="section-desc" hidden>Some note records could not be read.</p>
-      <div id="notes-list" aria-labelledby="notes-history-title"></div>`;
+      <div id="notes-list" aria-labelledby="notes-history-title">
+        <p id="notes-filter-status" class="notes-filter-status section-desc" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div id="notes-records"></div>
+      </div>`;
 }
 
 export function notesDialogMarkup(redacted = false) {
@@ -33,10 +42,10 @@ function text(doc, tag, value, className) {
 }
 
 export function renderNotesList(doc, view, formatTime) {
-  const root = doc.getElementById('notes-list');
+  const root = doc.getElementById('notes-records'), readable = [];
   if (!view.items.length && !view.unavailable.length) {
-    root.innerHTML = renderEmptyState({ icon: '📝', title: 'No notes for this resident yet.', message: 'Choose Add note to record a note for this resident.' });
-    return;
+    root.innerHTML = view.skipped ? '' : renderEmptyState({ icon: '📝', title: 'No notes for this resident yet.', message: 'Choose Add note to record a note for this resident.' });
+    return { readable, empty: root.firstElementChild };
   }
   const list = doc.createElement('ol'); list.className = 'notes-list';
   const entries = [...view.items, ...view.unavailable.map(item => ({ ...item, unreadable: true }))]
@@ -67,12 +76,29 @@ export function renderNotesList(doc, view, formatTime) {
       }
       const button = text(doc, 'button', 'Edit note', 'btn secondary'); button.type = 'button'; button.dataset.notesEdit = item.note_id;
       button.setAttribute('aria-label', `Edit note for ${formatWeightDate(item.date)}`); card.append(button);
+      readable.push([item, card]);
     }
     list.append(card);
   }
   root.replaceChildren(list);
+  return { readable, empty: null };
+}
+
+export function renderNotesFilterResults({ readable, empty }, { text, date, incomplete }) {
+  const matches = currentNoteFilter(text, date);
+  let count = 0;
+  for (const [item, card] of readable) {
+    const hide = !!matches && !matches(item);
+    if (card.hidden !== hide) card.hidden = hide;
+    if (!hide) count++;
+  }
+  if (empty) empty.hidden = !!matches;
+  if (!matches) return '';
+  const result = count ? `${count} matching ${count === 1 ? 'note' : 'notes'}`
+    : incomplete ? 'No matches in readable notes' : 'No matching notes';
+  return incomplete ? `${result}. Results are incomplete.` : result;
 }
 
 export function renderNotesError(doc) {
-  doc.getElementById('notes-list').innerHTML = renderErrorState({ title: 'Notes unavailable', message: 'Retry loading to try again.' });
+  doc.getElementById('notes-records').innerHTML = renderErrorState({ title: 'Notes unavailable', message: 'Retry loading to try again.' });
 }

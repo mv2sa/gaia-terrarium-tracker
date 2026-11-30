@@ -2,9 +2,18 @@ import { validDate, installationDate } from '../weights/values.js';
 
 export { installationDate };
 export const noteCharacters = value => [...value].length;
-export const noteLimit = item => item?.source ? 16000 : 4000;
+const linkedNoteLimit = 16000;
+export const noteLimit = item => item?.source ? linkedNoteLimit : 4000;
 export const residentNoteName = resident => resident?.name ? `${resident.name}${resident.archived || resident.active === false ? ' (archived)' : ''}` : 'Unknown resident';
 const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);
+
+export function currentNoteFilter(text, date) {
+  const query = text.trim();
+  if (!query && !date) return null;
+  if (query.length > linkedNoteLimit * 2) return () => false;
+  const matcher = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu') : null;
+  return item => (!date || item.date === date) && (!matcher || matcher.test(item.note));
+}
 
 export function noteTextError(value, limit = 4000) {
   if (!value.trim()) return 'Enter a note before saving.';

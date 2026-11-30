@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
+const fs = require('fs');
 const { randomUUID } = require('crypto');
 const { startWeightFixture } = require('./ex04-fixture');
 
@@ -155,12 +156,29 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
   test(`notes and weight last controls stay above their footer after scrolling and keyboard focus at ${width}`, async ({}, info) => {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
     for (let index = 0; index < 3; index++) {
-      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date,
+      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date: index === 2 ? '2026-01-04' : date,
         note: `Synthetic keeper record ${index + 1}.\nMoved the cork perch.\nRecorded the new position.\nRetained the earlier keeper context.` } });
       expect(created.status(), await created.text()).toBe(201);
     }
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
-    await openNotes(); await page.locator('#notes-add').click(); await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill('A synthetic reachability note.'); await saved();
+    await openNotes();
+    const observationFiles = ['2026-01-03-observations.jsonl', '2026-01-04-observations.jsonl']
+      .map(name => path.join(fixture.fixtureRoot, 'notes', terrarium, 'observations', name));
+    const before = observationFiles.map(file => fs.readFileSync(file));
+    const noteRequests = [];
+    const track = request => { if (new URL(request.url()).pathname.startsWith('/api/resident-notes')) noteRequests.push(request); };
+    page.on('request', track);
+    const search = page.getByRole('searchbox', { name: 'Find in current notes' });
+    const day = page.getByLabel('On date', { exact: true });
+    const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
+    await search.focus(); await page.keyboard.type('  KEEPER RECORD  '); await expect(page.locator('.notes-record:visible')).toHaveCount(3);
+    await day.fill(date); await expect(page.locator('.notes-record:visible')).toHaveCount(2);
+    await search.fill('no such synthetic note'); await expect(page.getByText('No matching notes', { exact: true })).toBeVisible();
+    await clear.focus(); await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(day).toHaveValue('');
+    await expect(page.locator('.notes-record:visible')).toHaveCount(3); await layout();
+    expect(noteRequests).toHaveLength(0); page.off('request', track);
+    expect(observationFiles.map(file => fs.readFileSync(file))).toEqual(before);
+    await page.locator('#notes-add').click(); await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill('A synthetic reachability note.'); await saved();
     await expect(page.locator('#notes-add')).toBeFocused();
     const modal = '#resident-notes-modal', body = page.locator(`${modal} .weight-dialog-body`);
     await page.locator('#notes-add').focus(); await page.keyboard.press('Enter');

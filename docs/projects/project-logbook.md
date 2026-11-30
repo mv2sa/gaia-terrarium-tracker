@@ -3,10 +3,10 @@ project: "Logbook"
 description: "Resident-linked keeper notes and an optional keeper-set resident weight target."
 status: complete
 availability: "current"
-availability_note: "Resident-linked keeper notes, revision history and keeper-set weight targets remain implemented."
-current: "Complete: 3.8.1 ships last-write-wins resident notes, the Add note button and the Enclosure option (LB-09), deployed healthy."
+availability_note: "Resident-linked keeper notes, current-text and date filters, revision history and keeper-set weight targets are implemented."
+current: "Complete: LB-10 adds a resident-scoped note finder in source. The last recorded Logbook deployment is 3.8.1 (LB-09)."
 next: "None. Follow-ups: measure live resident-note scan cost; resident length records in #842."
-updated: "2026-10-27"
+updated: "2026-11-27"
 ---
 
 # Project Logbook
@@ -77,6 +77,7 @@ no note is attributed to a resident automatically, and nothing reads as a health
 | LB-07 | Keeper feedback: rounded converted weights, `Notes: <name>` title, no separate Add note button or helper text, character counter, caretaker log reverted to its original UI plus a "Note for" resident dropdown, linking UI removed (API kept). | LB-06 | Done |
 | LB-08 | Follow-ups: 400 with `{code,error,retryable}` for malformed `terrarium` on every scoped route; synthetic Arcadia resident notes. | LB-06 | Done |
 | LB-09 | Owner follow-up: resident-note edits save last-write-wins (no epoch or stale-version conflict; every version kept); conflict review UI removed; Notes dialog form behind an **Add note** button above the history; log option renamed **Enclosure**. | LB-07 | Done |
+| LB-10 | Notes dialog: find a remembered phrase or calendar day in the current text of one resident's loaded notes, without searching revisions or making a new request. | LB-09 | Source only |
 
 Issue #597 closes only after every milestone, including LB-02, is merged and deployed.
 
@@ -171,6 +172,10 @@ integration owner holds shared composition: the resident card, route wiring and 
 
 ## Follow-ups
 
+- LB-10 acceptance distinguishes no matches from incomplete or failed history and keeps real note
+  drafts and retry behavior intact. Synthetic checks cover scoped filtering, focus, and unchanged
+  observation bytes. The stock exact-candidate full gate still governs source delivery;
+  this slice authorizes no deployment.
 - Measure the resident-note scan (time and bytes) on the live enclosures after LB-03 deploys; add
   an index or cache only if the measurement justifies it, keeping the same semantics.
 - Resident body length alongside weight, possibly as two collapsible sections: #842.

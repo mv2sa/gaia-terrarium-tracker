@@ -4,7 +4,7 @@ import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
-import { notesDialogMarkup, renderNotesList, renderNotesError } from './view.js';
+import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
 import { createNotesRequest } from './transport.js';
 
 export function openResidentNotes(ctx, scope) {
@@ -17,10 +17,12 @@ export function openResidentNotes(ctx, scope) {
   modal.innerHTML = notesDialogMarkup();
   const el = id => doc.getElementById(id);
   const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');
+  const filters = el('notes-filters'), search = el('notes-search'), filterDate = el('notes-filter-date');
   const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
   const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, invalid: false, disposed: false, ready: false, loading: false,
-    busy: false, dirty: false, items: [], unavailable: [], timezone: null,
+    busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null,
     draft: null, operation: null, controllers: new Set(), choosing: false, closing: false };
+  let renderedList = null;
   const current = () => !view.invalid && modal.isConnected && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
   const url = suffix => `/api/resident-notes${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = ctx.deps.formatWeightTime || formatDisplayDateTime;
@@ -80,10 +82,23 @@ export function openResidentNotes(ctx, scope) {
     // A removed/unavailable target leaves focus on the stable dialog heading.
     if (!focus?.role || doc.activeElement !== el('notes-title')) return;
     const target = record(focus.noteId)?.querySelector(focus.role);
-    if (target && !target.matches(':disabled') && !target.closest('[hidden]')) target.focus({ preventScroll: true });
+    if (target?.closest('.notes-record[hidden]')) search.focus();
+    else if (target && !target.matches(':disabled')) target.focus({ preventScroll: true });
+  }
+  function applyFilters() {
+    if (!current() || !view.ready || !renderedList) return;
+    const focused = doc.activeElement;
+    const result = renderNotesFilterResults(renderedList, {
+      text: search.value, date: filterDate.value, incomplete: view.skipped || view.unavailable.length > 0
+    });
+    const output = el('notes-filter-status');
+    if (output.textContent !== result) output.textContent = result;
+    if (el('notes-list').contains(focused) && focused.closest('.notes-record[hidden]')) search.focus();
   }
   function render(listState = captureListState()) {
-    renderNotesList(doc, view, formatTime); availability(); restoreListState(listState);
+    renderedList = renderNotesList(doc, view, formatTime);
+    filters.hidden = false;
+    applyFilters(); availability(); restoreListState(listState);
   }
   function start(item = null) {
     view.operation = null; view.dirty = false;
@@ -108,7 +123,8 @@ export function openResidentNotes(ctx, scope) {
   }
   function focusEditorTrigger(noteId) {
     const target = (noteId ? modal.querySelector(`[data-notes-edit="${noteId}"]`) : null) || el('notes-add');
-    if (!target.disabled) target.focus();
+    if (target.closest('.notes-record[hidden]')) search.focus();
+    else if (!target.disabled) target.focus();
     else modal.querySelector('[data-notes-reload]')?.focus();
   }
   function restoreUnavailableDraft() {
@@ -118,6 +134,19 @@ export function openResidentNotes(ctx, scope) {
     start(item); input.value = kept; view.draft.note = kept;
     view.dirty = kept !== view.draft.original;
     status('notes-save-status', 'Notes reloaded. Your text is kept.');
+  }
+  function clearListForLoad() {
+    renderedList = null;
+    el('notes-records').replaceChildren();
+    el('notes-filter-status').textContent = '';
+    el('notes-skipped').hidden = true;
+  }
+  function showLoadFailure(error, listState) {
+    // Keep criteria for Retry without leaving failed results or hidden controls focused.
+    if (filters.contains(doc.activeElement)) el('notes-history-title').focus();
+    filters.hidden = true;
+    renderNotesError(doc); restoreListState(listState); status('notes-load-status', error.message, true);
+    modal.querySelector('[data-notes-reload]').hidden = false;
   }
   async function load(recoverFocus = false) {
     if (!current() || view.busy || view.loading) return false;
@@ -130,27 +159,26 @@ export function openResidentNotes(ctx, scope) {
     const markDeliberate = event => { if (event.type === 'pointerdown' || event.key === 'Tab') deliberate = true; };
     if (recoverFocus && recovering) { modal.addEventListener('keydown', markDeliberate); modal.addEventListener('pointerdown', markDeliberate); }
     const listState = captureListState();
-    el('notes-list').replaceChildren();
+    clearListForLoad();
     status('notes-load-status', 'Loading notes…');
     try {
       const data = await request(url());
       if (!current() || generation !== view.generation) return false;
       if (!validNoteHistory(data, scope)) throw new Error('The response did not match this resident. Retry loading.');
       installationDate(new Date(), data.installation_timezone);
-      Object.assign(view, { items: data.items, unavailable: data.unavailable, timezone: data.installation_timezone, ready: true });
+      Object.assign(view, { items: data.items, unavailable: data.unavailable, skipped: data.skipped_lines > 0, timezone: data.installation_timezone, ready: true });
       date.max = installationDate(new Date(), view.timezone);
       el('notes-timezone').textContent = `Calendar dates · ${view.timezone}`;
-      el('notes-skipped').hidden = !data.skipped_lines;
+      el('notes-skipped').hidden = !view.skipped;
       if (recovering) restoreUnavailableDraft();
       status('notes-load-status', '');
       const retry = modal.querySelector('[data-notes-reload]');
-      if (doc.activeElement === retry) { el('notes-history-title').tabIndex = -1; el('notes-history-title').focus({ preventScroll: true }); }
+      if (doc.activeElement === retry) el('notes-history-title').focus({ preventScroll: true });
       retry.hidden = true; render(listState);
       return true;
     } catch (error) {
       if (!current() || generation !== view.generation) return false;
-      renderNotesError(doc); restoreListState(listState); status('notes-load-status', error.message, true);
-      modal.querySelector('[data-notes-reload]').hidden = false;
+      showLoadFailure(error, listState);
       return false;
     } finally {
       if (current()) {
@@ -250,7 +278,8 @@ export function openResidentNotes(ctx, scope) {
   function scrub() {
     modal.querySelectorAll('input, textarea').forEach(field => { field.value = ''; field.defaultValue = ''; field.removeAttribute('value'); });
     form.replaceChildren(); modal.replaceChildren();
-    Object.assign(view, { items: [], unavailable: [], draft: null, operation: null, timezone: null, dirty: false, busy: false, loading: false, ready: false });
+    renderedList = null;
+    Object.assign(view, { items: [], unavailable: [], skipped: false, draft: null, operation: null, timezone: null, dirty: false, busy: false, loading: false, ready: false });
     scope = {};
   }
   function dispose() {
@@ -274,14 +303,19 @@ export function openResidentNotes(ctx, scope) {
     status('notes-save-status', ''); availability();
   };
   form.addEventListener('input', edit); form.addEventListener('change', edit); form.addEventListener('submit', submit);
+  filters.addEventListener('input', applyFilters, { signal: listeners.signal });
+  filters.addEventListener('change', applyFilters, { signal: listeners.signal });
   modal.addEventListener('click', async event => {
     if (event.target === modal || event.target.closest('[data-notes-close]')) close();
     if (event.target.closest('[data-notes-reload], [data-notes-reload-draft]')) load(true);
-    const button = event.target.closest('[data-notes-edit]'); if (button) choose(button.dataset.notesEdit);
+    const button = event.target.closest('[data-notes-edit]'); if (button && !button.closest('[hidden]')) choose(button.dataset.notesEdit);
     if (event.target.closest('[data-notes-add]')) choose();
+    if (event.target.closest('[data-notes-clear-filters]')) { search.value = ''; filterDate.value = ''; applyFilters(); }
+    const focused = doc.activeElement;
     if (event.target.closest('[data-notes-cancel]') && !view.busy && !view.loading && await discard() && current()) {
       const noteId = view.draft?.noteId;
-      finish(); focusEditorTrigger(noteId);
+      const restore = focused === doc.activeElement || form.contains(doc.activeElement);
+      finish(); if (restore) focusEditorTrigger(noteId);
     }
   }, { signal: listeners.signal });
   modal.addEventListener('keydown', event => {

@@ -187,6 +187,18 @@ Validation covers the whole enclosure:
   heading during replacement, or if the equivalent control is unavailable. A textarea's native CR/LF
   presentation alone is not an edit; merely opening it cannot append a newline-only revision.
   Stored text and earlier revision bytes are never rewritten.
+- **Find recorded notes:** **Find in current notes** matches a trimmed, case-insensitive literal
+  substring of the latest saved text only. **On date** matches the recorded installation-calendar
+  day, not the edit timestamp. If both are set, a note must match both. **Clear filters** shows all
+  readable notes again. These controls sit outside the editor: they do not change drafts, request
+  data, or save the criteria anywhere. Criteria last only for this dialog, including successful
+  reloads, and are cleared on close or authority loss. No previous results are shown during loading
+  or on failure. Filtering preserves record order and open revision disclosures; when the current
+  edit control is filtered out, focus falls back to the search field without overriding a keeper's
+  deliberate focus change. Unavailable cards and skipped-record warnings remain visible but are
+  not counted as matches. With active filters, complete history can say **No matching notes**;
+  incomplete history instead says **No matches in readable notes** when nothing matches and
+  always discloses that results are incomplete. A skipped-only history is not an empty history.
 - **Draft recovery:** uncertain writes keep their exact payload and operation UUID, with copyable,
   read-only inputs and **Retry same note**. Saves are last write wins, so there is no conflict
   review. A missing or unavailable chain never becomes editable; if its history cannot be read at

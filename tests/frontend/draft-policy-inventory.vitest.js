@@ -247,20 +247,28 @@ describe('Draft policy inventory and classification (#969)', () => {
       expect(modal.dataset.draftSurface).toBe('residents');
 
       const inputs = Array.from(modal.querySelectorAll('input:not([type="hidden"]), textarea, select, [contenteditable="true"]'));
-      expect(inputs.length).toBeGreaterThanOrEqual(2);
+      expect(inputs.map(input => input.id).sort()).toEqual([
+        'notes-date', 'notes-filter-date', 'notes-search', 'notes-text'
+      ]);
+      const filterIds = new Set(['notes-filter-date', 'notes-search']);
 
       for (const input of inputs) {
+        const filter = filterIds.has(input.id);
         const result = validateControlClassification(input);
+        expect(input.getAttribute('data-dirty-ignore')).toBe(filter ? 'true' : null);
         expect(result.valid).toBe(true);
-        expect(result.resolved.policy).toBe('semantic');
+        expect(result.resolved.policy).toBe(filter ? 'ignore' : 'semantic');
         expect(result.resolved.owner).toBe('residents');
         expect(result.resolved.surface).toBe('residents');
       }
 
-      // Guarantee changing root markup leaves dynamic controls unclassified
+      // Only the editor relies on the root policy; the filters opt out directly.
       modal.removeAttribute('data-draft-policy');
       for (const input of inputs) {
-        expect(resolveDraftPolicy(input).policy).toBe('unclassified');
+        const filter = filterIds.has(input.id);
+        const result = validateControlClassification(input);
+        expect(result.resolved.policy).toBe(filter ? 'ignore' : 'unclassified');
+        expect(result.valid).toBe(filter);
       }
       feature?.dispose?.();
     });
