@@ -8,6 +8,8 @@ const { assertLinuxProfile, systemTool, execute, defaultToolRoot, preparedTools 
 const { resolveGithubCli: defaultGithubCli } = require('../delivery/source-tools');
 const { validateHookReadiness } = require('../delivery/hook-readiness');
 const { HEADROOM_BYTES, assessResourceReadiness } = require('./resource-readiness');
+const { DOCKER_ACTION, COMPOSE_ACTION, checkDockerClient, checkComposePlugin, checkComposeRender } = require('./compose-readiness');
+const { hookEnvironment } = require('./hook-environment');
 
 const SETUP = 'node scripts/local-ci/toolset-prepare.js --help';
 
@@ -23,6 +25,7 @@ const ALLOWED_HOOK_CODES = new Set([
 // configuration edits or provisioning. Never return subprocess text or environment values.
 function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImpl: io = fs,
   run = execute, resolveToolset = resolveGateToolset, lookup = systemTool, resolveGithubCli = defaultGithubCli,
+  inspectDockerClient = checkDockerClient, inspectComposePlugin = checkComposePlugin, inspectComposeRender = checkComposeRender,
   platform = process.platform, arch = process.arch, env = process.env,
   resourceObservers = {},
   glibc = Boolean(process.report?.getReport().header.glibcVersionRuntime) } = {}) {
@@ -42,12 +45,28 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
   check('platform', () => { assertLinuxProfile(platform, arch); if (!glibc) throw new Error('libc'); }, 'Use qualified Linux x86_64 with glibc; CPython 3.14 and pinned Node are required.');
   let root;
   check('repository', () => { cwd = io.realpathSync(cwd); root = defaultToolRoot(cwd, run); }, 'Run from the repository checkout root.');
-  for (const name of ['git', 'python3', 'tar', 'readelf', 'docker', 'shellcheck', 'hadolint']) {
+  for (const name of ['git', 'python3', 'tar', 'readelf', 'shellcheck', 'hadolint']) {
     check(`prerequisite:${name}`, () => {
       if (root && ['shellcheck', 'hadolint'].includes(name) && Object.hasOwn(preparedTools(root, io), name)) return;
       lookup(name, io);
     }, `Provide trusted ${name} explicitly. For isolated optional binaries see: ${SETUP}`);
   }
+  check('prerequisite:docker', () => inspectDockerClient(io), DOCKER_ACTION);
+  const dockerReady = checks.at(-1).status === 'ready';
+  check('prerequisite:compose', () => dockerReady ?
+    inspectComposeRender({ fsImpl: io, run }) : inspectComposePlugin(io), COMPOSE_ACTION);
+  check('git-identity', () => {
+    const executable = lookup('git', io);
+    const gitEnv = hookEnvironment(env);
+    for (const key of ['XDG_CONFIG_HOME', 'EMAIL', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) {
+      if (env[key] !== undefined) gitEnv[key] = env[key];
+    }
+    for (const variable of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) {
+      if (!run(executable, ['var', variable], { cwd, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 }).trim()) {
+        throw new Error('identity');
+      }
+    }
+  }, 'Configure Git user.name and user.email for this checkout before committing.');
   check('prerequisite:gh', () => resolveGithubCli({ fsImpl: io }).verify(),
     'Provide root-owned GitHub CLI at /usr/bin/gh, /usr/local/bin/gh or /snap/bin/gh with trusted non-writable ancestry. Doctor never installs tools, executes user scripts, or changes authentication.');
   check('python-profile', () => {
@@ -58,8 +77,10 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
     if (JSON.stringify(JSON.parse(result)) !== JSON.stringify(['cpython', [3, 14], false])) throw new Error('profile');
   }, 'Provide non-free-threaded CPython 3.14 from the trusted system tool locations; no user Python startup configuration is executed.');
   check('hooks', () => {
-    validateHookReadiness({ cwd, fsImpl: io, run, env });
-  }, 'Enable repository Husky hooks explicitly: npm run delivery -- checkout prepare. Inspect any user Husky initializer and remove hook-disabling overrides. Doctor never executes user hook configuration or changes it.');
+    const preparedNode = root && path.join(root, 'node/bin/node');
+    validateHookReadiness({ cwd, fsImpl: io, run, env,
+      ...(preparedNode && io.existsSync(preparedNode) ? { nodePath: preparedNode } : {}) });
+  }, 'Check checkout, hook and toolset paths for group/other-writable modes and unsafe ancestry. Review any user Husky initializer and run npm run delivery -- checkout prepare. Doctor never executes user hook configuration or changes it.');
   check('scratch', () => {
     if (!path.isAbsolute(scratchParent) || io.realpathSync(scratchParent) !== scratchParent ||
         !io.lstatSync(scratchParent).isDirectory() || scratchParent.split(path.sep).includes('.slim') ||

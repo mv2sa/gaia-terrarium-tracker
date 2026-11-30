@@ -63,4 +63,4 @@ function resolveGithubCli({ fsImpl = fs } = {}) {
   }
   refused('TOOL_UNAVAILABLE');
 }
-module.exports = { resolveGithubCli };
+module.exports = { resolveGithubCli, provenance };

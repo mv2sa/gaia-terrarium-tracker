@@ -293,12 +293,14 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   };
   const controller = new AbortController();
   ctx.controller = controller;
+  const usesHostToolset = capture === captureCandidate && run === runFullCandidate;
   const interrupt = () => { controller.abort(); };
   const revoke = () => { ctx.store.setPhase?.('revoking'); ctx.revocationStarted = true; ctx.store.invalidate(); };
   ctx.revoke = revoke;
 
   try {
     ctx.cwd = fs.realpathSync(cwd);
+    if (usesHostToolset) require('./compose-readiness').assertComposeReadiness();
     const resourceTarget = scratchParent || os.tmpdir();
     ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
       headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: resourceObservers, leasePath });
@@ -330,6 +332,13 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
 
     assertHeavyRunAdmission(ctx.admission);
     ctx.candidate = capture({ cwd: ctx.cwd, env });
+    if (usesHostToolset) {
+      try {
+        require('../delivery/hook-readiness').checkAncestry(path.dirname(ctx.candidate.execution.node));
+      } catch (_) {
+        throw new Error('Prepared Node has unsafe directory ancestry for delivery hooks. Run npm run delivery -- doctor and inspect checkout and toolset directory permissions.');
+      }
+    }
     assertHeavyRunAdmission(ctx.admission);
     if (ctx.previous) {
       ctx.receiptDrift = candidateDrift(ctx.previous, ctx.candidate);

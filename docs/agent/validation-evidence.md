@@ -146,7 +146,10 @@ permitted only when the corresponding trusted system tool is absent. Supplied fi
 caller-owned, canonical, executable Linux x64 ELF files without group/world write permission.
 They are copied privately and pinned by size/hash; these flags are not general PATH overrides.
 Other system prerequisites, including Git, Python, tar/xz, readelf, ldconfig and Docker CLI,
-must already be available. No application container action is part of toolset preparation.
+must already be available. The full gate needs a regular root-owned Docker CLI at
+`/usr/bin/docker` and a trusted system-wide Compose plugin for daemon-free config renders.
+Run `npm run delivery -- doctor` to check these and Git/hook readiness before validation.
+No application container action is part of toolset preparation.
 
 The default root is Git's worktree-private `ex02-toolset` path. It must be canonical, caller-owned
 and mode 0700. Preparation verifies the owned Node archive against official TLS-fetched SHASUMS

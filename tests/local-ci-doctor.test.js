@@ -4,6 +4,41 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { inspectDoctor } = require('../scripts/local-ci/doctor');
+const { checkDockerClient, checkComposeRender } = require('../scripts/local-ci/compose-readiness');
+
+describe('Compose host readiness', () => {
+  const plugin = '/usr/local/lib/docker/cli-plugins/docker-compose';
+  function hostFiles() {
+    return {
+      realpathSync: file => file,
+      accessSync: jest.fn(),
+      lstatSync(file) {
+        if (file === '/nonexistent') return undefined;
+        const isFile = file === '/usr/bin/docker' || file === plugin;
+        return {
+          uid: 0, mode: 0o755, isSymbolicLink: () => false,
+          isDirectory: () => !isFile, isFile: () => isFile
+        };
+      }
+    };
+  }
+  it('requires the same canonical Docker binary used by delivery tests', () => {
+    const fsImpl = hostFiles();
+    expect(() => checkDockerClient(fsImpl)).not.toThrow();
+    fsImpl.realpathSync = () => '/usr/local/bin/docker';
+    expect(() => checkDockerClient(fsImpl)).toThrow('/usr/bin/docker');
+  });
+  it('renders a synthetic model using only isolated system configuration', () => {
+    const run = jest.fn(() => '{"services":{"probe":{"image":"busybox"}}}');
+    checkComposeRender({ fsImpl: hostFiles(), run });
+    expect(run).toHaveBeenCalledWith('/usr/bin/docker', expect.arrayContaining(['compose', 'config', '/dev/null']), {
+      cwd: '/', env: { HOME: '/nonexistent', PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+      input: expect.stringContaining('image: busybox'), stdio: ['pipe', 'pipe', 'pipe'], timeout: 10000, maxBuffer: 65536
+    });
+    run.mockReturnValue('{}');
+    expect(() => checkComposeRender({ fsImpl: hostFiles(), run })).toThrow('system-wide');
+  });
+});
 
 describe('read-only delivery doctor', () => {
   let cwd, scratch, options;
@@ -38,6 +73,7 @@ describe('read-only delivery doctor', () => {
     fs.writeFileSync(path.join(cwd, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
     options = { cwd, scratchParent: scratch, fsImpl: io, platform: 'linux', arch: 'x64', env: {},
       resolveGithubCli: jest.fn(() => ({ verify: () => '/usr/bin/gh' })),
+      inspectDockerClient: jest.fn(), inspectComposePlugin: jest.fn(), inspectComposeRender: jest.fn(),
       run: jest.fn((_, args) => args.includes('core.hooksPath') ? '.husky/_' : args.includes('-S') ? '["cpython",[3,14],false]' : path.join(cwd, '.git/ex02-toolset')),
       lookup: jest.fn(() => '/usr/bin/python3'), resolveToolset: jest.fn(() => ({ toolchainDigest: 'private', environment: { SECRET: 'DO_NOT_REPORT' } })),
       resourceObservers: {
@@ -71,6 +107,43 @@ describe('read-only delivery doctor', () => {
     expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'conditional',
       readiness: { status: 'conditional', disk: { status: 'sufficient' }, inodes: { status: 'sufficient' },
         storage: { performanceClass: 'unknown' }, quota: { status: 'unknown' }, admission: { status: 'clear' } } });
+  });
+  it('distinguishes a noncanonical Docker client from an unusable system Compose plugin', () => {
+    options.inspectDockerClient.mockImplementationOnce(() => { throw new Error('PRIVATE Docker path'); });
+    options.inspectComposePlugin.mockImplementationOnce(() => { throw new Error('PRIVATE plugin path'); });
+    const clientBlocked = inspectDoctor(options);
+    expect(clientBlocked.checks).toContainEqual(expect.objectContaining({ id: 'prerequisite:docker',
+      status: 'blocked', action: expect.stringContaining('/usr/bin/docker') }));
+    expect(options.inspectComposeRender).not.toHaveBeenCalled();
+    expect(clientBlocked.checks).toContainEqual(expect.objectContaining({ id: 'prerequisite:compose', status: 'blocked' }));
+    options.inspectComposeRender.mockImplementationOnce(() => { throw new Error('PRIVATE Compose output'); });
+    const composeBlocked = inspectDoctor(options);
+    expect(composeBlocked.checks).toContainEqual(expect.objectContaining({ id: 'prerequisite:compose',
+      status: 'blocked', action: expect.stringContaining('system-wide') }));
+    expect(JSON.stringify([clientBlocked, composeBlocked])).not.toContain('PRIVATE');
+  });
+  it('reports missing commit identity without returning the identity or Git output', () => {
+    const original = options.run.getMockImplementation();
+    options.env = { LD_PRELOAD: 'PRIVATE', GIT_AUTHOR_NAME: 'Example' };
+    options.run.mockImplementation((bin, args, opts) => {
+      if (args.includes('GIT_COMMITTER_IDENT')) throw new Error('PRIVATE git output');
+      return original(bin, args, opts);
+    });
+    const report = inspectDoctor(options);
+    expect(report.checks).toContainEqual(expect.objectContaining({ id: 'git-identity', status: 'blocked' }));
+    const [, , gitOptions] = options.run.mock.calls.find(([, args]) => args.includes('GIT_AUTHOR_IDENT'));
+    expect(gitOptions.env).toMatchObject({ GIT_AUTHOR_NAME: 'Example' });
+    expect(gitOptions.env).not.toHaveProperty('LD_PRELOAD');
+    expect(JSON.stringify(report)).not.toContain('PRIVATE');
+  });
+  it('checks the prepared Node ancestry in addition to the current shell Node', () => {
+    const parent = path.join(cwd, '.git');
+    const bin = path.join(parent, 'ex02-toolset/node/bin');
+    fs.mkdirSync(bin, { recursive: true, mode: 0o700 });
+    fs.chmodSync(parent, 0o775);
+    fs.writeFileSync(path.join(bin, 'node'), '', { mode: 0o700 });
+    expect(inspectDoctor(options).checks).toContainEqual(expect.objectContaining({ id: 'hooks',
+      status: 'blocked', code: 'HOOK_ANCESTRY_UNSAFE' }));
   });
   it('reports independent actionable failures without raw errors, paths or environment values', () => {
     options.platform = 'darwin'; options.env.HUSKY = '0'; options.scratchParent = cwd;

@@ -43,6 +43,11 @@ Preparation compiles installed Python source without importing arbitrary package
 identical qualified inputs before publishing readiness. All optimization variants remain
 fingerprinted. Doctor's toolset resolution is read-only; direct browser probes must not contaminate
 the qualified HOME. Use existing isolated test/preview commands, not the qualified HOME as a shell.
+Doctor also checks Git author and committer identity, the hook tree and prepared Node path, a
+root-owned regular Docker executable at `/usr/bin/docker`, and a system-wide Compose CLI plugin.
+The Compose check renders a synthetic model with an isolated home. It requires neither a Docker
+daemon nor access to a registry. The full gate checks the Docker prerequisites and the prepared
+Node path before launching the test suites.
 GitHub CLI discovery checks trusted fixed system locations, including the root-owned snap alias;
 it does not execute an inherited PATH shim. Doctor reports absence or unsafe provenance before
 source delivery, and the selected executable is rechecked before launch.
