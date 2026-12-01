@@ -106,8 +106,8 @@ Source --owner-ack: {repo,head,tree,base,baseOid,owner,acknowledged:true,require
 Optional source acknowledgment fields: session/authorSession (paired),
 remotePolicyAssurance/policyObservedAt (paired; assurance must be
 no-required-github-approvals-or-codeowners, timestamp is epoch milliseconds).
-Remote GitHub review remains the default. Local review requires an owner acknowledgment
-with session/authorSession and a retained private actual terminal review artifact.
+Remote GitHub review remains the default. Local review requires a retained private terminal
+review artifact and either an owner acknowledgment or an applicable standing policy on the base.
 --local-review schema: {artifactPath,artifactSha256,reviewerIdentity,reviewerSession,
 operatorSession,authorSession}. Artifact fields: version:1,policy:local-independent-v1,
 status:terminal,disposition:approve,report,repo,head,tree,baseOid,fingerprint,runId,
@@ -148,7 +148,8 @@ function parseDeliveryArgs(args) {
   }
   if (action === 'source merge') {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
-        (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse('flag');
+        (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' ||
+          ((flags['admin-evidence'] || flags['after-operation']) && !flags['owner-ack'])))) input.refuse('flag');
   }
   if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'source recovery-plan', 'artifact review-package'].includes(action)) input.refuse('flag');
   if (Object.hasOwn(flags, 'resume-file') && !['source push', 'source status'].includes(action)) input.refuse('flag');
@@ -238,7 +239,7 @@ function prepareInputs(parsed, deps = {}) {
     input.bindDeploymentAuthorization(options.approval, options.plan, scope);
   }
   if (flags['review-policy']) {
-    input.bindLocalReview(options['local-review'], options['owner-ack'], options.pin);
+    if (options['owner-ack']) input.bindLocalReview(options['local-review'], options['owner-ack'], options.pin);
     options.reviewPolicy = flags['review-policy'];
   }
   for (const [flag, key] of [['title-file', 'title'], ['body-file', 'body']]) if (flags[flag]) options[key] = input.readPrivate(flags[flag], false);

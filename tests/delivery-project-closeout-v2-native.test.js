@@ -309,7 +309,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
         return { object: { sha: mergeState.merged ? mergeCommit : fixture.sourceCommit } };
       }
       if (endpoint === 'repos/owner/repo/branches/master/protection' && method === 'GET') return protection;
-      if (endpoint === 'repos/owner/repo/rules/branches/master' && method === 'GET') return [];
+      if (endpoint === 'repos/owner/repo/rules/branches/master?per_page=100&page=1' && method === 'GET') return [];
       if (endpoint === 'repos/owner/repo/pulls/42' && method === 'GET') {
         return mergeState.merged ? { ...pull, merged: true, merge_commit_sha: mergeCommit } : pull;
       }

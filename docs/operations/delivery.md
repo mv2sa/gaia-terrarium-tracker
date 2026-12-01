@@ -141,6 +141,17 @@ head/tree/base and receipt fingerprint/run. The reviewer must differ from the au
 This is Owner-attested provenance, not cryptographic reviewer authentication. An unknown-policy
 assurance is short-lived and never discards returned requirements from classic protection or rulesets.
 
+For ordinary local-review merges on this private repository’s `master`, the repository owner
+has recorded a [standing acknowledgment](../../.github/local-merge-policy.json) of zero required
+GitHub checks, approvals, and CODEOWNERS reviews. Omit `--owner-ack` to use it when GitHub's
+protection API returns HTTP 403. The gate reads the policy from the pinned remote base commit,
+checks that the caller is the authenticated repository owner with admin access, and enforces
+any requirements GitHub returns. It still verifies the exact-head receipt and independent review.
+Administrative and recovery merges still require explicit acknowledgment. The standing policy
+takes effect after it lands on `master`. Going public disables the fallback
+automatically. While the repo is private, remove the file on `master` before changing branch
+requirements that GitHub's API cannot report.
+
 Package an actual exported terminal independent-review message with:
 
 ```sh

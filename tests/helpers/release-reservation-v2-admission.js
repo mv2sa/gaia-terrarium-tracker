@@ -74,7 +74,7 @@ async function admitReservationThroughSource({ fixture, evidence, rootReceiptBef
       return { object: { sha: state.branchHead } };
     }
     if (endpoint === 'repos/owner/repo/branches/master/protection' && method === 'GET') return protection;
-    if (endpoint === 'repos/owner/repo/rules/branches/master' && method === 'GET') return [];
+    if (endpoint === 'repos/owner/repo/rules/branches/master?per_page=100&page=1' && method === 'GET') return [];
     if (endpoint === 'repos/owner/repo/pulls?state=open&head=owner%3Aadmin-reservation&base=master&per_page=100&page=1' &&
         method === 'GET') return state.pullCreated ? [pull()] : [];
     if (endpoint === 'repos/owner/repo/pulls' && method === 'POST') {

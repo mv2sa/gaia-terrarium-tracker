@@ -11,6 +11,7 @@ const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-man
 const { fail, failure } = require('./source-errors');
 const { oid, slug, repository, ref, same, reviewSatisfied, changesRequested, checksSatisfied } = require('./source-state');
 const { POLICY, verifyLocalReview, localPolicyAllowed } = require('./source-local-review');
+const { standingAcknowledgment } = require('./source-standing-policy');
 const { resolveGithubCli } = require('./source-tools');
 const { createSourceCommand, sourceEnvironment } = require('./source-command');
 const { createSourceLifecycle } = require('./source-lifecycle');
@@ -283,7 +284,7 @@ function createSourceDelivery(deps = {}) {
     })
   });
   async function protection(pin) {
-    let rules, branchRules, state = 'unknown';
+    let rules, state = 'unknown';
     try {
       rules = await remote({ endpoint: `repos/${pin.repo}/branches/${encodeURIComponent(pin.base)}/protection` });
       if (rules && Object.hasOwn(rules, 'required_status_checks')
@@ -293,23 +294,28 @@ function createSourceDelivery(deps = {}) {
     }
     // Rulesets are independent evidence. Missing classic fields must never erase
     // returned requirements, nor prevent querying another applicable policy source.
-    try {
-      const observed = await remote({ endpoint: `repos/${pin.repo}/rules/branches/${encodeURIComponent(pin.base)}` });
-      if (Array.isArray(observed)) branchRules = observed;
-      else if (state === 'configured') state = 'unknown';
-    } catch (_) { if (state === 'configured') state = 'unknown'; }
-    return { state, ...(rules ? { rules } : {}), ...(branchRules ? { branchRules } : {}) };
+    const branchRules = await list(`repos/${pin.repo}/rules/branches/${encodeURIComponent(pin.base)}`, { branchPolicy: true });
+    if (!branchRules && state === 'configured') state = 'unknown';
+    return { state, ...(rules ? { rules } : {}), ...(branchRules ? { branchRules } : {}),
+      ...(branchRules === null ? { rulesUnavailable403: true } : {}) };
   }
-  async function list(endpoint) {
+  async function list(endpoint, { branchPolicy = false } = {}) {
     const result = [];
     for (let page = 1; page <= 20; page++) {
-      const response = await remote({ endpoint: `${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}` });
-      const entries = Array.isArray(response) ? response : response?.check_runs;
-      if (!Array.isArray(entries)) fail('remote');
+      let entries;
+      try {
+        const response = await remote({ endpoint: `${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}` });
+        entries = !branchPolicy && !Array.isArray(response) ? response?.check_runs : response;
+        if (!Array.isArray(entries)) fail('remote');
+      } catch (error) {
+        if (!branchPolicy) throw error;
+        if (page > 1) fail('protection');
+        return error?.status === 403 ? null : undefined;
+      }
       result.push(...entries);
       if (entries.length < 100) return result;
     }
-    fail('remote');
+    fail(branchPolicy ? 'protection' : 'remote');
   }
   async function pull(pin, number) {
     if (!Number.isSafeInteger(number) || number <= 0) fail('argument');
@@ -438,6 +444,7 @@ function createSourceDelivery(deps = {}) {
       async function collectMergePolicy(targetNumber) {
         const pr = await pull(pin, targetNumber);
         const policy = await protection(pin);
+        let ack = operatorAcknowledgment;
         let required;
         let count = 1;
         let enforcement = 'server';
@@ -449,11 +456,12 @@ function createSourceDelivery(deps = {}) {
           const checks = policy.rules.required_status_checks;
           required = checks === null ? [] : checks?.checks || checks?.contexts;
         } else {
-          const ack = operatorAcknowledgment;
-          if (!ack || ack.acknowledged !== true || !Array.isArray(ack.requiredChecks)) fail('protection');
-          for (const key of ['repo', 'head', 'tree', 'base', 'baseOid']) if (ack[key] !== pin[key]) fail('protection');
+          if (!ack && (!useLocal || adminEvidence !== undefined || afterOperationId !== undefined)) fail('protection');
           const user = await remote({ endpoint: 'user' });
           const repo = await remote({ endpoint: `repos/${pin.repo}` });
+          if (!ack) ack = standingAcknowledgment({ pin, policy, localReview, repository: repo, user, git, now: now() });
+          if (ack.acknowledged !== true || !Array.isArray(ack.requiredChecks)) fail('protection');
+          for (const key of ['repo', 'head', 'tree', 'base', 'baseOid']) if (ack[key] !== pin[key]) fail('protection');
           if (ack.owner !== user.login || repo.owner?.login !== user.login || repo.permissions?.admin !== true) fail('protection');
           required = ack.requiredChecks;
           if (policy.rules) {
@@ -465,7 +473,7 @@ function createSourceDelivery(deps = {}) {
           }
           enforcement = 'operator-only';
         }
-        if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
+        if (useLocal) localPolicyAllowed(policy, ack, now());
         for (const rule of policy.branchRules || []) {
           if (rule.type === 'required_status_checks') {
             const contexts = rule.parameters?.required_status_checks;
@@ -494,7 +502,7 @@ function createSourceDelivery(deps = {}) {
           statuses = await list(`repos/${pin.repo}/commits/${pin.head}/statuses`);
         } catch (_) { fail('checks-unknown'); }
         checksSatisfied(runs, statuses, required);
-        return { pr, policy, required, count, enforcement, reviews, eligible };
+        return { pr, policy, required, count, enforcement, reviews, eligible, ack };
       }
 
       const initialPolicy = await collectMergePolicy(number);
@@ -503,13 +511,13 @@ function createSourceDelivery(deps = {}) {
 
       if (admissionAcceptance.policy === RELEASE_RESERVATION_V2_CLASS &&
           (afterOperationId !== undefined || !useLocal || !localReview)) fail('review');
-      if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
+      if (useLocal) localPolicyAllowed(policy, initialPolicy.ack, now());
 
-      const verifyArtifact = accepted => verifyLocalReview({ disk, review: localReview, pin, accepted,
-        ack: operatorAcknowledgment, author: initialPolicy.pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
+      const verifyArtifact = (accepted, current) => verifyLocalReview({ disk, review: localReview, pin, accepted,
+        ack: current.ack, author: current.pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
 
       let artifactIdentity;
-      if (useLocal) artifactIdentity = verifyArtifact(admissionAcceptance);
+      if (useLocal) artifactIdentity = verifyArtifact(admissionAcceptance, initialPolicy);
       const reviewEvidence = useLocal ? { policy: POLICY, artifactSha256: localReview.artifactSha256,
         reviewerIdentity: localReview.reviewerIdentity, reviewerSession: localReview.reviewerSession } : { policy: 'github-independent' };
       const reviewers = useLocal ? [reviewEvidence, artifactIdentity.dev, artifactIdentity.ino]
@@ -529,8 +537,8 @@ function createSourceDelivery(deps = {}) {
 
         let freshReviewIdentity;
         if (useLocal) {
-          localPolicyAllowed(freshPolicy.policy, operatorAcknowledgment, now());
-          const retained = verifyArtifact(acceptanceIdentity);
+          localPolicyAllowed(freshPolicy.policy, freshPolicy.ack, now());
+          const retained = verifyArtifact(acceptanceIdentity, freshPolicy);
           if (retained.dev !== artifactIdentity.dev || retained.ino !== artifactIdentity.ino
             || retained.sha256 !== artifactIdentity.sha256) fail('review');
           freshReviewIdentity = admissionReviewIdentity;
