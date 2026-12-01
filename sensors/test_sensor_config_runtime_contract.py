@@ -68,20 +68,11 @@ def test_systemd_units_share_bounded_fail_closed_restart_policy():
         assert "StartLimitBurst=5" in text
 
 
-def test_deploy_copies_authority_module_and_backs_up_both_units():
-    text = (ROOT / "deploy-to-pi.sh").read_text()
-    assert 'cp "${REPO_DIR}/sensors/sensor_config_authority.py"' in text
-    assert 'backup_and_install_unit "${UNIT_SRC}" "${UNIT_DEST}"' in text
-    assert 'backup_and_install_unit "${REPO_DIR}/sensors/sensor-api.service"' in text
-    assert text.count("backup_and_install_unit ") == 2
-    assert "backup_and_install_unit()" in text
-
-
-def test_deploy_copies_all_d4_runtime_modules_and_publication_is_off_by_default():
-    text = (ROOT / "deploy-to-pi.sh").read_text()
-    for module in ("sensor_transition_store.py", "sensor_transition_worker.py",
-                   "sensor_sender_scheduler.py", "sensor_assignment_v3.py"):
-        assert f'cp "${{REPO_DIR}}/sensors/{module}"' in text
+def test_deploy_copies_authority_and_d4_runtime_modules_and_publication_is_off_by_default():
+    entries = set((SENSORS / "pi-runtime-files.txt").read_text().splitlines())
+    for module in ("sensor_config_authority.py", "sensor_transition_store.py",
+                   "sensor_transition_worker.py", "sensor_sender_scheduler.py", "sensor_assignment_v3.py"):
+        assert f"sensors/{module}" in entries
     daemon = (SENSORS / "sensor_daemon.py").read_text()
     assert 'os.getenv("SENSOR_CONFIG_SYNC_ENABLED", "") == "1"' in daemon
 

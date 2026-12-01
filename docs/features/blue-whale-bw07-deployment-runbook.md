@@ -185,7 +185,7 @@ with the configured values):
 ```bash
 mkdir -p ./data/notes ./data/resident-profile-authority ./data/demo-notes ./data/timelapse ./data/generated-timelapse \
   ./data/sensor-authority
-docker run --rm --user 0:0 -v /home/keeper/terrarium-tracker/data:/fix \
+docker run --rm --user 0:0 -v "$(pwd)/data:/fix" \
   --entrypoint chown terrarium-tracker-dev:local -R 1000:1000 /fix
 ```
 
@@ -271,9 +271,9 @@ The manifest describes the whole node:
   "base_url": "http://127.0.0.1:3003",
   "env_file": "/etc/terrarium-sensors/sensor-authority.env",
   "server_url_for_pi": "https://terrarium.invalid",
-  "provisioning_state_path": "/home/keeper/terrarium-sensors/data/provisioning",
+  "provisioning_state_path": "/srv/terrarium-sensors/data/provisioning",
   "allowed_terrarium_ids": ["example-terrarium"],
-  "revisions_dir": "/home/keeper/terrarium-sensor-revisions",
+  "revisions_dir": "/path/to/sensor-revisions",
   "assignments": [
     {
       "terrarium_id": "example-terrarium",
@@ -290,7 +290,8 @@ The manifest describes the whole node:
 
 `base_url` is the app as reached from wherever the script runs — on the Docker host that is
 `http://127.0.0.1:3003`. `server_url_for_pi` is the URL the **Pi** will use, which is usually
-different. `revisions_dir` holds the exact revision bytes in the same layout
+different. For a new enrollment, set `provisioning_state_path` to the absolute Pi location used by
+the daemon, typically its configured data root plus `data/provisioning`. `revisions_dir` holds the exact revision bytes in the same layout
 `sensors/sensor_provision.py` reads on the Pi:
 
 ```text
@@ -309,23 +310,23 @@ over the operator's secure channel. Use a private mode-`0700` staging directory 
 
 ```bash
 # Docker host: create private Pi staging, then securely copy both artifacts.
-ssh marcos@pi.example 'install -d -m 0700 /home/keeper/.sensor-enrollment-stage'
+ssh sensoruser@pi.example 'install -d -m 0700 "$HOME/.sensor-enrollment-stage"'
 sudo scp /etc/terrarium-sensors/sensor-authority.env \
-  marcos@pi.example:/home/keeper/.sensor-enrollment-stage/sensor-authority.env
-rsync -a --delete /home/keeper/terrarium-sensor-revisions/ \
-  marcos@pi.example:/home/keeper/.sensor-enrollment-stage/revisions/
+  sensoruser@pi.example:.sensor-enrollment-stage/sensor-authority.env
+rsync -a --delete /path/to/sensor-revisions/ \
+  sensoruser@pi.example:.sensor-enrollment-stage/revisions/
 
 # Pi: install both artifacts, then remove the staging copies.
-sudo install -o marcos -g root -m 0600 \
-  /home/keeper/.sensor-enrollment-stage/sensor-authority.env \
+sudo install -o sensoruser -g root -m 0600 \
+  "$HOME/.sensor-enrollment-stage/sensor-authority.env" \
   /etc/terrarium-sensors/sensor-authority.env
-install -d -m 0750 /home/keeper/terrarium-sensors/revisions
-rsync -a --delete /home/keeper/.sensor-enrollment-stage/revisions/ \
-  /home/keeper/terrarium-sensors/revisions/
-rm -rf /home/keeper/.sensor-enrollment-stage
+install -d -m 0750 /srv/terrarium-sensors/revisions
+rsync -a --delete "$HOME/.sensor-enrollment-stage/revisions/" \
+  /srv/terrarium-sensors/revisions/
+rm -rf -- "$HOME/.sensor-enrollment-stage"
 ```
 
-The credential file must end owned by `marcos:root` with mode `0600`. Run
+The credential file must end owned by `sensoruser:root` with mode `0600`. Run
 `sensor_provision.py` on the **Pi** using the installed credential and the copied revision files.
 
 The steps below describe the same exchange as raw requests, for diagnosis or when the script
@@ -414,27 +415,26 @@ with different bytes fails rather than replacing it.
 ## 4. Configure and provision the Pi
 
 The daemon reads these values from its process environment. `sensor-daemon.service` loads them from
-`/etc/terrarium-sensors/sensor-authority.env`. Own it `marcos:root` with mode `0600`: systemd reads
-it as root before dropping to `User=marcos`, and the same account runs the provisioning command
-below, so it must be readable by that user and no other. The daemon process already holds the
-secret in its environment, so this grants nothing further. Keep the file outside the deployment
+`/etc/terrarium-sensors/sensor-authority.env`. Own it `sensoruser:root` with mode `0600`: systemd reads
+it as root before dropping to `User=sensoruser`. The provisioning command below also runs under
+that account and asks systemd to load the same file. Keep the file outside the deployment
 directory so `deploy-to-pi.sh` cannot overwrite it, and never put it in the repository or inline in
 the unit file. The reference is optional (`EnvironmentFile=-`), so a Pi without it still runs and
 simply leaves sensor-authority capture blocked — the intended fail-closed posture.
 
 ```dotenv
-TERRARIUM_SENSORS_DIR=/home/keeper/terrarium-sensors
+TERRARIUM_SENSORS_DIR=/srv/terrarium-sensors
 SENSOR_SERVER_URL=https://terrarium.invalid
 SENSOR_NODE_ID=<generated-node-id>
 SENSOR_CREDENTIAL_ID=<generated-credential-id>
 SENSOR_CREDENTIAL_SECRET=<43-character-unpadded-base64url-secret>
-SENSOR_PROVISIONING_STATE_PATH=/home/keeper/terrarium-sensors/data/provisioning
+SENSOR_PROVISIONING_STATE_PATH=/srv/terrarium-sensors/data/provisioning
 SENSOR_OUTBOX_QUOTA_BYTES=67108864
 ```
 
 - `SENSOR_SERVER_URL` defaults to `http://127.0.0.1`; set the actual app origin for a remote Pi.
-- `SENSOR_PROVISIONING_STATE_PATH` defaults to
-  `<TERRARIUM_SENSORS_DIR>/data/provisioning`.
+- Set `SENSOR_PROVISIONING_STATE_PATH` explicitly for the provisioning command. The daemon’s
+  default is `<TERRARIUM_SENSORS_DIR>/data/provisioning`.
 - `SENSOR_OUTBOX_QUOTA_BYTES` defaults to 64 MiB (`67108864`) and must exceed the fixed 707,840-byte
   SQLite/gap-marker reserve.
 - The local SQLite database is `<TERRARIUM_SENSORS_DIR>/data/sensor_log.db`.
@@ -445,44 +445,31 @@ standard padded base64 causes provisioning to remain unavailable.
 
 ### Deploy the sensor code to the Pi
 
-`deploy-to-pi.sh` runs **on the Pi**, not on the app host. It performs no `ssh` or `rsync` — it
-copies from a checkout on the Pi into the flat deployment directory. Update that checkout first, or
-it copies stale code without the BW-07 modules and the daemon cannot start:
-
-```bash
-# On the Pi
-cd /home/keeper/workspace/terrarium-tracker   # wherever the Pi's checkout lives
-git pull
-./deploy-to-pi.sh
-```
-
-The script derives its repository path from its own location, so any checkout works; set
-`TERRARIUM_REPO_DIR` only when invoking it from outside the checkout. It refuses to run if that
-path is not a terrarium-tracker checkout, rather than copying nothing and restarting the service.
-
-It also installs the systemd unit, backing up a locally customized one first, so an existing Pi
-receives the `EnvironmentFile` directive that carries the node credential.
+Use the [Pi installation and upgrade guide](../hardware/pi-install.md) from the Pi checkout.
+The web application and Pi services can be deployed independently. Existing installs keep
+their effective systemd units and use their current account, runtime paths, and database.
 
 Before capture can use an assignment, run the operator provisioning command on the Pi. The
-deployment is flat — `deploy-to-pi.sh` copies the sensor modules directly into
-`/home/keeper/terrarium-sensors` — so invoke the script by path rather than as a package.
+deployment is flat. Use the service account, interpreter, and runtime directory selected during
+installation and the directory holding the copied revisions. The example uses a runtime under
+`/opt` and data under `/srv`.
 
 Leave the daemon running while provisioning. The command can pause for 900 seconds when it hits
 the rate limit, and stopping the daemon for that long would suspend acquisition and Pi-local heater
 behavior for a live enclosure. Restart it only once, afterwards, so the new state is picked up.
 
 ```bash
-sudo -u marcos bash -c 'set -a; . /etc/terrarium-sensors/sensor-authority.env; set +a; \
-  exec /home/keeper/terrarium-sensors/venv/bin/python3 \
-    /home/keeper/terrarium-sensors/sensor_provision.py \
-    --revisions-dir /home/keeper/terrarium-sensors/revisions'
+sudo systemd-run --quiet --wait --pipe --collect --uid=sensoruser \
+  --property=EnvironmentFile=/etc/terrarium-sensors/sensor-authority.env \
+  /opt/terrarium-sensors/venv/bin/python3 \
+  /opt/terrarium-sensors/sensor_provision.py \
+  --revisions-dir /srv/terrarium-sensors/revisions
 
 sudo systemctl restart sensor-daemon.service
 ```
 
-The environment file is *sourced* rather than expanded onto the command line, so the credential
-never appears in process arguments where any local user could read it from `ps`, and values
-containing shell metacharacters are handled correctly.
+The service manager reads the credential file before switching to the service account, even when
+its parent directory is private. Credential values stay out of the command arguments.
 
 It reads the node configuration from the environment, strictly decodes the base64url credential,
 fetches the node's assignments, and acknowledges each one. Revision bytes are resolved **per

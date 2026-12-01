@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 try:
     from sensor_mapping import apply_fence
@@ -24,7 +25,8 @@ def main(argv=None):
     parser.add_argument("--premap-evidence-sha256", required=True)
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--rehearsal-artifact-dir", required=True)
-    parser.add_argument("--database", default=os.getenv("SENSOR_DB_PATH", "/home/keeper/terrarium-sensors/data/sensor_log.db"))
+    data_root = Path(os.getenv("TERRARIUM_SENSORS_DIR") or Path(__file__).resolve().parent)
+    parser.add_argument("--database", default=os.getenv("SENSOR_DB_PATH"))
     args = parser.parse_args(argv)
     try:
         with open(args.authorization, encoding="utf-8") as handle:
@@ -37,7 +39,11 @@ def main(argv=None):
         if tuple(envelope) != ("artifact", "artifact_sha256", "signature", "signing_credential_id"):
             raise ValueError("Authorization envelope is invalid.")
         secret = decode_credential_secret(os.environ["SENSOR_CREDENTIAL_SECRET"])
-        database = sqlite3.connect(args.database)
+        if args.database:
+            database = sqlite3.connect(args.database)
+        else:
+            default_database = (data_root / "data/sensor_log.db").resolve()
+            database = sqlite3.connect(default_database.as_uri() + "?mode=rw", uri=True)
         try:
             result = apply_fence(database, envelope["artifact"], envelope["artifact_sha256"], envelope["signature"],
                                  envelope["signing_credential_id"], os.environ["SENSOR_CREDENTIAL_ID"],

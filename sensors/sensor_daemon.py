@@ -82,7 +82,12 @@ except ImportError:
     from sensors.sensor_transition_worker import ConfigTransitionWorker
     from sensors.sensor_sender_scheduler import SensorSenderScheduler
 
-BASE_DIR = os.getenv("TERRARIUM_SENSORS_DIR", "/home/keeper/terrarium-sensors")
+if __package__:
+    from .sensor_install_paths import configured_data_root
+else:
+    from sensor_install_paths import configured_data_root
+
+BASE_DIR = configured_data_root()
 os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,

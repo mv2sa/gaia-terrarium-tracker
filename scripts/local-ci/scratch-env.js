@@ -2,12 +2,8 @@
 
 // Scratch-directory and environment-injection helpers for the local-CI orchestrator (A2-03).
 //
-// This repository's session/home directory is real and shared (this exact machine's session home
-// is /home/keeper, which is also sensors/sensor_daemon.py's hardcoded TERRARIUM_SENSORS_DIR
-// fallback — see docs/backend-architecture.md and docs/projects/project-amora-2.md). Every command the
-// orchestrator spawns therefore gets a repository-local writable scratch dir injected for
-// TMPDIR/TERRARIUM_SENSORS_DIR/PYTHONPATH instead of ever touching a shared /tmp or a real
-// developer home directory.
+// Each command receives writable repository-local scratch for TMPDIR,
+// TERRARIUM_SENSORS_DIR and PYTHONPATH to isolate tests from host data.
 
 const fs = require('fs');
 const path = require('path');

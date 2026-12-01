@@ -20,6 +20,9 @@ function readManifest(file, io = fs) {
   for (const key of ['base_url', 'env_file', 'server_url_for_pi', 'allowed_terrarium_ids', 'revisions_dir', 'assignments']) {
     if (manifest[key] === undefined) fail(`manifest is missing "${key}"`);
   }
+  if (manifest.provisioning_state_path !== undefined &&
+      (typeof manifest.provisioning_state_path !== 'string' || !path.posix.isAbsolute(manifest.provisioning_state_path)
+        || [...manifest.provisioning_state_path].some(character => character.codePointAt(0) < 32))) fail('manifest "provisioning_state_path" must be an absolute Pi path');
   if (!Array.isArray(manifest.allowed_terrarium_ids) || manifest.allowed_terrarium_ids.length === 0) fail('manifest "allowed_terrarium_ids" must be a non-empty array');
   if (!Array.isArray(manifest.assignments) || manifest.assignments.length === 0) fail('manifest "assignments" must be a non-empty array; a node with no assignment cannot capture');
   if (manifest.assignments.length > 16) fail('manifest cannot contain more than 16 assignments');
@@ -113,6 +116,7 @@ async function main({ manifestPath = process.argv[2], io = fs, transport = reque
     try { credentialId = credentialIdFromFile(manifest.env_file, io); } catch { fail('existing credential file is unreadable; refusing to continue'); }
     if (!progress || !isMachineId(progress.node_id) || progress.manifest_hash !== hash || progress.base_url !== manifest.base_url || progress.credential_id !== credentialId || !Array.isArray(progress.assignments) || progress.assignments.length !== manifest.assignments.length) fail('existing enrollment progress does not match this manifest, endpoint, and credential');
   }
+  if (!progress && manifest.provisioning_state_path === undefined) fail('new enrollment requires an absolute Pi provisioning_state_path');
   const email = await ask('Owner email or username: '); const password = await ask('Password: ', { hidden: true });
   const login = await send(manifest.base_url, 'POST', '/api/auth/login', { body: { email, password } }); expect(login, 200, 'login');
   const cookie = login.setCookie.map(value => value.split(';')[0]).join('; '); if (!cookie) fail('login returned no session cookie');
@@ -120,7 +124,7 @@ async function main({ manifestPath = process.argv[2], io = fs, transport = reque
   if (!progress) {
     const enrolled = expect(await send(manifest.base_url, 'POST', '/api/sensor-authority/nodes', { cookie, body: { allowed_terrarium_ids: manifest.allowed_terrarium_ids } }), 201, 'node enrollment');
     if (!enrolled || !isMachineId(enrolled.node_id) || !isMachineId(enrolled.credential_id) || typeof enrolled.credential_secret !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(enrolled.credential_secret)) fail('node enrollment returned invalid credential data');
-    writeCredentialFile(manifest.env_file, { SENSOR_SERVER_URL: manifest.server_url_for_pi, SENSOR_NODE_ID: enrolled.node_id, SENSOR_CREDENTIAL_ID: enrolled.credential_id, SENSOR_CREDENTIAL_SECRET: enrolled.credential_secret, SENSOR_PROVISIONING_STATE_PATH: manifest.provisioning_state_path || '/home/keeper/terrarium-sensors/data/provisioning' }, io);
+    writeCredentialFile(manifest.env_file, { SENSOR_SERVER_URL: manifest.server_url_for_pi, SENSOR_NODE_ID: enrolled.node_id, SENSOR_CREDENTIAL_ID: enrolled.credential_id, SENSOR_CREDENTIAL_SECRET: enrolled.credential_secret, SENSOR_PROVISIONING_STATE_PATH: manifest.provisioning_state_path }, io);
     progress = { node_id: enrolled.node_id, credential_id: enrolled.credential_id, base_url: manifest.base_url, manifest_hash: hash, assignments: manifest.assignments.map(() => ({})) }; saveProgress(pfile, progress, io);
     output.write(`Enrolled node ${enrolled.node_id}. Credential written to ${manifest.env_file} (mode 0600).\n`);
   } else output.write(`Already enrolled as ${progress.node_id}; resuming assignments.\n`);

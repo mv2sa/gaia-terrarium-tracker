@@ -3,17 +3,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
-const deployScriptPath = path.join(repoRoot, 'deploy-to-pi.sh');
 const sensorsDirectory = path.join(repoRoot, 'sensors');
+const deployManifest = path.join(sensorsDirectory, 'pi-runtime-files.txt');
 
-function deployedSensorFiles(scriptText) {
-  return new Set(
-    [...scriptText.matchAll(/^\s*cp\s+"\$\{REPO_DIR\}\/sensors\/([^"\s]+\.py)"/gm)]
-      .map((match) => match[1]),
-  );
+function deployedSensorFiles(manifest) {
+  return new Set([...manifest.matchAll(/^sensors\/([^/\s]+\.py)$/gm)].map((match) => match[1]));
 }
 
-function daemonImportClosure() {
+function runtimeImportClosure() {
   const astScript = String.raw`
 import ast
 import json
@@ -51,7 +48,7 @@ root = "sensor_daemon"
 if root not in modules:
     raise SystemExit("sensor_daemon.py is missing from sensors/")
 reachable = set()
-pending = [root]
+pending = [root, "sensor_api"]
 while pending:
     module = pending.pop()
     if module in reachable:
@@ -71,10 +68,10 @@ function missingClosureModules(closure, copiedFiles) {
   return [...closure].filter((module) => !copiedFiles.has(module)).sort();
 }
 
-test('Pi deploy manifest copies the complete flat sensor-daemon import closure', () => {
-  const scriptText = fs.readFileSync(deployScriptPath, 'utf8');
-  const closure = daemonImportClosure();
-  const copiedFiles = deployedSensorFiles(scriptText);
+test('Pi deploy manifest copies the complete flat daemon and API import closure', () => {
+  const manifest = fs.readFileSync(deployManifest, 'utf8');
+  const closure = runtimeImportClosure();
+  const copiedFiles = deployedSensorFiles(manifest);
 
   expect(closure.size).toBeGreaterThan(0);
   expect(closure).toContain('sensor_daemon.py');
@@ -90,13 +87,10 @@ test('Pi deploy manifest copies the complete flat sensor-daemon import closure',
 });
 
 test('manifest closure check catches an omitted shared v1 transport module', () => {
-  const scriptText = fs.readFileSync(deployScriptPath, 'utf8');
-  const withoutTransport = scriptText.replace(
-    /^cp "\$\{REPO_DIR\}\/sensors\/sensor_v1_transport\.py"[^\n]*\n/m,
-    '',
-  );
+  const manifest = fs.readFileSync(deployManifest, 'utf8');
+  const withoutTransport = manifest.replace(/^sensors\/sensor_v1_transport\.py\n/m, '');
 
-  expect(withoutTransport).not.toBe(scriptText);
-  expect(missingClosureModules(daemonImportClosure(), deployedSensorFiles(withoutTransport)))
+  expect(withoutTransport).not.toBe(manifest);
+  expect(missingClosureModules(runtimeImportClosure(), deployedSensorFiles(withoutTransport)))
     .toContain('sensor_v1_transport.py');
 });

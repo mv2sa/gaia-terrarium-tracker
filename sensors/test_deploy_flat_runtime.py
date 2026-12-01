@@ -7,7 +7,6 @@ directory without package hierarchy.
 
 from __future__ import annotations
 
-import re
 import os
 import shutil
 import subprocess
@@ -16,27 +15,21 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SENSORS_DIR = REPO_ROOT / "sensors"
-DEPLOY_SCRIPT = REPO_ROOT / "deploy-to-pi.sh"
+DEPLOY_MANIFEST = SENSORS_DIR / "pi-runtime-files.txt"
 
 
 def get_deployed_sensor_files() -> list[str]:
-    """Parse deploy-to-pi.sh to extract the list of copied sensor python files."""
-    script_text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
-    matches = re.findall(r'cp\s+"(?:\$\{REPO_DIR\}|repo_dir)/sensors/([^"]+\.py)"', script_text, re.IGNORECASE)
-    return sorted(set(matches))
+    """Return the Python sources copied by the Pi installer."""
+    return [
+        Path(line).name for line in DEPLOY_MANIFEST.read_text().splitlines()
+        if line.startswith("sensors/") and line.endswith(".py")
+    ]
 
 
 def test_deploy_script_includes_all_split_modules():
-    """Verify current runtime splits, not offline migration executors, are shipped."""
-    script_text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
-    expected_new_modules = [
-        "sensor_daemon_support.py",
-        "sensor_migration_evidence.py",
-    ]
-    for module in expected_new_modules:
-        assert f'cp "${{REPO_DIR}}/sensors/{module}"' in script_text, (
-            f"deploy-to-pi.sh is missing copy for {module}"
-        )
+    assert {"sensor_daemon_support.py", "sensor_migration_evidence.py", "sensor_install_paths.py"} <= set(
+        get_deployed_sensor_files()
+    )
 
 
 def test_flat_directory_sensor_daemon_starts_without_import_error(tmp_path):
@@ -59,6 +52,7 @@ def test_flat_directory_sensor_daemon_starts_without_import_error(tmp_path):
         capture_output=True,
         text=True,
         timeout=10,
+        env={**os.environ, "TERRARIUM_SENSORS_DIR": str(tmp_path)},
     )
 
     combined_output = proc.stdout + proc.stderr

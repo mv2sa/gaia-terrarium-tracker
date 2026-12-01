@@ -62,7 +62,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-BASE_DIR = os.getenv("TERRARIUM_SENSORS_DIR", "/home/keeper/terrarium-sensors")
+if __package__:
+    from .sensor_install_paths import configured_data_root
+else:
+    from sensor_install_paths import configured_data_root
+
+BASE_DIR = configured_data_root()
 DB_PATH = os.path.join(BASE_DIR, "data/sensor_log.db")
 LATEST_PATH_TEMPLATE = os.path.join(BASE_DIR, "data/latest_reading_{}.json")
 SENSOR_MAP_PATH = os.path.join(BASE_DIR, "config/sensor_map.json")

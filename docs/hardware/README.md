@@ -10,7 +10,7 @@ supported kits.
 | --- | --- | --- |
 | Manual/app-only | `docs/install.md` | No camera, sensor hub, or AI credentials required. |
 | Camera-only | [Camera contract](camera.md) | Any camera must write local `.jpg` files into the expected date folders. |
-| Full telemetry | [BOM](bom.md) + [preflight checklist](preflight-checklist.md) | Uses a Raspberry Pi-class controller, I2C mux, and weatherproof SHT31 probes. |
+| Full telemetry | [BOM](bom.md) + [preflight checklist](preflight-checklist.md) | Uses a Raspberry Pi-class controller, I2C mux, and weatherproof SHT31 probes. See [Pi installation](pi-install.md). |
 | Adjusting the official kit | [Variants](variants.md) | Use deltas from the known-good kit, with caveats. |
 | Researching a newer controller | [Controller alternatives](controller-alternatives.md) | Proposed options are not bench verified. |
 

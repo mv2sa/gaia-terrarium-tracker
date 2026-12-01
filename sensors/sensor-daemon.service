@@ -9,15 +9,15 @@ StartLimitBurst=5
 # deployment directory so a redeploy cannot overwrite it. Optional: the daemon runs without it and
 # simply leaves sensor-authority capture blocked, which is the intended fail-closed posture.
 EnvironmentFile=-/etc/terrarium-sensors/sensor-authority.env
-ExecStart=/home/keeper/terrarium-sensors/venv/bin/python3 /home/keeper/terrarium-sensors/sensor_daemon.py
-WorkingDirectory=/home/keeper/terrarium-sensors
+ExecStart=@PYTHON@ @ENTRY@
+WorkingDirectory=@WORKING_DIRECTORY@
 StandardOutput=inherit
 StandardError=inherit
 Restart=on-failure
 RestartSec=10
 RestartPreventExitStatus=78
 Environment=PYTHONUNBUFFERED=1
-User=marcos
+User=@USER@
 
 [Install]
 WantedBy=multi-user.target

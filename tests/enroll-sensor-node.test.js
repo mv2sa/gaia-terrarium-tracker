@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { PassThrough } = require('stream');
@@ -17,7 +18,7 @@ function fixture(overrides = {}) {
   fs.writeFileSync(path.join(revisions, 'config', 'config-1.json'), '{"config":true}\n');
   fs.writeFileSync(path.join(revisions, 'calibration', 'calibration-1.json'), '{"calibration":true}\n');
   const assignment = { terrarium_id: 'terrarium-1', label: 'Upper Perch', producer_id: 'producer-1', generation_id: 'generation-1', config_revision_id: 'config-1', calibration_revision_id: 'calibration-1', fence: 1 };
-  const manifest = { base_url: 'https://server.invalid', env_file: path.join(dir, 'credential.env'), server_url_for_pi: 'https://server.invalid', allowed_terrarium_ids: ['terrarium-1'], revisions_dir: revisions, assignments: [assignment], ...overrides };
+  const manifest = { base_url: 'https://server.invalid', env_file: path.join(dir, 'credential.env'), server_url_for_pi: 'https://server.invalid', allowed_terrarium_ids: ['terrarium-1'], revisions_dir: revisions, provisioning_state_path: '/srv/terrarium-sensors/data/provisioning', assignments: [assignment], ...overrides };
   const manifestPath = path.join(dir, 'manifest.json'); fs.writeFileSync(manifestPath, JSON.stringify(manifest));
   return { dir, manifest, manifestPath };
 }
@@ -45,6 +46,10 @@ describe('sensor-node enrollment safety', () => {
     ['duplicate producer', manifest => { manifest.assignments.push({ ...manifest.assignments[0], label: 'Lower Perch' }); }],
     ['duplicate terrarium and label', manifest => { manifest.assignments.push({ ...manifest.assignments[0], producer_id: 'producer-2' }); }],
     ['non-positive fence', manifest => { manifest.assignments[0].fence = 0; }],
+    ['missing path for new enrollment', manifest => { delete manifest.provisioning_state_path; }],
+    ['relative provisioning path', manifest => { manifest.provisioning_state_path = 'relative/state'; }],
+    ['non-string provisioning path', manifest => { manifest.provisioning_state_path = 1; }],
+    ['multiline provisioning path', manifest => { manifest.provisioning_state_path = '/srv/pi\nstate'; }],
     ['missing fence', manifest => { delete manifest.assignments[0].fence; }],
     ['long terrarium ID', manifest => { const value = '🐢'.repeat(65); manifest.allowed_terrarium_ids = [value]; manifest.assignments[0].terrarium_id = value; }],
     ['long label', manifest => { manifest.assignments[0].label = 'L'.repeat(65); }]
@@ -89,6 +94,33 @@ describe('sensor-node enrollment safety', () => {
     expect(() => revisionBytes(item.manifest.revisions_dir, { ...assignment, config_revision_id: '../../secret' })).toThrow('invalid config_revision_id');
     fs.writeFileSync(path.join(item.manifest.revisions_dir, 'config', 'config-1.json'), Buffer.from([0xc3, 0x28]));
     expect(() => revisionBytes(item.manifest.revisions_dir, assignment)).toThrow('invalid UTF-8');
+  });
+
+  test('writes the absolute provisioning path required by current and older Pi CLIs', async () => {
+    const item = fixture({ provisioning_state_path: '/srv/sensor-state' });
+    await harness(item.manifestPath, async (_base, _method, route) => response(route)).run;
+    const env = fs.readFileSync(item.manifest.env_file, 'utf8');
+    expect(env).toContain('SENSOR_PROVISIONING_STATE_PATH=/srv/sensor-state');
+  });
+
+  test('resumes an existing legacy enrollment without changing its credential', async () => {
+    const item = fixture({ provisioning_state_path: undefined });
+    const envFile = item.manifest.env_file;
+    const credential = 'SENSOR_CREDENTIAL_ID=credential-1\nSENSOR_PROVISIONING_STATE_PATH=/retained/state\n';
+    fs.writeFileSync(envFile, credential, { mode: 0o600 });
+    const canonicalManifest = JSON.stringify(JSON.parse(fs.readFileSync(item.manifestPath)), (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+        : value);
+    fs.writeFileSync(`${envFile}.progress.json`, JSON.stringify({
+      node_id: 'node-1', credential_id: 'credential-1', base_url: item.manifest.base_url,
+      manifest_hash: crypto.createHash('sha256').update(canonicalManifest).digest('hex'),
+      assignments: [{ producer: { producer_id: 'producer-1', generation_id: 'generation-1' }, revisions: true }]
+    }), { mode: 0o600 });
+    const transport = jest.fn(async (_base, _method, route) => response(route));
+    await harness(item.manifestPath, transport).run;
+    expect(transport.mock.calls.map(call => call[2])).not.toContain('/api/sensor-authority/nodes');
+    expect(fs.readFileSync(envFile, 'utf8')).toBe(credential);
   });
 
   test('refuses a symlinked revision that escapes revisions_dir', () => {

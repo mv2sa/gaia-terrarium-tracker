@@ -117,7 +117,7 @@ const REQUIRED_SEMANTIC_SEAMS = [
     path: 'deploy-to-pi.sh',
     literal: 'terrarium-tracker',
     classification: 'retained_internal',
-    description: 'Pi sensor deployment script checking local checkout directory name for backwards compatibility.'
+    description: 'Pi sensor deployment script identifying the repository in operator guidance.'
   }
 ];
 
@@ -165,7 +165,7 @@ const ENTRIES = [
   {"path":".opencode/oh-my-opencode-slim/council_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":2},
   {"path":".opencode/oh-my-opencode-slim/reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
   {"path":".opencode/oh-my-opencode-slim/security-reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
-  {"path":"deploy-to-pi.sh","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen local checkout directory path and error diagnostic retained for internal backward compatibility.","expectedCount":1},
+  {"path":"deploy-to-pi.sh","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Operator guidance identifies the source repository without a fixed checkout path.","expectedCount":1},
   {"path":"docker-compose.yml","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen local development image tag (terrarium-tracker-dev:local) retained for internal backward compatibility.","expectedCount":1},
   {"path":"Dockerfile","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"blocked_external","rationale":"Blocked on GitHub repository rename by repository owner in Phase 4; exit evidence: repository URL updated and verified from clean clone.","expectedCount":1},
   {"path":".github/local-merge-policy.json","literal":"mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"The standing private-branch acknowledgment binds the current GitHub repository identity and must be retired or reassessed at public cutover.","expectedCount":1},
@@ -173,7 +173,7 @@ const ENTRIES = [
   {"path":"docs/fat-suit/final-report.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
   {"path":"docs/fat-suit/project-fat-suit.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
   {"path":"docs/fat-suit/project-fat-suit.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
-  {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
+  {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
   {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"The deployment runbook preserves the frozen Compose container name in its health inspection command.","expectedCount":1},
   {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Deployment runbook links merged pull requests and hosted CI under the repository's current external URL until the separately owner-controlled repository rename occurs.","expectedCount":4},
   {"path":"docs/features/blue-whale-bw-c20-native-ledger-pilot-evidence.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Pilot delivery evidence links its merged pull request and blocked hosted CI under the current external repository URL until the owner-controlled repository rename occurs.","expectedCount":2},
