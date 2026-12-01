@@ -1,17 +1,22 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { FILE, readMarker } = require('../lib/app-data-format-marker-core');
 const { run } = require('../scripts/initialize-source-install-marker');
-const { launchServer, stopServer, assertLoopbackListener } = require('./helpers/gaia-http-process');
+const { launchServer, stopServer, assertLoopbackListener, makeServerFixtureRoot } = require('./helpers/gaia-http-process');
+const { createResidentLifecycleService } = require('../lib/services/resident-lifecycle');
+const { registryPlanSha256, registryRepairSetSha256 } = require('../lib/restore-job/registry-publication-proof');
+const registryRestoreProof = require('../lib/restore-job/registry-publication-proof');
+const { createRegistryRestoreRecovery } = require('../lib/restore-job/registry-recovery');
+const { restoreJobPaths, restoreLockPath } = require('../lib/restore-jobs');
 
 let root, environment, options;
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-native-install-'));
+  root = makeServerFixtureRoot('gaia-native-install-');
   const data = path.join(root, 'state');
   fs.mkdirSync(data, { mode: 0o700 });
   const dirs = {
@@ -113,6 +118,120 @@ function request(port, route, { body, cookie } = {}) {
     body: body && JSON.stringify(body)
   });
 }
+
+function pendingRestoreFixture(phase) {
+    // Native initialization only accepts an empty synthetic installation.
+    run(options);
+    const notesDir = environment.NOTES_DIR;
+    const stage = environment.BACKUP_RESTORE_STAGING_DIR;
+    const id = '12345678-1234-4123-8123-123456789abc';
+    const token = 'b'.repeat(48);
+    const archive = Buffer.from('synthetic staged archive');
+    const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+    const sourceEntry = { id: 'alpha', name: 'Before', has_camera: false, has_sensors: false };
+    const targetEntry = { ...sourceEntry, name: 'After' };
+    const source = { default_terrarium: 'alpha', terrariums: [sourceEntry] };
+    const target = { default_terrarium: 'alpha', terrariums: [targetEntry] };
+    const sourceBytes = Buffer.from(JSON.stringify(source, null, 2));
+    const targetBytes = Buffer.from(JSON.stringify(target, null, 2));
+    const registryFile = path.join(notesDir, 'terrariums.json');
+    fs.writeFileSync(registryFile, phase === 'pending WAL target' ? targetBytes : sourceBytes, { mode: 0o600 });
+    const plan = { repairIds: ['alpha'], expected: { alpha: sourceEntry }, target: { alpha: targetEntry },
+      targetRegistry: target, publication: { completed: false },
+      topLevel: { default_terrarium: { exists: true, value: 'alpha' },
+        target: { default_terrarium: { exists: true, value: 'alpha' } } } };
+    const binding = { jobId: id, archiveSha256: hash(archive), mode: 'overwrite',
+      lockToken: token, planSha256: registryPlanSha256(plan) };
+    const tankDir = path.join(notesDir, 'alpha');
+    fs.mkdirSync(tankDir, { mode: 0o700 });
+    const p = { terrariumId: 'alpha', terrarium: sourceEntry, notesDir: tankDir,
+      baselineJsonFile: path.join(tankDir, 'enclosure_baseline.json'),
+      baselineFile: path.join(tankDir, 'enclosure_baseline.txt') };
+    const epoch = 'a'.repeat(64);
+    const baseline = Buffer.from(JSON.stringify({ schema_version: 2, context_epoch: epoch,
+      residents: [], primary_resident_id: null }));
+    fs.writeFileSync(p.baselineJsonFile, baseline, { mode: 0o600 });
+    const lifecycle = createResidentLifecycleService({ fs, registryRestoreProof });
+    lifecycle.prepareRestoreRepairLocked(p, { targetBytes: baseline, expectedRegistry: source,
+      targetRegistry: target, registryRestoreBinding: binding });
+    const intent = lifecycle.inspectRegistryRestoreRepairIntentLocked(p, binding);
+    const repairIntents = [intent];
+    const roster = phase !== 'partially prepared without roster';
+    const repairSha256 = registryRepairSetSha256(repairIntents);
+    const participant = { ...binding, repairSha256, preimageSha256: hash(sourceBytes),
+      targetSha256: hash(targetBytes) };
+    const job = { id, sha256: binding.archiveSha256, size: archive.length, status: 'interrupted',
+      mode: binding.mode, createdAt: Date.now(), filesWritten: [], restoredEpochs: { alpha: epoch },
+      registryPlan: plan, registryRestoreAuth: { version: 1, lockToken: token, mode: binding.mode },
+      registryRestoreState: { planSha256: binding.planSha256,
+        ...(roster ? { repairIntents, repairSha256, participant } : {}) } };
+    const paths = restoreJobPaths(stage, id);
+    const lockPath = restoreLockPath(stage);
+    const walPath = `${registryFile}.publication-journal`;
+    const journalPath = path.join(`${p.baselineJsonFile}.restore-repair-journals`, 'alpha.json');
+    fs.writeFileSync(paths.uploadPath, archive, { mode: 0o600 });
+    fs.writeFileSync(paths.recordPath, JSON.stringify(job), { mode: 0o600 });
+    fs.writeFileSync(lockPath, JSON.stringify({ jobId: id, pid: 100, token, startedAt: 1 }), { mode: 0o600 });
+    if (roster) fs.writeFileSync(walPath, JSON.stringify({ version: 2,
+      registry: targetBytes.toString('base64'), restoreParticipant: participant }), { mode: 0o600 });
+    const evidence = [registryFile, paths.uploadPath, paths.recordPath, lockPath, journalPath, ...(roster ? [walPath] : [])];
+    const before = evidence.map(file => fs.readFileSync(file));
+    return { notesDir, stage, id, hash, source, registryFile, binding, p, lifecycle, participant,
+      walPath, journalPath, evidence, before, roster };
+}
+
+async function assertPendingRestoreStarts(fixture) {
+    const { stage, id, walPath, evidence, before, roster } = fixture;
+    let server;
+    try {
+      server = await launchServer(environment);
+      assertLoopbackListener(server.child, server.port);
+      const status = await request(server.port, '/api/auth/status');
+      expect(status.status).toBe(200);
+      expect(await status.json()).toMatchObject({ configured: false, authenticated: false });
+      expect(evidence.map(file => fs.readFileSync(file))).toEqual(before);
+      expect(fs.existsSync(path.join(stage, `restore-job-${id}.registry-receipt.json`))).toBe(false);
+      expect(fs.existsSync(walPath)).toBe(roster);
+    } finally {
+      await stopServer(server?.child);
+    }
+}
+
+test.each(['pending WAL preimage', 'pending WAL target', 'partially prepared without roster'])(
+  'typed restore pending preserves owned evidence at startup: %s', async phase => {
+    await assertPendingRestoreStarts(pendingRestoreFixture(phase));
+  }, 45000);
+
+test('typed restore pending rejects a foreign intent after a successful control startup', async () => {
+  const fixture = pendingRestoreFixture('foreign intent');
+  await assertPendingRestoreStarts(fixture);
+  const { journalPath, lifecycle, p, binding, evidence } = fixture;
+  const record = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
+  record.registry_restore_binding.lockToken = 'c'.repeat(48);
+  fs.writeFileSync(journalPath, JSON.stringify(record));
+  expect(() => lifecycle.inspectRegistryRestoreRepairIntentLocked(p, binding))
+    .toThrow(expect.objectContaining({ code: 'RESTORE_REGISTRY_PROOF_REQUIRED' }));
+  const negativeEvidence = evidence.map(file => fs.readFileSync(file));
+  await expect(launchServer(environment)).rejects.toThrow();
+  expect(evidence.map(file => fs.readFileSync(file))).toEqual(negativeEvidence);
+}, 45000);
+
+test('typed restore pending rejects a third registry state after a successful control startup', async () => {
+  const fixture = pendingRestoreFixture('third registry state');
+  await assertPendingRestoreStarts(fixture);
+  const { registryFile, source, stage, notesDir, participant, hash, evidence } = fixture;
+  fs.writeFileSync(registryFile, JSON.stringify({ ...source, extra: 'third state' }));
+  const recovery = createRegistryRestoreRecovery({ stagingDir: stage, notesDir,
+    readRegistryPublicationState: () => ({ kind: 'restore', participant }),
+    readRegistrySnapshot: () => {
+      const bytes = fs.readFileSync(registryFile);
+      return { registry: JSON.parse(bytes), sha256: hash(bytes) };
+    } });
+  expect(() => recovery.probe()).toThrow(expect.objectContaining({ code: 'RESTORE_REGISTRY_PROOF_REQUIRED' }));
+  const negativeEvidence = evidence.map(file => fs.readFileSync(file));
+  await expect(launchServer(environment)).rejects.toThrow();
+  expect(evidence.map(file => fs.readFileSync(file))).toEqual(negativeEvidence);
+}, 45000);
 
 test('native command, Owner setup, and manual enclosure survive a loopback-only restart', async () => {
   const script = path.resolve(__dirname, '../scripts/initialize-source-install-marker.js');

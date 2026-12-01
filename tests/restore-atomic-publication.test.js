@@ -60,10 +60,12 @@ describe('Streamed opaque publication in writeRestoreFiles', () => {
     });
 
     let streamedWrites = 0;
+    const assertBaselineLocksOwned = jest.fn();
     const mockWriteFileAtomicFromStream = jest.fn((target, readable, opts) => {
       streamedWrites++;
       expect(opts.expectedSize).toBe(entry.size);
       expect(opts.expectedSha256).toBe(entry.sha256);
+      expect(opts.assertBeforeCommit).toBe(assertBaselineLocksOwned);
       return writeFileAtomicFromStream(fs, target, readable, opts);
     });
 
@@ -89,6 +91,7 @@ describe('Streamed opaque publication in writeRestoreFiles', () => {
       writes: [{ path: 'notes/habitat/photos/generated.jpg', action: 'write' }],
       legacyPathRewrites: [],
       audit,
+      assertBaselineLocksOwned,
       preparedPlan: { entries: { 'notes/habitat/photos/generated.jpg': entry } },
       onFileWritten: p => checkpointed.push(p)
     });

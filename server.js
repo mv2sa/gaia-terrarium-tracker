@@ -18,6 +18,8 @@ const { createCareBaselineConfigGroup } = require('./lib/server-wiring/care-base
 const { createTimelapseServiceGroup } = require('./lib/server-wiring/timelapse-service-group');
 const { resolveExportStagingDir } = require('./lib/backup-export-jobs');
 const { resolveRestoreStagingDir } = require('./lib/restore-jobs');
+const { createRegistryRestoreRecovery } = require('./lib/restore-job/registry-recovery');
+const { validateRegistryRestoreBinding, registryRepairIntentSha256 } = require('./lib/restore-job/registry-publication-proof');
 const { createMediaSensorsGroup } = require('./lib/server-wiring/media-sensors-group');
 const { createDiagnosticsObservabilityGroup } = require('./lib/server-wiring/diagnostics-observability-group');
 const { createSensorAuthorityGroup } = require('./lib/server-wiring/sensor-authority-group');
@@ -170,7 +172,7 @@ function createMediaAndSensorsPipeline({
   piClient,
   SENSOR_HISTORY_SOURCE,
   spawn: pipelineSpawn = spawn,
-  STAGING_DIR
+  STAGING_DIR, restoreStagingDir
 }) {
   const {
     NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
@@ -197,7 +199,7 @@ function createMediaAndSensorsPipeline({
     ...LEGACY_TIMELAPSE_DIRS].filter(Boolean).map(value => path.resolve(value)),
     stagingForbiddenRoots: [NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
       resolveExportStagingDir({ env: process.env, notesDir: NOTES_DIR }),
-      resolveRestoreStagingDir({ env: process.env, notesDir: NOTES_DIR })].map(value => path.resolve(value)),
+      restoreStagingDir].map(value => path.resolve(value)),
     timelapseDir: TIMELAPSE_DIR, legacyTimelapseDirs: LEGACY_TIMELAPSE_DIRS,
     maxStagingBytes: TIMELAPSE_MAX_STAGING_BYTES,
     skippedTimelapseImageCache, renderStates, isWithinPath,
@@ -253,6 +255,7 @@ function createResidentLifecycleGroup({
 
   const lifecycleService = createResidentLifecycleService({ fs,
     mutateRegistryDurably: registryService.mutateRegistryDurably, loadRegistry,
+    registryRestoreProof: { validateRegistryRestoreBinding, registryRepairIntentSha256 },
     generateMarkdown: generateBaselineMarkdown, now: () => new Date() });
 
   function protectedResidentPaths(id) {
@@ -315,6 +318,35 @@ function resolveServerExecutionContext({ notesDir, runtimeConstants, env, fs, pa
   return { activeSpawn: managedSourceContext.spawn, restoredContext, effectiveEnv };
 }
 
+function createRestoreStagingRuntime({ runtimeConstants, effectiveEnv, registryService, getTerrariumPaths }) {
+  const { NOTES_DIR, TERRARIUM_HELPERS_ONLY } = runtimeConstants;
+  const STAGING_DIR = effectiveEnv.UPLOAD_STAGING_DIR || path.join(os.tmpdir(), `terrarium-tracker-upload-staging-${process.pid}`);
+  const restoreStagingDir = path.resolve(resolveRestoreStagingDir({ env: effectiveEnv, notesDir: NOTES_DIR }));
+  const protectedRoots = [...effectiveResidentProfileIsolationRoots({ runtimeConstants, env: effectiveEnv, uploadStagingDir: STAGING_DIR }).slice(0, -1),
+    __dirname, path.join(NOTES_DIR, 'auth'), runtimeConstants.RESIDENT_PROFILE_AUTHORITY_DIR,
+    effectiveEnv.SENSOR_RECOVERY_ROOT || path.join(path.dirname(NOTES_DIR), 'sensor-recovery'),
+    effectiveEnv.EVERGREEN_INSTALLATION_STATE_DIR || path.join(path.dirname(NOTES_DIR), 'evergreen-installation-state'),
+    effectiveEnv.BACKUP_KEY_RECOVERY_DELIVERY_DIR, ...runtimeConstants.LEGACY_TIMELAPSE_DIRS]
+    .filter(value => typeof value === 'string' && value.length > 0)
+    .map(value => path.resolve(value));
+  const registryRestoreRecovery = createRegistryRestoreRecovery({
+    stagingDir: restoreStagingDir, notesDir: path.resolve(NOTES_DIR), protectedRoots, fsImpl: fs,
+    readRegistryPublicationState: registryService.readRegistryPublicationState,
+    readRegistrySnapshot: registryService.readRestoreRegistrySnapshot
+  });
+  registryService.setRestoreRegistryMutationFence(() => {
+    if (registryRestoreRecovery.probe()) {
+      throw Object.assign(new Error('Registry restore publication requires authorized recovery.'), {
+        code: 'REGISTRY_PUBLICATION_PENDING', retryable: true
+      });
+    }
+  });
+  const compositionRestoreProof = registryRestoreRecovery.probe();
+  initializeUploadDirectories({ fs, stagingDir: STAGING_DIR,
+    helpersOnly: TERRARIUM_HELPERS_ONLY || Boolean(compositionRestoreProof), getTerrariumPaths });
+  return { STAGING_DIR, restoreStagingDir, registryRestoreRecovery };
+}
+
 function composeServer() {
 const SENSOR_HISTORY_SOURCE = readSensorHistorySource(process.env);
 const runtimeConstants = createRuntimeConstants({ rootDir: __dirname, env: process.env });
@@ -367,8 +399,8 @@ if (!restoredContext?.enabled) {
   wrapPiClientForDemo(piClient);
 }
 
-const STAGING_DIR = process.env.UPLOAD_STAGING_DIR || path.join(os.tmpdir(), `terrarium-tracker-upload-staging-${process.pid}`);
-initializeUploadDirectories({ fs, stagingDir: STAGING_DIR, helpersOnly: TERRARIUM_HELPERS_ONLY, getTerrariumPaths });
+const { STAGING_DIR, restoreStagingDir, registryRestoreRecovery } = createRestoreStagingRuntime({
+  runtimeConstants, effectiveEnv, registryService, getTerrariumPaths });
 
 const baselineResidentHelpers = createBaselineResidentGroup({
   path, residentIdPattern: RESIDENT_ID_PATTERN, residentPhotoSlots: RESIDENT_PHOTO_SLOTS,
@@ -403,10 +435,10 @@ const {
   runtimeConstants, runtimeLifecycle, registryService, sensorAuthorityGroup,
   lifecycleService, writeBaselineFiles, normalizeBaselineResidents, piClient,
   SENSOR_HISTORY_SOURCE: restoredContext?.enabled ? 'server' : SENSOR_HISTORY_SOURCE,
-  spawn: activeSpawn, STAGING_DIR
+  spawn: activeSpawn, STAGING_DIR, restoreStagingDir
 });
 
-const routeWiring = wireServerRoutes(buildRouteWiringDeps({ rootDir: __dirname, runtimeConstants,
+const routeWiring = wireServerRoutes({ ...buildRouteWiringDeps({ rootDir: __dirname, runtimeConstants,
   runtimeLifecycle, Database,
   registryService, baselineResidentHelpers, careBaselineConfigGroup, timelapseGroup, residentsService,
   mediaSensorsGroup, diagnosticsObservability, authService, piClient, renderStates,
@@ -415,7 +447,7 @@ const routeWiring = wireServerRoutes(buildRouteWiringDeps({ rootDir: __dirname, 
   core: { fs, path, os, crypto, spawn: activeSpawn },
   restoredInstallationContext: restoredContext,
   env: effectiveEnv,
-  lifecycleService, keeperContinuityService }));
+  lifecycleService, keeperContinuityService }), restoreStagingDir, registryRestoreRecovery });
 const { app, runtime } = createHttpRuntime({ runtimeConstants, runtimeLifecycle, registryService,
   mediaSensorsGroup, timelapseGroup, diagnosticsObservability, authService, localAuthRuntime, piClient,
   skippedTimelapseImageCache, renderStates, routeWiring, baselineResidentHelpers, generateBaselineMarkdown,
@@ -426,29 +458,50 @@ if (require.main === module) {
   const PORT = process.env.PORT || 3003;
   const listenTarget = resolveListenTarget({ port: PORT, bindHost: process.env.BIND_HOST, restored: restoredContext?.enabled });
   void runtimeProcess.start(async () => {
+    const startupRestoreProof = registryRestoreRecovery.probe();
     if (!restoredContext?.enabled) {
       if (!TERRARIUM_HELPERS_ONLY) {
-        registryService.recoverPendingPublicationAtStartup();
-        ensureTerrariumManifests();
-        const startupRegistry = registryService.loadRegistry({ strict: true });
+        if (!startupRestoreProof) {
+          registryService.recoverPendingPublicationAtStartup();
+          ensureTerrariumManifests();
+        }
+        const startupRegistry = startupRestoreProof
+          ? startupRestoreProof.registrySnapshot.registry
+          : registryService.loadRegistry({ strict: true });
         const registered = registryService.getAnimalTerrariums(startupRegistry).map(terrarium => terrarium.id);
         const discovered = lifecycleService.discoverRestoreRepairIds({ notesDir: NOTES_DIR,
           terrariumIdPattern: TERRARIUM_ID_PATTERN,
           referenceIds: startupRegistry.terrariums.filter(terrarium => registryService.isReferenceZone(terrarium)).map(terrarium => terrarium.id) });
-        for (const id of [...new Set([...registered, ...discovered])].sort()) {
+        for (const id of [...new Set([...registered, ...discovered, ...(startupRestoreProof?.repairIds || [])])].sort()) {
           const tPaths = registered.includes(id) ? getTerrariumPaths(id) : {
             terrariumId: id, terrarium: { id }, notesDir: path.join(NOTES_DIR, id),
             baselineFile: path.join(NOTES_DIR, id, 'enclosure_baseline.txt'),
             baselineJsonFile: path.join(NOTES_DIR, id, 'enclosure_baseline.json')
           };
-          await lifecycleService.recoverAtStartup(tPaths);
+          if (startupRestoreProof?.repairIds.includes(id)) {
+            const intent = lifecycleService.inspectRegistryRestoreRepairIntentLocked(tPaths, startupRestoreProof.binding);
+            const state = startupRestoreProof.job.registryRestoreState;
+            const roster = state?.repairIntents;
+            const expected = roster?.find(item => item.terrariumId === id);
+            if ((intent && (intent.terrariumId !== id || (roster && intent.intentSha256 !== expected?.intentSha256))) ||
+                (expected && !intent && !state.cleanupAuthorization)) {
+              throw Object.assign(new Error('Registry restore repair intent does not match its authorized roster.'), { code: 'RESTORE_REGISTRY_PROOF_REQUIRED' });
+            }
+            continue;
+          }
+          if (startupRestoreProof && lifecycleService.hasPendingRepair(tPaths)) {
+            throw Object.assign(new Error('Unrelated lifecycle recovery is blocked by pending registry restore proof.'), { code: 'RESTORE_REGISTRY_PROOF_REQUIRED' });
+          }
+          if (!startupRestoreProof) await lifecycleService.recoverAtStartup(tPaths);
         }
       }
-      if (EVERGREEN_CUTOVER.residentless_creation === true) await residentlessPublication.recover();
-      await baselineActivation.verify();
-      await recoverFeedbackBeforeStartup({ capabilities: EVERGREEN_CUTOVER, loadRegistry,
-        getRegistryTerrariums, getTerrariumPaths,
-        recoverPendingFeedbackTransactions: feedbackRecovery.recoverPendingFeedbackTransactions });
+      if (!startupRestoreProof) {
+        if (EVERGREEN_CUTOVER.residentless_creation === true) await residentlessPublication.recover();
+        await baselineActivation.verify();
+        await recoverFeedbackBeforeStartup({ capabilities: EVERGREEN_CUTOVER, loadRegistry,
+          getRegistryTerrariums, getTerrariumPaths,
+          recoverPendingFeedbackTransactions: feedbackRecovery.recoverPendingFeedbackTransactions });
+      }
     }
     if (LOCAL_AUTH_ENABLED) {
       ensureAuthStorage(NOTES_DIR);
@@ -457,11 +510,14 @@ if (require.main === module) {
       console.log('Local Auth storage ready. Setup token is stored in NOTES_DIR/setup-token.txt.');
     }
     if (!runtimeLifecycle.isAccepting()) return;
-    if (!process.env.JEST_WORKER_ID && !TERRARIUM_HELPERS_ONLY && !restoredContext?.enabled) startSchedulers({ runtime, cron, fs, path, piClient: runtime.services.piClient,
-      loadRegistry, getRegistryTerrariums, getSensorTerrariumParam, getTerrariumPaths,
-      writeSensorLogAtomic, sensorHistorySource: SENSOR_HISTORY_SOURCE,
-      sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
-      demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
+    if (!process.env.JEST_WORKER_ID && !TERRARIUM_HELPERS_ONLY && !restoredContext?.enabled && !startupRestoreProof) {
+      startSchedulers({ runtime, cron, fs, path, piClient: runtime.services.piClient,
+        loadRegistry, getRegistryTerrariums, getSensorTerrariumParam, getTerrariumPaths,
+        writeSensorLogAtomic, sensorHistorySource: SENSOR_HISTORY_SOURCE,
+        sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
+        demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
+      routeWiring.startSmartPlugSync();
+    }
     const listener = runtimeProcess.listen(app, listenTarget, () =>
       console.log(`Gaia Terrarium Tracker Backend listening on port ${listener.address()?.port ?? PORT}`));
   });

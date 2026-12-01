@@ -64,12 +64,20 @@ describe('auth-data-protection', () => {
     const candidates = [
       path.join(notesDir, 'setup-token.txt'),
       path.join(notesDir, 'auth', 'auth.db'),
+      path.join(notesDir, 'auth', 'experimental-smart-plug-sync.json'),
+      path.join(notesDir, 'auth', 'smart-plug-sync.json'),
       path.join(notesDir, 'primary', 'terrarium.json')
     ];
     expect(filterAuthProtectedPaths(notesDir, candidates)).toEqual([
       path.join(notesDir, 'primary', 'terrarium.json')
     ]);
     expect(filterAuthProtectedPaths(notesDir, null)).toEqual([]);
+  });
+
+  test.each(['smart-plug-sync.json', 'experimental-smart-plug-sync.json'])('refuses restore of %s', file => {
+    const notesDir = tempNotesDir();
+    const target = path.join(notesDir, 'auth', file);
+    expect(() => assertNotAuthProtectedPath(notesDir, target)).toThrow(AuthProtectedPathError);
   });
 
   test('throws a typed error before future restore code overwrites auth data', () => {

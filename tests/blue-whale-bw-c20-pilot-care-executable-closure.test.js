@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -26,6 +28,9 @@ const selected = flags => Object.values(sourceContractInventory(flags)).flat().m
 const suffix = require('../tools/blue-whale/bw-c20-durable-admission/pilot-care-executable-source-suffix');
 
 describe('care executable binding, separate from loader authorization', () => {
+  let restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); });
+  afterEach(() => { restorePredecessorView(); });
   test('Chronos current-only executable delta retains broad provenance and shared writers', () => {
     // Two current eager descendants replace four predecessor-only descendants: net -2.
     for (const name of ['sensor-authority-integrity.js', 'sensor-authority-current-schema.js']) {

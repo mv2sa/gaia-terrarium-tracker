@@ -2,14 +2,62 @@
 project: "Babylon"
 description: "Local smart-outlet automation, schedule synchronization, and hardware qualification."
 status: active
-availability: "unimplemented"
-availability_note: "Research and hardware provisioning plans only; no smart-outlet drivers, actuation or schedule-control implementation."
-current: "Hardware provisioning: compare five-outlet costs and qualify direct-LAN plugs or strips; no control implementation yet."
-next: "Select and obtain a region/load-compatible bench candidate; verify local schedules, bounded pulses, and outage recovery."
-updated: "2026-10-27"
+availability: "optional"
+availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
+current: "Selected Shelly Plug US Gen4; Smart Plug Sync pilot supports one fan timing mirrored on an isolated bulb."
+next: "Qualify the exact Shelly firmware on an authorized isolated bench; no enclosure equipment or live activation."
+updated: "2026-11-30"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
+
+## Smart Plug Sync pilot (2026-11-27)
+
+The Owner selected the Shelly Plug US Gen4 Black (`S4PL-00116US`, EAN `3800238072100`) as
+the BA-01 bench candidate. The same exact reported model is the admitted model, not the entire
+Shelly Gen4 product line. One isolated test bulb shadows one saved fan timing. The Owner chose
+device-resident schedules so the last fully verified pair can run when Gaia is offline. The fan
+is neither sensed nor controlled. [Smart Plug Sync](../features/smart-plug-sync.md) is the user-facing
+name and owns the product, safety and operating contract.
+
+| Step | Scope and evidence |
+| --- | --- |
+| BA-01 pilot selection | Exact model selected from the matrix. Purchasing and live configuration are not part of this source change. |
+| BA-02 pilot qualification | Physical hardware remains unqualified. A separate authorized isolated bulb test must verify exact firmware, time and reboot behavior, outage autonomy, schedule edits and verified disarm. |
+| BA-03 source pilot | Default-off flag, protected local registration, one explicit timing link, local schedule readback, automatic backed-by-save reconciliation and a truthful pending stop. Simulated evidence only. |
+| BA-04 and four-load delivery | Unchanged: no general availability, heat, misting or physical ventilation admitted by this pilot. |
+
+This is a narrow exception to the earlier *source* hold for the bulb-only controller and reviewed
+delivery. It does not lift the procurement, physical bench, live configuration, release activation,
+or deployment holds without separate authority. The four-load initial **product release** contract
+below is unchanged. The earlier execution brief is preserved as the pre-pilot record.
+
+Focused source evidence includes 160 backend cases across the Shelly, timing, authorization,
+restore and server-wiring boundaries and 75 frontend cases. In the composed HTTP test, an offline
+edit preserves the previous device jobs until reconciliation; a stop preserves the binding until
+owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
+backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
+data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### Dormant restore recovery (2026-11-30)
+
+An authorized dormant sensor-authority restore revalidates the same job under current enclosure
+leases before changing ordinary files or the registry. A pending registry-only write-ahead journal
+is not automatically replayed at startup, and a receipt records only its exact operation. An
+unchanged registry creates no mutation or mutation receipt.
+
+A safe prepublication abort retains any committed prefix and dormant data; it does not claim
+rollback or permit actuation. Synthetic recovery checks are not a stock full-gate receipt, firmware
+qualification, hardware deployment, or four-load product release.
+
+**Source-only static audit (2026-11-30):** The Owner confirmed “Authorize a source-only
+descendant.” `BW-C20-BABYLON-SOURCE-01` binds frozen source input
+`44e42bc845e80d1b34d70b3f895d86fe19afd0df` to base `712d4ec6…`; 32 source pins and 15 complete
+tuples matched as one pair, with the 21 writer/classes/inventory and historic pins unchanged. The
+four Babylon routes are Owner-only; the protected auth store is neither portable nor a runtime
+qualifier. This is static approval to prepare exact source evidence, not completed independent
+review, a full receipt, issue closure, signed C20 enrollment, or authorization for C12, host,
+device, live, or deployment operations. No hardware change is authorized.
 
 ## Current execution brief (2026-10-10)
 

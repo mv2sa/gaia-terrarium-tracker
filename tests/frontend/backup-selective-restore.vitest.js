@@ -11,7 +11,16 @@ const dormantPreview = () => ({ ...preview, selection: { terrariums: ['fern', 'r
   categories: [{ id: 'core', status: 'included' }, { id: 'sensor_authority', status: 'included' }],
   sensor_authority: { status: 'dormant', dla_root: 'b'.repeat(64), historical_sensor_events_count: 12345, logical_series_count: 8,
     notice: 'dormant — requires offline Owner recovery tooling', activation_action: null } });
-const response = (data, ok = true) => ({ ok, json: async () => data });
+const response = (data, ok = true, status = ok ? 200 : 409) => ({ ok, status, json: async () => data });
+const privateMessage = 'PRIVATE_SYNTHETIC_RESTORE_DETAIL';
+const conflictStatus = (extra = {}) => job({ status: 'interrupted', mode: 'additive', restore_scope: 'selective',
+  recovery_required: true, recovery_guidance: 'cancel_additive_conflict',
+  error: { code: 'RESTORE_CONFLICT', message: privateMessage }, ...extra });
+const pointerKey = 'terrarium_selective_restore_job_v2';
+const savedPointer = (mode = 'additive') => ({ id: 'restore-2', sha256: hash, mode });
+const coldProofError = { code: 'RESTORE_JOB_RECOVERY_PROOF_REQUIRED', message: privateMessage };
+const recoveryCopy = f => [f.output, document.getElementById('staged-restore-recovery')]
+  .filter(element => !element.hidden).map(element => element.textContent).join(' ');
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
 let dispose;
 function fixture() {
@@ -196,6 +205,227 @@ describe('upload-once staged restore', () => {
 });
 
 describe('restore recovery and failure', () => {
+  it('offers the existing explicit cancel action after the exact additive conflict and verified refresh', async () => {
+    const f = fixture(); await stage(f, dormantPreview());
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_CONFLICT', job_id: 'restore-2',
+      recovery_required: true, error: privateMessage }, false));
+    await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(recoveryCopy(f)).toMatch(/cancel staged restore/i);
+    expect(recoveryCopy(f)).not.toMatch(/(?:then|before|and)\s+resum/i);
+    expect(recoveryCopy(f)).not.toContain(privateMessage);
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(document.getElementById('btn-staged-restore-cancel').hidden).toBe(false);
+    const sameProcessCopy = recoveryCopy(f);
+    expect(JSON.parse(window.localStorage.getItem('terrarium_selective_restore_job_v2')))
+      .toEqual({ id: 'restore-2', sha256: hash, mode: 'additive' });
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus()));
+    await f.controller.refresh();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(4);
+    expect(f.ports.fetch.mock.lastCall[0]).toBe('/api/backup/restore/jobs/restore-2');
+    expect(recoveryCopy(f)).toMatch(/cancel staged restore/i);
+    expect(recoveryCopy(f)).toBe(sameProcessCopy);
+    expect(recoveryCopy(f)).not.toMatch(/(?:then|before|and)\s+resum/i);
+    expect(recoveryCopy(f)).not.toContain(privateMessage);
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(document.getElementById('restore-mode').value).toBe('additive');
+    expect(document.getElementById('restore-mode').disabled).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem('terrarium_selective_restore_job_v2')))
+      .toEqual({ id: 'restore-2', sha256: hash, mode: 'additive' });
+    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(0);
+    f.ports.showConfirmDialog.mockResolvedValueOnce(false);
+    await f.controller.cancel();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(4);
+    f.ports.fetch.mockResolvedValueOnce(response({ id: 'restore-2', status: 'aborted' }));
+    await f.controller.cancel();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(5);
+    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2/abort',
+      expect.objectContaining({ method: 'POST' })]);
+    expect(window.localStorage.getItem('terrarium_selective_restore_job_v2')).toBeNull();
+  });
+
+  it('recovers conflict guidance from the exact persisted job without uploading or retrying', async () => {
+    const f = fixture();
+    window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id: 'restore-2', sha256: hash, mode: 'additive' }));
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus()));
+    await f.controller.recover();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(1);
+    expect(f.ports.fetch.mock.lastCall[0]).toBe('/api/backup/restore/jobs/restore-2');
+    expect(recoveryCopy(f)).toMatch(/cancel staged restore/i);
+    expect(recoveryCopy(f)).not.toMatch(/(?:then|before|and)\s+resum/i);
+    expect(recoveryCopy(f)).not.toContain(privateMessage);
+    expect(document.getElementById('restore-mode').disabled).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem('terrarium_selective_restore_job_v2')))
+      .toEqual({ id: 'restore-2', sha256: hash, mode: 'additive' });
+  });
+
+  it('keeps the same staged job and explicit Cancel when evidence is unavailable', async () => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    const proofStatus = conflictStatus({ recovery_guidance: 'verify_evidence', error: coldProofError,
+      cleanup_warning: { code: 'RESTORE_DATASET_CLEANUP_FAILED', token: privateMessage } });
+    f.ports.fetch.mockResolvedValueOnce(response(proofStatus));
+    await f.controller.recover();
+    const recovery = document.getElementById('staged-restore-recovery');
+    const cancel = document.getElementById('btn-staged-restore-cancel');
+    const refresh = document.getElementById('btn-staged-restore-refresh');
+    for (const region of [f.output, recovery]) {
+      expect(region.hidden).toBe(false);
+      expect(region.textContent).toContain('Refresh restore status');
+      expect(region.textContent).not.toMatch(/resum|review|release|cancel/i);
+    }
+    for (const id of ['btn-restore-dry-run', 'btn-restore-apply', 'restore-mode', 'restore-material-fields']) {
+      expect(document.getElementById(id).disabled).toBe(true);
+    }
+    expect(f.apply.textContent).not.toContain('Resume');
+    expect(document.getElementById('restore-mode').value).toBe('additive');
+    for (const button of [cancel, refresh]) expect([button.hidden, button.disabled]).toEqual([false, false]);
+    await f.controller.preview(); await f.controller.apply();
+    expect(f.ports.fetch.mock.calls.map(([url, opts]) => [url, opts.method || 'GET'])).toEqual([['/api/backup/restore/jobs/restore-2', 'GET']]);
+    expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
+    expect(f.ports.showConfirmDialog).not.toHaveBeenCalled();
+    expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_REGISTRY_PROOF_REQUIRED', error: privateMessage }, false));
+    await f.controller.cancel();
+    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2/abort', expect.objectContaining({ method: 'POST' })]);
+    expect(f.output.textContent).toContain('Restore could not be cancelled. Gaia could not verify');
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
+  });
+
+  it.each([undefined, null, {}, 'review_to_Resume', privateMessage])('fails closed for missing or unknown recovery guidance %j', async guidance => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    const status = conflictStatus({ recovery_guidance: guidance, error: coldProofError });
+    if (guidance === undefined) delete status.recovery_guidance;
+    f.ports.fetch.mockResolvedValueOnce(response(status));
+    await f.controller.recover();
+    expect(recoveryCopy(f)).toContain('Refresh restore status');
+    expect(recoveryCopy(f)).not.toMatch(/resum|cancel staged restore/i);
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(true);
+    await f.controller.preview(); await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledOnce();
+  });
+
+  it('requires verification if the same known typed job later omits its recovery guidance', async () => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus({ recovery_guidance: 'review_to_resume', error: coldProofError })));
+    await f.controller.recover();
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(false);
+    const undescribed = conflictStatus();
+    delete undescribed.recovery_guidance;
+    f.ports.fetch.mockResolvedValueOnce(response(undescribed));
+    await f.controller.refresh();
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(true);
+    expect(recoveryCopy(f)).toContain('Refresh restore status');
+    expect(recoveryCopy(f)).not.toMatch(/resum|cancel staged restore/i);
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([undefined, 'keeper_continuity'])('does not resume a cold typed job with restore scope %j', async scope => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    const status = conflictStatus({ restore_scope: scope, recovery_guidance: 'review_to_resume' });
+    if (scope === undefined) delete status.restore_scope;
+    f.ports.fetch.mockResolvedValueOnce(response(status));
+    await f.controller.recover();
+    expect(recoveryCopy(f)).toContain('Refresh restore status');
+    expect(recoveryCopy(f)).not.toMatch(/resum|cancel staged restore/i);
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(true);
+    expect(f.apply.disabled).toBe(true);
+    expect(document.getElementById('btn-staged-restore-refresh').disabled).toBe(false);
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
+    await f.controller.preview(); await f.controller.apply();
+    expect(f.ports.fetch.mock.calls).toEqual([['/api/backup/restore/jobs/restore-2', { signal: expect.any(AbortSignal) }]]);
+  });
+
+  it('does not rebind the saved mode or infer Resume from a contradictory descriptor', async () => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus({ mode: 'overwrite', recovery_guidance: 'review_to_resume' })));
+    await f.controller.recover();
+    expect(recoveryCopy(f)).not.toMatch(/resum|cancel staged restore/i);
+    expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
+    expect(document.getElementById('restore-mode').value).toBe('additive');
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(true);
+    expect(f.ports.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['keeper', 'demo', 'actor', 'epoch', 'reset'])('ignores precise GET guidance when %s changes during recovery', async boundary => {
+    const f = fixture();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer()));
+    let settle;
+    f.ports.fetch.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    const recovery = f.controller.recover();
+    expect(f.ports.fetch).toHaveBeenCalledOnce();
+    if (boundary === 'keeper') f.ports.currentRole.mockReturnValue('keeper');
+    if (boundary === 'demo') f.ctx.state.demoModeActive = true;
+    if (boundary === 'actor') f.ctx.state.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'other-synthetic-owner' };
+    if (boundary === 'epoch') f.ctx.state.evidenceEpoch = 1;
+    if (boundary === 'reset') f.controller.reset();
+    // The existing one-time read in the new epoch must not accept the previous epoch's result.
+    if (boundary === 'epoch') f.ports.fetch.mockResolvedValueOnce(response(job({ sha256: 'b'.repeat(64) })));
+    settle(response(conflictStatus({ recovery_guidance: 'verify_evidence', error: coldProofError })));
+    await recovery;
+    expect(recoveryCopy(f)).not.toMatch(/could not verify how|cancel staged restore/i);
+    expect(document.getElementById('btn-staged-restore-cancel').disabled).toBe(true);
+    expect(f.ports.fetch.mock.calls.every(([, opts]) => !opts.method || opts.method === 'GET')).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
+  });
+
+  it.each([
+    { job_id: 'other-job', recovery_required: true },
+    { job_id: 'restore-2', recovery_required: 'true' },
+    { job_id: 'restore-2', recovery_required: false }
+  ])('does not trust an unverified initial conflict signal %#', async signal => {
+    const f = fixture(); await stage(f, dormantPreview());
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_CONFLICT', error: privateMessage, ...signal }, false));
+    await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(recoveryCopy(f)).not.toMatch(/cancel staged restore/i);
+    expect(recoveryCopy(f)).not.toContain(privateMessage);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(0);
+  });
+
+  it.each(['overwrite', 'keeper_continuity'])('does not apply additive selective conflict guidance to %s', async scope => {
+    const f = fixture();
+    const selected = scope === 'keeper_continuity'
+      ? { archive_scope: 'keeper_continuity', event_count: 2, additions: 1, no_ops: 1, conflicting_ids: [] }
+      : dormantPreview();
+    await stage(f, selected);
+    document.getElementById('restore-mode').value = scope === 'overwrite' ? 'overwrite' : 'additive';
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_CONFLICT', job_id: 'restore-2',
+      recovery_required: true, error: privateMessage }, false));
+    await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(recoveryCopy(f)).not.toMatch(/cancel staged restore/i);
+    expect(document.body.textContent).not.toContain(privateMessage);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(0);
+  });
+
+  it.each([
+    { id: 'other-job' },
+    { sha256: 'b'.repeat(64) },
+    { restore_scope: 'keeper_continuity' },
+    { mode: 'overwrite' },
+    { mode: undefined },
+    { recovery_required: 'true' },
+    { protected_scope: 'wrong_scope' },
+    { completion_pending: true }
+  ])('does not infer conflict-specific guidance from unverified or non-target status %#', async changes => {
+    const f = fixture(); await stage(f, dormantPreview());
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus(changes)));
+    await f.controller.refresh();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(recoveryCopy(f)).not.toMatch(/cancel staged restore/i);
+    expect(recoveryCopy(f)).not.toContain(privateMessage);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(0);
+  });
+
   it('persists only the id/hash and recovers preview through the real status and preview ports', async () => {
     const f = fixture(); await stage(f);
     const saved = JSON.parse(window.localStorage.getItem('terrarium_selective_restore_job_v2'));
@@ -210,27 +440,37 @@ describe('restore recovery and failure', () => {
     expect(f.apply.disabled).toBe(true); expect(f.ports.fetch).toHaveBeenCalledTimes(3);
     expect(f.controller.active()).toBe(!['applied', 'aborted'].includes(status));
   });
-  it('offers explicit resume with original mode and honest partial-write copy', async () => {
+  it.each(['RESTORE_DISK_FULL', 'RESTORE_CONFLICT'])('offers ordinary Resume with original mode for %s without typed guidance', async code => {
     const f = fixture(); await stage(f);
-    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite' }))).mockResolvedValueOnce(response(job({ preview, status: 'interrupted' }))); await f.controller.refresh();
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite', restore_scope: 'selective',
+      recovery_required: true, error: { code, message: privateMessage } }))).mockResolvedValueOnce(response(job({ preview, status: 'interrupted' }))); await f.controller.refresh();
     expect(f.apply.textContent).toBe('Resume restore'); expect(f.output.textContent).toContain('does not roll them back'); expect(f.apply.disabled).toBe(true);
+    expect(recoveryCopy(f)).not.toMatch(/cancel staged restore|could not verify how/i);
+    expect(document.body.textContent).not.toContain(privateMessage);
     await f.controller.preview();
     expect(f.apply.disabled).toBe(false); expect(f.output.textContent).toContain('does not roll them back');
     expect(document.getElementById('restore-mode').value).toBe('overwrite'); expect(document.getElementById('restore-mode').disabled).toBe(true);
     f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply(); expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Resume this restore?' }));
   });
   it('retains dormant notice and SHA-bound Resume after an interrupted sensor restore without re-uploading', async () => {
-    const f = fixture(); const stagedPreview = dormantPreview(); await stage(f, stagedPreview);
-    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite' })))
-      .mockResolvedValueOnce(response(job({ preview: stagedPreview, status: 'interrupted' }))); await f.controller.refresh();
+    const f = fixture(); const stagedPreview = dormantPreview();
+    window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer('overwrite')));
+    f.ports.fetch.mockResolvedValueOnce(response(conflictStatus({ mode: 'overwrite', recovery_guidance: 'review_to_resume', error: coldProofError })))
+      .mockResolvedValueOnce(response(job({ preview: stagedPreview, status: 'interrupted' }))); await f.controller.recover();
+    expect(f.ports.fetch).toHaveBeenCalledOnce();
     expect(f.apply.textContent).toBe('Resume restore'); expect(f.apply.disabled).toBe(true);
+    expect(document.getElementById('btn-restore-dry-run').disabled).toBe(false);
+    expect(document.getElementById('restore-mode').value).toBe('overwrite');
+    expect(document.getElementById('restore-mode').disabled).toBe(true);
+    expect(document.body.textContent).not.toContain(privateMessage);
     await f.controller.preview(); expect(f.apply.disabled).toBe(false);
     expect(f.output.textContent).toContain('Canonical sensor history · dormant copy');
     expect(f.output.textContent).toContain('does not roll them back');
     f.ports.fetch.mockResolvedValueOnce(response({ files_written: [], preview: stagedPreview })); await f.controller.apply();
     expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Resume this restore?' }));
     expect(JSON.parse(f.ports.fetch.mock.calls.at(-1)[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
-    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/backup/restore/jobs/restore-2',
+      '/api/backup/restore/jobs/restore-2/preview', '/api/backup/restore/jobs/restore-2/apply']);
   });
   it('keeps dormant counts and Finish available when terminal persistence is pending', async () => {
     const f = fixture(); const stagedPreview = dormantPreview(); await stage(f, stagedPreview);

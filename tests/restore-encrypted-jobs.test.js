@@ -2,7 +2,9 @@
 
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { createEncryptedFixture, sha256 } = require('./helpers/blue-whale-c06b-fixture');
-const { restoreJobPaths, restoreLockPath } = require('../lib/restore-jobs');
+const { restoreJobPaths, restoreLockPath, acquireRestoreLock, writeRestoreJobRecord } = require('../lib/restore-jobs');
+const { createRegistryService } = require('../lib/services/registry');
+const { createRegistryRestoreRecovery } = require('../lib/restore-job/registry-recovery');
 const { EventEmitter } = require('events');
 const { loadPinnedNativeZip } = require('../lib/backup-encrypted-zip');
 const { createZipBuffer, listZipEntries } = require('../lib/archive-helper');
@@ -314,6 +316,89 @@ test('quiescent cleanup failure retains its TTL association, then reconciles wit
   expect(router.restoreJobs.get(job.id).status).toBe('applied'); expect(router.restoreJobs.get(job.id).encryptedCleanupPending).toBeUndefined();
   expect(attempts(router)).toEqual([]);
   await router.cleanupRestoreJobs(1e9); expect(router.restoreJobs.has(job.id)).toBe(false);
+}, 15000);
+
+test('typed abort retains its exact lock until real encrypted attempt cleanup reconciles', async () => {
+  let blocked = true;
+  const stagingDir = path.join(testDir, 'typed-encrypted-staging');
+  const registryFile = path.join(notesDir, 'terrariums.json');
+  const service = createRegistryService({
+    fs, path, notesDir, registryFile, publicDir: path.join(testDir, 'public'),
+    writeFileAtomic: (file, bytes) => fs.writeFileSync(file, bytes)
+  });
+  const recovery = createRegistryRestoreRecovery({
+    stagingDir, notesDir, fsImpl: fs,
+    readRegistryPublicationState: service.readRegistryPublicationState,
+    readRegistrySnapshot: service.readRestoreRegistrySnapshot
+  });
+  service.setRestoreRegistryMutationFence(() => {
+    if (recovery.probe()) throw Object.assign(new Error('Typed restore is active'), { code: 'REGISTRY_PUBLICATION_PENDING' });
+  });
+  const { client, router } = mountedBackup({
+    restoreStagingDir: stagingDir,
+    fs: { ...fs, rmdirSync(file) {
+      if (blocked && path.basename(file).startsWith('restore-attempt-')) throw new Error('generated permission refusal');
+      return fs.rmdirSync(file);
+    } },
+    registryRestoreRecovery: recovery,
+    mutateRestoreRegistryDurably: service.mutateRestoreRegistryDurably,
+    resumeRestoreRegistryPublication: service.resumeRestoreRegistryPublication,
+    verifyCompletedRestoreRegistryPublication: service.verifyCompletedRestoreRegistryPublication
+  });
+  const job = await upload(client);
+  const viewed = await preview(client, job);
+  expect(viewed.status).toBe(200);
+  expect(attempts(router)).toHaveLength(1);
+  const state = router.restoreJobs.get(job.id);
+  expect(state.encryptedCleanupPending).toMatchObject({ code: 'RESTORE_DATASET_CLEANUP_FAILED',
+    attempts: [{ name: attempts(router)[0], quiescent: true }] });
+
+  // Model the exact no-effect typed crash state after the genuine encrypted preview hold.
+  const lockPath = restoreLockPath(stagingDir);
+  const lock = acquireRestoreLock(lockPath, job.id);
+  state.status = 'interrupted';
+  state.mode = 'additive';
+  state.registryRestoreAuth = { version: 1, lockToken: lock.token, mode: 'additive' };
+  router.restoreLockState.activeJobId = job.id;
+  const { recordPath, uploadPath } = restoreJobPaths(stagingDir, job.id);
+  writeRestoreJobRecord(recordPath, state);
+  expect(recovery.probe()).toMatchObject({ jobId: job.id, lockToken: lock.token, binding: null, pending: null, receipt: null });
+  const recordBefore = fs.readFileSync(recordPath);
+  const lockBefore = fs.readFileSync(lockPath);
+  const uploadBefore = fs.readFileSync(uploadPath);
+  const attemptName = attempts(router)[0];
+  const attemptRoot = path.join(stagingDir, attemptName);
+  const ownerPath = path.join(attemptRoot, '.restore-attempt-owner.json');
+  const ownerBefore = fs.readFileSync(ownerPath);
+  const registryBefore = fs.readFileSync(registryFile);
+
+  const refused = await client.post(`/api/backup/restore/jobs/${job.id}/abort`).send({});
+  expect(refused.status).toBe(409);
+  expect(refused.body.code).toBe('RESTORE_DATASET_CLEANUP_FAILED');
+  expect(state.status).toBe('interrupted');
+  expect(state.registryRestoreAbort).toBeUndefined();
+  expect(fs.readFileSync(recordPath)).toEqual(recordBefore);
+  expect(fs.readFileSync(lockPath)).toEqual(lockBefore);
+  expect(fs.readFileSync(uploadPath)).toEqual(uploadBefore);
+  expect(fs.readFileSync(ownerPath)).toEqual(ownerBefore);
+  expect(fs.readFileSync(registryFile)).toEqual(registryBefore);
+  expect(attempts(router)).toEqual([attemptName]);
+  expect(recovery.probe()).toMatchObject({ jobId: job.id, lockToken: lock.token, binding: null });
+
+  blocked = false;
+  const verifyAbortTerminal = jest.spyOn(recovery, 'verifyAbortTerminal');
+  const aborted = await client.post(`/api/backup/restore/jobs/${job.id}/abort`).send({});
+  expect(aborted.status).toBe(200);
+  expect(aborted.body.status).toBe('aborted');
+  expect(verifyAbortTerminal).toHaveReturnedWith(true);
+  expect(verifyAbortTerminal.mock.calls.some(([_record, owner]) => owner.jobId === job.id && owner.token === lock.token)).toBe(true);
+  expect(attempts(router)).toEqual([]);
+  expect(state.encryptedCleanupPending).toBeUndefined();
+  expect(state.status).toBe('aborted');
+  expect(fs.existsSync(lockPath)).toBe(false);
+  expect(router.restoreLockState.activeJobId).toBeNull();
+  expect(fs.readFileSync(uploadPath)).toEqual(uploadBefore);
+  expect(fs.readFileSync(registryFile)).toEqual(registryBefore);
 }, 15000);
 
 test.each(['traversal', 'entry-size'])('plain validation errors retain the legacy typed client refusal: %s', async mode => {

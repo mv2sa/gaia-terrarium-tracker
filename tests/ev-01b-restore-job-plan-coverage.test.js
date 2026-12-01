@@ -8,12 +8,77 @@ const {
   restoreJobPaths
 } = require('../lib/restore-jobs');
 const { canonicalRegistryFromPreparedPlan } = require('../lib/restore-job-routes');
+const { createRestoreApplyEngine } = require('../lib/restore-apply');
+const { buildRestoreJobConflictCheck } = require('../lib/restore-job/conflict-check');
+const { createRegistryRestoreRecovery } = require('../lib/restore-job/registry-recovery');
+const { registryPlanSha256, registryRepairSetSha256 } = require('../lib/restore-job/registry-publication-proof');
+const crypto = require('crypto');
 
 const fixture = createRoutesBackupFixtures('temp_ev_01b_restore_job_plan_coverage');
 const { fs, path, archiveFor, mountedBackup, resetFixtures, cleanTestDir } = fixture;
 
 beforeEach(() => resetFixtures());
 afterAll(() => cleanTestDir());
+
+test.each(['additive', 'overwrite'])('typed %s resume prepares checkpointed observations without migration context when cutover is off', async mode => {
+  const id = '12345678-1234-4123-8123-123456789abc';
+  const token = 'b'.repeat(48);
+  const observationPath = 'notes/primary/observations/2026-06-24-observations.jsonl';
+  const original = Buffer.from('{"observation":"original"}\n');
+  const archive = await archiveFor({ terrariums: [fixture.defaultRegistry.terrariums[0]],
+    files: [{ path: observationPath, buffer: original }] });
+  const target = path.join(fixture.notesDir, 'primary', 'observations', '2026-06-24-observations.jsonl');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, Buffer.concat([original, Buffer.from('{"later":true}\n')]));
+  const registry = fixture.loadRegistry();
+  const entry = registry.terrariums.find(item => item.id === 'primary');
+  const descriptor = { exists: true, value: registry.default_terrarium };
+  const plan = { repairIds: ['primary'], expected: { primary: entry }, target: { primary: entry },
+    targetRegistry: registry, topLevel: { default_terrarium: descriptor, target: { default_terrarium: descriptor } },
+    publication: { completed: false } };
+  const job = { id, sha256: crypto.createHash('sha256').update(archive.buffer).digest('hex'), mode,
+    status: 'interrupted', registryPlan: plan, restoredEpochs: {}, filesWritten: [observationPath],
+    registryRestoreWritePaths: [observationPath], registryRestoreAuth: { version: 1, lockToken: token, mode },
+    registryRestoreState: { planSha256: registryPlanSha256(plan), repairIntents: [], repairSha256: registryRepairSetSha256([]) } };
+  const stage = path.join(fixture.testDir, 'typed-stage');
+  fs.mkdirSync(stage, { mode: 0o700 });
+  const save = () => {
+    fs.writeFileSync(path.join(stage, 'restore.lock'), JSON.stringify({ jobId: id, token, pid: process.pid, startedAt: 1 }), { mode: 0o600 });
+    fs.writeFileSync(path.join(stage, `restore-job-${id}.json`), JSON.stringify(job), { mode: 0o600 });
+  };
+  save();
+  const recovery = createRegistryRestoreRecovery({ stagingDir: stage, notesDir: fixture.notesDir,
+    readRegistryPublicationState: () => null,
+    readRegistrySnapshot: () => {
+      const bytes = fs.readFileSync(path.join(fixture.notesDir, 'terrariums.json'));
+      return { registry: JSON.parse(bytes), sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    } });
+  const deps = fixture.backupDeps();
+  const engine = createRestoreApplyEngine({ ...deps, authorityRestoreEnabled: false });
+  const prepare = jest.spyOn(engine, 'preflightRestoreFiles');
+  const compare = jest.spyOn(engine, 'restoredFileMatches');
+  const check = () => buildRestoreJobConflictCheck(archive.buffer, mode, job, [], {
+    notesDir: fixture.notesDir, loadRegistry: fixture.loadRegistry,
+    buildRestorePreview: async () => ({ terrariums: [], files: [{ path: observationPath, action: 'replace_conflict', observation_baseline: {} }] }),
+    authorityRestoreEnabled: false, readBackupManifest: deps.readBackupManifest, restoreApplyEngine: engine,
+    logger: deps.logger, getRegistryTerrariums: fixture.getRegistryTerrariums, registryRestoreRecovery: recovery
+  });
+  const result = await check();
+  expect(result.ok).toBe(true);
+  expect(result.resumedFilePaths.has(observationPath)).toBe(true);
+  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ migrationInstant: undefined }));
+  expect(compare).toHaveBeenCalledWith(expect.objectContaining({ preparedBuffer: original, strictTarget: true, allowObservationAppend: true }));
+  fs.writeFileSync(target, '{"changed":true}\n');
+  expect((await check()).body.code).toBe('RESTORE_CONFLICT');
+  fs.writeFileSync(target, Buffer.concat([original, Buffer.from('{"later":true}\n')]));
+  compare.mockClear();
+  job.filesWritten = [];
+  save();
+  const uncheckpointed = await check();
+  if (mode === 'additive') expect(uncheckpointed.body.code).toBe('RESTORE_CONFLICT');
+  else expect(uncheckpointed.resumedFilePaths.has(observationPath)).toBe(false);
+  expect(compare).not.toHaveBeenCalled();
+});
 
 const validPlan = {
   repairIds: ['a'],

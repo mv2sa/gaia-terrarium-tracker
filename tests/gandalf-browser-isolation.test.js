@@ -951,8 +951,8 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       const smokeSpecs = findSpecFiles('tests/smoke');
       const activeSmokeSpecs = smokeSpecs.filter(file => !file.endsWith('settings-followup.spec.js'));
 
-      // 49 active smoke specs include the Keeper AI care profile workflow.
-      expect(activeSmokeSpecs.length).toBe(49);
+      // 50 active smoke specs include the Keeper AI care profile and smart plug sync workflows.
+      expect(activeSmokeSpecs.length).toBe(50);
       const activeSmokeSpecNames = activeSmokeSpecs.map(file => path.basename(file));
       expect(activeSmokeSpecNames).toContain('backup-key-owner-workflow.spec.js');
       expect(activeSmokeSpecNames).toContain('backup-destinations.spec.js');
@@ -961,6 +961,7 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       expect(activeSmokeSpecNames).toContain('timelapse-storage-recovery.spec.js');
       expect(activeSmokeSpecNames).toContain('experimental-features.spec.js');
       expect(activeSmokeSpecNames).toContain('keeper-ai-care-profiles.spec.js');
+      expect(activeSmokeSpecNames).toContain('smart-plug-sync.spec.js');
 
       const browserExclusion = validateBrowserStageExclusion(repoRoot);
       expect(browserExclusion.ok).toBe(true);

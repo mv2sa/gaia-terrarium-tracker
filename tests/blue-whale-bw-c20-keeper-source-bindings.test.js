@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -208,9 +210,9 @@ function reviewedRevisionSourceBytes(revision, expectedHashes) {
 }
 
 describe('BW-C20 retained Keeper source bindings canary verification', () => {
-  let restoreSourceView;
-  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
-  afterEach(() => { restoreSourceView(); });
+  let restoreSourceView, restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); restorePredecessorView(); });
   test('e590 historical inventories, source bytes, and complete tuples remain frozen', () => {
     expect(FROZEN_E590.historicalCommit).toBe('e590b9e4b061ef378355cd64ed11f216f401648f');
     expect(CURRENT_INVENTORY_FIXTURE.historicalCommit).toBe(FROZEN_E590.historicalCommit);
@@ -567,6 +569,10 @@ describe('BW-C20 retained Keeper source bindings canary verification', () => {
 describe('current unreviewed Keeper integration is not a new C20 source descendant', () => {
   const care = new Set(['v7', 'v8', 'v9', 'v10', 'v11_weight_preference']);
   const auth = new Set(['v6', 'v6_birth']);
+  describe('frozen predecessor comparison', () => {
+  let restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); });
+  afterEach(() => { restorePredecessorView(); });
   test.each(Object.entries(REVIEWED_SELECTION_FLAGS))('%s preserves the complete-tuple boundary', (key, flags) => {
     const options = Object.fromEntries(flags.map(flag => [flag, true]));
     const audit = auditWriterDispositions({ options });
@@ -595,11 +601,12 @@ describe('current unreviewed Keeper integration is not a new C20 source descenda
       sourceContractInventory(Object.fromEntries(flags.map(flag => [flag, true])))).flat())
       .map(inventoryPathToRepoRelative));
     const changed = execFileSync('/usr/bin/git', ['diff', '--name-only',
-      'b455b2adeb52d40c19c7d5516b193e2144fd1775', '--'], {
+      'b455b2adeb52d40c19c7d5516b193e2144fd1775', '712d4ec6a2fe1c7d55bffc9f397a5b9d4a27d390', '--'], {
       cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     }).trim().split('\n').filter(file => inventory.has(file)).sort();
     expect(changed).toEqual(['lib/authorization.js', 'lib/source-ownership.js', 'package.json']);
+  });
   });
 
   test('retained views restore the actual reader after success, errors and asynchronous completion', async () => {

@@ -1,0 +1,489 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { initializeExperimentalFeatures, syncExperimentalIdentity } from '../../public/app/features/experimental-features.js';
+import { smartPlugScheduleSaved, syncSmartPlugSync } from '../../public/app/features/settings/smart-plug-sync.js';
+import { collectBaselineDraftForSave, init as initBaseline, populateBaselineForm } from '../../public/app/features/settings/baseline.js';
+import { installScopedFetch } from '../../public/app/core/browser-compatibility.js';
+
+const root = '/api/smart-plug-sync';
+const flags = '/api/experimental-features';
+const enclosure = 'fern-lab';
+const other = 'moss-lab';
+const timezone = 'America/New_York';
+const plug = { id: 'plug-1', name: 'Bench bulb', model: 'S4PL-00116US' };
+const spare = { ...plug, id: 'plug-2', name: 'Spare bulb' };
+const fan = { id: 'fixed-fan', label: 'Evening circulation', start_time: '17:00', end_time: '18:30', desc: 'Bench timing', max_intensity_pct: 100 };
+const link = { terrariumId: enclosure, timingId: fan.id, plugId: plug.id, status: 'pending' };
+const setupFragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+const fansFragment = readFileSync('public/html/13-tab-settings-environment-schedules-crew.html', 'utf8');
+const section = (fragment, id) => fragment.match(new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?<\\/section>`))[0];
+const byId = id => document.getElementById(id);
+const query = selector => document.querySelector(selector);
+const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const decision = (value) => response({ features: { keeper_ai: false, blue_whale: false, ...(value === undefined ? {} : { smart_plug_sync: value }) } });
+const snapshot = (binding = null, plugs = [plug], available = true, zone = timezone) => response({ available, timezone: zone, plugs, binding });
+const deferred = () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  return { pending, release };
+};
+
+let lifecycle;
+afterEach(() => { lifecycle?.abort(); vi.useRealTimers(); });
+
+function fixture({ activeFlag, surface = 'setup', role = 'owner', enabled = true, demo = false, timings = [fan] } = {}) {
+  document.body.innerHTML = `<div id="tab-settings" class="active">
+    <div id="setup-panel" class="settings-subpage-panel" ${surface === 'setup' ? '' : 'hidden'}>
+      ${section(setupFragment, 'experimental-features-section')}${section(setupFragment, 'smart-plug-sync-section')}</div>
+    <div id="fan-panel" class="settings-subpage-panel" ${surface === 'fans' ? '' : 'hidden'}>
+      <div id="settings-fans-section"><table id="table-ventilation"><tbody></tbody></table>${section(fansFragment, 'smart-plug-fan-section')}</div>
+    </div></div>`;
+  const table = query('#table-ventilation tbody');
+  timings.forEach(row => {
+    const tr = table.insertRow();
+    if (row.id) tr.dataset.fanTimingId = row.id;
+    for (const [field, value] of Object.entries({ label: row.label, start: row.start_time, end: row.end_time, desc: row.desc, 'max-intensity': row.max_intensity_pct })) {
+      const element = document.createElement('input');
+      element.className = `input-${field}`;
+      element.value = value ?? '';
+      tr.insertCell().append(element);
+    }
+  });
+  const auth = { enabled, authenticated: enabled, role, userId: enabled ? `synthetic-${role}` : null };
+  const readFlags = vi.fn(async () => decision(activeFlag));
+  const api = vi.fn(async () => snapshot());
+  const confirm = vi.fn(async () => true);
+  const ctx = { state: { auth, demoModeActive: demo, activeTerrarium: enclosure, baselineFormTerrarium: enclosure,
+    currentBaseline: { schedules: { ventilation: { timer: timings } } } },
+  deps: { document, window, showConfirmDialog: confirm, hasPendingSettingsWrite: vi.fn(() => false) } };
+  ctx.deps.fetch = (path, options) => {
+    if (path === '/api/auth/status') return response({ enabled, authenticated: enabled, user: enabled ? { role, id: auth.userId } : null });
+    if (path === '/api/demo/status') return response({ provisioned: ctx.state.demoModeActive });
+    if (path === flags) return readFlags(path, options);
+    if (path.startsWith(root)) return api(path, options);
+    throw new Error('Unexpected mocked path');
+  };
+  lifecycle = new AbortController();
+  const load = () => initializeExperimentalFeatures(ctx, { signal: lifecycle.signal });
+  return { ctx, api, readFlags, confirm, load };
+}
+
+const featureSwitch = () => byId('experimental-smart-plug-sync-enabled');
+const fanSwitch = () => query('[data-plug-toggle]');
+const choosePlug = () => { query('[data-plug-choice]').value = plug.id; };
+const callsFor = (api, method) => api.mock.calls.filter(([, options]) => options.method === method);
+const featureReady = () => vi.waitFor(() => expect(byId('smart-plug-register').hidden).toBe(false));
+const fanReady = () => vi.waitFor(() => expect(fanSwitch()?.getAttribute('aria-disabled')).toBe('false'));
+
+describe('Smart Plug Sync admission and installation settings', () => {
+  it.each([undefined, false, null])('does not ask for plug data with decision %s', async activeFlag => {
+    const { api, load } = fixture({ activeFlag });
+    await load();
+    expect(api).not.toHaveBeenCalled();
+    expect(featureSwitch().checked).toBe(false);
+    expect(featureSwitch().getAttribute('aria-disabled')).toBe(String(activeFlag === null));
+    expect(byId('smart-plug-sync-section').hidden).toBe(true);
+    expect(byId('smart-plug-fan-section').hidden).toBe(true);
+  });
+
+  it.each([{ role: 'keeper' }, { enabled: false }, { demo: true }])('does not grant plug data or flag writes in %o', async authority => {
+    const { api, load, readFlags } = fixture({ activeFlag: true, ...authority });
+    await load();
+    featureSwitch().click();
+    expect(readFlags.mock.calls.every(([, options]) => !options.method)).toBe(true);
+    expect(api).not.toHaveBeenCalled();
+    expect(byId('experimental-smart-plug-row').hidden).toBe(true);
+    expect(byId('smart-plug-sync-section').hidden).toBe(true);
+  });
+
+  it('waits for the saved flag, stays on after a stop refusal, and closes when Off is confirmed', async () => {
+    const { api, load, readFlags } = fixture();
+    const initial = deferred();
+    readFlags.mockReturnValueOnce(initial.pending);
+    const loading = load();
+    await vi.waitFor(() => expect(readFlags).toHaveBeenCalledTimes(1));
+    expect(api).not.toHaveBeenCalled();
+    initial.release(decision());
+    await loading;
+    readFlags.mockResolvedValueOnce(decision(true));
+    featureSwitch().click();
+    await featureReady();
+    expect(readFlags.mock.calls[1][1].body).toBe(JSON.stringify({ feature: 'smart_plug_sync', enabled: true }));
+    readFlags.mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_ACTIVE', error: 'private upstream detail' }, 409));
+    featureSwitch().click();
+    await vi.waitFor(() => expect(byId('experimental-smart-plug-sync-status').textContent).toContain('Stop the linked schedule first.'));
+    expect(featureSwitch().checked).toBe(true);
+    await featureReady();
+    readFlags.mockResolvedValueOnce(decision(false));
+    featureSwitch().click();
+    await vi.waitFor(() => expect(featureSwitch().getAttribute('aria-disabled')).toBe('false'));
+    expect(byId('smart-plug-sync-section').hidden).toBe(true);
+    expect(byId('smart-plug-list').textContent).toBe('');
+  });
+
+  it('clears sensitive fields at dispatch, keeps errors static, and offers status recovery', async () => {
+    const { api, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, [])).mockResolvedValueOnce(response({ error: 'upstream secret address' }, 422));
+    await load();
+    await featureReady();
+    const form = byId('smart-plug-register');
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    submit();
+    expect(byId('smart-plug-name').getAttribute('aria-invalid')).toBe('true');
+    expect(byId('smart-plug-address').getAttribute('aria-invalid')).toBe('true');
+    expect(byId('smart-plug-password').getAttribute('aria-invalid')).toBe('true');
+    expect(callsFor(api, 'POST')).toHaveLength(0);
+    byId('smart-plug-name').value = ' Bench bulb ';
+    byId('smart-plug-address').value = '192.168.254.21';
+    const password = byId('smart-plug-password');
+    password.value = ' synthetic password as entered ';
+    submit();
+    expect(password.value).toBe('');
+    expect(password.getAttribute('value')).toBeNull();
+    expect(form.dataset.draftPolicy).toBe('ignore');
+    expect(callsFor(api, 'POST')[0][0]).toBe(`${root}/plugs`);
+    expect(JSON.parse(callsFor(api, 'POST')[0][1].body)).toEqual({ name: plug.name, address: '192.168.254.21', password: ' synthetic password as entered ' });
+    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toContain('Couldn’t register'));
+    expect(document.body.innerHTML).not.toContain('upstream secret address');
+    expect(document.body.innerHTML).not.toContain('synthetic password as entered');
+    submit();
+    expect(callsFor(api, 'POST')).toHaveLength(1);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(byId('smart-plug-list').textContent).toContain('Bench bulb'));
+  });
+
+  it('offers sanitized setup readiness and does not expose malformed device responses', async () => {
+    const { api, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, [], false))
+      .mockResolvedValueOnce(snapshot(null, [{ ...plug, model: 'private upstream model info' }]));
+    await load();
+    await vi.waitFor(() => expect(byId('smart-plug-setup-status').textContent).toContain('Server setup required'));
+    expect(byId('smart-plug-register').hidden).toBe(true);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(byId('smart-plug-setup-status').textContent).toContain('Couldn’t load plug status'));
+    expect(document.body.textContent).not.toContain('private upstream model info');
+  });
+});
+
+describe('Smart Plug Sync saved-timing lifecycle', () => {
+  it('requires a clean saved daily timing, a registered selection, and an isolated-bulb confirmation', async () => {
+    const timings = [fan, { ...fan, id: 'duration', timing_mode: 'duration' }, { ...fan, id: 'same-clock', end_time: fan.start_time }, { ...fan, id: undefined }];
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans', timings });
+    await load();
+    await fanReady();
+    expect(document.querySelectorAll('[data-plug-toggle]')).toHaveLength(1);
+    fanSwitch().click();
+    expect(document.activeElement).toBe(query('[data-plug-choice]'));
+    expect(confirm).not.toHaveBeenCalled();
+    choosePlug();
+    const end = query('.input-end');
+    end.value = '19:00';
+    end.dispatchEvent(new Event('input', { bubbles: true }));
+    fanSwitch().click();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(query('[data-plug-help]').textContent).toContain('Save this timing');
+    end.value = fan.end_time;
+    end.dispatchEvent(new Event('input', { bubbles: true }));
+    api.mockResolvedValueOnce(snapshot(link));
+    fanSwitch().click();
+    await vi.waitFor(() => expect(query('[data-plug-timing] [data-plug-status]').textContent).toContain('Pending'));
+    const [url, options] = callsFor(api, 'PUT')[0];
+    const body = JSON.parse(options.body);
+    expect(url).toBe(`${root}/binding?terrarium=${enclosure}`);
+    expect(body).toEqual({ timingId: fan.id, plugId: plug.id, bulbOnly: true,
+      expectedTiming: { start: fan.start_time, end: fan.end_time, timezone } });
+    const { start: displayedStart, end: displayedEnd, timezone: displayedZone } = body.expectedTiming;
+    expect(confirm.mock.calls[0][0]).toMatchObject({
+      message: expect.stringContaining(`“${fan.label}” (${displayedStart}–${displayedEnd} daily, ${displayedZone})`),
+      acknowledge: { label: expect.stringContaining('physically separate') }
+    });
+    expect(fanSwitch().checked).toBe(true);
+  });
+
+  it.each([undefined, null, 'Invalid/Time_Zone', '+04:00', ' UTC '])('refuses to open an unlinked confirmation with unverified time zone %s', async zone => {
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(response({ available: true, plugs: [plug], binding: null, ...(zone !== undefined && { timezone: zone }) }));
+    await load();
+    await vi.waitFor(() => expect(byId('smart-plug-fan-status').textContent).toMatch(/verified Gaia time zone/));
+    choosePlug();
+    expect(query('[data-plug-choice]').disabled).toBe(true);
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+    fanSwitch().click();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(callsFor(api, 'PUT')).toHaveLength(0);
+  });
+
+  it.each([{ action: 'OFF' }, { max_intensity_pct: 0 }, { timing_mode: 'instant' }])('refuses an unsafe saved timing %o even with a verified time zone', async invalid => {
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans', timings: [{ ...fan, ...invalid }] });
+    await load();
+    await vi.waitFor(() => expect(query('[data-plug-help]').textContent).toMatch(/daily run with positive intensity/));
+    choosePlug();
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+    fanSwitch().click();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(callsFor(api, 'PUT')).toHaveLength(0);
+  });
+
+  it('keeps linked status and safe stop available when the time zone is unavailable', async () => {
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'synced' }, [plug], true, null))
+      .mockResolvedValueOnce(snapshot({ ...link, status: 'stop_pending' }, [plug], true, null));
+    await load();
+    await fanReady();
+    const status = () => query('[data-plug-timing] [data-plug-status]').textContent;
+    expect(status()).toContain('Synced');
+    fanSwitch().click();
+    await vi.waitFor(() => expect(status()).toContain('Stop pending'));
+    expect(callsFor(api, 'DELETE')).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('lets the Owner choose another saved timing and confirm it after an ineligible timing is rejected', async () => {
+    const gap = { ...fan, label: 'Early circulation', start_time: '02:10', end_time: '03:10' };
+    const alternative = { ...fan, id: 'later-fan' };
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans', timings: [gap, alternative] });
+    api.mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_TIMING_INELIGIBLE', detail: 'private upstream detail' }, 400));
+    const approval = deferred();
+    confirm.mockResolvedValueOnce(true).mockReturnValueOnce(approval.pending);
+    await load();
+    await fanReady();
+
+    choosePlug();
+    fanSwitch().click();
+    const status = byId('smart-plug-fan-status');
+    await vi.waitFor(() => expect(status.textContent).toBe('This timing can’t be linked. Choose another saved timing and confirm again.'));
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.dataset.state).toBe('notice');
+    expect(document.body.textContent).not.toContain('private upstream detail');
+    expect(byId('smart-plug-fan-retry').hidden).toBe(true);
+    expect(fanSwitch().checked).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(callsFor(api, 'GET')).toHaveLength(1);
+    expect(callsFor(api, 'PUT')).toHaveLength(1);
+
+    const otherRow = query(`[data-plug-timing="${alternative.id}"]`);
+    const selection = otherRow.querySelector('[data-plug-choice]');
+    const toggle = otherRow.querySelector('[data-plug-toggle]');
+    expect(selection.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-disabled')).toBe('false');
+    selection.value = plug.id;
+    toggle.click();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls[1][0]).toMatchObject({
+      message: expect.stringContaining(`“${alternative.label}” (17:00–18:30 daily, ${timezone})`),
+      acknowledge: { label: expect.stringContaining('physically separate') }
+    });
+    expect(callsFor(api, 'PUT')).toHaveLength(1);
+    api.mockResolvedValueOnce(snapshot({ ...link, timingId: alternative.id }));
+    approval.release(true);
+    await vi.waitFor(() => expect(toggle.checked).toBe(true));
+    expect(callsFor(api, 'GET')).toHaveLength(1);
+    expect(callsFor(api, 'PUT')).toHaveLength(2);
+    const [url, options] = callsFor(api, 'PUT')[1];
+    expect(url).toBe(`${root}/binding?terrarium=${enclosure}`);
+    expect(JSON.parse(options.body)).toEqual({ timingId: alternative.id, plugId: plug.id, bulbOnly: true,
+      expectedTiming: { start: '17:00', end: '18:30', timezone } });
+  });
+
+  it.each([[400, 'UNKNOWN'], [409, 'SMART_PLUG_SYNC_TIMING_INELIGIBLE']])('retains the refresh requirement for a different refusal (%s, %s)', async (status, code) => {
+    const { api, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(response({ code }, status));
+    await load();
+    await fanReady();
+    choosePlug();
+    fanSwitch().click();
+    await vi.waitFor(() => expect(byId('smart-plug-fan-status').textContent).toContain('Refresh plug status before trying again.'));
+    expect(byId('smart-plug-fan-retry').hidden).toBe(false);
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps a timing conflict latched across status refresh and view changes until a fresh page confirms new hours', async () => {
+    const { api, ctx, confirm, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_TIMING_CHANGED', error: 'private upstream detail' }, 409));
+    await load();
+    await fanReady();
+    choosePlug();
+    fanSwitch().click();
+    const status = () => byId('smart-plug-fan-status').textContent;
+    const changed = 'The saved timing changed. Reload this page to review it and confirm again.';
+    await vi.waitFor(() => expect(status()).toBe(changed));
+    expect(document.body.textContent).not.toContain('private upstream detail');
+    expect(callsFor(api, 'GET')).toHaveLength(1);
+    expect(callsFor(api, 'PUT')).toHaveLength(1);
+
+    byId('fan-panel').hidden = true;
+    byId('setup-panel').hidden = false;
+    await featureReady();
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(callsFor(api, 'GET')).toHaveLength(3));
+    byId('setup-panel').hidden = true;
+    byId('fan-panel').hidden = false;
+    await vi.waitFor(() => expect(callsFor(api, 'GET')).toHaveLength(4));
+    expect(status()).toBe(changed);
+    choosePlug();
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+    fanSwitch().click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(callsFor(api, 'PUT')).toHaveLength(1);
+
+    ctx.state.activeTerrarium = other;
+    ctx.state.baselineFormTerrarium = other;
+    syncSmartPlugSync(ctx);
+    await fanReady();
+    expect(status()).not.toContain(changed);
+    ctx.state.activeTerrarium = enclosure;
+    ctx.state.baselineFormTerrarium = enclosure;
+    syncSmartPlugSync(ctx);
+    await vi.waitFor(() => expect(status()).toBe(changed));
+
+    lifecycle.abort();
+    const fresh = fixture({ activeFlag: true, surface: 'fans', timings: [{ ...fan, end_time: '19:00' }] });
+    const approval = deferred();
+    fresh.confirm.mockReturnValueOnce(approval.pending);
+    await fresh.load();
+    await fanReady();
+    expect(fresh.confirm).not.toHaveBeenCalled();
+    choosePlug();
+    fresh.api.mockResolvedValueOnce(snapshot(link));
+    fanSwitch().click();
+    expect(fresh.confirm.mock.calls[0][0].message).toContain(`17:00–19:00 daily, ${timezone}`);
+    expect(callsFor(fresh.api, 'PUT')).toHaveLength(0);
+    approval.release(true);
+    await vi.waitFor(() => expect(callsFor(fresh.api, 'PUT')).toHaveLength(1));
+    expect(JSON.parse(callsFor(fresh.api, 'PUT')[0][1].body).expectedTiming).toEqual({ start: '17:00', end: '19:00', timezone });
+  });
+
+  it('does not arm when the timing changes while the confirmation is open', async () => {
+    const { api, confirm, load } = fixture({ activeFlag: true, surface: 'fans' });
+    const dialog = deferred();
+    confirm.mockReturnValueOnce(dialog.pending);
+    await load();
+    await fanReady();
+    choosePlug();
+    fanSwitch().click();
+    query('.input-end').value = '18:45';
+    dialog.release(true);
+    await vi.waitFor(() => expect(query('[data-plug-help]').textContent).toContain('Save this timing'));
+    expect(callsFor(api, 'PUT')).toHaveLength(0);
+  });
+
+  it.each([[409, 'SMART_PLUG_SYNC_TIMING_CHANGED'], [400, 'SMART_PLUG_SYNC_TIMING_INELIGIBLE']])('does not apply a %s timing response that finishes decoding after a scope switch', async (status, code) => {
+    const { api, ctx, load } = fixture({ activeFlag: true, surface: 'fans' });
+    await load();
+    await fanReady();
+    const conflict = deferred();
+    const json = vi.fn(() => conflict.pending);
+    api.mockResolvedValueOnce({ ok: false, status, json });
+    choosePlug();
+    fanSwitch().click();
+    await vi.waitFor(() => expect(json).toHaveBeenCalledTimes(1));
+    ctx.state.activeTerrarium = other;
+    ctx.state.baselineFormTerrarium = other;
+    syncSmartPlugSync(ctx);
+    await fanReady();
+
+    conflict.release({ code });
+    await conflict.pending;
+    for (const id of [other, enclosure]) {
+      ctx.state.activeTerrarium = id;
+      ctx.state.baselineFormTerrarium = id;
+      syncSmartPlugSync(ctx);
+      await fanReady();
+      expect(byId('smart-plug-fan-status').textContent).not.toMatch(/Reload this page|can’t be linked/);
+    }
+    expect(callsFor(api, 'PUT')).toHaveLength(1);
+  });
+
+  it('refreshes after a linked save, keeps stop pending reserved, and refreshes boundedly while visible', async () => {
+    const { api, ctx, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'synced', output: true, reason: 'sensitive device reply' }, [plug, spare]));
+    await load();
+    await fanReady();
+    const status = () => query('[data-plug-timing] [data-plug-status]');
+    expect(status().textContent).toContain('Synced');
+    expect(status().textContent).not.toContain('sensitive device reply');
+    const read = deferred();
+    api.mockReturnValueOnce(read.pending);
+    smartPlugScheduleSaved(ctx, enclosure);
+    expect(status().textContent).toContain('Pending');
+    expect(status().textContent).not.toContain('Synced');
+    read.release(snapshot({ ...link, status: 'attention' }, [plug, spare]));
+    await vi.waitFor(() => expect(status().textContent).toContain('Needs attention'));
+    vi.useFakeTimers();
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'stop_pending' }, [plug, spare]));
+    fanSwitch().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsFor(api, 'DELETE')[0]).toEqual([`${root}/binding?terrarium=${enclosure}`, expect.objectContaining({ body: JSON.stringify({ timingId: fan.id }) })]);
+    expect(status().textContent).toContain('Stop pending');
+    expect(status().textContent).toContain('Unplug the test load if you need it to stop now.');
+    expect(query('[data-plug-picker]').hidden).toBe(true);
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+    api.mockResolvedValueOnce(snapshot(null, [plug, spare]));
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(callsFor(api, 'GET')).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callsFor(api, 'GET')).toHaveLength(3);
+    expect(fanSwitch().checked).toBe(false);
+    expect(query('[data-plug-picker]').hidden).toBe(false);
+  });
+
+  it('ignores a stale binding reply after switching terrariums and aborts when hidden or losing Owner access', async () => {
+    const { api, ctx, load } = fixture({ activeFlag: true, surface: 'fans' });
+    await load();
+    await fanReady();
+    const old = deferred();
+    api.mockReturnValueOnce(old.pending);
+    choosePlug();
+    fanSwitch().click();
+    await vi.waitFor(() => expect(callsFor(api, 'PUT')).toHaveLength(1));
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'stop_pending' }));
+    ctx.state.activeTerrarium = other;
+    ctx.state.baselineFormTerrarium = other;
+    syncSmartPlugSync(ctx);
+    expect(callsFor(api, 'PUT')[0][1].signal.aborted).toBe(true);
+    old.release(snapshot({ ...link, status: 'synced' }));
+    await vi.waitFor(() => expect(byId('smart-plug-fan-status').textContent).toContain('another enclosure'));
+    expect(fanSwitch().checked).toBe(false);
+    expect(fanSwitch().getAttribute('aria-disabled')).toBe('true');
+    byId('fan-panel').hidden = true;
+    await vi.waitFor(() => expect(query('[data-plug-toggle]')).toBeNull());
+    const last = deferred();
+    api.mockReturnValueOnce(last.pending);
+    byId('setup-panel').hidden = false;
+    await vi.waitFor(() => expect(callsFor(api, 'GET')).toHaveLength(3));
+    ctx.state.auth.authenticated = false;
+    await syncExperimentalIdentity(ctx);
+    expect(callsFor(api, 'GET')[2][1].signal.aborted).toBe(true);
+    last.release(snapshot({ ...link, status: 'synced' }));
+    expect(byId('smart-plug-sync-section').hidden).toBe(true);
+    expect(byId('smart-plug-list').textContent).toBe('');
+  });
+
+  it('scopes only binding URLs, not status or registration', async () => {
+    const fetch = vi.fn(async () => response({}));
+    const browser = { fetch };
+    installScopedFetch({ state: { activeTerrarium: other }, deps: { apiPathForTerrarium: (path, id) => path.includes('?') ? path : `${path}?terrarium=${id}` } }, browser);
+    await browser.fetch(root);
+    await browser.fetch(`${root}/plugs`, { method: 'POST' });
+    await browser.fetch(`${root}/binding?terrarium=${enclosure}`, { method: 'DELETE' });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([root, `${root}/plugs`, `${root}/binding?terrarium=${enclosure}`]);
+  });
+
+  it('preserves the fan ID on edits and omits new fan IDs without changing other timing IDs', () => {
+    document.body.innerHTML = readFileSync('public/html/12-tab-settings-residents-hardware-camera-soil.html', 'utf8') + fansFragment;
+    initBaseline({ deps: { escapeAttr: value => String(value ?? ''), temperatureUnit: () => 'c', temperatureUnitLabel: () => '°C', convertTempC: value => value,
+      collectResidentsForBaseline: () => ({}), collectCareProfilesForBaseline: () => [] } });
+    const baseline = { schedules: { ventilation: { timer: [fan] }, fogger: [{ ...fan, id: 'original-fog', label: 'Morning fog' }] } };
+    populateBaselineForm(baseline);
+    query('#table-ventilation .input-start').value = '16:00';
+    query('[data-schedule-add="table-ventilation"]').click();
+    const newRow = query('#table-ventilation tbody tr:last-child');
+    newRow.querySelector('.input-start').value = '07:30';
+    newRow.querySelector('.input-desc').value = 'Second synthetic fan';
+    const { schedules } = collectBaselineDraftForSave(baseline);
+    expect(schedules.ventilation.timer[0]).toMatchObject({ id: fan.id, start_time: '16:00' });
+    expect(schedules.ventilation.timer[1]).not.toHaveProperty('id');
+    expect(schedules.fogger[0].id).toBe('fogger-morning-fog-1700');
+  });
+});

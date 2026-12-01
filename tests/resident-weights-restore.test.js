@@ -152,6 +152,44 @@ async function syncPreview(client, archive) {
   expect(preview.status).toBe(200);
   return { ...body, care_preimage_token: preview.body.care_preimage_token, mode: 'overwrite' };
 }
+test('legacy apply smart plug guard blocks pending repair under the real baseline lock', async () => {
+  const s = fixture(), archive = await s.archive();
+  const baseline = s.p.baselineJsonFile;
+  const journal = path.join(`${baseline}.restore-repair-journals`, 'synthetic.json');
+  const markdown = path.join(s.p.notesDir, 'enclosure_baseline.txt');
+  const registry = path.join(notesDir, 'terrariums.json');
+  const ordinary = path.join(s.p.notesDir, 'config.json');
+  const deviceCall = jest.fn();
+  const repair = jest.fn(async () => {
+    for (const file of [baseline, journal, markdown, registry, ordinary]) fs.writeFileSync(file, 'synthetic repair mutation');
+  });
+  const guard = jest.fn(async ids => {
+    expect(fs.existsSync(`${baseline}.mutation-lock`)).toBe(true);
+    if (ids.includes('primary')) throw Object.assign(new Error('bound fixture enclosure'), { code: 'SMART_PLUG_SYNC_RESTORE_BLOCKED' });
+    deviceCall();
+  });
+  const adapter = createRestoreLifecycleAdapter({
+    fs, lifecycleService: { assertRepairClearLocked: repair },
+    getTerrariumPaths: id => ({ ...s.p, terrariumId: id, baselineJsonFile: path.join(notesDir, id, 'enclosure_baseline.json') }),
+    loadRegistry: f.loadRegistry, getRegistryTerrariums: f.getRegistryTerrariums,
+    assertSmartPlugRestoreAllowed: guard
+  });
+  const { client } = f.mountedBackup({ crypto, lifecycleRestoreHooks: adapter });
+  const confirmation = await syncPreview(client, archive);
+  fs.mkdirSync(path.dirname(journal), { recursive: true });
+  fs.writeFileSync(journal, JSON.stringify({ operation_id: 'synthetic', context_epoch: s.authority.context_epoch, publication: { completed: false } }));
+  fs.writeFileSync(markdown, '# Pending synthetic resident\n');
+  const files = [baseline, journal, markdown, registry, ordinary, ...names.map(carePath)];
+  const before = files.map(file => fs.readFileSync(file));
+  repair.mockClear();
+  const result = await client.post('/api/backup/restore/apply').send(confirmation);
+  expect(result.status).toBe(409);
+  expect(result.body).toMatchObject({ code: 'SMART_PLUG_SYNC_RESTORE_BLOCKED', files_written: [], partial_apply: false });
+  expect(guard).toHaveBeenCalledWith(expect.arrayContaining(['primary']));
+  expect(repair).not.toHaveBeenCalled();
+  expect(deviceCall).not.toHaveBeenCalled();
+  files.forEach((file, index) => expect(fs.readFileSync(file)).toEqual(before[index]));
+}, 15000);
 test.each(['sync', 'job'])('%s actual preview/apply restores bytes, amendments and preference with real lifecycle locks', async kind => {
   const s = fixture(), source = await s.archive(), archive = { ...source, buffer: kind === 'job' ? source.exported.buffer : source.buffer };
   for (const name of names) fs.unlinkSync(carePath(name));

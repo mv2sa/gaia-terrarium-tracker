@@ -11,6 +11,7 @@ const {
   NATIVE_TEST_CITATIONS, EXPECTED_REVIEWED_DIGEST_TUPLES, REVIEWED_SELECTION_FLAGS,
   STRUCTURAL_BASE, ROW_SCHEMAS, AUDIT_LIMITS
 } = require('./pilot-writer-dispositions-data');
+const { BABYLON_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-babylon-source-descendant');
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const COVERAGE = 'docs/features/blue-whale-bw-c20-writer-coverage.md';
@@ -106,7 +107,7 @@ function snapshotInput(raw, issues) {
   } catch (error) { issue(issues, error.message); return null; }
 }
 
-function selectionFrom(options, issues) {
+function selectionFrom(options, issues, basis) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     issue(issues, 'Options must be a plain boolean data object'); return null;
   }
@@ -131,7 +132,11 @@ function selectionFrom(options, issues) {
     const matchesTuple = tuple => Boolean(tuple && tuple.contractVersion === bindings.contractVersion && equalData(tuple, {
       contractVersion: bindings.contractVersion, ...digests
     }));
-    const matchedReviewBasis = matchesTuple(expected)
+    const matchedReviewBasis = basis === 'babylon'
+      ? matchesTuple(selectionKey && BABYLON_SOURCE_DESCENDANT.selections[selectionKey])
+        ? { label: 'source-only-descendant', reviewId: BABYLON_SOURCE_DESCENDANT.reviewId } : null
+      : basis !== 'legacy' ? null
+      : matchesTuple(expected)
       ? { label: 'retained-reviewed-baseline', reviewId: REVIEWED_BASE }
       : matchesTuple(c07Descendant)
         ? { label: 'reviewed-source-descendant', reviewId: REVIEWED_AUTH_SOURCE_DESCENDANT.reviewId }
@@ -241,9 +246,19 @@ function structuralSource(file, source, record, issues) {
   return result;
 }
 
-function readSources(readText, issues) {
+function sourceBasis(issues) {
+  try {
+    const observed = Object.fromEntries(Object.keys(REVIEWED_HASHES).map(file => [file, sha256(fixedCanonicalRepoReader(file))]));
+    if (equalData(observed, REVIEWED_HASHES)) return 'legacy';
+    if (equalData(observed, BABYLON_SOURCE_DESCENDANT.sourcePins)) return 'babylon';
+  } catch (error) { issue(issues, `Canonical source pins unreadable: ${error.message}`); return null; }
+  issue(issues, 'Canonical source pin manifest is not an authorized complete basis');
+  return null;
+}
+
+function readSources(readText, issues, expectedPins) {
   const records = Object.create(null);
-  for (const [file, expected] of Object.entries(REVIEWED_HASHES)) {
+  for (const [file, expected] of Object.entries(expectedPins)) {
     try {
       const text = readText(file);
       if (typeof text !== 'string') throw new Error('Source reader did not return text');
@@ -387,7 +402,9 @@ function auditWriterDispositions(rawInput = {}) {
   const issues = [], input = snapshotInput(rawInput, issues);
   if (!input) return emptyReport(issues);
   const { options, claims, readText } = input;
-  const selection = selectionFrom(options, issues), sources = readSources(readText, issues);
+  const basis = sourceBasis(issues);
+  const selection = selectionFrom(options, issues, basis);
+  const sources = readSources(readText, issues, basis === 'babylon' ? BABYLON_SOURCE_DESCENDANT.sourcePins : REVIEWED_HASHES);
   try { tableRows(readText(COVERAGE), issues); } catch (error) { issue(issues, `Live table unreadable: ${error.message}`); }
   const structures = Object.create(null);
   for (const [file, record] of Object.entries(STRUCTURAL_BASE)) {

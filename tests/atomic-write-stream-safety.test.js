@@ -14,6 +14,62 @@ const payload = Buffer.from('independent verified payload');
 const options = () => ({ expectedSize: payload.length, expectedSha256: crypto.createHash('sha256').update(payload).digest('hex') });
 const file = () => path.join(root, 'target');
 
+test.each([false, true])('synchronous commit fence rejects revoked lease after async validation, existing target=%s', async existing => {
+  if (existing) fs.writeFileSync(file(), 'original target');
+  let enter, release;
+  const entered = new Promise(resolve => { enter = resolve; });
+  const barrier = new Promise(resolve => { release = resolve; });
+  let leaseOwned = true;
+  const guard = jest.fn(() => {
+    if (!leaseOwned) throw Object.assign(new Error('private lease details'), { code: 'RESTORE_BASELINE_LOCK_LOST' });
+  });
+  const operation = writeFileAtomicFromStream(fs, file(), Readable.from([payload]), {
+    ...options(),
+    async validateBeforeCommit() { enter(); await barrier; },
+    assertBeforeCommit: guard
+  });
+  await entered;
+  leaseOwned = false;
+  release();
+  const error = await operation.catch(value => value);
+  expect(error.code).toBe('RESTORE_BASELINE_LOCK_LOST');
+  expect(error.message).not.toContain('private');
+  expect(guard).toHaveBeenCalledTimes(1);
+  expect(getAtomicStreamCleanup(error)).toEqual({ quiescent: true, cleanupComplete: true, retainedPaths: [], published: false });
+  if (existing) expect(fs.readFileSync(file(), 'utf8')).toBe('original target');
+  else expect(fs.existsSync(file())).toBe(false);
+  expect(fs.readdirSync(root)).toEqual(existing ? ['target'] : []);
+});
+
+test('void synchronous commit fence runs after async validation immediately before rename', async () => {
+  const events = [];
+  const fsImpl = { ...fs, renameSync(...args) { events.push('rename'); return fs.renameSync(...args); } };
+  await writeFileAtomicFromStream(fsImpl, file(), Readable.from([payload]), {
+    ...options(),
+    async validateBeforeCommit() { await Promise.resolve(); events.push('validate'); },
+    assertBeforeCommit() { events.push('assert'); }
+  });
+  expect(events).toEqual(['validate', 'assert', 'rename']);
+  expect(fs.readFileSync(file())).toEqual(payload);
+});
+
+test.each([
+  ['wrong type', null],
+  ['nonvoid result', () => true],
+  ['rejected promise', () => Promise.reject(new Error('private async failure'))],
+  ['thenable', () => ({ then(_resolve, reject) { reject(new Error('private thenable failure')); } })]
+])('invalid synchronous commit fence %s fails closed', async (_name, assertBeforeCommit) => {
+  fs.writeFileSync(file(), 'original target');
+  const error = await writeFileAtomicFromStream(fs, file(), Readable.from([payload]), {
+    ...options(), assertBeforeCommit
+  }).catch(value => value);
+  expect(error.code).toBe('RESTORE_DATASET_IO_FAILED');
+  expect(error.message).not.toContain('private');
+  expect(getAtomicStreamCleanup(error)).toEqual({ quiescent: true, cleanupComplete: true, retainedPaths: [], published: false });
+  expect(fs.readFileSync(file(), 'utf8')).toBe('original target');
+  expect(fs.readdirSync(root)).toEqual(['target']);
+});
+
 test.each([null, {}, { destroy() { throw new Error('private input error'); } }])('invalid input cannot grant cleanup authority: %#', async input => {
   const error = await writeFileAtomicFromStream(fs, file(), input, options()).catch(error => error);
   expect(error.code).toBe('RESTORE_DATASET_IO_FAILED'); expect(error.message).not.toContain('private');

@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -55,9 +57,9 @@ function auditWithTuple(tuple) {
 }
 
 describe('BW-C20 retained Experimental Features exact authorization source descendant', () => {
-  let restoreSourceView;
-  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
-  afterEach(() => { restoreSourceView(); });
+  let restoreSourceView, restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); restorePredecessorView(); });
   test('the two exact policy additions are the only bytes separating C09 and this descendant', () => {
     const current = fs.readFileSync(AUTH_FILE);
     const insertion = Buffer.from(EXP.exactSourceInsertion);

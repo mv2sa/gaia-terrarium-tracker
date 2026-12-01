@@ -119,14 +119,17 @@ test('weight service restore fence fails closed before coordinator publication a
 test('server source preserves lifecycle construction, injection, and fail-stop startup order', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   expect((source.match(/createResidentLifecycleService\(/g) || []).length).toBe(1);
-  expect(source).toContain('lifecycleService, keeperContinuityService }));');
+  expect(source).toContain('lifecycleService, keeperContinuityService }), restoreStagingDir, registryRestoreRecovery });');
   expect((source.match(/createKeeperContinuityService\(/g) || []).length).toBe(1);
   expect(source).toMatch(/if \(LOCAL_AUTH_ENABLED\) \{\s+ensureAuthStorage\(NOTES_DIR\);/);
   expect(source).toContain("baselineJsonFile: path.join(NOTES_DIR, id, 'enclosure_baseline.json')");
   expect(source).toContain('careBaselineConfigGroup.baselineService.setRepairFence(lifecycleService.assertRepairClearLocked);');
   const order = [
+    'const startupRestoreProof = registryRestoreRecovery.probe();',
+    'if (!startupRestoreProof) {',
     'registryService.recoverPendingPublicationAtStartup();',
-    'const startupRegistry = registryService.loadRegistry({ strict: true });',
+    'const startupRegistry = startupRestoreProof',
+    ': registryService.loadRegistry({ strict: true });',
     'const discovered = lifecycleService.discoverRestoreRepairIds({',
     'await lifecycleService.recoverAtStartup(tPaths);',
     'await residentlessPublication.recover();',

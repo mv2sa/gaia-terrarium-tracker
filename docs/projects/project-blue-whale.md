@@ -6,10 +6,24 @@ availability: "partial"
 availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. Representative qualification and live targets remain held."
 current: "Representative C12 stopped at capacity precheck; the source now records future refusal reasons without changing admission."
 next: "Retain the incomplete evidence and operational holds. A new representative attempt requires separate Owner approval."
-updated: "2026-11-25"
+updated: "2026-11-30"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Babylon source-only static audit (2026-11-30)
+
+The Owner confirmed “Authorize a source-only descendant.” `BW-C20-BABYLON-SOURCE-01` binds frozen
+source input `44e42bc845e80d1b34d70b3f895d86fe19afd0df` to base `712d4ec6…`: 32 source pins
+and 15 complete tuples matched as one pair; the 21 writer/classes/inventory and historic pins
+remain unchanged. The four Babylon routes are Owner-only; the protected auth store is neither
+portable nor a runtime qualifier.
+
+This is static approval to prepare exact source evidence, not completed independent review, a full
+receipt, issue closure, signed C20 enrollment, or authorization for C12, host, device, live, or
+deployment operations. Blue Whale remains paused, C12 and runtime metadata remain unchanged, and
+the next action remains retaining incomplete evidence and operational holds; a new representative
+attempt requires separate Owner approval. No hardware change is authorized.
 
 ## Representative C12 attempt and capacity diagnostics (2026-11-25)
 

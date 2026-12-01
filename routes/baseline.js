@@ -1,8 +1,10 @@
 'use strict';
 
 const express = require('express');
+const { randomUUID } = require('crypto');
 const { withFileMutationLock } = require('../lib/fs-mutation-lock');
 const { bioactiveState } = require('../lib/bioactive');
+const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
 
 function createBaselineRouter(deps) {
   const {
@@ -24,6 +26,20 @@ function createBaselineRouter(deps) {
   const assertLifecycleRepairClear = tPaths => typeof baselineService.assertRepairClear === 'function'
     ? baselineService.assertRepairClear(tPaths)
     : undefined;
+  const isDemo = req => req.tPaths.demo === true || req[ARCADIA_DEMO_ACTIVE] === true;
+  async function guardedCommit(req, baseline, commit) {
+    if (isDemo(req) || typeof deps.smartPlugSync?.mutateBaseline !== 'function') return commit();
+    const owner = typeof deps.authorizeSmartPlugOwner === 'function' && await deps.authorizeSmartPlugOwner(req) === true;
+    return deps.smartPlugSync.mutateBaseline({ terrariumId: req.tPaths.terrariumId, baseline, owner }, commit);
+  }
+  function assignNewFanIds(req, data) {
+    const rows = data.schedules?.ventilation?.timer;
+    if (isDemo(req) || typeof deps.smartPlugTimingIdsEnabled !== 'function' ||
+        deps.smartPlugTimingIdsEnabled(req) !== true || !Array.isArray(rows)) return data;
+    return { ...data, schedules: { ...data.schedules, ventilation: { ...data.schedules.ventilation,
+      timer: rows.map(row => row && typeof row === 'object' && (row.id == null || (typeof row.id === 'string' && row.id.trim() === ''))
+        ? { ...row, id: randomUUID() } : row) } } };
+  }
 
   async function careProfileMutation(req, res, operation, id) {
     const scope = req.query.terrarium;
@@ -108,11 +124,12 @@ function createBaselineRouter(deps) {
 
   router.post('/api/baseline', async (req, res) => {
     const BASELINE_JSON_FILE = req.tPaths.baselineJsonFile;
-    const data = req.body;
+    let data = req.body;
     if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length === 0) {
       return res.status(400).json({ error: 'Data is required' });
     }
     if (!bioactiveState(data).valid) return res.status(400).json({ error: 'Bioactive must be a boolean.', code: 'BASELINE_BIOACTIVE_INVALID' });
+    data = assignNewFanIds(req, data);
 
     try {
       let responseBaseline;
@@ -125,7 +142,15 @@ function createBaselineRouter(deps) {
         if (Object.prototype.hasOwnProperty.call(data, 'environment_targets')) sanitized.environment_targets = sanitizeEnvironmentTargets(data.environment_targets || {});
         const merged = baselineService.mergeAuthority(req.tPaths, fs, sanitized, new Date());
         responseBaseline = merged.envelope;
-        writeBaselineFiles(req.tPaths, merged.authority, { lockHeld: true, authority: true });
+        await guardedCommit(req, canonicalizeBaselineSchedules(merged.authority), () => {
+          try {
+            writeBaselineFiles(req.tPaths, merged.authority, { lockHeld: true, authority: true });
+          } catch (writeError) {
+            if (writeError.authoritativeCommitted !== true) throw writeError;
+            logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
+            markdownStatus = 'regeneration_required';
+          }
+        });
         await publishResidentAlias(req.tPaths, merged.authority.primary_resident_id ? merged.authority.residents.find(r => r.id === merged.authority.primary_resident_id) : null);
         return;
       }
@@ -149,25 +174,30 @@ function createBaselineRouter(deps) {
       const dataToSave = attachEnclosureChangeLog(provenancePreserved, previousForChangeLog, now.toISOString());
       responseBaseline = dataToSave;
 
-      if (!fs.existsSync(req.tPaths.notesDir)) {
-        fs.mkdirSync(req.tPaths.notesDir, { recursive: true });
-      }
-
-      try {
-        writeBaselineFiles(req.tPaths, dataToSave, { lockHeld: true, prepared: true });
-      } catch (writeError) {
-        if (writeError.authoritativeCommitted !== true) throw writeError;
-        logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
-        markdownStatus = 'regeneration_required';
-      }
+      await guardedCommit(req, dataToSave, () => {
+        if (!fs.existsSync(req.tPaths.notesDir)) {
+          fs.mkdirSync(req.tPaths.notesDir, { recursive: true });
+        }
+        try {
+          writeBaselineFiles(req.tPaths, dataToSave, { lockHeld: true, prepared: true });
+        } catch (writeError) {
+          if (writeError.authoritativeCommitted !== true) throw writeError;
+          logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
+          markdownStatus = 'regeneration_required';
+        }
+      });
       await publishResidentAlias(req.tPaths, dataToSave.resident);
 
       logger.log('[baseline] Enclosure baseline JSON and TXT synchronized successfully');
 
       });
 
-      res.json(nullableEnabled ? { ...responseBaseline, ok: true } : { ok: true, baseline: responseBaseline, baseline_markdown_status: markdownStatus });
+      res.json(nullableEnabled ? { ...responseBaseline, ok: true, ...(markdownStatus === 'current' ? {} : { baseline_markdown_status: markdownStatus }) } : { ok: true, baseline: responseBaseline, baseline_markdown_status: markdownStatus });
     } catch (err) {
+      if (err?.code?.startsWith('SMART_PLUG_SYNC_')) {
+        const status = Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 ? err.status : 409;
+        return res.status(status).json({ error: 'Smart plug synchronization does not permit this baseline change.', code: err.code });
+      }
       if (lifecycleFailure(res, err)) return;
       if (err?.code === 'BASELINE_TOPOLOGY_CONFLICT') return res.status(409).json({ outcome: 'conflict', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });

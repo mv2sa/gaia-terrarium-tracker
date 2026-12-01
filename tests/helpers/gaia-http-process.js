@@ -2,9 +2,36 @@
 
 const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+
+function makeServerFixtureRoot(prefix) {
+  if (!/^[a-z0-9-]+-$/.test(prefix)) throw new Error('Invalid server fixture prefix');
+  const repository = fs.realpathSync(path.resolve(__dirname, '../..'));
+  const temporary = fs.realpathSync(os.tmpdir());
+  const insideRepository = candidate => {
+    const relative = path.relative(repository, candidate);
+    return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+  };
+  let parent = temporary;
+  if (insideRepository(parent)) {
+    parent = fs.realpathSync(path.dirname(repository));
+    const stat = fs.lstatSync(parent);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() ||
+        (stat.mode & 0o022) !== 0 || insideRepository(parent)) {
+      throw new Error('Server fixture parent is not private and outside the repository');
+    }
+  }
+  const root = fs.mkdtempSync(path.join(parent, prefix));
+  const stat = fs.lstatSync(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() ||
+      (stat.mode & 0o7777) !== 0o700 || fs.realpathSync(root) !== root || insideRepository(root)) {
+    throw new Error('Server fixture root is not private and outside the repository');
+  }
+  return root;
+}
 
 async function unusedPort() {
   const server = net.createServer();
@@ -81,4 +108,4 @@ function assertLoopbackListener(child, port) {
   expect(addresses).toEqual(['0100007F']);
 }
 
-module.exports = { unusedPort, launchServer, stopServer, assertLoopbackListener };
+module.exports = { unusedPort, launchServer, stopServer, assertLoopbackListener, makeServerFixtureRoot };

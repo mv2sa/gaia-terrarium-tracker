@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -66,6 +68,9 @@ function auditWithReviewTuple(candidate) {
 }
 
 describe('BW-C20 C07 authorization static source descendant', () => {
+  let restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); });
+  afterEach(() => { restorePredecessorView(); });
   test('fixture binds the immutable static record and states source-only scope', () => {
     expect(C07.reviewId).toBe(REVIEWED_AUTH_SOURCE_DESCENDANT.reviewId);
     expect(C07.evidenceLevel).toBe('static-source-audit');

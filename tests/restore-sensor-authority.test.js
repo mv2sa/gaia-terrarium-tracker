@@ -301,6 +301,85 @@ describe('lib/restore-sensor-authority.js', () => {
   });
 
   describe('executeSensorAuthorityDlaRestore', () => {
+    function publishedJob() {
+      const recoveryId = 'f'.repeat(32);
+      const counts = archive.subdoc.context.physical_counts;
+      return baseJob({
+        recoveryId,
+        dlaPublished: true,
+        dlaCheckpoint: { phase: 'published', recoveryId, dlaRoot: archive.subdoc.dla_root, counts: { ...counts }, replayed: false, publishedAt: 42 },
+        sensorAuthorityResult: { status: 'dormant', recovery_id: recoveryId, dla_root: archive.subdoc.dla_root, counts: { ...counts } }
+      });
+    }
+
+    test('preserves published proof across steps and an error, then acknowledges a verified replay', async () => {
+      const job = publishedJob();
+      const original = structuredClone(job);
+      let fail = true;
+      const restoreDla = jest.fn(async ({ step, requireExistingPublication, recoveryId }) => {
+        expect(requireExistingPublication).toBe(true);
+        step('before-read-manifest');
+        expect(job).toEqual(original);
+        if (fail) throw new Error('suspended');
+        step('after-publish-target');
+        return { recoveryId, dlaRoot: archive.subdoc.dla_root, counts: { ...archive.subdoc.context.physical_counts }, replayed: true };
+      });
+      const args = { manifest: outerManifestFor(archive.subdoc), uploadPath: archive.buffer, job, options: applyOptions(trustedPort({ restoreDla }), job) };
+      await expect(executeSensorAuthorityDlaRestore(args)).rejects.toThrow('suspended');
+      expect(job).toEqual(original);
+      fail = false;
+      await expect(executeSensorAuthorityDlaRestore(args)).resolves.toMatchObject({ executed: true, replayed: true });
+      expect(restoreDla).toHaveBeenCalledTimes(2);
+      expect(job.dlaCheckpoint).toEqual({ ...original.dlaCheckpoint, replayed: true });
+      expect(job.sensorAuthorityResult).toEqual(original.sensorAuthorityResult);
+    });
+
+    test.each(['id', 'root', 'counts', 'replayed'])('rejects wrong revalidation %s without changing proof', async field => {
+      const job = publishedJob();
+      const original = structuredClone(job);
+      const result = { recoveryId: job.recoveryId, dlaRoot: archive.subdoc.dla_root, counts: { ...archive.subdoc.context.physical_counts }, replayed: true };
+      if (field === 'id') result.recoveryId = 'a'.repeat(32);
+      if (field === 'root') result.dlaRoot = 'a'.repeat(64);
+      if (field === 'counts') result.counts = {};
+      if (field === 'replayed') result.replayed = false;
+      const restoreDla = jest.fn(async () => result);
+      await expect(executeSensorAuthorityDlaRestore({
+        manifest: outerManifestFor(archive.subdoc), uploadPath: archive.buffer, job,
+        options: applyOptions(trustedPort({ restoreDla }), job)
+      })).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_PUBLICATION_MISMATCH' });
+      expect(job).toEqual(original);
+      expect(restoreDla).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['id', 'root', 'counts', 'status', 'publishedAt'])('rejects invalid saved %s before restore', async field => {
+      const job = publishedJob();
+      if (field === 'id') job.recoveryId = 'a'.repeat(32);
+      if (field === 'root') job.dlaCheckpoint.dlaRoot = 'a'.repeat(64);
+      if (field === 'counts') job.sensorAuthorityResult.counts = {};
+      if (field === 'status') job.sensorAuthorityResult.status = 'active';
+      if (field === 'publishedAt') delete job.dlaCheckpoint.publishedAt;
+      const original = structuredClone(job);
+      const restoreDla = jest.fn();
+      await expect(executeSensorAuthorityDlaRestore({
+        manifest: outerManifestFor(archive.subdoc), uploadPath: archive.buffer, job,
+        options: applyOptions(trustedPort({ restoreDla }), job)
+      })).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_PUBLICATION_MISMATCH' });
+      expect(restoreDla).not.toHaveBeenCalled();
+      expect(job).toEqual(original);
+    });
+
+    test('does not acknowledge replay if persistence fails', async () => {
+      const job = publishedJob();
+      const original = structuredClone(job);
+      const restoreDla = async ({ recoveryId }) => ({ recoveryId, dlaRoot: archive.subdoc.dla_root, counts: archive.subdoc.context.physical_counts, replayed: true });
+      await expect(executeSensorAuthorityDlaRestore({
+        manifest: outerManifestFor(archive.subdoc), uploadPath: archive.buffer, job,
+        options: applyOptions(trustedPort({ restoreDla }), job),
+        persistJobSafely: () => new Error('checkpoint failed')
+      })).rejects.toThrow('checkpoint failed');
+      expect(job).toEqual(original);
+    });
+
     test('does nothing for a manifest without sensor_authority', async () => {
       await expect(executeSensorAuthorityDlaRestore({
         manifest: {},

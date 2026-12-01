@@ -106,6 +106,28 @@ describe('experimental-features service', () => {
     expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: false } });
   });
 
+  test('Smart Plug Sync is never inherited and its separate leaf cannot change other switches', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"enabled":true}\n');
+    const leaf = path.join(path.dirname(file), 'experimental-smart-plug-sync.json');
+    const service = createExperimentalFeaturesService({ fs, path, notesDir });
+    const write = (feature, enabled) => service.writeExperimentalFeatures({ feature, enabled });
+    expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
+    expect(write('timelapse_buffer', true).features.smart_plug_sync).toBeUndefined();
+    expect(write('smart_plug_sync', true)).toEqual({
+      features: { keeper_ai: true, blue_whale: true, timelapse_buffer: true, smart_plug_sync: true }
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"enabled":true}\n');
+    expect(fs.statSync(leaf).mode & 0o777).toBe(0o600);
+    expect(write('smart_plug_sync', false).features.smart_plug_sync).toBeUndefined();
+    fs.writeFileSync(leaf, '{"enabled":"yes"}\n');
+    expect(write('blue_whale', false).features).toEqual({
+      keeper_ai: true, blue_whale: false, timelapse_buffer: true, smart_plug_sync: null
+    });
+    expect(() => write('smart_plug_sync', true)).toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":"yes"}\n');
+  });
+
   test.each(['{bad', '{}', '{"enabled":true,"extra":1}', '{"enabled":"true"}', 'null'])
   ('malformed timelapse leaf %s is isolated and cannot be overwritten', bytes => {
     fs.mkdirSync(path.dirname(file), { recursive: true });

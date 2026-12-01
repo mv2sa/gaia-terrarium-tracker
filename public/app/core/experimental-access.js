@@ -16,7 +16,8 @@ function isDemo(ctx) {
 
 export function experimentalFeatureEnabled(ctx, feature) {
   const decision = state(ctx);
-  return (feature === 'keeper_ai' || feature === 'blue_whale' || feature === 'timelapse_buffer')
+  return (feature === 'keeper_ai' || feature === 'blue_whale' || feature === 'timelapse_buffer'
+    || (feature === 'smart_plug_sync' && experimentalSmartPlugOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx)))
     && decision?.features?.[feature] === true && experimentalIdentityEligible(ctx)
     && !decision.suspended && !decision.needsRefresh && decision.request?.feature !== feature
     && (decision.identity === undefined || decision.identity === experimentalIdentityKey(ctx));
@@ -33,7 +34,13 @@ export function experimentalIdentityKey(ctx) {
   return JSON.stringify([auth?.enabled, auth?.authenticated, auth?.role, auth?.userId, isDemo(ctx)]);
 }
 
-// Only new Backup recovery needs this proof. Existing jobs keep their own settlement rules.
+export function experimentalSmartPlugOwner(ctx) {
+  const auth = ctx?.state?.auth;
+  return auth?.enabled === true && auth.authenticated === true && auth.role === 'owner'
+    && typeof auth.userId === 'string' && Boolean(auth.userId.trim()) && experimentalIdentityEligible(ctx);
+}
+
+// New hardware admission and Backup recovery use this proof. Existing jobs keep their own settlement rules.
 export function experimentalRecoveryAuthorityVerified(ctx) {
   const decision = state(ctx);
   return decision?.authorityVerified === true && !decision.suspended

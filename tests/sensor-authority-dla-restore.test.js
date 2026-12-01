@@ -65,6 +65,30 @@ describe('restoreDla interface', () => {
   });
 
   describe('real export -> restore round trip & idempotency', () => {
+    test('replay-only refuses missing and invalid targets without building a replacement', async () => {
+      const recoveryId = 'a'.repeat(32);
+      const steps = [];
+      const base = {
+        manifest: exportedManifest, readChunk: createChunkReader(), recoveryRoot, recoveryId,
+        archiveSha256: validArchiveSha, jobId: validJobId, protectedRoots, fs, Database,
+        step: name => steps.push(name)
+      };
+      await expect(restoreDla({ ...base, requireExistingPublication: true }))
+        .rejects.toMatchObject({ code: 'DLA_ARCHIVE_INVALID', category: 'storage' });
+      expect(steps).not.toContain('before-allocate-partial');
+      const first = await restoreDla(base);
+      expect(first.replayed).toBe(false);
+      const replay = await restoreDla({ ...base, requireExistingPublication: true });
+      expect(replay).toEqual({ ...first, replayed: true });
+      const target = resolveRecoveryTarget({ recoveryRoot, recoveryId, archiveSha256: validArchiveSha, jobId: validJobId, protectedRoots, fs });
+      fs.writeFileSync(target.dbPath, 'invalid synthetic database');
+      const invalidBytes = fs.readFileSync(target.dbPath);
+      steps.length = 0;
+      await expect(restoreDla({ ...base, requireExistingPublication: true })).rejects.toThrow();
+      expect(fs.readFileSync(target.dbPath)).toEqual(invalidBytes);
+      expect(steps).not.toContain('before-allocate-partial');
+    });
+
     test('SQLite I/O errors during restart validation preserve the committed partial instead of rebuilding it', async () => {
       const recoveryId = 'f'.repeat(32);
       const base = {

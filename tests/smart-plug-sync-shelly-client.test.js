@@ -1,0 +1,128 @@
+'use strict';
+
+const { createShellyClient } = require('../lib/smart-plug-sync/shelly-client');
+
+const deviceId = 'shellyplugusg4-aabbccddeeff';
+function fixture() {
+  const requests = [];
+  const request = jest.fn(async ({ body, headers }) => {
+    const frame = JSON.parse(body);
+    requests.push({ frame, headers });
+    if (frame.method === 'Shelly.GetDeviceInfo') return { status: 200, body: JSON.stringify({
+      id: frame.id, src: deviceId, result: { id: deviceId, auth_domain: deviceId,
+        auth_en: true, gen: 4, model: 'S4PL-00116US' },
+    }) };
+    if (!headers.authorization) return { status: 401, headers: {
+      'www-authenticate': `Digest qop="auth", realm="${deviceId}", nonce="abc", algorithm=SHA-256`,
+    }, body: '' };
+    const results = {
+      'Switch.GetStatus': { id: 0, output: false },
+      'Switch.GetConfig': { id: 0, initial_state: 'off', auto_on: false, auto_off: false },
+      'Sys.GetConfig': { location: { tz: 'UTC' } },
+      'Sys.GetStatus': { time: '12:00', unixtime: 123 },
+      'Schedule.List': { jobs: [], rev: 1 },
+      'Schedule.Create': { id: 1, rev: 2 },
+      'Schedule.Update': { rev: 3 },
+      'Schedule.Delete': { rev: 4 },
+      'Switch.Set': { was_on: false },
+    };
+    return { status: 200, body: JSON.stringify({ id: frame.id, src: deviceId, result: results[frame.method] }) };
+  });
+  return { request, requests, connect: () => createShellyClient({ allowedHosts: ['192.168.1.4'], request })
+    .connect({ address: '192.168.1.4', password: 'secret', deviceId }) };
+}
+
+test('authenticated fixed operations use read-only challenges and strict device identity', async () => {
+  const f = fixture();
+  const client = await f.connect();
+  expect(client.deviceId).toBe(deviceId);
+  expect(await client.getSwitch()).toEqual({ id: 0, output: false });
+  expect((await client.getConfig()).timezone).toBe('UTC');
+  await client.getClock();
+  await client.listJobs();
+  await client.createJob({ enable: false, timespec: '0 0 9 * * *',
+    calls: [{ method: 'Switch.Set', params: { id: 0, on: true, tag: 'gaia1234567890abcdef' } }] });
+  await client.updateJob(1, true);
+  await client.deleteJob(1);
+  await client.setOutput(true);
+  expect(f.requests.filter((r) => r.frame.method === 'Switch.Set')[0].headers.authorization).toMatch(/^Digest /);
+  expect(f.requests.filter((r) => !r.headers.authorization).every((r) =>
+    ['Shelly.GetDeviceInfo', 'Switch.GetStatus'].includes(r.frame.method))).toBe(true);
+  expect(() => client.setOutput('true')).toThrow('arguments');
+  expect(() => client.createJob({ enable: true })).toThrow('arguments');
+});
+
+test.each(['http://192.168.1.4', '127.0.0.1', '192.168.1.4:80', 'example.com', '192.168.1.5'])(
+  'rejects target %s before request', async (address) => {
+    const request = jest.fn();
+    await expect(createShellyClient({ allowedHosts: ['192.168.1.4'], request }).connect({ address, password: 'x' }))
+      .rejects.toThrow('address');
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+test('rejects identity mismatch, bad challenge and unauthenticated protected reads', async () => {
+  const f = fixture();
+  await expect(createShellyClient({ allowedHosts: ['192.168.1.4'], request: f.request })
+    .connect({ address: '192.168.1.4', password: 'x', deviceId: 'other' })).rejects.toThrow('identity');
+  const bad = fixture();
+  const original = bad.request.getMockImplementation();
+  bad.request.mockImplementation(async (args) => {
+    const response = await original(args);
+    if (response.status === 401) response.headers['www-authenticate'] = 'Digest realm="other", nonce="abc", qop="auth", algorithm=SHA-256';
+    return response;
+  });
+  await expect(bad.connect()).rejects.toThrow('auth');
+});
+
+test('sanitizes transport errors and never retries ambiguous writes', async () => {
+  const f = fixture();
+  const client = await f.connect();
+  const original = f.request.getMockImplementation();
+  f.request.mockImplementation(async (args) => {
+    if (JSON.parse(args.body).method === 'Switch.Set') throw new Error('sensitive content');
+    return original(args);
+  });
+  await expect(client.setOutput(true)).rejects.toThrow('transport');
+  expect(f.request.mock.calls.filter(([arg]) => JSON.parse(arg.body).method === 'Switch.Set')).toHaveLength(1);
+});
+
+test('increments the digest nonce count until the challenge nonce changes', async () => {
+  const f = fixture();
+  const client = await f.connect();
+  await client.getSwitch();
+  await client.getClock();
+  const original = f.request.getMockImplementation();
+  f.request.mockImplementation(async (args) => {
+    const response = await original(args);
+    if (response.status === 401) response.headers['www-authenticate'] =
+      `Digest qop="auth", realm="${deviceId}", nonce="newnonce", algorithm=SHA-256`;
+    return response;
+  });
+  await client.getSwitch();
+  await client.getClock();
+  const headers = f.requests.filter((entry) => entry.headers.authorization)
+    .map((entry) => entry.headers.authorization);
+  expect(headers.map((header) => header.match(/nc=([0-9a-f]{8})/)[1]))
+    .toEqual(['00000001', '00000002', '00000003', '00000001', '00000002']);
+  expect(headers[3]).toContain('nonce="newnonce"');
+});
+
+test.each([
+  [null],
+  [42],
+  [{ id: 1, enable: false, timespec: '*', calls: [] }, { id: 1, enable: true, timespec: '*', calls: [] }],
+])('rejects malformed and duplicate schedule rows', async (...jobs) => {
+  const f = fixture();
+  const client = await f.connect();
+  const original = f.request.getMockImplementation();
+  f.request.mockImplementation(async (args) => {
+    const response = await original(args);
+    const frame = JSON.parse(args.body);
+    if (frame.method === 'Schedule.List' && response.status === 200) {
+      response.body = JSON.stringify({ id: frame.id, src: deviceId, result: { jobs, rev: 1 } });
+    }
+    return response;
+  });
+  await expect(client.listJobs()).rejects.toThrow('response');
+});

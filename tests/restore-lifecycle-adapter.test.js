@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createRestoreLifecycleAdapter } = require('../lib/restore-lifecycle-adapter');
+const { withFileMutationLock } = require('../lib/fs-mutation-lock');
 
 const roots = [];
 afterAll(() => { roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true })); });
@@ -50,6 +51,208 @@ function writeAuthority(f, id = 'alpha', epoch = 'epoch-new') {
   fs.writeFileSync(p.baselineJsonFile, JSON.stringify({ residents: [{ id: 'r1', name: 'Fern', species: 'gecko' }], primary_resident_id: 'r1', context_epoch: epoch }));
   return p;
 }
+
+function repairBoundaryFixture({ guardRefuses = false } = {}) {
+  const f = fixture();
+  const events = [];
+  const note = f.paths('alpha').baselineFile;
+  const baseline = f.paths('alpha').baselineJsonFile;
+  const journal = path.join(path.dirname(note), 'synthetic-repair-journal.json');
+  const lockPath = `${f.paths('alpha').baselineJsonFile}.mutation-lock`;
+  fs.mkdirSync(path.dirname(note), { recursive: true });
+  fs.writeFileSync(note, 'original synthetic note\n');
+  fs.writeFileSync(baseline, '{"context_epoch":"synthetic-original"}\n');
+  fs.writeFileSync(journal, 'original synthetic journal\n');
+  const repair = jest.fn(async () => {
+    expect(fs.existsSync(lockPath)).toBe(true);
+    events.push('repair');
+    fs.writeFileSync(note, 'repaired synthetic note\n');
+    fs.writeFileSync(baseline, '{"context_epoch":"synthetic-repaired"}\n');
+    fs.writeFileSync(journal, 'repaired synthetic journal\n');
+  });
+  const guard = jest.fn(async () => {
+    expect(fs.existsSync(lockPath)).toBe(true);
+    events.push('guard');
+    if (guardRefuses) throw Object.assign(new Error('synthetic guard refusal'), { code: 'SYNTHETIC_GUARD' });
+  });
+  const adapter = make(f, {
+    lifecycleService: { assertRepairClearLocked: repair },
+    lock: (file, callback, options) => withFileMutationLock(file, async () => {
+      events.push('lock');
+      return callback();
+    }, options),
+    assertSmartPlugRestoreAllowed: guard
+  });
+  const bytes = () => [fs.readFileSync(note), fs.readFileSync(baseline), fs.readFileSync(journal)];
+  return { adapter, events, repair, guard, bytes, lockPath };
+}
+
+test('legacy apply guard refuses under lock before pending repair can change bytes', async () => {
+  const { adapter, events, repair, guard, bytes } = repairBoundaryFixture({ guardRefuses: true });
+  const before = bytes();
+  const callback = jest.fn();
+  const prepare = jest.fn(async () => { events.push('prepare'); });
+  await expect(adapter.withOrderedRestoreApplyLocks({ terrariumIds: ['alpha'] }, callback, prepare))
+    .rejects.toMatchObject({ code: 'SYNTHETIC_GUARD' });
+  expect(bytes()).toEqual(before);
+  expect(events).toEqual(['lock', 'guard']);
+  expect(guard).toHaveBeenCalledTimes(1);
+  expect(prepare).not.toHaveBeenCalled();
+  expect(repair).not.toHaveBeenCalled();
+  expect(callback).not.toHaveBeenCalled();
+});
+
+test('legacy apply guard precedes repair and callback, while preflight skips the guard', async () => {
+  const { adapter, events, repair, guard } = repairBoundaryFixture();
+  const callback = jest.fn(() => { events.push('callback'); });
+  const prepare = jest.fn(async () => { events.push('prepare'); });
+  await adapter.withOrderedRestoreApplyLocks({ terrariumIds: ['alpha'] }, callback, prepare);
+  expect(events).toEqual(['lock', 'guard', 'prepare', 'repair', 'callback']);
+  events.length = 0;
+  guard.mockClear();
+  repair.mockClear();
+  await adapter.preflightRestore({ terrariumIds: ['alpha'] });
+  expect(events).toEqual(['lock', 'repair']);
+  expect(guard).not.toHaveBeenCalled();
+  expect(repair).toHaveBeenCalledTimes(1);
+});
+
+test('guard refusal precedes the DLA step and leaves pending repair bytes unchanged', async () => {
+  const { adapter, events, repair, guard, bytes } = repairBoundaryFixture({ guardRefuses: true });
+  const before = bytes();
+  const step = jest.fn();
+  const callback = jest.fn();
+  await expect(adapter.withOrderedRestoreApplyLocks({ terrariumIds: ['alpha'], requireBaselineLeaseFence: true }, callback, step))
+    .rejects.toMatchObject({ code: 'SYNTHETIC_GUARD' });
+  expect(events).toEqual(['lock', 'guard']);
+  expect(guard).toHaveBeenCalledTimes(1);
+  expect(step).not.toHaveBeenCalled();
+  expect(repair).not.toHaveBeenCalled();
+  expect(callback).not.toHaveBeenCalled();
+  expect(bytes()).toEqual(before);
+});
+
+test('a rejected DLA step leaves pending repair bytes untouched and skips downstream work', async () => {
+  const { adapter, events, repair, bytes } = repairBoundaryFixture();
+  const before = bytes();
+  const step = jest.fn(async () => {
+    events.push('step');
+    throw Object.assign(new Error('synthetic DLA failure'), { code: 'SYNTHETIC_DLA' });
+  });
+  const callback = jest.fn();
+  await expect(adapter.withOrderedRestoreApplyLocks({ terrariumIds: ['alpha'], requireBaselineLeaseFence: true }, callback, step))
+    .rejects.toMatchObject({ code: 'SYNTHETIC_DLA' });
+  expect(events).toEqual(['lock', 'guard', 'step']);
+  expect(step).toHaveBeenCalledTimes(1);
+  expect(repair).not.toHaveBeenCalled();
+  expect(callback).not.toHaveBeenCalled();
+  expect(bytes()).toEqual(before);
+});
+
+test('guarded apply awaits the DLA step before repair and callback under the same lock', async () => {
+  const { adapter, events, repair, lockPath } = repairBoundaryFixture();
+  let release;
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const step = jest.fn(async () => {
+    expect(fs.existsSync(lockPath)).toBe(true);
+    events.push('step-start');
+    entered();
+    await gate;
+    events.push('step-end');
+  });
+  const callback = jest.fn(async ({ baselineLocksHeld, assertBaselineLocksOwned }) => {
+    expect(baselineLocksHeld.has('alpha')).toBe(true);
+    expect(assertBaselineLocksOwned()).toBeUndefined();
+    expect(fs.existsSync(lockPath)).toBe(true);
+    events.push('callback');
+  });
+  const result = adapter.withOrderedRestoreApplyLocks({ terrariumIds: ['alpha'], requireBaselineLeaseFence: true }, callback, step);
+  try {
+    await started;
+    expect(events).toEqual(['lock', 'guard', 'step-start']);
+    expect(repair).not.toHaveBeenCalled();
+    expect(callback).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await result;
+  expect(events).toEqual(['lock', 'guard', 'step-start', 'step-end', 'repair', 'callback']);
+  expect(step).toHaveBeenCalledTimes(1);
+  expect(repair).toHaveBeenCalledTimes(1);
+  expect(callback).toHaveBeenCalledTimes(1);
+  expect(fs.existsSync(lockPath)).toBe(false);
+});
+
+test.each(['expired', 'missing', 'malformed'])('DLA fence rejects %s owner before repair and callback', async condition => {
+  const f = fixture();
+  let clock = 1700000000000;
+  const repair = jest.fn();
+  const callback = jest.fn();
+  const adapter = make(f, { nowMs: () => clock, lifecycleService: { assertRepairClearLocked: repair } });
+  let entered;
+  let release;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const result = adapter.withOrderedRestoreApplyLocks(
+    { terrariumIds: ['alpha'], requireBaselineLeaseFence: true }, callback,
+    async () => { entered(); await gate; }
+  );
+  const rejected = expect(result).rejects.toMatchObject({ code: 'RESTORE_BASELINE_LOCK_LOST' });
+  await started;
+  const ownerFile = `${f.paths('alpha').baselineJsonFile}.mutation-lock/owner.json`;
+  const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
+  if (condition === 'expired') clock = Date.parse(owner.leaseUntil);
+  else if (condition === 'missing') fs.unlinkSync(ownerFile);
+  else fs.writeFileSync(ownerFile, '{bad');
+  release();
+  await rejected;
+  expect(repair).not.toHaveBeenCalled();
+  expect(callback).not.toHaveBeenCalled();
+});
+
+test('a successor to one of two expired baseline locks survives original cleanup', async () => {
+  const f = fixture({ terrariums: [{ id: 'alpha' }, { id: 'beta' }] });
+  let clock = 1700000000000;
+  const repair = jest.fn();
+  const callback = jest.fn();
+  const adapter = make(f, { nowMs: () => clock, lifecycleService: { assertRepairClearLocked: repair } });
+  let entered;
+  let release;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const original = adapter.withOrderedRestoreApplyLocks(
+    { terrariumIds: ['beta', 'alpha'], requireBaselineLeaseFence: true }, callback,
+    async () => { entered(); await gate; }
+  );
+  const rejected = expect(original).rejects.toMatchObject({ code: 'RESTORE_BASELINE_LOCK_LOST' });
+  await started;
+  const lockDir = `${f.paths('beta').baselineJsonFile}.mutation-lock`;
+  const ownerFile = path.join(lockDir, 'owner.json');
+  clock = Date.parse(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).leaseUntil);
+  let successorEntered;
+  let releaseSuccessor;
+  const successorStarted = new Promise(resolve => { successorEntered = resolve; });
+  const successorGate = new Promise(resolve => { releaseSuccessor = resolve; });
+  const successor = withFileMutationLock(lockDir, async () => {
+    successorEntered();
+    await successorGate;
+  }, { nowMs: () => clock });
+  try {
+    await successorStarted;
+    const successorOwner = fs.readFileSync(ownerFile, 'utf8');
+    release();
+    await rejected;
+    expect(fs.readFileSync(ownerFile, 'utf8')).toBe(successorOwner);
+    expect(repair).not.toHaveBeenCalled();
+    expect(callback).not.toHaveBeenCalled();
+  } finally {
+    release();
+    releaseSuccessor();
+    await successor;
+  }
+});
 
 test('preflight deduplicates IDs, skips references, locks before asserting, and reports checked input', async () => {
   const f = fixture(); const order = []; const lifecycle = { assertRepairClearLocked: jest.fn(() => order.push('assert')) };

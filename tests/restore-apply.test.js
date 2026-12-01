@@ -229,6 +229,60 @@ describe('restoreRegistryFromArchive', () => {
 });
 
 describe('restoredFileMatches', () => {
+  test('allows only a complete raw observation prefix without modifying the appended log', async () => {
+    const root = trackTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'restore-prefix-')));
+    const notesDir = path.join(root, 'notes');
+    const name = 'notes/tank/observations/2026-01-02-observations.jsonl';
+    const target = path.join(root, name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const prefix = Buffer.from([0xff, 0x0a, 0x0a, 0x7b, 0x0a]);
+    const bytes = Buffer.concat([prefix, Buffer.from('new record\n')]);
+    fs.writeFileSync(target, bytes);
+    const engine = makeEngine({ fs, path, fileTargetPath: (_, relative) => path.join(root, relative) });
+    const compare = (manifestPath, preparedBuffer, extra = {}) => engine.restoredFileMatches({
+      notesDir, manifestPath, preparedBuffer, strictTarget: true, allowObservationAppend: true, ...extra
+    });
+    expect(await compare(name, prefix)).toBe(true);
+    expect(await compare(name, bytes)).toBe(true);
+    const unterminated = prefix.subarray(0, prefix.length - 1);
+    expect(await compare(name, unterminated)).toBe(true);
+    expect(await compare(name, Buffer.alloc(0))).toBe(false);
+    expect(await compare(name, Buffer.from('different\n'))).toBe(false);
+    expect(await compare(name, prefix, { allowObservationAppend: false })).toBe(false);
+    const config = 'notes/tank/config.json';
+    fs.writeFileSync(path.join(root, config), bytes);
+    expect(await compare(config, prefix)).toBe(false);
+    expect(fs.readFileSync(target)).toEqual(bytes);
+    expect(await compare(name, unterminated, { strictTarget: false })).toBe(false);
+    const unseparated = Buffer.concat([unterminated, Buffer.from('new record\n')]);
+    fs.writeFileSync(target, unseparated);
+    expect(await compare(name, unterminated)).toBe(false);
+    expect(fs.readFileSync(target)).toEqual(unseparated);
+  });
+
+  test('observation CAS conflict is checked before baseline publication when requested', async () => {
+    const root = trackTempDir(fs.mkdtempSync(path.join(os.tmpdir(), 'restore-observation-order-')));
+    const notesDir = path.join(root, 'notes');
+    const observation = 'notes/tank/observations/2026-01-02-observations.jsonl';
+    const baseline = 'notes/tank/enclosure_baseline.json';
+    const observationTarget = path.join(root, observation);
+    fs.mkdirSync(path.dirname(observationTarget), { recursive: true });
+    const live = Buffer.from('live append\n');
+    fs.writeFileSync(observationTarget, live);
+    const persist = jest.fn();
+    const engine = makeEngine({ fs, path, fileTargetPath: (_, relative) => path.join(root, relative), baselinePersistence: persist });
+    const writes = [{ path: baseline, action: 'write' }, { path: observation, observation_baseline: { exists: false } }];
+    const entries = {
+      [baseline]: { targetPath: path.join(root, baseline), buffer: Buffer.from('{}'), corrections: [] },
+      [observation]: { targetPath: observationTarget, buffer: Buffer.from('restored\n'), corrections: [] }
+    };
+    await expect(engine.writeRestoreFiles({ notesDir, writes, preparedPlan: { entries }, observationWritesFirst: true }))
+      .rejects.toMatchObject({ code: 'RESTORE_CONFLICT', filesWritten: [] });
+    expect(persist).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(root, baseline))).toBe(false);
+    expect(fs.readFileSync(observationTarget)).toEqual(live);
+  });
+
   test('returns true when the destination already has the restored bytes', async () => {
     const bytes = Buffer.from('archive bytes');
     const engine = makeEngine({

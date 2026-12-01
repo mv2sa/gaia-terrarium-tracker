@@ -456,6 +456,11 @@ describe('C06b restore encrypted edge coverage closure', () => {
         writeRestoreFiles: jest.fn(async () => ({ filesWritten: [], legacyPathCorrections: [] })),
         preflightRestoreFiles: jest.fn(async () => ({ entries: {} })),
         withRestoreLocks: jest.fn(async (opts, cb) => cb({ baselineLocksHeld: new Set(['habitat']) })),
+        withOrderedRestoreApplyLocks: jest.fn(async (opts, cb, beforeLifecycle) => {
+          await beforeLifecycle();
+          expect(restoreDla).toHaveBeenCalledTimes(1);
+          return cb({ baselineLocksHeld: new Set(['habitat']), assertBaselineLocksOwned: () => {} });
+        }),
         validateCarePreimages: jest.fn(),
         validateCarePlan: jest.fn(),
         prepareRestoreLifecycle: jest.fn(),

@@ -13,6 +13,8 @@ const { createRestoreApplyEngine } = require('../lib/restore-apply');
 const { createRestoreJobOperations } = require('../lib/restore-job-operation');
 const { writeFileAtomicFromStream, getAtomicStreamCleanup } = require('../lib/atomic-write');
 const { comparePreparedEntryToTarget, getRestoreStreamComparisonCleanup } = require('../lib/restore-stream-comparison');
+const { assertNoSymlinkPathComponents } = require('../lib/archive-helper');
+const { assertNotAuthProtectedPath } = require('../lib/auth-data-protection');
 
 function makeTempDir(prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -65,6 +67,76 @@ describe('restore stream publication and recovery safety regressions', () => {
 
   beforeEach(() => { scratch = makeTempDir('restore-publication-safety-'); });
   afterEach(() => scratch.cleanup());
+
+  test('strict streamed observation resume requires a verified and separated raw prefix', async () => {
+    const notesDir = path.join(scratch.dir, 'notes');
+    const name = 'notes/tank/observations/2026-01-02-observations.jsonl';
+    const config = 'notes/tank/config.json';
+    const target = path.join(scratch.dir, name);
+    const configTarget = path.join(scratch.dir, config);
+    const prefix = Buffer.from([0xff, 0x0a, 0x0a, 0x7b, 0x0a]);
+    const bytes = Buffer.concat([prefix, Buffer.from([0xfe, 0x00, 0x0a])]);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, bytes);
+    fs.writeFileSync(configTarget, bytes);
+    const store = await createPreparedRestoreDataset({ scratchParent: scratch.dir });
+    const entry = await store.put(name, prefix);
+    entry.targetPath = target;
+    const engine = createRestoreApplyEngine({
+      fs, path, fileTargetPath: (_, relative) => path.join(scratch.dir, relative),
+      assertNoSymlinkPathComponents, assertNotAuthProtectedPath
+    });
+    const runAtomicWrite = jest.fn(callback => callback());
+    const compare = (manifestPath, preparedEntry, options = {}) => engine.restoredFileMatches({
+      notesDir, manifestPath, preparedEntry, strictTarget: true, allowObservationAppend: true,
+      runAtomicWrite, ...options
+    });
+    const copyEntry = (source, overrides) => ({ ...source, openReadStream: source.openReadStream, ...overrides });
+    expect(await compare(name, entry)).toBe(true);
+    expect(await compare(name, entry, { strictTarget: false })).toBe(false);
+    expect(await compare(config, copyEntry(entry, { targetPath: configTarget }))).toBe(false);
+    await expect(compare(name, copyEntry(entry, { sha256: '0'.repeat(64) })))
+      .rejects.toMatchObject({ code: 'RESTORE_DATASET_IO_FAILED' });
+    const noNewline = await store.put('notes/tank/observations/2026-01-03-observations.jsonl', prefix.subarray(0, 4));
+    expect(await compare(name, copyEntry(noNewline, { targetPath: target }))).toBe(true);
+    const empty = await store.put('notes/tank/observations/2026-01-04-observations.jsonl', Buffer.alloc(0));
+    expect(await compare(name, copyEntry(empty, { targetPath: target }))).toBe(false);
+    expect(fs.readFileSync(target)).toEqual(bytes);
+    const unseparated = Buffer.concat([prefix.subarray(0, 4), Buffer.from([0xfe, 0x0a])]);
+    fs.writeFileSync(target, unseparated);
+    expect(await compare(name, copyEntry(noNewline, { targetPath: target }))).toBe(false);
+    expect(fs.readFileSync(target)).toEqual(unseparated);
+    expect(runAtomicWrite).toHaveBeenCalledTimes(7);
+    await store.close();
+  });
+
+  test('strict buffered and streamed comparisons reject a same-byte symlink without reading external bytes', async () => {
+    const notesDir = path.join(scratch.dir, 'notes');
+    const name = 'notes/tank/photos/photo.jpg';
+    const target = path.join(scratch.dir, name);
+    const external = path.join(scratch.dir, 'external.jpg');
+    const bytes = Buffer.from('same private bytes');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(external, bytes);
+    fs.symlinkSync(external, target);
+    const readFileSync = jest.fn(fs.readFileSync.bind(fs));
+    const openSync = jest.fn(fs.openSync.bind(fs));
+    const engine = createRestoreApplyEngine({
+      fs: { ...fs, readFileSync, openSync }, path,
+      fileTargetPath: (_, relative) => path.join(scratch.dir, relative),
+      assertNoSymlinkPathComponents, assertNotAuthProtectedPath
+    });
+    const store = await createPreparedRestoreDataset({ scratchParent: scratch.dir });
+    const entry = await store.put(name, bytes);
+    entry.targetPath = target;
+    for (const prepared of [{ preparedBuffer: bytes }, { preparedEntry: entry }]) {
+      await expect(engine.restoredFileMatches({ notesDir, manifestPath: name, strictTarget: true, ...prepared }))
+        .rejects.toMatchObject({ code: 'DESTINATION_SYMLINK' });
+    }
+    expect(readFileSync).not.toHaveBeenCalled();
+    expect(openSync).not.toHaveBeenCalled();
+    await store.close();
+  });
 
   test('prepared reader close failure blocks the real atomic rename and fences store cleanup', async () => {
     let failReaderClose = false;

@@ -32,6 +32,40 @@
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-timelapse-buffer-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-timelapse-buffer-label" aria-describedby="experimental-timelapse-buffer-status" disabled><span id="experimental-timelapse-buffer-label" class="keeper-check-label">Timelapse playback buffer</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-timelapse-buffer-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
               </div>
+              <div id="experimental-smart-plug-row" class="experimental-features-control" hidden>
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-smart-plug-sync-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-smart-plug-sync-label" aria-describedby="experimental-smart-plug-sync-status" disabled><span id="experimental-smart-plug-sync-label" class="keeper-check-label">Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                <p id="experimental-smart-plug-sync-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
+            </section>
+            <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>
+              <h3 id="smart-plug-sync-heading"><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Smart Plug Sync <span class="experimental-badge">Experimental</span></h3>
+              <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure. Gaia does not control or measure the actual fan.</p>
+              <p class="section-desc">The bulb follows one saved daily fan schedule: on during the scheduled hours, off outside them. The plug keeps its last verified schedule while Gaia is offline.</p>
+              <p id="smart-plug-setup-status" class="smart-plug-feedback section-desc" role="status"></p>
+              <div id="smart-plug-setup-assignment" class="smart-plug-assignment" hidden>
+                <p class="smart-plug-status" data-plug-status role="status" tabindex="-1"><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                <button type="button" class="btn secondary small" data-plug-stop hidden>Stop sync</button>
+              </div>
+              <button type="button" id="smart-plug-setup-retry" class="btn secondary small" hidden>Refresh plug status</button>
+              <div id="smart-plug-inventory" class="smart-plug-inventory" hidden>
+                <h4>Registered plugs</h4>
+                <p id="smart-plug-empty" class="section-desc">No plugs registered yet.</p>
+                <ul id="smart-plug-list" class="smart-plug-list"></ul>
+              </div>
+              <form id="smart-plug-register" class="smart-plug-register" data-draft-policy="ignore" autocomplete="off" novalidate hidden>
+                <h4>Register a plug</h4>
+                <p class="section-desc">Shelly Plug US Gen4 only (S4PL-00116US, black or white). Registration does not start a schedule.</p>
+                <fieldset id="smart-plug-register-fields">
+                  <legend class="visually-hidden">Shelly plug details</legend>
+                  <div class="smart-plug-fields">
+                    <div class="form-field-sm"><label for="smart-plug-name" class="form-label">Plug name</label><input id="smart-plug-name" class="form-control" type="text" placeholder="e.g. Bench bulb" required maxlength="64"></div>
+                    <div class="form-field-sm"><label for="smart-plug-address" class="form-label">Local IPv4 address</label><input id="smart-plug-address" class="form-control" type="text" spellcheck="false" required maxlength="15" placeholder="e.g. 192.168.1.50"></div>
+                    <div class="form-field-sm"><label for="smart-plug-password" class="form-label">Device password</label><input id="smart-plug-password" class="form-control" type="password" autocomplete="new-password" data-dirty-ignore="true" required maxlength="128"></div>
+                  </div>
+                </fieldset>
+                <button type="submit" class="btn secondary small" aria-describedby="smart-plug-register-status">Register plug</button>
+                <p id="smart-plug-register-status" class="smart-plug-feedback section-desc" role="status"></p>
+              </form>
             </section>
             <!-- Dashboard Configuration -->
             <div class="settings-section glass-card" id="dashboard-config-section">

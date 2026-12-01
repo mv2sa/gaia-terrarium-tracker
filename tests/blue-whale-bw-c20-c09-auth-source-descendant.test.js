@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -61,6 +63,9 @@ function auditWithC09Tuple(candidate) {
 }
 
 describe('BW-C20 C09 authorization static source descendant', () => {
+  let restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); });
+  afterEach(() => { restorePredecessorView(); });
   test('fixture binds the immutable source-only record, full tuples, and completed review status', () => {
     expect(C09.reviewId).toBe(C09_AUTH_SOURCE_DESCENDANT.reviewId);
     expect(C09.evidenceLevel).toBe('static-source-audit');

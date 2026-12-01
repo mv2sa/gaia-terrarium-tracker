@@ -23,6 +23,8 @@ const { createSensorRecoveryConfig, resolveSensorRecoveryConfig } = require('../
 const { createBackupRouter } = require('../routes/backup');
 const { getBackupExportOptions } = require('../routes/backup/export-options');
 const { restoreJobPaths } = require('../lib/restore-jobs');
+const { createRegistryService } = require('../lib/services/registry');
+const { createRegistryRestoreRecovery } = require('../lib/restore-job/registry-recovery');
 
 describe('backup sensor authority composition', () => {
   let tmpDirs = [];
@@ -211,12 +213,48 @@ describe('backup sensor authority composition', () => {
       dateFactory: () => new Date('2026-10-01T00:00:00.000Z'),
       sensorRecoveryConfig: { ...config, recoveryPort }
     };
+    const registryService = createRegistryService({
+      fs, path, notesDir, registryFile: deps.registryFile,
+      publicDir: makeTmpDir('bw07-composition-public-'),
+      writeFileAtomic: deps.writeFileAtomic, logger: deps.logger
+    });
+    const registryRecovery = createRegistryRestoreRecovery({
+      stagingDir: path.resolve(runtimeEnv.BACKUP_RESTORE_STAGING_DIR), notesDir: path.resolve(notesDir),
+      fsImpl: fs, readRegistryPublicationState: registryService.readRegistryPublicationState,
+      readRegistrySnapshot: registryService.readRestoreRegistrySnapshot
+    });
+    registryService.setRestoreRegistryMutationFence(() => {
+      if (registryRecovery.probe()) {
+        throw Object.assign(new Error('Registry restore recovery is active.'), { code: 'REGISTRY_PUBLICATION_PENDING' });
+      }
+    });
+    Object.assign(deps, {
+      registryRestoreRecovery: registryRecovery,
+      mutateRestoreRegistryDurably: registryService.mutateRestoreRegistryDurably,
+      resumeRestoreRegistryPublication: registryService.resumeRestoreRegistryPublication,
+      verifyCompletedRestoreRegistryPublication: registryService.verifyCompletedRestoreRegistryPublication,
+      lifecycleRestoreHooks: {
+        withOrderedRestoreApplyLocks: async (_options, callback, prepare) => {
+          await prepare();
+          return callback({ baselineLocksHeld: new Set(), assertBaselineLocksOwned: () => {} });
+        },
+        prepareRestore: async ({ restoredEpochs, preparedPlan }) => {
+          expect(Object.keys(restoredEpochs)).toEqual([]);
+          expect(Object.keys(preparedPlan.entries).filter(file => /\/enclosure_baseline\.json$/.test(file))).toEqual([]);
+          return { prepared: true, repairIntents: [] };
+        },
+        inspectRegistryRestoreRepairIntents: ({ terrariumIds }) => {
+          expect(terrariumIds.every(id => id === 'terra')).toBe(true);
+          return [];
+        }
+      }
+    });
     const app = express();
     app.use(express.json({ limit: '50mb' }));
     const router = createBackupRouter(deps);
     app.use(router);
     routers.push(router);
-    return { client: request(app), router, deps, config };
+    return { client: request(app), router, deps, config, registryRecovery };
   }
 
   // A fresh destination notes dir with an empty registry, so an additive restore creates `terra`
@@ -394,8 +432,14 @@ describe('backup sensor authority composition', () => {
 
     const executeComposition = async () => {
       const recoveryRoot = makeRecoveryRoot();
+      // This case exercises the legitimate no-lifecycle-intents DLA path with ordinary notes.
+      // Keep the shared baseline-bearing source used by the other cases unchanged.
+      const exportNotes = makeTmpDir('bw07-composition-dla-export-notes-');
+      fs.copyFileSync(path.join(authority.notesDir, 'terrariums.json'), path.join(exportNotes, 'terrariums.json'));
+      fs.mkdirSync(path.join(exportNotes, 'terra'), { mode: 0o700 });
+      fs.writeFileSync(path.join(exportNotes, 'terra', 'config.json'), '{"synthetic":true}\n');
       const exportMount = await measurePhase('export_router_ready', () =>
-        compose({ archiveEnabled: true, recoveryRoot, Database, snapshotPhaseLogger: reportPhase }));
+        compose({ archiveEnabled: true, recoveryRoot, Database, notesDir: exportNotes, snapshotPhaseLogger: reportPhase }));
 
       // Export a real selective v2 archive through the queued export job path (source notes registry).
       const archiveBuffer = await measurePhase('export_ready', () => exportArchive(exportMount.client, exportMount.router, {
@@ -423,8 +467,11 @@ describe('backup sensor authority composition', () => {
         expect(preview.status).toBe(200);
         expect(preview.body.preview.sensor_authority).toMatchObject({ status: 'dormant' });
         expect(preview.body.preview.sensor_authority.historical_sensor_events_count).toBeGreaterThan(0);
+        expect(preview.body.preview.files.some(file => /\/enclosure_baseline\.json$/.test(file.path))).toBe(false);
+        expect(preview.body.preview.files.some(file => file.path === 'notes/terra/config.json')).toBe(true);
       });
 
+      const verifyTerminal = jest.spyOn(restoreMount.registryRecovery, 'verifyTerminal');
       await measurePhase('apply_end', async () => {
         const apply = await restoreMount.client.post(`/api/backup/restore/jobs/${upload.body.id}/apply`).send({
           sha256: upload.body.sha256,
@@ -438,6 +485,15 @@ describe('backup sensor authority composition', () => {
 
       const registry = JSON.parse(fs.readFileSync(path.join(restoreNotes, 'terrariums.json'), 'utf8'));
       expect(registry.terrariums.some(t => t.id === 'terra')).toBe(true);
+      expect(fs.readFileSync(path.join(restoreNotes, 'terra', 'config.json'), 'utf8')).toBe('{"synthetic":true}\n');
+      const { recordPath } = restoreJobPaths(restoreMount.router.restoreStagingDir, upload.body.id);
+      const job = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+      const receipt = restoreMount.registryRecovery.readReceipt(upload.body.id);
+      expect(receipt).toMatchObject({ jobId: upload.body.id, archiveSha256: upload.body.sha256, lockToken: job.registryRestoreAuth.lockToken });
+      expect(verifyTerminal).toHaveReturnedWith(true);
+      expect(verifyTerminal.mock.calls.some(([_job, lock]) => lock.jobId === upload.body.id && lock.token === receipt.lockToken)).toBe(true);
+      expect(require('../lib/restore-jobs').readRestoreLock(require('../lib/restore-jobs').restoreLockPath(restoreMount.router.restoreStagingDir))).toBeNull();
+      verifyTerminal.mockRestore();
     };
 
     return executeComposition().then(() => {

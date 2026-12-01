@@ -1,15 +1,18 @@
 import { readAuthState, subscribeAuthState } from './auth/role.js';
 import {
   EXPERIMENTAL_STATE_KEY, experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey,
-  experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
+  experimentalRecoveryAuthorityVerified, experimentalSmartPlugOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
+import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
   keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
   blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' },
-  timelapse_buffer: { id: 'experimental-timelapse-buffer', on: 'Buffers timelapse frames before playback.' }
+  timelapse_buffer: { id: 'experimental-timelapse-buffer', on: 'Buffers timelapse frames before playback.' },
+  smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily fan schedule linking for a dedicated test bulb.' }
 };
+const OPTIONAL_FLAGS = ['timelapse_buffer', 'smart_plug_sync'];
 const UNKNOWN = { keeper_ai: null, blue_whale: null, timelapse_buffer: null };
 const READ_ERROR = 'Couldn’t verify the saved setting. Reload to check.';
 const WRITE_ERROR = 'Couldn’t confirm the change. Reload to check.';
@@ -68,6 +71,7 @@ function renderSurfaces(ctx, work) {
   ctx.actions?.syncExperimentalTimelapsePlayback?.();
   const card = node(ctx, 'experimental-features-section');
   if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
+  syncSmartPlugSync(ctx);
   const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
   paintSurface(node(ctx, 'data-protection-section'), owner, backup, backupRecovery);
   paintSurface(node(ctx, 'keeper-ai-settings-section'), owner, keeper, work.keeper_ai?.settings
@@ -87,13 +91,26 @@ function renderSurfaces(ctx, work) {
   }
 }
 
+function valueFor(s, feature) {
+  if (feature === 'smart_plug_sync' && !Object.hasOwn(s.features, feature)) return s.features === UNKNOWN ? null : false;
+  return s.features[feature];
+}
+
+function canSetFlag(ctx, feature) {
+  return feature === 'smart_plug_sync'
+    ? experimentalSmartPlugOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx) && doc(ctx)?.visibilityState !== 'hidden'
+    : isOwner(ctx);
+}
+
 function renderControls(ctx) {
   const s = state(ctx);
+  const smartRow = node(ctx, 'experimental-smart-plug-row');
+  if (smartRow) smartRow.hidden = !experimentalSmartPlugOwner(ctx);
   for (const [feature, row] of Object.entries(ROWS)) {
     const input = node(ctx, `${row.id}-enabled`);
     if (!input) continue;
-    const value = s.features[feature];
-    const error = s.errors[feature];
+    const value = valueFor(s, feature);
+    const error = s.errors[feature] || (feature === 'smart_plug_sync' && s.features === UNKNOWN ? s.errors.keeper_ai : null);
     const saving = s.request?.feature === feature;
     const checking = s.needsRefresh || (value === null && s.request && !s.request.feature);
     const status = node(ctx, `${row.id}-status`);
@@ -104,7 +121,7 @@ function renderControls(ctx) {
     // Keep focus on the native switch during the save. Listeners also enforce aria-disabled.
     input.disabled = false;
     input.checked = value === true;
-    input.setAttribute('aria-disabled', String(!isOwner(ctx) || value === null || Boolean(s.request)));
+    input.setAttribute('aria-disabled', String(!canSetFlag(ctx, feature) || value === null || Boolean(s.request)));
     input.setAttribute('aria-busy', String(saving || Boolean(checking)));
     if (status) {
       status.dataset.state = feedbackState;
@@ -132,8 +149,7 @@ async function decode(response) {
       || Object.keys(payload).length !== 1
       || Object.keys(features).some(key => !Object.hasOwn(ROWS, key))
       || typeof features.keeper_ai !== 'boolean' || typeof features.blue_whale !== 'boolean'
-      || (Object.hasOwn(features, 'timelapse_buffer') && features.timelapse_buffer !== null
-        && typeof features.timelapse_buffer !== 'boolean')) {
+      || OPTIONAL_FLAGS.some(key => Object.hasOwn(features, key) && features[key] !== null && typeof features[key] !== 'boolean')) {
     throw new Error('Invalid experimental settings');
   }
   return { ...features, timelapse_buffer: Object.hasOwn(features, 'timelapse_buffer') ? features.timelapse_buffer : false };
@@ -192,7 +208,7 @@ async function requestDecision(ctx, feature, enabled) {
     s.features = UNKNOWN;
     s.authorityVerified = false;
     render(ctx);
-  } else if (feature === 'timelapse_buffer') render(ctx);
+  } else if (feature === 'timelapse_buffer' || feature === 'smart_plug_sync') render(ctx);
   else renderControls(ctx);
   let errorCopy = AUTHORITY_ERROR;
   try {
@@ -215,12 +231,22 @@ async function requestDecision(ctx, feature, enabled) {
     }
     errorCopy = READ_ERROR;
     if (feature) Object.assign(options, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feature, enabled }) });
-    const features = await decode(await fetchImpl(SETTINGS_URL, options));
+    const response = await fetchImpl(SETTINGS_URL, options);
+    if (feature === 'smart_plug_sync' && !enabled && response?.status === 409) {
+      const { code } = (await response.json().catch(() => null)) || {};
+      if (current() && !s.needsRefresh) {
+        s.errors[feature] = { kind: 'blocked', message: code === 'SMART_PLUG_SYNC_ACTIVE'
+          ? 'Stop the linked schedule first. This setting stays on until the plug confirms the stop.'
+          : 'Smart Plug Sync is busy. Check the plug status and try again.' };
+      }
+      return;
+    }
+    const features = await decode(response);
     if (!current() || s.needsRefresh) return;
-    if (feature && features[feature] !== enabled) throw new Error('Save not confirmed');
+    if (feature && valueFor({ features }, feature) !== enabled) throw new Error('Save not confirmed');
     s.features = features;
-    s.errors = features.timelapse_buffer === null
-      ? { timelapse_buffer: { message: READ_ERROR, kind: 'error' } } : {};
+    s.errors = Object.fromEntries(OPTIONAL_FLAGS.filter(key => features[key] === null)
+      .map(key => [key, { message: READ_ERROR, kind: 'error' }]));
   } catch {
     if (!current() || s.needsRefresh) return;
     if (feature) {
@@ -245,7 +271,8 @@ async function requestDecision(ctx, feature, enabled) {
 
 function write(ctx, feature, enabled) {
   const s = state(ctx);
-  if (!isOwner(ctx) || s.request || typeof s.features[feature] !== 'boolean' || s.features[feature] === enabled) {
+  const value = valueFor(s, feature);
+  if (!canSetFlag(ctx, feature) || s.request || typeof value !== 'boolean' || value === enabled) {
     renderControls(ctx);
     return;
   }
@@ -310,6 +337,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     void requestDecision(ctx);
   }, options);
   doc(ctx)?.addEventListener('visibilitychange', refresh, options);
+  initializeSmartPlugSync(ctx, { signal });
   signal?.addEventListener('abort', () => {
     s.request?.controller.abort();
     Object.assign(s, { bound: false, request: null, features: UNKNOWN, authorityVerified: false });

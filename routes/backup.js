@@ -1,4 +1,6 @@
 'use strict';
+
+const { baselineWriteTerrariumIds } = require('../lib/restore-lifecycle-adapter');
 const { careSnapshots, isCareRestoreValidationError } = require('../lib/resident-care-backup');
 
 const express = require('express');
@@ -690,7 +692,7 @@ function createBackupRouter(deps) {
       const restoreAudit = restoreApplyEngine.createRestoreAudit(incomingTerrariums);
       let filesWritten;
       let legacyPathCorrections;
-      await restoreApplyEngine.withRestoreLocks({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry }, async ({ baselineLocksHeld }) => {
+      await restoreApplyEngine.withOrderedRestoreApplyLocks({ terrariumIds: incomingTerrariums.map(item => item.id), baselineWriteIds: baselineWriteTerrariumIds(writes), incomingTerrariums, expectedRegistry: existingRegistry }, async ({ baselineLocksHeld }) => {
         router.onRestoreMutation?.();
         restoreApplyEngine.validateCarePreimages({ notesDir, writes, careFileSnapshots, baselineLocksHeld });
         await restoreApplyEngine.validateCarePlan({ notesDir, writes, preparedPlan });
@@ -741,6 +743,9 @@ function createBackupRouter(deps) {
         preview
       });
     } catch (err) {
+      if (err?.code === 'SMART_PLUG_SYNC_RESTORE_BLOCKED') {
+        return res.status(409).json({ error: 'Stop smart plug synchronization before restoring this terrarium.', code: err.code, files_written: [], partial_apply: false });
+      }
       if (isCareRestoreValidationError(err)) {
         return res.status(409).json({ error: err.message, code: err.code, files_written: [], partial_apply: false });
       }

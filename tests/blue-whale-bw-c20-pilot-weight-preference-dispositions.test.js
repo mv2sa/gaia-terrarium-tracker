@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
@@ -19,9 +21,9 @@ function memoryReader(overrides) {
 }
 
 describe('BW-C20 v11 retained-source weight preference static audit evidence', () => {
-  let restoreSourceView;
-  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
-  afterEach(() => { restoreSourceView(); });
+  let restoreSourceView, restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); restorePredecessorView(); });
   test('the exact v11 tuple cites the genuine native setter and only promotes the unit preference facet', () => {
     const report = auditWriterDispositions({ options: V11_OPTIONS });
     const bindings = computeSourceContractBindings(V11_OPTIONS);

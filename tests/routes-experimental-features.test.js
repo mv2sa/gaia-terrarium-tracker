@@ -10,12 +10,34 @@ const { STATE_MALFORMED, STATE_UNREADABLE, STATE_WRITE_FAILED, INPUT_INVALID,
   createExperimentalFeaturesService } = require('../lib/services/experimental-features');
 
 describe('routes/experimental-features', () => {
-  function appFor(service, logger = { error: jest.fn() }) {
+  function appFor(service, logger = { error: jest.fn() }, gates = {}) {
     const app = express();
     app.use(express.json());
-    app.use(createExperimentalFeaturesRouter({ service, logger }));
+    app.use(createExperimentalFeaturesRouter({ service, logger, ...gates }));
     return app;
   }
+
+  test('changing Smart Plug Sync requires active Owner authority and serialized grant admission', async () => {
+    const service = { writeExperimentalFeatures: jest.fn(() => ({ features: { smart_plug_sync: true } })) };
+    const send = (app, enabled) => request(app).put('/api/experimental-features').send({ feature: 'smart_plug_sync', enabled });
+    const blocked = await send(appFor(service), true);
+    expect(blocked.status).toBe(403);
+    expect(blocked.headers['cache-control']).toBe('no-store');
+    const guard = jest.fn(async (enabled, commit) => {
+      if (enabled === false) throw Object.assign(new Error('private data'), { code: 'SMART_PLUG_SYNC_ACTIVE' });
+      return commit();
+    });
+    const admitted = appFor(service, undefined, { authorizeSmartPlugOwner: () => true, withSmartPlugFlagMutation: guard });
+    expect((await send(admitted, false)).body).toEqual({
+      code: 'SMART_PLUG_SYNC_ACTIVE', error: 'Stop Smart Plug Sync and verify the plug before hiding the feature.'
+    });
+    expect((await send(admitted, 'true')).body.code).toBe(INPUT_INVALID);
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(service.writeExperimentalFeatures).not.toHaveBeenCalled();
+    expect((await send(admitted, true)).status).toBe(200);
+    expect(guard).toHaveBeenLastCalledWith(true, expect.any(Function));
+    expect(service.writeExperimentalFeatures).toHaveBeenCalledTimes(1);
+  });
 
   test('factory uses the real router and default service wiring', async () => {
     expect(() => createExperimentalFeaturesRouter()).not.toThrow();

@@ -1,5 +1,7 @@
 'use strict';
 
+const { installBabylonPredecessorView } = require('./helpers/blue-whale-c20-babylon-predecessor-view');
+
 const fs = require('fs');
 const path = require('path');
 const util = require('util');
@@ -24,9 +26,9 @@ function createMemoryReader(overrides = {}) {
 }
 
 describe('BW-C20 F-G01 retained-source pilot writer dispositions audit', () => {
-  let restoreSourceView;
-  beforeEach(() => { restoreSourceView = installRetainedSourceView(); });
-  afterEach(() => { restoreSourceView(); });
+  let restoreSourceView, restorePredecessorView;
+  beforeEach(() => { restorePredecessorView = installBabylonPredecessorView(); restoreSourceView = installRetainedSourceView(); });
+  afterEach(() => { restoreSourceView(); restorePredecessorView(); });
   describe('Parent takeover falsifiers', () => {
     test('all 21 reported identities and categories agree with a separate raw-column projection', () => {
       const lines = defaultReader('docs/features/blue-whale-bw-c20-writer-coverage.md').split('\n');

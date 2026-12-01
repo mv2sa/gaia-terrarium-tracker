@@ -1,0 +1,321 @@
+'use strict';
+
+const { writeFile } = require('node:fs/promises');
+const { test, expect } = require('./smoke-server-fixture');
+const { setupGhostEditsFixture } = require('./ghost-edits-fixture');
+
+const API = '/api/smart-plug-sync';
+const scope = 'example-treebark';
+const timezone = 'America/New_York';
+const model = 'S4PL-00116US';
+const fanTiming = { id: 'bench-evening', label: 'Evening ventilation', start_time: '17:30', end_time: '19:45', desc: 'Example daily fan cycle', max_intensity_pct: 100, timing_mode: 'wall_clock_end' };
+const plug = { id: 'bench-plug', name: 'Bench bulb', model };
+const backupPlug = { id: 'spare-plug', name: 'Spare bulb', model };
+const binding = { terrariumId: scope, timingId: fanTiming.id, plugId: plug.id, status: 'synced' };
+const ownerStatus = { enabled: true, authenticated: true, user: { id: 'synthetic-owner', role: 'owner' } };
+const setupUrl = '/?tab=tab-settings&settings=setup-hardware';
+const fansUrl = '/?tab=tab-settings&settings=environmental-setup&section=settings-fans-section';
+
+async function mockHardware(page, initial = {}) {
+  const mock = { enabled: false, available: true, plugs: [], binding: null, baseline: { schedules: { ventilation: { timer: [fanTiming] } } }, ...initial };
+  const logs = await setupGhostEditsFixture(page, { baseline: mock.baseline, authStatus: initial.authStatus || ownerStatus });
+  // The shared fixture otherwise answers {}. An authenticated foreground must explicitly verify real scope.
+  await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
+  await page.route(url => url.pathname === '/api/experimental-features', async route => {
+    const request = route.request();
+    if (request.method() === 'PUT') {
+      const { feature, enabled } = request.postDataJSON();
+      expect(feature).toBe('smart_plug_sync');
+      if (!enabled && mock.binding) return route.fulfill({ status: 409, json: { code: 'SMART_PLUG_SYNC_ACTIVE' } });
+      mock.enabled = enabled;
+    }
+    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, timelapse_buffer: false, smart_plug_sync: mock.enabled } } });
+  });
+  const calls = [];
+  await page.route(url => url.pathname.startsWith(API), async route => {
+    const request = route.request();
+    const address = new URL(request.url());
+    const method = request.method();
+    const payload = request.postDataJSON();
+    calls.push({ method, path: address.pathname, query: address.search, payload });
+    expect(mock.enabled).toBe(true);
+    if (address.pathname === `${API}/plugs`) {
+      expect(method).toBe('POST');
+      mock.plugs = [{ ...plug, name: payload.name }, backupPlug];
+    } else if (address.pathname === `${API}/binding`) {
+      expect(address.searchParams.get('terrarium')).toBe(scope);
+      expect(payload.timingId).toBe(fanTiming.id);
+      mock.binding = { ...binding, status: method === 'DELETE' ? 'stop_pending' : 'pending' };
+    } else {
+      expect(method).toBe('GET');
+      if (mock.failStatus) return route.fulfill({ status: 503, json: { code: 'SMART_PLUG_SYNC_UNAVAILABLE' } });
+    }
+    return route.fulfill({ json: { available: mock.available, timezone, plugs: mock.plugs, binding: mock.binding } });
+  });
+  await page.route(url => url.pathname === '/api/baseline', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: mock.baseline });
+    const posted = request.postDataJSON();
+    expect(posted.schedules.ventilation.timer[0].id).toBe(fanTiming.id);
+    mock.baseline = posted;
+    if (mock.binding) mock.binding = { ...mock.binding, status: 'pending' };
+    return route.fulfill({ json: { ok: true, baseline: mock.baseline } });
+  });
+  return { mock, calls, ...logs };
+}
+
+async function capture(locator, info, name) {
+  const page = locator.page();
+  // An element screenshot scrolls tall cards underneath the sticky app header. Measure the
+  // card in normal document flow instead; take the crop without moving or hiding the chrome.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    const finiteAnimations = document.getAnimations().filter(animation => animation.playState === 'running'
+      && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    await Promise.allSettled(finiteAnimations.map(animation => animation.finished));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const measure = () => locator.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return { x: bounds.left + scrollX, y: bounds.top + scrollY, width: bounds.width, height: bounds.height,
+      scroll: [scrollX, scrollY], viewport: [innerWidth, innerHeight] };
+  });
+  const origin = await measure();
+  expect(origin.scroll).toEqual([0, 0]);
+  const x = Math.floor(origin.x), y = Math.floor(origin.y);
+  const clip = { x, y, width: Math.ceil(origin.x + origin.width) - x, height: Math.ceil(origin.y + origin.height) - y };
+  const path = info.outputPath(`${name}.png`);
+  await page.screenshot({ path, clip, fullPage: true, animations: 'disabled', caret: 'hide' });
+  expect(await measure()).toEqual(origin);
+  const originPath = info.outputPath(`${name}-origin.json`);
+  await writeFile(originPath, JSON.stringify({ origin, clip }));
+  await info.attach(name, { path, contentType: 'image/png' });
+  await info.attach(`${name}-origin`, { path: originPath, contentType: 'application/json' });
+}
+
+const fanControl = page => page.getByRole('switch', { name: /Smart Plug Sync for Evening ventilation/ });
+const fanHeading = page => page.getByRole('button', { name: 'Fans & Ventilation', exact: true });
+const setup = page => page.locator('#smart-plug-sync-section');
+const fans = page => page.locator('#settings-fans-section');
+const fanStatus = page => page.locator('[data-plug-timing] [data-plug-status]');
+const experiment = page => page.getByRole('switch', { name: 'Smart Plug Sync', exact: true });
+
+test('Owner registers, explicitly arms one saved timing, edits it, and requests a retained stop', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { mock, calls, errors, consoleErrors } = await mockHardware(page);
+  await page.goto(setupUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(experiment(page)).toHaveAttribute('aria-disabled', 'false');
+  await expect(experiment(page)).not.toBeChecked();
+  expect((await experiment(page).locator('xpath=..').boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await expect(setup(page)).toBeHidden();
+  expect(calls).toEqual([]);
+  await experiment(page).focus();
+  await page.keyboard.press('Space');
+  await expect(experiment(page)).toBeChecked();
+  await expect(setup(page).getByRole('status').first()).toHaveText('Server ready for bench setup.');
+  await setup(page).getByLabel('Plug name').fill(plug.name);
+  await setup(page).getByLabel('Local IPv4 address').fill('192.168.254.21');
+  const password = setup(page).getByLabel('Device password');
+  await expect(password).toHaveAttribute('type', 'password');
+  await password.fill('synthetic bench password');
+  await setup(page).getByRole('button', { name: 'Register plug' }).click();
+  await expect(password).toHaveValue('');
+  await expect(setup(page).getByRole('list')).toContainText('Bench bulb');
+  const registered = calls.find(call => call.method === 'POST');
+  expect(registered).toMatchObject({ path: `${API}/plugs`, query: '', payload: { name: plug.name, address: '192.168.254.21', password: 'synthetic bench password' } });
+  await capture(setup(page), info, 'setup-desktop');
+
+  await page.getByRole('button', { name: 'Environmental Setup', exact: true }).click();
+  await expect(fanHeading(page)).toBeVisible();
+  await fanHeading(page).click();
+  const switcher = fanControl(page);
+  const picker = page.getByRole('combobox', { name: /Registered plug for Evening ventilation/ });
+  await expect(switcher).toHaveAttribute('aria-disabled', 'false');
+  await expect(picker.locator('option')).toHaveText(['Choose a plug', plug.name, backupPlug.name]);
+  await picker.selectOption(plug.id);
+  await capture(fans(page), info, 'fan-ready-desktop');
+  await switcher.focus();
+  await page.keyboard.press('Space');
+  const dialog = page.getByRole('dialog', { name: 'Link a dedicated test bulb?' });
+  const confirm = dialog.getByRole('button', { name: 'Link bench plug' });
+  await expect(confirm).toBeDisabled();
+  await expect(dialog).toContainText(`17:30–19:45 daily, ${timezone}`);
+  await page.keyboard.press('Escape');
+  await expect(switcher).toBeFocused();
+  expect(calls.filter(call => call.method === 'PUT')).toHaveLength(0);
+  await page.keyboard.press('Space');
+  await dialog.getByRole('checkbox', { name: /physically separate from any enclosure/ }).check();
+  await confirm.click();
+  await expect(switcher).toBeChecked();
+  await expect(fanStatus(page)).toContainText('Pending');
+  expect(calls.find(call => call.method === 'PUT')).toMatchObject({ payload: { timingId: fanTiming.id, plugId: plug.id, bulbOnly: true,
+    expectedTiming: { start: '17:30', end: '19:45', timezone } } });
+
+  const end = fans(page).getByLabel('End', { exact: true });
+  await end.fill('20:00');
+  await expect(fans(page)).toContainText('Unsaved timing changes do not change');
+  const save = page.getByRole('button', { name: 'Save Environmental Setup Settings' });
+  await save.click();
+  await expect(fans(page).locator('[data-plug-hours]')).toHaveText('17:30–20:00 daily');
+  await expect(page.locator('#toast-container .toast.success').filter({ hasText: 'Enclosure baseline configuration saved successfully' })).toBeVisible();
+  await expect(fanStatus(page)).toContainText('Pending');
+  expect(calls.filter(call => call.method === 'PUT')).toHaveLength(1);
+  mock.binding = { ...binding, status: 'synced' };
+  await expect(fanStatus(page)).toContainText('Schedule verified on the plug', { timeout: 14000 });
+  await expect(fanStatus(page)).toContainText('This is not a power reading.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertSurfaceFits(fans(page), { hasTable: true });
+  await capture(fans(page).locator('[data-plug-timing]'), info, 'fan-synced-390');
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await switcher.focus();
+  await page.keyboard.press('Space');
+  await expect(fanStatus(page)).toContainText('Stop pending');
+  await expect(fanStatus(page)).toContainText('Unplug the test load if you need it to stop now.');
+  expect(calls.find(call => call.method === 'DELETE')).toMatchObject({ payload: { timingId: fanTiming.id } });
+  await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
+  await expect(setup(page)).toContainText('Stop pending');
+  await experiment(page).click();
+  await expect(page.locator('#experimental-smart-plug-sync-status')).toContainText('Stop the linked schedule first.');
+  await expect(experiment(page)).toBeChecked();
+  await expect(setup(page)).toContainText('Stop pending');
+  expect(calls.filter(call => call.method === 'GET').every(call => call.query === '')).toBe(true);
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+async function assertSurfaceFits(panel, { hasTable = false } = {}) {
+  const layout = await panel.evaluate((section, checkTable) => {
+    const bounds = section.getBoundingClientRect();
+    const table = checkTable ? section.querySelector('#table-ventilation') : null;
+    return { left: bounds.left, right: bounds.right, viewport: innerWidth,
+      localOverflow: section.scrollWidth - section.clientWidth,
+      tableOverflow: table ? table.scrollWidth - table.clientWidth : 0,
+      root: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+  }, hasTable);
+  expect(layout.left, JSON.stringify(layout)).toBeGreaterThanOrEqual(0);
+  expect(layout.right, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport + 1);
+  expect(layout.localOverflow, JSON.stringify(layout)).toBeLessThanOrEqual(1);
+  expect(layout.tableOverflow, JSON.stringify(layout)).toBeLessThanOrEqual(1);
+  return layout;
+}
+
+async function assertSetupRhythm(panel, { stacked }) {
+  const gaps = await panel.evaluate(card => {
+    const box = selector => card.querySelector(selector).getBoundingClientRect();
+    const gap = (above, below) => box(below).top - box(above).bottom;
+    const inputs = ['smart-plug-name', 'smart-plug-address', 'smart-plug-password'];
+    const label = id => `label[for="${id}"]`;
+    const lastInputBottom = Math.max(...inputs.map(id => box(`#${id}`).bottom));
+    return {
+      headingToBench: gap('#smart-plug-sync-heading', '.smart-plug-bench'),
+      explanationToStatus: gap('.smart-plug-bench + .section-desc', '#smart-plug-setup-status'),
+      statusToRefresh: gap('#smart-plug-setup-status', '#smart-plug-setup-retry'),
+      registerTitleToCopy: gap('.smart-plug-register h4', '.smart-plug-register h4 + p'),
+      copyToFields: gap('.smart-plug-register h4 + p', label(inputs[0])),
+      labelsToInputs: inputs.map(id => gap(label(id), `#${id}`)),
+      betweenFields: inputs.slice(1).map((id, index) => gap(`#${inputs[index]}`, label(id))),
+      fieldsToAction: box('.smart-plug-register button[type="submit"]').top - lastInputBottom
+    };
+  });
+  expect(gaps.headingToBench).toBeGreaterThanOrEqual(16);
+  expect(gaps.explanationToStatus).toBeGreaterThanOrEqual(20);
+  expect(gaps.statusToRefresh).toBeGreaterThanOrEqual(8);
+  expect(gaps.statusToRefresh).toBeLessThanOrEqual(12);
+  expect(gaps.registerTitleToCopy).toBeGreaterThanOrEqual(8);
+  expect(gaps.copyToFields).toBeGreaterThanOrEqual(16);
+  gaps.labelsToInputs.forEach(gap => expect(gap).toBeGreaterThanOrEqual(8));
+  if (stacked) gaps.betweenFields.forEach(gap => expect(gap).toBeGreaterThanOrEqual(16));
+  expect(gaps.fieldsToAction).toBeGreaterThanOrEqual(20);
+  return gaps;
+}
+
+test('setup and registration keep their spacing when a plug status check fails', async ({ page }, info) => {
+  const { mock, calls, errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [plug] });
+  const card = setup(page);
+  const status = card.locator('#smart-plug-setup-status');
+  const refresh = card.getByRole('button', { name: 'Refresh plug status' });
+  const sizes = [
+    { name: 'desktop', width: 1280, height: 900 },
+    { name: '390', width: 390, height: 844 },
+    { name: '320-text-200', width: 320, height: 844, enlarged: true }
+  ];
+  const measurements = {};
+  await page.goto(setupUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  for (const { name, width, height, enlarged } of sizes) {
+    await page.setViewportSize({ width, height });
+    if (enlarged) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await expect.poll(async () => (await assertSurfaceFits(card)).root).toBe(enlarged ? 32 : 16);
+    await expect(status).toHaveText('Server ready for bench setup.');
+    await expect(refresh).toBeVisible();
+    const options = { stacked: width < 500 };
+    measurements[`${name}-ready`] = await assertSetupRhythm(card, options);
+    await capture(card, info, `setup-spacing-${name}-ready`);
+
+    mock.failStatus = true;
+    await refresh.click();
+    await expect(status).toContainText('Couldn’t load plug status.');
+    await expect(refresh).toBeEnabled();
+    await assertSurfaceFits(card);
+    measurements[`${name}-stale`] = await assertSetupRhythm(card, options);
+    await capture(card, info, `setup-spacing-${name}-stale`);
+
+    mock.failStatus = false;
+    await refresh.click();
+    await expect(status).toHaveText('Server ready for bench setup.');
+  }
+  await writeFile(info.outputPath('setup-spacing-measurements.json'), JSON.stringify(measurements));
+  expect(calls.every(call => call.method === 'GET')).toBe(true);
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('bench controls reflow at 320px and 390px, including at 200% text', async ({ page }, info) => {
+  const { errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [plug], binding: { ...binding, status: 'stop_pending' } });
+  await page.goto(fansUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(fanStatus(page)).toContainText('Stop pending');
+  await expect(fans(page).getByLabel('Start', { exact: true })).toHaveValue('17:30');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const scale of [100, 200]) {
+      const tag = scale === 200 ? await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }) : null;
+      await expect.poll(async () => (await assertSurfaceFits(fans(page), { hasTable: true })).root).toBe(scale === 200 ? 32 : 16);
+      const table = fans(page).getByRole('table', { name: 'Fan Schedule', exact: true });
+      await expect(table.getByRole('rowgroup')).toHaveCount(2);
+      await expect(table.getByRole('row').first().getByRole('columnheader')).toHaveText(['Label', 'Start', 'End', 'Venting Description', 'Max %', 'Chart Preview', 'Actions']);
+      const timingRow = table.getByRole('row').last();
+      await expect(timingRow).toHaveCSS('display', 'grid');
+      await expect(timingRow.getByRole('cell')).toHaveCount(7);
+      await expect(timingRow.getByRole('cell').nth(1).getByLabel('Start', { exact: true })).toHaveValue('17:30');
+      await expect(fanControl(page)).toHaveAttribute('aria-disabled', 'true');
+      await expect(fanStatus(page)).toHaveAttribute('role', 'status');
+      await capture(fans(page), info, `fan-stop-${width}-${scale}`);
+      await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
+      await expect(setup(page)).toContainText('Stop pending');
+      await assertSurfaceFits(setup(page));
+      await capture(setup(page), info, `setup-stop-${width}-${scale}`);
+      await page.getByRole('button', { name: 'Environmental Setup', exact: true }).click();
+      await expect(fanStatus(page)).toContainText('Stop pending');
+      if (tag) await tag.evaluate(element => element.remove());
+    }
+  }
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('the legacy auth-disabled Owner never sees or requests smart-plug capability', async ({ page }) => {
+  const { calls } = await mockHardware(page, { enabled: true, authStatus: { enabled: false, authenticated: false, role: 'owner' } });
+  await page.goto(fansUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(fans(page).getByLabel('Start', { exact: true })).toHaveValue('17:30');
+  await expect(page.locator('#smart-plug-fan-section')).toBeHidden();
+  await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
+  await expect(page.locator('#experimental-features-section')).toBeVisible();
+  await expect(experiment(page)).toHaveCount(0);
+  await expect(setup(page)).toBeHidden();
+  expect(calls).toEqual([]);
+});

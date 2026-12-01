@@ -16,6 +16,9 @@ verification and deployment. The initial implementation is not authority to chan
 - **Timelapse playback buffer** (`timelapse_buffer`) makes normal Play buffer briefly before
   starting a saved video. It adds no separate player button, does not prefetch on enable, and
   does not affect the live camera. See the [player contract](timelapse-media-quality.md#saved-video-playback--1135).
+- **Smart Plug Sync** (`smart_plug_sync`) reveals the Owner-only [Babylon bench pilot](smart-plug-sync.md).
+  Showing it does not pair a plug or switch a load. An existing or stop-pending link must be
+  stopped and verified before the Owner can hide this feature.
 - Missing state defaults all features off. Unknown or unreadable decisions fail closed for new actions;
   do not reveal controls before the authoritative decision arrives. Eligible surfaces retain an
   accessible **Experimental** marker, subject to existing role, capability and Demo Mode rules.
@@ -25,7 +28,7 @@ verification and deployment. The initial implementation is not authority to chan
   reads a private key, creates an archive, configures destinations or starts background operations.
 - Off transitions must preserve saved feature configuration, records and recovery state. They must
   not strand an active operation, discard a draft or falsely report that a request was cancelled.
-- Future features, including smart power plugs and notifications, start behind the same small shared
+- Future features, including notifications, start behind the same small shared
   mechanism. Graduation requires an explicit classification change; no alternate flag framework.
 
 The switch card reads “Show or hide each feature across this installation.” A confirmed Off row
@@ -43,8 +46,8 @@ may wrap onto separate lines when needed, without splitting the marker or reduci
 
 `GET /api/experimental-features` returns
 `{ "features": { "keeper_ai": false, "blue_whale": false } }` with the current booleans.
-It also includes `timelapse_buffer: true` when enabled, or `null` when the saved setting cannot be
-read. Omitting that key means Off, including when reading an older server. Under
+It also includes `timelapse_buffer` and `smart_plug_sync` when enabled (`true`) or when the saved
+setting cannot be read (`null`). Omitting either key means Off, including on an older server. Under
 the existing authorization model, Keepers and Owners can read it. Owner-only
 `PUT /api/experimental-features` accepts exactly a known `feature` ID and a boolean `enabled`.
 It updates only that feature against the latest saved state and returns the same full shape as GET.
@@ -55,11 +58,12 @@ auth-protected storage subtree, using private atomic writes. Existing auth-data 
 rules keep it out of export and prevent restore from importing an enabled flag. Demo Mode must not
 read or mutate the real installation decision.
 
-The buffer switch uses a sibling file beneath the same protected subtree, leaving the two-feature
-file readable by prior versions even when the new switch is on. Failure to read or save the buffer
-setting must not change either original setting.
+The newer switches use separate sibling files in the same protected subtree, leaving the older
+files readable by prior versions. A missing or unreadable sibling does not change the other
+settings. Smart Plug Sync additionally requires an authenticated real Owner even when Local Auth
+would otherwise be bypassed; its device APIs and worker have their own closed-by-default checks.
 
-Legacy `{ "enabled": true }` reveals both original features but never the playback buffer; legacy `false` and absent state
+Legacy `{ "enabled": true }` reveals both original features but never either newer feature; legacy `false` and absent state
 leave both off. Reads never migrate the file. The first valid change writes the per-feature shape;
 unknown features or corrupt state must not be silently overwritten. A legacy build cannot interpret
 the new file. Preserve it for any rollback and never flatten a mixed setting to a legacy On value.

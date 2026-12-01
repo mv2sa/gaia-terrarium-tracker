@@ -3,8 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const { createResidentLifecycleService } = require('../lib/services/resident-lifecycle');
+const { migrateLegacyOccupancy, validateOccupancyAuthority } = require('../lib/occupancy-authority');
+const { registryRepairIntentSha256 } = require('../lib/restore-job/registry-publication-proof');
+const registryRestoreProof = require('../lib/restore-job/registry-publication-proof');
 const {
   acquireRestoreLock,
+  isValidRegistryRestoreAuth,
   readRestoreLock,
   restoreJobPaths,
   restoreLockPath,
@@ -175,4 +181,207 @@ describe('selective restore terminal lock recovery', () => {
     expect(recovered.jobs).toEqual([record]);
     expect(sweepRestoreStagingDir(stagingDir)).toEqual(recovered);
   });
+
+  test('registry restore authorization requires its exact versioned shape', () => {
+    const auth = { version: 1, lockToken: 'a'.repeat(48), mode: 'additive' };
+    expect(isValidRegistryRestoreAuth(auth)).toBe(true);
+    expect(isValidRegistryRestoreAuth({ ...auth, mode: 'overwrite' })).toBe(true);
+    for (const invalid of [null, [], { ...auth, extra: true }, { ...auth, version: 2 },
+      { ...auth, lockToken: 'A'.repeat(48) }, { ...auth, lockToken: 'a'.repeat(47) },
+      { ...auth, mode: 'replace' }]) {
+      expect(isValidRegistryRestoreAuth(invalid)).toBe(false);
+    }
+  });
+
+  test('typed cleanup retries a failed directory fsync without rewriting authorities or accepting a foreign id', () => {
+    const binding = { jobId: '12345678-1234-4234-8234-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'overwrite', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64) };
+    const epoch = 'd'.repeat(64);
+    const registry = { default_terrarium: 'habitat', terrariums: [{ id: 'habitat' }] };
+    const registryFile = path.join(stagingDir, 'registry.json');
+    fs.writeFileSync(registryFile, JSON.stringify(registry));
+    const baseline = path.join(stagingDir, 'enclosure_baseline.json');
+    const bytes = Buffer.from(JSON.stringify({ context_epoch: epoch }));
+    fs.writeFileSync(baseline, bytes);
+    const p = { terrariumId: 'habitat', baselineJsonFile: baseline, baselineFile: `${baseline}.txt` };
+    const journal = `${baseline}.restore-repair-journals/habitat.json`;
+    let failSync = false;
+    const injected = { ...fs, unlinkSync(file) { fs.unlinkSync(file); if (file === journal) failSync = true; },
+      fsyncSync(fd) { if (failSync) { failSync = false; throw Object.assign(new Error('synthetic fsync failure'), { code: 'EIO' }); } fs.fsyncSync(fd); } };
+    const service = createResidentLifecycleService({ fs: injected, loadRegistry: () => registry, registryRestoreProof });
+    const owned = jest.fn();
+    const record = service.prepareRestoreRepairLocked(p, { targetBytes: bytes, expectedRegistry: registry,
+      targetRegistry: registry, registryRestoreBinding: binding, assertBaselineLocksOwned: owned });
+    const digest = registryRepairIntentSha256(record);
+    const verify = jest.fn((id, hash, actual, phase) => id === 'habitat' && hash === digest &&
+      JSON.stringify(actual) === JSON.stringify(binding) && phase === 'finalize');
+    service.markRestorePublicationCompletedLocked(p, owned, () => true);
+    const options = { epoch, assertBaselineLocksOwned: owned, verifyRegistryRestoreReceipt: verify,
+      registryRestoreExpectedIntent: { binding, intentSha256: digest } };
+    expect(() => service.finalizeRestoreRepairLocked(p, options)).toThrow('synthetic fsync failure');
+    expect(fs.existsSync(journal)).toBe(false);
+    expect(service.finalizeRestoreRepairLocked(p, options)).toEqual({ finalized: true });
+    expect(fs.readFileSync(baseline)).toEqual(bytes);
+    expect(fs.readFileSync(registryFile, 'utf8')).toBe(JSON.stringify(registry));
+    expect(() => service.finalizeRestoreRepairLocked({ ...p, terrariumId: 'foreign' }, options))
+      .toThrow(expect.objectContaining({ code: 'RESTORE_REGISTRY_PROOF_REQUIRED' }));
+    expect(() => service.finalizeRestoreRepairLocked(p, { ...options, verifyRegistryRestoreReceipt: async () => true }))
+      .toThrow(expect.objectContaining({ code: 'RESTORE_REGISTRY_PROOF_REQUIRED' }));
+  });
+
+  test('typed abort verifies the original preimage and retries only authorized durable absence', () => {
+    const binding = { jobId: '12345678-1234-4234-8234-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'overwrite', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64) };
+    const baseline = path.join(stagingDir, 'enclosure_baseline.json');
+    const preimage = Buffer.from('original authority');
+    const target = Buffer.from(JSON.stringify({ context_epoch: 'd'.repeat(64) }));
+    fs.writeFileSync(baseline, preimage);
+    const snapshot = { exists: true, sha256: crypto.createHash('sha256').update(preimage).digest('hex') };
+    const p = { terrariumId: 'habitat', baselineJsonFile: baseline, baselineFile: `${baseline}.txt` };
+    const dir = `${baseline}.restore-repair-journals`;
+    const journal = path.join(dir, 'habitat.json');
+    let failSync = false;
+    const injected = { ...fs, unlinkSync(file) { fs.unlinkSync(file); if (file === journal) failSync = true; },
+      fsyncSync(fd) { if (failSync) { failSync = false; throw Object.assign(new Error('abort sync failed'), { code: 'EIO' }); } fs.fsyncSync(fd); } };
+    const service = createResidentLifecycleService({ fs: injected, registryRestoreProof });
+    const owned = jest.fn();
+    const args = { binding, expectedBaselineSnapshot: snapshot, assertBaselineLocksOwned: owned };
+    expect(service.abandonRegistryRestoreRepairLocked(p, { ...args, expectedIntentSha256: null,
+      verifyRegistryRestoreAbort: (id, hash) => id === 'habitat' && hash === null })).toEqual({ abandoned: true });
+    expect(fs.existsSync(dir)).toBe(false);
+    const record = service.prepareRestoreRepairLocked(p, { targetBytes: target, registryRestoreBinding: binding });
+    const digest = registryRepairIntentSha256(record);
+    const verify = jest.fn((id, hash, actual) => id === 'habitat' && hash === digest &&
+      JSON.stringify(actual) === JSON.stringify(binding));
+    const abort = { ...args, expectedIntentSha256: digest, verifyRegistryRestoreAbort: verify };
+    expect(service.inspectRegistryRestoreAbortLocked(p, args)).toEqual({ terrariumId: 'habitat', intentSha256: digest });
+    for (const bad of [{ ...args, expectedBaselineSnapshot: null },
+      { ...args, binding: { ...binding, lockToken: 'e'.repeat(48) } }]) {
+      expect(() => service.inspectRegistryRestoreAbortLocked(p, bad)).toThrow();
+    }
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, { ...abort, expectedIntentSha256: null })).toThrow();
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, { ...abort, verifyRegistryRestoreAbort: async () => true })).toThrow();
+    fs.writeFileSync(baseline, target);
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, abort)).toThrow();
+    fs.writeFileSync(baseline, 'third authority');
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, abort)).toThrow();
+    expect(fs.existsSync(journal)).toBe(true);
+    fs.writeFileSync(baseline, preimage);
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, abort)).toThrow('abort sync failed');
+    expect(fs.existsSync(journal)).toBe(false);
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, { ...abort, verifyRegistryRestoreAbort: () => false })).toThrow();
+    expect(service.abandonRegistryRestoreRepairLocked(p, abort)).toEqual({ abandoned: true });
+    expect(fs.readFileSync(baseline)).toEqual(preimage);
+    fs.rmdirSync(dir);
+    expect(() => service.abandonRegistryRestoreRepairLocked(p, abort)).toThrow();
+  });
+
+  test('typed abort refuses a published or legacy journal', () => {
+    const binding = { jobId: '12345678-1234-4234-8234-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'overwrite', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64) };
+    const baseline = path.join(stagingDir, 'enclosure_baseline.json');
+    const p = { terrariumId: 'habitat', baselineJsonFile: baseline, baselineFile: `${baseline}.txt` };
+    const target = Buffer.from(JSON.stringify({ context_epoch: 'd'.repeat(64) }));
+    const service = createResidentLifecycleService({ fs, registryRestoreProof });
+    const args = { binding, expectedBaselineSnapshot: { exists: false, sha256: null }, assertBaselineLocksOwned: () => {} };
+    service.prepareRestoreRepairLocked(p, { targetBytes: target, registryRestoreBinding: binding });
+    const journal = path.join(`${baseline}.restore-repair-journals`, 'habitat.json');
+    const record = JSON.parse(fs.readFileSync(journal));
+    fs.writeFileSync(journal, JSON.stringify({ ...record, publication_completed: true }));
+    expect(() => service.inspectRegistryRestoreAbortLocked(p, args)).toThrow();
+    const { registry_restore_binding: _binding, ...legacy } = record;
+    fs.writeFileSync(journal, JSON.stringify({ ...legacy, version: 2 }));
+    expect(() => service.inspectRegistryRestoreAbortLocked(p, args)).toThrow();
+    expect(fs.existsSync(journal)).toBe(true);
+  });
+
+  test('typed abort removes an authorized journal when the original canonical baseline already equals its target', () => {
+    const binding = { jobId: '12345678-1234-4234-8234-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'overwrite', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64) };
+    const authority = migrateLegacyOccupancy({ baseline: { residents: [] }, installationTimezone: 'Etc/UTC',
+      migrationInstant: '2026-08-10T12:00:00.000Z' });
+    expect(authority.schema_version).toBe(2);
+    expect(validateOccupancyAuthority(authority).valid).toBe(true);
+    const bytes = Buffer.from(JSON.stringify(authority, null, 2));
+    const baseline = path.join(stagingDir, 'enclosure_baseline.json');
+    const registry = path.join(stagingDir, 'registry.json');
+    fs.writeFileSync(baseline, bytes);
+    fs.writeFileSync(registry, 'registry preimage');
+    const p = { terrariumId: 'habitat', baselineJsonFile: baseline, baselineFile: `${baseline}.txt` };
+    const journal = path.join(`${baseline}.restore-repair-journals`, 'habitat.json');
+    const service = createResidentLifecycleService({ fs, registryRestoreProof });
+    const owned = jest.fn();
+    const record = service.prepareRestoreRepairLocked(p, { targetBytes: bytes, registryRestoreBinding: binding });
+    const digest = registryRepairIntentSha256(record);
+    const args = { binding, expectedBaselineSnapshot: { exists: true, sha256: crypto.createHash('sha256').update(bytes).digest('hex') },
+      assertBaselineLocksOwned: owned };
+    const verify = jest.fn((id, hash, actual) => id === 'habitat' && hash === digest &&
+      JSON.stringify(actual) === JSON.stringify(binding));
+    const before = fs.statSync(baseline);
+    expect(service.inspectRegistryRestoreAbortLocked(p, args)).toEqual({ terrariumId: 'habitat', intentSha256: digest });
+    expect(service.abandonRegistryRestoreRepairLocked(p, { ...args, expectedIntentSha256: digest, verifyRegistryRestoreAbort: verify }))
+      .toEqual({ abandoned: true });
+    expect(verify).toHaveBeenCalled();
+    expect(owned).toHaveBeenCalled();
+    expect(fs.existsSync(journal)).toBe(false);
+    expect(fs.readFileSync(baseline)).toEqual(bytes);
+    expect(fs.statSync(baseline).ino).toBe(before.ino);
+    expect(fs.readFileSync(registry, 'utf8')).toBe('registry preimage');
+  });
+
+  test('verified typed terminal publication releases only the exact ordinary lock and preserves evidence', () => {
+    const lockPath = restoreLockPath(stagingDir);
+    const held = acquireRestoreLock(lockPath, id);
+    const auth = { version: 1, lockToken: held.token, mode: 'overwrite' };
+    const record = appliedRecord({ authority: true, overrides: { registryRestoreAuth: auth } });
+    const receipt = path.join(stagingDir, `restore-registry-${id}.receipt`);
+    fs.writeFileSync(receipt, 'independent receipt');
+    const verify = jest.fn(() => true);
+    const recovered = sweepRestoreStagingDir(stagingDir, { verifyRegistryRestoreTerminal: verify });
+    expect(verify).toHaveBeenCalledWith(record, held);
+    expect(recovered).toEqual({ jobs: [record], lock: null });
+    expect(fs.readFileSync(receipt, 'utf8')).toBe('independent receipt');
+    expect(fs.existsSync(restoreJobPaths(stagingDir, id).uploadPath)).toBe(true);
+  });
+
+  test.each(['foreign token', 'missing verification', 'false verification', 'async verification', 'throwing verification', 'invalid auth', 'invalid terminal'])(
+    'typed terminal %s stays interrupted without changing evidence', scenario => {
+      const lockPath = restoreLockPath(stagingDir);
+      const held = acquireRestoreLock(lockPath, id);
+      const auth = { version: 1, lockToken: scenario === 'foreign token' ? 'f'.repeat(48) : held.token,
+        mode: scenario === 'invalid auth' ? 'bad' : 'additive' };
+      appliedRecord({ authority: true, overrides: { registryRestoreAuth: auth,
+        ...(scenario === 'invalid terminal' ? { filesWritten: undefined } : {}) } });
+      const { recordPath, uploadPath } = restoreJobPaths(stagingDir, id);
+      const before = fs.readFileSync(recordPath);
+      const verify = scenario === 'missing verification' ? undefined :
+        scenario === 'false verification' ? () => false :
+          scenario === 'async verification' ? async () => true :
+            scenario === 'throwing verification' ? () => { throw new Error('unavailable'); } : () => true;
+      const recovered = sweepRestoreStagingDir(stagingDir, { verifyRegistryRestoreTerminal: verify, now: Date.now() + 9999999 });
+      expect(recovered.jobs[0]).toMatchObject({ id, status: 'interrupted',
+        error: { code: 'RESTORE_JOB_RECOVERY_PROOF_REQUIRED' } });
+      expect(recovered.jobs[0].recoveryAbortRequired).toBeUndefined();
+      expect(readRestoreLock(lockPath)).toEqual(held);
+      expect(fs.readFileSync(recordPath)).toEqual(before);
+      expect(fs.existsSync(uploadPath)).toBe(true);
+    }
+  );
+
+  test.each(['missing record', 'invalid json', 'invalid plan', 'missing upload', 'expired'])(
+    'typed or independently preserved %s is never orphan or TTL collected', scenario => {
+      const { recordPath, uploadPath } = restoreJobPaths(stagingDir, id);
+      appliedRecord({ overrides: { registryRestoreAuth: null, createdAt: 1,
+        ...(scenario === 'invalid plan' ? { registryPlan: {} } : {}) } });
+      if (scenario === 'missing record') fs.unlinkSync(recordPath);
+      if (scenario === 'invalid json') fs.writeFileSync(recordPath, '{broken');
+      if (scenario === 'missing upload') fs.unlinkSync(uploadPath);
+      const before = fs.readdirSync(stagingDir).sort();
+      const options = { now: 10000, ttlMs: 1,
+        preserveRegistryRestoreJobs: new Set(['missing record', 'invalid json'].includes(scenario) ? [id] : []) };
+      const recovered = sweepRestoreStagingDir(stagingDir, options);
+      expect(recovered.jobs).toHaveLength(1);
+      expect(fs.readdirSync(stagingDir).sort()).toEqual(before);
+    }
+  );
 });

@@ -1,0 +1,174 @@
+/* Babylon: bench-only plug registration and a companion to saved fan timings. */
+.smart-plug-sync {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#smart-plug-sync-heading { margin-block-end: var(--space-4); }
+
+.smart-plug-bench {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  border-inline-start: var(--space-0-5) solid var(--accent-warning);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent-warning) 8%, transparent);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.smart-plug-feedback:not(:empty) { margin-block: var(--space-2); }
+.smart-plug-feedback[data-state="notice"] { color: var(--accent-warning); }
+#smart-plug-setup-status:not(:empty) { margin-block-start: var(--space-5); }
+#smart-plug-setup-retry { margin-block-start: var(--space-2); }
+
+.smart-plug-assignment,
+.smart-plug-inventory,
+.smart-plug-register {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: var(--space-hairline) solid var(--card-border);
+}
+
+.smart-plug-assignment:not([hidden]),
+.smart-plug-timing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.smart-plug-assignment .smart-plug-status { flex: 1 1 22rem; }
+.smart-plug-inventory h4 { margin: 0 0 var(--space-1); }
+.smart-plug-register h4 { margin: 0 0 var(--space-2); }
+
+.smart-plug-list {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.smart-plug-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.smart-plug-list li > span,
+.smart-plug-timing-title > span { color: var(--text-secondary); }
+
+.smart-plug-register fieldset {
+  padding: 0;
+  margin: var(--space-4) 0 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.smart-plug-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-4);
+  margin-block-end: var(--space-5);
+}
+
+.smart-plug-fields > .form-field-sm { gap: var(--space-2); }
+
+.smart-plug-fan {
+  margin-block-start: var(--space-4);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card-bg) 85%, transparent);
+}
+
+.smart-plug-fan h4 { margin-block: 0 var(--space-1); }
+.smart-plug-fan-rows:not(:empty) {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.smart-plug-timing {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-sm);
+}
+
+.smart-plug-timing-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.smart-plug-timing-title > span { font-variant-numeric: tabular-nums; }
+.smart-plug-timing-controls > .form-field-sm {
+  flex: 0 1 20rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+.smart-plug-timing-controls select { inline-size: 100%; min-inline-size: 0; }
+.smart-plug-sync .btn { max-inline-size: 100%; white-space: normal; }
+.smart-plug-sync .btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.smart-plug-sync :is(.section-desc, .smart-plug-status) { margin-block-end: 0; }
+
+.smart-plug-status:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.smart-plug-status > strong {
+  padding: var(--space-0-5) var(--space-2);
+  border: var(--space-hairline) solid currentColor;
+  border-radius: var(--radius-pill);
+  color: var(--accent-info);
+  font-size: var(--text-xs);
+}
+.smart-plug-status > span { flex: 1 1 15rem; color: var(--text-secondary); }
+.smart-plug-status[data-state="synced"] > strong { color: var(--forest-light); }
+.smart-plug-status:is([data-state="attention"], [data-state="stop_pending"], [data-state="stale"]) > strong { color: var(--accent-warning); }
+
+/* Leave the other timing tables alone. Fan timing cells reflow before the inputs pinch. */
+.fan-schedule-subsection { container-type: inline-size; }
+.fan-schedule-cell-label { display: none; }
+@container (max-width: 54rem) {
+  #table-ventilation { display: block; min-width: 0; }
+  #table-ventilation thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #table-ventilation tbody { display: grid; gap: var(--space-2); }
+  #table-ventilation tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: var(--space-hairline) solid var(--card-border);
+    border-radius: var(--radius-sm);
+  }
+  #table-ventilation td { padding: 0; border: 0; min-width: 0; }
+  #table-ventilation td:nth-child(1),
+  #table-ventilation td:nth-child(4),
+  #table-ventilation td:nth-child(6) { grid-column: 1 / -1; }
+  #table-ventilation td:last-child { align-self: end; }
+  .fan-schedule-cell-label {
+    display: block;
+    margin-block-end: var(--space-1);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+}

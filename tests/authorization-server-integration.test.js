@@ -103,6 +103,18 @@ describe('authorization server integration', () => {
     expect(featureWrite.status).toBe(200);
     expect(featureWrite.body.features.keeper_ai).toBe(true);
 
+    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).status).toBe(503);
+    const showPilot = await request(app).put('/api/experimental-features').set('Cookie', cookie)
+      .send({ feature: 'smart_plug_sync', enabled: true });
+    expect(showPilot.status).toBe(200);
+    expect(showPilot.body.features.smart_plug_sync).toBe(true);
+    const pilot = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(pilot.status).toBe(200);
+    expect(pilot.body).toEqual({ available: false, timezone: expect.any(String), plugs: [], binding: null });
+    const unknownPilotScope = await request(app).put('/api/smart-plug-sync/binding?terrarium=unknown')
+      .set('Cookie', cookie).send({ timingId: 'fan-id', plugId: 'plug-id', bulbOnly: true });
+    expect(unknownPilotScope.status).toBe(404);
+
     const config = await request(app).get('/api/config').set('Cookie', cookie);
     expect(config.status).toBe(200);
 
@@ -149,6 +161,7 @@ describe('authorization server integration', () => {
     const featureWrite = await request(app).put('/api/experimental-features').set('Cookie', keeperCookie)
       .send({ feature: 'keeper_ai', enabled: false });
     expect(featureWrite.status).toBe(403);
+    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', keeperCookie)).status).toBe(403);
 
     const observations = await request(app).get('/api/observations').set('Cookie', keeperCookie);
     expect(observations.status).toBe(200);
@@ -251,5 +264,9 @@ describe('authorization server integration', () => {
     const app = require('../server');
     const config = await request(app).get('/api/config');
     expect(config.status).toBe(200);
+    const smartPlugFeatures = await request(app).put('/api/experimental-features')
+      .send({ feature: 'smart_plug_sync', enabled: true });
+    expect(smartPlugFeatures.status).toBe(403);
+    expect((await request(app).get('/api/smart-plug-sync')).status).toBe(403);
   }, 15000);
 });

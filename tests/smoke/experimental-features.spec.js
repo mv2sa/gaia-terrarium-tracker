@@ -53,6 +53,7 @@ async function narrowLayoutMetrics(page) {
       scrollWidth: document.documentElement.scrollWidth,
       card: rect('#experimental-features-section'),
       controls: [...document.querySelectorAll('#experimental-features-section .experimental-features-switch')]
+        .filter(label => !label.closest('[hidden]'))
         .map(label => rect(`label:has(#${label.querySelector('input').id})`)),
       overflowing
     };
@@ -143,7 +144,7 @@ async function expectCompactOffRows(page, count) {
   const card = page.locator('#experimental-features-section');
   await expect(card.locator('.section-desc')).toHaveText('Show or hide each feature across this installation.');
   await expect(card).not.toContainText('New experimental entry points stay hidden.');
-  const status = card.locator('.experimental-features-status[data-state="off"]');
+  const status = card.locator('.experimental-features-control:not([hidden]) .experimental-features-status[data-state="off"]');
   await expect(status).toHaveCount(count);
   await settleTextLayout(page);
   const layouts = await status.evaluateAll(regions => regions.map(region => {

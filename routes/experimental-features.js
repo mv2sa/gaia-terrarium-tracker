@@ -25,6 +25,14 @@ const ERRORS = Object.freeze({
   [STATE_WRITE_FAILED]: Object.freeze({
     status: 500,
     body: { error: 'Experimental feature state could not be saved.', code: STATE_WRITE_FAILED }
+  }),
+  SMART_PLUG_SYNC_ACTIVE: Object.freeze({
+    status: 409,
+    body: { error: 'Stop Smart Plug Sync and verify the plug before hiding the feature.', code: 'SMART_PLUG_SYNC_ACTIVE' }
+  }),
+  SMART_PLUG_SYNC_BUSY: Object.freeze({
+    status: 409,
+    body: { error: 'Smart Plug Sync is busy. Check the current setting before trying again.', code: 'SMART_PLUG_SYNC_BUSY' }
   })
 });
 const GET_FALLBACK = ERRORS[STATE_UNREADABLE];
@@ -52,10 +60,16 @@ function createExperimentalFeaturesRouter(deps = {}) {
     }
   });
 
-  router.put('/api/experimental-features', (req, res) => {
+  router.put('/api/experimental-features', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      return res.json(service.writeExperimentalFeatures(req.body));
+      const save = () => service.writeExperimentalFeatures(req.body);
+      if (req.body?.feature !== 'smart_plug_sync') return res.json(save());
+      if (!deps.authorizeSmartPlugOwner?.(req) || !deps.withSmartPlugFlagMutation) {
+        return res.status(403).json({ error: 'Forbidden.', code: 'SMART_PLUG_SYNC_FORBIDDEN' });
+      }
+      if (typeof req.body.enabled !== 'boolean') return res.status(400).json(ERRORS[INPUT_INVALID].body);
+      return res.json(await deps.withSmartPlugFlagMutation(req.body.enabled, save));
     } catch (error) {
       const failure = responseError(error, PUT_FALLBACK);
       const code = failure.body.code;

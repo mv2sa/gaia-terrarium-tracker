@@ -2,6 +2,7 @@
 
 const express = require('express');
 const fs = require('fs');
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const request = require('supertest');
@@ -178,6 +179,248 @@ describe('observations service JSONL integrity helpers', () => {
 });
 
 describe('registry service extraction helpers', () => {
+  test('explicit restore snapshot reads exact bytes without replaying a typed journal', () => {
+    const deps = registryDeps();
+    const service = createRegistryService(deps);
+    expect(service.readRestoreRegistrySnapshot()).toEqual({ registry: { default_terrarium: null, terrariums: [] }, sha256: null });
+    const bytes = Buffer.from('{ "terrariums": [{"id":"a","has_camera":false}] }\n');
+    fs.writeFileSync(deps.registryFile, bytes);
+    const journal = `${deps.registryFile}.publication-journal`;
+    const journalBytes = '{"version":2}';
+    fs.writeFileSync(journal, journalBytes);
+    expect(service.readRestoreRegistrySnapshot()).toEqual({
+      registry: JSON.parse(bytes), sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+    });
+    expect(() => service.loadRegistry({ strict: true })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(fs.readFileSync(journal, 'utf8')).toBe(journalBytes);
+    expect(fs.readFileSync(deps.registryFile)).toEqual(bytes);
+    fs.writeFileSync(deps.registryFile, '{"terrariums":[],"number":9007199254740993}');
+    expect(() => service.readRestoreRegistrySnapshot()).toThrow(expect.objectContaining({ code: 'REGISTRY_NUMBER_NOT_REPRESENTABLE' }));
+    fs.unlinkSync(deps.registryFile);
+    fs.symlinkSync(path.join(root, 'missing'), deps.registryFile);
+    expect(() => service.readRestoreRegistrySnapshot()).toThrow();
+  });
+
+  test('restore fence blocks ordinary writes and recovery until settlement, including after an await', async () => {
+    const deps = registryDeps();
+    const initial = '{"terrariums":[{"id":"a"}]}';
+    fs.writeFileSync(deps.registryFile, initial);
+    const service = createRegistryService(deps);
+    let active = false;
+    service.setRestoreRegistryMutationFence(() => { if (active) throw new Error('typed restore active'); });
+    let enter, release;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const pending = service.mutateRegistryDurably(async registry => { enter(); await gate; return registry; });
+    await entered;
+    active = true;
+    release();
+    await expect(pending).rejects.toThrow('typed restore active');
+    expect(() => service.mutateRegistryDurablySync(registry => registry)).toThrow('typed restore active');
+    await expect(service.mutateRegistryDurably(async registry => registry)).rejects.toThrow('typed restore active');
+    expect(() => service.saveRegistry({ terrariums: [] }, { expectedBytes: initial })).toThrow('typed restore active');
+    expect(() => service.recoverPendingPublication()).toThrow('typed restore active');
+    expect(() => service.recoverPendingPublicationAtStartup()).toThrow('typed restore active');
+    expect(() => service.writeTerrariumManifest({ id: 'a' })).toThrow('typed restore active');
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(initial);
+    active = false;
+    service.mutateRegistryDurablySync(registry => ({ ...registry, terrariums: [...registry.terrariums, { id: 'b' }] }));
+    expect(service.loadRegistry({ strict: true }).terrariums).toHaveLength(2);
+  });
+
+  test('restore mutation hashes exact preimage and target and commits through typed publication', async () => {
+    const deps = registryDeps();
+    const initial = '{ "terrariums": [] }\n';
+    fs.writeFileSync(deps.registryFile, initial);
+    const service = createRegistryService(deps);
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const target = { terrariums: [{ id: 'habitat-42' }] };
+    const sealReceipt = jest.fn();
+    const buildParticipant = jest.fn(hashes => ({
+      jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64),
+      repairSha256: 'd'.repeat(64), ...hashes
+    }));
+    const options = { buildParticipant, verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt };
+    expect(service.readPendingRestorePublication()).toBeNull();
+    await expect(service.mutateRestoreRegistryDurably(async () => target, options)).resolves.toEqual(target);
+    expect(buildParticipant).toHaveBeenCalledWith({ preimageSha256: hash(initial), targetSha256: hash(JSON.stringify(target, null, 2)) });
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(JSON.stringify(target, null, 2));
+    expect(sealReceipt).toHaveBeenCalledTimes(1);
+    expect(service.readPendingRestorePublication()).toBeNull();
+  });
+
+  test.each(['generic', 'restore'])('%s awaited mutation is fenced before publishing', async kind => {
+    const deps = registryDeps();
+    const initial = '{"terrariums":[]}';
+    fs.writeFileSync(deps.registryFile, initial);
+    const service = createRegistryService(deps);
+    let release;
+    let entered;
+    const waiting = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    let authorized = true;
+    const assertBeforeCommit = () => { if (!authorized) throw new Error('lease lost'); };
+    const mutator = async () => { entered(); await gate; return { terrariums: [{ id: 'new' }] }; };
+    const buildParticipant = jest.fn();
+    const operation = kind === 'generic'
+      ? service.mutateRegistryDurably(mutator, { assertBeforeCommit })
+      : service.mutateRestoreRegistryDurably(mutator, { buildParticipant, verifyAuthority: () => true, assertBeforeCommit, sealReceipt: () => {} });
+    await waiting;
+    authorized = false;
+    release();
+    await expect(operation).rejects.toThrow('lease lost');
+    expect(buildParticipant).not.toHaveBeenCalled();
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(initial);
+    expect(fs.existsSync(`${deps.registryFile}.publication-journal`)).toBe(false);
+  });
+
+  test('restore mutation refuses manifest destinations and asynchronous guards', async () => {
+    const deps = registryDeps();
+    const initial = '{"terrariums":[]}';
+    fs.writeFileSync(deps.registryFile, initial);
+    const service = createRegistryService(deps);
+    const options = { buildParticipant: jest.fn(), verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} };
+    await expect(service.mutateRestoreRegistryDurably(async registry => ({ registry, publish: () => {} }), options)).rejects.toThrow('cannot publish manifests');
+    await expect(service.mutateRestoreRegistryDurably(async registry => registry, { ...options, assertBeforeCommit: async () => {} })).rejects.toThrow('synchronous');
+    expect(options.buildParticipant).not.toHaveBeenCalled();
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(initial);
+  });
+
+  test('pending typed publication cannot be overwritten or generically replayed and resumes explicitly', async () => {
+    const deps = registryDeps();
+    const initial = '{"terrariums":[]}';
+    const target = JSON.stringify({ terrariums: [{ id: 'new' }] }, null, 2);
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const participant = {
+      jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64),
+      repairSha256: 'd'.repeat(64), preimageSha256: hash(initial), targetSha256: hash(target)
+    };
+    fs.writeFileSync(deps.registryFile, initial);
+    const journal = `${deps.registryFile}.publication-journal`;
+    const journalBytes = JSON.stringify({ version: 2, registry: Buffer.from(target).toString('base64'), restoreParticipant: participant });
+    fs.writeFileSync(journal, journalBytes);
+    const service = createRegistryService(deps);
+    expect(service.readPendingRestorePublication()).toEqual(participant);
+    expect(service.readRestoreRegistrySnapshot()).toEqual({ registry: JSON.parse(initial), sha256: hash(initial) });
+    expect(() => service.loadRegistry({ strict: true })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(fs.readFileSync(journal, 'utf8')).toBe(journalBytes);
+    expect(() => service.recoverPendingPublication()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(() => service.saveRegistry({ terrariums: 'invalid' })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(() => service.mutateRegistryDurablySync(registry => registry)).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    await expect(service.mutateRegistryDurably(async registry => registry)).rejects.toMatchObject({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(fs.readFileSync(journal, 'utf8')).toBe(journalBytes);
+    const sealReceipt = jest.fn();
+    await service.resumeRestoreRegistryPublication(participant, { verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt, allowRegistryWrite: true });
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(target);
+    expect(sealReceipt).toHaveBeenCalledWith(participant);
+    expect(service.readPendingRestorePublication()).toBeNull();
+  });
+
+  test.each(['preimage', 'target'])('typed %s WAL reclaims only a proven dead owner after exact authorization', async phase => {
+    const deps = registryDeps();
+    const initial = '{"terrariums":[]}';
+    const target = JSON.stringify({ terrariums: [{ id: 'new' }] }, null, 2);
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const participant = {
+      jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64),
+      repairSha256: 'd'.repeat(64), preimageSha256: hash(initial), targetSha256: hash(target)
+    };
+    fs.writeFileSync(deps.registryFile, phase === 'target' ? target : initial);
+    const journal = `${deps.registryFile}.publication-journal`;
+    fs.writeFileSync(journal, JSON.stringify({ version: 2, registry: Buffer.from(target).toString('base64'), restoreParticipant: participant }));
+    const lock = `${deps.registryFile}.mutation-lock`;
+    fs.mkdirSync(lock);
+    const stat = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[19];
+    const owner = { pid: process.pid, start_ticks: ticks, token: 'inner-token', leaseUntil: '2000-01-01T00:00:00.000Z' };
+    const writeOwner = () => fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify(owner));
+    writeOwner();
+    const service = createRegistryService(deps);
+    const options = { verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: jest.fn(), allowRegistryWrite: true };
+    expect(service.readRegistryPublicationState()).toEqual({ kind: 'restore', participant });
+    await expect(service.resumeRestoreRegistryPublication(participant, options)).rejects.toMatchObject({ code: 'FILE_LOCK_BUSY' });
+    expect(fs.existsSync(lock)).toBe(true);
+    owner.start_ticks = 'bad'; writeOwner();
+    await expect(service.resumeRestoreRegistryPublication(participant, options)).rejects.toMatchObject({ code: 'FILE_LOCK_BUSY' });
+    owner.start_ticks = ticks === '1' ? '2' : '1';
+    if (phase === 'preimage') owner.pid = 2147483647;
+    writeOwner();
+    await expect(service.resumeRestoreRegistryPublication(participant, { ...options, verifyAuthority: () => false }))
+      .rejects.toMatchObject({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(fs.existsSync(lock)).toBe(true);
+    await service.resumeRestoreRegistryPublication(participant, options);
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(target);
+    expect(options.sealReceipt).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(journal)).toBe(false);
+  });
+
+  test('pre-WAL retry reclaims a dead inner owner only with fresh admission', async () => {
+    const deps = registryDeps();
+    fs.writeFileSync(deps.registryFile, '{"terrariums":[]}');
+    const lock = `${deps.registryFile}.mutation-lock`;
+    fs.mkdirSync(lock);
+    const stat = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[19];
+    fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({
+      pid: process.pid, start_ticks: ticks === '1' ? '2' : '1', token: 'dead-owner', leaseUntil: '2099-01-01T00:00:00.000Z'
+    }));
+    const service = createRegistryService(deps);
+    const mutator = jest.fn(() => { throw new Error('under mutex'); });
+    const options = { buildParticipant: () => {}, verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} };
+    await expect(service.mutateRestoreRegistryDurably(mutator, options)).rejects.toMatchObject({ code: 'FILE_LOCK_BUSY' });
+    expect(mutator).not.toHaveBeenCalled();
+    const admission = jest.fn(() => true);
+    await expect(service.mutateRestoreRegistryDurably(mutator, { ...options, verifyRecoveryAdmission: admission })).rejects.toThrow('under mutex');
+    expect(admission).toHaveBeenCalledTimes(2);
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  test('typed mutation refuses generic WAL before reclaim or mutator; receipt-only verification never writes', async () => {
+    const deps = registryDeps({ writeFileAtomicDurable: jest.fn(() => { throw new Error('unexpected durable write'); }) });
+    const service = createRegistryService(deps);
+    const initial = '{"terrariums":[]}';
+    const target = '{"terrariums":[{"id":"a"}]}';
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const participant = {
+      jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+      mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64),
+      repairSha256: 'd'.repeat(64), preimageSha256: hash(initial), targetSha256: hash(target)
+    };
+    fs.writeFileSync(deps.registryFile, initial);
+    const journal = `${deps.registryFile}.publication-journal`;
+    const journalBytes = JSON.stringify({ version: 1, registry: Buffer.from(target).toString('base64'), manifests: [] });
+    fs.writeFileSync(journal, journalBytes);
+    const mutator = jest.fn();
+    const admission = jest.fn(() => true);
+    const options = { buildParticipant: jest.fn(), verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: jest.fn(), verifyRecoveryAdmission: admission };
+    expect(service.readRegistryPublicationState()).toEqual({ kind: 'generic' });
+    await expect(service.mutateRestoreRegistryDurably(mutator, options)).rejects.toMatchObject({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(admission).not.toHaveBeenCalled();
+    expect(mutator).not.toHaveBeenCalled();
+    expect(fs.readFileSync(journal, 'utf8')).toBe(journalBytes);
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(initial);
+    fs.unlinkSync(journal);
+    fs.writeFileSync(deps.registryFile, target);
+    const lock = `${deps.registryFile}.mutation-lock`;
+    fs.mkdirSync(lock);
+    const stat = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[19];
+    fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({
+      pid: process.pid, start_ticks: ticks === '1' ? '2' : '1', token: 'receipt-owner', leaseUntil: '2099-01-01T00:00:00.000Z'
+    }));
+    await expect(service.verifyCompletedRestoreRegistryPublication(participant, { ...options, verifyAuthority: () => false }))
+      .rejects.toMatchObject({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(fs.existsSync(lock)).toBe(true);
+    await service.verifyCompletedRestoreRegistryPublication(participant, options);
+    expect(deps.writeFileAtomicDurable).not.toHaveBeenCalled();
+    expect(options.sealReceipt).not.toHaveBeenCalled();
+    expect(fs.readFileSync(deps.registryFile, 'utf8')).toBe(target);
+    expect(service.readRegistryPublicationState()).toBeNull();
+  });
+
   test('projects pending lifecycle residents out of load, aliases, and arbitrary-id resolution', () => {
     const deps = registryDeps({ isRepairPending: id => id === 'habitat-42' });
     fs.writeFileSync(deps.registryFile, JSON.stringify({ default_terrarium: 'habitat-42', terrariums: [

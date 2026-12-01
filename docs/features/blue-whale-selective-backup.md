@@ -73,8 +73,8 @@ Protected archives hand the already staged id/hash to the existing protected con
 than uploading twice. Keeper continuity remains additive and does not recreate access or accounts.
 
 Each accepted file write is atomic, with a durable journal for resume and registry publication
-last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancel stops
-the ordinary staged job without claiming to undo already restored files. Recovery stores only
+last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancelling an
+ordinary staged job does not undo files already restored. Recovery stores only
 job ID, archive hash and minimal completion metadata in optional browser storage, never care
 content or paths.
 
@@ -88,10 +88,17 @@ staged archive SHA-256 and original mode; it retries completion without another 
 Repeated persistence warnings retain that action, source preview and recovery pointer. Only a
 clean completion response clears them and refreshes care data. Mode and file changes stay disabled;
 Cancel is unavailable once files are applied and only terminal-record completion remains; it cannot
-roll back restored files. Refresh/reload recovers
-the same job through its status and cached preview. After a server restart, the existing interrupted
-job offers **Resume restore** in its original mode. Browser recovery stores only job ID, SHA-256,
-original mode and a pending-completion marker, never preview content, filenames or host paths.
+roll back restored files. Refresh/reload checks the same job. Ordinary interrupted jobs offer
+**Resume restore** after review, in their original mode. For an interrupted selective restore with
+dormant sensor authority, verified status distinguishes an additive conflict (`cancel_additive_conflict`),
+recovery that allows review and resume (`review_to_resume`), and recovery that needs verification
+(`verify_evidence`). An exact additive conflict at apply or a verified status directs the Owner to
+**Cancel staged restore** before starting another restore. If recovery cannot be verified, use
+**Refresh restore status** to check the same job; Review and Resume stay unavailable. The existing
+Cancel action, when available, still asks for confirmation and is subject to server checks. It does
+not promise to release a lock while recovery is unsettled. Raw error text is never used as guidance.
+Browser recovery stores only job ID, SHA-256, original mode and a pending-completion marker, never
+the recovery guidance, preview content, filenames or host paths.
 
 Selective restore binds the archived registry's identities, defaults and capability summary to
 the manifest. Complete selected entry fields are retained; display defaults are not injected

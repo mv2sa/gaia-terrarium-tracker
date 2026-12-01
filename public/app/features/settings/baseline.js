@@ -31,6 +31,7 @@ import {
   announceBaselineError,
   focusBaselineField
 } from './baseline-validation.js';
+import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js';
 
 let activeCtx = null;
 let scheduleAddBound = false;
@@ -94,6 +95,7 @@ export async function loadBaseline() {
     appState.baselineFormTerrarium = null;
     clearBaselineValidationError();
     setBaselineFormSaveReady(false);
+    syncSmartPlugSync(activeCtx);
   }
   try {
     const resp = await fetch(apiPathForTerrarium('/api/baseline', terrariumId));
@@ -348,6 +350,7 @@ export function populateBaselineForm(data) {
   populateInventoryField('plant-cork', pl.cork_mounted, true);
   populateInventoryField('plant-ground', pl.ground, true);
   reapplyBaselinePanelControlState();
+  syncSmartPlugSync(activeCtx);
 }
 
 export function minutesToInputTime(minutes) {
@@ -416,6 +419,7 @@ export function addLightsRow(tableId, row = {}) {
 
 function addDescRow(tableId, row = {}) {
   const entry = scheduleEntryForForm(row);
+  const isFan = tableId === 'table-ventilation';
   const tbody = document.querySelector(`#${tableId} tbody`);
   const tr = document.createElement('tr');
   tr.innerHTML = `
@@ -423,10 +427,24 @@ function addDescRow(tableId, row = {}) {
     <td><input type="time" class="input-start" required value="${escapeAttr(entry.start_time)}"></td>
     <td><input type="time" class="input-end" value="${escapeAttr(entry.end_time)}"></td>
     <td><input type="text" class="input-desc" required placeholder="e.g. Humidity cycle" value="${escapeAttr(entry.desc)}"></td>
-    ${tableId === 'table-ventilation' ? `<td><input type="number" min="0" max="100" step="1" class="input-max-intensity" value="${escapeAttr(entry.max_intensity_pct ?? 100)}" aria-label="Maximum fan intensity percent"></td>` : ''}
+    ${isFan ? `<td><input type="number" min="0" max="100" step="1" class="input-max-intensity" value="${escapeAttr(entry.max_intensity_pct ?? 100)}" aria-label="Maximum fan intensity percent"></td>` : ''}
     <td><span class="schedule-preview" aria-live="polite"></span></td>
     <td><button type="button" class="btn danger small" onclick="this.closest('tr').remove()">&times; Delete</button></td>
   `;
+  if (isFan) {
+    if (entry.id) tr.dataset.fanTimingId = entry.id;
+    tr.setAttribute('role', 'row');
+    const labels = ['Label', 'Start', 'End', 'Venting Description', 'Max %', 'Chart Preview'];
+    [...tr.cells].forEach((cell, index) => {
+      cell.setAttribute('role', 'cell');
+      if (!labels[index]) return;
+      const field = cell.querySelector('input');
+      if (field && !field.hasAttribute('aria-label')) field.setAttribute('aria-label', labels[index]);
+      const label = Object.assign(document.createElement('span'), { className: 'fan-schedule-cell-label', textContent: labels[index] });
+      label.setAttribute('aria-hidden', 'true');
+      cell.prepend(label);
+    });
+  }
   tbody.appendChild(tr);
   attachSchedulePreview(tr);
 };
@@ -465,14 +483,15 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
   };
 
   const getDescData = (tableId) => {
+    const isFan = tableId === 'table-ventilation';
     return Array.from(document.querySelectorAll(`#${tableId} tbody tr`)).map(tr => ({
-      id: scheduleIdForRow(tr, tableId.replace(/^table-/, '')),
+      ...(isFan ? (tr.dataset.fanTimingId ? { id: tr.dataset.fanTimingId } : {}) : { id: scheduleIdForRow(tr, tableId.replace(/^table-/, '')) }),
       label: tr.querySelector('.input-label').value.trim(),
       start_time: tr.querySelector('.input-start').value,
       end_time: tr.querySelector('.input-end').value,
       action: 'run',
       desc: tr.querySelector('.input-desc').value.trim(),
-      max_intensity_pct: tableId === 'table-ventilation' ? parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value) : null,
+      max_intensity_pct: isFan ? parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value) : null,
       chart_visible: true
     })).filter(x => x.start_time && x.desc);
   };
@@ -594,7 +613,9 @@ export async function saveBaseline() {
     return;
   }
   let refreshAfterStaleWrite = false;
+  let savedCurrentBaseline = false;
   beginSettingsWrite(saveTerrarium);
+  syncSmartPlugSync(activeCtx);
   const saveCtx = captureSettingsContext(['terrarium']);
   btnSave.disabled = true;
   btnSave.textContent = 'Saving...';
@@ -616,6 +637,7 @@ export async function saveBaseline() {
       const classified = classifyResidentContext(saved);
       const savedBaseline = classified ? classified.data : (saved.baseline || baselineData);
       if (settingsContextIsCurrent(saveCtx)) {
+        savedCurrentBaseline = true;
         appState.currentBaseline = savedBaseline;
         appState.baselineFormTerrarium = saveTerrarium;
         populateBaselineForm(savedBaseline);
@@ -659,6 +681,8 @@ export async function saveBaseline() {
     }
   } finally {
     finishSettingsWrite(saveTerrarium);
+    if (savedCurrentBaseline) smartPlugScheduleSaved(activeCtx, saveTerrarium);
+    else syncSmartPlugSync(activeCtx);
     if (!refreshAfterStaleWrite && settingsFormsNeedReloadForTerrarium(saveTerrarium)) {
       refreshAfterStaleWrite = true;
     }

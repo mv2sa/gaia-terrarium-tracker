@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { createRegistryPublication } = require('../lib/registry-publication');
 const tempRoots = [];
 
@@ -194,4 +195,223 @@ test('covers journal path validation, registry validation short circuits, and pe
   });
   expect(() => pending.publishSync({ terrariums: [{ id: 'primary' }] })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
   expect(value.publication.recoverPendingPublication()).toBe(true);
+});
+
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const registryTarget = { terrariums: [{ id: 'primary', name: 'Synthetic' }] };
+const targetBytes = () => Buffer.from(JSON.stringify(registryTarget, null, 2));
+const participantFor = preimage => ({
+  jobId: '12345678-1234-4234-8234-123456789abc',
+  archiveSha256: 'a'.repeat(64), mode: 'overwrite', lockToken: 'b'.repeat(48),
+  planSha256: 'c'.repeat(64), repairSha256: 'd'.repeat(64),
+  preimageSha256: preimage === null ? null : sha(preimage), targetSha256: sha(targetBytes())
+});
+const authority = () => ({ verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} });
+
+test('typed restore WAL seals after registry publication and ordinary recovery refuses it', () => {
+  const value = setup();
+  const preimage = Buffer.from('{"terrariums":[]}\n');
+  fs.writeFileSync(value.registryFile, preimage);
+  const participant = participantFor(preimage);
+  const events = [];
+  const params = { participant, verifyAuthority: () => true, assertBeforeCommit: () => { events.push('assert'); },
+    sealReceipt: () => { events.push('receipt'); throw new Error('synthetic receipt failure'); } };
+  expect(() => value.publication.publishRestoreSync(registryTarget, params)).toThrow('synthetic receipt failure');
+  expect(events).toEqual(['assert', 'assert', 'assert', 'receipt']);
+  expect(fs.readFileSync(value.registryFile)).toEqual(targetBytes());
+  const wal = fs.readFileSync(value.publication.journalFile);
+  expect(value.publication.readPendingRestorePublication()).toEqual(participant);
+  expect(() => value.publication.recoverPendingPublication()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(() => value.publication.publishSync({ terrariums: [] })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(value.publication.journalFile)).toEqual(wal);
+  const writes = jest.spyOn(fs, 'writeFileSync');
+  const receipt = jest.fn();
+  value.publication.resumeRestoreSync(participant, { ...authority(), sealReceipt: receipt });
+  expect(writes).not.toHaveBeenCalled();
+  expect(receipt).toHaveBeenCalledWith(participant);
+  expect(fs.existsSync(value.publication.journalFile)).toBe(false);
+  expect(value.publication.readPendingRestorePublication()).toBeNull();
+  expect(() => value.publication.resumeRestoreSync(participant, authority())).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  writes.mockRestore();
+});
+
+test('loss after durable WAL leaves the preimage and permits only explicitly authorized resume', () => {
+  const value = setup();
+  const preimage = Buffer.from('{"terrariums":[]}\n');
+  fs.writeFileSync(value.registryFile, preimage);
+  const participant = participantFor(preimage);
+  let calls = 0;
+  const lost = Object.assign(new Error('synthetic lost lock'), { code: 'RESTORE_BASELINE_LOCK_LOST' });
+  expect(() => value.publication.publishRestoreSync(registryTarget, { participant, ...authority(),
+    assertBeforeCommit: () => { if (++calls === 2) throw lost; }
+  })).toThrow(lost);
+  expect(fs.readFileSync(value.registryFile)).toEqual(preimage);
+  const wal = fs.readFileSync(value.publication.journalFile);
+  expect(() => value.publication.resumeRestoreSync(participant, authority())).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(value.publication.journalFile)).toEqual(wal);
+  value.publication.resumeRestoreSync(participant, { ...authority(), allowRegistryWrite: true });
+  expect(fs.readFileSync(value.registryFile)).toEqual(targetBytes());
+  expect(fs.existsSync(value.publication.journalFile)).toBe(false);
+});
+
+test('typed WAL rejects wrong authority, wrong participant and third state without mutation', () => {
+  const value = setup();
+  const participant = participantFor(null);
+  expect(() => value.publication.publishRestoreSync(registryTarget, { participant, ...authority(), verifyAuthority: () => false }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.existsSync(value.publication.journalFile)).toBe(false);
+  expect(() => value.publication.publishRestoreSync(registryTarget, { participant, ...authority(),
+    assertBeforeCommit: (() => { let count = 0; return () => { if (++count === 2) throw new Error('stop'); }; })()
+  })).toThrow('stop');
+  const wal = fs.readFileSync(value.publication.journalFile);
+  expect(() => value.publication.resumeRestoreSync({ ...participant, planSha256: 'e'.repeat(64) }, { ...authority(), allowRegistryWrite: true }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  fs.writeFileSync(value.registryFile, 'synthetic third state');
+  expect(() => value.publication.resumeRestoreSync(participant, { ...authority(), allowRegistryWrite: true }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(value.registryFile, 'utf8')).toBe('synthetic third state');
+  expect(fs.readFileSync(value.publication.journalFile)).toEqual(wal);
+});
+
+test('typed restore rejects equal hashes, malformed participants and unsafe synchronous results', () => {
+  const value = setup();
+  const participant = participantFor(null);
+  for (const bad of [
+    { ...participant, preimageSha256: participant.targetSha256 },
+    { ...participant, extra: true }, { ...participant, lockToken: 'B'.repeat(48) },
+    { ...participant, jobId: 'bad' }, { ...participant, archiveSha256: `${'a'.repeat(64)}\n` }
+  ]) expect(() => value.publication.publishRestoreSync(registryTarget, { participant: bad, ...authority() }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(() => value.publication.publishRestoreSync(registryTarget, { participant, ...authority(), assertBeforeCommit: () => Promise.reject(new Error('synthetic')) }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.existsSync(value.publication.journalFile)).toBe(false);
+});
+
+test('typed journal accepts only exact shape, canonical base64 and matching target digest', () => {
+  const value = setup();
+  const participant = participantFor(null);
+  const valid = { version: 2, registry: targetBytes().toString('base64'), restoreParticipant: participant };
+  for (const invalid of [
+    { ...valid, extra: true },
+    { ...valid, registry: `${valid.registry}\n` },
+    { ...valid, registry: Buffer.from('not json').toString('base64') },
+    { ...valid, restoreParticipant: { ...participant, targetSha256: 'f'.repeat(64) } }
+  ]) {
+    fs.writeFileSync(value.publication.journalFile, JSON.stringify(invalid));
+    expect(() => value.publication.readPendingRestorePublication()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(() => value.publication.publishSync(registryTarget)).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  }
+});
+
+test('classifies valid journals without replay and preserves legacy observation', () => {
+  const value = setup();
+  expect(value.publication.readRegistryPublicationState()).toBeNull();
+  const journal = JSON.stringify(validJournal(value.notesDir, value.registryFile));
+  fs.writeFileSync(value.publication.journalFile, journal);
+  expect(value.publication.readRegistryPublicationState()).toEqual({ kind: 'generic' });
+  expect(value.publication.readPendingRestorePublication()).toBeNull();
+  expect(fs.readFileSync(value.publication.journalFile, 'utf8')).toBe(journal);
+  expect(fs.existsSync(value.registryFile)).toBe(false);
+  const participant = participantFor(null);
+  fs.writeFileSync(value.publication.journalFile, JSON.stringify({
+    version: 2, registry: targetBytes().toString('base64'), restoreParticipant: participant
+  }));
+  expect(value.publication.readRegistryPublicationState()).toEqual({ kind: 'restore', participant });
+  fs.writeFileSync(value.publication.journalFile, 'invalid');
+  expect(() => value.publication.readRegistryPublicationState()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+});
+
+test.each(['initial', 'preimage', 'target'])('fresh lease prevents receipt after registry sync on %s path', kind => {
+  const value = setup();
+  const participant = participantFor(null);
+  const lost = Object.assign(new Error('lease lost'), { code: 'RESTORE_BASELINE_LOCK_LOST' });
+  let expired = false;
+  let syncs = 0;
+  const publication = createRegistryPublication({
+    fs, path, registryFile: value.registryFile, notesDir: value.notesDir,
+    terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, durableWrite: value.durableWrite,
+    directorySync: () => { if (++syncs === (kind === 'initial' ? 2 : 1)) expired = true; }
+  });
+  if (kind !== 'initial') {
+    fs.writeFileSync(publication.journalFile, JSON.stringify({
+      version: 2, registry: targetBytes().toString('base64'), restoreParticipant: participant
+    }));
+    if (kind === 'target') fs.writeFileSync(value.registryFile, targetBytes());
+  }
+  const sealReceipt = jest.fn();
+  const options = { ...authority(), participant, sealReceipt, allowRegistryWrite: true,
+    assertBeforeCommit: () => { if (expired) throw lost; } };
+  expect(() => kind === 'initial' ? publication.publishRestoreSync(registryTarget, options) :
+    publication.resumeRestoreSync(participant, options)).toThrow(lost);
+  expect(sealReceipt).not.toHaveBeenCalled();
+  expect(fs.readFileSync(value.registryFile)).toEqual(targetBytes());
+  expect(fs.existsSync(publication.journalFile)).toBe(true);
+});
+
+test.each(['initial', 'preimage', 'target'])('fresh authority prevents unlink after sealing on %s path', kind => {
+  const value = setup();
+  const participant = participantFor(null);
+  if (kind !== 'initial') {
+    fs.writeFileSync(value.publication.journalFile, JSON.stringify({
+      version: 2, registry: targetBytes().toString('base64'), restoreParticipant: participant
+    }));
+    if (kind === 'target') fs.writeFileSync(value.registryFile, targetBytes());
+  }
+  let sealed = false;
+  const lost = new Error('authority lost after seal');
+  const options = { ...authority(), participant, allowRegistryWrite: true,
+    verifyAuthority: () => { if (sealed) throw lost; return true; },
+    sealReceipt: () => { sealed = true; } };
+  expect(() => kind === 'initial' ? value.publication.publishRestoreSync(registryTarget, options) :
+    value.publication.resumeRestoreSync(participant, options)).toThrow(lost);
+  expect(sealed).toBe(true);
+  expect(fs.readFileSync(value.registryFile)).toEqual(targetBytes());
+  expect(fs.existsSync(value.publication.journalFile)).toBe(true);
+});
+
+test('receipt-only verification settles uncertain unlink durability without writes', () => {
+  const value = setup();
+  const participant = participantFor(null);
+  let syncs = 0;
+  let sealed = false;
+  const publication = createRegistryPublication({
+    fs, path, registryFile: value.registryFile, notesDir: value.notesDir,
+    terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, durableWrite: value.durableWrite,
+    directorySync: () => { if (++syncs === 3) throw new Error('unlink sync failed'); }
+  });
+  expect(() => publication.publishRestoreSync(registryTarget, { ...authority(), participant,
+    sealReceipt: () => { sealed = true; } })).toThrow('unlink sync failed');
+  expect(sealed).toBe(true);
+  expect(fs.existsSync(publication.journalFile)).toBe(false);
+  const write = jest.spyOn(fs, 'writeFileSync');
+  const remove = jest.spyOn(fs, 'rmSync');
+  expect(() => publication.verifyCompletedRestoreSync(participant, authority())).not.toThrow();
+  expect(syncs).toBe(4);
+  expect(write).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  write.mockRestore(); remove.mockRestore();
+});
+
+test('receipt-only verification refuses journals, unsafe targets, stale leases and post-sync changes', () => {
+  const value = setup();
+  const participant = participantFor(null);
+  fs.writeFileSync(value.registryFile, targetBytes());
+  fs.writeFileSync(value.publication.journalFile, JSON.stringify(validJournal(value.notesDir, value.registryFile)));
+  expect(() => value.publication.verifyCompletedRestoreSync(participant, authority())).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  fs.rmSync(value.publication.journalFile);
+  expect(() => value.publication.verifyCompletedRestoreSync(participant, { ...authority(), verifyAuthority: () => false }))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  fs.rmSync(value.registryFile);
+  const actual = path.join(value.root, 'actual');
+  fs.writeFileSync(actual, targetBytes());
+  fs.symlinkSync(actual, value.registryFile);
+  expect(() => value.publication.verifyCompletedRestoreSync(participant, authority())).toThrow();
+  fs.rmSync(value.registryFile);
+  fs.writeFileSync(value.registryFile, targetBytes());
+  const publication = createRegistryPublication({
+    fs, path, registryFile: value.registryFile, notesDir: value.notesDir,
+    terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, durableWrite: value.durableWrite,
+    directorySync: () => { fs.writeFileSync(value.publication.journalFile, '{}'); }
+  });
+  expect(() => publication.verifyCompletedRestoreSync(participant, authority())).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
 });

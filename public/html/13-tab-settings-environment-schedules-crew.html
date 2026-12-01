@@ -146,22 +146,31 @@
                   </div>
                 </div>
                 <div class="sub-section fan-schedule-subsection">
-                  <h4>Fan Schedule</h4>
-                  <table class="schedule-table" id="table-ventilation">
-                    <thead>
-                      <tr>
-                        <th>Label</th>
-                        <th>Start</th>
-                        <th>End</th>
-                        <th>Venting Description</th>
-                        <th>Max %</th>
-                        <th>Chart Preview</th>
-                        <th></th>
+                  <h4 id="fan-schedule-heading">Fan Schedule</h4>
+                  <!-- html-validate-disable no-redundant-role -- The narrow layout uses display:block and display:grid on table parts. Keep the explicit table hierarchy so Safari with VoiceOver retains table navigation. -->
+                  <table class="schedule-table" id="table-ventilation" role="table" aria-labelledby="fan-schedule-heading">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th scope="col" role="columnheader">Label</th>
+                        <th scope="col" role="columnheader">Start</th>
+                        <th scope="col" role="columnheader">End</th>
+                        <th scope="col" role="columnheader">Venting Description</th>
+                        <th scope="col" role="columnheader">Max %</th>
+                        <th scope="col" role="columnheader">Chart Preview</th>
+                        <th scope="col" role="columnheader"><span class="visually-hidden">Actions</span></th>
                       </tr>
                     </thead>
-                    <tbody></tbody>
+                    <tbody role="rowgroup"></tbody>
                   </table>
+                  <!-- html-validate-enable no-redundant-role -->
                   <button type="button" class="btn secondary small" data-schedule-add="table-ventilation">+ Add Venting Cycle</button>
+                  <section id="smart-plug-fan-section" class="smart-plug-sync smart-plug-fan" aria-labelledby="smart-plug-fan-heading" hidden>
+                    <h4 id="smart-plug-fan-heading" tabindex="-1">Smart Plug Sync <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link one saved fan schedule to a dedicated test bulb, not to the fan. Save timing changes first; linked hours sync automatically.</p>
+                    <p id="smart-plug-fan-status" class="smart-plug-feedback section-desc" role="status"></p>
+                    <button type="button" id="smart-plug-fan-retry" class="btn secondary small" data-draft-policy="ignore" hidden>Refresh plug status</button>
+                    <div id="smart-plug-fan-rows" class="smart-plug-fan-rows"></div>
+                  </section>
                 </div>
               </div>
               <!-- Section: Clean Up Crew -->

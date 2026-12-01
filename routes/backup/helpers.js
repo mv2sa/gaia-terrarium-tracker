@@ -124,12 +124,15 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
     parseRestoreJobUpload: providedParseRestoreJobUpload
   } = deps;
 
-  const restoreStagingDir = resolveRestoreStagingDir({ env, notesDir });
+  const restoreStagingDir = deps.restoreStagingDir || resolveRestoreStagingDir({ env, notesDir });
+  const registryRestoreProof = deps.registryRestoreRecovery?.probe();
   assertRestoreStagingDirSafe(restoreStagingDir, notesDir);
   ensureRestoreStagingDir(restoreStagingDir);
   assertRestoreStagingDirSafe(restoreStagingDir, notesDir);
-  const attemptCleanup = sweepRestoreAttempts(restoreStagingDir, fs);
-  if (!attemptCleanup.cleanupComplete) deps.logger?.error('[backup/restore/jobs] Uncertain operation staging retained for review.');
+  if (!registryRestoreProof) {
+    const attemptCleanup = sweepRestoreAttempts(restoreStagingDir, fs);
+    if (!attemptCleanup.cleanupComplete) deps.logger?.error('[backup/restore/jobs] Uncertain operation staging retained for review.');
+  }
   const parseRestoreJobUpload = providedParseRestoreJobUpload || createRestoreJobUploadMiddleware({ stagingDir: restoreStagingDir, runtimeLifecycle: deps.runtimeLifecycle });
   const restoreApplyEngine = createRestoreApplyEngine({
     readZipEntryBuffer,
@@ -155,7 +158,11 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   const restoreJobs = providedRestoreJobs;
   const restoreLockState = providedRestoreLockState;
   const { jobs: rehydratedRestoreJobs, lock: rehydratedRestoreLock } =
-    sweepRestoreStagingDir(restoreStagingDir, { ttlMs: restoreJobTtlMs(env) });
+    sweepRestoreStagingDir(restoreStagingDir, { ttlMs: restoreJobTtlMs(env),
+      preserveRegistryRestoreJobs: new Set(registryRestoreProof ? [registryRestoreProof.jobId] : []),
+      verifyRegistryRestoreTerminal: deps.registryRestoreRecovery?.verifyTerminal,
+      verifyRegistryRestoreAbortTerminal: deps.registryRestoreRecovery?.verifyAbortTerminal,
+      verifySettledRegistryRestoreTerminal: deps.registryRestoreRecovery?.verifySettledTerminal });
   for (const job of rehydratedRestoreJobs) restoreJobs.set(job.id, job);
   if (rehydratedRestoreLock) restoreLockState.activeJobId = rehydratedRestoreLock.jobId;
 
@@ -182,6 +189,10 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
     loadRegistry,
     saveRegistry,
     mutateRegistryDurably,
+    registryRestoreRecovery: deps.registryRestoreRecovery,
+    mutateRestoreRegistryDurably: deps.mutateRestoreRegistryDurably,
+    resumeRestoreRegistryPublication: deps.resumeRestoreRegistryPublication,
+    verifyCompletedRestoreRegistryPublication: deps.verifyCompletedRestoreRegistryPublication,
     getRegistryTerrariums,
     cameraConfigurationValidation,
     RestorePreviewError,
