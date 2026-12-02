@@ -4,9 +4,9 @@ description: "Scalable backup, storage, and disaster recovery."
 status: paused
 availability: "partial"
 availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. Representative qualification and live targets remain held."
-current: "Representative C12 stopped at capacity precheck; the source now records future refusal reasons without changing admission."
-next: "Retain the incomplete evidence and operational holds. A new representative attempt requires separate Owner approval."
-updated: "2026-11-30"
+current: "Both representative C12 attempts remain incomplete: capacity refusal and a separate traced profile failure."
+next: "Preserve both attempts and operational holds; any new representative attempt requires separate Owner approval."
+updated: "2026-12-01"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11650,3 +11650,32 @@ The new candidate's full gate and independent exact-receipt review remain requir
 still require approval of the exact native plan. Any successful successor preserves the unknown
 predecessor and does not revive F's narrow reservation lineage. No successor acceptance, publication,
 recovery success or new live authority is claimed here.
+
+## Representative rerun and trace-limit evidence (2026-11-26)
+
+The separately authorized unchanged run on `feefd9cb4d0fa5929f4ad4bc8da3c0e35137a35e`
+passed launch capacity, quota, memory and the 26-input tool/source binding checks. Its untraced
+trial completed nine settled native commands, verified the source unchanged, and verified two
+readbacks by original native ID. That trial is provisional, not a representative decision.
+
+The run exited 1, `INCOMPLETE` / `C12_PROFILE_FAILED`, at traced `2-initial`, without a recorded
+capacity refusal. The retained spool is exactly 512 MiB and ends mid-record. There is no traced
+trial result, final report, or settlement attestation for the failed command. This supports
+trace-limit exhaustion as an explanation, not a verified historical exit signal or a negative
+Restic viability verdict. The earlier attempt's capacity refusal remains a separate result.
+
+A private fixture using the unchanged pinned Restic adapter and measurement wrapper successfully
+backed up 1 MiB untraced. With a fixture-only 16 KiB trace cap, it filled the spool and settled.
+The measurement wrapper reported `C12_MEASUREMENT_EXIT_MISMATCH`; the adapter reported
+`ERR_RESTIC_SIGNAL` / `SIGXFSZ`, which the profile error mapper reduces to `C12_PROFILE_FAILED`.
+An independent replay reproduced this reporting gap without a profile execution or any change to
+the 512 MiB ceiling. It does not recover the earlier native signal.
+
+Three bounded 2 MiB samples of the retained spool showed an estimated 0.104–0.211% removable
+alignment padding. This does not measure the missing tail or establish that a formatting-only
+change would fit the complete trace.
+
+C12 qualification remains incomplete: both representative trials must meet the
+[decision contract](../features/blue-whale-bw-c12-native-qualification.md#predeclared-decision-criteria).
+Preserve both attempts and the failed scratch. No new run, trace-limit change, cleanup of retained
+evidence, deployment, capture integration, or live operation follows from this diagnostic record.
