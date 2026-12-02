@@ -148,7 +148,7 @@ function downloadReport(ctx) {
 export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   init(ctx);
   const view = ctx.state.reportsView;
-  const optional = ['onReportSnapshot', 'onReportInvalidated', 'isReviewBusy'].filter(name => typeof ports[name] === 'function');
+  const optional = ['onReportSnapshot', 'onReportInvalidated', 'onLatestReportLoadingChanged', 'isReviewBusy'].filter(name => typeof ports[name] === 'function');
   view.ports = requirePorts('reports', ports, [...REQUIRED_PORTS, ...optional]);
   const form = node(ctx, 'reports-form');
   if (!form || signal?.aborted || view.bound) return ctx;
@@ -182,7 +182,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
     generateReport(ctx, { scopeId: view.scopeId, range: range(ctx), sections: sections(ctx) }, { acknowledged });
   }, options);
   node(ctx, 'btn-download-report').addEventListener('click', () => downloadReport(ctx), options);
-  node(ctx, 'btn-reload-report').addEventListener('click', () => loadLatestReport(ctx), options);
+  node(ctx, 'btn-reload-report').addEventListener('click', () => loadLatestReport(ctx, { manualReload: true }), options);
   const foreground = () => {
     if (ctx.deps.document.visibilityState === 'hidden' || view.ports.getActiveTabId() !== 'tab-reports') return;
     if (view.workspace !== workspaceKey(ctx)) { invalidateReports(ctx, { reason: 'workspace' }); return; }

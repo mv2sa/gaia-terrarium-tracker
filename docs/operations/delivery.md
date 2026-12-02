@@ -92,6 +92,14 @@ changes to source, dependencies, policy, toolchain, environment or comparison ba
 Component drift diagnostics identify the changed class without exposing raw environment values.
 Never fix a mismatch by editing a receipt, skipping a check or pretending focused coverage is full.
 
+Before protected source handoff, check the stock CLI, worker and protected hook module loads in
+their actual scrubbed environments and with locked dependencies from their real importers; loading
+a module is not executing the hook. Check that trusted read-only `gh` pagination works for the
+needed endpoints: validate command results, response shape, completeness and duplicates; array pages
+may already be combined. Prepare draft PR/issue inputs off-slot before freezing the candidate.
+These readiness checks do not replace the exact fresh receipt, accepted independent review or
+applicable protection checks below.
+
 Within the same checkout and evidence scope, serialize gate execution, receipt verification,
 inspection, review packaging and source mutations: even an inspection can acquire admission locks.
 Independent read-only review can proceed in parallel if it neither invokes those operations nor changes
@@ -213,6 +221,12 @@ unexpired receipt. Reconciliation distinguishes historical merge proof from matc
 a matching pushed ref or PR does not attribute that effect to an interrupted request. Missing refs,
 HTTP errors and lost responses are inconclusive, not proof that nothing happened. Historical records
 never grant fresh acceptance, mutation, release or deployment authority.
+
+An optional wrapper projection can report `ownerLiveness: unknown` when its PID is missing; that
+alone does not contradict independently verified native termination and release. Check the exact
+owner and remote ref read-only, while distinguishing matching state from attributable effect. If
+settlement or effect remains ambiguous, retain the hold; never blindly replay or force lock cleanup.
+Source effect remains held until the native checked operation establishes it.
 
 Native supervision has a separate record limit from the source journal. If the registry is full,
 do not remove entries, start from an alternate store, or repeat a refused write to test it. See

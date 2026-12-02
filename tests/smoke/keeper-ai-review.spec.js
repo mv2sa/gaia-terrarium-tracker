@@ -61,19 +61,22 @@ for (const [name, width, enlarged, reason] of [['desktop', 1280, false, 'saved_r
   test(`Keeper preparation failure preserves the draft and reloads saved evidence only at ${name}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     const f = await fixture(page);
-    let latestReads = 0, preparations = 0, releaseReload;
+    let latestReads = 0, releaseReload;
     const reloadGate = new Promise(resolve => { releaseReload = resolve; });
-    const generationRequests = [];
+    const replacementStamp = '2026-10-15T13:00:00Z';
+    const preparations = [], generationRequests = [];
     page.on('request', request => { if (new URL(request.url()).pathname === '/api/reports' && request.method() === 'POST') generationRequests.push(request); });
     await page.route('**/api/reports/latest?*', async route => {
       latestReads++;
       if (latestReads > 1) await reloadGate;
       const current = structuredClone(saved);
-      if (latestReads > 1) current.saved_at = '2026-10-15T13:00:00Z';
+      if (latestReads > 1) current.saved_at = replacementStamp;
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) });
     });
     await page.route('**/api/keeper-ai/reviews/prepare?*', async route => {
-      preparations++;
+      const body = route.request().postDataJSON();
+      preparations.push(body);
+      if (body.saved_at === replacementStamp) return route.fallback();
       await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'SNAPSHOT_MISMATCH',
         message: 'PRIVATE_SENTINEL', ...(reason ? { preparation: { reason, path: 'PRIVATE_SENTINEL' } } : {}) }) });
     });
@@ -104,26 +107,197 @@ for (const [name, width, enlarged, reason] of [['desktop', 1280, false, 'saved_r
     expect((await reload.boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`keeper-preparation-failure-${width}-${reason || 'legacy'}.png`), fullPage: true, animations: 'disabled' });
-    expect(preparations).toBe(1); expect(latestReads).toBe(1);
-    await reload.focus(); await page.keyboard.press('Enter');
-    await expect(reload).toBeDisabled();
-    await expect.poll(() => latestReads).toBe(2);
-    await page.keyboard.press('Enter');
-    expect(latestReads).toBe(2);
-    releaseReload();
+    const first = { saved_at: savedAt, question: 'Which recorded gaps should I inspect?', include_notes: true };
+    expect(preparations).toEqual([first]); expect(latestReads).toBe(1);
+    try {
+      await reload.focus(); await page.keyboard.press('Enter');
+      await expect(reload).toBeDisabled();
+      await expect.poll(() => latestReads).toBe(2);
+      await expect(page.locator('#keeper-prepare')).toBeDisabled();
+      await page.locator('#keeper-prepare-form').dispatchEvent('submit', { cancelable: true });
+      await page.keyboard.press('Enter');
+      expect(latestReads).toBe(2);
+    } finally { releaseReload(); }
     await expect(page.locator('#keeper-working')).toContainText('Saved report reloaded.');
-    await expect(page.locator('#reports-metadata')).toContainText('2026-10-15T13:00:00Z');
+    await expect(page.locator('#reports-metadata')).toContainText(replacementStamp);
     await expect(page.locator('#keeper-preset')).toHaveValue('custom');
     await expect(page.locator('#keeper-question')).toHaveValue('Which recorded gaps should I inspect?');
     await expect(page.locator('#keeper-include-notes')).toBeChecked();
     await expect(page.locator('#keeper-prepare')).toBeEnabled();
-    expect(preparations).toBe(1); expect(latestReads).toBe(2);
-    expect(generationRequests).toHaveLength(0);
-    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status']);
+    expect(preparations).toEqual([first]); expect(latestReads).toBe(2);
     expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storage);
+
+    await page.locator('#keeper-prepare').focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#keeper-manifest')).toBeVisible();
+    expect(preparations).toEqual([first, { ...first, saved_at: replacementStamp }]);
+    expect(generationRequests).toHaveLength(0);
+    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status', '/api/keeper-ai/reviews/prepare']);
+    expect(f.config.usage.calls).toBe(0);
     expect(f.errors).toHaveLength(1); expect(f.errors[0]).toMatch(/status of 409\b/);
   });
 }
+
+test('Keeper waits for the saved report reload before preparing the replacement', async ({ page }) => {
+  const f = await fixture(page);
+  const replacement = structuredClone(saved);
+  replacement.saved_at = '2026-10-16T13:00:00Z';
+  Object.assign(replacement.report.period, { endDate: '2026-10-16', instantIso: replacement.saved_at });
+  replacement.report.markdown = '# Synthetic replacement report\n\nLower air coverage: 80%, three comparable dates.\n';
+  Object.assign(replacement.report.sections.find(section => section.key === 'sensors').records[0],
+    { probe: 'Lower air', comparable_complete_dates: 3, to_coverage_pct: 80 });
+  const reads = [], preparations = [], generations = [];
+  const question = 'Which recorded gaps should I inspect?';
+  let releaseLatest, releaseEarlyPrepare;
+  const latestGate = new Promise(resolve => { releaseLatest = resolve; });
+  const earlyPrepareGate = new Promise(resolve => { releaseEarlyPrepare = resolve; });
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/reports' && request.method() === 'POST') generations.push(request.url());
+    if (url.pathname === '/api/keeper-ai/reviews/prepare') {
+      preparations.push({ method: request.method(), scope: url.searchParams.get('terrarium'), body: request.postDataJSON() });
+    }
+  });
+  await page.route('**/api/reports/latest?*', async route => {
+    reads.push({ method: route.request().method(), scope: new URL(route.request().url()).searchParams.get('terrarium') });
+    const current = reads.length === 1 ? saved : replacement;
+    if (current === replacement) await latestGate;
+    await route.fulfill({ json: current });
+  });
+  let rejectedFirst = false;
+  await page.route('**/api/keeper-ai/reviews/prepare?*', async route => {
+    const { saved_at: stamp, include_notes: notes } = route.request().postDataJSON();
+    if (stamp !== replacement.saved_at) {
+      // If the regression sends A again, hold preparation in flight while B settles.
+      if (rejectedFirst) await earlyPrepareGate;
+      rejectedFirst = true;
+      return route.fulfill({ status: 409, json: { code: 'SNAPSHOT_MISMATCH', preparation: { reason: 'saved_report_changed' } } });
+    }
+    await route.fulfill({ json: { review_id: 'replacement-review', expires_at: new Date(Date.now() + 1800000).toISOString(), limits: f.config.limits,
+      manifest: { snapshot_id: 'replacement-snapshot', scope_name: scope.name, period: replacement.report.period,
+        model: { id: 'gemini-example', name: 'Gemini example' }, sections: ['Sensors'], evidence_count: 1, record_count: 3, notes_included: notes } } });
+  });
+  try {
+    await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+    const prepare = page.locator('#keeper-prepare'), mainReload = page.locator('#btn-reload-report');
+    const inlineReload = page.locator('[data-keeper-reload-report]');
+    const reportStatus = page.locator('#reports-snapshot-status');
+    await expect(page.locator('.reports-snapshot-label')).toContainText(savedAt);
+    await page.locator('#keeper-preset').selectOption('custom');
+    await page.locator('#keeper-question').fill(question);
+    await page.locator('#keeper-include-notes').check();
+    await prepare.click();
+    await expect(inlineReload).toBeVisible();
+    const first = { method: 'POST', scope: scope.id, body: { saved_at: savedAt, question, include_notes: true } };
+    expect(preparations).toEqual([first]);
+
+    await mainReload.focus(); await page.keyboard.press('Enter');
+    await expect.poll(() => reads.length).toBe(2);
+    await expect(reportStatus).toHaveText('Checking saved report…');
+    const disabledDuringLoad = [await prepare.isDisabled(), await inlineReload.isDisabled()];
+    await page.locator('#keeper-prepare-form').dispatchEvent('submit', { cancelable: true });
+
+    releaseLatest();
+    await expect(reportStatus).toContainText('Latest saved snapshot loaded.');
+    expect(disabledDuringLoad).toEqual([true, true]);
+    await expect(page.locator('.reports-snapshot-label')).toContainText(replacement.saved_at);
+    await expect(page.locator('#reports-metadata')).toContainText('2026-10-16 (inclusive)');
+    const downloadEvent = page.waitForEvent('download');
+    await page.locator('#btn-download-report').click();
+    expect(fs.readFileSync(await (await downloadEvent).path(), 'utf8')).toBe(replacement.report.markdown);
+    await expect(prepare).toBeEnabled();
+    await expect(page.locator('#keeper-preset')).toHaveValue('custom');
+    await expect(page.locator('#keeper-question')).toHaveValue(question);
+    await expect(page.locator('#keeper-include-notes')).toBeChecked();
+    await expect(page.locator('#keeper-manifest')).toBeHidden();
+    expect(preparations).toEqual([first]);
+
+    await prepare.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#keeper-manifest-content')).toContainText('2026-10-16');
+    expect(preparations).toEqual([first, { ...first, body: { ...first.body, saved_at: replacement.saved_at } }]);
+    expect(reads).toEqual(Array(2).fill({ method: 'GET', scope: scope.id }));
+    expect(generations).toEqual([]);
+    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status']);
+    expect(f.config.usage.calls).toBe(0);
+    expect(f.errors).toHaveLength(1); expect(f.errors[0]).toMatch(/status of 409\b/);
+  } finally {
+    releaseLatest(); releaseEarlyPrepare();
+  }
+});
+
+test('Keeper can prepare the displayed snapshot during passive Reports hydration', async ({ page }) => {
+  const f = await fixture(page, { holdPrepare: true });
+  const replacement = structuredClone(saved);
+  replacement.saved_at = '2026-10-16T13:00:00Z';
+  Object.assign(replacement.report.period, { endDate: '2026-10-16', instantIso: replacement.saved_at });
+  replacement.report.markdown = '# Synthetic replacement report\n';
+  const reads = [], generations = [];
+  const expectedRead = { method: 'GET', scope: scope.id };
+  const keeperOperations = () => f.requests.filter(request => request.path !== '/api/keeper-ai/status');
+  let returning = false, firstReturnRead, releaseLatest;
+  const latestGate = new Promise(resolve => { releaseLatest = resolve; });
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reports' && request.method() === 'POST') generations.push(request.url());
+  });
+  await page.route(url => url.pathname === '/api/reports/latest', async route => {
+    const request = route.request();
+    const read = { method: request.method(), scope: new URL(request.url()).searchParams.get('terrarium') };
+    reads.push(read);
+    if (!returning) return route.fulfill({ json: saved });
+    firstReturnRead ??= read;
+    await latestGate;
+    await route.fulfill({ json: replacement });
+  });
+  try {
+    await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+    const prepare = page.locator('#keeper-prepare');
+    const snapshotLabel = page.locator('.reports-snapshot-label');
+    const reportStatus = page.locator('#reports-snapshot-status');
+    await expect(snapshotLabel).toContainText(savedAt);
+    await expect(prepare).toBeVisible();
+    await expect(prepare).toBeEnabled();
+    await page.locator('[data-tab="tab-overview"]').click();
+    await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+    // Startup may hydrate more than once. Only reads on returning get held replacement evidence.
+    returning = true;
+    await page.locator('[data-tab="tab-reports"]').click();
+    await expect.poll(() => firstReturnRead).toEqual(expectedRead);
+    await expect(reportStatus).toHaveText('Checking saved report…');
+    await expect(snapshotLabel).toContainText(savedAt);
+    await expect(page.locator('#btn-download-report')).toBeEnabled();
+    expect(keeperOperations()).toEqual([]);
+    await expect(prepare).toBeVisible();
+    await expect(prepare).toBeEnabled();
+
+    const question = 'Which recorded gaps should I inspect?';
+    await page.locator('#keeper-preset').selectOption('custom');
+    await page.locator('#keeper-question').fill(question);
+    await page.locator('#keeper-include-notes').check();
+    await prepare.click();
+    const expected = [{ path: '/api/keeper-ai/reviews/prepare', scope: scope.id, method: 'POST',
+      body: { saved_at: savedAt, question, include_notes: true } }];
+    await expect.poll(keeperOperations).toEqual(expected);
+    await expect(page.locator('#keeper-review')).toHaveAttribute('aria-busy', 'true');
+
+    releaseLatest();
+    await expect(reportStatus).toContainText('Its pinned snapshot has not changed.');
+    await expect(snapshotLabel).toContainText(savedAt);
+    const downloadEvent = page.waitForEvent('download');
+    await page.locator('#btn-download-report').click();
+    expect(fs.readFileSync(await (await downloadEvent).path(), 'utf8')).toBe(saved.report.markdown);
+
+    f.releasePrepare();
+    await expect(page.locator('#keeper-manifest-content')).toContainText('2026-10-09 – 2026-10-15');
+    await expect(page.locator('#keeper-generate')).toBeDisabled();
+    expect(keeperOperations()).toEqual(expected);
+    for (const read of reads) expect(read).toEqual(expectedRead);
+    expect(generations).toEqual([]);
+    for (const request of f.requests.filter(request => request.path === '/api/keeper-ai/status')) expect(request.method).toBe('GET');
+    expect(f.config.usage.calls).toBe(0);
+    expect(f.errors).toEqual([]);
+  } finally {
+    releaseLatest(); f.releasePrepare();
+  }
+});
 
 for (const [name, width, enlarged] of [['desktop keyboard', 1280, false], ['320px with 200% text', 320, true]]) {
   test(`Keeper review: pinned consent, insightful results, evidence and follow-up at ${name}`, async ({ page }, testInfo) => {

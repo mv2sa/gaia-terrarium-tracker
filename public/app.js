@@ -64,10 +64,10 @@ import { appState } from './app/app-state.js';
 import { appContext } from './app/runtime-context.js';
 import { currentRole, fetchAuthRole } from './app/features/auth/role.js';
 import { createKeeperApi } from './app/features/keeper-ai/api.js';
-import { loadLatestReport as loadLatestReportForKeeper } from './app/features/reports/latest.js';
+import { isLatestReportLoading, loadLatestReport as loadLatestReportForKeeper } from './app/features/reports/latest.js';
 import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-ai/identity.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
-import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged, keeperReviewHasWork, syncKeeperReviewAdmission } from './app/features/keeper-ai/review.js';
+import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged, keeperReviewHasWork, syncKeeperReviewAdmission, syncKeeperPreparationControls } from './app/features/keeper-ai/review.js';
 import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature, keeperSettingsHasWork, syncKeeperSettingsAdmission } from './app/features/keeper-ai/setup.js';
 import { initKeeperCare, bindKeeperCare, enterKeeperCare, invalidateKeeperCare, refreshKeeperCare } from './app/features/residents/keeper-care.js';
 import { createKeeperCarePorts } from './app/features/residents/keeper-care-ports.js';
@@ -350,6 +350,7 @@ const reportRequests = createReportRequests({ fetch: (...args) => window.fetch(.
 const { requestReport, requestLatestReport, requestReportProgress } = reportRequests;
 const getKeeperReportContext = () => ({ snapshot: appState.reportsView?.snapshot, scopeId: appState.activeTerrarium,
   blocked: Boolean(appState.reportsView?.scopeBlocked), demo: appState.demoModeActive,
+  latestLoading: isLatestReportLoading(appContext),
   epoch: [appState.evidenceEpoch, keeperIdentityKey(appState.auth)].join('|') });
 const keeperApi = createKeeperApi({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
 async function loadBaseline(...args) {
@@ -369,7 +370,7 @@ const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperRep
   reloadSavedReport: async ({ scopeId, signal }) => {
     const view = appState.reportsView;
     if (scopeId !== appState.activeTerrarium || scopeId !== view?.scopeId || view.pending) return false;
-    return loadLatestReportForKeeper(appContext, { signal });
+    return loadLatestReportForKeeper(appContext, { signal, manualReload: true });
   } };
 function loadKeeperSettings() {
   if (!experimentalFeatureEnabled(appContext, 'keeper_ai')) return;
@@ -728,6 +729,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
     const reportPorts = { requestReport, requestLatestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId,
       onReportSnapshot: () => keeperSnapshotChanged(ctx),
+      onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx),
       onReportInvalidated: options => {
         invalidateKeeperReview(ctx, options);
         if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) invalidateKeeperCare(ctx);

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bindReports, invalidateReports } from '../../public/app/features/reports/index.js';
-import { loadLatestReport } from '../../public/app/features/reports/latest.js';
+import { bindReports, enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { isLatestReportLoading, loadLatestReport } from '../../public/app/features/reports/latest.js';
 import { generateReport } from '../../public/app/features/reports/request.js';
-import { bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from '../../public/app/features/keeper-ai/review.js';
-import { setupReportsTestContext, teardownReportsTestContext, snapshot, deferred, selected, change, element } from './helpers/reports-test-context.js';
+import { bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged, syncKeeperPreparationControls } from '../../public/app/features/keeper-ai/review.js';
+import { setupReportsTestContext, teardownReportsTestContext, report, snapshot, deferred, selected, change, element } from './helpers/reports-test-context.js';
 
 let ctx, controller, changed, invalidated, busy;
 beforeEach(async () => {
@@ -19,9 +19,11 @@ afterEach(() => teardownReportsTestContext(controller));
 describe('Keeper / deterministic Reports public composition ports', () => {
   function wireKeeper(statusRequest, extraPorts = {}) {
     const api = { status: vi.fn(statusRequest), prepare: vi.fn(), turn: vi.fn(), evidence: vi.fn(), end: vi.fn(async () => null) };
-    bindKeeperReview(ctx, { api, getReportContext: () => ({ snapshot: ctx.state.reportsView.snapshot, scopeId: 'orchard', blocked: false, demo: false, epoch: 1 }),
+    bindKeeperReview(ctx, { api, getReportContext: () => ({ snapshot: ctx.state.reportsView.snapshot, scopeId: ctx.state.activeTerrarium,
+      blocked: Boolean(ctx.state.reportsView.scopeBlocked), demo: false, epoch: 1, latestLoading: isLatestReportLoading(ctx) }),
       canUseProvider: () => true, getIdentityKey: () => 'synthetic-verified-owner', getActiveTabId: () => 'tab-reports', ...extraPorts }, { signal: controller.signal });
-    bindReports(ctx, { ...ctx.deps, onReportSnapshot: () => keeperSnapshotChanged(ctx), onReportInvalidated: options => invalidateKeeperReview(ctx, options), isReviewBusy: () => Boolean(ctx.state.keeperReview.busy) }, { signal: controller.signal });
+    bindReports(ctx, { ...ctx.deps, onReportSnapshot: () => keeperSnapshotChanged(ctx), onReportInvalidated: options => invalidateKeeperReview(ctx, options),
+      onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx), isReviewBusy: () => Boolean(ctx.state.keeperReview.busy) }, { signal: controller.signal });
     return api;
   }
   const available = () => ({ configured: true, enabled: true, validated: true, model: 'gemini-example', model_name: 'Gemini example', daily_limit: 20,
@@ -31,7 +33,7 @@ describe('Keeper / deterministic Reports public composition ports', () => {
   it.each(['saved', 'absent', 'failure'])('reloads retained Reports after preparation failure without clearing the draft or generating (%s)', async outcome => {
     const api = wireKeeper(async () => available(), { reloadSavedReport: async ({ scopeId, signal }) => {
       expect(scopeId).toBe('orchard');
-      return loadLatestReport(ctx, { signal });
+      return loadLatestReport(ctx, { signal, manualReload: true });
     } });
     ctx.deps.requestLatestReport.mockResolvedValue(snapshot());
     await loadLatestReport(ctx); await enterKeeperReview(ctx);
@@ -70,6 +72,108 @@ describe('Keeper / deterministic Reports public composition ports', () => {
       expect(element('keeper-prepare-form').hidden).toBe(outcome === 'absent');
       expect(document.activeElement).toBe(element(outcome === 'absent' ? 'keeper-review-heading' : 'keeper-prepare'));
     }
+  });
+
+  it('reenables Prepare and inline recovery after a failed main reload while keeping the exact old download', async () => {
+    const api = wireKeeper(async () => available(), { reloadSavedReport: options => loadLatestReport(ctx, { ...options, manualReload: true }) });
+    const original = snapshot();
+    ctx.deps.requestLatestReport.mockResolvedValue(original);
+    await loadLatestReport(ctx); await enterKeeperReview(ctx);
+    api.prepare.mockRejectedValue({ code: 'SNAPSHOT_MISMATCH', status: 409, preparation: { reason: 'saved_report_changed' } });
+    element('keeper-prepare-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    const recovery = await vi.waitFor(() => {
+      const button = document.querySelector('[data-keeper-reload-report]');
+      expect(button).not.toBeNull();
+      return button;
+    });
+
+    const gate = deferred();
+    ctx.deps.requestLatestReport.mockReturnValueOnce(gate.promise);
+    element('btn-reload-report').click();
+    expect(element('keeper-prepare').disabled).toBe(true);
+    expect(recovery.disabled).toBe(true);
+    gate.reject(new Error('Synthetic latest failure'));
+    await vi.waitFor(() => expect(element('keeper-prepare').disabled).toBe(false));
+    expect(ctx.state.reportsView.snapshot).toBe(original);
+    expect(element('reports-snapshot-status').textContent).toContain('The snapshot already shown is still available to download.');
+    expect(recovery.disabled).toBe(false);
+    expect(element('btn-download-report').disabled).toBe(false);
+    element('btn-download-report').click();
+    const reader = new FileReader();
+    const downloaded = new Promise(resolve => { reader.onload = () => resolve(reader.result); });
+    reader.readAsText(URL.createObjectURL.mock.lastCall[0]);
+    await expect(downloaded).resolves.toBe(original.report.markdown);
+    expect(api.prepare).toHaveBeenCalledOnce();
+    expect(api.turn).not.toHaveBeenCalled();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('does not carry a manual reload into a different scope, which has no snapshot until hydration', async () => {
+    const api = wireKeeper(async () => available());
+    ctx.deps.requestLatestReport.mockResolvedValue(snapshot());
+    await loadLatestReport(ctx); await enterKeeperReview(ctx);
+    const old = deferred(), next = deferred();
+    ctx.deps.requestLatestReport.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    const oldLoading = loadLatestReport(ctx, { manualReload: true });
+    expect(element('keeper-prepare').disabled).toBe(true);
+
+    ctx.state.terrariumsRegistry.push({ id: 'grove', name: 'Example grove' });
+    ctx.state.activeTerrarium = 'grove';
+    enterReports(ctx);
+    expect(await oldLoading).toBe(false);
+    expect(ctx.deps.requestLatestReport.mock.calls.slice(-2).map(([request]) => request.scopeId)).toEqual(['orchard', 'grove']);
+    expect(ctx.deps.requestLatestReport.mock.calls.at(-2)[0].signal.aborted).toBe(true);
+    old.resolve(snapshot(report('orchard', { markdown: '# Late orchard evidence\n' })));
+    await old.promise;
+    expect(ctx.state.reportsView.snapshot).toBeNull();
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    expect(isLatestReportLoading(ctx)).toBe(false);
+    expect(element('keeper-prepare-form').hidden).toBe(true);
+
+    const replacement = snapshot(report('grove', { scope: { id: 'grove', name: 'Example grove', kind: 'enclosure' } }));
+    next.resolve(replacement);
+    await vi.waitFor(() => expect(element('keeper-prepare-form').hidden).toBe(false));
+    expect(ctx.state.reportsView.snapshot).toBe(replacement);
+    expect(element('keeper-pinned').textContent).toContain('Example grove');
+    expect(element('keeper-prepare').disabled).toBe(false);
+    expect(api.prepare).not.toHaveBeenCalled();
+    expect(api.turn).not.toHaveBeenCalled();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('binds the reload lock to the winning request (manual replacement: %s)', async manualReload => {
+    const api = wireKeeper(async () => available());
+    const original = snapshot();
+    ctx.deps.requestLatestReport.mockResolvedValue(original);
+    await loadLatestReport(ctx); await enterKeeperReview(ctx);
+    const old = deferred(), next = deferred();
+    const owner = new AbortController();
+    ctx.deps.requestLatestReport.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    const superseded = loadLatestReport(ctx, { manualReload: true });
+    const oldSignal = ctx.deps.requestLatestReport.mock.lastCall[0].signal;
+    expect(element('keeper-prepare').disabled).toBe(true);
+    const current = loadLatestReport(ctx, { manualReload, signal: owner.signal });
+    const nextSignal = ctx.deps.requestLatestReport.mock.lastCall[0].signal;
+    expect(element('keeper-prepare').disabled).toBe(manualReload);
+
+    expect(await superseded).toBe(false);
+    expect(oldSignal.aborted).toBe(true);
+    old.resolve(snapshot(report('orchard', { markdown: '# Superseded evidence\n' })));
+    await old.promise;
+    expect(nextSignal.aborted).toBe(false);
+    expect(element('keeper-prepare').disabled).toBe(manualReload);
+    expect(ctx.state.reportsView.snapshot).toBe(original);
+
+    owner.abort();
+    expect(await current).toBe(false);
+    expect(nextSignal.aborted).toBe(true);
+    expect(isLatestReportLoading(ctx)).toBe(false);
+    expect(element('keeper-prepare').disabled).toBe(false);
+    expect(element('btn-download-report').disabled).toBe(false);
+    expect(ctx.state.reportsView.snapshot).toBe(original);
+    expect(api.prepare).not.toHaveBeenCalled();
+    expect(api.turn).not.toHaveBeenCalled();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
   });
 
   it('does not grab focus or scroll a keeper who moved to another control during a pending follow-up', async () => {

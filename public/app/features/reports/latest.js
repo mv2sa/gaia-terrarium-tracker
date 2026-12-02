@@ -1,11 +1,16 @@
 import { validateSnapshot } from './view-model.js';
-import { clearResult, workspaceKey, publishSnapshot, updateReportControls } from './state.js';
+import { clearResult, workspaceKey, publishSnapshot, scopeReady, updateReportControls } from './state.js';
 import { checkPendingReport } from './recovery.js';
 import { latestFailureMessage } from './errors.js';
 
+export function isLatestReportLoading(ctx) {
+  // Keeper waits only for an explicit reload, not passive Reports hydration.
+  return ctx.state.reportsView?.latestManualReload?.() ?? false;
+}
+
 // Hydration never generates. A separate identity plus workspace guards prevent
 // a late GET from replacing a newer POST, even through A → B → A navigation.
-export async function loadLatestReport(ctx, { signal } = {}) {
+export async function loadLatestReport(ctx, { signal, manualReload = false } = {}) {
   const view = ctx.state.reportsView;
   if (signal?.aborted) return false;
   if (view.pending) return checkPendingReport(ctx);
@@ -17,6 +22,7 @@ export async function loadLatestReport(ctx, { signal } = {}) {
   }
   if (view.busy || view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
     || !view.ports || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference')) return false;
+  const replacesManualReload = Boolean(view.latestManualReload);
   view.latestCancel?.();
   const identity = (view.latestIdentity || 0) + 1;
   view.latestIdentity = identity;
@@ -27,9 +33,13 @@ export async function loadLatestReport(ctx, { signal } = {}) {
   const interrupted = new Promise(resolve => { release = resolve; });
   const cancel = () => { clearTimeout(deadline); controller.abort(); release(null); };
   view.latestCancel = cancel;
-  const current = () => ctx.state.reportsView === view && identity === view.latestIdentity
-    && workspace === workspaceKey(ctx) && scopeId === view.scopeId && !view.scopeBlocked
+  const active = () => ctx.state.reportsView === view && workspace === workspaceKey(ctx)
+    && scopeId === view.scopeId && !view.scopeBlocked
     && view.ports.getActiveTabId() === 'tab-reports';
+  const current = () => identity === view.latestIdentity && active();
+  const reloadScopeActive = () => active() && view.workspace === workspace && scopeReady(ctx);
+  view.latestManualReload = manualReload
+    ? () => view.latestCancel === cancel && identity === view.latestIdentity && reloadScopeActive() : null;
   const doc = ctx.deps.document;
   const status = doc.getElementById('reports-snapshot-status');
   const reload = doc.getElementById('btn-reload-report');
@@ -40,6 +50,7 @@ export async function loadLatestReport(ctx, { signal } = {}) {
   signal?.addEventListener('abort', cancel, { once: true });
   updateReportControls(ctx);
   try {
+    if ((manualReload || replacesManualReload) && reloadScopeActive()) view.ports.onLatestReportLoadingChanged?.();
     const snapshot = await Promise.race([view.ports.requestLatestReport({ scopeId, signal: controller.signal }), interrupted]);
     if (!current()) return false;
     if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
@@ -75,7 +86,11 @@ export async function loadLatestReport(ctx, { signal } = {}) {
     signal?.removeEventListener('abort', cancel);
     clearTimeout(deadline);
     controller.abort();
-    if (view.latestCancel === cancel) view.latestCancel = null;
+    if (view.latestCancel === cancel) {
+      view.latestCancel = null;
+      view.latestManualReload = null;
+      if (manualReload && reloadScopeActive()) view.ports.onLatestReportLoadingChanged?.();
+    }
     if (current()) updateReportControls(ctx);
   }
 }

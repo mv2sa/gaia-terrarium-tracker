@@ -126,6 +126,15 @@ command-level history only. A missing case or evidence that aged out of the wind
 toward closure. The advisory never changes gate acceptance or automatically closes an item.
 See the [recurrence project](../projects/project-ci-failure-recurrence.md) for verification evidence.
 
+For a combined advisory, run `node scripts/inspect-flake-queue.js --checkout /absolute/root
+--checkout /absolute/other-root` (up to 16 explicit checkout roots). Linked worktrees sharing
+one Git common directory appear once with their requested aliases; independent histories stay
+separate. Missing, inaccessible or corrupt scopes are unavailable, and no-history is not passing. The existing projection limits
+each scope to 30 retained runs and 20 case and 20 repeated-command rows, with omissions disclosed;
+command rows require repeated observations. Case flips use the existing same-binding classification.
+This reads bounded local history only, does not scan for checkouts or change gate decisions, and
+cannot recover missing, unrecorded or aged-out evidence.
+
 `recurrence.nativeStartup` groups positively closed observations for the two reviewed native
 closeout parent cases, independently of Jest case and command history. A repeated row requires two
 different failed full-gate runs at the same observed startup boundary. The optional record is

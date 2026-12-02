@@ -17,6 +17,9 @@ runtime evidence belong in the [Keeper AI tracker](../projects/project-keeper-ai
 - Recovering a stale displayed report is a manual, current-scope read of the latest saved report.
   It never retries preparation, generates a report, changes provider configuration or contacts
   an AI provider. A confirmed completed read is distinct from retaining an older snapshot after failure.
+  While either reload control is checking the saved report, Prepare review waits for that read to
+  settle. The keeper must choose Prepare review again to use the snapshot now displayed.
+  A background check on return to Reports does not block preparing the snapshot already displayed.
 - The eleven Include sections switches sit in one native disclosure, closed initially. A selected
   count reflects restored per-enclosure preferences and edits. Closing does not deselect sections;
   opening or closing makes no request or storage write. All-off remains a valid existing selection.

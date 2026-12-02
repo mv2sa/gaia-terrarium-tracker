@@ -17,6 +17,14 @@ pre-push: only verified exact full-gate success can be reused. Run it before the
 practical; `--force` reruns, while identical-tree commits alone do not invalidate evidence. See
 [validation evidence](validation-evidence.md) for toolset preparation, bound Python imports and evidence limits.
 
+## Before reserving full CI
+
+For markup documentation, run pinned stock `npm run lint:md`; for retained-name edits, run
+`npm run check:evergreen-rename`. Record each command and result against the exact candidate tree,
+verified comparison base and toolset; rerun after drift. Missing tools or failures are not readiness.
+These checks are preflight, not acceptance, and do not weaken the full gate. Track first-attempt
+success as a future measurement, not an achieved metric.
+
 ## Budget real time for commit and push
 
 Local commit checks are cheap and staged-aware: whitespace, project docs, design review and baseline

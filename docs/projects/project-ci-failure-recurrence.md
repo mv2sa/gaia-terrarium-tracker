@@ -2,9 +2,9 @@
 project: "CI Failure Recurrence"
 description: "Bounded local evidence and coordinator response for recurring full-gate failures."
 status: "active"
-current: "A deterministic #1140 fixture blocker is fixed in isolation and independently verified by 97 focused tests; source review is in progress."
-next: "Complete review, qualify the exact integrated candidate in serialized native and full gates, then use reviewed source delivery. Keep #1140 open."
-updated: "2026-11-29"
+current: "#1146 and #1159 merged; combined scoped source guidance and flakiness inspection await acceptance."
+next: "Review and qualify the exact combined source candidate; investigate unresolved incidents separately. Keep #1140, #1144 and #1145 open."
+updated: "2026-12-01"
 availability: "not-applicable"
 availability_note: "Contributor and coordinator tooling only; no application deployment is involved."
 ---
@@ -113,3 +113,15 @@ unchanged.
 Source review is in progress. Native qualification and the stock full gate are pending on the exact
 integrated candidate, in the ordinary serialized sequence before reviewed source delivery. No merge
 or deployment has occurred; #1140 stays open.
+
+## 2026-12-01 — source follow-up
+
+Pull requests #1146 and #1159 have merged. The fixture correction above is historical, not the present delivery
+status. Historical native startup, cold-composition and Reports yield incidents remain unresolved;
+neither a shared cause nor one fix is established. The combined scoped source slice, including
+bounded preflight guidance and read-only flakiness inspection, is pending exact-candidate review
+and acceptance. First-attempt success remains a future measurement, not a completed metric.
+Issues #1140, #1144 and #1145 remain open.
+
+In this session the native push was terminal and released, and the exact owner and remote ref were
+verified read-only; a missing wrapper PID projected unknown liveness, not contrary native evidence.

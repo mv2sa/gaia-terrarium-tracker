@@ -4,8 +4,8 @@ description: "Least-intrusive public repository preparation while private develo
 status: paused
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "Offline #1122 batch 0 staged; the scanner refused with no accepted coverage. A mock-only diagnostic passed; publication remains held."
-next: "Review any new pilot separately; resolve retained-history privacy, artwork rights, and private reporting before qualifying a final public export."
+current: "Tracked Gaia mark and derivatives inventoried; exact redistribution rights are open. Batch 0 accepted no scanned inputs; publication remains held."
+next: "Resolve exact asset rights, retained-history privacy, and private reporting before final export. Any new audit pilot needs separate review and approval."
 updated: "2026-11-27"
 ---
 
@@ -1309,3 +1309,45 @@ explicit resource grant.
 Issue #1122 remains open. Retained-history privacy, media and artwork rights, and a verified private
 reporting route are still outstanding. The final public export is not qualified; target staging,
 upload, publication, activation, and production work remain held.
+
+## PUB-04 tracked Gaia mark rights inventory — 2026-11-27
+
+This private source-only checkpoint covers 13 tracked paths at
+`ee84102b679502a9a645d32b393d63f80fa7361d` (tree `739938558a355af4be652fb67a0bb8813f1a4e0e`).
+It covers the active mark, favicons, and embedded copies, not every artwork or version in the
+repository. Paths sharing a blob are still listed because an eventual replacement must account for
+every copy. For an embedded mark, the blob ID identifies the containing file.
+
+| Source or derivative | Tracked paths sharing this identity | Git blob |
+| --- | --- | --- |
+| Full source and byte-identical app copy | `brand/gaia/full.svg`, `public/assets/brand/gaia-full.svg` | `6285310ca302a69875652d2db929dce956fc971e` |
+| Compact source and byte-identical app copy | `brand/gaia/compact.svg`, `public/assets/brand/gaia-compact.svg` | `99d65d9d666242eabf68264e78d10cac3b8962dc` |
+| Micro source, byte-identical app copy and SVG favicon | `brand/gaia/micro.svg`, `public/assets/brand/gaia-micro.svg`, `public/favicon.svg` | `40f9c0860d05e573f3d726afe619b4fac013ea6e` |
+| 16 px favicon rendered from micro | `public/favicon-16x16.png` | `7b7cf3bba8b60c69d7e64f73d45d82ea8cb3591c` |
+| 32 px favicon rendered from compact | `public/favicon-32x32.png` | `b49a72787365e4715aeacd5bc4f255018b7df45b` |
+| ICO containing both rendered sizes | `public/favicon.ico` | `abe0922b469381d7d899541c694b6000fecd1626` |
+| Compact mark embedded for the auth screen | `lib/generated/gaia-inline-mark.js` | `f4de604824f2ec9fabdfd889b867d913ebb292ab` |
+| Compact mark embedded in the splash fragment | `public/html/02-body-loading-splash.html` | `665c584ad44185bd5d6bdfe8ba2a4ce30322210e` |
+| Splash fragment copied into assembled HTML | `public/index.html` | `a8a62b0b6ab6e72b85dfd19100c8c99501bf4a40` |
+
+**Evidence and limits.** The pinned tree and [brand builder](../../scripts/build-brand-assets.js)
+establish which bytes are canonical here and how their derivatives are made. The
+[HTML builder](../../scripts/build-html.js) explains the assembled copy. Neither establishes
+original authorship or redistribution permission. The [November 21 checkpoint](#pub-04-verification-and-private-handoff--2026-11-21)
+records bounded Owner confirmation for scoped brand assets, but does not identify these exact blobs
+or document the grant for public redistribution, downstream reuse, or derivative copies. Required
+credit and notice terms are therefore unverified. Preserve existing attribution; do not infer a
+grant or the absence of a notice obligation from [the project notices](../../THIRD_PARTY_NOTICES.md).
+Keep original permission evidence private; record only the verified scope and a safe pointer here.
+
+**Disposition for all 13 paths: exclude the existing artwork from a proposed public candidate
+pending confirmation.** Recommend inclusion only after the Owner can tie permission and any required
+credit or notice to these exact sources, their derivatives, and the proposed distribution. If that
+cannot be established and branding is needed, propose a separately reviewed replacement for the
+family, including the README reference, generated copies, and embedded surfaces. Do not remove or
+replace anything in this private source checkpoint.
+
+Brand drafts and shape-review artwork, product screenshots, demo media, fonts, and test fixtures
+are outside this slice. No retained history, raw evidence, scanner inputs, or private reporting
+route was reviewed. #1122 stays open; neither the inventory nor a private source gate clears an
+export or lifts a publication or operational hold.

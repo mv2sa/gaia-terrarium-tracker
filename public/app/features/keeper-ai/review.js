@@ -27,6 +27,7 @@ const PRESET_HELP = Object.freeze({
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const view = ctx => ctx.state.keeperReview;
 const context = ctx => view(ctx).ports.getReportContext();
+const preparationLoading = ctx => view(ctx).preparationReload || context(ctx).latestLoading;
 const identity = value => [value.epoch, value.scopeId, value.blocked, value.demo].join('|');
 const authority = ctx => context(ctx).demo || view(ctx).ports.canUseProvider() === true;
 const allowed = ctx => authority(ctx);
@@ -214,10 +215,19 @@ export async function enterKeeperReview(ctx) {
   return request.promise;
 }
 
+export function syncKeeperPreparationControls(ctx) {
+  const v = view(ctx), prepare = node(ctx, 'keeper-prepare');
+  if (!v?.ports || !prepare) return;
+  const blocked = v.busy || Boolean(preparationLoading(ctx));
+  prepare.disabled = blocked || !canStart(ctx);
+  const reload = node(ctx, 'keeper-error').querySelector('[data-keeper-reload-report]');
+  if (reload) reload.disabled = blocked;
+}
+
 function renderSendAvailability(ctx) {
   const v = view(ctx);
   const blocked = v.busy || !canStart(ctx);
-  node(ctx, 'keeper-prepare').disabled = blocked;
+  syncKeeperPreparationControls(ctx);
   node(ctx, 'keeper-generate').disabled = blocked || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
   // `remaining` is null when the server sets no question cap; only a legacy server's explicit 0 stops follow-ups.
   node(ctx, 'keeper-send-followup').disabled = blocked || v.sendBlocked || v.remaining === 0;
@@ -301,7 +311,7 @@ async function operation(ctx, message, work, publish, action = 'prepare', questi
 }
 
 async function prepare(ctx) {
-   if (!ensureAccess(ctx) || !canStart(ctx) || !ready(ctx) || view(ctx).busy || view(ctx).preparationReload) return;
+  if (!ensureAccess(ctx) || !canStart(ctx) || !ready(ctx) || view(ctx).busy || preparationLoading(ctx)) return;
   view(ctx).snapshotNotice = '';
   renderKeeperAvailability(ctx);
   const preset = node(ctx, 'keeper-preset').value, field = node(ctx, 'keeper-question');
@@ -419,7 +429,7 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
   root.addEventListener('input', event => { if (event.target.matches('textarea')) clearFieldValidity(event.target); }, options);
   root.addEventListener('click', event => {
     const reload = event.target.closest('[data-keeper-reload-report]');
-    if (reload) void reloadPreparationReport(ctx, reload);
+    if (reload) void reloadPreparationReport(ctx, reload, syncKeeperPreparationControls);
     if (event.target.closest('[data-keeper-read-latest]')) {
       const target = node(ctx, `keeper-answer-${view(ctx).turns - 1}`);
       if (target) { target.focus({ preventScroll: true }); revealReviewFeedback(ctx, target, actionViewport(ctx, 'read')); }

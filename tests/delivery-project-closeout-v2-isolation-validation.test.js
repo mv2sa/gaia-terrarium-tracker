@@ -1,8 +1,11 @@
 'use strict';
 
 const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
 const isolation = require('./helpers/delivery-project-closeout-v2-isolation');
 const { runStage, safeFailureEvidence } = require('./helpers/delivery-project-closeout-v2-isolation-validation');
+const { waitForChildClose } = require('./helpers/delivery-waits');
 
 const scenarioId = 'public-cli-hook';
 const sourcePath = path.join(path.resolve(__dirname, '..'), isolation.SOURCE_RELATIVE);
@@ -33,6 +36,147 @@ function classificationOf(action) {
 }
 
 describe('owned-result validation diagnostics', () => {
+  test('best-effort diagnostic survives a closed stderr peer', async () => {
+    const helper = require.resolve('./helpers/best-effort-ci-diagnostic');
+    const child = spawn(process.execPath, ['-e', `
+      const { writeBestEffortDiagnostic } = require(process.argv[1]);
+      process.on('message', () => {
+        writeBestEffortDiagnostic('source-identity-detail: recapture-refused\\n');
+        process.send('continued', () => process.disconnect());
+      });
+      process.send('ready');
+    `, helper], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } });
+    const messages = [];
+    const closed = new Promise(resolve => child.once('close', resolve));
+    try {
+      const observedClose = waitForChildClose(child, { timeoutMs: 3000, message: 'Synthetic diagnostic child did not settle.' });
+      const triggerFailure = new Promise((_, reject) => {
+        child.on('message', message => {
+          messages.push(message);
+          if (message === 'ready') {
+            child.stderr.once('close', () => child.send('emit', error => {
+              if (error) reject(new Error('Synthetic diagnostic trigger was not sent.'));
+            }));
+            child.stderr.destroy();
+          }
+        });
+      });
+      const result = await Promise.race([observedClose, triggerFailure]);
+      expect(result).toEqual({ code: 0, signal: null });
+      expect(messages).toEqual(['ready', 'continued']);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
+    }
+  });
+
+  function syntheticSourceState(events) {
+    const sourceRoot = path.join(__dirname, 'synthetic-source');
+    const syntheticPath = path.join(sourceRoot, isolation.SOURCE_RELATIVE);
+    const bytes = Buffer.from('synthetic source bytes');
+    const testSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    const identity = { candidateTree: 'a'.repeat(40), sourceDigest: 'b'.repeat(64),
+      entries: [{ path: isolation.SOURCE_RELATIVE, sha256: testSha256 }] };
+    const summary = jestSummary();
+    summary.testResults[0].name = syntheticPath;
+    const state = qualifiedResultState(events, JSON.stringify(summary));
+    Object.assign(state, {
+      sourceRoot, source: { sourceIdentity: { candidateTree: identity.candidateTree, sourceDigest: identity.sourceDigest } },
+      admission: { sourcePath: syntheticPath, testSha256 }, child: { pid: 1234 },
+      masks: [
+        { name: 'public-set-077', pid: 1234, oldMask: '022', newMask: '077', monotonicNs: '1' },
+        { name: 'public-restore-original', pid: 1234, oldMask: '077', newMask: '022', monotonicNs: '2' }
+      ],
+      phases: ['childstartup', 'fixture', 'publicvalidation', 'Husky', 'transport-review', 'closing']
+        .map((phase, index) => ({ phase, monotonicNs: String(index + 1) })),
+      coverageEnabled: false
+    });
+    const checkPath = value => {
+      if (value !== syntheticPath) throw new Error('Unexpected synthetic path.');
+    };
+    const fsImpl = {
+      lstatSync: value => { checkPath(value); return { isFile: () => true, isSymbolicLink: () => false }; },
+      realpathSync: value => { checkPath(value); return value; },
+      readFileSync: value => { checkPath(value); return bytes; }
+    };
+    const sourceIdentityImpl = jest.fn(value => {
+      expect(value).toBe(sourceRoot);
+      return identity;
+    });
+    return { state, identity, deps: { fsImpl, sourceIdentityImpl } };
+  }
+
+  test('stable synthetic identity reaches the result boundary without coverage', async () => {
+    const events = [], { state, deps } = syntheticSourceState(events);
+    deps.sourceIdentityDiagnosticImpl = jest.fn();
+    const result = await isolation.validateOwnedResultForTest(state, deps, { hardExpired: () => false });
+    expect(deps.sourceIdentityImpl).toHaveBeenCalledTimes(1);
+    expect(deps.sourceIdentityDiagnosticImpl).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ report: { status: 'passed' }, coverage: { mergedFiles: 0 } });
+    expect(events).toEqual([expect.objectContaining({ kind: 'result-boundary' })]);
+    expect(state.validationFailure).toBeUndefined();
+  });
+
+  test.each(['candidateTree', 'sourceDigest', 'testSha256', 'recapture refusal'])(
+    'synthetic %s fails closed at source identity without coverage success', async member => {
+      const events = [], { state, deps } = syntheticSourceState(events);
+      const sentinel = 'PRIVATE_RECAPTURE_SENTINEL:/synthetic/private';
+      const diagnostic = jest.fn();
+      deps.sourceIdentityDiagnosticImpl = diagnostic;
+      const coverageCheck = jest.fn();
+      state.coverageEnabled = true;
+      state.expectedCoverage = { assertCurrent: coverageCheck };
+      if (member === 'testSha256') state.admission.testSha256 = 'c'.repeat(64);
+      else if (member === 'recapture refusal') deps.sourceIdentityImpl.mockImplementation(() => { throw new Error(sentinel); });
+      else state.source.sourceIdentity[member] = 'c'.repeat(member === 'candidateTree' ? 40 : 64);
+      await expect(isolation.validateOwnedResultForTest(state, deps, { hardExpired: () => false })).rejects.toThrow();
+      expect(deps.sourceIdentityImpl).toHaveBeenCalledTimes(1);
+      const labels = { candidateTree: 'tree-mismatch', sourceDigest: 'source-digest-mismatch',
+        testSha256: 'test-sha-mismatch', 'recapture refusal': 'recapture-refused' };
+      expect(diagnostic).toHaveBeenCalledTimes(1);
+      expect(diagnostic).toHaveBeenCalledWith(`source-identity-detail: ${labels[member]}\n`);
+      expect(coverageCheck).not.toHaveBeenCalled();
+      expect(isolation.safeEvidenceForTest(state).validationFailure)
+        .toEqual({ stage: 'source-identity', classification: 'source-identity' });
+      expect(events).toEqual([expect.objectContaining({ kind: 'validation-failure',
+        stage: 'source-identity', classification: 'source-identity' })]);
+      expect(JSON.stringify({ evidence: isolation.safeEvidenceForTest(state), events, diagnostic: diagnostic.mock.calls }))
+        .not.toContain(sentinel);
+      expect(events.some(event => event.kind === 'coverage-boundary' || event.kind === 'result-boundary')).toBe(false);
+    }
+  );
+
+  test('a throwing diagnostic cannot replace a recapture refusal or qualify coverage', async () => {
+    const events = [], { state, deps } = syntheticSourceState(events);
+    const original = new Error('PRIVATE_RECAPTURE_SENTINEL:/synthetic/private');
+    deps.sourceIdentityImpl.mockImplementation(() => { throw original; });
+    deps.sourceIdentityDiagnosticImpl = jest.fn(() => { throw new Error('PRIVATE_LOGGER_SENTINEL'); });
+    const coverageCheck = jest.fn();
+    state.coverageEnabled = true;
+    state.expectedCoverage = { assertCurrent: coverageCheck };
+    await expect(isolation.validateOwnedResultForTest(state, deps, { hardExpired: () => false })).rejects.toBe(original);
+    expect(deps.sourceIdentityDiagnosticImpl).toHaveBeenCalledWith('source-identity-detail: recapture-refused\n');
+    expect(coverageCheck).not.toHaveBeenCalled();
+    expect(isolation.safeEvidenceForTest(state).validationFailure)
+      .toEqual({ stage: 'source-identity', classification: 'source-identity' });
+    expect(events).toEqual([expect.objectContaining({ kind: 'validation-failure',
+      stage: 'source-identity', classification: 'source-identity' })]);
+    expect(JSON.stringify({ evidence: isolation.safeEvidenceForTest(state), events })).not.toContain('PRIVATE_');
+  });
+
+  test('a throwing diagnostic cannot replace the mismatch error', async () => {
+    const events = [], { state, deps } = syntheticSourceState(events);
+    state.source.sourceIdentity.candidateTree = 'c'.repeat(40);
+    deps.sourceIdentityDiagnosticImpl = jest.fn(() => { throw new Error('PRIVATE_LOGGER_SENTINEL'); });
+    await expect(isolation.validateOwnedResultForTest(state, deps, { hardExpired: () => false }))
+      .rejects.toThrow('Owned candidate source identity changed.');
+    expect(deps.sourceIdentityDiagnosticImpl).toHaveBeenCalledWith('source-identity-detail: tree-mismatch\n');
+    expect(isolation.safeEvidenceForTest(state).validationFailure)
+      .toEqual({ stage: 'source-identity', classification: 'source-identity' });
+    expect(JSON.stringify({ evidence: isolation.safeEvidenceForTest(state), events })).not.toContain('PRIVATE_');
+    expect(events.some(event => event.kind === 'coverage-boundary' || event.kind === 'result-boundary')).toBe(false);
+  });
+
   test('distinguishes bounded framing and summary failures with fixed classifications', () => {
     const valid = JSON.stringify(jestSummary());
     const cases = [

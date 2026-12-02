@@ -4,9 +4,9 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: active
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "Azure AI Foundry, OpenCode Zen, and OpenRouter are focused-verified for Reports; independent review and Owner preview approval passed."
-next: "Run the exact local gate through the CI queue coordinator. Keep new-provider Care, #1049 live acceptance, and deployment held."
-updated: "2026-11-26"
+current: "Hosted Reports providers are source-merged in #1139; the separate offline Reports reload/prepare correction is focused-verified."
+next: "Keep #1049 open for separate Owner acceptance. New-provider Care, live qualification, and deployment remain held."
+updated: "2026-11-27"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -6081,3 +6081,16 @@ reader/writer, and browser setup at 320, 390, and 1280 px. Independent backend a
 approved after corrections. The Owner approved the synthetic Settings preview and CI handoff;
 only the six affected Keeper screenshots were updated. Mocked success is not live provider
 qualification. The exact candidate still requires the coordinated full gate.
+
+## Saved Reports reload / Prepare race — source-only follow-up (#1049, 2026-11-27)
+
+The original action-local stale-report recovery remains in place. A synthetic browser reproduced
+a distinct race on `ee84102b`: a second Prepare during the main Reports reload sent the old save
+time and prevented the fresh response from publishing. The same test passes with Prepare and
+inline reload blocked by the current read. A deliberate subsequent Prepare uses the newly
+displayed snapshot and unchanged question, preset, and notes choice. The focused run passes four
+browser cases and 155 frontend cases, including exact download retention on failure and late
+scope settlement. No automatic prepare, report generation, or provider request is introduced.
+
+This slice requires independent review and exact coordinated source acceptance. It does not
+close #1049, qualify live Care, authorize deployment, or change the separately held C12 queue item.

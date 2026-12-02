@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const { waitForChildClose } = require('./helpers/delivery-waits');
+const { writeBestEffortDiagnostic } = require('./helpers/best-effort-ci-diagnostic');
 const { validateProjectCloseoutCandidate, verifyProjectCloseoutAcceptance, observeProjectCloseoutForRecovery, MAX_PROJECT_CLOSEOUT_LIFETIME_MS } =
   require('../scripts/delivery/project-closeout-acceptance');
 const { gitEnvironment } = require('../scripts/delivery/admin-acceptance-private');
@@ -180,9 +181,15 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
 
   describe('independent evidence runs on an immutable native anchor', () => {
     let sharedFixture, candidateCommit, first, firstEvidence, rootReceiptBefore;
+    let timingStart = process.hrtime.bigint();
+    const phase = name => {
+      writeBestEffortDiagnostic(`ACCEPTANCE_PHASE ${name} ${Number(process.hrtime.bigint() - timingStart) / 1e6}ms\n`);
+    };
     beforeAll(async () => {
       sharedFixtureMode = true;
+      phase('fixture-create-start');
       sharedFixture = await createProjectCloseoutFixture({ sourceRoot: fixtureSourceRoot, sourceFiles: fixtureSourceFiles });
+      phase('fixture-create-done');
       candidateCommit = sharedFixture.commitCloseout();
       rootReceiptBefore = fs.readFileSync(sharedFixture.rootReceiptPath);
     });
@@ -228,6 +235,8 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
     });
 
     test('a repeated and refreshed documentation run issues distinct evidence without rerunning the application gate', async () => {
+      timingStart = process.hrtime.bigint();
+      phase('original-verification-start');
       const store = createProjectCloseoutStore({ commonDir: sharedFixture.commonDir });
       const originalEvidence = firstEvidence;
       const originalCandidate = sharedFixture.captureCandidate();
@@ -244,6 +253,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
       expect(() => verifyProjectCloseoutAcceptance({ ...verifyOptions,
         bootIdImpl: () => crypto.randomUUID() })).toThrow(/different system boot/);
 
+      phase('git-advance-start');
       const advancedBase = sharedFixture.git(['commit-tree', sharedFixture.sourceTree, '-p', sharedFixture.sourceCommit,
         '-m', 'fixture base advance']);
       sharedFixture.git(['update-ref', 'refs/remotes/origin/master', advancedBase]);
@@ -251,7 +261,9 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
         .toThrow(/candidate differs from the exact project closeout v2 evidence/);
       sharedFixture.git(['checkout', '-B', 'master', advancedBase]);
       candidateCommit = sharedFixture.commitCloseout();
+      phase('refresh-validation-start');
       const refreshed = await validateFixture(sharedFixture, { boot: first.boot, nowValue: first.nowValue + 1 });
+      phase('refresh-validation-done');
       const evidence = store.readEvidence(refreshed.evidenceId);
       const candidate = sharedFixture.captureCandidate();
       expect(evidence.comparisonBase).toBe(advancedBase);
@@ -261,6 +273,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
       expect(evidence.qualificationId).toBe(firstEvidence.qualificationId);
       expect(store.readEvidence(firstEvidence.evidenceId).validationRunId).not.toBe(evidence.validationRunId);
 
+      phase('forged-refusal-start');
       const verifyOptionsAfterRefresh = { ...verifyOptions, candidate, evidenceId: refreshed.evidenceId,
         now: () => refreshed.nowValue };
       const qualification = store.readQualification(evidence.qualificationId);
@@ -276,6 +289,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
       expect(() => verifyProjectCloseoutAcceptance({ ...verifyOptionsAfterRefresh, evidenceId: forgedEvidence.evidenceId }))
         .toThrow(/Registered historical checker qualification source is unavailable/);
 
+      phase('review-verification-start');
       const reviewDirectory = path.join(sharedFixture.rootDir, 'review-reuse');
       fs.mkdirSync(reviewDirectory, { mode: 0o700 });
       const artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve',
@@ -300,6 +314,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
         '-m', 'same tree new head']);
       expect(() => verifyLocalReview({ disk: fs, review, pin: { ...pin, head: reusedHead }, accepted: acceptedIdentity,
         ack, author: artifact.authorIdentity, uid: process.getuid() })).toThrow();
+      phase('finish');
     }, REPEATED_SOURCE_PROOF_TEST_BUDGET_MS);
   });
 

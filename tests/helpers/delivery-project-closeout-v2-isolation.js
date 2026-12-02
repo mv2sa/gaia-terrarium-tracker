@@ -2,6 +2,7 @@
 
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { spawn } = require('child_process');
+const { writeBestEffortDiagnostic } = require('./best-effort-ci-diagnostic');
 const { snapshotFixtureDirectory } = require('./local-ci-snapshot-fixture');
 const {
   ADMISSION_ENV, ADMISSION_FILE, CACHE_DIRECTORY, CAPTURED_EXEC_PATH, COVERAGE_DIRECTORY, ELIGIBLE_FILE,
@@ -632,13 +633,32 @@ async function validateOwnedResult(state, deps, deadline) {
     validatePhaseWitness(state.scenarioId, state.phases);
   });
   const actual = checked('source-identity', 'source-identity', () => {
-    const source = captureSourceIdentity(state.sourceRoot, {
-      sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity,
-      fsImpl: deps.fsImpl || fs
-    });
-    if (source.sourceIdentity.candidateTree !== state.source.sourceIdentity.candidateTree ||
-        source.sourceIdentity.sourceDigest !== state.source.sourceIdentity.sourceDigest ||
-        source.testSha256 !== state.admission.testSha256) throw new Error('Owned candidate source identity changed.');
+    const diagnostic = label => {
+      try { (deps.sourceIdentityDiagnosticImpl || writeBestEffortDiagnostic)(`source-identity-detail: ${label}\n`); }
+      catch (_) { /* Diagnostic failure cannot replace the validation failure. */ }
+    };
+    let source;
+    try {
+      source = captureSourceIdentity(state.sourceRoot, {
+        sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity,
+        fsImpl: deps.fsImpl || fs
+      });
+    } catch (error) {
+      diagnostic('recapture-refused');
+      throw error;
+    }
+    if (source.sourceIdentity.candidateTree !== state.source.sourceIdentity.candidateTree) {
+      diagnostic('tree-mismatch');
+      throw new Error('Owned candidate source identity changed.');
+    }
+    if (source.sourceIdentity.sourceDigest !== state.source.sourceIdentity.sourceDigest) {
+      diagnostic('source-digest-mismatch');
+      throw new Error('Owned candidate source identity changed.');
+    }
+    if (source.testSha256 !== state.admission.testSha256) {
+      diagnostic('test-sha-mismatch');
+      throw new Error('Owned candidate source identity changed.');
+    }
     return source;
   });
   let coverage = { mergedFiles: 0 };
