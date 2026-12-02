@@ -4,9 +4,9 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: active
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "Hosted Reports providers are source-merged in #1139; the separate offline Reports reload/prepare correction is focused-verified."
+current: "Offline Reports reload and Prepare fixes are source-merged in #1165. KA-00/KA-01 adds deterministic climate drift and unexpected rapid changes."
 next: "Keep #1049 open for separate Owner acceptance. New-provider Care, live qualification, and deployment remain held."
-updated: "2026-11-27"
+updated: "2026-12-01"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -6094,3 +6094,26 @@ scope settlement. No automatic prepare, report generation, or provider request i
 
 This slice requires independent review and exact coordinated source acceptance. It does not
 close #1049, qualify live Care, authorize deployment, or change the separately held C12 queue item.
+
+## Deterministic rapid changes in Reports — 2026-12-01
+
+This KA-00/KA-01 follow-up calculates temperature and relative-humidity rises and drops from the
+same selected-period canonical report series. It works with Keeper AI disabled. The report and its
+Markdown cite the measured endpoints, signed change, elapsed time, contributing readings and
+evaluated coverage. The [Reports contract](../features/reports-workspace.md#rapid-changes) records
+the review thresholds, cadence, continuity, and selection rules.
+
+Synthetic verification compares gradual and rapid series with the same extrema, exercises the
+standard 15-minute saved cadence and missing samples, and checks gap, probe, calibration, and exact
+period boundaries. It exercises saved snapshot and Markdown parity, empty history, Fahrenheit
+display, and retained downloads from older snapshots. Keeper AI review can consume this evidence in
+a later milestone. Field calibration can inform future Project Buzz notification work. The
+separate offline Reports effort (#1049) owns acquisition behavior.
+
+### Drift and unexpected rapid changes
+
+The Owner prioritized long-term temperature and humidity drift with currently saved target context.
+Rapid findings now require a materially larger swing than comparable prior measurements. A recorded
+schedule edit limits comparisons to readings collected after that edit. Target excursions
+retain their existing reporting rules. Synthetic verification covers 30 and 90 days of gradual
+drift, routine misting, a larger response, a calibration boundary and a recorded schedule edit.

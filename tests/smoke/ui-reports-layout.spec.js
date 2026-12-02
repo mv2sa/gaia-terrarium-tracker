@@ -1,5 +1,6 @@
 const { expect, test } = require('./smoke-server-fixture');
 const { enclosure, secondEnclosure, fixture, report, snapshot, expectReadableReportsLayout } = require('./helpers/reports-fixture');
+const { RAPID_CHANGE_CRITERIA } = require('../../lib/sensor-report-rapid-changes');
 
 async function expectNoEstimate(page) {
   await expect(page.locator('#reports-generation-help')).toHaveCount(0);
@@ -116,6 +117,47 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['tablet', 768
     expect(state.errors).toEqual([]);
   });
 }
+
+test('drift and unexpected rapid changes fit a narrow enlarged-text report', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const state = await fixture(page, { saved: true });
+  const data = report(enclosure);
+  const startMs = Date.parse('2026-06-11T00:00:00Z');
+  const eventMs = Date.parse('2026-06-25T00:00:00Z');
+  Object.assign(data.period, { timeframe: 30, startMs, endMs: Date.parse(data.period.instantIso) });
+  data.telemetry.details.rapid_changes = {
+    contract_version: 'report-rapid-changes-v2', criteria: RAPID_CHANGE_CRITERIA,
+    probes: [{ series_id: 'west-rack', name: 'West canopy probe', recorded_label: 'west-rack', metrics: {
+      temp_c: { status: 'detected', evaluated_ms: 1_800_000, candidate_count: 1, compared_count: 1, changes: [{
+        start_ms: eventMs, end_ms: eventMs + 1_800_000, start_value: 20, end_value: 24,
+        delta: 4, elapsed_ms: 1_800_000, reading_count: 3, baseline_days: 12, baseline_upper: 1
+      }], drift: [{ phase: 'day', status: 'available', target: { min: 22, max: 28 }, from: 23, to: 25,
+        expected_days: 9, early_days: 9, late_days: 8, early_start: '2026-06-11', early_end: '2026-06-19',
+        late_start: '2026-07-01', late_end: '2026-07-09' }] },
+      humidity_pct: { status: 'insufficient_evidence', evaluated_ms: 0, changes: [], candidate_count: 0, compared_count: 0, drift: [] }
+    } }]
+  };
+  state.snapshots.set(enclosure.id, snapshot(data));
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#reports-result')).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  const drift = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Temperature and humidity drift', exact: true }) }).last();
+  await expect(drift.getByText('Currently saved target · 22 °C to 28 °C')).toBeVisible();
+  expect(await drift.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Unexpected rapid changes', exact: true }) }).last();
+  const details = panel.locator('details').filter({ hasText: '1 unexpected change' });
+  await expect(details).not.toHaveAttribute('open');
+  await expect(panel.getByText('Insufficient comparable readings.')).toBeVisible();
+  await details.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(details.getByRole('listitem')).toContainText('+4 °C over 30 min · 3 readings');
+  await expect(details.locator('time')).toHaveText(['2026-06-25T00:00:00.000Z', '2026-06-25T00:30:00.000Z']);
+  await expect(details.getByRole('listitem')).toContainText('12 comparable days');
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expectReadableReportsLayout(page);
+  expect(state.requests).toHaveLength(0);
+  expect(state.errors).toEqual([]);
+});
 
 test('Reports switches toggle independently with Space, preserve per-enclosure preferences and submit checked payloads', async ({ page }) => {
   const state = await fixture(page);

@@ -84,6 +84,10 @@ This is a separate Owner-only download, not a Data Report section or a Backup/Re
 - Supported SHT31 probes are described generically as measuring local air temperature and relative
   humidity at the probe. A keeper label such as “Bask” does not make a reading a surface or
   basking-surface measurement.
+- [Temperature and humidity drift](reports-workspace.md#temperature-and-humidity-drift) and
+  [unexpected rapid changes](reports-workspace.md#rapid-changes) are part of the Reports workspace
+  and its Markdown download. The legacy
+  `GET /api/context-dump` download retains its existing sections.
 
 ## Daily consistency evidence
 

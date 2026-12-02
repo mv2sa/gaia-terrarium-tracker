@@ -37,6 +37,49 @@ export function rangeErrors(range, installationToday) {
   return errors;
 }
 
+function validRapidChange(change, period) {
+  return object(change) && Number.isSafeInteger(change.start_ms) && Number.isSafeInteger(change.end_ms) &&
+    change.start_ms >= period.startMs && change.end_ms < period.endMs && change.elapsed_ms === change.end_ms - change.start_ms &&
+    change.elapsed_ms > 0 && [change.start_value, change.end_value, change.delta].every(Number.isFinite) &&
+    Number.isSafeInteger(change.reading_count) && change.reading_count >= 3;
+}
+
+function validDriftRow(row) {
+  return object(row) && ['day', 'night', 'all'].includes(row.phase) &&
+    [row.early_start, row.early_end, row.late_start, row.late_end].every(date => civilDateNumber(date) !== null) &&
+    [row.early_days, row.late_days, row.expected_days].every(Number.isSafeInteger) &&
+    (row.target === null || (object(row.target) && [row.target.min, row.target.max].every(bound => bound === null || Number.isFinite(bound)))) &&
+    (row.status === 'available' ? Number.isFinite(row.from) && Number.isFinite(row.to) :
+      ['insufficient_coverage', 'continuity_unavailable'].includes(row.status));
+}
+
+function validRapidMetric(value, period, contextual) {
+  if (!object(value) || !Array.isArray(value.changes) || !Number.isSafeInteger(value.evaluated_ms) ||
+      value.evaluated_ms < 0 || value.evaluated_ms > period.endMs - period.startMs) return false;
+  if (contextual && (![value.candidate_count, value.compared_count].every(Number.isSafeInteger) ||
+      value.candidate_count < value.compared_count || value.compared_count < value.changes.length ||
+      (value.candidate_count > 0 && value.evaluated_ms === 0) ||
+      !Array.isArray(value.drift) || !value.drift.every(validDriftRow) || !value.changes.every(change => object(change) &&
+        Number.isFinite(change.baseline_upper) && Number.isSafeInteger(change.baseline_days)))) return false;
+  if (value.changes.length > 0) {
+    return value.status === 'detected' && value.evaluated_ms > 0 && value.changes.every(change => validRapidChange(change, period));
+  }
+  if (contextual && value.candidate_count > 0 && value.compared_count === 0) return value.status === 'insufficient_history';
+  return value.status === (value.evaluated_ms > 0 ? 'no_qualifying_changes' : 'insufficient_evidence');
+}
+
+function validRapidChanges(value, period) {
+  const criteria = value?.criteria;
+  const metrics = ['temp_c', 'humidity_pct'];
+  return Number.isSafeInteger(period.startMs) && Number.isSafeInteger(period.endMs) &&
+    period.startMs <= period.endMs && Number.isFinite(new Date(period.startMs).valueOf()) && Number.isFinite(new Date(period.endMs).valueOf()) &&
+    ['report-rapid-changes-v1', 'report-rapid-changes-v2'].includes(value?.contract_version) && object(criteria) && object(criteria.thresholds) &&
+    [criteria.max_window_ms, criteria.max_gap_ms, criteria.min_readings, criteria.thresholds.temp_c, criteria.thresholds.humidity_pct]
+      .every(n => Number.isFinite(n) && n > 0) && Array.isArray(value.probes) && value.probes.every(probe =>
+      object(probe) && [probe.series_id, probe.name, probe.recorded_label].every(label => typeof label === 'string' && label.trim()) &&
+      object(probe.metrics) && metrics.every(metric => validRapidMetric(probe.metrics[metric], period, value.contract_version === 'report-rapid-changes-v2')));
+}
+
 export function validateReport(data, scopeId) {
   const period = data?.period;
   if (data?.contract_version !== 'keeper-report-v1' || !object(data.scope)
@@ -63,6 +106,8 @@ export function validateReport(data, scopeId) {
     || !Array.isArray(data.telemetry.summary.windows) || !object(data.telemetry.details))) {
     throw new Error('REPORT_RESPONSE_INVALID');
   }
+  const rapidChanges = data.telemetry?.details.rapid_changes;
+  if (rapidChanges !== undefined && !validRapidChanges(rapidChanges, period)) throw new Error('REPORT_RESPONSE_INVALID');
   // Legacy absence is supported. A malformed present DTO rejects the whole report so its
   // structured presentation and exact Markdown cannot publish inconsistent evidence.
   if (data.changes != null && !validChanges(data.changes)) throw new Error('REPORT_RESPONSE_INVALID');

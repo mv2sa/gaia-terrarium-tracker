@@ -2,6 +2,7 @@ import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
 import { fieldLabel, formatEvidenceValue, SECTION_STATES, summaryWindows } from './view-model.js';
 import { targetsSummary } from './targets.js';
 import { changesSummary } from './changes.js';
+import { appendRapidChangesSummary } from './rapid-changes.js';
 
 const e = escapeHtml;
 const attr = escapeAttr;
@@ -61,7 +62,11 @@ export function renderReport(ctx, report, snapshot) {
     : 'Demo report · synthetic evidence. Not saved.';
   doc.getElementById('reports-metadata').insertAdjacentHTML('afterbegin', `<p class="reports-snapshot-label evidence-meta">${e(saved)}</p>`);
   const sensors = report.sections.find(section => section.key === 'sensors');
-  doc.getElementById('reports-summary').innerHTML = (sensors.state !== 'not_included' ? climateSummary(report.telemetry, unit, sensors) : '') + targetsSummary(report) + changesSummary(report);
+  const summary = doc.getElementById('reports-summary');
+  const showSensors = sensors.state !== 'not_included';
+  summary.innerHTML = showSensors ? climateSummary(report.telemetry, unit, sensors) : '';
+  if (showSensors) appendRapidChangesSummary(summary, report);
+  summary.insertAdjacentHTML('beforeend', targetsSummary(report) + changesSummary(report));
   doc.getElementById('reports-result').hidden = false;
   doc.getElementById('btn-download-report').disabled = false;
 }

@@ -101,6 +101,9 @@ describe('Sensor Report Daily Evidence Helpers', () => {
       });
       expect(pre.available).toBe(true);
       expect(pre.intervals).toEqual([expect.objectContaining({ start_ms: 0, end_ms: 1500 })]);
+      expect(expandMainLightsSchedule({
+        schedule: [{ start_ms: 0, end_ms: 1000 }, null], timezone: 'UTC', startMs: 0, endMs: 2000
+      })).toEqual({ available: false, reason: 'invalid_schedule', intervals: [] });
 
       const invalidWin = expandMainLightsSchedule({ schedule: [], timezone: 'UTC', startMs: NaN, endMs: 1000 });
       expect(invalidWin.available).toBe(false);

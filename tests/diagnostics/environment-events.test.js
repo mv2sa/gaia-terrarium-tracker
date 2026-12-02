@@ -3,6 +3,34 @@
 const { sensor, behavior, diag, trends, sensorTrends, envEvents } = require('./helpers');
 
 describe('environment-events', () => {
+  test.each([
+    ['7:45 am to 8am', '07:45', '08:00'],
+    ['7 to 8pm', '19:00', '20:00'],
+    ['7pm to 8', '19:00', '20:00'],
+    ['8 AM – 8 PM', '08:00', '20:00'],
+    ['8am-20:00', '08:00', '20:00'],
+    ['23:00 to 1am', '23:00', '01:00'],
+    ['00:00 to 1pm', '00:00', '13:00'],
+    ['1pm to 00:30', '13:00', '00:30'],
+    ['12 to 1pm', '12:00', '13:00'],
+    ['12 to 1am', '00:00', '01:00'],
+    ['23:00-1:00', '23:00', '01:00'],
+    ['10am', '10:00', '']
+  ])('normalizes complete legacy schedule timing %s in strict mode', (time, start_time, end_time) => {
+    const baseline = { schedules: { mist_king: [{ time }] } };
+    const strict = envEvents.canonicalizeBaselineSchedules(baseline, { strictTiming: true });
+    expect(strict.schedules.mist_king[0]).toMatchObject({ start_time, end_time });
+    expect(strict).toEqual(envEvents.canonicalizeBaselineSchedules(baseline));
+  });
+
+  test.each(['at 10:00', '10:0', '10:00-11:00-12:00', '10:00-', '1000', '13pm', '0am', '8am-20:00pm', '24:00 to 1am', 10])(
+    'rejects malformed legacy schedule timing %s in strict mode',
+    time => {
+      const baseline = { schedules: { mist_king: [{ time, duration_minutes: 1 }] } };
+      expect(() => envEvents.canonicalizeBaselineSchedules(baseline, { strictTiming: true })).toThrow(TypeError);
+    }
+  );
+
   test('range, time, duration, and entry helpers cover canonical and invalid cases', () => {
     expect(envEvents.normalizeRange()).toBe('30d');
     expect(envEvents.normalizeRange('24h')).toBe('1d');
@@ -44,6 +72,11 @@ describe('environment-events', () => {
       action: 'ON',
       max_intensity_pct: 40
     });
+    expect(envEvents.canonicalizeEntry('uvb', { start_time: '12:00', action: '0.5%' })).toMatchObject({
+      action: 'ON',
+      max_intensity_pct: 0.5
+    });
+    expect(envEvents.canonicalizeEntry('uvb', { start_time: '17:00', action: '0.0%' }).action).toBe('OFF');
     expect(envEvents.canonicalizeEntry('fan', { start_time: '08:15', end_time: '09:00', label: 'Post-rain clean' }, 1)).toMatchObject({
       action: 'run',
       max_intensity_pct: 100

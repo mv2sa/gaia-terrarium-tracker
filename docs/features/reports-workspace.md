@@ -291,3 +291,72 @@ use the absolute-temperature offset. Never serialize raw samples, producer crede
   changes recorded in this range, not proof that nothing changed. Saved edits do not establish
   equipment execution or impact. These events remain in the download, not the simplified UI.
   No history rewriting, retention expansion or AI.
+
+## Temperature and humidity drift
+
+For ranges of 30 days or more, compare each probe's early and late medians of daily supported-time
+means. Use the first and last thirds of the complete local dates, with one vote per eligible date.
+A day contributes when at least 70% of the applicable phase is covered. Each third needs at least
+five days and at least half its dates. The recorded probe and calibration must be continuous
+across the comparison. A shift between medians describes the two periods and can include a step
+change.
+
+With a usable lighting schedule, compare day with day and night with night and show the currently
+saved phase targets. With no usable phase schedule, compare full local days and omit phase targets.
+Honor the Targets section selection and keep enclosure targets off reference-zone reports.
+The schedule and targets describe the configuration at generation. The comparison may help a
+keeper decide which settings to review. Target excursion evidence retains its existing rules.
+
+## Rapid changes
+
+On-demand Reports highlight unexpectedly large rises and drops in local air temperature and relative humidity
+when **Sensors** is included. The report uses that scope's selected-period metric series from the
+existing history read. Reference-zone reports use their own probes. A scope with ordinary room
+reference comparisons evaluates its enclosure probes here. The calculation is independent of
+latest readings and Keeper AI. Saved targets remain separate from the rapid-change calculation.
+
+- Each candidate spans at most **40 elapsed minutes** and contains at least **three distinct
+  qualified readings**, including both endpoints. The endpoints must fall within the half-open
+  report interval `[startMs, endMs)`. Carry-in and end-boundary readings support other telemetry
+  calculations on their existing terms. The threshold is a magnitude of **2 °C** for temperature
+  or **10 relative-humidity percentage points**, inclusive with a `1e-9` numerical tolerance.
+- Adjacent samples require a canonical supported interval, which uses at most twice the observed
+  median cadence. Rapid changes additionally cap spacing at **20 minutes** so a missed sample
+  at the standard 15-minute saved cadence breaks the comparison. Recorded instrumentation gaps
+  split runs, including at an endpoint. Canonical cadence needs at least three positive intervals
+  and a median from one minute through two hours.
+- Evaluate each logical probe and metric separately. A comparable run requires the same recorded
+  producer and calibration revision. Changes, unknown identity, and conflicting lineage split the
+  run. Canonical exclusions still apply. An isolated rejected reading can be skipped when the
+  neighboring supported interval and recorded continuity both allow it. Only qualified readings
+  count toward evidence.
+- For each eligible end reading, compare with the lowest eligible start for a rise and highest
+  eligible start for a drop. Among equal start values use the most recent. For each direction,
+  merge candidate windows that overlap for positive elapsed time within a run. Keep the largest
+  measured change, then the shortest span and earliest match on ties. A rise and drop can overlap.
+  Findings are shown in start-time order.
+- Compare each candidate with up to 28 earlier dates in the selected interval. Require at least
+  eight comparable dates on the same recorded probe and calibration. Control windows match the
+  local endpoint times and elapsed span within five minutes and require at least three readings.
+  Choose the valid pair with the smallest total endpoint timing error, breaking ties by earlier
+  start and then earlier end. Unavailable schedule context leaves candidates unclassified.
+  The candidate and control must each fit on a single 24-hour local date. Match occurrences in
+  the window and the preceding 40 minutes using the currently saved equipment schedules. When a
+  schedule edit is recorded, both windows and the preceding context must follow the latest
+  recorded edit. Schedule timing cannot establish equipment operation or cause.
+- Highlight only swings that exceed the directional 90th percentile of those controls by at least
+  1 °C or 5 RH percentage points. The report shows the baseline bound and number of days. It
+  distinguishes candidates with insufficient comparable history from assessed changes. Evaluated
+  coverage measures the recorded time available to find rapid candidates.
+- A typical swing that crosses a saved target still belongs in the existing target excursion
+  evidence. A move can independently be both unexpected and outside target.
+
+The additive `telemetry.details.rapid_changes` field uses `report-rapid-changes-v2` for new reports.
+Each metric carries evaluated coverage, drift comparisons, the counts of rapid candidates and
+compared candidates, and the unexpected findings. The `insufficient_history` state means there
+were rapid candidates and none had enough comparable prior days. Findings include measured
+endpoints, elapsed time, signed delta, reading count, and the baseline. Temperature stays canonical in Celsius.
+Display and Markdown use the snapshot's temperature preference and UTC timestamps for rapid
+events. RH differences use percentage points. Older snapshots may contain v1 or omit the field.
+Older snapshots retain their original presentation and download. The Reports workspace opens findings by metric in a native disclosure and loads
+additional rows locally in groups of 50. Markdown lists every finding in the snapshot.
