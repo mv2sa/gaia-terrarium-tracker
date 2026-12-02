@@ -4,6 +4,37 @@ const { sensor, behavior, diag, trends, sensorTrends, envEvents } = require('./h
 
 describe('environment-events', () => {
   test.each([
+    { duration_minutes: -720, duration: '12 hours' },
+    { duration_minutes: '−720', duration: '12 hours' },
+    { duration: '-12 hours' },
+    { duration: '−12 hours' },
+    { duration_minutes: -720, duration: '-12 hours' }
+  ])('strict timing rejects negative duration input %#', row => {
+    expect(() => envEvents.canonicalizeEntry('lights', { start_time: '08:00', ...row }, 0, true)).toThrow(TypeError);
+    expect(envEvents.canonicalizeEntry('lights', { start_time: '08:00', ...row }, 0, false))
+      .toMatchObject({ start_time: '08:00', end_time: '20:00', duration_minutes: 720 });
+  });
+
+  test.each([['−0,5 hours', 300], ['-1e1 hours', 60]])('strict timing rejects partial duration %s', (duration, legacyMinutes) => {
+    expect(() => envEvents.canonicalizeEntry('lights', { start_time: '08:00', duration }, 0, true)).toThrow(TypeError);
+    expect(envEvents.parseDurationMinutes(duration)).toBe(legacyMinutes);
+  });
+
+  test('strict timing retains positive durations, blank ends and overnight transitions', () => {
+    for (const row of [
+      { start_time: '08:00', end_time: '', duration_minutes: 720 },
+      { start_time: '08:00', duration: '12 hours' }
+    ]) expect(envEvents.canonicalizeEntry('lights', row, 0, true)).toMatchObject({
+      start_time: '08:00', end_time: '20:00', duration_minutes: 720
+    });
+    expect(() => envEvents.canonicalizeEntry('lights', { start_time: '08:00', end_time: '25:00', duration_minutes: 720 }, 0, true))
+      .toThrow(TypeError);
+    const baseline = { schedules: { main_lights: [{ time: '23:00', action: 'ON' }, { time: '01:00', action: 'OFF' }] } };
+    expect(envEvents.canonicalizeBaselineSchedules(baseline, { strictTiming: true }).schedules.main_lights)
+      .toMatchObject([{ start_time: '23:00', end_time: '01:00' }]);
+  });
+
+  test.each([
     ['7:45 am to 8am', '07:45', '08:00'],
     ['7 to 8pm', '19:00', '20:00'],
     ['7pm to 8', '19:00', '20:00'],

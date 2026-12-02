@@ -45,6 +45,38 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+test('negative saved durations do not create phase targets in saved drift', async () => {
+  const { service, history } = createService(root, {
+    reportLatestStore: createReportLatestStore({ fs, path, notesDir: root }), resolveRegisteredReportScope: () => SCOPE
+  });
+  const { projectCanonicalRows } = createSensorsService({ selectedSource: 'server', logicalSeriesResolver: {
+    resolveDescriptor: () => ({ series_id: 'canopy', name: 'Canopy' })
+  } });
+  const first = Date.parse('2026-09-12T00:00:00Z');
+  const rows = Array.from({ length: 30 * 96 }, (_, i) => ({
+    observed_at_utc: new Date(first + i * 15 * MINUTE).toISOString(), event_type: 'reading',
+    label: 'canopy', producer_id: 'probe', calibration_revision_id: 'revision', raw_unit: 'C',
+    raw_value: (i % 96 >= 32 && i % 96 < 80 ? 25 : 20) + Math.floor(i / 96) / 30
+  }));
+  history.mockResolvedValue({ source: 'test-authority', terrariumHistory: projectCanonicalRows(rows, { terrariumId: SCOPE.id, format: 'v2' }) });
+  for (const timer of [
+    { start_time: '08:00', duration_minutes: -720, duration: '-12 hours' },
+    { start_time: '08:00', duration_minutes: -720, duration: '12 hours' },
+    { start_time: '08:00', duration: '-12 hours' },
+    { start_time: '08:00', duration: '−12 hours' },
+    { start_time: '08:00', duration: '−0,5 hours' },
+    { start_time: '08:00', duration: '-1e1 hours' }
+  ]) {
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ schedules: { main_lights: [timer] },
+      environment_targets: { temperature_day: { min_c: 22, max_c: 27 } } }));
+    const { body } = await service.generateLatestReport(paths, { startDate: '2026-09-12', endDate: '2026-10-11' }, SCOPE.id);
+    expect(body.status).toBe('saved');
+    expect(body.report.telemetry.details.rapid_changes.probes[0].metrics.temp_c.drift)
+      .toMatchObject([{ phase: 'all', target: null }]);
+    expect((await service.getLatestReport(paths, SCOPE.id)).report).toEqual(body.report);
+  }
+});
+
 test('short saved reports distinguish measured rapid candidates from unexpected changes', async () => {
   fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ environment_targets: {
     temperature_day: { min_c: 18, max_c: 27 }, humidity_day: { min_pct: 45, max_pct: 70 }
