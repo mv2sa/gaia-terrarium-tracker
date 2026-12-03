@@ -820,6 +820,17 @@ describe('sensors service', () => {
       expect(piClient.getJson).toHaveBeenCalledTimes(1);
     });
 
+    test('attributes a shared Pi feed to each registered scope when caching latest series', async () => {
+      const piClient = { getJson: jest.fn().mockResolvedValue({ probes: { Upper: { temp_c: 22 } } }) };
+      const service = makeSensorsService({ piClient });
+      const ids = ['fern', 'moss', 'fern'];
+      const latest = await Promise.all(ids.map(id => service.fetchLatest({ id, sensor_id: 'pi-east' }, { format: 'v2' })));
+      const series = latest.map(item => item.probe_series[0].series_id);
+      expect(series[0]).toBe(series[2]);
+      expect(series[0]).not.toBe(series[1]);
+      expect(piClient.getJson.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('/api/sensors/latest?terrarium=pi-east'));
+    });
+
     test('immediately deletes cache when latestCacheTtlMs is zero', async () => {
       const piClient = {
         getJson: jest.fn(async () => ({ timestamp: '2026-10-15T12:00:00Z' }))

@@ -765,7 +765,8 @@ test('emits Confounded Historical Data warning when schedule changes occur in wi
         path: 'schedules.mist_king',
         action: 'added',
         summary: 'Added schedules.mist_king: old'
-      }
+      },
+      { timestamp: AS_OF, category: 'schedule', summary: 'Edit at exclusive cutoff' }
     ]
   };
   const markdown = await report.buildSensorTelemetryMarkdown(
@@ -776,6 +777,7 @@ test('emits Confounded Historical Data warning when schedule changes occur in wi
   expect(markdown).toContain('1 schedule change(s) were recorded in the enclosure change log during this report window');
   expect(markdown).toContain('Changed schedules.fogger: 02:00 (30s) -&gt; 03:00 (15s)');
   expect(markdown).not.toContain('Added schedules.mist_king: old');
+  expect(markdown).not.toContain('Edit at exclusive cutoff');
 
   const { renderEventResponseMarkdown } = require('../lib/sensor-report-event-markdown');
   const fallbackMd = renderEventResponseMarkdown({

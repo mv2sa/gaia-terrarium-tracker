@@ -1,0 +1,157 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { absent, deferred, element, report, setupReportsTestContext, snapshot, teardownReportsTestContext } from './helpers/reports-test-context.js';
+
+let binding;
+afterEach(() => { if (binding) teardownReportsTestContext(binding.controller); });
+
+const node = id => element('reports-weekly-' + id);
+const savedAt = '2026-07-11T05:00:00.000Z';
+const revision = 'weekly-reference-2026-07-11-' + Date.parse(savedAt);
+const room = { id: 'room', kind: 'reference', name: 'Room reference' };
+const dates = [['current', '2026-07-04', '2026-07-10'], ['previous_week', '2026-06-27', '2026-07-03'],
+  ['previous_month', '2026-06-04', '2026-06-10'], ['previous_3_months', '2026-04-04', '2026-04-10']];
+const measured = { series_id: 'room-air', label: 'Upper <probe>', temp_c: { samples: 5, mean: 20, coverage_pct: 0.02 },
+  humidity_pct: { samples: 0, mean: null, coverage_pct: null } };
+
+function roomReport() {
+  return snapshot(report(room.id, { scope: room, temperature_unit: 'f', period: { startDate: dates[0][1], endDate: dates[0][2],
+    timezone: 'Etc/UTC', instantIso: savedAt, finalDatePartial: false }, weekly: { saturday: '2026-07-11',
+    periods: dates.map(([key, startDate, endDate], i) => ({ key, startDate, endDate,
+      probes: i < 2 ? [measured] : [], status: ['ok', 'partial', 'ok', 'unavailable'][i] })) }
+  }), { report_id: revision, saved_at: savedAt });
+}
+const history = { scope: room, revisions: [{ id: revision, saved_at: savedAt, saturday: '2026-07-11', startDate: dates[0][1], endDate: dates[0][2] }] };
+
+async function open(request) {
+  binding = setupReportsTestContext({ requestWeeklyReport: request });
+  node('history').open = true;
+  await vi.waitFor(() => expect(node('scope').options.length).toBe(3));
+  node('scope').value = 'room';
+  node('scope').dispatchEvent(new Event('change'));
+  return binding.ctx;
+}
+
+test('reference history has four dated comparisons, accessible unavailable states and its own download', async () => {
+  const request = vi.fn(async ({ scopeId, revision: selected }) => {
+    if (scopeId === 'orchard') return { scope: { id: scopeId, kind: 'enclosure' }, revisions: [] };
+    return selected ? roomReport() : history;
+  });
+  const ctx = await open(request);
+  await vi.waitFor(() => expect(node('status').textContent).toBe('Weekly report ready.'));
+  expect([...node('result').querySelectorAll('h5')].map(item => item.textContent)).toEqual(
+    ['Report week', 'Previous week', 'One month ago', 'Three months ago']);
+  expect(node('result').textContent).toContain('2026-04-04 – 2026-04-10');
+  expect(node('result').textContent).toContain('68 °F');
+  expect(node('result').textContent).toContain('<0.1% coverage');
+  expect(node('result').textContent).toContain('Upper <probe>');
+  expect(node('result').querySelector('probe')).toBeNull();
+  expect(node('result').textContent).toContain('Sensor history unavailable');
+  expect(node('result').textContent).toContain('Some retained sensor history could not be read.');
+  expect(node('result').textContent).toContain('No readings in this period');
+  node('download').click();
+  expect(HTMLAnchorElement.prototype.click.mock.instances.at(-1).download).toContain('room-reference');
+  expect(ctx.state.activeTerrarium).toBe('orchard');
+  expect(ctx.state.reportsView.snapshot).toBeFalsy();
+  expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  invalidateReports(ctx, { reason: 'tab-exit' });
+  expect(node('history').open).toBe(false);
+  expect(node('download').hidden).toBe(true);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:report');
+});
+
+test('selecting an older revision opens its exact bytes, including weeks with no configured probes', async () => {
+  const earlierAt = '2026-07-11T05:00:00.000Z';
+  const laterAt = '2026-07-11T06:00:00.000Z';
+  const newer = { ...history.revisions[0], id: 'weekly-reference-2026-07-11-' + Date.parse(laterAt), saved_at: laterAt };
+  const request = vi.fn(async ({ scopeId, revision: selected }) => {
+    if (scopeId !== room.id) return { scope: absent().scope, revisions: [] };
+    if (!selected) return { ...history, revisions: [newer, ...history.revisions] };
+    const data = roomReport();
+    if (selected === newer.id) {
+      data.saved_at = laterAt;
+      data.report_id = selected;
+      data.report.weekly.periods[0].probes = [{ ...measured, temp_c: { mean: 20, samples: 1, coverage_pct: null } }];
+    } else {
+      data.report.weekly.periods = data.report.weekly.periods.map(p => ({ ...p, probes: [], status: 'not_applicable' }));
+    }
+    return data;
+  });
+  await open(request);
+  await vi.waitFor(() => expect(node('result').textContent).toContain('1 sample · Coverage unknown'));
+  expect(node('revision').options[1].textContent).toContain(earlierAt);
+  node('revision').value = revision;
+  node('revision').dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(node('result').textContent).toContain('Sensor monitoring is not configured.'));
+  expect(node('result').querySelectorAll('h5')).toHaveLength(4);
+  expect(node('result').textContent).not.toContain('Upper <probe>');
+  node('history').open = false;
+  await vi.waitFor(() => expect(node('download').hidden).toBe(true));
+});
+
+test('a comparison with no readings displays its recorded gap once with the period, count and timestamps', async () => {
+  const data = roomReport();
+  const first = '2026-06-06T13:14:00.000Z', last = '2026-06-07T09:00:00.000Z';
+  data.report.weekly.periods[2].coverage_gap_provenance = [{ reason: 'outbox_quota', count: 2, first_at: first, last_at: last }];
+  await open(vi.fn(async ({ scopeId, revision: selected }) => {
+    if (scopeId !== room.id) return { scope: absent().scope, revisions: [] };
+    return selected ? data : history;
+  }));
+  await vi.waitFor(() => expect(node('status').textContent).toBe('Weekly report ready.'));
+  const gaps = [...node('result').querySelectorAll('section')].find(section => section.firstElementChild?.textContent === 'Recorded instrumentation gaps');
+  expect([...gaps.querySelectorAll('li')].map(item => item.textContent)).toEqual([
+    `One month ago · outbox_quota · 2 markers · ${first} – ${last}`
+  ]);
+  expect(node('download').hidden).toBe(false);
+});
+
+test.each([
+  data => { data.report.weekly.periods.pop(); },
+  data => { data.report.period.finalDatePartial = true; },
+  data => { data.report.weekly.periods[0].probes[0].label = ''; },
+  data => { data.report.weekly.periods[0].probes[0].temp_c.coverage_pct = 101; },
+  data => { data.report.weekly.periods[1].coverage_gap_provenance = [{ reason: 'outbox_quota', count: 0 }]; },
+  data => { data.saved_at = '2026-07-11T06:00:00.000Z'; }
+])('corrupted comparisons cannot be displayed or downloaded', async corrupt => {
+  const data = JSON.parse(JSON.stringify(roomReport()));
+  corrupt(data);
+  await open(vi.fn(async ({ scopeId, revision: selected }) => {
+    if (scopeId !== room.id) return { scope: absent().scope, revisions: [] };
+    return selected ? data : history;
+  }));
+  await vi.waitFor(() => expect(node('status').textContent).toContain('could not be loaded'));
+  expect(node('result').textContent).toBe('');
+  expect(node('download').hidden).toBe(true);
+});
+
+test('a late reference response cannot repaint the next workspace or bypass an explicitly blocked scope', async () => {
+  const pending = deferred();
+  const request = vi.fn(async ({ scopeId, revision: selected }) => {
+    if (scopeId === 'orchard') return { scope: absent().scope, revisions: [] };
+    return selected ? pending.promise : history;
+  });
+  const ctx = await open(request);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ revision })));
+  ctx.state.evidenceEpoch++;
+  enterReports(ctx, { scopeId: 'unknown' });
+  pending.resolve(roomReport());
+  await Promise.resolve();
+  expect(node('result').textContent).toBe('');
+  expect(node('history').hidden).toBe(true);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+test('missing history and failed reads are distinct, and refresh recovers', async () => {
+  const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: scopeId === 'room' ? 'reference' : 'enclosure' }, revisions: [] }));
+  await open(request);
+  await vi.waitFor(() => expect(node('status').textContent).toContain('No weekly reports'));
+  request.mockResolvedValueOnce(history).mockResolvedValueOnce(snapshot(report('another')));
+  node('refresh').click();
+  await vi.waitFor(() => expect(node('status').textContent).toContain('could not be loaded'));
+  expect(node('download').hidden).toBe(true);
+  request.mockResolvedValueOnce({ ...history, failed_week: '2026-07-18' }).mockResolvedValueOnce(roomReport());
+  node('refresh').click();
+  await vi.waitFor(() => expect(node('status').textContent).toContain('ready'));
+  expect(node('failure').textContent).toContain('2026-07-18');
+  expect(node('failure').hidden).toBe(false);
+});

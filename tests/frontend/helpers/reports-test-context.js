@@ -128,7 +128,7 @@ export const snapshot = (data = report(), overrides = {}) => ({
 export const absent = (scopeId = 'orchard') => ({ contract_version: 'keeper-report-latest-v1',
   scope: { id: scopeId, kind: 'enclosure' }, status: 'absent', saved_at: null, report: null });
 
-export function setupReportsTestContext({ auth } = {}) {
+export function setupReportsTestContext({ auth, requestWeeklyReport } = {}) {
   localStorage.clear();
   document.body.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
   const ctx = {
@@ -136,6 +136,7 @@ export function setupReportsTestContext({ auth } = {}) {
     deps: {
       document,
       window,
+      requestWeeklyReport,
        requestReport: vi.fn(async () => snapshot()),
        requestLatestReport: vi.fn(async ({ scopeId }) => absent(scopeId)),
       requestReportProgress: vi.fn(async () => ({

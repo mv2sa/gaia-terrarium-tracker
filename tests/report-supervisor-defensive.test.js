@@ -142,11 +142,13 @@ describe('supervised report ownership and resource failures', () => {
       return fs.promises.open(file, ...args);
     } } };
     const instance = supervisor({ fs: injectedFs });
-    const first = instance.decodeLatestReport(request()).catch(error => error);
-    const second = instance.decodeLatestReport(request());
+    const readers = Promise.allSettled([instance.decodeLatestReport(request()), instance.decodeLatestReport(request())]);
+    expect(children).toHaveLength(1);
     children[0].complete();
-    expect((await first).code).toBe('REPORT_SAVE_FAILED');
-    const result = await second;
+    const outcomes = await readers;
+    expect(outcomes.map(reader => reader.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(outcomes.find(reader => reader.status === 'rejected').reason).toMatchObject({ code: 'REPORT_SAVE_FAILED' });
+    const result = outcomes.find(reader => reader.status === 'fulfilled').value;
     expect(fs.existsSync(result.spoolDir)).toBe(true);
     await result.releaseLease();
     expect(fs.existsSync(result.spoolDir)).toBe(false);
@@ -233,11 +235,29 @@ describe('supervised report ownership and resource failures', () => {
     await instance.stop();
   });
 
+  test.each(['inspectLatestMetadata', 'decodeLatestReport'])('weekly generation waits for memory held by %s', async command => {
+    const instance = supervisor({ availableMemory: () => 3 * 1024 ** 3 });
+    const foreground = instance[command](request());
+    const weekly = instance.generateLatestReport({ ...request(), command: 'weekly' });
+    expect(children).toHaveLength(1);
+    children[0].complete();
+    const saved = await foreground;
+    await saved.releaseLease?.();
+    expect(children).toHaveLength(2);
+    children[1].complete();
+    const prepared = await weekly;
+    await prepared.releaseLease();
+    await instance.stop();
+  });
+
   test('stopping an active generation waits for the real terminal event and runs its settlement callback', async () => {
     const instance = supervisor();
     const operation = instance.generateLatestReport(request()).catch(error => error);
+    const weekly = instance.generateLatestReport({ ...request(), command: 'weekly' }).catch(error => error);
     await instance.stop();
     expect((await operation).code).toBe('REPORT_PROCESS_CRASHED');
+    expect((await weekly).code).toBe('REPORT_RESTORE_BLOCKED');
+    expect(children).toHaveLength(1);
     expect(children[0].kill).toHaveBeenCalledWith('SIGTERM');
     expect(instance._activeJobs.size).toBe(0);
     expect(instance._scopeGenerationLocks.size).toBe(0);

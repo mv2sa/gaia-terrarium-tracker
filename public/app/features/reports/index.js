@@ -1,8 +1,10 @@
 import { requirePorts } from '../../core/ports.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
-import { REPORT_SECTION_KEYS, loadSectionPreferences, saveSectionPreferences, rangeErrors, reportFilename } from './view-model.js';
+import { REPORT_SECTION_KEYS, loadSectionPreferences, saveSectionPreferences, rangeErrors } from './view-model.js';
 import { clearResult, generateReport, workspaceKey } from './request.js';
+import { downloadReportFile } from './download.js';
+import { bindWeeklyHistory } from './weekly.js';
 import { loadLatestReport } from './latest.js';
 import { scopeReady, updateReportControls } from './state.js';
 import { cancelReportCheck, checkPendingReport } from './recovery.js';
@@ -46,6 +48,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
     status.hidden = Boolean(view.pending && !view.busy);
     return;
   }
+  view.weeklyHistory?.reset();
   cancelReportCheck(view);
   view.generation++;
   view.cancel?.();
@@ -99,6 +102,7 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.scopeBlocked = blocked;
   view.legacyScopeId = blocked ? scopeId : null;
   view.workspace = workspaceKey(ctx);
+  view.weeklyHistory?.setBlocked(blocked);
   renderScopeContext(ctx);
   restoreSections(ctx);
   if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
@@ -132,15 +136,7 @@ function dateIssues(ctx, focus = false) {
 function downloadReport(ctx) {
   const view = ctx.state.reportsView;
   if (!view.result || view.workspace !== workspaceKey(ctx) || view.ports.getActiveTabId() !== 'tab-reports') return;
-  const report = view.result;
-  const urlApi = ctx.deps.window?.URL || globalThis.URL;
-  const url = urlApi.createObjectURL(new Blob([report.markdown], { type: 'text/markdown;charset=utf-8' }));
-  const link = ctx.deps.document.createElement('a');
-  link.href = url;
-  link.download = reportFilename(report);
-  ctx.deps.document.body.append(link);
-  try { link.click(); }
-  finally { link.remove(); urlApi.revokeObjectURL(url); }
+  downloadReportFile(ctx, view.result);
   node(ctx, 'reports-status').textContent = 'Markdown download started. It contains the evidence shown in this report.';
   node(ctx, 'reports-status').hidden = false;
 }
@@ -154,6 +150,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   if (!form || signal?.aborted || view.bound) return ctx;
   view.bound = true;
   const options = signal ? { signal } : undefined;
+  view.weeklyHistory = bindWeeklyHistory(ctx, ports.requestWeeklyReport, options);
   signal?.addEventListener('abort', () => { view.bound = false; invalidateReports(ctx, { reason: 'unbind' }); }, { once: true });
   const changed = event => {
     if (!event.target.matches('input, select')) return;

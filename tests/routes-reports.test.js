@@ -464,7 +464,7 @@ test('enclosure telemetry details retain ambient reference readings from the exi
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keeper-report-room-reference-'));
   try {
     const paths = makePaths(root);
-    const ambientLatest = jest.fn(async () => ({ probes: { Room: { temp_c: 18, humidity_pct: 40 } } }));
+    const ambientLatest = jest.fn(async () => ({ timestamp: AS_OF, probes: { Room: { temp_c: 18, humidity_pct: 40 } } }));
     const { service } = createService(root, {
       getRegistryTerrariums: () => [{ id: 'ambient', role: 'reference' }],
       piClient: { getJson: ambientLatest }

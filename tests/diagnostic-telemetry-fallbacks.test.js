@@ -38,7 +38,7 @@ test('renders deterministic historical evidence when latest is unavailable', asy
   expect(first).toContain(PROBE_SAFETY_DISCLOSURE);
   expect(first).toContain(RETROSPECTIVE_SCHEDULE_DISCLOSURE);
   expect(first).toContain('| Name | Purpose / microclimate context |');
-  expect(first).toContain('Upper \\| alert');
+  expect(first).toContain('Upper \\| \\<script\\>alert\\</script\\>');
   expect(first).not.toContain('<script>');
   expect(first).toContain('### Rolling 24h');
   expect(first).toContain('- Window: 2026-08-23T17:00:00.000Z to 2026-08-24T17:00:00.000Z; anchor 2026-08-24T17:00:00.000Z; elapsed 24h');
@@ -265,12 +265,14 @@ test('falls back to Date.now() when the date factory yields an unparseable insta
 
 test('renders latest readings, computed gradient, and room-reference deltas', async () => {
   const piGetJson = jest.fn(async () => ({
+    timestamp: AS_OF,
     probes: { ambient: { temp_c: 21.0, humidity_pct: 50 } }
   }));
   const { report } = telemetryHarness({
     sensorsService: {
       fetchLatest: jest.fn(async () => ({
         contract_version: 'sensor-telemetry-v2',
+        timestamp: AS_OF,
         probe_series: [descriptor],
         readings: { upper: { temp_c: 26.5, humidity_pct: 70 } },
         computed: { vertical_temp_gradient_c: 5.5, humidity_spread_pct: 10 }
@@ -350,7 +352,7 @@ test('partitions long telemetry windows using their measured coverage and recenc
     { timeframe: 30, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF }
   );
   expect(markdown).toContain('30-local-date window');
-  expect(markdown).toContain('| Upper \\| alert | Temp °C |');
+  expect(markdown).toContain('| \\#\\#\\# Upper \\| \\<script\\>alert\\</script\\> | Temp °C |');
 });
 
 test('falls back to latest descriptors when history evidence is unavailable', async () => {
@@ -537,13 +539,13 @@ test('renders room-reference n/a values and skips missing enclosure deltas', asy
       }))
     },
     getRegistryTerrariums: () => [{ id: 'ambient', role: 'reference' }],
-    piClient: { getJson: jest.fn(async () => ({ probes: { ambient: null } })) }
+    piClient: { getJson: jest.fn(async () => ({ timestamp: AS_OF, probes: { ambient: { humidity_pct: 54 } } })) }
   });
   const markdown = await report.buildSensorTelemetryMarkdown(
     { id: 'primary', has_sensors: true },
     { timeframe: 7, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF }
   );
-  expect(markdown).toContain('**Room reference (ambient):** n/a, n/a');
+  expect(markdown).toContain('**Room reference (ambient):** n/a, 54.0% RH');
   expect(markdown).not.toContain('enclosure averages');
 
   // empty ambient -> no room reference at all

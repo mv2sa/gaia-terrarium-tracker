@@ -262,7 +262,8 @@ describe('diagnostic service extracted helpers', () => {
     await expect(service.buildSensorTelemetryMarkdown({ id: 'off', has_sensors: false })).resolves.toContain('Sensors are not enabled');
     await expect(service.buildSensorTelemetryMarkdown({ id: 'ambient', role: 'reference', has_sensors: true })).resolves.toContain('room-reference zone');
 
-    const latest = { contract_version: 'sensor-telemetry-v2', probe_series: [
+    const timestamp = deps.dateFactory().toISOString();
+    const latest = { contract_version: 'sensor-telemetry-v2', timestamp, probe_series: [
       { series_id: 'top', name: 'Top', purpose: 'Air monitoring', recorded_label: 'top', metadata_status: 'resolved' }
     ], readings: { top: { temp_c: 25, humidity_pct: 70 } } };
     const sensorsService = {
@@ -287,7 +288,7 @@ describe('diagnostic service extracted helpers', () => {
     expect(empty).toContain('No historical sensor series in the selected period');
 
     const piGet = jest.fn(async url => url.includes('ambient')
-      ? { probes: { room: { temp_c: 20, humidity_pct: 50 } } }
+      ? { timestamp, probes: { room: { temp_c: 20, humidity_pct: 50 } } }
       : null);
     deps = diagnosticDeps({ sensorsService, piClient: { getJson: piGet },
       getRegistryTerrariums: jest.fn(() => [{ id: 'ambient', role: 'reference' }]) });

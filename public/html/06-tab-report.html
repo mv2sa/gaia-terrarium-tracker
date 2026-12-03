@@ -21,8 +21,23 @@
         </div>
         <div class="tab-pane reports-workspace" id="tab-reports">
           <header class="evidence-view-heading">
-            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Review the latest saved report or generate a new one for this enclosure.</p></div>
+            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Browse weekly reports or generate a report for this enclosure.</p></div>
           </header>
+          <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
+            <summary>Weekly reports</summary>
+            <div class="reports-form reports-weekly-body">
+              <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for an enclosure or reference zone.</p>
+              <div class="reports-control-grid">
+                <div class="form-group"><label for="reports-weekly-scope">Weekly report scope</label><select id="reports-weekly-scope" class="custom-select" data-dirty-ignore="true"></select></div>
+                <div class="form-group"><label for="reports-weekly-revision">Report week</label><select id="reports-weekly-revision" class="custom-select" data-dirty-ignore="true" disabled></select></div>
+              </div>
+              <p id="reports-weekly-status" class="evidence-meta" role="status"></p>
+              <p id="reports-weekly-failure" class="reports-error" role="status" hidden></p>
+              <div class="keeper-actions"><button type="button" id="reports-weekly-refresh" class="btn secondary">Refresh history</button>
+                <button type="button" id="reports-weekly-download" class="btn secondary" hidden>Download weekly report (.md)</button></div>
+              <div id="reports-weekly-result" class="reports-summary"></div>
+            </div>
+          </details>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate data-draft-policy="ignore">
             <h3>Choose your report</h3>
             <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>

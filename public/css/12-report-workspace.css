@@ -1,4 +1,4 @@
-/* On-demand deterministic Reports. All values and disclosure rows remain readable at 320px. */
+/* Deterministic Reports. All values and disclosure rows remain readable at 320px. */
 :root {
   --reports-probe-min: 260px;
   --reports-choice-min: 150px;
@@ -69,6 +69,10 @@
 }
 
 .reports-sections-disclosure > summary:hover { background: var(--card-bg); }
+.reports-weekly-body { display: grid; gap: var(--space-3); }
+.reports-weekly-body .evidence-meta { margin: 0; }
+.reports-weekly-body dd small { display: block; }
+.reports-weekly-body .btn[hidden] { display: none; }
 .reports-sections-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-4); width: calc(100% - var(--space-5)); vertical-align: top; }
 .reports-sections-count { color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .reports-workspace #keeper-error > .btn { margin-top: var(--space-3); }

@@ -4,12 +4,94 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: active
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "Offline Reports reload and Prepare fixes are source-merged in #1165. KA-00/KA-01 adds deterministic climate drift and unexpected rapid changes."
-next: "Keep #1049 open for separate Owner acceptance. New-provider Care, live qualification, and deployment remain held."
-updated: "2026-12-01"
+current: "KA-03 weekly reports compare the prior week and one and three months ago. Scheduled runs wait for active reports and use retained readings after sensors stop."
+next: "Qualify deterministic weekly reports on the target installation. Scheduled AI enrichment remains separately planned. Keep #1049 open for Owner acceptance."
+updated: "2026-12-03"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Weekly report history and calendar comparisons (2026-12-02)
+
+The Owner resumed the deterministic portion of KA-03 and added one-month and three-month
+comparisons. The [weekly report contract](../features/weekly-reports.md) defines the complete
+local dates, separate immutable history, scoped access and reference-zone workflow. The worker
+computes historical baselines from retained readings, including those older than the 12-week
+artifact retention window. Weekly reports are independent of provider configuration.
+
+The archive is a read filter on the existing Reports collection. Its Saturday timer uses the
+application lifecycle and the same sweep as startup. The existing backup writer and authorization
+source audits continue to recognize their approved inputs.
+
+Focused synthetic evidence includes month-end and leap-year clamping, DST weeks, restart and
+overlap handling, storage failure isolation, and a real supervised V10 read of all four periods
+for both an enclosure and a reference zone. The shared sensor reader now admits a reference zone
+as the primary report scope. A cold-start smoke check reads saved weeks for both scope kinds through the
+application HTTP routes. Browser checks cover reference selection, missing history and exact Markdown
+downloads on desktop and at 320px with 200% text.
+
+Review reproduced a lost Saturday sweep during manual generation and missing historical
+comparisons after sensors were disabled. Regression tests overlap a manual job with the
+scheduled worker, verify both scope kinds and all four windows from synthetic V10 history,
+and exercise shutdown, unavailable history, and disabled live reads.
+
+Independent review reproduced six further cases. Regression coverage now exercises worker memory
+held by a saved-report reader, a delayed Saturday tick, an untyped legacy room, disabled room sensors
+beside an enabled enclosure, a real registration beginning with `demo-`, and instrumentation gaps in
+an otherwise empty historical window. The cold-start browser fixture reads all four real scopes.
+Comparison history and Markdown preserve the recorded gap reason, count and timestamps.
+
+A second review found incorrect Pi feed selection, simultaneous gap markers lost during
+timestamp grouping, an on-demand scope mismatch for the legacy room, and a missed week after
+a publisher exited with its lock held. The startup test checks distinct configured Pi feeds
+through the saved and on-demand HTTP routes. The V10 worker test checks simultaneous markers
+from two producers. A process-exit test verifies that startup retries the interrupted Saturday
+after the publication lease expires, even when another Saturday is already due.
+
+A third review identified a cycling room read presented as current, ambiguous probe labels in
+the download, a history cutoff presented as the report instant, and a private staging file left
+after a publisher exited. Regression cases cover dated room captures, literal labels across all
+four periods, a DST week with a later generation-time reading, and real process exit after the
+full artifact was staged. A concurrent sweep preserves active staging and the manual report.
+
+Review on the integrated master commit also exercised the worker's intermediate files and
+per-probe observation times. A killed publisher and a concurrent sweep now have regression
+coverage using the default spool location, separate processes and a previously saved week.
+A held manual worker verifies that a queued Saturday keeps its due date and records its actual
+generation time. The saved readings retain each probe's capture time. Comparisons reject
+physically invalid values and empty probes, and disabled scopes include the history cutoff.
+
+Review of supervised Pi and V10 reports found an exact-midnight reading in the closed week's
+rolling view. Regression coverage checks the reported sample count, last value and the final
+supported interval independently. Cache tests distinguish failed reads, damaged files, partial
+measurements and absent history after disabling sensors.
+The supervised export also tests schedule edits immediately before, at and after midnight.
+Configuration changes and schedule-response evidence use the same exclusive cutoff.
+Cache acquisition tracks faults on the selected dates for both disabled scopes and offline
+Pi fallback. Synthetic cases verify that damage on adjacent dates leaves an intact period
+readable, that recovered measurements appear in a partial sensor section, and that half an hour
+of readings remains half an hour of coverage across a 169-hour week.
+A mixed-role Pi feed verifies that reference-tagged probes remain attributable and that the
+enclosure-to-room difference uses only enclosure probes on the enclosure side. The schedule
+warning displays the eligible Friday edit in the installation timezone.
+Review also exercised weeks with only neighboring cache rows, malformed probe maps and
+conflicting measurements at the final timestamp. Regression cases check the saved sensor
+status, the surviving probe means and the last accepted sample in the rolling export.
+The supervised worker also verifies that a probe first observed at the Saturday cutoff stays
+out of the preceding week's inventory and download. Empty rows and instrumentation gaps
+retain their evidence without borrowing probe labels from neighboring weeks.
+The supervised Pi fixture uses the hub's half-open text query and mixes legacy local timestamps
+with offset-bearing records. A UTC host and a Los Angeles installation now produce the same
+Friday observations and final coverage interval across the fall clock change.
+Review found that the Pi's text query could omit an eligible Friday sample stored with a
+Saturday UTC date. The worker now reads all possible written dates for the requested instants
+from the hub and its daily cache. Regression cases cover both ends of the period, offset-based
+cache damage attribution, and the last eligible observation in the saved report.
+
+This source candidate covers deterministic generation and browsing. Scheduled provider consent,
+enrichment, saved on-demand reviews, notifications, deployment and #1049 acceptance are separate.
+KA-00/KA-01 climate drift and rapid changes, and the #1165 manual reload and Prepare fixes,
+remain recorded in their milestone entries.
 
 ## Shared delivery ownership transfer (2026-11-16)
 
@@ -5243,7 +5325,7 @@ An automated background pipeline providing regular facility oversight.
 - **Execution Schedule:** Automatically runs every Saturday at 05:00 installation-local time.
 - **Deterministic Installation Sweep:** Every configured enclosure and reference zone receives a complete
   deterministic report covering the seven complete installation-local dates preceding the run.
-- **Comparative Analysis Window:** Compiles a compact summary of the prior seven-day period for trend comparison.
+- **Comparative Analysis Windows:** Compare the report week with the preceding week and seven-date windows ending one and three calendar months before Friday.
 - **Granular AI Opt-In:** Weekly AI enrichment is disabled by default for all scopes, including newly created
   scopes. The Owner may opt in specific scopes individually (covering both enclosures and reference zones)
   via the Reports workspace.
@@ -5621,7 +5703,7 @@ To eliminate architectural debt and confusion:
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
 | KA-02 | Delivered (3.14.1; Owner retest/activation pending) | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups (ephemeral; AI Save/history held as future contract). | Independent review and all 39 integrated local commands passed in run f4900a03; merged through PR #947 as 482cffcd; release reserved in PR #948 (gate 4f9d1ce4 passed). Corrective release 3.14.1 (PR #951/b9d19432, reservation PR #952, closeout PR #953) deployed healthy under Owner-resumed rollout preserving backup topology; container parity, health, and rollback baseline verified. Owner retest of the saved key/model against v2 prompt/schema, explicit manual activation, and human acceptance remain pending; agents do not inspect private configuration. |
-| KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
+| KA-03 | In progress · deterministic source candidate | Saturday 05:00 local weekly reports, prior-week/month/three-month comparisons, and 12-week per-scope history. Per-scope AI opt-in remains planned. | Synthetic cron, DST, month-end, recovery and disk-failure tests, supervised enclosure and reference-zone history reads, and scoped UI checks. CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
 | KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
 | KA-06 | Planned | Legacy Historical analysis archive UI/route retirement, end-to-end integration hardening, security review, and documentation finalization. | Verification of dead route removal; proof of untouched raw JSONL logs; full local release gate pass (`npm run ci:all`). |

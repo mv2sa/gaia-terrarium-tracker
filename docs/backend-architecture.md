@@ -248,8 +248,8 @@ Raw camera history enumerates original frames, not inferred observation rows. De
 separate injected `demoCameraFramesForDate(tPaths, date)` adapter returning `{ path, mtime: Date }`
 without falling back to real camera roots. Uploads store originals without provider queues.
 Data Report and Reports retain deterministic telemetry; optional, default-off [Gemini review](features/keeper-ai-review.md) uses explicit requests, not the historical AI pipeline.
-Old provider, automated report-generation and analysis schedulers are retired. Sensor-history sync and demo
-workspace cleanup remain; all retained scheduled/on-demand/recovery behavior shares its helpers.
+Scheduled work includes sensor-history sync, demo cleanup and the local [weekly report sweep](features/weekly-reports.md).
+The retired provider and analysis schedulers remain historical.
 
 ## Module-load contract (tests assert this — do not break it)
 

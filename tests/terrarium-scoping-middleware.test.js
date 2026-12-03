@@ -1,6 +1,6 @@
 'use strict';
 
-const { createTerrariumScopingMiddleware } = require('../lib/middleware/terrarium-scoping');
+const { createTerrariumScopingMiddleware, REGISTERED_WEEKLY_SCOPE } = require('../lib/middleware/terrarium-scoping');
 
 const INVALID = Symbol('invalid-terrarium-id');
 
@@ -32,6 +32,47 @@ function run(middleware, req = {}, res = {}) {
 }
 
 describe('createTerrariumScopingMiddleware', () => {
+  const archiveRequest = () => ({ method: 'GET', path: '/api/reports', query: { archive: 'weekly', workspace: 'registered' } });
+  const realPaths = { terrarium: { id: 'demo-fern' }, demo: false };
+  const archiveDeps = overrides => baseDeps({
+    explicitTerrariumId: jest.fn(() => 'demo-fern'), getTerrariumPaths: jest.fn(() => realPaths), ...overrides
+  });
+
+  test.each(['GET', 'HEAD'])('reads an exact real registration for an explicitly qualified weekly %s', async method => {
+    const deps = archiveDeps();
+    const req = { ...archiveRequest(), method };
+    expect((await run(createTerrariumScopingMiddleware(deps), req)).nextCalled).toBe(true);
+    expect(req.tPaths).toBe(realPaths);
+    expect(req[REGISTERED_WEEKLY_SCOPE]).toBe(true);
+    expect(deps.resolveDemoScope).not.toHaveBeenCalled();
+  });
+
+  test.each([{ active: true }, null, { handled: true }])('a registered archive request respects the session resolver (%j)', async session => {
+    const deps = archiveDeps({ resolveActiveDemoScope: jest.fn(() => session) });
+    const req = archiveRequest();
+    const { nextCalled } = await run(createTerrariumScopingMiddleware(deps), req);
+    expect(nextCalled).toBe(!session?.handled);
+    expect(req.tPaths?.demo).toBe(session?.handled ? undefined : true);
+    expect(req[REGISTERED_WEEKLY_SCOPE]).toBeUndefined();
+    expect(deps.getTerrariumPaths).not.toHaveBeenCalled();
+  });
+
+  test('a rejected registry lookup ends the archive request before the default path resolver', async () => {
+    const deps = archiveDeps({ rejectUnresolvedTerrariumScope: jest.fn(() => true) });
+    expect((await run(createTerrariumScopingMiddleware(deps), archiveRequest())).nextCalled).toBe(false);
+    expect(deps.getTerrariumPaths).not.toHaveBeenCalled();
+  });
+
+  test.each([{ terrarium: { id: 'primary' } }, { ...realPaths, demo: true }, null])('rejects mismatched or missing real archive paths (%j)', async paths => {
+    const deps = archiveDeps({ getTerrariumPaths: jest.fn(() => paths) });
+    const req = archiveRequest();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    expect((await run(createTerrariumScopingMiddleware(deps), req, res)).nextCalled).toBe(false);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(req.tPaths).toBeUndefined();
+    expect(req[REGISTERED_WEEKLY_SCOPE]).toBeUndefined();
+  });
+
   test('resolves an explicit demo-* terrarium id through resolveDemoScope and skips the real registry entirely', async () => {
     const deps = baseDeps({ explicitTerrariumId: jest.fn(() => 'demo-arcadia') });
     const middleware = createTerrariumScopingMiddleware(deps);

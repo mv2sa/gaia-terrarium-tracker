@@ -143,5 +143,11 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
       'Reports progress is unavailable.');
   }
 
-  return { requestReport, requestLatestReport, requestReportProgress };
+  function requestWeeklyReport({ scopeId, revision, signal, registeredWorkspace }) {
+    const params = new URLSearchParams({ archive: 'weekly' });
+    if (registeredWorkspace && scopeId?.startsWith('demo-')) params.set('workspace', 'registered');
+    if (revision !== undefined) params.set('revision', revision);
+    return decodeResponse(fetch, apiPathForTerrarium, '/api/reports', scopeId, params, signal, 'Weekly reports are unavailable.');
+  }
+  return { requestReport, requestLatestReport, requestReportProgress, requestWeeklyReport };
 }

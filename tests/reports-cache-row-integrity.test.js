@@ -28,10 +28,25 @@ test('numeric timestamps and the retained timestamp aliases remain valid on opt-
   expect(result).toMatchObject({ acquisition_status: 'available', rows });
 });
 
+test.each(['readings', 'probes'])('%s distinguishes malformed measurement maps from intact empty rows', key => {
+  const row = value => ({ timestamp: valid.timestamp, [key]: value });
+  const gap = { ...row(false), instrumentation_gap: { reason: 'local_storage' } };
+  const rows = [row('corrupt map'), row(null), row([]), row({ corrupt: 'bad probe' }), row({}), row({ ...valid.probes, broken: [] }), gap];
+  const result = readSensorCacheForDates('/synthetic', ['2026-10-02'], {
+    fs: { readFileSync: () => rows.map(item => JSON.stringify(item)).join('\n') }, path, captureOutcome: true
+  });
+  expect(result).toMatchObject({ acquisition_status: 'unavailable', rows: [
+    row({}), row(valid.probes), { timestamp: valid.timestamp, instrumentation_gap: gap.instrumentation_gap }
+  ] });
+  expect(result.rows[1][key]).toEqual(valid.probes);
+});
+
 const cases = [
   ['invalid timestamp only', [{ timestamp: 'not-a-date', probes: valid.probes }], 'unavailable', 0],
   ['parseable null only', [null], 'unavailable', 0],
   ['valid plus invalid timestamp', [valid, { timestamp: 'not-a-date' }], 'unavailable', 1],
+  ['invalid map only', [{ ...valid, probes: 'corrupt map' }], 'unavailable', 0],
+  ['valid probes alongside a damaged canonical map', [{ ...valid, readings: 'corrupt map' }], 'unavailable', 1],
   ['valid timestamp outside window', [{ ...valid, timestamp: '2026-09-01T10:00:00Z' }], 'empty', 0]
 ];
 test.each(['restored', 'no-sensors', 'pi-fallback'].flatMap(mode => cases.map(entry => [mode, ...entry])))

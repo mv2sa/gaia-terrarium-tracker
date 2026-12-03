@@ -42,15 +42,14 @@ evidence, not animal-enclosure assessments; resident-only sections are explicitl
 Selected saved general keeper instructions remain enclosure context even for residentless/reference
 scopes, under the existing profiles switch. Resident-linked profiles, sheets and overrides remain
 not applicable there; retaining general instructions must not restore or guess resident context.
-Only the latest completed deterministic snapshot is persisted as described below. No primary-source
-writes, jobs, report-history retention, fleet triage or archive retirement; on-demand AI review is
-ephemeral and specified separately in [Keeper AI review](keeper-ai-review.md).
+Manual generation retains one latest snapshot. [Weekly reports](weekly-reports.md) have a separate
+per-scope history. On-demand AI review is ephemeral and specified in [Keeper AI review](keeper-ai-review.md).
 
 ## Workspace and navigation
 
 Navigation order is Overview, Timeline, Trends, Reports, Settings. `tab-reports` is new;
-the legacy `tab-report` alias still points to Overview. Reports follows only the enclosure selected
-in the header `terrarium` context; it has no independent scope or reference-zone picker. New links
+the legacy `tab-report` alias still points to Overview. Manual generation follows the enclosure selected
+in the header `terrarium` context. The separate weekly history selector includes reference zones. New links
 do not emit `reportScope`. Conflicting or unknown explicit legacy scope stays visibly blocked until
 explicitly resolved, never silently falling back to real default data. Header switching invalidates
 old work/results; Back/Forward restores header-bound scope. A configured room reference is secondary

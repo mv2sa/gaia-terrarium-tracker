@@ -70,6 +70,13 @@ test('private no-store is established before mutation guard, scope resolution, a
   expect(invalidScope.status).toBe(404);
   expect(invalidScope.headers['cache-control']).toBe('private, no-store');
 
+  const history = '/api/reports?archive=weekly&terrarium=primary';
+  const denied = await request(app).get(history).expect('Cache-Control', 'private, no-store');
+  expect([302, 401, 403]).toContain(denied.status);
+  const { body } = await request(app).get(history).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'private, no-store');
+  expect(body).toMatchObject({ scope: { id: 'primary', kind: 'enclosure' }, revisions: [] });
+  await request(app).head(history).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'private, no-store');
+  await request(app).get('/api/reports?archive=weekly&terrarium=unknown-scope').set('Cookie', ownerCookie).expect(404).expect('Cache-Control', 'private, no-store');
   const head = await request(app).head('/api/reports/latest?terrarium=primary').set('Cookie', ownerCookie);
   expect(head.status).toBe(200);
   expect(head.headers['cache-control']).toBe('private, no-store');

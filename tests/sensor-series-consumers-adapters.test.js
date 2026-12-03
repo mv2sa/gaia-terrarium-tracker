@@ -402,7 +402,7 @@ describe('sensor-series-adapters edge cases and extended behavior', () => {
       isReferenceZone: terrarium => terrarium?.id === 'ambient',
       getRegistryTerrariums: () => [{ id: 'ambient', role: 'reference' }],
       referenceZoneId: 'ambient',
-      piClient: { getJson: async () => ({ probes: { Room: { temp_c: 20, humidity_pct: 40 } } }) },
+      piClient: { getJson: async () => ({ timestamp: '2026-08-23T12:00:00Z', probes: { Room: { temp_c: 20, humidity_pct: 40 } } }) },
       sensorsService: {
         fetchLatest: jest.fn().mockResolvedValue({
           timestamp: '2026-08-23T12:00:00Z',

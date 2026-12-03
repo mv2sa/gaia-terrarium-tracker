@@ -247,7 +247,17 @@ async function expectReportsGuide(page, name) {
   else expect(rangeBounds.x).toBeLessThan(contextBounds.x);
   const switches = reports.locator('.reports-section-choices input[type="checkbox"].switch-input[role="switch"]');
   await expect(switches).toHaveCount(11);
-  const sections = reports.locator('.reports-sections-disclosure');
+  const weekly = reports.locator('#sg-weekly-history');
+  await weekly.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(weekly.getByRole('heading', { name: 'Three months ago' })).toBeVisible();
+  const gaps = weekly.getByRole('region', { name: 'Recorded instrumentation gaps' });
+  await expect(gaps.getByRole('listitem')).toContainText('One month ago · outbox_quota · 1 marker · 2026-11-03T13:00:00.000Z');
+  await expect(weekly).toContainText('93% coverage');
+  await expect(weekly).toContainText('Sensor history unavailable.');
+  await page.keyboard.press('Enter');
+  await expect(weekly).toHaveJSProperty('open', false);
+  const sections = reports.locator('#sg-reports-sections-disclosure');
   const sectionsSummary = sections.locator(':scope > summary');
   const sectionsCount = sections.locator('.reports-sections-count');
   await expect(sections).toHaveCount(1);

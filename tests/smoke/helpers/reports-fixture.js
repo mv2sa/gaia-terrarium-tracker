@@ -162,6 +162,7 @@ async function waitForCompletedLatest(state, kind, previous) {
 module.exports = {
   enclosure,
   secondEnclosure,
+  reference,
   markdown,
   snapshot,
   expectReadableReportsLayout,

@@ -100,7 +100,7 @@ function reviewFixture({ registryError = false, registryReaderError = false, reg
     if (registryError) throw Object.assign(new Error('synthetic'), { code: 'EACCES' });
     return registry;
   });
-  const piClient = { getJson: jest.fn(async () => ({ probes: { room: { temp_c: 18, humidity_pct: 79.96 } } })) };
+  const piClient = { getJson: jest.fn(async () => ({ timestamp: AS_OF, probes: { room: { temp_c: 18, humidity_pct: 79.96 } } })) };
   let service;
   let noteRead;
   const progress = [];

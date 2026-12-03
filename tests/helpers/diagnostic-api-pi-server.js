@@ -17,6 +17,13 @@ function piHistory(days, probes) {
   return rows;
 }
 
+function piLatest(terrarium) {
+  const timestamp = new Date().toISOString();
+  if (terrarium === 'ambient') return { timestamp, probes: { Room: { temp_c: 18, humidity_pct: 40 } }, computed: {} };
+  return { timestamp, heater_active: false, probes: { Upper: { temp_c: 24, humidity_pct: 60 }, Lower: { temp_c: 20, humidity_pct: 80 } },
+    computed: { vertical_temp_gradient_c: 4, humidity_spread_pct: 20 } };
+}
+
 function createDiagnosticApiPiServer(options = {}) {
   let currentFetchMode = 'ok';
   const getFetchMode = typeof options.getFetchMode === 'function' ? options.getFetchMode : () => currentFetchMode;
@@ -53,20 +60,9 @@ function createDiagnosticApiPiServer(options = {}) {
 
     if (u.pathname === '/api/sensors/latest') {
       const terr = u.searchParams.get('terrarium');
-      const data = terr === 'ambient'
-        ? { timestamp: '2026-01-10T20:00:00', probes: { Room: { temp_c: 18, humidity_pct: 40 } }, computed: {} }
-        : {
-            timestamp: '2026-01-10T20:00:00',
-            heater_active: false,
-            probes: {
-              Upper: { temp_c: 24, humidity_pct: 60 },
-              Lower: { temp_c: 20, humidity_pct: 80 }
-            },
-            computed: { vertical_temp_gradient_c: 4, humidity_spread_pct: 20 }
-          };
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(data));
+      res.end(JSON.stringify(piLatest(terr)));
       return;
     }
 
@@ -126,5 +122,6 @@ function createDiagnosticApiPiServer(options = {}) {
 
 module.exports = {
   createDiagnosticApiPiServer,
-  piHistory
+  piHistory,
+  piLatest
 };

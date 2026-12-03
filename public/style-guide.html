@@ -113,6 +113,22 @@
     <section class="style-guide-section glass-card reports-workspace" aria-labelledby="sg-reports-title">
       <h2 id="sg-reports-title">Deterministic Reports</h2>
       <p class="evidence-meta">Synthetic examples. Reports use retained records; download Markdown for the complete report.</p><p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
+      <details class="reports-sections-disclosure" id="sg-weekly-history">
+        <summary>Weekly reports</summary>
+        <div class="reports-form reports-weekly-body">
+          <div class="reports-control-grid">
+            <div class="form-group"><label for="sg-weekly-scope">Weekly report scope</label><select id="sg-weekly-scope" class="custom-select"><option>Example room reference</option></select></div>
+            <div class="form-group"><label for="sg-weekly-week">Report week</label><select id="sg-weekly-week" class="custom-select"><option>2026-11-28 – 2026-12-04</option></select></div>
+          </div>
+          <h3>Example room reference · Weekly climate comparisons</h3>
+          <p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in Etc/UTC.</p>
+          <section aria-labelledby="sg-weekly-gaps-title"><h4 id="sg-weekly-gaps-title">Recorded instrumentation gaps</h4><ul><li><strong>One month ago</strong> · outbox_quota · 1 marker · 2026-11-03T13:00:00.000Z</li></ul></section>
+          <div class="reports-probe-grid">
+            <section class="reports-probe-card" aria-labelledby="sg-weekly-current"><h5 id="sg-weekly-current">Report week</h5><p class="evidence-meta">2026-11-28 – 2026-12-04</p><dl class="reports-summary-values"><div><dt>Air temperature</dt><dd>22 °C <small class="evidence-meta">156 samples · 93% coverage</small></dd></div><div><dt>Relative humidity</dt><dd>No readings</dd></div></dl></section>
+            <section class="reports-probe-card" aria-labelledby="sg-weekly-three-months"><h5 id="sg-weekly-three-months">Three months ago</h5><p class="evidence-meta">2026-08-29 – 2026-09-04</p><p>Sensor history unavailable.</p></section>
+          </div>
+        </div>
+      </details>
       <div class="glass-card reports-form" aria-busy="false" data-draft-policy="ignore">
         <div class="reports-control-grid">
           <div class="reports-range-controls">

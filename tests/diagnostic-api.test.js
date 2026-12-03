@@ -37,7 +37,7 @@ fs.writeFileSync(path.join(process.env.NOTES_DIR, 'primary', 'config.json'), JSO
 fs.writeFileSync(path.join(process.env.NOTES_DIR, 'primary', 'enclosure_baseline.json'),
   JSON.stringify({ resident: { species: 'Example species', name: 'Primary' }, care_sheet: 'Target temp 18-25C.' }), 'utf8');
 
-const { createDiagnosticApiPiServer, piHistory } = require('./helpers/diagnostic-api-pi-server');
+const { createDiagnosticApiPiServer, piHistory, piLatest } = require('./helpers/diagnostic-api-pi-server');
 const request = require('supertest');
 
 let app;
@@ -70,10 +70,7 @@ beforeEach(() => {
     }
     if (u.includes('/api/sensors/latest')) {
       const terr = /terrarium=([^&]+)/.exec(u)[1];
-      const data = terr === 'ambient'
-        ? { timestamp: '2026-01-10T20:00:00', probes: { Room: { temp_c: 18, humidity_pct: 40 } }, computed: {} }
-        : { timestamp: '2026-01-10T20:00:00', heater_active: false, probes: { Upper: { temp_c: 24, humidity_pct: 60 }, Lower: { temp_c: 20, humidity_pct: 80 } }, computed: { vertical_temp_gradient_c: 4, humidity_spread_pct: 20 } };
-      return { ok: true, json: async () => data };
+      return { ok: true, json: async () => piLatest(terr) };
     }
     if (u.includes('/api/sensors/map')) {
       return { ok: true, json: async () => ({ probes: (opts && JSON.parse(opts.body).probes) || [] }) };

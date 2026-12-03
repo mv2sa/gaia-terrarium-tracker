@@ -126,8 +126,7 @@ describe('Visual comparison inventory and declared registry contracts', () => {
   test('browser stage commands contain zero visual comparison registrations', () => {
     const browserExclusion = validateBrowserStageExclusion(repoRoot, { registry });
     expect(browserExclusion.ok).toBe(true);
-    // Includes the Timelapse Storage recovery, Experimental Features, and Smart Plug Sync smoke specs.
-    expect(browserExclusion.activeBrowserSmokeCount).toBe(50);
+    expect(browserExclusion.activeBrowserSmokeCount).toBe(51);
   });
 });
 

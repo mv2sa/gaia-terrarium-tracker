@@ -3,6 +3,7 @@
 const {
   AS_OF,
   descriptor,
+  emptyHistory,
   hourlyHistory,
   telemetryHarness
 } = require('./helpers/diagnostic-telemetry-harness');
@@ -100,6 +101,22 @@ test('renders — coverage when every interval is blocked by barriers', async ()
     { timeframe: 7, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF }
   );
   expect(markdown).toContain('| p1 | Temp °C | 4 | — |');
+});
+
+test('mixed enclosure and reference probes retain their role without attributing a combined spread to the enclosure', async () => {
+  const latest = {
+    contract_version: 'sensor-telemetry-v2', timestamp: AS_OF,
+    probe_series: [descriptor, { series_id: 'room', name: 'Room', recorded_label: 'Room', role: 'reference' }],
+    readings: { upper: { temp_c: 26 }, room: { temp_c: 36 } }, computed: { vertical_temp_gradient_c: 10 }
+  };
+  const { report } = telemetryHarness({ sensorsService: {
+    fetchLatest: jest.fn(async () => latest),
+    loadSensorHistoryWindow: jest.fn(async () => ({ terrariumHistory: emptyHistory() }))
+  } });
+  const result = await report.buildSensorTelemetryReport({ id: 'primary', has_sensors: true }, { asOf: AS_OF });
+  expect(result.details.latest.readings.find(r => r.series_id === 'room')).toMatchObject({ temp_c: 36, role: 'reference' });
+  expect(result.markdown).toContain('reference probe');
+  expect(result.markdown).not.toContain('Cross-probe air-temperature spread:');
 });
 
 test('renders n/a for a missing computed humidity spread', async () => {
@@ -268,7 +285,7 @@ test('renders n/a without reason when reason is null or omitted', async () => {
     asOf: AS_OF
   };
   const md = await report.buildSensorTelemetryMarkdown({ id: 'primary', has_sensors: true }, options);
-  expect(md).toContain('Upper \\| alert');
+  expect(md).toContain('Upper \\| \\<script\\>alert\\</script\\>');
 
   // Direct test of custom window evidence with null reason
   const customWindowEvidence = {
@@ -365,7 +382,7 @@ test('preserves exact-end midnight successor to support preceding cadence interv
     }
   );
 
-  expect(markdown).toContain('| Upper \\| alert | Temp °C | 672 | 100.0% | 15m |');
+  expect(markdown).toContain('| \\#\\#\\# Upper \\| \\<script\\>alert\\</script\\> | Temp °C | 672 | 100.0% | 15m |');
   expect(markdown).toContain('| 0m | 0m | 0m | 0m | 0 |');
   expect(loadSensorHistoryWindow).toHaveBeenCalledWith(expect.objectContaining({ includeEndBoundary: true }));
 });

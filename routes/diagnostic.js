@@ -97,6 +97,8 @@ function createDiagnosticRouter(deps) {
       const code = error?.code;
       const known = {
         REPORT_SCOPE_REQUIRED: [400, 'An explicit valid report scope is required.'],
+        REPORT_WEEKLY_INVALID: [400, 'Invalid weekly report revision.'],
+        REPORT_WEEKLY_ABSENT: [404, 'Weekly report unavailable.'],
         REPORT_SCOPE_UNAVAILABLE: [404, 'The requested report scope is unavailable.'],
         REPORT_GENERATION_IN_PROGRESS: [409, 'A report is already being generated for this scope.'],
         REPORT_GENERATION_BUSY: [503, 'Report generation capacity is temporarily unavailable.'],
@@ -112,6 +114,15 @@ function createDiagnosticRouter(deps) {
       };
       const [status, message] = known[code] || [503, 'The latest report is unavailable.'];
       return res.status(status).json({ error: message, code: known[code] ? code : 'REPORT_LATEST_UNAVAILABLE' });
+    }
+
+    async function readWeeklyArchive(req, res) {
+      privateNoStore(res);
+      const id = explicitLatestScope(req, res);
+      if (!id) return;
+      if (req.query.archive !== 'weekly') return res.status(400).json({ code: 'REPORT_ARCHIVE_INVALID', error: 'Unknown report archive.' });
+      try { return await sendResult(res, await service.weeklyReports.get(req.tPaths, id, req.query.revision)); }
+      catch (error) { return latestFailure(res, error); }
     }
 
     router.get('/api/reports/latest', async (req, res) => {
@@ -164,6 +175,7 @@ function createDiagnosticRouter(deps) {
       return explicit;
     }
     router.get('/api/reports', async (req, res) => {
+      if (req.query.archive !== undefined) return readWeeklyArchive(req, res);
       if (!explicitReportScope(req, res)) return;
       try {
         await sendResult(res, await service.buildReport(req.tPaths, req.query));

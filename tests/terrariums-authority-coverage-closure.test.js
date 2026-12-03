@@ -38,6 +38,17 @@ test('registry payload exposes demo fallback and maps strict registry failures',
   expect(createTerrariumsService(failed).registryPayload()).toMatchObject({ status: 500, body: { code: 'REGISTRY_UNAVAILABLE' } });
 });
 
+test('the public registry identifies historical reserved reference rows without changing the stored registration', () => {
+  const registered = [{ id: 'legacy-room' }, { id: 'canopy' }];
+  const service = createTerrariumsService(deps({ loadRegistry: () => ({ terrariums: registered }),
+    isReferenceZone: item => item.id === 'legacy-room' }));
+  expect(service.registryPayload().body.terrariums).toEqual([{ id: 'legacy-room', role: 'reference' }, { id: 'canopy' }]);
+  expect(registered[0]).toEqual({ id: 'legacy-room' });
+  const unconfigured = createTerrariumsService(deps({ referenceRole: undefined,
+    loadRegistry: () => ({ terrariums: registered }), isReferenceZone: item => item.id === 'legacy-room' }));
+  expect(unconfigured.registryPayload().body.terrariums).toStrictEqual(registered);
+});
+
 test('occupied creation reads valid authority and publishes it without seeding legacy data', async () => {
   const authority = { schema_version: 1, primary_resident_id: null, resident: null, residents: [], periods: [], installation_timezone: 'UTC', provenance: { source: 'test' } };
   authority.context_epoch = contextEpoch(authority);

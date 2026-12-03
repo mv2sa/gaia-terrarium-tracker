@@ -347,7 +347,7 @@ function invalidateEvidenceViews(options = {}) {
 function invalidateLightboxMedia() { return invalidateLightboxMediaFeature(appContext); }
 
 const reportRequests = createReportRequests({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
-const { requestReport, requestLatestReport, requestReportProgress } = reportRequests;
+const { requestReport, requestLatestReport, requestReportProgress, requestWeeklyReport } = reportRequests;
 const getKeeperReportContext = () => ({ snapshot: appState.reportsView?.snapshot, scopeId: appState.activeTerrarium,
   blocked: Boolean(appState.reportsView?.scopeBlocked), demo: appState.demoModeActive,
   latestLoading: isLatestReportLoading(appContext),
@@ -523,6 +523,7 @@ Object.assign(appContext.deps, {
     requestReport,
     requestLatestReport,
     requestReportProgress,
+    requestWeeklyReport,
     syncReportsScopeToUrl,
     startOverviewLivePoll,
     stopOverviewLivePoll,
@@ -727,7 +728,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindTrendsFeature(ctx);
 
     // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
-    const reportPorts = { requestReport, requestLatestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId,
+    const reportPorts = { requestReport, requestLatestReport, requestReportProgress, requestWeeklyReport, syncReportsScopeToUrl, getActiveTabId,
       onReportSnapshot: () => keeperSnapshotChanged(ctx),
       onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx),
       onReportInvalidated: options => {

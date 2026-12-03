@@ -1,8 +1,8 @@
 # Reports execution and liveness
 
 This is the structural execution contract for the on-demand [Reports workspace](reports-workspace.md)
-and [latest snapshot](reports-latest-snapshot.md). It does not restore retired report schedulers,
-provider routing or report-history retention.
+and [latest snapshot](reports-latest-snapshot.md). [Weekly reports](weekly-reports.md) share the supervised
+compiler and publish to private, independently retained revisions.
 
 ## Observable outcome
 

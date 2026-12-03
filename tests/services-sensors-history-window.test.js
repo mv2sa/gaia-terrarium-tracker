@@ -399,7 +399,7 @@ describe('sensors service loadSensorHistoryWindow', () => {
     ]);
   });
 
-  test('report-only endpoint support acquires exact-midnight successors from Pi, restored cache, and demo cache', async () => {
+  test('Pi reports resolve recorded offsets and retain midnight coverage support in live and cached history', async () => {
     const asOf = '2026-06-20T00:00:00.000Z';
     const explicitWindow = {
       id: 'report-window', mode: 'evidence_load', range: '7d', range_days: 7, is_rolling: false,
@@ -409,9 +409,12 @@ describe('sensors service loadSensorHistoryWindow', () => {
       selected_date: '2026-06-19', civil_start_date: '2026-06-13', civil_end_date: '2026-06-19',
       intersecting_dates: ['2026-06-13', '2026-06-14', '2026-06-15', '2026-06-16', '2026-06-17', '2026-06-18', '2026-06-19']
     };
-    const endpointRow = { timestamp: asOf, probes: { Canopy: { temp_c: 25 } } };
+    const startRow = { timestamp: '2026-06-12T12:00:00-12:00', probes: { Floor: { temp_c: 20 } } };
+    const endpointRow = { timestamp: '2026-06-20T14:00:00+14:00', probes: { Canopy: { temp_c: 25 } } };
     const beforeRow = { timestamp: '2026-06-19T23:45:00.000Z', probes: { Canopy: { temp_c: 24 } } };
-    const fetchPi = jest.fn().mockResolvedValue([beforeRow, endpointRow]);
+    const afterRow = { timestamp: '2026-06-19T12:01:00-12:00', probes: { Future: { temp_c: 27 } } };
+    const fetchPi = jest.fn(async (_id, start, end) => [startRow, beforeRow, endpointRow, afterRow]
+      .filter(row => row.timestamp >= start && row.timestamp < end));
     const piService = createSensorsService(sensorDeps({ selectedSource: 'pi', trendFetchPiHistoryRange: fetchPi }));
 
     const piReport = await piService.loadSensorHistoryWindow({
@@ -421,20 +424,21 @@ describe('sensors service loadSensorHistoryWindow', () => {
       referenceZoneId: 'ambient',
       includeEndBoundary: true
     });
-    expect(piReport.terrariumHistory.rows.map(row => row.timestamp)).toEqual([beforeRow.timestamp, endpointRow.timestamp]);
-    expect(fetchPi).toHaveBeenCalledWith('pi-primary', expect.any(String), '2026-06-20T00:00:01');
+    const reportTimestamps = [startRow.timestamp, beforeRow.timestamp, endpointRow.timestamp];
+    expect(piReport.terrariumHistory.rows.map(row => row.timestamp)).toEqual(reportTimestamps);
+    expect(piReport.ambientHistory.rows.map(row => row.timestamp)).toEqual(reportTimestamps);
 
-    const piTrend = await piService.loadSensorHistoryWindow({
+    const exclusiveRead = await piService.loadSensorHistoryWindow({
       query: { as_of: asOf, range: '7d' },
       window: explicitWindow,
       tPaths: { terrarium: { id: 'primary', sensor_id: 'pi-primary', has_sensors: true } },
       referenceZoneId: 'ambient'
     });
-    expect(piTrend.terrariumHistory.rows.map(row => row.timestamp)).toEqual([beforeRow.timestamp]);
-    expect(fetchPi).toHaveBeenLastCalledWith('ambient', expect.any(String), '2026-06-20T00:00:00');
+    expect(exclusiveRead.terrariumHistory.rows.map(row => row.timestamp)).toEqual([startRow.timestamp, beforeRow.timestamp]);
 
     const restoredDir = path.join(root, 'notes', 'restored', 'sensors');
     fs.mkdirSync(restoredDir, { recursive: true });
+    fs.writeFileSync(path.join(restoredDir, '2026-06-12-sensors.jsonl'), JSON.stringify(startRow));
     fs.writeFileSync(path.join(restoredDir, '2026-06-19-sensors.jsonl'), `${JSON.stringify(beforeRow)}\n`);
     fs.writeFileSync(path.join(restoredDir, '2026-06-20-sensors.jsonl'), `${JSON.stringify(endpointRow)}\n`);
     const restoredService = createSensorsService(sensorDeps());
@@ -444,9 +448,9 @@ describe('sensors service loadSensorHistoryWindow', () => {
       tPaths: { terrarium: { id: 'restored', has_sensors: false } },
       includeEndBoundary: true
     });
-    expect(restored.terrariumHistory.rows.map(row => row.timestamp)).toEqual([beforeRow.timestamp, endpointRow.timestamp]);
+    expect(restored.terrariumHistory.rows.map(row => row.timestamp)).toEqual(reportTimestamps);
     expect(restored.metadata.cache_expected_days).toBe(7);
-    expect(restored.metadata.cache_days).toBe(1);
+    expect(restored.metadata.cache_days).toBe(2);
 
     const demoDir = path.join(root, 'demo-endpoint-cache');
     fs.mkdirSync(demoDir, { recursive: true });

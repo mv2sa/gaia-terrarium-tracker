@@ -42,7 +42,7 @@ generated artifacts below come from committed, editable sources.
 
 - **Retired (automated AI care/report runtime and learned resident detection):** the LLM
   provider-routing runtime (Oracle), the learned computer-vision runtime (Mind Eye, release 2.2.0 /
-  EX-01), the AI execution gate, and provider/report schedulers. Local image-quality checks and
+  EX-01), the AI execution gate, and provider-driven report schedulers. Local image-quality checks and
   timelapse stabilization remain as image-processing tools; they infer nothing about health. `app.__oracleRuntime` and
   `app.__automation` must be absent, not empty compatibility stubs. See the
   [backend architecture module-load contract](../backend-architecture.md).

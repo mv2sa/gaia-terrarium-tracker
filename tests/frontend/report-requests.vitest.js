@@ -9,6 +9,22 @@ function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({
 }
 
 describe('core/report-requests', () => {
+  it('reads the selected weekly archive and revision through the scoped report collection', async () => {
+    const ports = createPorts();
+    const signal = new AbortController().signal;
+    await ports.requestWeeklyReport({ scopeId: 'room-reference', signal });
+    await ports.requestWeeklyReport({ scopeId: 'room-reference', revision: 'saved-week', signal });
+    const requests = ports.fetch.mock.calls.map(([url, options]) => {
+      const parsed = new URL(url, 'http://localhost');
+      return { path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), method: options.method, signal: options.signal };
+    });
+    const query = { archive: 'weekly', terrarium: 'room-reference' };
+    expect(requests).toEqual([
+      { path: '/api/reports', query, method: 'GET', signal },
+      { path: '/api/reports', query: { ...query, revision: 'saved-week' }, method: 'GET', signal }
+    ]);
+  });
+
   it('never manufactures receipt identity from a requested query id', async () => {
     const old = { contract_version: 'keeper-report-latest-v1', status: 'saved', report_id: 'old-request' };
     const ports = createPorts(vi.fn(async () => ({ ok: true, json: async () => old })));
@@ -16,6 +32,15 @@ describe('core/report-requests', () => {
     expect((await ports.requestReportProgress({ scopeId: 'custom', reportId: 'new-request' })).report_id).toBe('old-request');
     delete old.report_id;
     expect((await ports.requestReport({ scopeId: 'custom', reportId: 'new-request' })).report_id).toBeUndefined();
+  });
+
+  it('qualifies a prefixed scope only when reading a registered workspace archive', async () => {
+    const ports = createPorts();
+    await ports.requestWeeklyReport({ scopeId: 'demo-fern', registeredWorkspace: true });
+    await ports.requestWeeklyReport({ scopeId: 'demo-fern', revision: 'saved-week', registeredWorkspace: false });
+    await ports.requestWeeklyReport({ scopeId: 'fern', registeredWorkspace: true });
+    expect(ports.fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams.get('workspace')))
+      .toEqual(['registered', null, null]);
   });
   it('builds a single explicitly scoped Reports URL and passes its AbortSignal', async () => {
     const ports = createPorts();

@@ -339,6 +339,24 @@ describe('createArcadiaScopePolicyMiddleware', () => {
     }
   });
 
+  test.each([
+    ['demo-arcadia', {}, 200, { revisions: [], failed_week: null }],
+    ['demo-arcadia', { revision: 'private-revision' }, 404, { code: 'REPORT_WEEKLY_ABSENT' }],
+    ['demo-arcadia', { archive: 'unknown' }, 400, { code: 'REPORT_ARCHIVE_INVALID' }],
+    ['real-enclosure', {}, 403, { code: 'ARCADIA_REJECTED' }]
+  ])('isolates weekly Demo history for %s with %j', (terrarium, selection, expectedStatus, body) => {
+    const middleware = middlewareFor('simulate_safe_report', ['GET /api/reports']);
+    const res = makeRes();
+    res.setHeader = jest.fn();
+    const next = jest.fn();
+    middleware({ method: 'GET', path: '/api/reports', query: { archive: 'weekly', terrarium, ...selection },
+      tPaths: { demo: true, terrarium: { id: terrarium } } }, res, next);
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(res.statusCode).toBe(expectedStatus);
+    expect(res.body).toMatchObject(body);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   test('applies "simulate_safe_session_output" with 200 and a demo-labeled payload, never touching diagnostics', () => {
     const next = jest.fn();
     const res = makeRes();

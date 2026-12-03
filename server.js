@@ -517,6 +517,7 @@ if (require.main === module) {
         sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
         demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
       routeWiring.startSmartPlugSync();
+      routeWiring.weeklyReports.startSchedule(cron, runtimeLifecycle);
     }
     const listener = runtimeProcess.listen(app, listenTarget, () =>
       console.log(`Gaia Terrarium Tracker Backend listening on port ${listener.address()?.port ?? PORT}`));
