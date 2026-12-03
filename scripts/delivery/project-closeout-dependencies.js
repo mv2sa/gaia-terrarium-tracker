@@ -3,7 +3,6 @@
 const path = require('path');
 const crypto = require('crypto');
 const { builtinModules } = require('module');
-const acorn = require('acorn');
 const { domainHash } = require('./project-closeout-store');
 const objectValues = Object.values;
 const arrayIsArray = Array.isArray;
@@ -127,6 +126,7 @@ function readBlobText(git, entry) {
 }
 
 function parseAst(source, file) {
+  const acorn = require('acorn');
   const options = { ecmaVersion: 'latest', allowHashBang: true };
   const preferred = file.endsWith('.mjs') ? 'module' : 'script';
   for (const sourceType of [preferred, preferred === 'module' ? 'script' : 'module']) {
