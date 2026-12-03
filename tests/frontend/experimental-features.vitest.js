@@ -87,6 +87,26 @@ describe('installation-wide experimental switches', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each(['owner', 'keeper'])('shows the shared monitoring experiment only to a verified, signed-in %s', async role => {
+    const { ctx, fetch, load } = fixture(role);
+    Object.assign(ctx.state.auth, { enabled: true, authenticated: true, userId: 'sample-account' });
+    fetch.mockResolvedValue(response({ features: { keeper_ai: false, blue_whale: false, monitoring_incidents: true } }));
+    expect(experimentalFeatureEnabled(ctx, 'monitoring_incidents')).toBe(false);
+    await load();
+    expect(experimentalFeatureEnabled(ctx, 'monitoring_incidents')).toBe(true);
+    expect(byId('experimental-monitoring-incidents-row').hidden).toBe(role !== 'owner');
+    ctx.state.auth.userId = 'other-account';
+    expect(experimentalFeatureEnabled(ctx, 'monitoring_incidents')).toBe(false);
+  });
+
+  it('keeps monitoring off for a local session without an authenticated account', async () => {
+    const { ctx, fetch, load } = fixture();
+    fetch.mockResolvedValue(response({ features: { keeper_ai: true, blue_whale: false, monitoring_incidents: true } }));
+    await load();
+    expect(experimentalFeatureEnabled(ctx, 'monitoring_incidents')).toBe(false);
+    expect(byId('experimental-monitoring-incidents-row').hidden).toBe(true);
+  });
+
   it('saves only the buffer switch and closes the surface while its decision is pending or off', async () => {
     const { ctx, fetch, load } = fixture();
     fetch.mockResolvedValueOnce(decision(true, false));

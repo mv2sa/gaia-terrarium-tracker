@@ -39,6 +39,23 @@ describe('routes/experimental-features', () => {
     expect(service.writeExperimentalFeatures).toHaveBeenCalledTimes(1);
   });
 
+  test('only a real Owner can change monitoring access, and malformed input cannot pause a monitor', async () => {
+    const writeExperimentalFeatures = jest.fn(() => ({ features: {} }));
+    const service = { writeExperimentalFeatures };
+    const requestChange = (app, body) => request(app).put('/api/experimental-features').send({ feature: 'monitoring_incidents', ...body });
+    const withBuzzFlagMutation = jest.fn((enabled, save) => save());
+    expect((await requestChange(appFor(service), { enabled: true })).status).toBe(403);
+    expect((await requestChange(appFor(service, undefined, { authorizeBuzz: () => true }), { enabled: true })).status).toBe(403);
+    const app = appFor(service, undefined, { authorizeBuzz: () => true, withBuzzFlagMutation });
+    for (const body of [{ enabled: false, other: true }, { enabled: 'false' }]) {
+      expect((await requestChange(app, body)).body.code).toBe(INPUT_INVALID);
+    }
+    expect(withBuzzFlagMutation).not.toHaveBeenCalled();
+    expect((await requestChange(app, { enabled: false })).status).toBe(200);
+    expect(withBuzzFlagMutation).toHaveBeenCalledWith(false, expect.any(Function));
+    expect(writeExperimentalFeatures).toHaveBeenCalledTimes(1);
+  });
+
   test('factory uses the real router and default service wiring', async () => {
     expect(() => createExperimentalFeaturesRouter()).not.toThrow();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-features-default-route-'));

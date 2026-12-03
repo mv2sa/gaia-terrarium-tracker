@@ -765,6 +765,22 @@ Keep uncertain or conflicting evidence visible.</div>
       <p class="timelapse-quality-cache-status" role="status" aria-atomic="true">Cleared 12 saved photo quality checks.</p>
     </div>
   </div></section>
+  <div class="style-guide-shell">
+    <section class="style-guide-section glass-card" aria-labelledby="sg-monitoring-title">
+      <h2 id="sg-monitoring-title">Monitoring incidents <span class="experimental-badge">Experimental</span></h2>
+      <div class="buzz-layout">
+        <div class="glass-card buzz-panel">
+          <h3>Needs review · 1</h3>
+          <ul><li><button type="button" class="buzz-item" aria-current="true"><span class="buzz-item-copy"><strong>Sensor hub unreachable</strong><span class="evidence-meta">Fern House · 2 probes</span><span class="buzz-active">Active · 08:50</span></span><span aria-hidden="true">→</span></button></li></ul>
+          <h3>Recovered before review · 1</h3>
+          <ul><li><button type="button" class="buzz-item"><span class="buzz-item-copy"><strong>Probe readings resumed</strong><span class="evidence-meta">Fern House · Canopy</span><span class="buzz-recovered">Recovered · 08:05</span></span><span aria-hidden="true">→</span></button></li></ul>
+        </div>
+        <div class="glass-card buzz-panel"><h3>Sensor hub unreachable</h3><p>The hub missed two scheduled checks. Its assigned probes share this incident.</p><h4>Evidence</h4>
+          <ol class="buzz-evidence"><li><time datetime="2026-12-02T08:40:00Z">08:40 UTC</time><span>Hub responded.</span></li><li><time datetime="2026-12-02T08:50:00Z">08:50 UTC</time><span>Second check timed out.</span></li></ol>
+        </div>
+      </div>
+    </section>
+  </div>
   <script type="module">
     const reportSections = document.getElementById('sg-reports-sections-disclosure');
     const updateReportSectionCount = () => {

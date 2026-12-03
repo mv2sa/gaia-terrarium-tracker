@@ -91,6 +91,56 @@ describe('authorization server integration', () => {
       expect(JSON.stringify(response.body)).not.toContain('PRIVATE_REAL_SCHEDULE');
     } finally { global.fetch = originalFetch; }
   }, 15000);
+  test('Buzz requires real installation authority and keeps reveal, start, hide and resume separate', async () => {
+    const { app, root } = makeApp();
+    expect((await request(app).get('/api/buzz')).status).toBe(401);
+    const cookie = await setupUser(app, root);
+    const setFlag = enabled => request(app).put('/api/experimental-features').set('Cookie', cookie)
+      .send({ feature: 'monitoring_incidents', enabled });
+    const inbox = () => request(app).get('/api/buzz').set('Cookie', cookie);
+    expect((await inbox()).ok).toBe(false);
+    expect((await setFlag(true)).body.features.monitoring_incidents).toBe(true);
+    const initial = (await inbox()).body;
+    expect(initial).toMatchObject({ monitoring: false, everStarted: false, episodes: [], accountId: expect.any(String) });
+    const start = await request(app).post('/api/buzz/monitoring').set('Cookie', cookie)
+      .set('X-Gaia-Buzz-Account', encodeURIComponent(initial.accountId)).send({ enabled: true });
+    expect(start.body).toMatchObject({ monitoring: true, everStarted: true });
+    expect((await setFlag(false)).status).toBe(200);
+    expect((await inbox()).ok).toBe(false);
+    expect((await setFlag(true)).status).toBe(200);
+    expect((await inbox()).body).toMatchObject({ monitoring: false, everStarted: true, coverage: 'unknown' });
+    const demo = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-06-18' });
+    expect(demo.status).toBe(201);
+    expect((await inbox()).status).toBe(403);
+    expect((await setFlag(false)).status).toBe(403);
+  }, 15000);
+
+  test('a verified Owner can save Pause while history is missing and the original history remains private', async () => {
+    const { app, root, notesDir } = makeApp();
+    const cookie = await setupUser(app, root);
+    await request(app).put('/api/experimental-features').set('Cookie', cookie)
+      .send({ feature: 'monitoring_incidents', enabled: true }).expect(200);
+    const inbox = () => request(app).get('/api/buzz').set('Cookie', cookie);
+    const { accountId } = (await inbox()).body;
+    const decide = (enabled, account = accountId) => request(app).post('/api/buzz/monitoring').set('Cookie', cookie)
+      .set('X-Gaia-Buzz-Account', encodeURIComponent(account)).send({ enabled });
+    await decide(true).expect(200);
+    const file = path.join(notesDir, 'auth', 'buzz-incidents.json');
+    fs.renameSync(file, file + '.held');
+    await inbox().expect(503);
+    await decide(false, 'other-account').expect(403);
+    expect(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-monitoring.json'), 'utf8')).toBe('true');
+    const paused = await decide(false).expect(200);
+    expect(paused.body).toEqual({ accountId, timezone: expect.any(String), monitoring: false, historyUnavailable: true });
+    expect((await decide(false)).body).toEqual(paused.body);
+    await inbox().expect(503);
+    await decide(true).expect(503);
+    expect(fs.existsSync(file)).toBe(false);
+    fs.renameSync(file + '.held', file);
+    expect((await inbox()).body).toMatchObject({ accountId, monitoring: false, everStarted: true });
+    await decide(true).expect(200);
+  }, 15000);
+
   test('owner can access owner-only and keeper surfaces', async () => {
     const { app, root } = makeApp();
     const cookie = await setupUser(app, root, 'admin');
@@ -162,6 +212,12 @@ describe('authorization server integration', () => {
       .send({ feature: 'keeper_ai', enabled: false });
     expect(featureWrite.status).toBe(403);
     expect((await request(app).get('/api/smart-plug-sync').set('Cookie', keeperCookie)).status).toBe(403);
+    await request(app).put('/api/experimental-features').set('Cookie', ownerCookie)
+      .send({ feature: 'monitoring_incidents', enabled: true }).expect(200);
+    expect((await request(app).get('/api/buzz').set('Cookie', keeperCookie)).body.accountId).toBe(keeper.id);
+    for (const target of ['/api/buzz/mute', '/api/buzz/unmute', '/api/buzz/monitoring']) {
+      await request(app).post(target).set('Cookie', keeperCookie).send({}).expect(403);
+    }
 
     const observations = await request(app).get('/api/observations').set('Cookie', keeperCookie);
     expect(observations.status).toBe(200);

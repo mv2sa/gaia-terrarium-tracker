@@ -15,6 +15,8 @@
     // Classic browser scripts are loaded by public/index.html, not imported.
     "public/app.js",
     "public/components.js",
+    // Registered by opted-in browsers with its own notification-only scope.
+    "public/buzz-notifications.js",
     "public/app/module-entry.js",
     "public/vendor/chart.umd.min.js",
     "vite.config.mjs",

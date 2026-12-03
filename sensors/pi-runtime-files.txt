@@ -2,6 +2,7 @@ sensors/sensor_install_paths.py
 sensors/sensor_daemon_support.py
 sensors/sensor_daemon.py
 sensors/sensor_api.py
+sensors/sensor_buzz_status.py
 sensors/sensor_config.py
 sensors/sensor_config_authority.py
 sensors/sensor_event_payload.py

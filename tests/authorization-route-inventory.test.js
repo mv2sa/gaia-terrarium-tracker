@@ -13,13 +13,13 @@ const {
   CLASSIFICATIONS
 } = require('../lib/authorization');
 const {
-  COMPOSED_ROUTE_POLICY_TABLE
-} = require('../lib/keeper-ai/authorization-policy');
+  APPLICATION_ROUTE_POLICY_TABLE
+} = require('../lib/application-authorization');
 const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
 
 afterAll(cleanupTempDirs);
 
-const POLICY_ENTRIES = buildPolicyEntries(COMPOSED_ROUTE_POLICY_TABLE);
+const POLICY_ENTRIES = buildPolicyEntries(APPLICATION_ROUTE_POLICY_TABLE);
 
 const EXEMPT_METHODS = new Set(['_ALL']);
 const EXEMPT_PATHS = new Set();

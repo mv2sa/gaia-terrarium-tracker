@@ -144,6 +144,7 @@ if _this_module is not None:
     sys.modules.setdefault("sensors.sensor_daemon", _this_module)
 
 try:
+    from sensor_buzz_status import capture_bindings
     from sensor_daemon_support import (
         _assert_canonical_capture_unlatched,
         _capture_fault_reason,
@@ -161,12 +162,14 @@ try:
         init_mapping_boundary,
         init_schema_tables,
         load_sensor_map,
+        pi_capture_snapshot,
         persist_terrarium_readings,
         seed_sensor_map_if_missing,
         write_latest_atomic,
         write_latest_live_atomic,
     )
 except ImportError:
+    from sensors.sensor_buzz_status import capture_bindings
     from sensors.sensor_daemon_support import (
         _assert_canonical_capture_unlatched,
         _capture_fault_reason,
@@ -184,6 +187,7 @@ except ImportError:
         init_mapping_boundary,
         init_schema_tables,
         load_sensor_map,
+        pi_capture_snapshot,
         persist_terrarium_readings,
         seed_sensor_map_if_missing,
         write_latest_atomic,
@@ -778,9 +782,10 @@ def main():
                 cycle_assignments = cycle_snapshot(_SERVER_CONFIG) if should_persist else None
             else:
                 cal = load_calibration()
-                cycle_assignments = None
+                cycle_assignments = pi_capture_snapshot(terrarium_channels) if should_persist else None
 
             for terrarium, entries in terrarium_channels.items():
+                bindings = capture_bindings(entries, cycle_assignments, CONFIG_SOURCE) if should_persist else None
                 readings = {}
                 for entry in entries:
                     ch = entry["channel"]
@@ -804,7 +809,7 @@ def main():
                     last_readings[terrarium] = readings
                     LAST_READINGS[terrarium] = readings
                     if should_persist:
-                        persist_terrarium_readings(now_iso, terrarium, readings, 0, cycle_assignments)
+                        persist_terrarium_readings(now_iso, terrarium, readings, 0, cycle_assignments, bindings)
                     else:
                         write_latest_live_atomic(terrarium, readings, now_iso)
 

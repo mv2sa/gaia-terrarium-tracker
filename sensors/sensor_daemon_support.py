@@ -14,11 +14,13 @@ import sys
 from datetime import datetime as DateTime, timezone
 
 try:
+    from sensor_buzz_status import PiMapUnavailable, read_pi_map, record_capture
     from sensor_config import normalize_sensor_map
     from sensor_mapping import initialize_mapping
     from sensor_outbox import SensorOutboxError, SensorOutboxHardCapError
     from sensor_provisioning import ProvisioningError
 except ImportError:  # pragma: no cover
+    from sensors.sensor_buzz_status import PiMapUnavailable, read_pi_map, record_capture
     from sensors.sensor_config import normalize_sensor_map
     from sensors.sensor_mapping import initialize_mapping
     from sensors.sensor_outbox import SensorOutboxError, SensorOutboxHardCapError
@@ -155,7 +157,11 @@ def _write_json_atomic(path, data):
 def load_sensor_map():
     if daemon.CONFIG_SOURCE == "server":
         return daemon._SERVER_CONFIG.map() if daemon._SERVER_CONFIG is not None else []
-    return normalize_sensor_map(daemon._read_json(daemon.SENSOR_MAP_PATH, {}))
+    try:
+        return read_pi_map(daemon.SENSOR_MAP_PATH, strict=False)
+    except PiMapUnavailable:
+        logging.error("Could not read the local probe assignment map.")
+        return []
 
 
 
@@ -192,6 +198,19 @@ def cycle_snapshot(effective):
             bytes.fromhex(assignment["calibration_hex"])
         ) for assignment in effective.assignments
     }
+
+
+def pi_capture_snapshot(terrarium_channels):
+    """Pin the canonical generation before the hardware read, including unavailable assignments."""
+    snapshot = {}
+    for terrarium, entries in terrarium_channels.items():
+        for entry in entries:
+            label = entry["label"]
+            try:
+                snapshot[terrarium, label] = daemon.OUTBOX_ASSIGNMENT_PROVIDER(terrarium, label)
+            except Exception as error:
+                snapshot[terrarium, label] = error
+    return snapshot
 
 
 
@@ -508,12 +527,14 @@ def _outbox_timestamp(stamp):
 
 
 
-def persist_terrarium_readings(now_iso, terrarium, readings, heater_active, snapshot=None):
+def persist_terrarium_readings(now_iso, terrarium, readings, heater_active, snapshot=None, bindings=None):
     """Write one row per probe to the narrow table and refresh the latest-reading cache."""
     for label, reading in readings.items():
         try:
             supplied = (snapshot.get((terrarium, label)) if snapshot is not None
                         else daemon.OUTBOX_ASSIGNMENT_PROVIDER(terrarium, label))
+            if isinstance(supplied, Exception):
+                raise RuntimeError("Probe assignment unavailable at capture.") from supplied
             if not supplied:
                 raise SensorOutboxError("No provisioned outbox assignment.")
             assignment, config_bytes, calibration_bytes = supplied
@@ -556,6 +577,8 @@ def persist_terrarium_readings(now_iso, terrarium, readings, heater_active, snap
                     VALUES (?, ?, ?, ?, ?, ?)
                 """, (now_iso, terrarium, label, reading.get("temp_c"), reading.get("humidity_pct"), heater_active))
                 daemon._outbox_store().capture_prepared_mapped(conn, inserted.lastrowid, assignment, prepared, ["temperature", "humidity"], required)
+                if bindings:
+                    record_capture(conn, inserted.lastrowid, bindings.get(label))
                 conn.commit()
             except Exception:
                 conn.rollback()

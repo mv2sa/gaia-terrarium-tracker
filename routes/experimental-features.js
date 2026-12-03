@@ -64,6 +64,15 @@ function createExperimentalFeaturesRouter(deps = {}) {
     res.set('Cache-Control', 'no-store');
     try {
       const save = () => service.writeExperimentalFeatures(req.body);
+      if (req.body?.feature === 'monitoring_incidents') {
+        if (!deps.authorizeBuzz?.(req, true) || !deps.withBuzzFlagMutation) {
+          return res.status(403).json({ error: 'Forbidden.', code: 'BUZZ_FORBIDDEN' });
+        }
+        if (typeof req.body.enabled !== 'boolean' || Object.keys(req.body).length !== 2) {
+          return res.status(400).json(ERRORS[INPUT_INVALID].body);
+        }
+        return res.json(await deps.withBuzzFlagMutation(req.body.enabled, save));
+      }
       if (req.body?.feature !== 'smart_plug_sync') return res.json(save());
       if (!deps.authorizeSmartPlugOwner?.(req) || !deps.withSmartPlugFlagMutation) {
         return res.status(403).json({ error: 'Forbidden.', code: 'SMART_PLUG_SYNC_FORBIDDEN' });

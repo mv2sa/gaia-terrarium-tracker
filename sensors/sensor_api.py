@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import quote as _uri_quote
 from fastapi import FastAPI, Query, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime, timezone
+from datetime import datetime
 
 _TRANSITION_STATES = ("fetched", "staged", "acknowledged", "switched", "committed", "blocked")
 _TRANSITION_OPS_TABLE = "sensor_config_transition_operations"
@@ -25,8 +25,10 @@ _CODE_DB_CORRUPT = "OPERATIONAL_STATUS_DB_CORRUPT"
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 try:
+    from sensor_buzz_status import PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
     from sensor_config import NUM_CHANNELS, normalize_sensor_map, TERRARIUM_ID_RE
 except ImportError:  # imported as part of the 'sensors' package (e.g. in the test suite)
+    from sensors.sensor_buzz_status import PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
     from sensors.sensor_config import NUM_CHANNELS, normalize_sensor_map, TERRARIUM_ID_RE
 try:
     from sensor_config_authority import (SensorConfigTransientError, SensorConfigAuthorityError,
@@ -253,12 +255,10 @@ def put_map(payload: dict = Body(...)):
     if CONFIG_SOURCE == "server":
         raise HTTPException(status_code=409, detail={"code": "SENSOR_CONFIG_SERVER_AUTHORITATIVE", "message": "Sensor configuration is server-authoritative."})
     probes = normalize_sensor_map(payload)
-    os.makedirs(os.path.dirname(SENSOR_MAP_PATH), exist_ok=True)
-    tmp = SENSOR_MAP_PATH + ".tmp"
     try:
-        with open(tmp, "w") as f:
-            json.dump({"probes": probes}, f, indent=2)
-        os.replace(tmp, SENSOR_MAP_PATH)
+        save_pi_map(SENSOR_MAP_PATH, probes)
+    except PiMapUnavailable as exc:
+        raise HTTPException(status_code=503, detail={"code": "SENSOR_MAP_UNAVAILABLE"}) from exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to write sensor map: {e}")
 
@@ -341,16 +341,19 @@ def _check_transition_ops_schema(conn: sqlite3.Connection) -> bool:
 
 
 @app.get("/api/sensors/operational-status")
-def get_operational_status():
+def get_operational_status(buzz: bool = False, check: str = ""):
     """Read-only operational audit of the sensor subsystem.
 
-    Reports allowlisted metadata from the SQLite authority only.  Never
+    Reports allowlisted SQLite metadata. Buzz also verifies the effective Pi-managed map. Never
     includes credentials, calibration values, sensor readings, revision
     payloads, private paths, URLs, or logs.
 
     Fails closed with a stable code/status when the database is missing,
     corrupt, or schema-incompatible.
     """
+    if buzz and not re.fullmatch(r"[0-9a-f]{32}", check):
+        raise HTTPException(status_code=400, detail={"code": "OPERATIONAL_STATUS_INVALID_CHECK"})
+
     # --- Static / env-derived flags (no I/O, always safe to report) ---------
     sender_enabled: bool = os.getenv("SENSOR_OUTBOX_SENDER_ENABLED", "1") == "1"
     config_sync_enabled: bool = os.getenv("SENSOR_CONFIG_SYNC_ENABLED", "") == "1"
@@ -395,7 +398,6 @@ def get_operational_status():
             ) from exc
 
         # Per-active-scope latest sample timestamp (only when table is compatible).
-        scope_latest: dict[tuple[str, str], str | None] = {}
         has_samples = False
         try:
             has_samples = _check_samples_schema(conn)
@@ -413,42 +415,28 @@ def get_operational_status():
                 },
             )
 
-        for scope in active_scopes:
-            try:
-                row = conn.execute(
-                    "SELECT MAX(timestamp) FROM sensor_samples WHERE terrarium = ? AND label = ?",
-                    (scope["terrarium_id"], scope["label"]),
-                ).fetchone()
-                timestamp = row[0] if row else None
-                if timestamp is not None and not isinstance(timestamp, str):
-                    raise HTTPException(
-                        status_code=500,
-                        detail={"code": _CODE_DB_INCOMPATIBLE, "message": "Sample timestamp is incompatible."},
-                    )
-                if timestamp is not None:
-                    try:
-                        instant = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-                    except ValueError as exc:
-                        raise HTTPException(
-                            status_code=500,
-                            detail={"code": _CODE_DB_INCOMPATIBLE, "message": "Sample timestamp is incompatible."},
-                        ) from exc
-                    if instant.tzinfo is None:
-                        raise HTTPException(
-                            status_code=500,
-                            detail={"code": _CODE_DB_INCOMPATIBLE, "message": "Sample timestamp is incompatible."},
-                        )
-                    timestamp = instant.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-                scope_latest[(scope["terrarium_id"], scope["label"])] = timestamp
-            except sqlite3.Error as exc:
-                raise HTTPException(
-                    status_code=500,
-                    detail={"code": _CODE_DB_CORRUPT, "message": "Sample query failed."},
-                ) from exc
-
-        for scope in active_scopes:
-            key = (scope["terrarium_id"], scope["label"])
-            scope["latest_sample_timestamp"] = scope_latest.get(key)
+        try:
+            if buzz:
+                active_scopes = buzz_scopes(conn, assignments, active_scopes, SENSOR_MAP_PATH if CONFIG_SOURCE == "pi" else None)
+            else:
+                for scope in active_scopes:
+                    timestamp = conn.execute(
+                        "SELECT MAX(timestamp) FROM sensor_samples WHERE terrarium = ? AND label = ?",
+                        (scope["terrarium_id"], scope["label"]),
+                    ).fetchone()[0]
+                    scope["latest_sample_timestamp"] = sample_timestamp(timestamp)
+        except PiMapUnavailable as exc:
+            raise HTTPException(status_code=503, detail={"code": "OPERATIONAL_STATUS_MAP_UNAVAILABLE"}) from exc
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(
+                status_code=500,
+                detail={"code": _CODE_DB_INCOMPATIBLE, "message": "Sample timestamp is incompatible."},
+            ) from exc
+        except sqlite3.Error as exc:
+            raise HTTPException(
+                status_code=500,
+                detail={"code": _CODE_DB_CORRUPT, "message": "Sample query failed."},
+            ) from exc
 
         # Transition state counts.
         transition_state_counts: dict[str, int] | None = None
@@ -536,6 +524,7 @@ def get_operational_status():
         conn.close()
 
     return {
+        **({"buzz_check": check} if buzz else {}),
         "config_source": CONFIG_SOURCE,
         "sender_enabled": sender_enabled,
         "config_sync_enabled": config_sync_enabled,

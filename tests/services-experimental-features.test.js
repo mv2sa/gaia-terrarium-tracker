@@ -106,6 +106,20 @@ describe('experimental-features service', () => {
     expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: false } });
   });
 
+  test('monitoring has its own protected switch and a malformed decision stays closed', () => {
+    const service = createExperimentalFeaturesService({ fs, path, notesDir });
+    const save = (feature, enabled) => service.writeExperimentalFeatures({ feature, enabled }).features;
+    expect(save('keeper_ai', true).monitoring_incidents).toBeUndefined();
+    expect(save('monitoring_incidents', true)).toMatchObject({ keeper_ai: true, monitoring_incidents: true });
+    const leaf = path.join(path.dirname(file), 'experimental-monitoring-incidents.json');
+    expect(fs.statSync(leaf).mode & 0o777).toBe(0o600);
+    expect(save('monitoring_incidents', false)).not.toHaveProperty('monitoring_incidents');
+    fs.writeFileSync(leaf, '{');
+    expect(save('blue_whale', true).monitoring_incidents).toBeNull();
+    expect(() => save('monitoring_incidents', true)).toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{');
+  });
+
   test('Smart Plug Sync is never inherited and its separate leaf cannot change other switches', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '{"enabled":true}\n');

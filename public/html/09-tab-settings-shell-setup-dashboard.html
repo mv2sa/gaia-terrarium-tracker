@@ -32,9 +32,21 @@
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-timelapse-buffer-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-timelapse-buffer-label" aria-describedby="experimental-timelapse-buffer-status" disabled><span id="experimental-timelapse-buffer-label" class="keeper-check-label">Timelapse playback buffer</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-timelapse-buffer-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
               </div>
+              <div id="experimental-monitoring-incidents-row" class="experimental-features-control" hidden>
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-monitoring-incidents-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-monitoring-incidents-label" aria-describedby="experimental-monitoring-incidents-status" disabled><span id="experimental-monitoring-incidents-label" class="keeper-check-label">Monitoring incidents</span><span class="switch-state" aria-hidden="true"></span></label>
+                <p id="experimental-monitoring-incidents-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
               <div id="experimental-smart-plug-row" class="experimental-features-control" hidden>
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-smart-plug-sync-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-smart-plug-sync-label" aria-describedby="experimental-smart-plug-sync-status" disabled><span id="experimental-smart-plug-sync-label" class="keeper-check-label">Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-smart-plug-sync-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
+            </section>
+            <section class="settings-section glass-card" id="buzz-monitoring-controls" aria-labelledby="buzz-monitoring-title" data-collapsible="false" hidden>
+              <h3 id="buzz-monitoring-title">Incident monitoring controls <span class="experimental-badge">Experimental</span></h3>
+              <p id="buzz-monitoring-status" class="section-desc" role="status"></p>
+              <div class="sensor-card-actions">
+                <button type="button" class="btn secondary small" id="buzz-monitoring-toggle" data-buzz-action="monitoring" disabled>Start monitoring</button>
+                <button type="button" class="btn tertiary small" id="buzz-open-inbox" data-buzz-action="open">View incidents</button>
               </div>
             </section>
             <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>

@@ -1,0 +1,286 @@
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
+import { requestBuzz } from './api.js';
+import { createBrowserAlerts, notificationReceipt } from './notifications.js';
+import { condition } from './presentation.js';
+import { get, renderBuzz, renderDelivery } from './render.js';
+
+const bindings = new WeakMap();
+const INTERVAL = 15000;
+
+function accountFor(ctx) {
+  const auth = ctx.state.auth;
+  return auth?.enabled && auth.authenticated && ['owner', 'keeper'].includes(auth.role) && auth.userId
+    && experimentalFeatureEnabled(ctx, 'monitoring_incidents') ? auth.userId : null;
+}
+
+function current(model, lifetime) {
+  return model.lifetime === lifetime && !lifetime.signal.aborted && !model.blocked && model.account === accountFor(model.ctx);
+}
+
+function unavailable(model, error = {}) {
+  model.alerts.reset();
+  model.snapshot = null;
+  model.error = 'Monitoring status unavailable. Retry to check the installation.';
+  if (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED') {
+    model.blocked = true;
+    model.inbox = false;
+    model.win.clearInterval(model.timer);
+    cancelConfirmation(model);
+  }
+}
+
+async function refresh(model) {
+  if (model.frozen || !model.account || model.busy || model.reading || !current(model, model.lifetime)) return;
+  const lifetime = model.lifetime;
+  const serial = ++model.serial;
+  const observation = model.alerts.observation();
+  model.reading = true;
+  try {
+    const snapshot = await requestBuzz(model);
+    if (!current(model, lifetime) || serial !== model.serial) return;
+    model.snapshot = snapshot;
+    model.error = '';
+    model.pauseFeedback = '';
+    renderBuzz(model);
+    void model.alerts.observe(snapshot, observation);
+    if (model.pendingClick) {
+      const id = model.pendingClick;
+      model.pendingClick = null;
+      if (notificationReceipt(model.win, model.account, id) && snapshot.episodes.some(ep => ep.id === id)) void openInbox(model, id);
+    }
+  } catch (error) {
+    if (current(model, lifetime) && serial === model.serial) {
+      unavailable(model, error);
+      renderBuzz(model);
+    }
+  } finally { if (serial === model.serial) model.reading = false; }
+}
+
+async function mutate(model, path, body, message) {
+  const lifetime = model.lifetime;
+  const pause = path === 'monitoring' && body.enabled === false;
+  if (!current(model, lifetime) || (!model.snapshot && !pause) || model.busy) return;
+  model.busy = true;
+  const serial = ++model.serial;
+  model.reading = false;
+  model.alerts.cancelDelivery();
+  const observation = model.alerts.observation();
+  model.feedback = '';
+  model.pauseFeedback = '';
+  renderBuzz(model);
+  try {
+    const snapshot = await requestBuzz(model, '/' + path, body);
+    if (!current(model, lifetime) || serial !== model.serial) return;
+    if (pause && snapshot.historyUnavailable === true) {
+      unavailable(model);
+      model.pauseFeedback = 'Pause saved. Incident history is unavailable.';
+      model.feedback = model.pauseFeedback;
+      return;
+    }
+    model.snapshot = snapshot;
+    model.error = '';
+    model.feedback = message;
+    if (path === 'mute') model.rule = snapshot.episodes.find(ep => ep.id === body.id)?.rule;
+  } catch (error) {
+    if (!current(model, lifetime) || serial !== model.serial) return;
+    unavailable(model, error);
+    model.feedback = error.status === 409 ? 'This incident changed. Review the latest evidence before acting.'
+      : 'Gaia could not confirm that change. Check the latest monitoring status.';
+    if (pause) {
+      model.pauseFeedback = 'Gaia could not confirm the pause. Retry Pause monitoring.';
+      model.feedback = model.pauseFeedback;
+    }
+  } finally {
+    if (model.lifetime === lifetime && !lifetime.signal.aborted) {
+      model.busy = false;
+      renderBuzz(model);
+      if (model.snapshot && !model.frozen && serial === model.serial) void model.alerts.observe(model.snapshot, observation);
+      else void refresh(model);
+    }
+  }
+}
+
+function cancelConfirmation(model) {
+  if (!model.confirming) return;
+  model.confirming = null;
+  if (get(model, 'system-dialog-title')?.textContent === 'Mute this recurring incident?') get(model, 'system-dialog-cancel')?.click();
+}
+
+async function mute(model, episode) {
+  if (model.confirming || episode.retiredAt) return;
+  const lifetime = model.lifetime;
+  model.confirming = episode;
+  let accepted;
+  try {
+    accepted = await model.ctx.deps.showConfirmDialog({ title: 'Mute this recurring incident?',
+      message: `${condition(episode.kind)} · ${episode.source}. This removes matching incidents from everyone’s attention queue and browser alerts on this Gaia installation until an Owner unmutes this condition. Gaia will keep recording the incident history.`,
+      confirmLabel: 'Mute for everyone', cancelLabel: 'Cancel' });
+  } catch { accepted = false; }
+  finally { if (model.confirming === episode) model.confirming = null; }
+  if (accepted && current(model, lifetime) && model.ctx.state.auth.role === 'owner'
+    && model.snapshot?.episodes.some(ep => ep.id === episode.id && ep.rule === episode.rule && !ep.retiredAt)) {
+    await mutate(model, 'mute', { id: episode.id }, 'Condition muted for everyone. Its history remains available.');
+  }
+}
+
+async function openInbox(model, id) {
+  const lifetime = model.lifetime;
+  if (!current(model, lifetime)) return;
+  if (!get(model, 'tab-reports').classList.contains('active') && !await model.openReports()) return;
+  if (!current(model, lifetime)) return;
+  model.inbox = true;
+  model.feedback = '';
+  model.showDetail = Boolean(id);
+  if (id) { model.selected = id; model.rule = null; }
+  renderBuzz(model);
+  (get(model, id ? 'buzz-detail-heading' : 'buzz-heading') || get(model, 'buzz-heading')).focus();
+}
+
+function listFocus(model) {
+  const prior = [...get(model, 'buzz-list').querySelectorAll('[data-buzz-value]')].find(button =>
+    button.dataset.buzzValue === (model.rule || model.selected) && !button.closest('details:not([open])'));
+  (prior || get(model, 'buzz-heading')).focus();
+}
+
+function refreshConsent(model) {
+  // The write superseded any outstanding poll. Its notification observation is already
+  // bound to the old grant, but its authenticated action result still belongs to the keeper.
+  if (model.busy) return;
+  model.serial++;
+  model.reading = false;
+  return refresh(model);
+}
+
+function handle(model, button) {
+  const action = button.dataset.buzzAction;
+  const value = button.dataset.buzzValue;
+  if (!model.account || !current(model, model.lifetime)) return;
+  if (action === 'open' || button.id === 'buzz-open-inbox') return openInbox(model);
+  if (action === 'close') {
+    model.inbox = false; model.showDetail = false;
+    renderBuzz(model);
+    get(model, 'buzz-reports').querySelector('button').focus();
+    return;
+  }
+  if (action === 'retry') return refresh(model);
+  const snapshot = model.snapshot;
+  if (button.id === 'buzz-monitoring-toggle' && model.ctx.state.auth.role === 'owner' && (snapshot || model.error)) {
+    const enable = snapshot?.monitoring === false;
+    return mutate(model, 'monitoring', { enabled: enable }, enable ? 'Incident monitoring started.' : 'Incident monitoring paused.');
+  }
+  if (!snapshot) return;
+  if (action === 'delivery') return model.alerts.toggle().then(() => refreshConsent(model));
+  if (action === 'list') {
+    model.showDetail = false;
+    renderBuzz(model);
+    listFocus(model);
+    return;
+  }
+  const episode = snapshot.episodes.find(item => item.id === value);
+  const rule = snapshot.mutes.find(item => item.rule === value);
+  if ((action === 'episode' && episode) || (action === 'rule' && rule)) {
+    model.rule = rule?.rule;
+    model.selected = episode?.id;
+    model.showDetail = true;
+    renderBuzz(model);
+    get(model, 'buzz-detail-heading').focus();
+    return;
+  }
+  if (model.busy) return;
+  if (action === 'review' && episode && !episode.reviewedAt) {
+    return mutate(model, 'review', { id: episode.id, revision: Number(button.dataset.revision) }, 'Incident marked reviewed for everyone.');
+  }
+  if (model.ctx.state.auth.role !== 'owner') return;
+  if (action === 'mute' && episode) return mute(model, episode);
+  if (action === 'unmute' && rule) return mutate(model, 'unmute', { rule: rule.rule }, 'Condition unmuted for everyone.');
+}
+
+export function syncBuzz(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  const next = accountFor(ctx);
+  if (next === model.account) return;
+  model.lifetime?.abort();
+  cancelConfirmation(model);
+  model.alerts.reset();
+  model.win.clearInterval(model.timer);
+  if (ctx.state.auth?.userId !== model.lastAccount || ctx.state.experimentalFeatures?.features?.monitoring_incidents === false) {
+    model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
+  }
+  model.account = next;
+  model.lastAccount = ctx.state.auth?.userId;
+  Object.assign(model, { snapshot: null, error: '', feedback: '', pauseFeedback: '', busy: false, reading: false, blocked: false });
+  model.serial++;
+  renderBuzz(model);
+  if (!next) return;
+  model.lifetime = new AbortController();
+  model.timer = model.win.setInterval(() => void refresh(model), INTERVAL);
+  return refresh(model);
+}
+
+export function bindBuzz(ctx, { openReports }, { signal } = {}) {
+  const { document: doc, window: win } = ctx.deps;
+  if (signal?.aborted || bindings.has(ctx) || !doc?.getElementById('buzz-inbox')) return;
+  const model = { ctx, doc, win, openReports, markup: new Map(), serial: 0 };
+  bindings.set(ctx, model);
+  model.alerts = createBrowserAlerts({ win, account: () => model.account, repaint: () => renderDelivery(model),
+    authorized: id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.busy && !model.frozen),
+    fresh: () => requestBuzz(model) });
+  const events = signal ? { signal } : undefined;
+  doc.addEventListener('click', event => {
+    const button = event.target.closest?.('button[data-buzz-action], #buzz-open-inbox, #buzz-monitoring-toggle');
+    if (button && !button.disabled) void handle(model, button);
+  }, events);
+  win.addEventListener('storage', event => {
+    if (model.account && model.alerts.changed(event)) {
+      model.alerts.reset();
+      renderDelivery(model);
+      void refreshConsent(model);
+    }
+  }, events);
+  const suspend = () => {
+    model.frozen = true;
+    model.serial++;
+    model.reading = false;
+    model.alerts.reset();
+  };
+  const resume = () => {
+    if (!model.frozen) return;
+    model.frozen = false;
+    void refresh(model);
+  };
+  win.addEventListener('pagehide', suspend, events);
+  win.addEventListener('pageshow', resume, events);
+  doc.addEventListener('freeze', suspend, events);
+  doc.addEventListener('resume', resume, events);
+  const requested = new URLSearchParams(win.location.hash.slice(1));
+  if (requested.has('buzz')) {
+    model.pendingClick = requested.get('buzz');
+    win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+  }
+  win.navigator.serviceWorker?.addEventListener('message', event => {
+    if (event.origin !== win.location.origin || event.data?.type !== 'gaia-buzz-open' || typeof event.data.id !== 'string') return;
+    model.pendingClick = event.data.id;
+    void refresh(model);
+  }, events);
+  const observer = new win.MutationObserver(() => {
+    if (model.inbox && !get(model, 'tab-reports').classList.contains('active')) {
+      model.inbox = false; model.showDetail = false;
+      renderBuzz(model);
+    }
+  });
+  observer.observe(get(model, 'tab-reports'), { attributes: true, attributeFilter: ['class'] });
+  signal?.addEventListener('abort', () => {
+    model.lifetime?.abort();
+    cancelConfirmation(model);
+    model.alerts.reset();
+    model.account = null;
+    model.snapshot = null;
+    model.feedback = '';
+    win.clearInterval(model.timer);
+    observer.disconnect();
+    bindings.delete(ctx);
+    renderBuzz(model);
+  }, { once: true });
+  return syncBuzz(ctx);
+}

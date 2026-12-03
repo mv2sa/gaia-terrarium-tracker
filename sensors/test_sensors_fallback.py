@@ -11,6 +11,7 @@ import pytest
 
 from sensors.test_sensors import api, daemon, temp_env
 import sensors.sensor_daemon_support as support
+from sensors.sensor_buzz_status import capture_binding
 
 
 @pytest.mark.parametrize(("error", "status"), [
@@ -129,6 +130,7 @@ def test_server_cycle_applies_authoritative_calibration_and_snapshot(temp_env, m
     assert readings["Probe"]["raw_humidity_pct"] == 50.0
     assert readings["Probe"]["humidity_pct"] == 48.0
     snapshot = persisted.call_args.args[4]
+    assert persisted.call_args.args[5] == {"Probe": capture_binding((0, "primary", "Probe"), assignment, "server", None)}
     assert isinstance(snapshot[("primary", "Probe")][0], dict)
     assert set(snapshot[("primary", "Probe")][0]) == {
         "terrarium_id", "label", "producer_id", "generation_id", "fence",

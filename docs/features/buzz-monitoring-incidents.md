@@ -1,0 +1,169 @@
+# Monitoring incidents
+
+[Desktop queue](../projects/assets/buzz/desktop-queue.png) · [Phone detail](../projects/assets/buzz/phone-detail.png) ·
+[Mute for everyone](../projects/assets/buzz/phone-mute.png) · [Browser alerts](../projects/assets/buzz/browser-alerts.png)
+
+A keeper returning to Gaia should be able to answer three questions quickly. Which sources stopped
+reporting? Which enclosures lost coverage? Which sources produced fresh evidence again?
+The installation-wide inbox is called **Monitoring incidents**. Project status and the design study
+live in the [Buzz tracker](../projects/project-buzz.md).
+
+## Entry and return visits
+
+Overview shows one compact incident entry above the enclosure cards. Reports keeps its existing
+enclosure-specific landing and adds a **Monitoring incidents** link across all enclosures.
+Following that link preserves the enclosure selection used by saved reports. A desktop keeper can
+select an incident beside its evidence. A phone opens the detail as a full-width view with a
+return link to the queue. The independent camera and sensor states remain visible on Overview.
+
+The queue puts active items needing review first. Reviewed active items have a quiet, separate
+group. A recovery that happened between visits stays under **Recovered before review** until
+the team reviews it. An explicit review records actor and time. Opening a notification, opening
+Reports or refreshing a tab leaves the review decision to the keeper. Settled items and muted
+conditions retain an inspectable history.
+
+## What creates an incident
+
+| Signal | Evidence to open | Evidence to recover |
+| --- | --- | --- |
+| Sensor hub unreachable | The configured hub repeatedly fails distinct reachability checks while Gaia’s evaluator is operating. Group known assignments under one hub incident. | A fresh, valid response from the same hub establishes contact. Evaluate each assigned probe on its own evidence. |
+| Assigned probe overdue | A reachable hub supplies trustworthy assignment and sampling evidence. A previously reporting probe is overdue for its expected cadence. | A newer, valid reading for the same logical probe proves sampling resumed. An unrelated sample or cached payload cannot close it. |
+| Coverage unknown | A suspended evaluator, invalid clock, unreadable assignment inventory, or unusable response leaves the assessment unknown. An HTTP response with an application error is evidence the endpoint answered. | A successful evaluation restores visibility. The detector then evaluates any open incident using its own recovery criterion. |
+
+Display the last successful response or reading, first observed miss, time the persistence rule
+was met, and latest check. The actual loss of contact can fall between two checks. Show the
+installation date and timezone. An empty queue with complete evaluations can say **No active
+monitoring incidents**. With incomplete coverage, show **Monitoring status unavailable** or name
+the unassessed sources. An unconfigured source stays **Not measured**.
+
+Use the assignment authority and per-probe sample timestamps. The Pi operational status endpoint
+exposes these for supported configurations. Overview also exposes a payload-level fallback
+timestamp and caches/coalesces successful reads. Neither a shared payload clock nor two readers of
+one cached observation establish two independent probe readings or hub checks. Distinguish normal
+cycling, backfill, clock changes and assignment transitions. Use the documented logical identity
+starting with `(terrarium, label)`, and establish continuity across configuration changes. A mux
+channel or a display label alone cannot carry an incident or mute to a replacement source.
+[Pi operational status](../../sensors/sensor_api.py) · [Overview freshness](overview-timeline.md#live-probe-readings-and-freshness-contract)
+
+The server checks the configured Pi every five minutes. Two independent connection failures for a
+previously identified hub open one incident. A socket that closes before the Pi sends HTTP
+headers counts as a failed connection. A reachable hub must show more than 30 minutes
+without a newer sample for a previously reporting assignment before Buzz opens a probe incident.
+A sample that advances with an old timestamp can indicate clock drift or backfill. It resets
+the observed wait. A verified response can identify a replacement hub or confirm recovery
+immediately, including after a quick restart.
+A replacement's first fresh capture can precede the check that discovers it. The observed wait
+starts at discovery. Gaia remembers the sequence of a future-dated capture across restarts.
+Recovery then requires a later capture with a valid sample time.
+A missed or invalid evaluation breaks continuity. An unmeasured assignment waits for a usable
+sample. Eight mux channels on one Pi can cover any registered enclosure.
+
+The Pi must support the Buzz projection of `/api/sensors/operational-status` and supply its node
+identity. Checks carry a unique challenge to reject cached responses. The Pi binds sample time to
+the active producer, generation and assignment fence, excluding heater cycles. An older Pi or
+unattributable sample leaves coverage unverified. The hub and probe detectors use elapsed time
+and source evidence independently of temperature or humidity values.
+
+In both server-managed and Pi-managed modes the daemon reads the channel selection and its
+assignment identity together before sampling. It records the authority, physical assignment
+and canonical generation alongside the mapped SQLite reading in one transaction. In Pi-managed
+mode the local map selects the channel, and the terrarium and label identify the canonical
+generation. A Pi-managed probe can report on a different channel from the server configuration.
+Buzz receives the corresponding capture sequence. Older rows without capture evidence leave sample timing unknown until a verified
+reading arrives. Removing and re-adding a probe creates a new identity, even if the clock has
+moved backwards or the database is temporarily unavailable. File permission changes and
+ordinary saves preserve existing assignments and mutes. When an existing map or binding cannot
+be read, the operator API asks for a retry and preserves the map and its history. A complete inventory retires removed
+assignments even when a remaining probe has an unusable timestamp.
+
+## Review, mute and recovery
+
+| Keeper action | Effect |
+| --- | --- |
+| **Mark reviewed** | Owners or Keepers acknowledge this episode for the team. A continuing outage stays active. Recovery followed by another qualifying outage creates a new episode. |
+| **Mute repeats…** | Owner action from an active or recovered item. Confirm the exact condition, source, installation-wide audience and indefinite duration. Remove matching episodes from everyone’s attention queue and browser alerts. |
+| **Muted repeats → View history** | Show the rule, who set it, when, current evidence and past transitions. Continue recording matching episodes so the evidence survives the mute. |
+| **Unmute** | Restore the condition for everyone. Show a still-active episode once, with its original start. Previously suppressed transitions remain available in history. Start browser delivery with the next newly eligible opening. |
+
+Use one mute per installation, detector and verified source identity. A **Fern House / Canopy /
+overdue readings** mute leaves other probes, other enclosures and hub connectivity eligible.
+A hub mute applies to repeated loss of that hub’s connection. A continuing hub outage contributes
+one queue item even if several dependent probes go quiet. An already established individual
+probe outage keeps its evidence through the hub outage. A response from the hub alone cannot
+resolve it. Surface independent probe faults again when evidence permits.
+
+Shared review and mute writes must be authenticated, idempotent and visible on other sessions.
+Bind review to the observed episode and evidence revision so an old tab cannot review a recurrence.
+An Owner can remove an obsolete rule after a source is retired. Explicit reassignment starts with
+fresh eligibility. Demo may illustrate isolated synthetic incidents and cannot alter real rules.
+
+## Experimental access and delivery
+
+Use the independent, installation-local **Monitoring incidents** switch in **Settings → Setup &
+Hardware → Experimental features**. A real Owner manages experimental access. Missing state
+defaults off, and an unreadable decision closes new actions. The **Start monitoring**
+action explicitly begins background checks after reveal. Turning the feature off pauses checks and
+browser delivery and hides Buzz surfaces. Preserve episodes, reviews and mutes. Enabling access
+again offers **Resume monitoring**. The disabled interval has unknown coverage.
+[Experimental features contract](experimental-features.md)
+
+Once started, one server-side evaluator records bounded transition evidence even when every
+browser is closed. Restore open episode IDs and mute rules on restart. Do not manufacture checks
+for downtime. Coalesce repeated observations and re-evaluate after restart before surfacing a new
+transition. Keep derived operational state installation-local and outside animal-care records and
+portable backups. Retain unreviewed recoveries across visits. Retain the 200 most recent settled, reviewed or suppressed episodes, all open episodes and
+unreviewed recoveries awaiting attention. Keep up to eight recent rule actions per episode.
+A storage failure makes monitoring unavailable until the state can be read and written safely.
+If a pause cannot be saved, checks stop immediately. Gaia retries the local write every five
+minutes, on the next state request and during graceful shutdown. The inbox can stay closed.
+The monitoring decision and the incident history have separate private files. If established
+history disappears, Gaia waits for its return. A saved Pause also applies to restored history.
+Settings keeps **Pause monitoring** available to an authorized Owner when history is unavailable.
+It confirms the pause once Gaia verifies the saved decision, or offers a retry when confirmation
+is unavailable. Start and Resume require a verified monitoring state.
+If a Start or Resume write fails, Gaia checks the saved decision again even with the inbox
+closed. Checks run once Gaia confirms the active decision. A saved pause takes precedence.
+An unreadable experimental setting at startup requires an Owner to resume after access returns.
+
+**Browser notifications** are optional per signed-in account and browser. Request browser
+permission from **Enable on this browser**. While an eligible Gaia tab can receive updates,
+display one notification per new, unmuted opening on that browser across all its tabs. A generic
+preview reads “Gaia · Monitoring incident” and “A sensor source needs review. Open Gaia for details.”
+Open the authorized incident on click and recheck access. Keep raw readings, keeper notes and
+enclosure names inside Gaia. Recovery, repeated checks and a backlog seen on return stay quiet.
+Gaia verifies the signed-in account and the experiment after the permission prompt and again
+before saving consent. Background polls a minute apart can deliver. A frozen tab or a gap
+longer than 75 seconds starts a new baseline. After browser suspension, the first read started
+on return establishes that baseline. A queued display expires after 45 seconds.
+Changing consent on this device starts a new baseline from a request made under that grant,
+including when another tab changes the preference.
+
+The in-app queue works with permissions denied, tab suspension or all tabs closed. If browser
+notifications are blocked, show the permission state and browser-settings guidance. Offer HTTPS
+guidance for an insecure LAN address and show the inbox on unsupported devices. The first release uses secure-context
+permission, an isolated notification-only service worker and Web Locks for cross-tab delivery.
+The tab refreshes the account and incident before displaying an alert. Qualify mobile support separately,
+including Home Screen restrictions on iOS. Closed-tab Web Push and a self-hosted relay are future
+transport options. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
+[WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+## Qualification and later signals
+
+- Drive opening, updating, grouping and recovery through one deterministic evaluator with an
+  injected clock. Exercise duplicate updates, two readers, outages spanning restarts, config
+  changes, rejected or old samples, one enclosure and multiple enclosures sharing a hub.
+- Prove a complete outage and recovery while the browser is closed survives until review.
+  Check concurrent review/mute, rule persistence across restart, explicit unmute, and a new
+  outage following recovery. A stale notification candidate must recheck the current mute,
+  authenticated workspace and opt-in before display.
+- Verify default-off and unverified flags suppress Buzz reads, workers and delivery. Cover
+  opt-out, denied/revoked permission, tab or account changes, multiple tabs and no surprise alert
+  on re-enable. Exercise native permission and notification click on supported real devices.
+- Exercise keyboard navigation, focus return after confirmation, screen-reader announcements,
+  320px reflow at 200% text, and visible active/recovered/unknown labels without color.
+- Next candidates from #243 are a fresh Pi with stalled **expected** server history delivery,
+  and missing expected camera frames with timestamp provenance. Validate these detectors
+  independently. Later climate review can reuse Reports’ sustained excursions, rapid changes
+  and slower drift. Calibrate interruptions with field evidence and consider a digest for drift.
+  Comparable light-on frames could suggest a lighting check. Provider availability would need
+  evidence from actual requested calls. [Reports climate evidence](reports-workspace.md#temperature-and-humidity-drift)

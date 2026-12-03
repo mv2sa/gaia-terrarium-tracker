@@ -65,6 +65,9 @@ describe('auth-data-protection', () => {
       path.join(notesDir, 'setup-token.txt'),
       path.join(notesDir, 'auth', 'auth.db'),
       path.join(notesDir, 'auth', 'experimental-smart-plug-sync.json'),
+      path.join(notesDir, 'auth', 'experimental-monitoring-incidents.json'),
+      path.join(notesDir, 'auth', 'buzz-incidents.json'),
+      path.join(notesDir, 'auth', 'buzz-monitoring.json'),
       path.join(notesDir, 'auth', 'smart-plug-sync.json'),
       path.join(notesDir, 'primary', 'terrarium.json')
     ];
@@ -74,7 +77,8 @@ describe('auth-data-protection', () => {
     expect(filterAuthProtectedPaths(notesDir, null)).toEqual([]);
   });
 
-  test.each(['smart-plug-sync.json', 'experimental-smart-plug-sync.json'])('refuses restore of %s', file => {
+  test.each(['smart-plug-sync.json', 'experimental-smart-plug-sync.json', 'buzz-incidents.json', 'buzz-monitoring.json',
+    'experimental-monitoring-incidents.json'])('refuses restore of %s', file => {
     const notesDir = tempNotesDir();
     const target = path.join(notesDir, 'auth', file);
     expect(() => assertNotAuthProtectedPath(notesDir, target)).toThrow(AuthProtectedPathError);

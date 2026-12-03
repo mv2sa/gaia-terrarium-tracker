@@ -77,6 +77,7 @@ import {
   initializeExperimentalFeatures,
   syncExperimentalIdentity
 } from './app/features/experimental-features.js';
+import { bindBuzz } from './app/features/buzz/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
 import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
@@ -738,6 +739,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       },
       isReviewBusy: () => Boolean(ctx.state.keeperReview?.busy) };
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
+    bindBuzz(ctx, { openReports: tabUrlController.openMonitoringReports }, { signal: effectiveSignal });
     bindKeeperReview(ctx, keeperReviewPorts, { signal: effectiveSignal });
     bindKeeperCare(ctx, keeperCarePorts, { signal: effectiveSignal });
     bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',

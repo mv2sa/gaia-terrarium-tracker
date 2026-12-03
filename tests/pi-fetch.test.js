@@ -105,7 +105,7 @@ describe('pi-fetch helpers', () => {
     let rejectDisposal;
     const disposal = new Promise((resolve, reject) => { rejectDisposal = reject; });
     const client = createPiClient({ fetchImpl: async () => ({ ok: false, status: 502, body: { cancel: () => disposal } }) });
-    await expect(client.getJson('/error', { timeoutMs: 5 })).rejects.toMatchObject({ code: 'PI_TIMEOUT' });
+    await expect(client.getJson('/error', { timeoutMs: 5 })).rejects.toMatchObject({ code: 'PI_TIMEOUT', status: 502 });
     rejectDisposal(new Error('late private disposal failure'));
     await new Promise(resolve => setImmediate(resolve));
   });
@@ -156,7 +156,7 @@ describe('pi-fetch helpers', () => {
       const client = createPiClient({ baseUrl: 'http://pi.local', fetchImpl });
       const pending = client.getJson('/api/sensors/latest', { timeoutMs: 5 });
       jest.advanceTimersByTime(5);
-      await expect(pending).rejects.toMatchObject({ code: 'PI_TIMEOUT' });
+      await expect(pending).rejects.toMatchObject({ code: 'PI_TIMEOUT', status: null });
     } finally {
       jest.useRealTimers();
     }

@@ -42,7 +42,7 @@ def sensor_api_env(tmp_path, monkeypatch):
 ])
 def test_api_map_normalize_preview_matches_put_without_side_effects(sensor_api_env, monkeypatch, body):
     client = TestClient(api.app)
-    original_map = b"existing map bytes\n"
+    original_map = b'{ "probes": [{"channel":7,"terrarium":"fern-room","label":"Canopy"}] }\n'
     sensor_api_env["map_path"].parent.mkdir(parents=True)
     with open(sensor_api_env["map_path"], "wb") as handle:
         handle.write(original_map)

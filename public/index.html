@@ -595,6 +595,10 @@
             <button type="button" id="btn-overview-monitor-toggle" class="btn secondary small" aria-pressed="false" aria-label="Pause live monitor mode">Pause</button>
           </div>
           <p id="overview-status" class="visually-hidden" role="status" aria-live="polite"></p>
+          <section id="buzz-overview" class="glass-card buzz-entry" aria-label="Monitoring summary on Overview" hidden>
+            <div><strong id="buzz-overview-title">Monitoring incidents</strong> <span class="experimental-badge">Experimental</span><p id="buzz-overview-context" class="evidence-meta"></p></div>
+            <button type="button" class="btn secondary" data-buzz-action="open">View incidents <span aria-hidden="true">→</span></button>
+          </section>
           <div id="overview-grid" class="overview-grid"></div>
           <div class="evidence-pagination"><button type="button" class="btn secondary" data-overview-more hidden>Load more enclosures</button></div>
           <div class="glass-card onboarding-checklist-card" id="onboarding-checklist-card" hidden>
@@ -607,6 +611,33 @@
           <header class="evidence-view-heading">
             <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Browse weekly reports or generate a report for this enclosure.</p></div>
           </header>
+          <section id="buzz-reports" class="glass-card buzz-entry" aria-label="Monitoring entry in Reports" hidden>
+            <div><strong id="buzz-reports-title">Monitoring incidents</strong> <span class="experimental-badge">Experimental</span><p class="evidence-meta">Across all enclosures</p></div>
+            <button type="button" class="btn secondary" data-buzz-action="open">View incidents <span aria-hidden="true">→</span></button>
+          </section>
+          <section id="buzz-inbox" aria-labelledby="buzz-heading" hidden>
+            <header class="evidence-view-heading">
+              <div><p class="evidence-eyebrow">Reports / All enclosures</p><h2 id="buzz-heading" tabindex="-1">Monitoring incidents <span class="experimental-badge">Experimental</span></h2></div>
+              <button type="button" class="btn tertiary" data-buzz-action="close">Back to Reports</button>
+            </header>
+            <p id="buzz-coverage" class="evidence-meta" role="status" aria-live="polite"></p>
+            <p id="buzz-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+            <button type="button" id="buzz-retry" class="btn secondary" data-buzz-action="retry" hidden>Retry monitoring status</button>
+            <div id="buzz-layout" class="buzz-layout">
+              <div id="buzz-list" class="glass-card buzz-panel" aria-label="Incident queue" role="region">
+                <div id="buzz-groups"></div>
+                <details class="buzz-disclosure" id="buzz-history"><summary>Incident history <span id="buzz-history-count"></span></summary><div id="buzz-settled"></div></details>
+                <details class="buzz-disclosure" id="buzz-mutes"><summary>Muted repeats <span id="buzz-mute-count"></span></summary><div id="buzz-rules"></div></details>
+                <details class="buzz-disclosure"><summary>Browser notifications · <span id="buzz-delivery-state">Off</span></summary>
+                  <p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
+                  <p id="buzz-delivery-help" class="evidence-meta" aria-live="polite"></p>
+                  <button type="button" class="btn secondary small" id="buzz-delivery-toggle" data-buzz-action="delivery">Enable on this browser</button>
+                  <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A sensor source needs review. Open Gaia for details.</p></div>
+                </details>
+              </div>
+              <article id="buzz-detail" class="glass-card buzz-panel" aria-labelledby="buzz-detail-heading"></article>
+            </div>
+          </section>
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
             <summary>Weekly reports</summary>
             <div class="reports-form reports-weekly-body">
@@ -893,9 +924,21 @@
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-timelapse-buffer-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-timelapse-buffer-label" aria-describedby="experimental-timelapse-buffer-status" disabled><span id="experimental-timelapse-buffer-label" class="keeper-check-label">Timelapse playback buffer</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-timelapse-buffer-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
               </div>
+              <div id="experimental-monitoring-incidents-row" class="experimental-features-control" hidden>
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-monitoring-incidents-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-monitoring-incidents-label" aria-describedby="experimental-monitoring-incidents-status" disabled><span id="experimental-monitoring-incidents-label" class="keeper-check-label">Monitoring incidents</span><span class="switch-state" aria-hidden="true"></span></label>
+                <p id="experimental-monitoring-incidents-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
               <div id="experimental-smart-plug-row" class="experimental-features-control" hidden>
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-smart-plug-sync-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-smart-plug-sync-label" aria-describedby="experimental-smart-plug-sync-status" disabled><span id="experimental-smart-plug-sync-label" class="keeper-check-label">Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-smart-plug-sync-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
+            </section>
+            <section class="settings-section glass-card" id="buzz-monitoring-controls" aria-labelledby="buzz-monitoring-title" data-collapsible="false" hidden>
+              <h3 id="buzz-monitoring-title">Incident monitoring controls <span class="experimental-badge">Experimental</span></h3>
+              <p id="buzz-monitoring-status" class="section-desc" role="status"></p>
+              <div class="sensor-card-actions">
+                <button type="button" class="btn secondary small" id="buzz-monitoring-toggle" data-buzz-action="monitoring" disabled>Start monitoring</button>
+                <button type="button" class="btn tertiary small" id="buzz-open-inbox" data-buzz-action="open">View incidents</button>
               </div>
             </section>
             <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>

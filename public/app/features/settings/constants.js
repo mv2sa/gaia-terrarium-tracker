@@ -26,7 +26,7 @@ export const SETTINGS_SUBPAGES = [
   {
     id: 'setup-hardware',
     label: 'Setup & Hardware',
-    sections: ['setup-validation-section', 'experimental-features-section', 'smart-plug-sync-section', 'dashboard-config-section', 'live-camera-section', 'sensor-assignment-section', 'manage-terrariums-section']
+    sections: ['setup-validation-section', 'experimental-features-section', 'buzz-monitoring-controls', 'smart-plug-sync-section', 'dashboard-config-section', 'live-camera-section', 'sensor-assignment-section', 'manage-terrariums-section']
   },
   {
     id: 'timelapse-capture',

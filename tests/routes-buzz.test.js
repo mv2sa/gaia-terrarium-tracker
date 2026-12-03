@@ -1,0 +1,105 @@
+'use strict';
+
+const express = require('express');
+const request = require('supertest');
+const { createBuzzRouter } = require('../routes/buzz');
+
+const root = '/api/buzz';
+const mutations = [
+  ['monitoring', { enabled: true }, 'setMonitoring', true],
+  ['review', { id: 'episode', revision: 1 }, 'review', false],
+  ['mute', { id: 'episode' }, 'mute', true],
+  ['unmute', { rule: 'rule' }, 'unmute', true]
+];
+const account = 'account 2', header = 'X-Gaia-Buzz-Account', pin = encodeURIComponent(account);
+function fixture({ role = 'owner', authorize, demo = false, session = 'session', user = { id: account, display_label: 'A keeper' } } = {}) {
+  const app = express(), snapshot = { monitoring: true, episodes: [], mutes: [], checkedAt: 100 };
+  const service = Object.fromEntries(['snapshot', ...mutations.map(entry => entry[2])].map(method => [method, jest.fn(() => snapshot)]));
+  const authorizeBuzz = jest.fn(authorize || ((_req, ownerOnly) => role === 'owner' || (!ownerOnly && role === 'keeper')));
+  app.use(express.json());
+  app.use((req, _res, next) => { req.auth = { user, session: { id: session } }; req.tPaths = { demo }; next(); });
+  app.use(createBuzzRouter({ service, authorizeBuzz, timezone: 'America/Chicago' }));
+  return { client: request(app), service, snapshot, authorizeBuzz };
+}
+
+test('authorized sessions get installation-wide read-only state, verified account and installation timezone', async () => {
+  const { client, snapshot, service } = fixture({ role: 'keeper' });
+  for (const read of [client.get(root), client.get(root).set(header, pin)]) {
+    const response = await read.expect(200);
+    expect(response.body).toEqual({ ...snapshot, accountId: account, timezone: 'America/Chicago' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  }
+  await client.get(root).set(header, 'previous').expect(403);
+  expect(service.snapshot).toHaveBeenCalledTimes(2);
+});
+
+test.each(mutations)('authorized %s returns the same snapshot shape and derives the actor from the server', async (route, input, method, ownerOnly) => {
+  const { client, snapshot, service, authorizeBuzz } = fixture();
+  const result = await client.post(root + '/' + route).set(header, pin).send(input).expect(200);
+  expect(result.headers['cache-control']).toBe('no-store');
+  expect(result.body).toEqual({ ...snapshot, accountId: account, timezone: 'America/Chicago' });
+  expect(authorizeBuzz).toHaveBeenCalledWith(expect.anything(), ownerOnly);
+  expect(service[method].mock.calls).toEqual([method === 'setMonitoring' ? [true] : [input, 'A keeper']]);
+});
+
+test('keeper review is allowed; installing a mute or changing monitoring is Owner-only', async () => {
+  const { client, service } = fixture({ role: 'keeper' });
+  for (const [action, body, method, ownerOnly] of mutations) {
+    await client.post(root + '/' + action).set(header, pin).send(body).expect(ownerOnly ? 403 : 200);
+    expect(service[method]).toHaveBeenCalledTimes(ownerOnly ? 0 : 1);
+  }
+});
+
+test.each([{ session: null }, { user: null }, { role: 'viewer' }, { demo: true },
+  { authorize: () => { throw new Error('authority is unreadable'); } }])('denied sessions never consult the shared store', async policy => {
+  const { client, service } = fixture(policy);
+  expect((await client.get(root).expect(403)).body).toEqual({ code: 'BUZZ_FORBIDDEN' });
+  for (const [action, body, method] of mutations) {
+    await client.post(root + '/' + action).set(header, pin).send(body).expect(403);
+    expect(service[method]).not.toHaveBeenCalled();
+  }
+  expect(service.snapshot).not.toHaveBeenCalled();
+});
+
+test.each([['username', { id: account, username: 'local-keeper' }, 'local-keeper'], ['ID', { id: account }, account]])(
+  'records an authenticated %s if a display label is absent', async (_label, user, actor) => {
+    const { client, service } = fixture({ user }), body = { id: 'episode', revision: 2 };
+    await client.post(root + '/review').set(header, pin).send(body).expect(200);
+    expect(service.review).toHaveBeenCalledWith(body, actor);
+  });
+
+test('all mutations require the account that saw the action and reject explicit or extraneous scope', async () => {
+  const { client, service } = fixture();
+  for (const [action, body, method] of mutations) {
+    const endpoint = root + '/' + action;
+    await client.post(endpoint).send(body).expect(403);
+    await client.post(endpoint).set(header, 'old-account').send(body).expect(403);
+    await client.post(endpoint + '?terrarium=demo').set(header, pin).send(body).expect(400);
+    await client.post(endpoint).set(header, pin).send({ ...body, terrarium: 'demo' }).expect(400);
+    await client.post(endpoint).set(header, pin).send({ ...body, scope: 'demo' }).expect(400);
+    await client.post(endpoint).set(header, pin).expect(400);
+    expect(service[method]).not.toHaveBeenCalled();
+  }
+  await client.get(root + '?terrarium=arbitrary').expect(400);
+  await client.get(root).send({ terrarium: 'other' }).expect(400);
+  await client.post(root + '/monitoring').set(header, pin).send(['enabled']).expect(400);
+  await client.post(root + '/monitoring').set(header, pin).send({ wrong: 'key' }).expect(400);
+});
+
+test.each([['BUZZ_DISABLED', 404], ['BUZZ_NOT_FOUND', 404], ['BUZZ_INVALID', 400],
+  ['BUZZ_CONFLICT', 409], ['BUZZ_UNAVAILABLE', 503], ['private-path', 503], [undefined, 503]])(
+  'returns fixed status and sanitized error for %s', async (code, status) => {
+    const { client, service } = fixture();
+    service.snapshot.mockImplementation(() => { throw Object.assign(new Error('private data'), { code }); });
+    const result = await client.get(root).expect(status);
+    expect(result.body).toEqual({ code: code && code.startsWith('BUZZ_') ? code : 'BUZZ_UNAVAILABLE' });
+  });
+
+test('an absent request body is accepted only for state reads', async () => {
+  const app = express(), service = { snapshot: () => ({ monitoring: false }), mute: jest.fn() };
+  app.use((req, _res, next) => { req.auth = { user: { id: account }, session: { id: 's' } }; next(); });
+  app.use(createBuzzRouter({ service, authorizeBuzz: () => true, timezone: 'Etc/UTC' }));
+  await request(app).get(root).expect(200);
+  await request(app).post(root + '/mute').set(header, pin).expect(400);
+  expect(service.mute).not.toHaveBeenCalled();
+});

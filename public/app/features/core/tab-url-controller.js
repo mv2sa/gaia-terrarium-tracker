@@ -183,6 +183,16 @@ function syncReportsScopeToUrl(scopeId) {
   return syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium, { reportScope: null });
 }
 
+// Fleet monitoring is available even when Reports has an empty or reference-only enclosure selection.
+export async function openMonitoringReports() {
+  const currentTab = getActiveTabId();
+  if (currentTab === 'tab-reports') return true;
+  if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs' })) return false;
+  switchTab('tab-reports');
+  syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium);
+  return getActiveTabId() === 'tab-reports';
+}
+
 async function openReports(scopeId) {
   const appState = state();
   const currentTab = getActiveTabId();

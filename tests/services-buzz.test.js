@@ -1,0 +1,461 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createBuzzService } = require('../lib/services/buzz');
+const { CHECK_INTERVAL_MS } = require('../lib/buzz-evaluator');
+const { at, canopy, buzzFixture } = require('./helpers/buzz-store');
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function fixture(options = {}) {
+  let available = options.enabled !== false, monitoring = options.monitoring === true, tick, closing;
+  const captured = { at: 100, status: 'unknown', hub: '', probes: [] };
+  const acquire = options.acquire || jest.fn(async () => captured);
+  const store = options.store || {
+    snapshot: jest.fn(() => ({ monitoring })),
+    setMonitoring: jest.fn(value => {
+      if (typeof value !== 'boolean') throw Object.assign(new Error('invalid'), { code: 'BUZZ_INVALID' });
+      monitoring = value; return { monitoring };
+    }),
+    review: jest.fn(() => ({ reviewed: true })), mute: jest.fn(() => ({ muted: true })),
+    unmute: jest.fn(() => ({ muted: false })), interrupt: jest.fn(), observe: jest.fn()
+  };
+  const logger = { warn: jest.fn() }, clear = jest.fn();
+  const set = jest.fn(fn => { tick = fn; return { unref: jest.fn() }; });
+  const lifecycle = {
+    isAccepting: jest.fn(() => true), run: jest.fn((label, fn) => fn()),
+    registerProducer: jest.fn((label, fn) => { closing = fn; })
+  };
+  const service = createBuzzService({
+    store, acquire, logger, setIntervalFn: set, clearIntervalFn: clear,
+    featureEnabled: options.featureEnabled || (() => available), runtimeLifecycle: lifecycle
+  });
+  return { service, store, acquire, logger, set, clear, lifecycle, captured, tick: () => tick(), close: () => closing(),
+    flag: value => { available = value; }, persisted: value => { monitoring = value; } };
+}
+
+test('default-off, revealed and paused states have no worker or requests; explicit start takes an independent check', async () => {
+  const f = fixture({ enabled: false });
+  f.service.start(); f.service.start();
+  expect(f.lifecycle.registerProducer).toHaveBeenCalledTimes(1);
+  expect(f.set).not.toHaveBeenCalled();
+  expect(f.store.snapshot).not.toHaveBeenCalled();
+  expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_DISABLED' }));
+  expect(f.service.withFlagMutation(true, () => { f.flag(true); return 'shown'; })).toBe('shown');
+  expect(f.set).not.toHaveBeenCalled();
+  expect(f.service.snapshot()).toEqual({ monitoring: false });
+  expect(f.service.setMonitoring(true)).toEqual({ monitoring: true });
+  await settle();
+  expect(f.store.interrupt).toHaveBeenCalledTimes(1);
+  expect(f.set).toHaveBeenCalledWith(expect.any(Function), CHECK_INTERVAL_MS);
+  expect(f.store.observe).toHaveBeenCalledWith(f.captured);
+  f.service.setMonitoring(true);
+  expect(f.set).toHaveBeenCalledTimes(1);
+  await f.tick();
+  expect(f.acquire).toHaveBeenCalledTimes(2);
+  expect(f.store.interrupt).toHaveBeenCalledTimes(1);
+  f.service.setMonitoring(false);
+  await f.tick();
+  expect(f.acquire).toHaveBeenCalledTimes(2);
+  expect(f.clear).toHaveBeenCalledTimes(1);
+});
+
+test('shared actions require live access and return durable snapshots to the authenticated actor', () => {
+  const f = fixture(), actor = 'Canopy keeper';
+  f.service.start();
+  expect(f.set).not.toHaveBeenCalled();
+  expect(f.service.review({ id: 'e', revision: 3 }, actor)).toEqual({ reviewed: true });
+  expect(f.store.review).toHaveBeenCalledWith({ id: 'e', revision: 3 }, actor);
+  expect(f.service.mute({ id: 'e' }, actor)).toEqual({ muted: true });
+  expect(f.service.unmute({ rule: 'r' }, actor)).toEqual({ muted: false });
+  f.flag(false);
+  expect(() => f.service.review({}, actor)).toThrow(expect.objectContaining({ code: 'BUZZ_DISABLED' }));
+  expect(f.store.review).toHaveBeenCalledTimes(1);
+});
+
+test('overlap is suppressed and the old reply cannot cross a pause and rapid resume', async () => {
+  let finish;
+  const acquire = jest.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ status: 'unknown' });
+  const f = fixture({ monitoring: true, acquire });
+  f.service.start();
+  const firstSignal = acquire.mock.calls[0][0];
+  await f.tick();
+  expect(acquire).toHaveBeenCalledTimes(1);
+  f.service.setMonitoring(false); f.service.setMonitoring(true);
+  expect(firstSignal.aborted).toBe(true);
+  expect(acquire).toHaveBeenCalledTimes(1);
+  finish({ status: 'ok' });
+  await settle();
+  expect(acquire).toHaveBeenCalledTimes(2);
+  expect(f.store.observe.mock.calls).toEqual([[{ status: 'unknown' }]]);
+});
+
+test('feature disable invalidates in-flight observations and re-enable requires explicit resume', async () => {
+  let finish;
+  const f = fixture({ monitoring: true, acquire: jest.fn(() => new Promise(resolve => { finish = resolve; })) });
+  f.service.start();
+  expect(f.service.withFlagMutation(true, () => 'same')).toBe('same');
+  expect(f.store.setMonitoring).not.toHaveBeenCalled();
+  expect(() => f.service.withFlagMutation(false, () => { throw new Error('malformed'); })).toThrow('malformed');
+  expect(f.store.setMonitoring).not.toHaveBeenCalled();
+  f.service.withFlagMutation(false, () => f.flag(false));
+  f.service.withFlagMutation(true, () => f.flag(true));
+  finish({ status: 'ok' }); await settle(); await f.tick();
+  expect(f.store.observe).not.toHaveBeenCalled();
+  expect(f.service.snapshot()).toEqual({ monitoring: false });
+  expect(() => f.service.withFlagMutation(null, () => true)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+  expect(() => f.service.setMonitoring(1)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+});
+
+test('an unreadable flag or externally withdrawn access closes the check before saving evidence', async () => {
+  const denied = fixture({ monitoring: true, featureEnabled: () => { throw new Error('unreadable'); } });
+  denied.service.start();
+  expect(denied.set).not.toHaveBeenCalled();
+  expect(() => denied.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_DISABLED' }));
+  let finish;
+  const f = fixture({ monitoring: true, acquire: jest.fn(() => new Promise(resolve => { finish = resolve; })) });
+  f.service.start(); f.flag(false); finish({ status: 'ok' }); await settle();
+  expect(f.store.observe).not.toHaveBeenCalled();
+  expect(f.store.setMonitoring).toHaveBeenCalledWith(false);
+  expect(f.logger.warn).not.toHaveBeenCalled();
+});
+
+test('local storage and transport failures leave a continuity gap and retry the next admitted check', async () => {
+  const f = fixture({ monitoring: true });
+  f.store.snapshot.mockImplementationOnce(() => { throw new Error('private storage path'); })
+    .mockImplementationOnce(() => { throw new Error('private storage path'); });
+  f.service.start(); await settle();
+  expect(f.acquire).not.toHaveBeenCalled();
+  expect(f.logger.warn).toHaveBeenCalledWith('[buzz] Monitoring check unavailable.');
+  f.acquire.mockRejectedValueOnce(new Error('private transport error'));
+  await f.tick(); await f.tick();
+  expect(f.store.interrupt).toHaveBeenCalledTimes(2);
+  expect(f.store.observe).toHaveBeenCalledTimes(1);
+  f.persisted(false); await f.tick();
+  expect(f.clear).toHaveBeenCalled();
+  expect(f.acquire).toHaveBeenCalledTimes(2);
+});
+
+test('shutdown fences late responses and prevents new lifecycle work while retaining monitoring for restart', async () => {
+  const f = fixture({ monitoring: true });
+  f.lifecycle.isAccepting.mockReturnValue(false);
+  f.service.start(); expect(f.set).not.toHaveBeenCalled();
+  f.lifecycle.isAccepting.mockReturnValue(true);
+  f.service.start(); await settle();
+  f.lifecycle.isAccepting.mockReturnValue(false); await f.tick();
+  expect(f.acquire).toHaveBeenCalledTimes(1);
+  f.close(); f.service.start(); await f.tick();
+  expect(f.clear).toHaveBeenCalledTimes(1);
+  expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+  expect(f.store.setMonitoring).not.toHaveBeenCalled();
+  const stopped = fixture(); stopped.service.stop(); stopped.service.start();
+  expect(stopped.lifecycle.registerProducer).not.toHaveBeenCalled();
+});
+
+// Fail only the directory sync after the new control value has actually become visible.
+function interceptActiveDecisionSync(storage, control, onSync) {
+  storage.fsyncSync = fd => {
+    if (fs.fstatSync(fd).isDirectory() && fs.existsSync(control) && fs.readFileSync(control, 'utf8') === 'true') onSync();
+    fs.fsyncSync(fd);
+  };
+}
+
+test.each(['Start', 'Resume'])('%s keeps checking without a browser after an ambiguous control rename', async action => {
+  jest.useFakeTimers({ now: at(0) });
+  const data = buzzFixture(), storage = Object.create(fs);
+  let offline = false;
+  const acquire = jest.fn(async () => ({
+    status: offline ? 'timeout' : 'ok', at: Date.now(), hub: 'hub-A', endpoint: 'endpoint-A',
+    probes: [canopy(0, { sequence: 1 })]
+  }));
+  const service = createBuzzService({ store: data.openStore({ fs: storage, now: Date.now }), featureEnabled: () => true, acquire });
+  try {
+    service.start();
+    if (action === 'Resume') {
+      service.setMonitoring(true);
+      await jest.advanceTimersByTimeAsync(0);
+      service.setMonitoring(false);
+      acquire.mockClear();
+    }
+    const sync = jest.fn().mockImplementationOnce(() => { throw new Error('directory sync interrupted'); });
+    interceptActiveDecisionSync(storage, data.control, sync);
+    expect(() => service.setMonitoring(true)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(sync.mock.invocationCallOrder[1]).toBeLessThan(acquire.mock.invocationCallOrder[0]);
+    offline = true;
+    await jest.advanceTimersByTimeAsync(8 * CHECK_INTERVAL_MS);
+    expect(acquire).toHaveBeenCalledTimes(9);
+    expect(service.snapshot()).toMatchObject({
+      monitoring: true, checkedAt: at(40), episodes: [{ kind: 'hub', openedAt: at(10), recoveredAt: null }]
+    });
+  } finally { service.stop(); jest.useRealTimers(); data.close(); }
+});
+
+test('an unconfirmed Start stays unavailable across restart until storage can confirm it without an inbox visit', async () => {
+  const data = buzzFixture(), storage = Object.create(fs);
+  const open = () => fixture({ store: data.openStore({ fs: storage }) });
+  const first = open(), next = open();
+  const unavailable = expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' });
+  try {
+    first.service.start();
+    const sync = jest.fn(() => { throw new Error('directory sync unavailable'); });
+    interceptActiveDecisionSync(storage, data.control, sync);
+    expect(() => first.service.setMonitoring(true)).toThrow(unavailable);
+    await settle();
+    expect(fs.readFileSync(data.control, 'utf8')).toBe('true');
+    expect(() => first.service.snapshot()).toThrow(unavailable);
+    await first.tick();
+    expect(first.acquire).not.toHaveBeenCalled();
+    first.close();
+    next.service.start(); await settle(); await next.tick();
+    expect(() => next.service.snapshot()).toThrow(unavailable);
+    expect(next.acquire).not.toHaveBeenCalled();
+    delete storage.fsyncSync;
+    await next.tick();
+    expect(next.acquire).toHaveBeenCalledTimes(1);
+    expect(next.service.snapshot().monitoring).toBe(true);
+  } finally { first.service.stop(); next.service.stop(); data.close(); }
+});
+
+test.each(['rename rejected', 'Owner paused'])('a failed Start stays paused after restart when %s', async outcome => {
+  const data = buzzFixture(), storage = Object.create(fs);
+  const f = fixture({ store: data.openStore({ fs: storage }) }), next = fixture({ store: data.openStore() });
+  try {
+    f.service.start();
+    if (outcome === 'rename rejected') {
+      storage.renameSync = (from, to) => {
+        if (path.basename(to) === 'buzz-monitoring.json' && fs.readFileSync(from, 'utf8') === 'true') throw new Error('rename failed');
+        fs.renameSync(from, to);
+      };
+    } else {
+      interceptActiveDecisionSync(storage, data.control, () => { throw new Error('directory sync unavailable'); });
+    }
+    expect(() => f.service.setMonitoring(true)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    await settle();
+    const paused = outcome === 'Owner paused' ? f.service.setMonitoring(false) : f.service.snapshot();
+    expect(paused.monitoring).toBe(false);
+    await f.tick();
+    expect(f.acquire).not.toHaveBeenCalled();
+    f.close();
+    next.service.start(); await settle();
+    expect(next.service.snapshot()).toMatchObject({ monitoring: false, everStarted: true });
+    expect(next.acquire).not.toHaveBeenCalled();
+    next.service.setMonitoring(true); await settle();
+    expect(next.acquire).toHaveBeenCalledTimes(1);
+  } finally { f.service.stop(); next.service.stop(); data.close(); }
+});
+
+test('a failed pause write is retried before reporting monitoring state or allowing another acquisition', async () => {
+  const data = buzzFixture(), storage = Object.create(fs);
+  const f = fixture({ store: data.openStore({ fs: storage }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    storage.renameSync = () => { throw new Error('Atomic write failed'); };
+    expect(() => f.service.setMonitoring(false)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    await f.tick();
+    expect(f.acquire).toHaveBeenCalledTimes(1);
+    expect(data.openStore().snapshot().monitoring).toBe(true);
+    delete storage.renameSync;
+    expect(f.service.snapshot().monitoring).toBe(false);
+    expect(data.openStore().snapshot().monitoring).toBe(false);
+    f.service.setMonitoring(true); await settle(); await f.tick();
+    expect(f.acquire).toHaveBeenCalledTimes(3);
+  } finally { f.service.stop(); data.close(); }
+});
+
+test.each(['retry interval', 'graceful shutdown'])('persists an unacknowledged Pause on %s without opening the inbox', async recovery => {
+  const data = buzzFixture(), storage = Object.create(fs);
+  const f = fixture({ store: data.openStore({ fs: storage }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    storage.renameSync = () => { throw new Error('storage offline'); };
+    expect(() => f.service.setMonitoring(false)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    await f.tick();
+    expect(f.logger.warn).toHaveBeenCalledWith('[buzz] Could not persist the monitoring pause.');
+    expect(data.openStore().snapshot().monitoring).toBe(true);
+    delete storage.renameSync;
+    if (recovery === 'retry interval') await f.tick();
+    expect(data.openStore().snapshot().monitoring).toBe(recovery === 'graceful shutdown');
+    f.close();
+    const next = fixture({ store: data.openStore() });
+    next.service.start(); await settle();
+    expect(f.acquire).toHaveBeenCalledTimes(1);
+    expect(next.acquire).not.toHaveBeenCalled();
+    expect(next.service.snapshot().monitoring).toBe(false);
+    next.service.stop();
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('production service retains a browser-closed outage and recovery through restart, review and mute', async () => {
+  const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-buzz-service-'));
+  const initial = Date.UTC(2026, 10, 1);
+  let at = initial, offline = false, tick;
+  const getJson = jest.fn(async resource => {
+    if (offline) throw Object.assign(new Error('connection failed'), { code: 'ECONNREFUSED' });
+    return {
+      buzz_check: new URL(resource, 'http://fixture').searchParams.get('check'), node_id: 'hubA',
+      config_source: 'pi', config_sync_enabled: false, sender_enabled: true,
+      transition: { available: true, unresolved_count: 0 }, active_scopes: [
+        { terrarium_id: 'new-habitat', label: 'Canopy', channel: 0, assignment_identity: 'a'.repeat(64),
+          latest_sample_sequence: 1 + (at - initial) / CHECK_INTERVAL_MS, latest_sample_timestamp: new Date(at).toISOString() }
+      ]
+    };
+  });
+  const open = () => createBuzzService({ fs, path, notesDir, now: () => at, featureEnabled: () => true,
+    piClient: { baseUrl: 'http://fixture.invalid', getJson },
+    setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn() });
+  try {
+    let service = open();
+    service.setMonitoring(true); expect(getJson).not.toHaveBeenCalled();
+    service.start(); await settle();
+    offline = true;
+    at += CHECK_INTERVAL_MS; await tick();
+    expect(service.snapshot().episodes).toHaveLength(0);
+    at += CHECK_INTERVAL_MS; await tick();
+    const opened = service.snapshot().episodes[0];
+    expect(opened.kind).toBe('hub');
+    service.stop();
+    at += 24 * 3600000;
+    offline = false; service = open(); service.start(); await settle();
+    const recovered = service.snapshot().episodes[0];
+    expect(recovered.id).toBe(opened.id);
+    expect(recovered.recoveredAt).toBe(at);
+    expect(recovered.reviewedAt).toBeNull();
+    service.review({ id: recovered.id, revision: recovered.revision }, 'Team keeper');
+    const muted = service.mute({ id: recovered.id }, 'Installation Owner');
+    expect(muted.mutes).toHaveLength(1);
+    expect(service.unmute({ rule: recovered.rule }, 'Installation Owner').mutes).toEqual([]);
+    service.stop();
+  } finally { fs.rmSync(notesDir, { recursive: true, force: true }); }
+});
+
+test('an established ledger temporarily missing during a poll is retried without an inbox visit', async () => {
+  const data = buzzFixture(), f = fixture({ store: data.store });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    fs.renameSync(data.file, data.file + '.saved');
+    await f.tick(); await f.tick();
+    expect(f.acquire).toHaveBeenCalledTimes(1);
+    expect(f.clear).not.toHaveBeenCalled();
+    expect(() => data.openStore().snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    fs.renameSync(data.file + '.saved', data.file);
+    await f.tick();
+    expect(f.acquire).toHaveBeenCalledTimes(2);
+    expect(f.service.snapshot()).toMatchObject({ monitoring: true, everStarted: true });
+  } finally { f.service.stop(); data.close(); }
+});
+
+test.each(['before shutdown', 'after restart'])('Pause during ledger loss survives restoration %s', async restored => {
+  const data = buzzFixture(), f = fixture({ store: data.store });
+  const next = fixture({ store: data.openStore() });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    fs.renameSync(data.file, data.file + '.saved');
+    const receipt = { monitoring: false, historyUnavailable: true };
+    expect(f.service.setMonitoring(false)).toEqual(receipt);
+    expect(f.service.setMonitoring(false)).toEqual(receipt);
+    expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    expect(() => f.service.setMonitoring(true)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    expect(fs.existsSync(data.file)).toBe(false);
+    expect(fs.readFileSync(data.control, 'utf8')).toBe('false');
+    await f.tick();
+    if (restored === 'before shutdown') fs.renameSync(data.file + '.saved', data.file);
+    f.close();
+    next.service.start(); await settle();
+    if (restored === 'after restart') {
+      fs.renameSync(data.file + '.saved', data.file);
+      await next.tick();
+    }
+    expect(f.acquire).toHaveBeenCalledTimes(1);
+    expect(next.acquire).not.toHaveBeenCalled();
+    expect(next.service.snapshot()).toMatchObject({ monitoring: false, everStarted: true });
+    next.service.setMonitoring(true); await settle();
+    expect(next.acquire).toHaveBeenCalledTimes(1);
+  } finally { next.service.stop(); f.service.stop(); data.close(); }
+});
+
+test('Pause remains unconfirmed when the control rename succeeds but its directory cannot be synced', async () => {
+  const data = buzzFixture(), storage = Object.create(fs), f = fixture({ store: data.openStore({ fs: storage }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    fs.renameSync(data.file, data.file + '.saved');
+    storage.fsyncSync = fd => {
+      if (fs.fstatSync(fd).isDirectory()) throw new Error('directory sync failed');
+      fs.fsyncSync(fd);
+    };
+    expect(() => f.service.setMonitoring(false)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    expect(fs.readFileSync(data.control, 'utf8')).toBe('false');
+    delete storage.fsyncSync;
+    expect(f.service.setMonitoring(false)).toEqual({ monitoring: false, historyUnavailable: true });
+    fs.renameSync(data.file + '.saved', data.file);
+    await f.tick();
+    expect(f.acquire).toHaveBeenCalledTimes(1);
+    expect(data.openStore().snapshot()).toMatchObject({ monitoring: false, everStarted: true });
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('startup with unreadable experimental authority persists the resume requirement without browser traffic', async () => {
+  const data = buzzFixture();
+  let readable = false;
+  const f = fixture({ store: data.store, featureEnabled: () => {
+    if (!readable) throw new Error('flag temporarily unreadable');
+    return true;
+  } });
+  const next = fixture({ store: data.openStore() });
+  try {
+    data.store.setMonitoring(true);
+    f.service.start();
+    readable = true;
+    f.close();
+    next.service.start(); await settle();
+    expect(f.acquire).not.toHaveBeenCalled();
+    expect(next.acquire).not.toHaveBeenCalled();
+    expect(next.service.snapshot()).toMatchObject({ monitoring: false, everStarted: true });
+  } finally { next.service.stop(); f.service.stop(); data.close(); }
+});
+
+test('a default-off installation stays idle and leaves private storage empty on startup and shutdown', () => {
+  const data = buzzFixture(), f = fixture({ enabled: false, store: data.store });
+  try {
+    f.service.start(); f.close();
+    expect(f.set).not.toHaveBeenCalled();
+    expect(f.acquire).not.toHaveBeenCalled();
+    expect(fs.readdirSync(data.notesDir)).toEqual([]);
+  } finally { data.close(); }
+});
+
+test('default scheduling uses an unreferenced interval that is cleared on stop', async () => {
+  jest.useFakeTimers();
+  try {
+    const store = { snapshot: () => ({ monitoring: true }), interrupt: jest.fn(), observe: jest.fn() };
+    const service = createBuzzService({ store, featureEnabled: () => true, acquire: async () => ({ status: 'unknown' }) });
+    service.start();
+    await jest.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(store.observe).toHaveBeenCalledTimes(2);
+    service.stop();
+    await jest.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(store.observe).toHaveBeenCalledTimes(2);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
+
+test('repairing an unreadable flag never revives the previous monitoring decision', async () => {
+  const f = fixture({ monitoring: true, enabled: false });
+  f.service.start();
+  expect(f.store.snapshot).not.toHaveBeenCalled();
+  f.flag(true);
+  expect(f.service.snapshot().monitoring).toBe(false);
+  expect(f.acquire).not.toHaveBeenCalled();
+  f.service.setMonitoring(true); await settle();
+  expect(f.acquire).toHaveBeenCalledTimes(1);
+  f.flag(false);
+  expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_DISABLED' }));
+  f.flag(true);
+  f.service.withFlagMutation(true, () => 'verified');
+  expect(f.service.snapshot().monitoring).toBe(false);
+});

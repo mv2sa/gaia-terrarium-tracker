@@ -85,6 +85,16 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?range=1d&terrarium=gaia', undefined);
   });
 
+  it('keeps every shared incident operation installation-wide with a selected enclosure', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    for (const suffix of ['', '/monitoring', '/review', '/mute', '/unmute']) {
+      const url = '/api/buzz' + suffix;
+      const options = { method: suffix ? 'POST' : 'GET' };
+      await window.fetch(url, options);
+      expect(fetchMock).toHaveBeenLastCalledWith(url, options);
+    }
+  });
+
   it('does not scope demo API URLs', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 

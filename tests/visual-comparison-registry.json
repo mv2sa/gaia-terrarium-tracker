@@ -1,5 +1,11 @@
 [
   {
+    "caseId": "visual:monitoring-incidents:queue",
+    "specFile": "tests/visual/monitoring-incidents.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
     "caseId": "visual:backup-selective:card",
     "specFile": "tests/visual/backup-selective.spec.js",
     "commandId": "test-visual",

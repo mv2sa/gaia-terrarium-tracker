@@ -1,6 +1,8 @@
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -15,6 +17,7 @@ import sensors.sensor_daemon as daemon
 import sensors.sensor_daemon_support as support
 from fastapi.testclient import TestClient
 import sensors.sensor_api as api
+from sensors.test_sensor_operational_status import ASSIGNMENT_COLUMNS, _assignment
 
 
 def _sensor(temp=20.0, hum=50.0):
@@ -29,6 +32,94 @@ def _make_tca(active_channels):
     tca = MagicMock()
     tca.__getitem__.side_effect = lambda ch: MagicMock() if ch in active_channels else None
     return tca
+
+
+@pytest.mark.parametrize("finish_old_last", [False, True])
+@pytest.mark.parametrize(("old_channel", "new_channel"), [(3, 2), (2, 3)])
+def test_pi_capture_crossing_map_publication_keeps_its_selected_probe(temp_env, monkeypatch, finish_old_last, old_channel, new_channel):
+    client = TestClient(api.app)
+    scope = {"channel": new_channel, "terrarium": "actual", "label": "Actual"}
+    Path(temp_env["map_path"]).write_text(json.dumps({"probes": [{**scope, "channel": old_channel}]}))
+    assignment = dict(zip(ASSIGNMENT_COLUMNS, _assignment(2, "actual", "Actual")))
+    config = bytes.fromhex(assignment.pop("config_hex"))
+    calibration = bytes.fromhex(assignment.pop("calibration_hex"))
+    assignment.pop("slot")
+    provisioned = MagicMock()
+    provisioned.strict_provisioned_assignments.return_value = [(assignment, config, calibration)]
+    provisioned.staged_assignments.return_value = []
+    monkeypatch.setattr(daemon, "_provisioning_client", lambda: provisioned)
+    with closing(sqlite3.connect(temp_env["db_path"])) as db, db:
+        db.execute("CREATE TABLE sensor_config_transition_operations(operation_id TEXT,node_id TEXT,state TEXT)")
+    path = "/api/sensors/operational-status?buzz=true&check=" + "a" * 32
+
+    def current():
+        result = client.get(path)
+        assert result.status_code == 200, result.text
+        probe, = result.json()["active_scopes"]
+        return probe
+
+    class OldProbe:
+        relative_humidity = 50
+
+        @property
+        def temperature(self):
+            assert current()["channel"] == old_channel
+            assert client.put("/api/sensors/map", json={"probes": [scope]}).status_code == 200
+            assert current()["latest_sample_timestamp"] is None
+            return 30
+
+    probes = {old_channel: OldProbe(), new_channel: _sensor(24, 51)}
+    i2c = MagicMock()
+    i2c.scan.return_value = []
+    monkeypatch.setattr(daemon, "busio", MagicMock(I2C=lambda *_: i2c))
+    monkeypatch.setattr(daemon, "start_config_sync", lambda: None)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "READ_INTERVAL_SECONDS", daemon.LIVE_READ_INTERVAL_SECONDS)
+    monkeypatch.setattr(daemon, "running", True)
+    # Both hardware cycles run within a minute and cross the map write regardless of clock precision.
+    clock = MagicMock()
+    clock.now.return_value = datetime.fromisoformat("2026-12-01T10:00:00+00:00")
+    monkeypatch.setattr(daemon, "datetime", clock)
+    committed = daemon.persist_terrarium_readings
+    captures = []
+
+    def persist(*args):
+        captures.append(args)
+        if len(captures) != 1 or not finish_old_last:
+            committed(*args)
+
+    def end_cycle(_seconds):
+        if len(captures) == 1:
+            assert current()["channel"] == new_channel
+            assert current()["latest_sample_timestamp"] is None
+            clock.now.return_value = datetime.fromisoformat("2026-12-01T10:00:01+00:00")
+        else:
+            assert current()["latest_sample_timestamp"] == "2026-12-01T10:00:01.000Z"
+            if finish_old_last:
+                committed(*captures[0])
+            assert current()["latest_sample_timestamp"] == "2026-12-01T10:00:01.000Z"
+            daemon.running = False
+
+    monkeypatch.setattr(daemon, "persist_terrarium_readings", persist)
+    monkeypatch.setattr(daemon, "interruptible_sleep", end_cycle)
+    daemon.main()
+    with closing(sqlite3.connect(temp_env["db_path"])) as db:
+        rows = db.execute("SELECT temp_c,binding FROM sensor_samples s JOIN sensor_sample_buzz_bindings b "
+                          "ON b.sample_id=s.id ORDER BY temp_c").fetchall()
+    assert [row[0] for row in rows] == [24, 30] and rows[0][1] != rows[1][1]
+    assert "pi_map_binding" not in Path(temp_env["latest_template"].format("actual")).read_text()
+
+
+def test_pi_assignment_read_failure_keeps_the_actual_sample_as_local_history(temp_env, monkeypatch):
+    daemon.init_db()
+    monkeypatch.setattr(daemon, "OUTBOX_ASSIGNMENT_PROVIDER", MagicMock(side_effect=sqlite3.OperationalError("busy")))
+    snapshot = daemon.pi_capture_snapshot({"primary": [{"label": "Top"}]})
+    daemon.persist_terrarium_readings("2026-12-01T10:00:00Z", "primary", {"Top": {"temp_c": 22, "humidity_pct": 60}},
+                                    0, snapshot, {"Top": "selected-binding"})
+    with closing(sqlite3.connect(temp_env["db_path"])) as db:
+        assert db.execute("SELECT temp_c,humidity_pct FROM sensor_samples").fetchall() == [(22, 60)]
+        assert db.execute("SELECT reason FROM sensor_capture_faults").fetchone() == ("local_storage",)
+        assert db.execute("SELECT count(*) FROM sensor_sample_event_map").fetchone() == (0,)
 
 
 def test_write_latest_live_atomic_writes_cache_only(temp_env):

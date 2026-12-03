@@ -1,8 +1,9 @@
 import { readAuthState, subscribeAuthState } from './auth/role.js';
 import {
   EXPERIMENTAL_STATE_KEY, experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey,
-  experimentalRecoveryAuthorityVerified, experimentalSmartPlugOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
+  experimentalRecoveryAuthorityVerified, experimentalLocalOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
+import { syncBuzz } from './buzz/index.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 
 const SETTINGS_URL = '/api/experimental-features';
@@ -10,9 +11,11 @@ const ROWS = {
   keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
   blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' },
   timelapse_buffer: { id: 'experimental-timelapse-buffer', on: 'Buffers timelapse frames before playback.' },
+  monitoring_incidents: { id: 'experimental-monitoring-incidents', on: 'Shows the shared inbox and monitoring controls.' },
   smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily fan schedule linking for a dedicated test bulb.' }
 };
-const OPTIONAL_FLAGS = ['timelapse_buffer', 'smart_plug_sync'];
+const LOCAL_OWNER_FLAGS = ['smart_plug_sync', 'monitoring_incidents'];
+const OPTIONAL_FLAGS = ['timelapse_buffer', ...LOCAL_OWNER_FLAGS];
 const UNKNOWN = { keeper_ai: null, blue_whale: null, timelapse_buffer: null };
 const READ_ERROR = 'Couldn’t verify the saved setting. Reload to check.';
 const WRITE_ERROR = 'Couldn’t confirm the change. Reload to check.';
@@ -72,6 +75,7 @@ function renderSurfaces(ctx, work) {
   const card = node(ctx, 'experimental-features-section');
   if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
   syncSmartPlugSync(ctx);
+  syncBuzz(ctx);
   const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
   paintSurface(node(ctx, 'data-protection-section'), owner, backup, backupRecovery);
   paintSurface(node(ctx, 'keeper-ai-settings-section'), owner, keeper, work.keeper_ai?.settings
@@ -92,25 +96,27 @@ function renderSurfaces(ctx, work) {
 }
 
 function valueFor(s, feature) {
-  if (feature === 'smart_plug_sync' && !Object.hasOwn(s.features, feature)) return s.features === UNKNOWN ? null : false;
+  if (LOCAL_OWNER_FLAGS.includes(feature) && !Object.hasOwn(s.features, feature)) return s.features === UNKNOWN ? null : false;
   return s.features[feature];
 }
 
 function canSetFlag(ctx, feature) {
-  return feature === 'smart_plug_sync'
-    ? experimentalSmartPlugOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx) && doc(ctx)?.visibilityState !== 'hidden'
+  return LOCAL_OWNER_FLAGS.includes(feature)
+    ? experimentalLocalOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx) && doc(ctx)?.visibilityState !== 'hidden'
     : isOwner(ctx);
 }
 
 function renderControls(ctx) {
   const s = state(ctx);
-  const smartRow = node(ctx, 'experimental-smart-plug-row');
-  if (smartRow) smartRow.hidden = !experimentalSmartPlugOwner(ctx);
+  for (const id of ['experimental-smart-plug-row', 'experimental-monitoring-incidents-row']) {
+    const row = node(ctx, id);
+    if (row) row.hidden = !experimentalLocalOwner(ctx);
+  }
   for (const [feature, row] of Object.entries(ROWS)) {
     const input = node(ctx, `${row.id}-enabled`);
     if (!input) continue;
     const value = valueFor(s, feature);
-    const error = s.errors[feature] || (feature === 'smart_plug_sync' && s.features === UNKNOWN ? s.errors.keeper_ai : null);
+    const error = s.errors[feature] || (LOCAL_OWNER_FLAGS.includes(feature) && s.features === UNKNOWN ? s.errors.keeper_ai : null);
     const saving = s.request?.feature === feature;
     const checking = s.needsRefresh || (value === null && s.request && !s.request.feature);
     const status = node(ctx, `${row.id}-status`);
@@ -208,7 +214,7 @@ async function requestDecision(ctx, feature, enabled) {
     s.features = UNKNOWN;
     s.authorityVerified = false;
     render(ctx);
-  } else if (feature === 'timelapse_buffer' || feature === 'smart_plug_sync') render(ctx);
+  } else if (OPTIONAL_FLAGS.includes(feature)) render(ctx);
   else renderControls(ctx);
   let errorCopy = AUTHORITY_ERROR;
   try {
