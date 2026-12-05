@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: paused
 availability: "partial"
-availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. Representative qualification and live targets remain held."
-current: "Both representative C12 attempts remain incomplete: capacity refusal and a separate traced profile failure."
-next: "Preserve both attempts and operational holds; any new representative attempt requires separate Owner approval."
-updated: "2026-12-01"
+availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. No fallback code is merged; C13/C14 and live targets remain held."
+current: "C12 incremental versioned-directory fallback qualified off-host (7,608 frames, 0 no-change reads); both prior Restic attempts stay incomplete."
+next: "Owner C12 fallback gate acceptance; preserve incomplete Restic attempts and keep C13, C14, scheduling, retention, and live rollout held."
+updated: "2026-12-05"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11679,3 +11679,70 @@ C12 qualification remains incomplete: both representative trials must meet the
 [decision contract](../features/blue-whale-bw-c12-native-qualification.md#predeclared-decision-criteria).
 Preserve both attempts and the failed scratch. No new run, trace-limit change, cleanup of retained
 evidence, deployment, capture integration, or live operation follows from this diagnostic record.
+
+## C12 raw-camera recovery fallback qualification (2026-12-05)
+
+Under the Blue Whale `BW-C12` fallback gate, an Owner-directed evidence audit checked whether an
+existing off-host raw-camera backup already satisfied recovery requirements. No existing copy
+qualified: Gaia C09 backup destination settings were unset (and C09 covers selective app exports
+rather than raw frames), and
+[Portable Backup/Restore v1](../backup-restore-semantics.md#restored-sandbox-telemetry-and-media)
+excludes the configured raw-frame tree. Both prior representative C12 Restic attempts (the
+2026-11-25 capacity refusal and the 2026-11-26 traced 512 MiB mid-record failure) remain recorded as
+`INCOMPLETE` without reclassification as a Restic viability verdict; no trace-limit change, custom
+archive format, or automatic retry was used.
+
+With separate Owner execution on an independent off-host Linux target under predeclared bounds
+(up to 10,000 frames / 10 GiB originals, up to 40 GiB combined copy plus restore scratch, at least
+32 GiB free throughout, and a 2-hour wall limit), the standard incremental versioned-directory
+fallback qualified in two bounded passes:
+
+1. **As-found baseline capture and isolated restore (`3fb5a09dce24de305b43d752a8d89bf1`,
+   `VERIFIED_AS_FOUND`):** Preserved the configured raw-frame tree as found on disk without claiming
+   historical camera uploads completed (retained incoming upload accounting covered only a subset of
+   stored frames). Capture and target-only scratch restore verified `7,606` JPEG frames
+   (`7,910,355,408` bytes; `manifest_sha256`
+   `1d5da30ef463473aadea73e3bc9554dcd431a2538bac21848ee4764ea2235848`; `inventory_ns`
+   `1796479679863583235`), preserving exact relative `YYYY/MM/DD` paths, bytes, and meaningful
+   nanosecond `mtime_ns`. Measured allocation stayed within bounds: observed `15,854,637,056` bytes
+   (~14.77 GiB), peak upper `17,125,208,064` bytes (~15.95 GiB), minimum free `841,734,934,528`
+   bytes (~783.93 GiB).
+2. **Incremental qualification, target-only restore, and guarded controls
+   (`bd595df871c6b03c812c2873d83d7b83`, `QUALIFIED_FALLBACK`):** Using hardlink-deduplicated
+   versioned points, atomic no-replace publication (`renameat2`), and full source-identity change
+   detection `(dev, ino, uid, mode, size, ctime_ns, mtime_ns)` per the
+   [C01 incremental integrity contract](../features/blue-whale-bw-c01-coverage-recovery-contract.md#84-incremental-integrity-lineage-and-verification-rules):
+   - **Bind and live append (`8a166efa7504ebfca7dd08bb24aed25c`):** Bound the source-identity index
+     against `3fb5a09dce24de305b43d752a8d89bf1`, hardlink-reusing all `7,606` baseline frames with
+     `0` network retransfer and transferring `2` naturally arrived frames (`+2,609,238` bytes) for
+     `7,608` total frames (`7,912,964,646` bytes; one-time local hash bind plus 2 transfers =
+     `7,915,573,884` source bytes read; `107.312 s`; `inventory_ns` `1796486019100118248`;
+     `manifest_sha256` `f535d79e4758e1c623ad2aba549eb7e69b87b459d1217b66ed0954a5e8cc26ab`).
+   - **Routine incremental no-change (`fd8e5e1ee2669a60a691f73364d3cf3d`):** Confirmed identical
+     per-frame manifest entries (path, size, `mtime_ns`, and SHA-256) across all `7,608` frames
+     (`7,912,964,646` bytes; distinct run-bound `manifest_sha256`
+     `4cdb843ff11ca17688be849d171ede38caaf051547d3e8d6f2f5274929cff04d` reflecting per-run `run_id`
+     and `inventory_ns` `1796486127173458536`) with `0` JPEG payload files opened, `0` source
+     payload bytes read, and `0` payload bytes transferred in `3.484 s`.
+   - **Target-only scratch restore:** After the source session closed cleanly (`exit 0`, empty
+     stderr), restored `fd8e5e1ee2669a60a691f73364d3cf3d` on the target into fresh isolated scratch
+     with disjoint `nlink == 1` inodes, verifying all `7,608` frames (`7,912,964,646` bytes) in
+     `23.83 s` without source access. Baseline payloads (covered by shared-inode full readback;
+     hardlinking updates inode link count and `ctime` only while preserving bytes and `mtime_ns`),
+     baseline manifest, and baseline receipt were verified intact.
+   - **Guarded on-target controls:** Retained inside target scratch and counted in peak allocation;
+     all four failure controls (including post-hardlink mid-payload truncation and allocation-cap
+     refusal) plus synthetic no-change (`0` payload opens), append (`1` payload open), and
+     same-size/same-mtime replacement (`ctime_ns` detection onto a new private inode with older
+     points unchanged) passed.
+   - **Observed bounds (measurements, not new SLA targets):** Combined observed allocation
+     `23,795,429,376` bytes (~22.16 GiB), peak upper `23,903,457,280` bytes (~22.26 GiB, within
+     40 GiB), minimum free `833,735,778,304` bytes (~776.48 GiB, within 32 GiB), `23,877` unique
+     inodes; `historical_upload_completion=false`, `schedule_enabled=false`.
+
+**Decision recommendation and preserved holds:** Recommend the verified standard incremental
+versioned-directory fallback for `BW-C12` raw-camera recovery (as-found preservation scope, no
+custom archive format or deduplicator). Owner acceptance of the revised `BW-C12` gate remains
+separate from this documentation record. Both earlier incomplete Restic attempts remain preserved.
+`BW-C13`, `BW-C14`, scheduled backups, retention/pruning, live merge or restore, new credentials or
+host automation, and any application deployment remain held pending separate Owner authorization.
