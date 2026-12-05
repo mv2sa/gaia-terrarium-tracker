@@ -175,9 +175,12 @@ async function observeReportSignals(page) {
   await page.addInitScript(() => {
     const originalFetch = window.fetch.bind(window);
     window.__reportFetchSignals = [];
+    window.__reportProgressGets = 0;
     window.fetch = (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, window.location.href);
-      if (url.pathname === '/api/reports' && (init.method || 'GET').toUpperCase() === 'POST') {
+      const method = (init.method || 'GET').toUpperCase();
+      if (url.pathname === '/api/reports/progress' && method === 'GET') window.__reportProgressGets++;
+      if (url.pathname === '/api/reports' && method === 'POST') {
         const record = { url: url.href, aborted: Boolean(init.signal?.aborted) };
         init.signal?.addEventListener('abort', () => { record.aborted = true; }, { once: true });
         window.__reportFetchSignals.push(record);
@@ -441,6 +444,8 @@ test('confirmed Reports exit detaches active generation without aborting POST an
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-treebark"]').first().click();
   await expect(page.locator('#reports-form')).toBeVisible();
+  // Freeze at a future time before generation so actionability waits cannot consume a polling interval.
+  await page.clock.pauseAt(Date.now() + 60_000);
   await page.locator('#btn-generate-report').click();
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
   await expect.poll(async () => reportApi.generations.length).toBe(1);
@@ -451,11 +456,19 @@ test('confirmed Reports exit detaches active generation without aborting POST an
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
   await page.locator('#system-dialog-confirm').click();
   await expect(page.locator('#tab-overview')).toHaveClass(/active/);
-  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals?.[0]?.aborted)).toBe(false);
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
+
+  // Cross the progress polling deadline with the POST still held. Count fetch calls
+  // in the page so delayed route handling cannot hide an attempted poll.
+  await page.clock.runFor(2500);
+  expect(await page.evaluate(() => window.__reportProgressGets)).toBe(0);
   expect(reportApi.progress).toHaveLength(0);
+  expect(await page.evaluate(() => window.__reportFetchSignals?.[0]?.aborted)).toBe(false);
+  expect(routeOutcome).toBe('pending');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
 
   gate.release();
+  await page.clock.resume();
   await expect.poll(() => routeOutcome).toMatch(/fulfilled-after-detach|expected-network-abort/);
   await expect.poll(async () => (await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
   expect(downloads).toBe(0);
