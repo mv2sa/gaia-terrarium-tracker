@@ -38,10 +38,47 @@
 .buzz-item-copy { gap: var(--space-1); }
 .buzz-active { color: var(--accent-warning); }
 .buzz-recovered { color: var(--forest-light); }
-.buzz-disclosure > summary { cursor: pointer; padding-block: var(--space-3); }
-.buzz-disclosure[open] { display: grid; gap: var(--space-2); }
-.buzz-disclosure .btn { justify-self: start; }
-.buzz-preview { padding: var(--space-3); border-inline-start: var(--space-1) solid var(--card-border); }
+.buzz-disclosures, .buzz-disclosure, .buzz-disclosure-copy { min-width: 0; }
+.buzz-disclosure > summary {
+  cursor: pointer;
+  min-height: var(--touch-target-min);
+  padding-block: var(--space-3);
+  align-content: center;
+  line-height: 1.5;
+}
+.buzz-disclosure-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: 0 var(--space-3);
+}
+.buzz-disclosure:last-child > .buzz-disclosure-body { padding-bottom: 0; }
+.buzz-disclosure-body > p,
+.buzz-disclosure-copy > p:first-child {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.buzz-disclosure-copy .buzz-delivery-help:not(:empty) {
+  margin-top: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--space-0-5) solid var(--accent-warning);
+  color: var(--text-primary);
+}
+.buzz-disclosure-body > .btn { justify-self: start; }
+.buzz-preview {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--space-hairline) solid var(--card-border);
+  border-inline-start: var(--space-0-75) solid var(--accent-info);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+}
+.buzz-preview .evidence-eyebrow { font-size: var(--text-xs); line-height: 1.4; }
+.buzz-preview strong { color: var(--text-primary); font-size: var(--text-base); font-weight: 600; line-height: 1.4; }
+.buzz-preview p:not(.evidence-eyebrow) { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; }
 .buzz-detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .buzz-evidence li, .buzz-affected li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); padding-block: var(--space-2); }
 .buzz-evidence time, .buzz-affected span { color: var(--text-secondary); }

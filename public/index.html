@@ -626,14 +626,20 @@
             <div id="buzz-layout" class="buzz-layout">
               <div id="buzz-list" class="glass-card buzz-panel" aria-label="Incident queue" role="region">
                 <div id="buzz-groups"></div>
-                <details class="buzz-disclosure" id="buzz-history"><summary>Incident history <span id="buzz-history-count"></span></summary><div id="buzz-settled"></div></details>
-                <details class="buzz-disclosure" id="buzz-mutes"><summary>Muted repeats <span id="buzz-mute-count"></span></summary><div id="buzz-rules"></div></details>
-                <details class="buzz-disclosure"><summary>Browser notifications · <span id="buzz-delivery-state">Off</span></summary>
-                  <p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
-                  <p id="buzz-delivery-help" class="evidence-meta" aria-live="polite"></p>
-                  <button type="button" class="btn secondary small" id="buzz-delivery-toggle" data-buzz-action="delivery">Enable on this browser</button>
-                  <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A sensor source needs review. Open Gaia for details.</p></div>
-                </details>
+                <div class="buzz-disclosures">
+                  <details class="buzz-disclosure" id="buzz-history"><summary>Incident history <span id="buzz-history-count"></span></summary><div id="buzz-settled" class="buzz-disclosure-body"></div></details>
+                  <details class="buzz-disclosure" id="buzz-mutes"><summary>Muted repeats <span id="buzz-mute-count"></span></summary><div id="buzz-rules" class="buzz-disclosure-body"></div></details>
+                  <details class="buzz-disclosure" id="buzz-delivery"><summary>Browser notifications · <span id="buzz-delivery-state">Off</span></summary>
+                    <div class="buzz-disclosure-body">
+                      <div class="buzz-disclosure-copy">
+                        <p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
+                        <p id="buzz-delivery-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
+                      </div>
+                      <button type="button" class="btn secondary small" id="buzz-delivery-toggle" data-buzz-action="delivery">Enable on this browser</button>
+                      <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A sensor source needs review. Open Gaia for details.</p></div>
+                    </div>
+                  </details>
+                </div>
               </div>
               <article id="buzz-detail" class="glass-card buzz-panel" aria-labelledby="buzz-detail-heading"></article>
             </div>

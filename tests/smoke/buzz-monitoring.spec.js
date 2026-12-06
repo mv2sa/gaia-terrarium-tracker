@@ -168,9 +168,15 @@ test('an opted-in running Chromium tab displays a new opening through the native
   await page.clock.install({ time: new Date(at) });
   await page.goto('/?tab=tab-reports');
   await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
-  const options = page.locator('#buzz-list details').filter({ has: page.locator('#buzz-delivery-toggle') });
-  await options.locator('summary').click();
+  const options = page.locator('#buzz-delivery');
+  await options.locator(':scope > summary').click();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('Off');
+  const copy = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
+  const toggleBox = await page.locator('#buzz-delivery-toggle').boundingBox();
+  const previewBox = await options.locator('.buzz-preview').boundingBox();
+  expect(toggleBox.y - (copy.y + copy.height)).toBeGreaterThanOrEqual(10);
+  expect(toggleBox.y - (copy.y + copy.height)).toBeLessThanOrEqual(16);
+  expect(previewBox.y - (toggleBox.y + toggleBox.height)).toBeGreaterThanOrEqual(10);
   expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(items => items.length))).toBe(0);
   const initialReads = f.reads();
   await options.getByRole('button', { name: 'Enable on this browser' }).click();
@@ -187,5 +193,62 @@ test('an opted-in running Chromium tab displays a new opening through the native
   await expect.poll(notices).toHaveLength(1);
   await options.getByRole('button', { name: 'Disable on this browser' }).click();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('Off');
+  await page.setViewportSize({ width: 320, height: 800 });
+  const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const deliveryOverflow = await options.evaluate(el => ({ box: el.clientWidth, scroll: el.scrollWidth }));
+  expect(deliveryOverflow.scroll).toBeLessThanOrEqual(deliveryOverflow.box + 1);
+  await scale.evaluate(el => el.remove());
   expect(f.writes).toEqual([]);
+});
+
+test('browser notifications toggles by keyboard and updates live help spacing in place when blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    const api = {
+      permission: 'default',
+      requestPermission: async () => { api.permission = 'denied'; return 'denied'; }
+    };
+    Object.defineProperty(window, 'Notification', { configurable: true, value: api });
+  });
+  await install(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?tab=tab-reports');
+  await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
+  const options = page.locator('#buzz-delivery');
+  const summary = options.locator(':scope > summary');
+  expect((await summary.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(options).toHaveJSProperty('open', true);
+  await page.keyboard.press('Enter');
+  await expect(options).toHaveJSProperty('open', false);
+  await page.keyboard.press('Space');
+  await expect(options).toHaveJSProperty('open', true);
+  await expect(page.locator('#buzz-delivery-state')).toHaveText('Off');
+  const before = await page.evaluate(() => {
+    const node = document.getElementById('buzz-delivery-help');
+    window.__buzzHelpNode = node;
+    return { live: node.getAttribute('aria-live'), display: getComputedStyle(node).display, text: node.textContent };
+  });
+  expect(before).toEqual({ live: 'polite', display: 'block', text: '' });
+  const introEmpty = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
+  const toggleEmpty = await page.locator('#buzz-delivery-toggle').boundingBox();
+  expect(toggleEmpty.y - (introEmpty.y + introEmpty.height)).toBeGreaterThanOrEqual(10);
+  expect(toggleEmpty.y - (introEmpty.y + introEmpty.height)).toBeLessThanOrEqual(16);
+  await page.locator('#buzz-delivery-toggle').click();
+  await expect(page.locator('#buzz-delivery-state')).toHaveText('Blocked');
+  const after = await page.evaluate(() => {
+    const node = document.getElementById('buzz-delivery-help');
+    return { sameNode: node === window.__buzzHelpNode, display: getComputedStyle(node).display, text: node.textContent };
+  });
+  expect(after.sameNode).toBe(true);
+  expect(after.display).toBe('block');
+  expect(after.text).toContain('Notifications are blocked.');
+  const intro = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
+  const help = await page.locator('#buzz-delivery-help').boundingBox();
+  const toggle = await page.locator('#buzz-delivery-toggle').boundingBox();
+  const preview = await options.locator('.buzz-preview').boundingBox();
+  expect(help.height).toBeGreaterThan(0);
+  expect(help.y - (intro.y + intro.height)).toBeGreaterThanOrEqual(6);
+  expect(toggle.y - (help.y + help.height)).toBeGreaterThanOrEqual(10);
+  expect(preview.y - (toggle.y + toggle.height)).toBeGreaterThanOrEqual(10);
 });
