@@ -4,9 +4,9 @@ description: "Least-intrusive public repository preparation while private develo
 status: paused
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "Tracked Gaia mark and derivatives inventoried; exact redistribution rights are open. Batch 0 accepted no scanned inputs; publication remains held."
-next: "Resolve exact asset rights, retained-history privacy, and private reporting before final export. Any new audit pilot needs separate review and approval."
-updated: "2026-11-27"
+current: "V5 synthetic and 1/1 LICENSE pilots passed; Owner recorded asset rights, exclusion, and reporting decisions for #1166."
+next: "Land rights/doc fixes on private master, then run one consolidated offline retained-history scan and resolve deferred fixtures before export."
+updated: "2026-12-05"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -1351,3 +1351,60 @@ Brand drafts and shape-review artwork, product screenshots, demo media, fonts, a
 are outside this slice. No retained history, raw evidence, scanner inputs, or private reporting
 route was reviewed. #1122 stays open; neither the inventory nor a private source gate clears an
 export or lifts a publication or operational hold.
+
+## PUB-04 rights, exclusion, and reporting decisions — 2026-12-05
+
+At source pin `c604770816c825434b4adfaf121bce0a02be471b` (tree
+`eadf0f7fffd399228d35fa4575796d6169bfa80d`), offline scanner qualification and single-file
+transport checks passed in isolated sandboxes with verified cleanup:
+
+- **Synthetic calibration (V5):** 8 synthetic controls across text, unsupported PDF/ZIP/LZIP, and
+  before-scan oversize refusal passed with 2 expected detections (sanitized result SHA-256
+  `3a92232caf4087b4998c8e8745e512a251316885e8120363de10a7771a72c5b3`).
+- **One-file `LICENSE` pilot:** pinned `100644 blob f288702d2fa16d3cdf0035b15a9fcbc552cd88e7`
+  (35,149 bytes) passed 1/1 accepted with 0 findings (sanitized result SHA-256
+  `55f361110f1b426adb1dea1b4d507af31e5b430ce897c439fed58d0988f585d9`). This proves current-tip
+  plain-text file transport only; prior batch 0 remains 0/256 accepted and no retained history is
+  cleared.
+
+A read-only inventory at `c604770816c825434b4adfaf121bce0a02be471b` catalogued 405 tracked media,
+artwork, and font files (30,070,628 bytes), verified 18 vendored files under `public/vendor/` and
+`public/assets/fonts/Phosphor.woff2` against [the third-party notices](../../THIRD_PARTY_NOTICES.md)
+(with `Inter` and `Outfit` loaded via Google Fonts rather than vendored locally), and counted 353
+commits since the GPL adoption baseline (49 since the PUB-02 pin). Based on that inventory, the
+Owner recorded the following dispositions for Issue #1166 (which supersedes #1122):
+
+1. **Active Gaia mark (13 paths):** Owner confirmed first-party `GPL-3.0-or-later` rights and
+   notices for the 13 inventoried paths, including `public/index.html`
+   (`2585b9f3319ed87497fc84d3659e481ebcce9f28`), whose extracted inline compact SVG span between
+   `<!-- gaia-compact-inline:start -->` and `<!-- gaia-compact-inline:end -->` (50,222 bytes,
+   SHA-256 `bcb5bae2fe48f74f8da23b1c39c2e2459e10b7b6f682a52831191554835461b5`) was verified
+   byte-identical to the corresponding marker-delimited inline SVG span in
+   `public/html/02-body-loading-splash.html` (`665c584ad44185bd5d6bdfe8ba2a4ce30322210e`) and in
+   the prior `public/index.html` (`a8a62b0b6ab6e72b85dfd19100c8c99501bf4a40`).
+   Preserve existing notices; this Owner-attested confirmation applies only to these 13 paths and
+   does not clear other historical or third-party artwork.
+2. **Arcadia demo media (29 files under `public/demo/arcadia/`):** Owner confirmed first-party
+   `GPL-3.0-or-later` redistribution rights and removed the conflicting project-only restriction
+   from [`lib/arcadia/asset-manifest.js`](../../lib/arcadia/asset-manifest.js), preserving the
+   synthetic/non-photograph disclaimers and deterministic provenance.
+3. **Unwired drafts and review screenshots (32 files):** Owner elected to exclude
+   `brand/snapshots/` (12 SVGs), `tools/gaia-shape-review/versions/` (10 SVGs),
+   `docs/projects/assets/evergreen-logo/` (3 SVGs), and `docs/projects/assets/buzz/` (7 PNGs) from
+   the future public export, keeping them in the private archive only. They remain untouched on
+   private `master`.
+4. **Product screenshots and test/vision fixtures (333 files):** Owner deferred
+   `docs/assets/product/` (3 WebPs), `tests/` (301), and `vision/` (29) for provenance and rights
+   confirmation until final export qualification; they remain unassessed and held.
+5. **Private vulnerability-reporting route:** Owner selected **GitHub Private Vulnerability
+   Reporting** for the future public repository. [`SECURITY.md`](../../SECURITY.md) stays
+   conditional until the target repository exists, the feature is enabled, and one separately
+   authorized synthetic report verifies receipt and restricted visibility.
+6. **Next execution sequence:** Land these rights, manifest, and tracker updates on private
+   `master` first, then run one consolidated offline retained-history scan and sanitation
+   qualification on the resulting post-merge pin.
+
+Issue #1166 stays open. Retained-history privacy, historical third-party notice sanitation, 7
+unpinned lines in `sensors/requirements*.txt`, deferred fixture rights, private reporting
+verification, and final export qualification remain outstanding. Target creation, upload,
+publication, activation, and deployment remain held.

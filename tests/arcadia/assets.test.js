@@ -103,6 +103,9 @@ describe('Project Arcadia synthetic asset pack', () => {
       expect(entry.synthetic).toBe(true);
       expect(typeof entry.usage).toBe('string');
       expect(entry.usage.length).toBeGreaterThan(10);
+      expect(entry.usage).toContain('Not a real photograph or video of any animal or enclosure.');
+      expect(entry.usage).toContain('GPL-3.0-or-later');
+      expect(entry.usage.toLowerCase()).not.toContain('not licensed for use outside');
       expect(typeof entry.alt).toBe('string');
       expect(entry.alt.length).toBeGreaterThan(10);
       expect(typeof entry.purpose).toBe('string');
