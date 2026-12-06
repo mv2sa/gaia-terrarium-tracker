@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: paused
 availability: "partial"
-availability_note: "Reviewed C12 tools are source-merged; last recorded live app is 3.16.25. No fallback code is merged; C13/C14 and live targets remain held."
-current: "C12 incremental versioned-directory fallback qualified off-host (7,608 frames, 0 no-change reads); both prior Restic attempts stay incomplete."
-next: "Owner C12 fallback gate acceptance; preserve incomplete Restic attempts and keep C13, C14, scheduling, retention, and live rollout held."
+availability_note: "Reviewed C12 tools and C13 incremental raw-camera backup CLI are source-merged; last recorded live app is 3.16.25. C14/scheduling/live holds stay."
+current: "Owner approved BW-C12 fallback; BW-C13 incremental raw-camera backup CLI, parity tests, and opt-in SSH runbook implemented."
+next: "Optional Owner verification on off-host target; keep C14 live merge, C10 scheduling, C15 retention, live keys, and deployment held."
 updated: "2026-12-05"
 ---
 
@@ -11746,3 +11746,31 @@ custom archive format or deduplicator). Owner acceptance of the revised `BW-C12`
 separate from this documentation record. Both earlier incomplete Restic attempts remain preserved.
 `BW-C13`, `BW-C14`, scheduled backups, retention/pruning, live merge or restore, new credentials or
 host automation, and any application deployment remain held pending separate Owner authorization.
+
+## Owner acceptance of BW-C12 fallback and BW-C13 implementation (2026-12-05)
+
+The Owner formally approved the `BW-C12` versioned-directory incremental fallback decision and
+authorized full `BW-C13` implementation, verification, independent review, and merge under the
+selected architecture: pure-stdlib Python CLI (`raw_camera_backup/`) with shared SSH-pull and
+local-directory transports, continuity with the v1 C12 on-disk point schema, cross-language camera
+filename parity tests against `lib/camera-filename.js`, and an opt-in read-only SSH forced-command
+and key-rotation runbook.
+
+- **Deliverables:** `raw_camera_backup/` (`camera_contract.py`, `framing.py`, `admission.py`,
+  `source.py`, `receiver.py`, `transport.py`, `dispatch_ssh.py`, `cli.py`, `__main__.py`, and
+  focused pytest/unittest suites), Jest cross-language parity and contract suite
+  `tests/raw-camera-backup-contract.test.js` (running inside `npm test`), `.coveragerc` test omit,
+  and feature contract
+  [`docs/features/blue-whale-bw-c13-raw-camera-backup.md`](../features/blue-whale-bw-c13-raw-camera-backup.md)
+  (`package.json` remains unchanged to preserve frozen `BW-C20` source contract pins).
+- **Preserved history and boundaries:** Both prior representative C12 Restic attempts remain
+  recorded as `INCOMPLETE` without reclassification, and existing Restic adapter/inspector/C12-a
+  source files remain unchanged. Historical camera upload completion is not claimed
+  (`historical_upload_completion=false`). Routine incremental runs intentionally reuse verified
+  hashes without rereading unchanged JPEGs; explicit `verify` runs full SHA-256 readback scrubbing
+  per `BW-C01 §8.4(4)`.
+- **Preserved operational holds:** No live SSH keys, `authorized_keys` edits, host cron/systemd
+  timers, live off-host runs, or application deployments are included. `BW-C14` (checksummed
+  scratch restore and explicit non-destructive live merge), `BW-C10` (opt-in scheduling),
+  `BW-C11` (backup health UX), `BW-C15` (opt-in retention preview and audited pruning), and any
+  live target or deployment activation remain held pending separate Owner authorization.
