@@ -8,6 +8,7 @@ const STATES = {
   pending: ['Pending', `Waiting for schedule verification. ${LAST_SCHEDULE}`],
   synced: ['Synced', 'Schedule verified on the plug. This is not a power reading.'],
   attention: ['Needs attention', `Gaia couldn’t verify the schedule. ${LAST_SCHEDULE}`],
+  host_policy: ['Needs attention', 'This schedule was linked under an earlier server host list. Isolate the test bulb, click Stop sync first, then restore that host list on the server to verify disarm.'],
   stop_pending: ['Stop pending', `${LAST_SCHEDULE} ${STOP_NOW}`],
   stopping: ['Requesting stop', `${LAST_SCHEDULE} ${STOP_NOW}`],
   checking: ['Pending', `Checking the saved schedule. ${LAST_SCHEDULE}`],
@@ -60,19 +61,66 @@ function statusKey(model, binding) {
   if (binding.status === 'stop_pending') return binding.status;
   if (model.stale) return 'stale';
   if (model.scheduleChecking) return 'checking';
+  if (binding.status === 'attention' && binding.hostPolicyBlocked) return 'host_policy';
   return binding.status;
 }
 
 function renderBinding(element, model, binding, name, suffix = '') {
   const key = statusKey(model, binding);
   const [label, detail] = STATES[key];
-  element.dataset.state = key;
+  element.dataset.state = key === 'host_policy' ? 'attention' : key;
   setText(element.querySelector('[data-plug-status-label]'), label);
   setText(element.querySelector('[data-plug-status-detail]'), `${name}${suffix} · ${detail}`);
 }
 
+const labelKey = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function uniquePlugLabels(plugs = []) {
+  const entries = plugs.map(plug => {
+    const name = typeof plug?.name === 'string' && plug.name ? plug.name : 'Registered plug';
+    return { plug, id: plug?.id, name, label: name };
+  });
+  const countLabels = () => {
+    const counts = new Map();
+    for (const entry of entries) {
+      const key = labelKey(entry.label);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  };
+  for (const len of [6, 12, Infinity]) {
+    const counts = countLabels();
+    const colliding = entries.filter(entry => counts.get(labelKey(entry.label)) > 1);
+    if (!colliding.length) return entries;
+    for (const entry of colliding) {
+      const id = typeof entry.id === 'string' ? entry.id : '';
+      if (!id) continue;
+      entry.label = `${entry.name} (${len === Infinity ? id : id.slice(-len)})`;
+    }
+  }
+  const counts = countLabels();
+  const taken = new Set(entries.map(entry => labelKey(entry.label)));
+  for (const entry of entries) {
+    if (counts.get(labelKey(entry.label)) <= 1) continue;
+    let n = 1;
+    let candidate = `${entry.name} (#${n})`;
+    while (taken.has(labelKey(candidate))) candidate = `${entry.name} (#${++n})`;
+    entry.label = candidate;
+    taken.add(labelKey(candidate));
+  }
+  return entries;
+}
+
+export function plugDisplayLabel(plug, plugs = []) {
+  if (!plug?.name) return 'Registered plug';
+  if (!Array.isArray(plugs) || plugs.length <= 1) return plug.name;
+  const entries = uniquePlugLabels(plugs);
+  return entries.find(entry => entry.plug === plug || entry.id === plug.id)?.label || plug.name;
+}
+
 function plugName(snapshot, id) {
-  return snapshot?.plugs.find(plug => plug.id === id)?.name || 'Registered plug';
+  const plug = snapshot?.plugs.find(item => item.id === id);
+  return plug ? plugDisplayLabel(plug, snapshot.plugs) : 'Registered plug';
 }
 
 export function localPlugBinding(model) {
@@ -83,8 +131,89 @@ export function localPlugBinding(model) {
 function setupStatus(model) {
   if (model.error) return model.error;
   if (!model.snapshot) return 'Checking plug setup…';
-  if (!model.snapshot.available) return 'Server setup required. Configure the approved local plug targets on the Gaia server, then refresh status.';
-  return 'Server ready for bench setup.';
+  if (!model.snapshot.available) return 'Smart plug setup is unavailable on this server. Check the server’s local-plug setting, then refresh status.';
+  return 'Ready to add a local bench plug.';
+}
+
+function focusInventoryFallback(el, remaining, index) {
+  const nextRemove = remaining.length ? remaining[Math.min(Math.max(index, 0), remaining.length - 1)] : null;
+  const canFocusName = Boolean(el.registerName && !el.register.hidden && !el.registerFields.disabled && !el.registerName.disabled);
+  (nextRemove || (canFocusName ? el.registerName : el.setupRetry))?.focus({ preventScroll: true });
+}
+
+export function restoreInventoryFocus(model, plugId) {
+  const { doc, el, stale } = model;
+  const active = doc.activeElement;
+  if (active && active !== doc.body && active.isConnected && el.setup.contains(active)) return;
+  const remaining = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
+  const surviving = remaining.find(btn => btn.dataset.plugRemove === plugId);
+  if (surviving && !stale) surviving.focus({ preventScroll: true });
+  else if (stale) el.setupRetry?.focus({ preventScroll: true });
+  else focusInventoryFallback(el, remaining, 0);
+}
+
+function paintInventory(model) {
+  const { el, snapshot, busy, stale } = model;
+  const plugs = snapshot?.plugs || [];
+  const binding = snapshot?.binding;
+  if (el.inventoryHeading) {
+    setText(el.inventoryHeading, plugs.length ? `Registered plugs (${plugs.length} of 5)` : 'Registered plugs');
+  }
+  if (el.inventoryStatus) {
+    setText(el.inventoryStatus, model.inventoryStatus || '');
+    el.inventoryStatus.dataset.state = model.inventoryError ? 'notice' : 'ready';
+  }
+  const inventoryKey = JSON.stringify([plugs, binding?.plugId, stale]);
+  if (model.inventoryKey !== inventoryKey) {
+    const doc = el.list.ownerDocument;
+    const prevButtons = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
+    const active = doc.activeElement;
+    const focusedBtn = el.list.contains(active) ? active.closest('[data-plug-remove]') : null;
+    const focusedPlugId = focusedBtn?.dataset.plugRemove || null;
+    const focusedIdx = focusedBtn ? prevButtons.indexOf(focusedBtn) : -1;
+    const selfRemoved = Boolean(model.removedPlugId);
+    const removedIdx = selfRemoved ? prevButtons.findIndex(btn => btn.dataset.plugRemove === model.removedPlugId) : -1;
+    const removedItem = removedIdx >= 0 ? prevButtons[removedIdx].closest('li') : null;
+    const hadFocusInRemovedItem = selfRemoved && (!active || active === doc.body || Boolean(removedItem?.contains(active)));
+    model.removedPlugId = null;
+    model.inventoryKey = inventoryKey;
+    el.empty.hidden = plugs.length > 0;
+    el.list.hidden = plugs.length === 0;
+    el.list.replaceChildren(...plugs.map(plug => {
+      const { id, model: deviceModel } = plug;
+      const label = plugDisplayLabel(plug, plugs);
+      const item = doc.createElement('li');
+      const meta = Object.assign(doc.createElement('div'), { className: 'smart-plug-item-meta' });
+      const reserved = id === binding?.plugId;
+      const state = reserved ? (stale ? 'Reserved · Status unverified' : 'Reserved · Stop sync to remove')
+        : stale ? 'Status unverified' : 'Available';
+      meta.append(
+        Object.assign(doc.createElement('strong'), { textContent: label }),
+        Object.assign(doc.createElement('span'), { textContent: `${deviceModel} · ${state}` })
+      );
+      item.append(meta);
+      if (!reserved) {
+        const remove = Object.assign(doc.createElement('button'), { type: 'button', className: 'btn tertiary small', textContent: 'Remove' });
+        remove.dataset.plugRemove = id;
+        remove.setAttribute('aria-label', `Remove ${label}`);
+        remove.setAttribute('aria-disabled', String(busy || stale));
+        item.append(remove);
+      }
+      return item;
+    }));
+    const remaining = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
+    if (focusedPlugId) {
+      const surviving = remaining.find(btn => btn.dataset.plugRemove === focusedPlugId);
+      if (surviving && !(busy || stale)) surviving.focus({ preventScroll: true });
+      else if (stale) el.setupRetry?.focus({ preventScroll: true });
+      else focusInventoryFallback(el, remaining, focusedIdx);
+    } else if (hadFocusInRemovedItem) {
+      focusInventoryFallback(el, remaining, removedIdx);
+    }
+  } else {
+    model.removedPlugId = null;
+  }
+  el.list.querySelectorAll('[data-plug-remove]').forEach(button => button.setAttribute('aria-disabled', String(busy || stale)));
 }
 
 function paintSetup(model) {
@@ -99,22 +228,8 @@ function paintSetup(model) {
   el.registerButton.setAttribute('aria-disabled', String(busy || stale));
   setText(el.registerStatus, model.registerStatus);
   el.registerStatus.dataset.state = model.registerError ? 'notice' : 'ready';
-  const plugs = snapshot?.plugs || [];
+  paintInventory(model);
   const binding = snapshot?.binding;
-  const inventoryKey = JSON.stringify([plugs, binding?.plugId, stale]);
-  if (model.inventoryKey !== inventoryKey) {
-    model.inventoryKey = inventoryKey;
-    el.empty.hidden = plugs.length > 0;
-    el.list.hidden = plugs.length === 0;
-    el.list.replaceChildren(...plugs.map(({ id, name, model: deviceModel }) => {
-      const item = el.list.ownerDocument.createElement('li');
-      const title = Object.assign(item.ownerDocument.createElement('strong'), { textContent: name });
-      const state = id === binding?.plugId ? 'Reserved' : stale ? 'Status unverified' : 'Available';
-      const detail = Object.assign(item.ownerDocument.createElement('span'), { textContent: `${deviceModel} · ${state}` });
-      item.append(title, detail);
-      return item;
-    }));
-  }
   const local = localPlugBinding(model);
   el.assignment.hidden = !binding;
   const stopFocused = el.setupStop === el.setupStop.ownerDocument.activeElement;
@@ -135,7 +250,7 @@ function fanStatus(model, timings, local, timingChanged) {
   if (model.error) return model.error;
   if (!model.snapshot) return 'Checking plug status…';
   if (model.snapshot.binding && !local) return 'The bench plug is reserved by a schedule in another enclosure.';
-  if (!model.snapshot.available && !local) return 'Server setup required in Setup & Hardware → Smart Plug Sync.';
+  if (!model.snapshot.available && !local) return 'Smart plug setup is unavailable on this server. Check Setup & Hardware → Smart Plug Sync.';
   if (!model.snapshot.plugs.length && !local) return 'Register a bench plug in Setup & Hardware → Smart Plug Sync first.';
   if (!model.snapshot.timezone && !local) return 'A verified Gaia time zone is needed to link a plug.';
   if (!model.snapshot.binding && model.armNotice) return model.armNotice;
@@ -165,7 +280,7 @@ function paintChoices(model, card, plugs) {
   if (model.choiceKeys.get(select) !== key) {
     const previous = select.value;
     const option = (value, label) => Object.assign(select.ownerDocument.createElement('option'), { value, textContent: label });
-    select.replaceChildren(option('', 'Choose a plug'), ...plugs.map(plug => option(plug.id, plug.name)));
+    select.replaceChildren(option('', 'Choose a plug'), ...plugs.map(plug => option(plug.id, plugDisplayLabel(plug, plugs))));
     select.value = plugs.some(plug => plug.id === previous) ? previous : '';
     // Keep options bookkeeping off the DOM; nothing from the server needs to be a data attribute.
     model.choiceKeys.set(select, key);
@@ -221,6 +336,10 @@ function paintFans(model) {
   el.fanStatus.dataset.state = model.error || timingChanged || (status && status === model.armNotice) ? 'notice' : 'ready';
   el.fanRetry.hidden = !model.error;
   el.fanRetry.setAttribute('aria-disabled', String(Boolean(model.request) || model.busy));
+  if (el.fanOpenSetup) {
+    el.fanOpenSetup.hidden = !(!model.error && model.snapshot?.available && !model.snapshot.plugs.length && !local && !model.snapshot.binding);
+    el.fanOpenSetup.setAttribute('aria-disabled', String(Boolean(model.busy)));
+  }
   const seen = new Set();
   timings.forEach(timing => {
     if (seen.has(timing.id)) return;
@@ -253,7 +372,11 @@ export function clearPlugSyncView(model) {
   el.assignment.hidden = true;
   el.inventory.hidden = true;
   el.register.hidden = true;
-  for (const element of [el.setupStatus, el.registerStatus, el.fanStatus, ...el.assignmentStatus.children]) setText(element, '');
+  if (el.fanOpenSetup) el.fanOpenSetup.hidden = true;
+  if (el.inventoryHeading) setText(el.inventoryHeading, 'Registered plugs');
+  for (const element of [el.setupStatus, el.registerStatus, el.inventoryStatus, el.fanStatus, ...el.assignmentStatus.children]) {
+    if (element) setText(element, '');
+  }
   model.cards.clear();
   model.inventoryKey = null;
 }

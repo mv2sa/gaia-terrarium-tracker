@@ -32,12 +32,18 @@ function createSmartPlugSyncRouter({ service, authorizeOwner, pinGrantAuthority,
     SMART_PLUG_SYNC_RESTORE_BLOCKED: 409,
     SMART_PLUG_SYNC_BUSY: 409,
     SMART_PLUG_SYNC_CONFLICT: 409,
+    SMART_PLUG_SYNC_PLUG_LIMIT: 409,
     SMART_PLUG_SYNC_TIMING_CHANGED: 409,
     FILE_LOCK_BUSY: 409,
     SMART_PLUG_SYNC_INVALID: 400,
+    SMART_PLUG_SYNC_AUTH_REQUIRED: 400,
+    SMART_PLUG_SYNC_UNSUPPORTED_DEVICE: 400,
+    SMART_PLUG_SYNC_AUTH_FAILED: 400,
     SMART_PLUG_SYNC_TIMING_INELIGIBLE: 400,
     SMART_PLUG_SYNC_NOT_FOUND: 404,
     SMART_PLUG_SYNC_FORBIDDEN: 403,
+    SMART_PLUG_SYNC_HOST_NOT_ALLOWED: 403,
+    SMART_PLUG_SYNC_DEVICE_UNREACHABLE: 502,
     SMART_PLUG_SYNC_UNAVAILABLE: 503
   };
   const issuer = req => {
@@ -59,6 +65,7 @@ function createSmartPlugSyncRouter({ service, authorizeOwner, pinGrantAuthority,
   };
   router.get('/api/smart-plug-sync', owner, handle(() => service.snapshot()));
   router.post('/api/smart-plug-sync/plugs', owner, handle(req => service.register(req.body, issuer(req))));
+  router.delete('/api/smart-plug-sync/plugs', owner, handle(req => service.remove(req.body, issuer(req))));
   router.put('/api/smart-plug-sync/binding', owner, scope, handle(req => service.bind(req.tPaths, req.body, issuer(req))));
   router.delete('/api/smart-plug-sync/binding', owner, scope, handle(req => service.stop(req.tPaths, req.body)));
   return router;

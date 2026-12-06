@@ -1,6 +1,6 @@
 import { experimentalFeatureEnabled, experimentalIdentityKey } from '../../core/experimental-access.js';
 import { bindLiveValidityClearing, clearFieldValidity, validateFieldGroup } from '../../core/form-validation.js';
-import { SUPPORTED_MODEL, STOP_NOW, clearPlugSyncView, eligibleFanTiming, localPlugBinding, paintPlugSync } from './smart-plug-sync-view.js';
+import { SUPPORTED_MODEL, STOP_NOW, clearPlugSyncView, eligibleFanTiming, localPlugBinding, paintPlugSync, plugDisplayLabel, restoreInventoryFocus } from './smart-plug-sync-view.js';
 
 const API = '/api/smart-plug-sync';
 const POLL_INTERVAL = 8000;
@@ -11,6 +11,28 @@ const READ_FAILURE = 'Couldn’t load plug status. Refresh to check before makin
 const ARM_FAILURE = 'Couldn’t confirm the link. Refresh plug status before trying again.';
 const ARM_INELIGIBLE = 'This timing can’t be linked. Choose another saved timing and confirm again.';
 const STOP_FAILURE = `Couldn’t confirm the stop. Refresh plug status before trying again. ${STOP_NOW}`;
+const REGISTER_REFUSALS = {
+  '400:SMART_PLUG_SYNC_INVALID': 'Check the plug name, private IPv4 address, and device password.',
+  '400:SMART_PLUG_SYNC_AUTH_REQUIRED': 'Turn on local device authentication in the Shelly web interface first, then try again.',
+  '400:SMART_PLUG_SYNC_UNSUPPORTED_DEVICE': 'Only Shelly Plug US Gen4 (S4PL-00116US) is supported. Verify the device model and address.',
+  '400:SMART_PLUG_SYNC_AUTH_FAILED': 'The plug rejected the device password. Re-enter the password and try again.',
+  '403:SMART_PLUG_SYNC_HOST_NOT_ALLOWED': 'This address isn’t allowed by the server’s bench-host setting.',
+  '409:SMART_PLUG_SYNC_CONFLICT': 'A plug with this name, IP address, or device identity is already registered.',
+  '409:SMART_PLUG_SYNC_PLUG_LIMIT': 'Up to 5 plugs can be registered. Remove an unused plug before adding another.',
+  '409:SMART_PLUG_SYNC_BUSY': 'Smart Plug Sync is busy. Wait a moment, re-enter the password, and try again.',
+  '502:SMART_PLUG_SYNC_DEVICE_UNREACHABLE': 'Couldn’t reach a Shelly plug at that address. Check power, Wi-Fi, and the local IPv4 address.'
+};
+const REGISTER_FORBIDDEN = 'Your Owner session could not be verified. Refresh plug status before retrying.';
+const REGISTER_FAILURE = 'Couldn’t confirm registration. Refresh to check the plug list, then re-enter the password if you retry.';
+const REMOVE_BUSY = 'Smart Plug Sync is busy. Wait a moment and try again.';
+const REMOVE_ACTIVE = 'Stop the linked schedule and wait for confirmation before removing this plug.';
+const REMOVE_NOT_FOUND = 'This plug is no longer registered. Refresh plug status to check.';
+const REMOVE_FAILURE = 'Couldn’t confirm plug removal. Refresh plug status to check.';
+const ERROR_CODE_STATUSES = {
+  arm: new Set([400, 409]),
+  register: new Set([400, 403, 409, 502]),
+  remove: new Set([404, 409])
+};
 
 function verifiedTimezone(value) {
   if (typeof value !== 'string' || !/^[a-z][a-z0-9_+./-]*$/i.test(value)) return null;
@@ -36,7 +58,8 @@ function verifiedSnapshot(source) {
   if (typeof terrariumId !== 'string' || !terrariumId || typeof timingId !== 'string' || !timingId
     || !plugs.some(plug => plug.id === plugId) || !BINDING_STATUSES.has(status)) throw new Error('Plug binding unavailable');
   // Relay output and upstream diagnostics aren't proof of load state and never belong in the UI.
-  return { available: source.available, timezone, plugs, binding: { terrariumId, timingId, plugId, status } };
+  const hostPolicyBlocked = status === 'attention' && source.binding?.reason === 'host-policy';
+  return { available: source.available, timezone, plugs, binding: { terrariumId, timingId, plugId, status, hostPolicyBlocked } };
 }
 
 function hasAdmission(model) {
@@ -76,7 +99,8 @@ function resetScope(model, scope) {
   clearTimer(model);
   cancelRequest(model);
   Object.assign(model, { scope, snapshot: null, busy: false, dialog: null, stale: false, error: '', armNotice: '',
-    registerError: false, registerStatus: '', scheduleChecking: false, refreshAfterWrite: false });
+    registerError: false, registerStatus: '', inventoryError: false, inventoryStatus: '', removedPlugId: null,
+    scheduleChecking: false, refreshAfterWrite: false });
   model.el.register.querySelectorAll('input').forEach(clearFieldValidity);
   clearPlugSyncView(model);
 }
@@ -92,16 +116,33 @@ function poll(model) {
   }, POLL_INTERVAL);
 }
 
-function fail(model, kind, status) {
-  model.stale = true;
-  if (kind === 'register') {
-    model.registerStatus = status === 400 || status === 422
-      ? 'Couldn’t register a supported plug. Check the model, local address and device password, then refresh. Re-enter the password before retrying.'
-      : 'Couldn’t confirm registration. Refresh to check the plug list, then re-enter the password if you retry.';
-    model.registerError = true;
-  } else {
-    model.error = { read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE }[kind];
+function fail(model, kind, status, code, scope) {
+  if (kind === 'arm') {
+    if (status === 400 && code === 'SMART_PLUG_SYNC_TIMING_INELIGIBLE') { model.armNotice = ARM_INELIGIBLE; return; }
+    if (status === 409 && code === 'SMART_PLUG_SYNC_TIMING_CHANGED') {
+      // A status read or view change cannot prove that the saved baseline is fresh.
+      model.armConflicts.add(scope.terrarium);
+      return;
+    }
   }
+  if (kind === 'register') {
+    const refusal = REGISTER_REFUSALS[`${status}:${code}`];
+    model.registerError = true;
+    if (refusal) { model.registerStatus = refusal; return; }
+    model.stale = true;
+    model.registerStatus = status === 403 && code === 'SMART_PLUG_SYNC_FORBIDDEN' ? REGISTER_FORBIDDEN : REGISTER_FAILURE;
+    return;
+  }
+  if (kind === 'remove') {
+    model.inventoryError = true;
+    if (status === 409 && code === 'SMART_PLUG_SYNC_BUSY') { model.inventoryStatus = REMOVE_BUSY; return; }
+    model.stale = true;
+    model.inventoryStatus = status === 409 && code === 'SMART_PLUG_SYNC_ACTIVE' ? REMOVE_ACTIVE
+      : status === 404 && code === 'SMART_PLUG_SYNC_NOT_FOUND' ? REMOVE_NOT_FOUND : REMOVE_FAILURE;
+    return;
+  }
+  model.stale = true;
+  model.error = { read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE }[kind];
 }
 
 function finish(model, slot) {
@@ -111,6 +152,7 @@ function finish(model, slot) {
   model.busy = Boolean(model.dialog);
   if (!current(model, slot.scope)) return;
   paintPlugSync(model);
+  if (slot.kind === 'remove') restoreInventoryFocus(model, slot.meta?.plugId);
   if (model.refreshAfterWrite) {
     model.refreshAfterWrite = false;
     void readStatus(model);
@@ -119,11 +161,19 @@ function finish(model, slot) {
   }
 }
 
-function accept(model, kind, snapshot) {
+function accept(model, kind, snapshot, meta) {
   model.snapshot = snapshot;
   model.stale = false;
   model.error = '';
   if (kind === 'read') model.scheduleChecking = false;
+  if (kind === 'remove') {
+    model.inventoryStatus = 'Plug removed.';
+    model.inventoryError = false;
+    model.removedPlugId = meta?.plugId || null;
+  } else {
+    model.inventoryStatus = '';
+    model.inventoryError = false;
+  }
   if (kind === 'register') {
     model.el.register.reset();
     model.registerStatus = 'Plug registered. To link it, open a saved daily timing in Fans & Ventilation.';
@@ -131,19 +181,19 @@ function accept(model, kind, snapshot) {
   }
 }
 
-async function request(model, kind, path, method, body) {
+async function request(model, kind, path, method, body, meta) {
   const scope = model.scope;
   if (!current(model, scope)) return;
   clearTimer(model);
   cancelRequest(model);
   const controller = new AbortController();
-  const slot = { scope, controller, kind };
+  const slot = { scope, controller, kind, meta };
   model.request = slot;
   model.busy = kind !== 'read';
   if (kind === 'arm') model.armNotice = '';
   const active = () => model.request === slot && current(model, scope);
   slot.timeout = model.win.setTimeout(() => {
-    if (active()) fail(model, kind);
+    if (active()) fail(model, kind, undefined, undefined, scope);
     controller.abort();
     finish(model, slot);
   }, REQUEST_TIMEOUT);
@@ -156,26 +206,18 @@ async function request(model, kind, path, method, body) {
     if (!active()) return;
     if (!response?.ok) {
       const status = response?.status;
-      if (kind === 'arm' && (status === 400 || status === 409)) {
-        const { code } = (await response.json().catch(() => null)) || {};
+      let code;
+      if (ERROR_CODE_STATUSES[kind]?.has(status)) {
+        ({ code } = (await response.json?.().catch(() => null)) || {});
         if (!active()) return;
-        if (status === 400 && code === 'SMART_PLUG_SYNC_TIMING_INELIGIBLE') {
-          model.armNotice = ARM_INELIGIBLE;
-          return;
-        }
-        if (status === 409 && code === 'SMART_PLUG_SYNC_TIMING_CHANGED') {
-          // A status read or view change cannot prove that the saved baseline is fresh.
-          model.armConflicts.add(scope.terrarium);
-          return;
-        }
       }
-      fail(model, kind, status);
+      fail(model, kind, status, code, scope);
       return;
     }
     const payload = await response.json();
-    if (active()) accept(model, kind, verifiedSnapshot(payload));
+    if (active()) accept(model, kind, verifiedSnapshot(payload), meta);
   } catch {
-    if (active()) fail(model, kind);
+    if (active()) fail(model, kind, undefined, undefined, scope);
   } finally {
     finish(model, slot);
   }
@@ -213,9 +255,61 @@ function register(model) {
   if (!validateFieldGroup(fields, registrationMessage).ok) return;
   const detail = { name: name.value.trim(), address: address.value.trim(), password: password.value };
   password.value = '';
+  model.inventoryStatus = '';
+  model.inventoryError = false;
   model.registerStatus = 'Registering plug…';
   model.registerError = false;
   void request(model, 'register', `${API}/plugs`, 'POST', detail);
+}
+
+function removablePlug(model, plugId) {
+  if (model.stale || !model.snapshot || model.snapshot.binding?.plugId === plugId) return null;
+  return model.snapshot.plugs.find(item => item.id === plugId) || null;
+}
+
+async function removePlug(model, plugId) {
+  const scope = model.scope;
+  const confirm = model.ctx.deps?.showConfirmDialog;
+  if (!current(model, scope) || scope.surface !== 'setup' || model.busy || !confirm) return;
+  const plug = removablePlug(model, plugId);
+  if (!plug) return;
+  const dialog = {};
+  model.dialog = dialog;
+  model.busy = true;
+  paintPlugSync(model);
+  const label = plugDisplayLabel(plug, model.snapshot?.plugs);
+  const approved = await confirm({
+    title: 'Remove registered plug?',
+    confirmLabel: 'Remove plug',
+    variant: 'danger',
+    message: `Remove “${label}” from Gaia? Its saved local address and password will be deleted from this server. Settings on the plug itself will not change.`
+  }).catch(() => false);
+  if (model.dialog !== dialog || !current(model, scope)) return;
+  model.dialog = null;
+  model.busy = false;
+  if (approved && removablePlug(model, plugId)) {
+    model.inventoryStatus = 'Removing plug…';
+    model.inventoryError = false;
+    void request(model, 'remove', `${API}/plugs`, 'DELETE', { plugId }, { plugId });
+    restoreInventoryFocus(model, plugId);
+  } else {
+    paintPlugSync(model);
+    restoreInventoryFocus(model, plugId);
+    poll(model);
+  }
+}
+
+function canFocusRegisterName(model) {
+  const { el } = model;
+  return Boolean(el.registerName && !el.setup.hidden && !el.setup.closest('[hidden]')
+    && !el.register.hidden && !el.registerFields.disabled && !el.registerName.disabled);
+}
+
+async function openSetupFromFans(model) {
+  if (model.busy || model.el.fanOpenSetup?.getAttribute('aria-disabled') === 'true') return;
+  const switched = await model.ctx.deps?.switchSettingsSubPage?.('setup-hardware', { syncUrl: true, replaceUrl: false });
+  if (!switched || !hasAdmission(model)) return;
+  (canFocusRegisterName(model) ? model.el.registerName : model.el.setupHeading)?.focus();
 }
 
 function bindingPath(scope) {
@@ -252,7 +346,7 @@ async function arm(model, timingId, plugId) {
   paintPlugSync(model);
   const approved = await confirm({
     title: 'Link a dedicated test bulb?', confirmLabel: 'Link bench plug',
-    message: `${candidate.plug.name} will follow “${candidate.timing.label}” (${start}–${end} daily, ${timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`,
+    message: `${plugDisplayLabel(candidate.plug, model.snapshot?.plugs)} will follow “${candidate.timing.label}” (${start}–${end} daily, ${timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`,
     acknowledge: { label: 'Only a dedicated test bulb is connected, physically separate from any enclosure.' }
   }).catch(() => false);
   if (model.dialog !== dialog || !current(model, scope)) return;
@@ -313,12 +407,16 @@ function elements(doc) {
   const fans = id('smart-plug-fan-section');
   const pane = id('tab-settings');
   if (!setup || !fans || !pane) return null;
-  return { pane, setup, fans, table: id('table-ventilation'), setupStatus: id('smart-plug-setup-status'), setupRetry: id('smart-plug-setup-retry'),
-    inventory: id('smart-plug-inventory'), empty: id('smart-plug-empty'), list: id('smart-plug-list'), register: id('smart-plug-register'),
+  return { pane, setup, fans, table: id('table-ventilation'), setupHeading: id('smart-plug-sync-heading'),
+    setupStatus: id('smart-plug-setup-status'), setupRetry: id('smart-plug-setup-retry'),
+    inventory: id('smart-plug-inventory'), inventoryHeading: id('smart-plug-inventory-heading'),
+    empty: id('smart-plug-empty'), list: id('smart-plug-list'), inventoryStatus: id('smart-plug-inventory-status'),
+    register: id('smart-plug-register'), registerName: id('smart-plug-name'),
     registerFields: id('smart-plug-register-fields'), registerStatus: id('smart-plug-register-status'), assignment: id('smart-plug-setup-assignment'),
     assignmentStatus: setup.querySelector('[data-plug-status]'), setupStop: setup.querySelector('[data-plug-stop]'),
     registerButton: id('smart-plug-register').querySelector('[type="submit"]'),
-    fanHeading: id('smart-plug-fan-heading'), fanStatus: id('smart-plug-fan-status'), fanRetry: id('smart-plug-fan-retry'), fanRows: id('smart-plug-fan-rows') };
+    fanHeading: id('smart-plug-fan-heading'), fanStatus: id('smart-plug-fan-status'), fanRetry: id('smart-plug-fan-retry'),
+    fanOpenSetup: id('smart-plug-fan-open-setup'), fanRows: id('smart-plug-fan-rows') };
 }
 
 export function initializeSmartPlugSync(ctx, { signal } = {}) {
@@ -343,7 +441,13 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   on(el.table, 'change', () => paintPlugSync(model));
   on(el.setupRetry, 'click', refresh);
   on(el.fanRetry, 'click', refresh);
+  on(el.fanOpenSetup, 'click', () => { void openSetupFromFans(model); });
   on(el.setupStop, 'click', () => stop(model, localPlugBinding(model)?.timingId));
+  on(el.list, 'click', event => {
+    const button = event.target.closest('[data-plug-remove]');
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
+    void removePlug(model, button.dataset.plugRemove);
+  });
   on(el.register, 'submit', event => { event.preventDefault(); register(model); });
   bindLiveValidityClearing(el.register, registrationMessage);
   on(el.fanRows, 'click', event => {

@@ -27,6 +27,7 @@ function setup(extra = {}) {
     projectFanTiming: timing, makeWorker: () => ({ runOnce }), store, ...extra
   });
   const service = { ...raw, register: (body, authority = issuer) => raw.register(body, authority),
+    remove: (body, authority = issuer) => raw.remove(body, authority),
     bind: (paths, body, authority = issuer) => raw.bind(paths, { expectedTiming: proof, ...body }, authority) };
   const paths = { terrariumId: 't', baselineJsonFile: path.join(dir, 't', 'baseline.json'), terrarium: { id: 't' } };
   return { service, raw, store, connect, runOnce, paths, setEnabled: v => { enabled = v; },
@@ -161,6 +162,7 @@ test('register and bind persist only protected identity and return redacted snap
 
 test.each([
   [{ name: '', address: '192.168.1.5', password: 'x' }],
+  [{ name: '   ', address: '192.168.1.5', password: 'x' }],
   [{ name: 'x', address: '8.8.8.8', password: 'x' }],
   [{ name: 'x', address: '192.168.001.5', password: 'x' }],
   [{ name: 'x', address: '10.0.0.1', password: 'bad\nvalue' }]
@@ -181,14 +183,107 @@ test('feature and runtime faults deny registration and hide snapshot', async () 
   expect(f.connect).not.toHaveBeenCalled();
 });
 
-test('registration enforces host and physical identity uniqueness and exact model', async () => {
+test('registration enforces name, host and physical identity uniqueness, 5-plug limit, exact model, and error mapping', async () => {
   const f = setup(); await registered(f);
   await expect(registered(f)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  await expect(f.service.register({ name: ' BULB ', address: '10.0.0.9', password: 'secret' }))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
   await expect(f.service.register({ name: 'other', address: '10.0.0.1', password: 'secret' }))
     .rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
-  f.connect.mockResolvedValue({ deviceId: 'another', model: 'wrong' });
+  f.connect.mockResolvedValueOnce({ deviceId: 'another', model: 'wrong' });
   await expect(f.service.register({ name: 'other', address: '10.0.0.1', password: 'secret' }))
-    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNSUPPORTED_DEVICE'));
+  for (const [shellyCode, serviceCode] of [
+    ['address', 'SMART_PLUG_SYNC_HOST_NOT_ALLOWED'],
+    ['auth-disabled', 'SMART_PLUG_SYNC_AUTH_REQUIRED'],
+    ['model', 'SMART_PLUG_SYNC_UNSUPPORTED_DEVICE'],
+    ['identity', 'SMART_PLUG_SYNC_UNSUPPORTED_DEVICE'],
+    ['challenge', 'SMART_PLUG_SYNC_UNSUPPORTED_DEVICE'],
+    ['auth', 'SMART_PLUG_SYNC_AUTH_FAILED'],
+    ['credentials', 'SMART_PLUG_SYNC_INVALID'],
+    ['transport', 'SMART_PLUG_SYNC_DEVICE_UNREACHABLE'],
+    ['response', 'SMART_PLUG_SYNC_DEVICE_UNREACHABLE'],
+    [undefined, 'SMART_PLUG_SYNC_UNAVAILABLE']
+  ]) {
+    f.connect.mockRejectedValueOnce(shellyCode ? Object.assign(new Error('private'), { code: shellyCode }) : new Error('private'));
+    await expect(f.service.register({ name: 'other', address: '10.0.0.1', password: 'secret' }))
+      .rejects.toMatchObject(expected(serviceCode));
+  }
+  for (let i = 2; i <= 5; i += 1) {
+    f.connect.mockResolvedValueOnce({ deviceId: `device-${i}`, model: 'S4PL-00116US' });
+    await f.service.register({ name: `bulb-${i}`, address: `192.168.1.${i + 5}`, password: 'secret' });
+  }
+  await expect(f.service.register({ name: 'dup', address: '192.168.1.5', password: 'secret' }))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  await expect(f.service.register({ name: 'sixth', address: '192.168.1.99', password: 'secret' }))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_PLUG_LIMIT'));
+});
+
+test('private-LAN view inhibits legacy or allowlist bindings and store rejects invalid hostMode', async () => {
+  const f = setup({ hostMode: 'allowlist' });
+  await bound(f);
+  const state = f.store.read();
+  expect(state.binding.hostMode).toBe('allowlist');
+  state.binding.status = 'synced';
+  state.binding.output = true;
+  f.store.write(state);
+
+  const upgraded = setup({ hostMode: 'private-lan', store: f.store });
+  const snap = await upgraded.service.snapshot();
+  expect(snap.binding).toMatchObject({ status: 'attention', reason: 'host-policy' });
+  expect(snap.binding).not.toHaveProperty('output');
+
+  expect(() => f.store.write({ ...state, binding: { ...state.binding, hostMode: 'invalid' } })).toThrow();
+});
+
+test('remove deletes only unlinked plugs with pinned authority, even when host policy is unavailable', async () => {
+  const f = setup();
+  const id1 = await registered(f);
+  f.connect.mockResolvedValueOnce({ deviceId: 'device-2', model: 'S4PL-00116US' });
+  await f.service.register({ name: 'spare', address: '10.0.0.2', password: 'secret' });
+  const id2 = f.store.read().plugs[1].id;
+
+  await expect(f.service.remove({})).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  await expect(f.raw.remove({ plugId: id2 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
+  await expect(f.service.remove({ plugId: 'missing' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
+
+  await f.service.bind(f.paths, { plugId: id1, timingId: 'fan', bulbOnly: true });
+  await expect(f.service.remove({ plugId: id1 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  await f.service.stop(f.paths, { timingId: 'fan' });
+  await expect(f.service.remove({ plugId: id1 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+
+  // An unlinked sibling plug can still be removed while another plug is bound.
+  const afterSpare = await f.service.remove({ plugId: id2 });
+  expect(afterSpare.plugs.map(p => p.id)).toEqual([id1]);
+  expect(JSON.stringify(afterSpare)).not.toMatch(/secret|192\.168|10\.0\.0|device-/);
+
+  // Revoked authority inside issuer.run fails closed without touching storage.
+  f.connect.mockResolvedValueOnce({ deviceId: 'device-3', model: 'S4PL-00116US' });
+  await f.service.register({ name: 'third', address: '10.0.0.3', password: 'secret' });
+  const id3 = f.store.read().plugs[1].id;
+  let live = true;
+  const revokingAuthority = { isLive: () => live, run: fn => { live = false; return fn(); } };
+  await expect(f.raw.remove({ plugId: id3 }, revokingAuthority)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
+  expect(f.store.read().plugs.map(p => p.id)).toEqual([id1, id3]);
+
+  // Disabled feature inside issuer.run fails closed without mutating storage.
+  const disablingAuthority = { isLive: () => true, run: fn => { f.setEnabled(false); return fn(); } };
+  await expect(f.raw.remove({ plugId: id3 }, disablingAuthority)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+  expect(f.store.read().plugs.map(p => p.id)).toEqual([id1, id3]);
+
+  // Disabled feature or unavailable runtime fails closed before mutating.
+  f.setEnabled(false);
+  await expect(f.service.remove({ plugId: id3 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+  f.setEnabled(true);
+  f.setRunning(false);
+  await expect(f.service.remove({ plugId: id3 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+  const throwing = setup({ canRun: () => { throw new Error('boom'); } });
+  await expect(throwing.service.remove({ plugId: id3 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+
+  // Available=false (e.g., server bench-host env invalid) still permits removing unlinked stored credentials.
+  const closedHost = setup({ available: false, store: f.store });
+  const cleaned = await closedHost.service.remove({ plugId: id3 });
+  expect(cleaned.plugs.map(p => p.id)).toEqual([id1]);
 });
 
 test('bind requires explicit bulb, known plug, valid projection and exclusive binding', async () => {

@@ -50,7 +50,7 @@
               </div>
             </section>
             <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>
-              <h3 id="smart-plug-sync-heading"><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Smart Plug Sync <span class="experimental-badge">Experimental</span></h3>
+              <h3 id="smart-plug-sync-heading" tabindex="-1"><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Smart Plug Sync <span class="experimental-badge">Experimental</span></h3>
               <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure. Gaia does not control or measure the actual fan.</p>
               <p class="section-desc">The bulb follows one saved daily fan schedule: on during the scheduled hours, off outside them. The plug keeps its last verified schedule while Gaia is offline.</p>
               <p id="smart-plug-setup-status" class="smart-plug-feedback section-desc" role="status"></p>
@@ -60,18 +60,27 @@
               </div>
               <button type="button" id="smart-plug-setup-retry" class="btn secondary small" hidden>Refresh plug status</button>
               <div id="smart-plug-inventory" class="smart-plug-inventory" hidden>
-                <h4>Registered plugs</h4>
+                <h4 id="smart-plug-inventory-heading">Registered plugs</h4>
                 <p id="smart-plug-empty" class="section-desc">No plugs registered yet.</p>
                 <ul id="smart-plug-list" class="smart-plug-list"></ul>
+                <p id="smart-plug-inventory-status" class="smart-plug-feedback section-desc" role="status"></p>
               </div>
               <form id="smart-plug-register" class="smart-plug-register" data-draft-policy="ignore" autocomplete="off" novalidate hidden>
                 <h4>Register a plug</h4>
                 <p class="section-desc">Shelly Plug US Gen4 only (S4PL-00116US, black or white). Registration does not start a schedule.</p>
+                <details class="smart-plug-setup-guide">
+                  <summary>Where to find these details</summary>
+                  <ol class="smart-plug-setup-steps">
+                    <li>Connect the Shelly Plug US Gen4 to your local 2.4 GHz Wi-Fi and reserve a private IPv4 address (<code>10.x</code>, <code>172.16–31.x</code>, or <code>192.168.x</code>) on your router.</li>
+                    <li>Open the plug’s local web interface (<code>http://&lt;plug-ip&gt;</code>), set a <strong>Device password</strong> under Settings → Authentication, match Gaia’s time zone, and verify power-on state is <strong>Off</strong> with no auto-on/off timers.</li>
+                    <li><strong>QR code note:</strong> The QR sticker on the plug is for Matter pairing (Apple Home / Google Home), not Gaia’s local schedule sync. Enter the plug’s local IPv4 address and device password here.</li>
+                  </ol>
+                </details>
                 <fieldset id="smart-plug-register-fields">
                   <legend class="visually-hidden">Shelly plug details</legend>
                   <div class="smart-plug-fields">
                     <div class="form-field-sm"><label for="smart-plug-name" class="form-label">Plug name</label><input id="smart-plug-name" class="form-control" type="text" placeholder="e.g. Bench bulb" required maxlength="64"></div>
-                    <div class="form-field-sm"><label for="smart-plug-address" class="form-label">Local IPv4 address</label><input id="smart-plug-address" class="form-control" type="text" spellcheck="false" required maxlength="15" placeholder="e.g. 192.168.1.50"></div>
+                    <div class="form-field-sm"><label for="smart-plug-address" class="form-label">Local IPv4 address</label><input id="smart-plug-address" class="form-control" type="text" inputmode="decimal" spellcheck="false" required maxlength="15" placeholder="e.g. 192.168.1.50"></div>
                     <div class="form-field-sm"><label for="smart-plug-password" class="form-label">Device password</label><input id="smart-plug-password" class="form-control" type="password" autocomplete="new-password" data-dirty-ignore="true" required maxlength="128"></div>
                   </div>
                 </fieldset>

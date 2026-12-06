@@ -160,7 +160,7 @@ describe('authorization server integration', () => {
     expect(showPilot.body.features.smart_plug_sync).toBe(true);
     const pilot = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
     expect(pilot.status).toBe(200);
-    expect(pilot.body).toEqual({ available: false, timezone: expect.any(String), plugs: [], binding: null });
+    expect(pilot.body).toEqual({ available: true, timezone: expect.any(String), plugs: [], binding: null });
     const unknownPilotScope = await request(app).put('/api/smart-plug-sync/binding?terrarium=unknown')
       .set('Cookie', cookie).send({ timingId: 'fan-id', plugId: 'plug-id', bulbOnly: true });
     expect(unknownPilotScope.status).toBe(404);
@@ -212,6 +212,7 @@ describe('authorization server integration', () => {
       .send({ feature: 'keeper_ai', enabled: false });
     expect(featureWrite.status).toBe(403);
     expect((await request(app).get('/api/smart-plug-sync').set('Cookie', keeperCookie)).status).toBe(403);
+    expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', keeperCookie).send({ plugId: 'plug-1' })).status).toBe(403);
     await request(app).put('/api/experimental-features').set('Cookie', ownerCookie)
       .send({ feature: 'monitoring_incidents', enabled: true }).expect(200);
     expect((await request(app).get('/api/buzz').set('Cookie', keeperCookie)).body.accountId).toBe(keeper.id);
@@ -324,5 +325,6 @@ describe('authorization server integration', () => {
       .send({ feature: 'smart_plug_sync', enabled: true });
     expect(smartPlugFeatures.status).toBe(403);
     expect((await request(app).get('/api/smart-plug-sync')).status).toBe(403);
+    expect((await request(app).delete('/api/smart-plug-sync/plugs').send({ plugId: 'plug-1' })).status).toBe(403);
   }, 15000);
 });

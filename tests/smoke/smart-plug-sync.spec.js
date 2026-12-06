@@ -40,8 +40,18 @@ async function mockHardware(page, initial = {}) {
     calls.push({ method, path: address.pathname, query: address.search, payload });
     expect(mock.enabled).toBe(true);
     if (address.pathname === `${API}/plugs`) {
-      expect(method).toBe('POST');
-      mock.plugs = [{ ...plug, name: payload.name }, backupPlug];
+      if (method === 'POST') {
+        if (mock.registerError) {
+          const { status, code } = mock.registerError;
+          mock.registerError = null;
+          return route.fulfill({ status, json: { code } });
+        }
+        mock.plugs = [{ ...plug, name: payload.name }, backupPlug];
+      } else {
+        expect(method).toBe('DELETE');
+        expect(address.search).toBe('');
+        mock.plugs = mock.plugs.filter(item => item.id !== payload.plugId);
+      }
     } else if (address.pathname === `${API}/binding`) {
       expect(address.searchParams.get('terrarium')).toBe(scope);
       expect(payload.timingId).toBe(fanTiming.id);
@@ -114,16 +124,32 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await experiment(page).focus();
   await page.keyboard.press('Space');
   await expect(experiment(page)).toBeChecked();
-  await expect(setup(page).getByRole('status').first()).toHaveText('Server ready for bench setup.');
+  await expect(setup(page).getByRole('status').first()).toHaveText('Ready to add a local bench plug.');
+  const guide = setup(page).locator('.smart-plug-setup-guide');
+  await expect(guide).not.toHaveAttribute('open', '');
+  await guide.locator('summary').click();
+  await expect(guide).toHaveAttribute('open', '');
+  await expect(guide).toContainText('Matter pairing');
+  await guide.locator('summary').click();
+  await expect(guide).not.toHaveAttribute('open', '');
+
   await setup(page).getByLabel('Plug name').fill(plug.name);
   await setup(page).getByLabel('Local IPv4 address').fill('192.168.254.21');
   const password = setup(page).getByLabel('Device password');
   await expect(password).toHaveAttribute('type', 'password');
+  mock.registerError = { status: 400, code: 'SMART_PLUG_SYNC_AUTH_FAILED' };
+  await password.fill('wrong bench password');
+  await setup(page).getByRole('button', { name: 'Register plug' }).click();
+  await expect(password).toHaveValue('');
+  await expect(setup(page).locator('#smart-plug-register-status')).toHaveText('The plug rejected the device password. Re-enter the password and try again.');
+  await expect(setup(page).locator('#smart-plug-register-fields')).toBeEnabled();
+
   await password.fill('synthetic bench password');
   await setup(page).getByRole('button', { name: 'Register plug' }).click();
   await expect(password).toHaveValue('');
+  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (2 of 5)');
   await expect(setup(page).getByRole('list')).toContainText('Bench bulb');
-  const registered = calls.find(call => call.method === 'POST');
+  const registered = calls.filter(call => call.method === 'POST')[1];
   expect(registered).toMatchObject({ path: `${API}/plugs`, query: '', payload: { name: plug.name, address: '192.168.254.21', password: 'synthetic bench password' } });
   await capture(setup(page), info, 'setup-desktop');
 
@@ -177,6 +203,18 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   expect(calls.find(call => call.method === 'DELETE')).toMatchObject({ payload: { timingId: fanTiming.id } });
   await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
   await expect(setup(page)).toContainText('Stop pending');
+  await expect(setup(page).locator('#smart-plug-list li').first()).toContainText('Reserved · Stop sync to remove');
+  await expect(setup(page).locator('#smart-plug-list li').first().getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  const removeSpare = setup(page).getByRole('button', { name: `Remove ${backupPlug.name}` });
+  await removeSpare.click();
+  const removeDialog = page.getByRole('dialog', { name: 'Remove registered plug?' });
+  await expect(removeDialog).toContainText(`Remove “${backupPlug.name}” from Gaia?`);
+  await removeDialog.getByRole('button', { name: 'Remove plug' }).click();
+  await expect(setup(page).locator('#smart-plug-inventory-status')).toHaveText('Plug removed.');
+  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (1 of 5)');
+  expect(calls.find(call => call.method === 'DELETE' && call.path === `${API}/plugs`)).toMatchObject({ query: '', payload: { plugId: backupPlug.id } });
+  await expect(setup(page).locator('#smart-plug-name')).toBeFocused();
+
   await experiment(page).click();
   await expect(page.locator('#experimental-smart-plug-sync-status')).toContainText('Stop the linked schedule first.');
   await expect(experiment(page)).toBeChecked();
@@ -214,7 +252,9 @@ async function assertSetupRhythm(panel, { stacked }) {
       explanationToStatus: gap('.smart-plug-bench + .section-desc', '#smart-plug-setup-status'),
       statusToRefresh: gap('#smart-plug-setup-status', '#smart-plug-setup-retry'),
       registerTitleToCopy: gap('.smart-plug-register h4', '.smart-plug-register h4 + p'),
-      copyToFields: gap('.smart-plug-register h4 + p', label(inputs[0])),
+      copyToGuide: gap('.smart-plug-register h4 + p', '.smart-plug-setup-guide'),
+      guideToFields: gap('.smart-plug-setup-guide', label(inputs[0])),
+      guideSummaryHeight: box('.smart-plug-setup-guide > summary').height,
       labelsToInputs: inputs.map(id => gap(label(id), `#${id}`)),
       betweenFields: inputs.slice(1).map((id, index) => gap(`#${inputs[index]}`, label(id))),
       fieldsToAction: box('.smart-plug-register button[type="submit"]').top - lastInputBottom
@@ -225,7 +265,9 @@ async function assertSetupRhythm(panel, { stacked }) {
   expect(gaps.statusToRefresh).toBeGreaterThanOrEqual(8);
   expect(gaps.statusToRefresh).toBeLessThanOrEqual(12);
   expect(gaps.registerTitleToCopy).toBeGreaterThanOrEqual(8);
-  expect(gaps.copyToFields).toBeGreaterThanOrEqual(16);
+  expect(gaps.copyToGuide).toBeGreaterThanOrEqual(8);
+  expect(gaps.guideToFields).toBeGreaterThanOrEqual(16);
+  expect(gaps.guideSummaryHeight).toBeGreaterThanOrEqual(44);
   gaps.labelsToInputs.forEach(gap => expect(gap).toBeGreaterThanOrEqual(8));
   if (stacked) gaps.betweenFields.forEach(gap => expect(gap).toBeGreaterThanOrEqual(16));
   expect(gaps.fieldsToAction).toBeGreaterThanOrEqual(20);
@@ -249,7 +291,7 @@ test('setup and registration keep their spacing when a plug status check fails',
     await page.setViewportSize({ width, height });
     if (enlarged) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     await expect.poll(async () => (await assertSurfaceFits(card)).root).toBe(enlarged ? 32 : 16);
-    await expect(status).toHaveText('Server ready for bench setup.');
+    await expect(status).toHaveText('Ready to add a local bench plug.');
     await expect(refresh).toBeVisible();
     const options = { stacked: width < 500 };
     measurements[`${name}-ready`] = await assertSetupRhythm(card, options);
@@ -265,7 +307,7 @@ test('setup and registration keep their spacing when a plug status check fails',
 
     mock.failStatus = false;
     await refresh.click();
-    await expect(status).toHaveText('Server ready for bench setup.');
+    await expect(status).toHaveText('Ready to add a local bench plug.');
   }
   await writeFile(info.outputPath('setup-spacing-measurements.json'), JSON.stringify(measurements));
   expect(calls.every(call => call.method === 'GET')).toBe(true);
@@ -318,4 +360,36 @@ test('the legacy auth-disabled Owner never sees or requests smart-plug capabilit
   await expect(experiment(page)).toHaveCount(0);
   await expect(setup(page)).toBeHidden();
   expect(calls).toEqual([]);
+});
+
+test('Fans & Ventilation offers a shortcut to Setup & Hardware when no plugs are registered', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [] });
+  await page.goto(fansUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const shortcut = page.locator('#smart-plug-fan-open-setup');
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toHaveText('Go to Setup & Hardware');
+
+  // Dirty the fan timing form first, then verify unsaved-changes confirmation protects the draft on Cancel.
+  const endInput = fans(page).getByLabel('End', { exact: true });
+  await endInput.fill('20:15');
+  await shortcut.click();
+  const switchDialog = page.getByRole('dialog', { name: 'Switch Settings page?' });
+  await expect(switchDialog).toBeVisible();
+  await switchDialog.getByRole('button', { name: 'Stay here' }).click();
+  await expect(switchDialog).toBeHidden();
+  await expect(setup(page)).toBeHidden();
+  await expect(endInput).toHaveValue('20:15');
+
+  // Clicking again and confirming switches to Setup & Hardware and moves focus into Smart Plug Sync.
+  await shortcut.click();
+  await expect(switchDialog).toBeVisible();
+  await switchDialog.getByRole('button', { name: 'Switch page' }).click();
+  await expect(setup(page)).toBeVisible();
+  await expect(setup(page).locator('#smart-plug-setup-status')).toHaveText('Ready to add a local bench plug.');
+  await expect(page.locator('#smart-plug-sync-heading, #smart-plug-name').first()).toBeVisible();
+  expect(await page.evaluate(() => ['smart-plug-sync-heading', 'smart-plug-name'].includes(document.activeElement?.id))).toBe(true);
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
 });

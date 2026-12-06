@@ -72,7 +72,7 @@ import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loa
 import { initKeeperCare, bindKeeperCare, enterKeeperCare, invalidateKeeperCare, refreshKeeperCare } from './app/features/residents/keeper-care.js';
 import { createKeeperCarePorts } from './app/features/residents/keeper-care-ports.js';
 import { stageKeeperCareDraft } from './app/features/residents/care-profiles.js';
-import { snapshotFormFields } from './app/features/settings/state.js';
+import { snapshotFormFields, switchSettingsSubPage } from './app/features/settings/state.js';
 import {
   initializeExperimentalFeatures,
   syncExperimentalIdentity
@@ -542,6 +542,7 @@ Object.assign(appContext.deps, {
     captureSettingsContext,
     settingsContextIsCurrent,
     activateSettingsSubPage,
+    switchSettingsSubPage,
     closeImageLightbox,
     switchActiveTerrarium,
     syncTrendChartsLayout,

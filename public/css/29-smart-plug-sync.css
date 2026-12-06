@@ -38,12 +38,12 @@
 }
 
 .smart-plug-assignment .smart-plug-status { flex: 1 1 22rem; }
-.smart-plug-inventory h4 { margin: 0 0 var(--space-1); }
+.smart-plug-inventory :is(h3, h4) { margin: 0 0 var(--space-2); }
 .smart-plug-register h4 { margin: 0 0 var(--space-2); }
 
 .smart-plug-list {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
   list-style: none;
   padding: 0;
   margin: 0;
@@ -52,16 +52,89 @@
 .smart-plug-list li {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
   border: var(--space-hairline) solid var(--card-border);
   border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--card-bg) 65%, transparent);
   font-size: var(--text-sm);
 }
 
-.smart-plug-list li > span,
+.smart-plug-item-meta {
+  display: grid;
+  gap: var(--space-0-5);
+  flex: 1 1 min(100%, 12rem);
+  min-inline-size: 0;
+}
+
+.smart-plug-item-meta > strong { color: var(--text-primary); }
+
+.smart-plug-item-meta > span,
 .smart-plug-timing-title > span { color: var(--text-secondary); }
+
+.smart-plug-setup-guide {
+  margin-block-start: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+}
+
+.smart-plug-setup-guide > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch-target-min);
+  padding: var(--space-2) var(--space-3);
+  color: var(--section-heading-color);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.smart-plug-setup-guide > summary::-webkit-details-marker { display: none; }
+
+.smart-plug-setup-guide > summary::before {
+  content: "▸";
+  flex: none;
+  color: var(--forest-light);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.smart-plug-setup-guide[open] > summary::before { transform: rotate(90deg); }
+
+.smart-plug-setup-guide > summary:hover {
+  background: color-mix(in srgb, var(--forest-light) 8%, transparent);
+}
+
+.smart-plug-setup-steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-3) var(--space-7);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.smart-plug-setup-steps strong { color: var(--text-primary); }
+
+.smart-plug-setup-steps code {
+  font-size: var(--text-code-scale);
+  color: var(--text-primary);
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--forest-dark) 60%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.style-guide-grid > .smart-plug-inventory {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
 
 .smart-plug-register fieldset {
   padding: 0;
@@ -88,6 +161,8 @@
 }
 
 .smart-plug-fan h4 { margin-block: 0 var(--space-1); }
+#smart-plug-fan-retry:not([hidden]),
+#smart-plug-fan-open-setup:not([hidden]) { margin-block-start: var(--space-2); }
 .smart-plug-fan-rows:not(:empty) {
   display: grid;
   gap: var(--space-2);

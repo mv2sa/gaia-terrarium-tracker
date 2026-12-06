@@ -3,7 +3,7 @@
 const { createSmartPlugSyncWorker } = require('../lib/smart-plug-sync/worker');
 const desired = { start: '08:00', end: '09:00', timezone: 'UTC', generation: 1 };
 const baseline = { schedules: { ventilation: { timer: [{ id: 'fan', action: 'run', start_time: '08:00', end_time: '09:00' }] } } };
-function setup() {
+function setup(extra = {}) {
   let state = { version: 1, plugs: [{ id: 'plug', address: '10.0.0.1', password: 'secret', deviceId: 'device' }],
     binding: { terrariumId: 'b', timingId: 'fan', plugId: 'plug', desired, stopping: false, journal: null, status: 'pending' } };
   let queue = Promise.resolve();
@@ -15,7 +15,7 @@ function setup() {
   const deps = { store, canRun: jest.fn(() => true), featureEnabled: jest.fn(() => true),
     connect: jest.fn(async () => ({ deviceId: 'device' })),
     reconcile: jest.fn(async () => ({ status: 'synced', output: true })),
-    nowMs: () => Date.parse('2026-07-01T00:00:00Z'), readBaseline: jest.fn(() => baseline), timezone: 'UTC' };
+    nowMs: () => Date.parse('2026-07-01T00:00:00Z'), readBaseline: jest.fn(() => baseline), timezone: 'UTC', ...extra };
   const worker = createSmartPlugSyncWorker(deps);
   return { deps, worker, state: () => state, set: next => { state = next; } };
 }
@@ -57,8 +57,28 @@ test('identity failures and unexpected reconciliation errors fail closed without
   const t = setup();
   t.deps.connect.mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'identity' }));
   expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'identity' });
+  t.deps.connect.mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'model' }));
+  expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'model' });
+  t.deps.connect.mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'auth-disabled' }));
+  expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'auth-disabled' });
+  t.deps.connect.mockRejectedValueOnce(Object.assign(new Error('secret'), { code: 'challenge' }));
+  expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'challenge' });
   t.deps.reconcile.mockRejectedValueOnce(new Error('secret'));
   expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'unavailable' });
+});
+
+test('private-LAN mode inhibits legacy or allowlist bindings without contacting the plug', async () => {
+  const t = setup({ hostMode: 'private-lan' });
+  expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'host-policy' });
+  expect(t.deps.connect).not.toHaveBeenCalled();
+
+  t.set({ ...t.state(), binding: { ...t.state().binding, hostMode: 'allowlist', status: 'pending' } });
+  expect(await t.worker.runOnce()).toEqual({ status: 'attention', reason: 'host-policy' });
+  expect(t.deps.connect).not.toHaveBeenCalled();
+
+  t.set({ ...t.state(), binding: { ...t.state().binding, hostMode: 'private-lan', status: 'pending' } });
+  expect(await t.worker.runOnce()).toEqual({ status: 'synced', output: true });
+  expect(t.deps.connect).toHaveBeenCalledTimes(1);
 });
 test('stop holds binding offline, resumes using journal, and clears only after confirmation', async () => {
   const t = setup();

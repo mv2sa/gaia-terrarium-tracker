@@ -571,10 +571,34 @@
     <section class="style-guide-section glass-card smart-plug-sync" aria-labelledby="sg-smart-plug-title">
       <h2 id="sg-smart-plug-title">Smart Plug Sync <span class="experimental-badge">Experimental</span></h2>
       <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure.</p>
-      <div class="smart-plug-timing">
-        <div class="smart-plug-timing-title"><strong>Evening ventilation</strong><span>17:30–19:45 daily</span></div>
-        <p class="smart-plug-status" data-state="synced"><strong>Synced</strong><span>Example bench bulb · Schedule verified on the plug. This is not a power reading.</span></p>
-        <p class="smart-plug-status" data-state="stop_pending"><strong>Stop pending</strong><span>The plug may still run its last synced schedule. Unplug the test load if you need it to stop now.</span></p>
+      <div class="style-guide-grid">
+        <div class="smart-plug-inventory">
+          <h3>Registered plugs (2 of 5)</h3>
+          <ul class="smart-plug-list">
+            <li>
+              <div class="smart-plug-item-meta"><strong>Example bench bulb</strong><span>S4PL-00116US · Reserved · Stop sync to remove</span></div>
+            </li>
+            <li>
+              <div class="smart-plug-item-meta"><strong>Example spare bulb</strong><span>S4PL-00116US · Available</span></div>
+              <button type="button" class="btn tertiary small" aria-label="Remove Example spare bulb">Remove</button>
+            </li>
+          </ul>
+        </div>
+        <div>
+          <div class="smart-plug-timing">
+            <div class="smart-plug-timing-title"><strong>Evening ventilation</strong><span>17:30–19:45 daily</span></div>
+            <p class="smart-plug-status" data-state="synced"><strong>Synced</strong><span>Example bench bulb · Schedule verified on the plug. This is not a power reading.</span></p>
+            <p class="smart-plug-status" data-state="stop_pending"><strong>Stop pending</strong><span>The plug may still run its last synced schedule. Unplug the test load if you need it to stop now.</span></p>
+          </div>
+          <details class="smart-plug-setup-guide">
+            <summary>Where to find these details</summary>
+            <ol class="smart-plug-setup-steps">
+              <li>Connect the Shelly Plug US Gen4 to your local 2.4 GHz Wi-Fi and reserve a private IPv4 address (<code>10.x</code>, <code>172.16–31.x</code>, or <code>192.168.x</code>) on your router.</li>
+              <li>Open the plug’s local web interface (<code>http://&lt;plug-ip&gt;</code>), set a <strong>Device password</strong> under Settings → Authentication, match Gaia’s time zone, and verify power-on state is <strong>Off</strong> with no auto-on/off timers.</li>
+              <li><strong>QR code note:</strong> The QR sticker on the plug is for Matter pairing (Apple Home / Google Home), not Gaia’s local schedule sync. Enter the plug’s local IPv4 address and device password here.</li>
+            </ol>
+          </details>
+        </div>
       </div>
     </section>
   </main>

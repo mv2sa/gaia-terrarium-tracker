@@ -167,12 +167,14 @@ test('authenticated baseline and native schedule settle through real protected s
       .toEqual(['0 0 12 * * *', '0 0 13 * * *']);
     const ownedIds = fake.jobs().filter(job => job.id !== 900).map(job => job.id);
 
+    expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId })).status).toBe(409);
     const stop = await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary')
       .set('Cookie', cookie).send({ timingId: 'fan-1' });
     expect(stop.status).toBe(200);
     const stoppedDeletion = await request(app).delete('/api/terrariums/primary').set('Cookie', cookie).send({ preserveData: false });
     expect(stoppedDeletion.status).toBe(409);
     expect(stoppedDeletion.body.code).toBe('SMART_PLUG_SYNC_ACTIVE');
+    expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId })).status).toBe(409);
     fake.setOnline(false);
     expect(await captured.runOnce()).toMatchObject({ status: 'stop_pending' });
     expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.binding.status).toBe('stop_pending');
@@ -182,6 +184,9 @@ test('authenticated baseline and native schedule settle through real protected s
     expect(fake.mutations.filter(call => call[0] === 'delete').slice(-2).map(call => call[1]).sort()).toEqual(ownedIds.sort());
     expect(fake.output()).toBe(false);
     expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.binding).toBeNull();
+    const removed = await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId });
+    expect(removed.status).toBe(200);
+    expect(removed.body.plugs).toEqual([]);
     expect(fs.statSync(path.join(notesDir, 'auth', 'smart-plug-sync.json')).mode & 0o777).toBe(0o600);
   } finally {
     jest.dontMock('../lib/smart-plug-sync/shelly-client');
@@ -192,4 +197,133 @@ test('authenticated baseline and native schedule settle through real protected s
     }
     fs.rmSync(root, { recursive: true, force: true });
   }
+}, 30000);
+
+async function runHostPolicyComposition(benchHostsValue, assertion, { seedState } = {}) {
+  jest.resetModules();
+  const envKeys = ['LOCAL_AUTH_ENABLED', 'NOTES_DIR', 'DEMO_NOTES_DIR', 'TIMELAPSE_DIR',
+    'PUBLIC_DIR', 'PI_API_URL', 'TERRARIUM_HELPERS_ONLY', 'SMART_PLUG_SYNC_BENCH_HOSTS', 'TZ'];
+  const oldEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smart-plug-policy-'));
+  const notesDir = path.join(root, 'notes');
+  const fake = fakeOutlet();
+  let clientArgs = null;
+  let captured = null;
+  try {
+    for (const dir of ['notes/primary', 'demo', 'timelapse', 'public']) {
+      fs.mkdirSync(path.join(root, dir), { recursive: true });
+    }
+    fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
+      default_terrarium: 'primary',
+      terrariums: [{ id: 'primary', name: 'primary', species: 'Example', theme: 'tropical', has_sensors: false, has_camera: false }]
+    }));
+    if (seedState) {
+      fs.mkdirSync(path.join(notesDir, 'auth'), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(notesDir, 'auth', 'smart-plug-sync.json'), JSON.stringify(seedState), { mode: 0o600 });
+    }
+    Object.assign(process.env, {
+      LOCAL_AUTH_ENABLED: '1', NOTES_DIR: notesDir, DEMO_NOTES_DIR: path.join(root, 'demo'),
+      TIMELAPSE_DIR: path.join(root, 'timelapse'), PUBLIC_DIR: path.join(root, 'public'),
+      PI_API_URL: 'http://127.0.0.1:1', TERRARIUM_HELPERS_ONLY: '1', TZ: 'UTC'
+    });
+    if (benchHostsValue === undefined) delete process.env.SMART_PLUG_SYNC_BENCH_HOSTS;
+    else process.env.SMART_PLUG_SYNC_BENCH_HOSTS = benchHostsValue;
+    jest.doMock('../lib/smart-plug-sync/shelly-client', () => ({
+      createShellyClient: args => {
+        clientArgs = args;
+        return { connect: fake.connect };
+      }
+    }));
+    jest.doMock('../lib/services/smart-plug-sync', () => {
+      const actual = jest.requireActual('../lib/services/smart-plug-sync');
+      return { createSmartPlugSyncService: deps => {
+        captured = actual.createSmartPlugSyncService({ ...deps, nowMs: () => NOW });
+        return captured;
+      } };
+    });
+    const app = require('../server');
+    await request(app).get('/api/auth/status');
+    const setupToken = fs.readFileSync(path.join(notesDir, 'setup-token.txt'), 'utf8').trim();
+    const setup = await request(app).post('/api/auth/setup').send({
+      setupToken, username: 'Owner', email: 'owner@example.com',
+      password: 'long-enough-password', confirmPassword: 'long-enough-password'
+    });
+    const cookie = setup.headers['set-cookie'][0];
+    await request(app).put('/api/experimental-features').set('Cookie', cookie)
+      .send({ feature: 'smart_plug_sync', enabled: true }).expect(200);
+    await assertion({ app, cookie, fake, clientArgs, captured });
+  } finally {
+    jest.dontMock('../lib/smart-plug-sync/shelly-client');
+    jest.dontMock('../lib/services/smart-plug-sync');
+    for (const key of envKeys) {
+      if (oldEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = oldEnv[key];
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test.each([undefined, '   '])('direct app-settings registration, bind, and removal work with SMART_PLUG_SYNC_BENCH_HOSTS=%p', async benchHosts => {
+  await runHostPolicyComposition(benchHosts, async ({ app, cookie, clientArgs, captured }) => {
+    expect(clientArgs).toEqual({ allowedHosts: null, allowAnyPrivateHost: true });
+    const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(status.status).toBe(200);
+    expect(status.body.available).toBe(true);
+    await request(app).post('/api/baseline?terrarium=primary').set('Cookie', cookie).send({
+      resident: { id: 'resident', name: 'Example', species: 'Example species', active: true },
+      schedules: { ventilation: { timer: [{ id: 'fan-1', action: 'run', start_time: '08:00', end_time: '11:00', max_intensity_pct: 100 }] } }
+    }).expect(200);
+    const added = await request(app).post('/api/smart-plug-sync/plugs').set('Cookie', cookie)
+      .send({ name: 'Direct Bulb', address: ADDRESS, password: PASSWORD });
+    expect(added.status).toBe(200);
+    expect(added.body.plugs).toHaveLength(1);
+    const plugId = added.body.plugs[0].id;
+    await request(app).put('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+      .send({ timingId: 'fan-1', plugId, bulbOnly: true, expectedTiming: { start: '08:00', end: '11:00', timezone: 'UTC' } }).expect(200);
+    expect(await captured.runOnce()).toEqual({ status: 'synced', output: true });
+    await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+      .send({ timingId: 'fan-1' }).expect(200);
+    expect(await captured.runOnce()).toEqual({ status: 'stopped' });
+    const removed = await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie)
+      .send({ plugId });
+    expect(removed.status).toBe(200);
+    expect(removed.body.plugs).toEqual([]);
+  });
+}, 30000);
+
+test('upgrading with a pre-existing legacy binding and unset SMART_PLUG_SYNC_BENCH_HOSTS stays inhibited without contacting the plug', async () => {
+  const legacyState = {
+    version: 1,
+    plugs: [{ id: 'legacy-plug', name: 'Legacy Bulb', model: 'S4PL-00116US', address: ADDRESS, password: PASSWORD, deviceId: 'shelly-test-1' }],
+    binding: {
+      terrariumId: 'primary', timingId: 'fan-1', plugId: 'legacy-plug',
+      desired: { start: '08:00', end: '11:00', timezone: 'UTC', generation: 'legacy-gen' },
+      stopping: false, journal: { deviceId: 'shelly-test-1', jobs: [], desired: null, inFlight: null }, status: 'pending'
+    }
+  };
+  await runHostPolicyComposition(undefined, async ({ app, cookie, fake, captured }) => {
+    await request(app).post('/api/baseline?terrarium=primary').set('Cookie', cookie).send({
+      resident: { id: 'resident', name: 'Example', species: 'Example species', active: true },
+      schedules: { ventilation: { timer: [{ id: 'fan-1', action: 'run', start_time: '08:00', end_time: '11:00', max_intensity_pct: 100 }] } }
+    }).expect(200);
+    const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(status.status).toBe(200);
+    expect(status.body.binding).toMatchObject({ status: 'attention', reason: 'host-policy' });
+    expect(await captured.runOnce()).toEqual({ status: 'attention', reason: 'host-policy' });
+    expect(fake.connect).not.toHaveBeenCalled();
+  }, { seedState: legacyState });
+}, 30000);
+
+test.each(['8.8.8.8', '192.168.42.11,', 'not-an-ip'])('invalid SMART_PLUG_SYNC_BENCH_HOSTS (%s) fails closed without contacting device', async badValue => {
+  await runHostPolicyComposition(badValue, async ({ app, cookie, fake, clientArgs }) => {
+    expect(clientArgs).toEqual({ allowedHosts: [] });
+    const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(status.status).toBe(200);
+    expect(status.body.available).toBe(false);
+    const denied = await request(app).post('/api/smart-plug-sync/plugs').set('Cookie', cookie)
+      .send({ name: 'Denied', address: ADDRESS, password: PASSWORD });
+    expect(denied.status).toBe(503);
+    expect(denied.body).toEqual({ code: 'SMART_PLUG_SYNC_UNAVAILABLE' });
+    expect(fake.connect).not.toHaveBeenCalled();
+  });
 }, 30000);

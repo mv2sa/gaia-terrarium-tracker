@@ -2,12 +2,14 @@
 const express = require('express');
 const request = require('supertest');
 const { createSmartPlugSyncRouter } = require('../routes/smart-plug-sync');
+const { decideApplicationAccess } = require('../lib/application-authorization');
 
 function fixture({ authorized = true, paths, overrides = {}, pinned = true } = {}) {
   const result = { available: true, plugs: [], binding: null };
   const service = Object.assign({
     snapshot: jest.fn(() => result),
     register: jest.fn(() => result),
+    remove: jest.fn(() => result),
     bind: jest.fn(() => result),
     stop: jest.fn(() => result)
   }, overrides);
@@ -26,9 +28,13 @@ test('Owner routes dispatch and use no-store', async () => {
   const { client, service, result, issuer } = fixture();
   expect((await client.get('/api/smart-plug-sync')).body).toEqual(result);
   expect((await client.post('/api/smart-plug-sync/plugs').send({ name: 'bulb' })).headers['cache-control']).toBe('no-store');
+  const removed = await client.delete('/api/smart-plug-sync/plugs').send({ plugId: 'plug-1' });
+  expect(removed.status).toBe(200);
+  expect(removed.headers['cache-control']).toBe('no-store');
   expect((await client.put('/api/smart-plug-sync/binding?terrarium=t').send({ timingId: 'a' })).status).toBe(200);
   expect((await client.delete('/api/smart-plug-sync/binding?terrarium=t').send({ timingId: 'a' })).status).toBe(200);
   expect(service.register).toHaveBeenCalledWith({ name: 'bulb' }, issuer);
+  expect(service.remove).toHaveBeenCalledWith({ plugId: 'plug-1' }, issuer);
   expect(service.bind).toHaveBeenCalledTimes(1);
   expect(service.stop).toHaveBeenCalledTimes(1);
 });
@@ -37,9 +43,11 @@ test('refuses all operations without the Owner guard', async () => {
   const { client, service } = fixture({ authorized: false });
   expect((await client.get('/api/smart-plug-sync')).status).toBe(403);
   expect((await client.post('/api/smart-plug-sync/plugs')).status).toBe(403);
+  expect((await client.delete('/api/smart-plug-sync/plugs')).status).toBe(403);
   expect((await client.put('/api/smart-plug-sync/binding?terrarium=t')).status).toBe(403);
   expect((await client.delete('/api/smart-plug-sync/binding?terrarium=t')).status).toBe(403);
   expect(service.snapshot).not.toHaveBeenCalled();
+  expect(service.remove).not.toHaveBeenCalled();
   expect(service.bind).not.toHaveBeenCalled();
 });
 
@@ -64,11 +72,27 @@ test('sanitizes errors and marks lock conflict retryable', async () => {
 test('grant routes require a pinned issuer; status and stop do not', async () => {
   const { client, service } = fixture({ pinned: false });
   expect((await client.post('/api/smart-plug-sync/plugs').send({})).status).toBe(403);
+  expect((await client.delete('/api/smart-plug-sync/plugs').send({})).status).toBe(403);
   expect((await client.put('/api/smart-plug-sync/binding?terrarium=t').send({})).status).toBe(403);
   expect((await client.get('/api/smart-plug-sync')).status).toBe(200);
   expect((await client.delete('/api/smart-plug-sync/binding?terrarium=t').send({})).status).toBe(200);
   expect(service.register).not.toHaveBeenCalled();
+  expect(service.remove).not.toHaveBeenCalled();
   expect(service.bind).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['SMART_PLUG_SYNC_AUTH_REQUIRED', 400],
+  ['SMART_PLUG_SYNC_UNSUPPORTED_DEVICE', 400],
+  ['SMART_PLUG_SYNC_AUTH_FAILED', 400],
+  ['SMART_PLUG_SYNC_HOST_NOT_ALLOWED', 403],
+  ['SMART_PLUG_SYNC_PLUG_LIMIT', 409],
+  ['SMART_PLUG_SYNC_DEVICE_UNREACHABLE', 502]
+])('maps sanitized registration refusal %s to HTTP %d', async (code, status) => {
+  const { client } = fixture({ overrides: { register: () => { throw Object.assign(new Error('private upstream'), { code }); } } });
+  const response = await client.post('/api/smart-plug-sync/plugs').send({});
+  expect(response.status).toBe(status);
+  expect(response.body).toEqual({ code });
 });
 
 test('stale timing is a sanitized nonretryable conflict', async () => {
@@ -83,4 +107,20 @@ test('ineligible timing has a static redacted nonretryable response', async () =
   const response = await client.put('/api/smart-plug-sync/binding?terrarium=t').send({});
   expect(response.status).toBe(400);
   expect(response.body).toEqual({ code: 'SMART_PLUG_SYNC_TIMING_INELIGIBLE' });
+});
+
+test('application authorization classifies DELETE /api/smart-plug-sync/plugs as active local Owner only', () => {
+  const owner = { id: 'owner-1', role: 'owner' };
+  const keeper = { id: 'keeper-1', role: 'keeper' };
+  expect(decideApplicationAccess({ method: 'DELETE', path: '/api/smart-plug-sync/plugs', user: owner, role: 'owner', localAuthEnabled: true }))
+    .toMatchObject({ allowed: true, classification: 'owner' });
+  for (const denied of [
+    { user: keeper, role: 'keeper', localAuthEnabled: true },
+    { user: owner, role: 'owner', localAuthEnabled: false },
+    { user: owner, role: 'owner', localAuthEnabled: true, isDemoScope: true },
+    { user: null, role: undefined, localAuthEnabled: true }
+  ]) {
+    expect(decideApplicationAccess({ method: 'DELETE', path: '/api/smart-plug-sync/plugs', ...denied }))
+      .toMatchObject({ allowed: false, status: 403, noStore: true });
+  }
 });

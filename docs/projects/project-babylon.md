@@ -4,9 +4,9 @@ description: "Local smart-outlet automation, schedule synchronization, and hardw
 status: active
 availability: "optional"
 availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
-current: "Selected Shelly Plug US Gen4; Smart Plug Sync pilot supports one fan timing mirrored on an isolated bulb."
+current: "Selected Shelly Plug US Gen4; Smart Plug Sync supports direct App Settings plug registration/removal for the isolated bulb pilot."
 next: "Qualify the exact Shelly firmware on an authorized isolated bench; no enclosure equipment or live activation."
-updated: "2026-11-30"
+updated: "2026-12-05"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
@@ -28,7 +28,8 @@ name and owns the product, safety and operating contract.
 | BA-04 and four-load delivery | Unchanged: no general availability, heat, misting or physical ventilation admitted by this pilot. |
 
 This is a narrow exception to the earlier *source* hold for the bulb-only controller and reviewed
-delivery. It does not lift the procurement, physical bench, live configuration, release activation,
+delivery. It does not lift the procurement, physical bench, live configuration (except the
+2026-12-05 Owner-approved direct App Settings host admission below), release activation,
 or deployment holds without separate authority. The four-load initial **product release** contract
 below is unchanged. The earlier execution brief is preserved as the pre-pilot record.
 
@@ -38,6 +39,41 @@ edit preserves the previous device jobs until reconciliation; a stop preserves t
 owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
 backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
 data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### Direct App Settings plug registration and removal (2026-12-05)
+
+By explicit Owner decision, authenticated Owners can now add and remove Shelly Plug US Gen4 bench
+plugs directly from **Settings → Setup & Hardware → Smart Plug Sync** without pre-configuring
+`SMART_PLUG_SYNC_BENCH_HOSTS` on the Gaia server (superseding the earlier bench-host env
+prerequisite for the isolated-bulb pilot while keeping procurement, physical BA-02 bench
+qualification, general availability, four-load, and deployment holds in force). When unset or
+blank, Gaia admits Owner-entered RFC1918 private IPv4 addresses directly while still verifying
+exact `S4PL-00116US` Gen4 identity, `auth_en: true`, matching `auth_domain`, and a valid SHA-256
+Digest challenge before sending any password digest; when set, `SMART_PLUG_SYNC_BENCH_HOSTS`
+remains an optional strict allowlist ceiling that fails closed on invalid values.
+
+- **Upgrade inhibition safeguard:** Bindings record their admitted `hostMode` (`private-lan` vs
+  `allowlist`). Any legacy binding created before this change (or under an allowlist whose env var
+  was later cleared) stays inhibited (`Needs attention` / `host-policy`, zero device contact) on
+  upgrade instead of silently resuming relay or schedule changes. Only a binding with
+  `journal === null` clears locally after **Stop sync**; any persisted journal (even empty)
+  requires physically isolating the bulb, recording **Stop sync** first, and then restoring the
+  matching server allowlist for verified disarm.
+- **Unlinked plug removal:** `DELETE /api/smart-plug-sync/plugs` (Owner-only via
+  `lib/application-authorization.js`, preserving the frozen `BW-C20-BABYLON-SOURCE-01`
+  `authContractDigest`) deletes stored credentials only when the plug has no active, pending,
+  needs-attention, or stop-pending link, and never contacts the physical device.
+- **Sanitized failure diagnostics, distinct names & setup guide:** Distinct sanitized error codes
+  separate local validation, unreachable IP, disabled local device auth, unsupported model or
+  malformed auth challenge, rejected password, server host ceiling, duplicate name/IP/device, and
+  5-plug cap without locking out the form (while always clearing the password input at submit).
+  Pre-existing duplicate plug names surface an opaque short ID suffix in inventory, pickers, and
+  destructive confirmation dialogs. A collapsed setup guide clarifies reserved IPv4 + local
+  password setup and explains that the Shelly Matter QR sticker (`MT:...`) does not carry LAN IP
+  or local RPC schedule credentials.
+- **Unchanged holds:** This source update keeps the isolated test-bulb pilot boundary, Local Auth
+  Owner-only gate, and physical BA-02 bench qualification, general release, and deployment holds
+  intact.
 
 ### Dormant restore recovery (2026-11-30)
 

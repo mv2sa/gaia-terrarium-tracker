@@ -53,9 +53,10 @@ function fixture({ activeFlag, surface = 'setup', role = 'owner', enabled = true
   const readFlags = vi.fn(async () => decision(activeFlag));
   const api = vi.fn(async () => snapshot());
   const confirm = vi.fn(async () => true);
+  const switchSettingsSubPage = vi.fn(async () => true);
   const ctx = { state: { auth, demoModeActive: demo, activeTerrarium: enclosure, baselineFormTerrarium: enclosure,
     currentBaseline: { schedules: { ventilation: { timer: timings } } } },
-  deps: { document, window, showConfirmDialog: confirm, hasPendingSettingsWrite: vi.fn(() => false) } };
+  deps: { document, window, showConfirmDialog: confirm, switchSettingsSubPage, hasPendingSettingsWrite: vi.fn(() => false) } };
   ctx.deps.fetch = (path, options) => {
     if (path === '/api/auth/status') return response({ enabled, authenticated: enabled, user: enabled ? { role, id: auth.userId } : null });
     if (path === '/api/demo/status') return response({ provisioned: ctx.state.demoModeActive });
@@ -65,7 +66,7 @@ function fixture({ activeFlag, surface = 'setup', role = 'owner', enabled = true
   };
   lifecycle = new AbortController();
   const load = () => initializeExperimentalFeatures(ctx, { signal: lifecycle.signal });
-  return { ctx, api, readFlags, confirm, load };
+  return { ctx, api, readFlags, confirm, switchSettingsSubPage, load };
 }
 
 const featureSwitch = () => byId('experimental-smart-plug-sync-enabled');
@@ -143,13 +144,94 @@ describe('Smart Plug Sync admission and installation settings', () => {
     expect(form.dataset.draftPolicy).toBe('ignore');
     expect(callsFor(api, 'POST')[0][0]).toBe(`${root}/plugs`);
     expect(JSON.parse(callsFor(api, 'POST')[0][1].body)).toEqual({ name: plug.name, address: '192.168.254.21', password: ' synthetic password as entered ' });
-    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toContain('Couldn’t register'));
+    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toBe('Couldn’t confirm registration. Refresh to check the plug list, then re-enter the password if you retry.'));
     expect(document.body.innerHTML).not.toContain('upstream secret address');
     expect(document.body.innerHTML).not.toContain('synthetic password as entered');
     submit();
     expect(callsFor(api, 'POST')).toHaveLength(1);
     byId('smart-plug-setup-retry').click();
     await vi.waitFor(() => expect(byId('smart-plug-list').textContent).toContain('Bench bulb'));
+    expect(byId('smart-plug-address').getAttribute('inputmode')).toBe('decimal');
+    const guide = query('.smart-plug-setup-guide');
+    expect(guide.open).toBe(false);
+    expect(guide.textContent).toContain('QR code note:');
+    expect(guide.textContent).toContain('Matter pairing');
+  });
+
+  it.each([
+    [400, 'SMART_PLUG_SYNC_INVALID', 'Check the plug name, private IPv4 address, and device password.'],
+    [400, 'SMART_PLUG_SYNC_AUTH_REQUIRED', 'Turn on local device authentication in the Shelly web interface first, then try again.'],
+    [400, 'SMART_PLUG_SYNC_UNSUPPORTED_DEVICE', 'Only Shelly Plug US Gen4 (S4PL-00116US) is supported. Verify the device model and address.'],
+    [400, 'SMART_PLUG_SYNC_AUTH_FAILED', 'The plug rejected the device password. Re-enter the password and try again.'],
+    [403, 'SMART_PLUG_SYNC_HOST_NOT_ALLOWED', 'This address isn’t allowed by the server’s bench-host setting.'],
+    [409, 'SMART_PLUG_SYNC_CONFLICT', 'A plug with this name, IP address, or device identity is already registered.'],
+    [409, 'SMART_PLUG_SYNC_PLUG_LIMIT', 'Up to 5 plugs can be registered. Remove an unused plug before adding another.'],
+    [409, 'SMART_PLUG_SYNC_BUSY', 'Smart Plug Sync is busy. Wait a moment, re-enter the password, and try again.'],
+    [502, 'SMART_PLUG_SYNC_DEVICE_UNREACHABLE', 'Couldn’t reach a Shelly plug at that address. Check power, Wi-Fi, and the local IPv4 address.']
+  ])('keeps registration unlocked for retry after deterministic refusal %s %s', async (status, code, expected) => {
+    const { api, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, []))
+      .mockResolvedValueOnce(response({ code, error: 'private upstream error' }, status))
+      .mockResolvedValueOnce(snapshot(null, [plug]));
+    await load();
+    await featureReady();
+    const form = byId('smart-plug-register');
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    byId('smart-plug-name').value = plug.name;
+    byId('smart-plug-address').value = '192.168.1.50';
+    byId('smart-plug-password').value = 'first-pass';
+    submit();
+    expect(byId('smart-plug-password').value).toBe('');
+    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toBe(expected));
+    expect(byId('smart-plug-register-status').dataset.state).toBe('notice');
+    expect(document.body.textContent).not.toContain('private upstream error');
+    expect(byId('smart-plug-register-fields').disabled).toBe(false);
+    expect(form.querySelector('[type="submit"]').getAttribute('aria-disabled')).toBe('false');
+    byId('smart-plug-password').value = 'second-pass';
+    submit();
+    await vi.waitFor(() => expect(byId('smart-plug-list').textContent).toContain('Bench bulb'));
+    expect(callsFor(api, 'POST')).toHaveLength(2);
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 5)');
+  });
+
+  it('latches stale on 403 SMART_PLUG_SYNC_FORBIDDEN, 503, and 15s registration timeout', async () => {
+    const { api, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, []))
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_FORBIDDEN' }, 403))
+      .mockResolvedValueOnce(snapshot(null, []))
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_UNAVAILABLE' }, 503))
+      .mockResolvedValueOnce(snapshot(null, []));
+    await load();
+    await featureReady();
+    const form = byId('smart-plug-register');
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const fill = () => {
+      byId('smart-plug-name').value = plug.name;
+      byId('smart-plug-address').value = '192.168.1.50';
+      byId('smart-plug-password').value = 'bench-pass';
+    };
+    fill();
+    submit();
+    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toBe('Your Owner session could not be verified. Refresh plug status before retrying.'));
+    expect(byId('smart-plug-register-fields').disabled).toBe(true);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(byId('smart-plug-register-fields').disabled).toBe(false));
+
+    fill();
+    submit();
+    await vi.waitFor(() => expect(byId('smart-plug-register-status').textContent).toBe('Couldn’t confirm registration. Refresh to check the plug list, then re-enter the password if you retry.'));
+    expect(byId('smart-plug-register-fields').disabled).toBe(true);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(byId('smart-plug-register-fields').disabled).toBe(false));
+
+    vi.useFakeTimers();
+    const stuck = deferred();
+    api.mockReturnValueOnce(stuck.pending);
+    fill();
+    submit();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(byId('smart-plug-register-status').textContent).toBe('Couldn’t confirm registration. Refresh to check the plug list, then re-enter the password if you retry.');
+    expect(byId('smart-plug-register-fields').disabled).toBe(true);
   });
 
   it('offers sanitized setup readiness and does not expose malformed device responses', async () => {
@@ -157,11 +239,332 @@ describe('Smart Plug Sync admission and installation settings', () => {
     api.mockResolvedValueOnce(snapshot(null, [], false))
       .mockResolvedValueOnce(snapshot(null, [{ ...plug, model: 'private upstream model info' }]));
     await load();
-    await vi.waitFor(() => expect(byId('smart-plug-setup-status').textContent).toContain('Server setup required'));
+    await vi.waitFor(() => expect(byId('smart-plug-setup-status').textContent).toBe('Smart plug setup is unavailable on this server. Check the server’s local-plug setting, then refresh status.'));
     expect(byId('smart-plug-register').hidden).toBe(true);
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs');
     byId('smart-plug-setup-retry').click();
     await vi.waitFor(() => expect(byId('smart-plug-setup-status').textContent).toContain('Couldn’t load plug status'));
     expect(document.body.textContent).not.toContain('private upstream model info');
+  });
+
+  it('removes an unlinked plug after confirmation, omits remove on reserved plugs, and restores focus', async () => {
+    const { api, confirm, load } = fixture({ activeFlag: true });
+    const third = { ...plug, id: 'plug-3', name: 'Third bulb' };
+    api.mockResolvedValueOnce(snapshot(link, [plug, spare, third]));
+    await load();
+    await featureReady();
+    expect(byId('smart-plug-setup-status').textContent).toBe('Ready to add a local bench plug.');
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (3 of 5)');
+    const items = document.querySelectorAll('#smart-plug-list li');
+    expect(items[0].textContent).toContain('S4PL-00116US · Reserved · Stop sync to remove');
+    expect(items[0].querySelector('[data-plug-remove]')).toBeNull();
+    expect(items[1].textContent).toContain('S4PL-00116US · Available');
+    const removeSpare = items[1].querySelector('[data-plug-remove="plug-2"]');
+    expect(removeSpare.getAttribute('aria-label')).toBe('Remove Spare bulb');
+
+    confirm.mockResolvedValueOnce(false);
+    removeSpare.focus();
+    removeSpare.click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(removeSpare.getAttribute('aria-disabled')).toBe('false'));
+    expect(confirm.mock.calls[0][0]).toEqual({
+      title: 'Remove registered plug?',
+      confirmLabel: 'Remove plug',
+      variant: 'danger',
+      message: 'Remove “Spare bulb” from Gaia? Its saved local address and password will be deleted from this server. Settings on the plug itself will not change.'
+    });
+    expect(callsFor(api, 'DELETE')).toHaveLength(0);
+
+    const removing = deferred();
+    api.mockReturnValueOnce(removing.pending);
+    removeSpare.focus();
+    removeSpare.click();
+    await vi.waitFor(() => expect(callsFor(api, 'DELETE')).toHaveLength(1));
+    expect(callsFor(api, 'DELETE')[0]).toEqual([`${root}/plugs`, expect.objectContaining({ body: JSON.stringify({ plugId: spare.id }) })]);
+    expect(byId('smart-plug-inventory-status').textContent).toBe('Removing plug…');
+    removing.release(snapshot(link, [plug, third]));
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Plug removed.'));
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 5)');
+    expect(document.activeElement).toBe(query('[data-plug-remove="plug-3"]'));
+
+    api.mockResolvedValueOnce(snapshot(link, [plug]));
+    query('[data-plug-remove="plug-3"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 5)'));
+    expect(document.activeElement).toBe(byId('smart-plug-name'));
+
+    // When setup is unavailable (register form hidden), focus falls back to Refresh plug status.
+    api.mockResolvedValueOnce(snapshot(null, [spare], false))
+      .mockResolvedValueOnce(snapshot(null, [], false));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-2"]')).not.toBeNull());
+    expect(byId('smart-plug-inventory-status').textContent).toBe('');
+    query('[data-plug-remove="plug-2"]').focus();
+    query('[data-plug-remove="plug-2"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Plug removed.'));
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs');
+    expect(document.activeElement).toBe(byId('smart-plug-setup-retry'));
+  });
+
+  it('handles removal errors and guards confirmation against scope switches', async () => {
+    const { api, ctx, confirm, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, [plug, spare]))
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_BUSY' }, 409))
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_ACTIVE' }, 409))
+      .mockResolvedValueOnce(snapshot(null, [plug, spare]))
+      .mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_NOT_FOUND' }, 404))
+      .mockResolvedValueOnce(snapshot(null, [plug, spare]))
+      .mockResolvedValueOnce(response({ error: 'internal failure' }, 500))
+      .mockResolvedValueOnce(snapshot(null, [plug, spare]));
+    await load();
+    await featureReady();
+
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Smart Plug Sync is busy. Wait a moment and try again.'));
+    expect(byId('smart-plug-inventory-status').dataset.state).toBe('notice');
+    expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('false');
+
+    query('[data-plug-remove="plug-1"]').focus();
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Stop the linked schedule and wait for confirmation before removing this plug.'));
+    expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(byId('smart-plug-setup-retry'));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('false'));
+    expect(byId('smart-plug-inventory-status').textContent).toBe('');
+
+    query('[data-plug-remove="plug-1"]').focus();
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('This plug is no longer registered. Refresh plug status to check.'));
+    expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(byId('smart-plug-setup-retry'));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('false'));
+
+    query('[data-plug-remove="plug-1"]').focus();
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Couldn’t confirm plug removal. Refresh plug status to check.'));
+    expect(document.body.textContent).not.toContain('internal failure');
+    expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(byId('smart-plug-setup-retry'));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('false'));
+
+    // Focus also moves to Refresh plug status on 503 failure.
+    api.mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_UNAVAILABLE' }, 503))
+      .mockResolvedValueOnce(snapshot(null, [plug, spare]));
+    query('[data-plug-remove="plug-1"]').focus();
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Couldn’t confirm plug removal. Refresh plug status to check.'));
+    expect(document.activeElement).toBe(byId('smart-plug-setup-retry'));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-1"]').getAttribute('aria-disabled')).toBe('false'));
+
+    const pendingConfirm = deferred();
+    confirm.mockReturnValueOnce(pendingConfirm.pending);
+    query('[data-plug-remove="plug-1"]').click();
+    ctx.state.activeTerrarium = other;
+    syncSmartPlugSync(ctx);
+    pendingConfirm.release(true);
+    await pendingConfirm.pending;
+    expect(callsFor(api, 'DELETE')).toHaveLength(5);
+  });
+
+  it('preserves focus on a surviving Remove button across rebuilds and recovers when refreshed away or reserved', async () => {
+    const { api, load } = fixture({ activeFlag: true });
+    const third = { ...plug, id: 'plug-3', name: 'Third bulb' };
+    api.mockResolvedValueOnce(snapshot(null, [plug, spare, third]));
+    await load();
+    await featureReady();
+
+    // Start removing plug-1, then move focus to surviving plug-2 Remove button while DELETE is in flight.
+    const removing = deferred();
+    api.mockReturnValueOnce(removing.pending);
+    query('[data-plug-remove="plug-1"]').click();
+    await vi.waitFor(() => expect(callsFor(api, 'DELETE')).toHaveLength(1));
+    query('[data-plug-remove="plug-2"]').focus();
+    removing.release(snapshot(null, [spare, third]));
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 5)'));
+    expect(document.activeElement).toBe(query('[data-plug-remove="plug-2"]'));
+
+    // External refresh reserves focused plug-2 (removing its Remove button) -> focus moves cleanly to neighbor plug-3.
+    const pollRead = deferred();
+    api.mockReturnValueOnce(pollRead.pending);
+    byId('smart-plug-setup-retry').click();
+    query('[data-plug-remove="plug-2"]').focus();
+    pollRead.release(snapshot({ ...link, plugId: spare.id }, [spare, third]));
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-2"]')).toBeNull());
+    expect(document.activeElement).toBe(query('[data-plug-remove="plug-3"]'));
+
+    // External refresh removes the last removable plug (plug-3) -> focus falls back to #smart-plug-name.
+    const pollRead2 = deferred();
+    api.mockReturnValueOnce(pollRead2.pending);
+    byId('smart-plug-setup-retry').click();
+    query('[data-plug-remove="plug-3"]').focus();
+    pollRead2.release(snapshot({ ...link, plugId: spare.id }, [spare]));
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-3"]')).toBeNull());
+    expect(document.activeElement).toBe(byId('smart-plug-name'));
+  });
+
+  it('disambiguates legacy duplicate plug display names across inventory, picker, and danger remove confirmation', async () => {
+    const first = { id: 'plug-111111', name: 'Bench bulb', model: 'S4PL-00116US' };
+    const second = { id: 'plug-222222', name: 'Bench bulb', model: 'S4PL-00116US' };
+    const { api, confirm, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, [first, second]));
+    await load();
+    await featureReady();
+
+    const rows = document.querySelectorAll('#smart-plug-list li');
+    expect(rows[0].querySelector('strong').textContent).toBe('Bench bulb (111111)');
+    expect(rows[1].querySelector('strong').textContent).toBe('Bench bulb (222222)');
+    expect(rows[0].querySelector('[data-plug-remove]').getAttribute('aria-label')).toBe('Remove Bench bulb (111111)');
+    expect(rows[1].querySelector('[data-plug-remove]').getAttribute('aria-label')).toBe('Remove Bench bulb (222222)');
+
+    confirm.mockResolvedValueOnce(false);
+    rows[1].querySelector('[data-plug-remove]').click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0]).toEqual({
+      title: 'Remove registered plug?',
+      confirmLabel: 'Remove plug',
+      variant: 'danger',
+      message: 'Remove “Bench bulb (222222)” from Gaia? Its saved local address and password will be deleted from this server. Settings on the plug itself will not change.'
+    });
+    await vi.waitFor(() => expect(rows[1].querySelector('[data-plug-remove]').getAttribute('aria-disabled')).toBe('false'));
+
+    // Also verify Fans & Ventilation picker options use the disambiguated labels.
+    api.mockResolvedValueOnce(snapshot(null, [first, second]));
+    byId('setup-panel').hidden = true;
+    byId('fan-panel').hidden = false;
+    await fanReady();
+    const options = Array.from(query('[data-plug-choice]').options).map(opt => opt.textContent);
+    expect(options).toEqual(['Choose a plug', 'Bench bulb (111111)', 'Bench bulb (222222)']);
+  });
+
+  it('guarantees unique rendered labels across adversarial collisions in inventory, picker, and confirm dialog', async () => {
+    const first = { id: 'p-111111', name: 'Bench bulb', model: 'S4PL-00116US' };
+    const second = { id: 'p-222222', name: 'Bench bulb', model: 'S4PL-00116US' };
+    const third = { id: 'p-333333', name: 'Bench bulb (111111)', model: 'S4PL-00116US' };
+    const { api, confirm, load } = fixture({ activeFlag: true });
+    api.mockResolvedValueOnce(snapshot(null, [first, second, third]));
+    await load();
+    await featureReady();
+
+    const rows = Array.from(document.querySelectorAll('#smart-plug-list li'));
+    const labels = rows.map(row => row.querySelector('strong').textContent);
+    const ariaLabels = rows.map(row => row.querySelector('[data-plug-remove]').getAttribute('aria-label'));
+    expect(new Set(labels.map(label => label.trim().toLowerCase())).size).toBe(3);
+    expect(new Set(ariaLabels.map(label => label.trim().toLowerCase())).size).toBe(3);
+    expect(labels).toEqual(['Bench bulb (p-111111)', 'Bench bulb (222222)', 'Bench bulb (111111) (p-333333)']);
+
+    confirm.mockResolvedValueOnce(false);
+    rows[2].querySelector('[data-plug-remove]').click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0][0].message).toContain(`Remove “${labels[2]}” from Gaia?`);
+    await vi.waitFor(() => expect(rows[2].querySelector('[data-plug-remove]').getAttribute('aria-disabled')).toBe('false'));
+
+    api.mockResolvedValueOnce(snapshot(null, [first, second, third]));
+    byId('setup-panel').hidden = true;
+    byId('fan-panel').hidden = false;
+    await fanReady();
+    const pickerLabels = Array.from(query('[data-plug-choice]').options).slice(1).map(opt => opt.textContent);
+    expect(pickerLabels).toEqual(labels);
+    expect(new Set(pickerLabels.map(label => label.trim().toLowerCase())).size).toBe(3);
+
+    // Whitespace-equivalent names ('Bench bulb' vs 'Bench  bulb') and 4-plug matching-tail + literal '(#1)' collisions stay strictly unique.
+    const normalizeAccName = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+    const wsA = { id: 'ws-111111', name: 'Bench bulb', model: 'S4PL-00116US' };
+    const wsB = { id: 'ws-222222', name: 'Bench  bulb', model: 'S4PL-00116US' };
+    api.mockResolvedValueOnce(snapshot(null, [wsA, wsB]));
+    byId('fan-panel').hidden = true;
+    byId('setup-panel').hidden = false;
+    await vi.waitFor(() => expect(document.querySelectorAll('#smart-plug-list li')).toHaveLength(2));
+    const wsAria = Array.from(document.querySelectorAll('[data-plug-remove]')).map(btn => normalizeAccName(btn.getAttribute('aria-label')));
+    expect(new Set(wsAria).size).toBe(2);
+
+    const four = [
+      { id: 'a-123456789012', name: 'Bench bulb', model: 'S4PL-00116US' },
+      { id: 'b-123456789012', name: 'Bench bulb', model: 'S4PL-00116US' },
+      { id: 'c-000000000001', name: 'Bench bulb (a-123456789012)', model: 'S4PL-00116US' },
+      { id: 'd-000000000002', name: 'Bench bulb (#1)', model: 'S4PL-00116US' }
+    ];
+    api.mockResolvedValueOnce(snapshot(null, four));
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(document.querySelectorAll('#smart-plug-list li')).toHaveLength(4));
+    const fourAria = Array.from(document.querySelectorAll('[data-plug-remove]')).map(btn => normalizeAccName(btn.getAttribute('aria-label')));
+    expect(new Set(fourAria).size).toBe(4);
+  });
+
+  it('restores focus to the surviving Remove button after cancel or 409 BUSY approval when a background refresh rebuilt the list while the modal was open', async () => {
+    const { api, confirm, load } = fixture({ activeFlag: true });
+    const third = { ...plug, id: 'plug-3', name: 'Third bulb' };
+    api.mockResolvedValueOnce(snapshot(null, [plug, spare, third]));
+    await load();
+    await featureReady();
+
+    // Start an in-flight status read, then open Remove confirmation before the read settles.
+    const inFlightRead = deferred();
+    api.mockReturnValueOnce(inFlightRead.pending);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(callsFor(api, 'GET')).toHaveLength(2));
+
+    const modal = deferred();
+    confirm.mockReturnValueOnce(modal.pending);
+    const originalRemoveSpare = query('[data-plug-remove="plug-2"]');
+    originalRemoveSpare.focus();
+    originalRemoveSpare.click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+
+    // In-flight read completes while the dialog is open, dropping plug-3 and detaching originalRemoveSpare.
+    inFlightRead.release(snapshot(null, [plug, spare]));
+    await vi.waitFor(() => expect(document.querySelectorAll('#smart-plug-list li')).toHaveLength(2));
+    expect(originalRemoveSpare.isConnected).toBe(false);
+    document.body.focus();
+
+    // Canceling the dialog recovers focus to the new surviving Remove button for plug-2 (not document.body).
+    modal.release(false);
+    await vi.waitFor(() => expect(query('[data-plug-remove="plug-2"]').getAttribute('aria-disabled')).toBe('false'));
+    expect(document.activeElement).toBe(query('[data-plug-remove="plug-2"]'));
+
+    // Same background rebuild race on APPROVAL + 409 SMART_PLUG_SYNC_BUSY -> focus stays on surviving Remove button.
+    const inFlightRead2 = deferred();
+    api.mockReturnValueOnce(inFlightRead2.pending);
+    byId('smart-plug-setup-retry').click();
+    await vi.waitFor(() => expect(callsFor(api, 'GET')).toHaveLength(3));
+
+    const modal2 = deferred();
+    confirm.mockReturnValueOnce(modal2.pending);
+    const secondRemoveSpare = query('[data-plug-remove="plug-2"]');
+    secondRemoveSpare.focus();
+    secondRemoveSpare.click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+
+    inFlightRead2.release(snapshot(null, [plug, spare, third]));
+    await vi.waitFor(() => expect(document.querySelectorAll('#smart-plug-list li')).toHaveLength(3));
+    expect(secondRemoveSpare.isConnected).toBe(false);
+    document.body.focus();
+
+    api.mockResolvedValueOnce(response({ code: 'SMART_PLUG_SYNC_BUSY' }, 409));
+    modal2.release(true);
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Smart Plug Sync is busy. Wait a moment and try again.'));
+    expect(query('[data-plug-remove="plug-2"]').getAttribute('aria-disabled')).toBe('false');
+    expect(document.activeElement).toBe(query('[data-plug-remove="plug-2"]'));
+  });
+
+  it('surfaces static host-policy recovery guidance while continuing to drop arbitrary upstream reason strings', async () => {
+    const { api, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'attention', reason: 'host-policy' }, [plug]));
+    await load();
+    const status = () => query('[data-plug-timing] [data-plug-status]');
+    await vi.waitFor(() => expect(status().textContent).toContain('earlier server host list'));
+    expect(status().dataset.state).toBe('attention');
+    expect(status().textContent).toContain('Needs attention');
+    expect(status().textContent).toContain('Isolate the test bulb, click Stop sync first, then restore that host list on the server to verify disarm.');
+
+    // Arbitrary upstream reason strings are never shown and fall back to generic attention guidance.
+    api.mockResolvedValueOnce(snapshot({ ...link, status: 'attention', reason: 'sensitive upstream detail' }, [plug]));
+    byId('fan-panel').hidden = true;
+    byId('setup-panel').hidden = false;
+    await vi.waitFor(() => expect(query('#smart-plug-setup-assignment [data-plug-status]').textContent).toContain('Gaia couldn’t verify the schedule.'));
+    expect(document.body.textContent).not.toContain('sensitive upstream detail');
   });
 });
 
@@ -460,14 +863,62 @@ describe('Smart Plug Sync saved-timing lifecycle', () => {
     expect(byId('smart-plug-list').textContent).toBe('');
   });
 
-  it('scopes only binding URLs, not status or registration', async () => {
+  it('scopes only binding URLs, not status, registration, or plug removal', async () => {
     const fetch = vi.fn(async () => response({}));
     const browser = { fetch };
     installScopedFetch({ state: { activeTerrarium: other }, deps: { apiPathForTerrarium: (path, id) => path.includes('?') ? path : `${path}?terrarium=${id}` } }, browser);
     await browser.fetch(root);
     await browser.fetch(`${root}/plugs`, { method: 'POST' });
+    await browser.fetch(`${root}/plugs`, { method: 'DELETE' });
     await browser.fetch(`${root}/binding?terrarium=${enclosure}`, { method: 'DELETE' });
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([root, `${root}/plugs`, `${root}/binding?terrarium=${enclosure}`]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([root, `${root}/plugs`, `${root}/plugs`, `${root}/binding?terrarium=${enclosure}`]);
+  });
+
+  it('shows the Setup & Hardware shortcut in Fans only when setup is available with no registered plugs', async () => {
+    const { api, switchSettingsSubPage, load } = fixture({ activeFlag: true, surface: 'fans' });
+    api.mockResolvedValueOnce(snapshot(null, [], true));
+    await load();
+    const shortcut = byId('smart-plug-fan-open-setup');
+    await vi.waitFor(() => expect(shortcut.hidden).toBe(false));
+    expect(shortcut.getAttribute('aria-disabled')).toBe('false');
+
+    // Declining dirty-switch confirmation leaves focus unchanged.
+    switchSettingsSubPage.mockResolvedValueOnce(false);
+    shortcut.focus();
+    shortcut.click();
+    await vi.waitFor(() => expect(switchSettingsSubPage).toHaveBeenCalledWith('setup-hardware', { syncUrl: true, replaceUrl: false }));
+    expect(document.activeElement).toBe(shortcut);
+
+    // Confirming switch focuses #smart-plug-sync-heading while register form is still hidden.
+    switchSettingsSubPage.mockImplementationOnce(async () => {
+      byId('fan-panel').hidden = true;
+      byId('setup-panel').hidden = false;
+      return true;
+    });
+    shortcut.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(byId('smart-plug-sync-heading')));
+
+    // Confirming switch when setup status has already rendered the register form focuses #smart-plug-name.
+    api.mockResolvedValueOnce(snapshot(null, [], true))
+      .mockResolvedValueOnce(snapshot(null, [], true));
+    byId('setup-panel').hidden = true;
+    byId('fan-panel').hidden = false;
+    await vi.waitFor(() => expect(shortcut.hidden).toBe(false));
+    switchSettingsSubPage.mockImplementationOnce(async () => {
+      byId('fan-panel').hidden = true;
+      byId('setup-panel').hidden = false;
+      await featureReady();
+      return true;
+    });
+    shortcut.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(byId('smart-plug-name')));
+
+    // Hidden when plugs exist or when unavailable.
+    api.mockResolvedValueOnce(snapshot(null, [plug], true));
+    byId('setup-panel').hidden = true;
+    byId('fan-panel').hidden = false;
+    await fanReady();
+    expect(shortcut.hidden).toBe(true);
   });
 
   it('preserves the fan ID on edits and omits new fan IDs without changing other timing IDs', () => {

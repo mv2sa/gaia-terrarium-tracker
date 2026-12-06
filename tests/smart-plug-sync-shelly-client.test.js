@@ -61,6 +61,59 @@ test.each(['http://192.168.1.4', '127.0.0.1', '192.168.1.4:80', 'example.com', '
   },
 );
 
+test('supports explicit private-LAN mode while failing closed on ambiguous config or non-private hosts', async () => {
+  expect(() => createShellyClient()).toThrow('configuration');
+  expect(() => createShellyClient({})).toThrow('configuration');
+  expect(() => createShellyClient({ allowedHosts: ['192.168.1.4'], allowAnyPrivateHost: true })).toThrow('configuration');
+  expect(() => createShellyClient({ allowedHosts: '192.168.1.4' })).toThrow('configuration');
+
+  const blockedRequest = jest.fn();
+  await expect(createShellyClient({ allowedHosts: [], request: blockedRequest })
+    .connect({ address: '192.168.1.4', password: 'secret' })).rejects.toThrow('address');
+  for (const address of ['127.0.0.1', '169.254.1.1', '100.64.0.1', '8.8.8.8', 'example.com', '192.168.1.4:80']) {
+    await expect(createShellyClient({ allowedHosts: null, allowAnyPrivateHost: true, request: blockedRequest })
+      .connect({ address, password: 'secret' })).rejects.toThrow('address');
+  }
+  expect(blockedRequest).not.toHaveBeenCalled();
+
+  for (const address of ['10.0.0.5', '172.16.0.5', '192.168.1.5']) {
+    const f = fixture();
+    const client = await createShellyClient({ allowedHosts: null, allowAnyPrivateHost: true, request: f.request })
+      .connect({ address, password: 'secret', deviceId });
+    expect(client.deviceId).toBe(deviceId);
+  }
+});
+
+test('separates unsupported model and disabled local auth before sending credentials', async () => {
+  for (const [override, expectedCode] of [
+    [{ model: 'S3PL-00112EU' }, 'model'],
+    [{ gen: 3 }, 'model'],
+    [{ auth_en: false }, 'auth-disabled'],
+    [{ auth_domain: 'other-domain' }, 'identity']
+  ]) {
+    const f = fixture();
+    const original = f.request.getMockImplementation();
+    f.request.mockImplementation(async (args) => {
+      const frame = JSON.parse(args.body);
+      f.requests.push({ frame, headers: args.headers });
+      if (frame.method === 'Shelly.GetDeviceInfo') {
+        return {
+          status: 200,
+          body: JSON.stringify({
+            id: frame.id, src: deviceId,
+            result: { id: deviceId, auth_domain: deviceId, auth_en: true, gen: 4, model: 'S4PL-00116US', ...override }
+          })
+        };
+      }
+      return original(args);
+    });
+    await expect(createShellyClient({ allowedHosts: null, allowAnyPrivateHost: true, request: f.request })
+      .connect({ address: '192.168.1.4', password: 'secret' })).rejects.toThrow(expectedCode);
+    expect(f.requests.every((r) => !r.headers.authorization)).toBe(true);
+    expect(f.requests).toHaveLength(1);
+  }
+});
+
 test('rejects identity mismatch, bad challenge and unauthenticated protected reads', async () => {
   const f = fixture();
   await expect(createShellyClient({ allowedHosts: ['192.168.1.4'], request: f.request })
@@ -72,7 +125,44 @@ test('rejects identity mismatch, bad challenge and unauthenticated protected rea
     if (response.status === 401) response.headers['www-authenticate'] = 'Digest realm="other", nonce="abc", qop="auth", algorithm=SHA-256';
     return response;
   });
-  await expect(bad.connect()).rejects.toThrow('auth');
+  await expect(bad.connect()).rejects.toThrow('challenge');
+});
+
+test('separates rejected credentials from malformed authenticated replies', async () => {
+  const rejected = fixture();
+  const origRejected = rejected.request.getMockImplementation();
+  rejected.request.mockImplementation(async (args) => {
+    if (args.headers?.authorization) {
+      return {
+        status: 401,
+        headers: { 'www-authenticate': `Digest qop="auth", realm="${deviceId}", nonce="abc2", algorithm=SHA-256` },
+        body: ''
+      };
+    }
+    return origRejected(args);
+  });
+  await expect(rejected.connect()).rejects.toThrow('auth');
+
+  const headerless = fixture();
+  const origHeaderless = headerless.request.getMockImplementation();
+  headerless.request.mockImplementation(async (args) => {
+    if (args.headers?.authorization) {
+      return { status: 401, headers: {}, body: '' };
+    }
+    return origHeaderless(args);
+  });
+  await expect(headerless.connect()).rejects.toThrow('auth');
+
+  const malformed = fixture();
+  const origMalformed = malformed.request.getMockImplementation();
+  malformed.request.mockImplementation(async (args) => {
+    const frame = JSON.parse(args.body);
+    if (args.headers?.authorization && frame.method === 'Switch.GetStatus') {
+      return { status: 200, body: JSON.stringify({ id: frame.id, src: deviceId, result: { id: 0, output: 'not-bool' } }) };
+    }
+    return origMalformed(args);
+  });
+  await expect(malformed.connect()).rejects.toThrow('response');
 });
 
 test('sanitizes transport errors and never retries ambiguous writes', async () => {
