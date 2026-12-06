@@ -5,10 +5,47 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { sourceIdentity } = require('./candidate-inputs');
 const { currentSupervision, groupAlive, identity, POLICY } = require('./delivery-supervision');
+const { portMapForSlot, validateSlotPorts } = require('./ae05/ports');
+const { placeInSlot, waitForSlotPlacement, settleSlotContainment, assertSlotEmpty } = require('./ae05/slot-containment');
+const { monotonicMs, validateExecutionTiming } = require('./ae05/snapshot-timing');
 
 function inside(parent, child) { return child === parent || child.startsWith(parent + path.sep); }
 
-function snapshotEnvironment(candidate, origin, cwd) {
+function readVerifiedRunner(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const before = fs.fstatSync(fd, { bigint: true });
+    const same = stat => stat.isFile() && stat.dev === before.dev && stat.ino === before.ino &&
+      stat.size === before.size && stat.mtimeNs === before.mtimeNs && stat.ctimeNs === before.ctimeNs;
+    if (!before.isFile() || before.size > 1048576n || fs.realpathSync(file) !== file || !same(fs.lstatSync(file, { bigint: true }))) {
+      throw new Error('Unsafe runner.');
+    }
+    const bytes = Buffer.alloc(Number(before.size) + 1);
+    let length = 0, count;
+    while (length < bytes.length && (count = fs.readSync(fd, bytes, length, bytes.length - length, null)) > 0) length += count;
+    if (length !== Number(before.size) || !same(fs.fstatSync(fd, { bigint: true })) ||
+        fs.realpathSync(file) !== file || !same(fs.lstatSync(file, { bigint: true }))) throw new Error('Runner changed.');
+    return bytes.subarray(0, length);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function assertVerifiedRunner(cwd) {
+  try {
+    // Before the FD-4 admission barrier snapshot-runner imports only Node builtins;
+    // snapshot-timing and all other repository imports occur after admission. Any
+    // future pre-admission local dependency must be included in this check.
+    const trusted = readVerifiedRunner(path.join(__dirname, 'snapshot-runner.js'));
+    const snapshot = readVerifiedRunner(path.join(cwd, 'scripts/local-ci/snapshot-runner.js'));
+    if (!trusted.equals(snapshot)) throw new Error('Runner differs.');
+  } catch (_) {
+    throw Object.assign(new Error('AE05_RUNNER_UNVERIFIED'), { code: 'AE05_RUNNER_UNVERIFIED' });
+  }
+}
+
+function snapshotEnvironment(candidate, origin, cwd, slotPorts) {
+  if (slotPorts !== undefined) validateSlotPorts(slotPorts);
   const { execution, environment } = candidate;
   if (!execution || !path.isAbsolute(execution.node || '') || !path.isAbsolute(execution.browserRoot || '') || inside(origin, cwd)) {
     throw new Error('Controlled toolset execution paths and external snapshot are required.');
@@ -38,17 +75,22 @@ function snapshotEnvironment(candidate, origin, cwd) {
   // Config execution/module caching remain enabled; no inherited JITI switches survive.
   // This fixed policy is bound by the candidate's scripts/source policy digest.
   const controlled = Object.fromEntries(Object.entries(environment)
-    .filter(([key]) => !key.startsWith('JITI_') && !key.startsWith('DELIVERY_CONTROL_')));
+    .filter(([key]) => !key.startsWith('JITI_') && !key.startsWith('DELIVERY_CONTROL_') &&
+      !Object.hasOwn(portMapForSlot(1), key)));
   return { ...controlled, CI: '1', PATH: dirs.join(path.delimiter), HOME: home,
     JITI_FS_CACHE: 'false',
     XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache'), XDG_DATA_HOME: path.join(home, 'data'),
     npm_config_userconfig: userConfig, npm_config_globalconfig: globalConfig, npm_config_cache: path.join(home, 'npm'),
     PYTHONPYCACHEPREFIX: path.join(home, 'pycache'), TMPDIR: path.join(home, 'tmp'),
-    PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
+    PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot, ...(slotPorts || {}) };
 }
 
 function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath, cohort,
-  settledNativeDiagnostic = false }) {
+  settledNativeDiagnostic = false, slotPorts, slotContainment, beforeHeavyWork, onExecution }) {
+  if ((slotPorts !== undefined && mode !== 'run') ||
+      (slotContainment !== undefined && !['inspect', 'run'].includes(mode))) {
+    throw new Error('Slot ports and containment require full gate mode.');
+  }
   if (typeof settledNativeDiagnostic !== 'boolean' ||
       settledNativeDiagnostic && (mode !== 'diagnostic-native-closeout-v2' || typeof registerConsumer !== 'function')) {
     throw new Error('Invalid settled native diagnostic option.');
@@ -71,7 +113,7 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
   if ((adminMode || projectCloseoutV2Mode) && (!adminBinding || adminBindingPath !== expectedBindingPath)) {
     throw new Error('Missing fixed administrative snapshot binding.');
   }
-  const env = snapshotEnvironment(candidate, origin, cwd);
+  const env = snapshotEnvironment(candidate, origin, cwd, slotPorts);
   // This control value is coordinator-owned, never inherited from user environment.
   delete env.EX02_PYTHON_SNAPSHOT;
   delete env.EX02_ADMIN_PROFILE_BINDING;
@@ -112,12 +154,27 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
       cwd, candidate, env, signal, registerConsumer
     });
   }
-  return new Promise((resolve, reject) => {
-    const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], {
+  const launch = () => new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error('Snapshot run interrupted.'));
+    const options = {
       cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe']
-    });
-    let output = '', failure = null, release, consumerRelease, closed = false, settled = false;
-    let expectedStart, admitted = false, premature = false, forced = false;
+    };
+    if (slotContainment) assertVerifiedRunner(cwd);
+    const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], options);
+    let output = '', failure = null, release, consumerRelease, closed = false, exited = false, settled = false;
+    let expectedStart, admitted = false, premature = false, forced = false, timingLower;
+    let teardown, fallback, finishing = false, exitCode, exitSignal, placementUncertain = false;
+    const beginTeardown = aborted => {
+      if (!slotContainment || teardown) return;
+      // Resolve to an error value so an early settlement failure cannot become an
+      // unhandled rejection while inherited pipes keep the close event pending.
+      teardown = settleSlotContainment(slotContainment, aborted).then(() => null, error => error);
+      fallback = setTimeout(() => {
+        child.stdio[3].destroy();
+        child.stdio[4].destroy();
+        finish(exitCode, exitSignal, true);
+      }, 4500);
+    };
     const retainFailure = error => { failure ||= error instanceof Error ? error : new Error('Snapshot run interrupted or invalid output.'); };
     const signalOwnedGroup = () => {
       try {
@@ -131,6 +188,7 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
     const stop = error => {
       if (settled) return;
       retainFailure(error);
+      beginTeardown(signal.aborted);
       try { signalOwnedGroup(); } catch (cleanupError) { retainFailure(cleanupError); failure.cleanupUnknown = true; }
     };
     const abort = () => stop();
@@ -141,21 +199,42 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
       else output += data.toString('utf8');
     });
     child.stdio[3].on('error', stop);
-    child.on('error', () => { failure = new Error('Snapshot runner could not start.'); });
+    child.on('error', error => { retainFailure(new Error('Snapshot runner could not start.', { cause: error })); beginTeardown(true); });
+    child.once('exit', (code, closeSignal) => {
+      exited = true;
+      exitCode = code; exitSignal = closeSignal;
+      beginTeardown(signal.aborted);
+    });
     const supervision = currentSupervision();
     const admission = Promise.resolve().then(async () => {
       expectedStart = identity(child.pid).start;
       if (registerConsumer) consumerRelease = await registerConsumer({ pid: child.pid });
       if (supervision) release = await supervision.registerGroup(child.pid);
-      if (closed || signal.aborted || supervision?.signal.aborted) return stop();
+      if (closed || exited || signal.aborted || supervision?.signal.aborted) return stop();
+      if (slotContainment) {
+        placementUncertain = true;
+        placeInSlot(slotContainment, child.pid, expectedStart);
+        await waitForSlotPlacement(slotContainment, child.pid, expectedStart);
+        placementUncertain = false;
+      }
+      if (closed || exited || signal.aborted || supervision?.signal.aborted) return stop();
+      if (slotContainment && mode === 'run') timingLower = monotonicMs();
       child.stdio[4].once('finish', () => { admitted = true; });
-      child.stdio[4].end('admitted\n');
+      child.stdio[4].end(slotContainment && mode === 'run' ? 'admitted ae05\n' : 'admitted\n');
     }).catch(error => stop(error));
-    child.on('close', (code, closeSignal) => {
+    const finish = (code, closeSignal, timedOut = false) => {
+      if (finishing) return;
+      finishing = true;
       closed = true;
       let cleanupConfirmed = false;
       const finalize = async () => {
         await admission;
+        if (slotContainment) {
+          beginTeardown(signal.aborted);
+          const teardownError = await teardown;
+          if (timedOut || teardownError) throw teardownError || new Error('Snapshot pipes did not close.');
+          assertSlotEmpty(slotContainment);
+        }
         if (groupAlive(child.pid)) {
           forced = true;
           retainFailure(new Error('Snapshot consumer group outlived its runner.'));
@@ -166,6 +245,7 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
           }
           if (groupAlive(child.pid)) throw new Error('Snapshot group cleanup unconfirmed.');
         }
+        if (placementUncertain) throw new Error('Snapshot slot placement unconfirmed.');
         // Registration is released only after positive group termination, and
         // persistence/transport failures settle the promise as uncertain cleanup.
         if (mode === 'diagnostic-native-closeout-v2' && code === 1 && closeSignal === null) {
@@ -189,6 +269,11 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
           throw error;
         }
         const result = JSON.parse(output);
+        if (slotContainment && mode === 'run') {
+          const timing = validateExecutionTiming(result.executionTiming, timingLower, monotonicMs());
+          onExecution?.('native-start', timing.startAt);
+          onExecution?.('native-execution-end', timing.executionEndAt);
+        }
         if (diagnosticMode) {
           const { validateNativeDiagnosticResult } = require('./native-qualification-profile');
           validateNativeDiagnosticResult(result, mode);
@@ -199,18 +284,22 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
         return result;
       };
       finalize().then(result => {
-        settled = true; signal.removeEventListener('abort', abort); resolve(result);
+        clearTimeout(fallback); settled = true; signal.removeEventListener('abort', abort); resolve(result);
       }, error => {
         // Retain ownership if release/group observation failed. Never lose the
         // original admission error, but expose cleanup uncertainty independently.
         error.cleanupUnknown = !cleanupConfirmed;
-        settled = true; signal.removeEventListener('abort', abort);
+        clearTimeout(fallback); settled = true; signal.removeEventListener('abort', abort);
         reject(error);
       });
-    });
+    };
+    child.on('close', (code, closeSignal) => finish(code, closeSignal));
     child.stdio[4].on('error', stop);
     if (signal.aborted) stop();
   });
+  return beforeHeavyWork && ['inspect', 'run'].includes(mode)
+    ? Promise.resolve().then(() => beforeHeavyWork(mode)).then(launch)
+    : launch();
 }
 
 module.exports = { runSnapshotProcess, snapshotEnvironment };

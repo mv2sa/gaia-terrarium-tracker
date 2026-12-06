@@ -13,7 +13,8 @@ const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 const { createFailureSummary } = require('./failure-summary');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
-  assertHeavyRunAdmission, defaultLeasePath } = require('./resource-readiness');
+  assertHeavyRunAdmission, defaultLeasePath, observeQualificationAdmission, acquireQualificationLease } = require('./resource-readiness');
+const { readSlot } = require('./ae05/slot-binding');
 
 async function runFullCandidate(options) {
   const report = await runSnapshotProcess({ ...options, mode: 'run' });
@@ -24,13 +25,16 @@ async function runFullCandidate(options) {
 async function inspectSnapshotCommands(ctx, inspector) {
   ctx.disposable = inspector({ cwd: ctx.cwd, candidate: ctx.candidate, scratchParent: ctx.scratchParent });
   ctx.disposable.verify();
+  if (ctx.slot) await ctx.beforeHeavyWork('inspect');
+  if (ctx.controller.signal.aborted) throw new Error('Full gate interrupted.');
   const result = await runSnapshotProcess({
     cwd: ctx.disposable.cwd,
     origin: ctx.cwd,
     candidate: ctx.candidate,
     signal: ctx.controller.signal,
     mode: 'inspect',
-    registerConsumer: ctx.store.registerConsumer
+    registerConsumer: ctx.store.registerConsumer,
+    ...(ctx.slot ? { slotContainment: ctx.slot.containment, beforeHeavyWork: ctx.beforeHeavyWork } : {})
   });
   ctx.disposable.verify();
   ctx.disposable.cleanup();
@@ -91,8 +95,12 @@ async function executeCandidateRun(ctx) {
     cleanupState: 'running'
   }, token);
   ctx.evidence = evidenceFactory(cwd);
-  if (!ctx.disposable) ctx.disposable = snapshot({ cwd, candidate, scratchParent, admission: ctx.admission,
-    resourceObservers: ctx.resourceObservers });
+  if (!ctx.disposable) {
+    if (ctx.slot) await ctx.beforeHeavyWork('snapshot');
+    if (controller.signal.aborted) throw new Error('Full gate interrupted.');
+    ctx.disposable = snapshot({ cwd, candidate, scratchParent, admission: ctx.admission,
+      resourceObservers: ctx.resourceObservers });
+  }
   ctx.resourceReadiness = ctx.disposable.resourceReadiness || ctx.resourceReadiness;
   ctx.disposable.verify();
   ctx.onResourceReadiness?.(ctx.resourceReadiness);
@@ -109,7 +117,11 @@ async function executeCandidateRun(ctx) {
     cleanupState: 'running'
   }, token);
   ctx.executionStarted = true;
-  ctx.results = await run({ cwd: ctx.disposable.cwd, origin: cwd, candidate, signal: controller.signal, commands, registerConsumer: store.registerConsumer });
+  ctx.results = await run({ cwd: ctx.disposable.cwd, origin: cwd, candidate, signal: controller.signal, commands,
+    registerConsumer: store.registerConsumer, ...(ctx.slot ? {
+      slotPorts: ctx.slot.slotPorts, slotContainment: ctx.slot.containment, beforeHeavyWork: ctx.beforeHeavyWork,
+      onExecution: ctx.onExecution,
+    } : {}) });
   ctx.disposable.verify();
   try { ctx.recurrence = ctx.readJestEvidence(ctx.disposable.cwd, candidate); }
   catch (_) { ctx.recurrenceWarning = true; }
@@ -127,7 +139,7 @@ async function executeCandidateRun(ctx) {
   ctx.evidencePath = ctx.evidence.preserve({ snapshot: ctx.disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results: ctx.results, nativeIdentityComplete: ctx.nativeIdentityComplete });
   ctx.disposable.cleanup(); ctx.disposable = null;
   assertHeavyRunAdmission(ctx.admission);
-  const verified = capture({ cwd, env });
+  const verified = capture({ cwd, env, ...(ctx.qualificationSlot ? { qualificationSlot: ctx.qualificationSlot } : {}) });
   assertHeavyRunAdmission(ctx.admission);
   if (!compareCandidate(candidate, verified)) {
     ctx.drift = candidateDrift(candidate, verified);
@@ -281,14 +293,14 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   run = runFullCandidate, now = Date.now, getBootId = bootId,
   commands, inspector = createCandidateInspector, scratchParent, evidenceFactory = gateEvidence,
   signal: externalSignal, validateCandidate, resourceObservers = {}, leasePath = defaultLeasePath(),
-  acquireLease = acquireHeavyRunLease, onResourceReadiness,
+  acquireLease = acquireHeavyRunLease, onResourceReadiness, qualificationSlot, beforeHeavyWork, onExecution,
   readJestEvidence = (snapshotPath, candidate) => require('./recurrence-jest').readJestEvidence(snapshotPath, candidate),
   recordGateRecurrence = input => require('./gate-recurrence').recordGateRecurrence(input) } = {}) {
   const ctx = {
     cwd, force, env, capture, snapshot, run, now, getBootId, scratchParent, evidenceFactory, resourceObservers, onResourceReadiness,
     runId: crypto.randomUUID(), startedAt: now(), results: [], drift: [], receiptDrift: [],
     executionStarted: false, nativeIdentityComplete: false, revocationStarted: false,
-    cleanupUncertain: false, disposable: null, evidence: null, evidencePath: undefined,
+    cleanupUncertain: false, disposable: null, evidence: null, evidencePath: undefined, qualificationSlot, beforeHeavyWork, onExecution,
     resourceReadiness: null, releaseHeavyLease: null, admission: null, readJestEvidence
   };
   const controller = new AbortController();
@@ -300,20 +312,28 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
 
   try {
     ctx.cwd = fs.realpathSync(cwd);
+    if (qualificationSlot !== undefined) {
+      ctx.slot = readSlot(qualificationSlot);
+      if (!force || ctx.slot.cwd !== ctx.cwd || ctx.slot.scratchParent !== scratchParent || !usesHostToolset ||
+          typeof beforeHeavyWork !== 'function') {
+        throw new Error('AE05_SLOT_CANDIDATE_REFUSED');
+      }
+      ctx.resourceObservers = { admission: () => observeQualificationAdmission(qualificationSlot) };
+    }
     if (usesHostToolset) require('./compose-readiness').assertComposeReadiness();
     const resourceTarget = scratchParent || os.tmpdir();
     ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
-      headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: resourceObservers, leasePath });
+      headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: ctx.resourceObservers, leasePath });
     assertSnapshotReadiness(ctx.resourceReadiness, { requireSolidState: false });
-    ctx.releaseHeavyLease = acquireLease({ leasePath, admissionObserver: resourceObservers.admission,
-      processObserver: resourceObservers.processObserver, target: resourceTarget });
+    ctx.releaseHeavyLease = ctx.slot ? acquireQualificationLease(qualificationSlot) : acquireLease({ leasePath,
+      admissionObserver: resourceObservers.admission, processObserver: resourceObservers.processObserver, target: resourceTarget });
     ctx.admission = ctx.releaseHeavyLease?.admission;
     assertHeavyRunAdmission(ctx.admission);
     ctx.store = storeFactory(ctx.cwd);
     ctx.unlock = ctx.store.lock();
     ctx.token = ctx.unlock.token;
     ctx.previous = ctx.store.read();
-    process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
+    if (!ctx.slot) { process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt); }
     externalSignal?.addEventListener('abort', interrupt, { once: true });
     if (externalSignal?.aborted) interrupt();
     if (force) revoke();
@@ -331,7 +351,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     }, ctx.token);
 
     assertHeavyRunAdmission(ctx.admission);
-    ctx.candidate = capture({ cwd: ctx.cwd, env });
+    ctx.candidate = capture({ cwd: ctx.cwd, env, ...(ctx.slot ? { qualificationSlot } : {}) });
     if (usesHostToolset) {
       try {
         require('../delivery/hook-readiness').checkAncestry(path.dirname(ctx.candidate.execution.node));

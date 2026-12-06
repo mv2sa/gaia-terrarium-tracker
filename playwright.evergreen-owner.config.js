@@ -36,7 +36,7 @@ module.exports = defineConfig({
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: `node -e "const fs=require('fs');fs.rmSync('${tempDir}',{recursive:true,force:true});fs.mkdirSync('${notesDir}',{recursive:true,mode:0o700});" && node ${path.join(__dirname, 'tests', 'evergreen-browser-owner', 'seed-owner-keeper.js')} && PORT=${PORT} TZ=Etc/UTC LOCAL_AUTH_ENABLED=1 EVERGREEN_CUTOVER=1 NOTES_DIR=${notesDir} RESIDENT_PROFILE_AUTHORITY_DIR=${profileAuthorityDir} DEMO_NOTES_DIR=${demoNotesDir} EVERGREEN_INSTALLATION_STATE_DIR=${evergreenStateDir} SENSOR_AUTHORITY_DIR=${sensorAuthorityDir} UPLOAD_STAGING_DIR=${uploadStagingDir} TIMELAPSE_DIR=${timelapseDir} PI_API_URL='' SMTP_HOST='' SMTP_PORT='' SMTP_USER='' SMTP_PASSWORD='' SMTP_FROM='' KEEPER_AI_ENABLED='0' PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
+    command: `node -e "const fs=require('fs');fs.rmSync('${tempDir}',{recursive:true,force:true});fs.mkdirSync('${notesDir}',{recursive:true,mode:0o700});" && node ${path.join(__dirname, 'tests', 'evergreen-browser-owner', 'seed-owner-keeper.js')} && BIND_HOST=127.0.0.1 PORT=${PORT} TZ=Etc/UTC LOCAL_AUTH_ENABLED=1 EVERGREEN_CUTOVER=1 NOTES_DIR=${notesDir} RESIDENT_PROFILE_AUTHORITY_DIR=${profileAuthorityDir} DEMO_NOTES_DIR=${demoNotesDir} EVERGREEN_INSTALLATION_STATE_DIR=${evergreenStateDir} SENSOR_AUTHORITY_DIR=${sensorAuthorityDir} UPLOAD_STAGING_DIR=${uploadStagingDir} TIMELAPSE_DIR=${timelapseDir} PI_API_URL='' SMTP_HOST='' SMTP_PORT='' SMTP_USER='' SMTP_PASSWORD='' SMTP_FROM='' KEEPER_AI_ENABLED='0' PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 30_000

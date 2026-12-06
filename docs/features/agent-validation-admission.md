@@ -186,3 +186,63 @@ timeout 90s bwrap --unshare-all --die-with-parent --tmpfs / \
 This checks the exact-ID handoff, refusal to replay, stop, and preclaim cancellation with an
 inert payload. The cancel scenario also checks that the authenticated browser dequeue API
 returns 403. It does not rerender the History UI, exercise the live lease, or run Gaia CI.
+
+## AE-05 qualification window
+
+The optional capacity-two path has its own temporary profile and never opens the AE-03 store.
+The repository default stays one. No install, persistent service, or host policy change is part
+of qualification. The coordinator holds the normal host lease and admits at most two exact
+grants in one Git common directory. Dagu only sends a run ID; it cannot assign slots or select
+commands. Each slot has its own linked checkout, qualified toolset, native lease, SSD scratch
+and browser port map. Two runs never share a Git-dir lock or receipt. Only a coordinator-bound
+port map enters the full snapshot; the ordinary Playwright defaults are unchanged.
+
+Before a separately authorized window, qualify live-base access, filesystem and quota telemetry,
+exclusive writer custody and a delegated cgroup v2 parent for the fixed slot launcher. The
+coordinator must be able to verify the cgroup's identity across the run and positively observe
+empty descendant scope before releasing ownership. The cgroup tracks the reviewed gate's
+process tree; it does not isolate hostile same-UID writers or independently authorize changes
+to a host. Missing admission, quota, process or cleanup evidence fails closed.
+In AE-05 mode, the coordinator pins the snapshot runner's bootstrap bytes to its reviewed
+copy before spawn and places the child in the slot cgroup before releasing the FD-4
+admission barrier.
+
+The host-local CLI is `node scripts/local-ci/ae05/cli.js`. `prepare ABSOLUTE_PRIVATE_GRANT_PLAN`
+builds a new private profile; `coordinate ABSOLUTE_PRIVATE_GRANT_PLAN` consumes it for one
+window. Neither starts Dagu. The plan binds a fresh boot, two or fewer slots, an exact committed
+candidate and base for each unique request ID, the private profile, control and SSD paths, and
+per-request measured resource reservations and deadlines. Keep plan files, credentials and
+scratch outside the coordinator and candidate checkouts and their Git directories. The Owner
+captures `hostView` from the normal host session; both the coordinator and the exact dispatcher
+must match its UID, PID and mount namespaces, and `/tmp` device and inode before admission.
+Authorize stock Dagu startup and submit each exact ID separately.
+`evaluate ABSOLUTE_PRIVATE_TRIAL_RECORD` checks the matched-trial record; it cannot arm a window.
+Bind `dispatcher.json` in the private input directory to the authorized start's boot, PID and
+start tick. A drained coordinator waits for that exact dispatcher group to settle before it
+releases the host lease. Per-request custody records retain the exact cgroup and scratch inode
+identities if the coordinator is lost; they are diagnostic, not permission to reclaim a lock.
+A setup refusal releases the lease only if ingress has closed or never opened and no native
+work was admitted.
+
+Admission requires 60 continuous seconds of valid measurements. The starting limits reserve
+4 GiB beyond the request's RAM reservation and those of its unsettled peers, leave 2 GiB free
+swap when enabled with no new swap-out, and cap memory PSI over 10 seconds at 5% `some` and
+0.5% `full`. Check SSD blocks, inodes and quota against combined reservations; a missing
+observation or five-second sample
+gap resets readiness. Check again before inspection, snapshot materialization, and execution;
+if the prior streak lapsed, require a new one or refuse. Before executing, refresh the upstream
+and local comparison base after readiness, then recheck pressure and quota. Pressure never
+pauses running commands.
+The operator-protected quota feed must report fresh, boot- and device-bound kernel accounting
+for the selected volume. Mount options alone do not prove quota is available.
+
+Count only full native runs with fresh same-runner receipts. Measure the elapsed time from both
+items ready to the last confirmed settlement. Use one runner for all three comparisons and
+match slots, exact candidates, base, toolsets and command manifest across each comparison's arms.
+The runner timestamps execution after admission and before it reports its results. Neither
+coordinator callback delay nor overlap during cleanup counts as execution overlap.
+Recheck the full committed pin at settlement, including HEAD even when the tree is unchanged.
+Require three clean first attempts with overlapping execution and 15% lower paired makespan each.
+Disarm on unknown ownership; retain the lease, evidence and scratch rather than reusing a slot.
+After verified drain, restore capacity one. Neither a Dagu status nor a passing test fixture
+authorizes persistent capacity two.

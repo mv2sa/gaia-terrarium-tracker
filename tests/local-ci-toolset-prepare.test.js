@@ -9,6 +9,7 @@ const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { retireToolset } = require('../scripts/local-ci/toolset-prepare');
 const { prepareToolset, verifyDistribution, provision, copyExplicitTool, prepareExplicitTools, parsePrepareArgs, pythonLauncher } = require('../scripts/local-ci/toolset-prepare');
 const { MANIFESTS, NODE_VERSION, preparedTools } = require('../scripts/local-ci/toolset-profile');
+const { retire, heldThenRetire } = require('./helpers/local-ci-ae05-lifecycle');
 
 describe('explicit private toolset preparation', () => {
   let dir, cwd, root, options;
@@ -46,7 +47,8 @@ describe('explicit private toolset preparation', () => {
     await prepareToolset(options);
     fs.writeFileSync(path.join(cwd, 'package-lock.json'), '{"changed":true}\n');
     const store = receiptStore(cwd); store.publish({ fixture: true });
-    const output = execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/local-ci/toolset-prepare.js'), '--retire'], { cwd, encoding: 'utf8' });
+    const result = retire(dir); expect(result.status).toBe(0);
+    const output = result.stdout;
     const retired = output.trim().split(' ').at(-1);
     expect(retired).toMatch(/^ex02-toolset-retired-/);
     expect(fs.existsSync(path.join(cwd, '.git', retired, 'ready.json'))).toBe(true);
@@ -63,7 +65,9 @@ describe('explicit private toolset preparation', () => {
     if (kind === 'gate') release = store.lock();
     else fs.mkdirSync(kind === 'preparation' ? path.join(root, 'prepare.lock') : path.join(cwd, '.git/ex02-full-gate/lock'));
     try {
-      expect(() => execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/local-ci/toolset-prepare.js'), '--retire'], { cwd, stdio: 'pipe' })).toThrow();
+      const result = retire(dir);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(kind === 'preparation' ? /EEXIST/ : /Existing full-gate lock blocks toolset lifecycle/);
       expect(fs.existsSync(path.join(root, 'ready.json'))).toBe(true); expect(store.read()).toEqual({ fixture: true });
       if (kind === 'preparation') expect(fs.existsSync(path.join(root, 'prepare.lock'))).toBe(true);
     } finally { release?.(); }
@@ -71,9 +75,29 @@ describe('explicit private toolset preparation', () => {
   it('CLI preserves unlocked incomplete tools and rejects arbitrary retirement roots', () => {
     execFileSync('/usr/bin/git', ['init', '-q', cwd]);
     root = path.join(cwd, '.git/ex02-toolset'); fs.mkdirSync(root, { mode: 0o700 }); fs.writeFileSync(path.join(root, 'diagnostic.txt'), 'keep');
-    const output = execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/local-ci/toolset-prepare.js'), '--retire'], { cwd, encoding: 'utf8' });
+    const result = retire(dir); expect(result.status).toBe(0);
+    const output = result.stdout;
     expect(fs.readFileSync(path.join(cwd, '.git', output.trim().split(' ').at(-1), 'diagnostic.txt'), 'utf8')).toBe('keep');
     expect(() => parsePrepareArgs(['--retire', '--tool-root', '/arbitrary'])).toThrow();
+  });
+  it('real CLI refuses a held private stock master lease, then retires after release', async () => {
+    execFileSync('/usr/bin/git', ['init', '-q', cwd]);
+    root = path.join(cwd, '.git/ex02-toolset'); options.toolRoot = undefined;
+    await prepareToolset(options);
+    const store = receiptStore(cwd); store.publish({ fixture: true });
+    const result = heldThenRetire(dir);
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    const evidence = JSON.parse(result.stdout);
+    expect(evidence.owner.pid).toBe(evidence.pid);
+    expect(evidence.owner.startTicks).toMatch(/^\d+$/);
+    expect(evidence.blocked.status).toBe(1);
+    expect(evidence.blocked.stderr).toMatch(/Another local-CI heavy run is already running or ownership is unknown/);
+    expect(evidence.allowed.status).toBe(0);
+    const retired = evidence.allowed.stdout.trim().split(' ').at(-1);
+    expect(fs.existsSync(path.join(cwd, '.git', retired, 'ready.json'))).toBe(true);
+    expect(fs.existsSync(root)).toBe(false);
+    expect(store.read()).toBeNull();
   });
   it('holds the shared gate exclusion through rename and fails safely if rename fails', async () => {
     execFileSync('/usr/bin/git', ['init', '-q', cwd]);
@@ -287,19 +311,31 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
     const lock = path.join(cwd, 'package-lock.json'); fs.chmodSync(lock, 0o664);
     const original = fs.readFileSync(lock);
     fs.mkdirSync(root, { mode: 0o700 });
+    const cache = path.join(root, 'provision-cache'), tmp = path.join(cache, 'tmp');
+    fs.mkdirSync(cache, { mode: 0o700 }); fs.writeFileSync(path.join(cache, 'canary'), 'keep');
     fs.mkdirSync(path.join(cwd, 'node_modules'));
     fs.writeFileSync(path.join(cwd, 'node_modules/package.json'), '{broken');
     fs.writeFileSync(path.join(cwd, '.npmrc'), 'script-shell=/bin/true');
-    const run = jest.fn((command, args) => args.includes('--version') ? `v${NODE_VERSION}` : args.includes('list') ? '[]' : args.some(arg => arg.includes('get_path')) ? path.join(root, 'venv/lib/site-packages') : '');
+    const checkTemp = env => {
+      expect(fs.statSync(tmp).mode & 0o777).toBe(0o700);
+      expect(env).toEqual(expect.objectContaining({ TMPDIR: tmp, TEMP: tmp, TMP: tmp }));
+    };
+    const run = jest.fn((command, args, { env }) => {
+      checkTemp(env);
+      return args.includes('--version') ? `v${NODE_VERSION}` : args.includes('list') ? '[]' : args.some(arg => arg.includes('get_path')) ? path.join(root, 'venv/lib/site-packages') : '';
+    });
     // Fixture system tools satisfy discovery without touching/downloading any host installation.
     const io = Object.create(fs);
     io.existsSync = file => file.startsWith('/usr/bin/') ? true : fs.existsSync(file);
     io.realpathSync = file => file.startsWith('/usr/bin/') ? file : fs.realpathSync(file);
     io.statSync = file => file.startsWith('/usr/bin/') ? { isFile: () => true, uid: 0, mode: 0o755 } : fs.statSync(file);
     const inspectPython = jest.fn();
-    const bootstrapPip = jest.fn();
+    const bootstrapPip = jest.fn((_, __, ___, { env }) => checkTemp(env));
     await provision({ cwd, root, archive: options.nodeDistribution, run, fsImpl: io, inspectPython, bootstrap: bootstrapPip, checkPlatform: jest.fn(),
       prepareWheels: () => fs.mkdirSync(path.join(root, 'python-wheels')) });
+    expect(bootstrapPip).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(tmp)).toBe(false);
+    expect(fs.readFileSync(path.join(cache, 'canary'), 'utf8')).toBe('keep');
     expect(fs.readFileSync(path.join(root, 'dependencies/package-lock.json'))).toEqual(original);
     expect(fs.statSync(lock).mode & 0o777).toBe(0o664);
     expect(fs.readFileSync(lock)).toEqual(original);
@@ -325,6 +361,29 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
     expect(fs.existsSync(path.join(root, 'dependencies/node_modules/package.json'))).toBe(false);
     expect(run.mock.calls.some(([, args]) => args.includes('--system-site-packages'))).toBe(false);
     expect(run.mock.calls.find(([, args]) => args.includes('chromium'))[1]).not.toContain('firefox');
+  });
+  it('provisioning removes private temp after a late child failure without removing siblings', async () => {
+    fs.mkdirSync(root, { mode: 0o700 });
+    const cache = path.join(root, 'provision-cache'), tmp = path.join(cache, 'tmp');
+    fs.mkdirSync(cache, { mode: 0o700 }); fs.writeFileSync(path.join(cache, 'canary'), 'keep');
+    const io = Object.create(fs);
+    io.existsSync = file => file.startsWith('/usr/bin/') ? true : fs.existsSync(file);
+    io.realpathSync = file => file.startsWith('/usr/bin/') ? file : fs.realpathSync(file);
+    io.statSync = file => file.startsWith('/usr/bin/') ? { isFile: () => true, uid: 0, mode: 0o755 } : fs.statSync(file);
+    const run = jest.fn((_, args, { env }) => {
+      expect(env).toEqual(expect.objectContaining({ TMPDIR: tmp, TEMP: tmp, TMP: tmp }));
+      expect(fs.statSync(tmp).mode & 0o777).toBe(0o700);
+      if (args.includes('pip') && args.includes('install')) {
+        fs.writeFileSync(path.join(tmp, 'partial'), 'temporary');
+        throw new Error('fixture pip failure');
+      }
+      return args.includes('--version') ? `v${NODE_VERSION}` : args.some(arg => arg.includes('get_path')) ? path.join(root, 'venv/lib/site-packages') : '';
+    });
+    await expect(provision({ cwd, root, archive: options.nodeDistribution, fsImpl: io, run,
+      inspectPython: jest.fn(), bootstrap: jest.fn(), checkPlatform: jest.fn(),
+      prepareWheels: () => fs.mkdirSync(path.join(root, 'python-wheels')) })).rejects.toThrow('fixture pip failure');
+    expect(fs.existsSync(tmp)).toBe(false);
+    expect(fs.readFileSync(path.join(cache, 'canary'), 'utf8')).toBe('keep');
   });
   it('partial manifest creation failure cannot publish ready or modify the source', async () => {
     const lock = path.join(cwd, 'package-lock.json'); fs.chmodSync(lock, 0o664);

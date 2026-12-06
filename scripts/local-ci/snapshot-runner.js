@@ -167,6 +167,7 @@ function terminateGroup() {
 }
 
 if (require.main === module) {
+  let executionStart;
   const fail = () => {
     // Detailed command output is already inherited; protocol diagnostics do not
     // serialize exception paths or arbitrary provider/environment content.
@@ -186,9 +187,19 @@ if (require.main === module) {
       let admission = '';
       startup.on('data', data => { admission += data; if (admission.length > 32) startup.destroy(new Error('Invalid admission.')); });
       startup.on('error', reject);
-      startup.on('end', () => admission === 'admitted\n' ? resolve() : reject(new Error('Admission refused.')));
+      startup.on('end', () => {
+        if (admission === 'admitted\n') return resolve();
+        if (admission === 'admitted ae05\n' && process.argv[2] === 'run') {
+          executionStart = require('./ae05/snapshot-timing').monotonicMs();
+          return resolve();
+        }
+        reject(new Error('Admission refused.'));
+      });
     }).then(() => execute(process.argv[2]));
   }).then(result => {
+    if (executionStart !== undefined) result.executionTiming = {
+      startAt: executionStart, executionEndAt: require('./ae05/snapshot-timing').monotonicMs()
+    };
     fs.writeFileSync(3, JSON.stringify(result));
     if (process.argv[2] === 'diagnostic-native-closeout-v2' &&
         require('./native-diagnostic-terminal').isTerminalFrame(result)) process.exitCode = 1;

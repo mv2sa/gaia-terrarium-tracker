@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { readSlot, containsPeer } = require('./ae05/slot-binding');
 
 const HEADROOM_BYTES = 512 * 1024 ** 2;
 const MAX_PROCESS_COUNT = 32768;
@@ -267,7 +268,7 @@ function looksLikeHeavyRun(commandLine) {
     args.some((arg, index) => arg === 'ci:all' && args[index - 1] === 'run');
 }
 
-function scanHeavyProcesses({ fsImpl: io = fs, procRoot = '/proc', currentPid = process.pid, uid = process.getuid?.() } = {}) {
+function scanHeavyProcesses({ fsImpl: io = fs, procRoot = '/proc', currentPid = process.pid, uid = process.getuid?.(), qualificationSlot } = {}) {
   // Best-effort visibility for legacy entrypoints only; this scan is not an authority
   // proof. New top-level runs serialize through the exclusive lease below.
   try {
@@ -281,7 +282,7 @@ function scanHeavyProcesses({ fsImpl: io = fs, procRoot = '/proc', currentPid = 
         const stat = io.statSync(path.join(procRoot, name));
         if (uid !== undefined && stat.uid !== uid) continue;
         const commandLine = readBoundedFile(path.join(procRoot, name, 'cmdline'), MAX_PROCESS_ARGUMENT_BYTES, io);
-        if (looksLikeHeavyRun(commandLine)) return { status: 'active' };
+        if (looksLikeHeavyRun(commandLine) && !(qualificationSlot && containsPeer(qualificationSlot, pid))) return { status: 'active' };
       } catch (error) {
         if (['ENOENT', 'ESRCH'].includes(error.code)) continue;
         return { status: 'unknown' };
@@ -466,6 +467,30 @@ function acquireHeavyRunLease({ fsImpl: io = fs, leasePath = defaultLeasePath(),
 
 const activeAdmissions = new WeakMap();
 
+function qualificationLease(qualificationSlot) {
+  const { master, leasePath } = readSlot(qualificationSlot);
+  if (activeAdmissions.get(master)?.leasePath !== defaultLeasePath() || leasePath === defaultLeasePath()) {
+    throw new Error('AE05_MASTER_LEASE_REQUIRED');
+  }
+  assertHeavyRunAdmission(master);
+  const processObserver = options => {
+    assertHeavyRunAdmission(master);
+    return scanHeavyProcesses({ ...options, qualificationSlot });
+  };
+  return { leasePath, master, processObserver };
+}
+
+function observeQualificationAdmission(qualificationSlot) {
+  return inspectHeavyRunAdmission(qualificationLease(qualificationSlot));
+}
+
+function acquireQualificationLease(qualificationSlot) {
+  const options = qualificationLease(qualificationSlot);
+  const release = acquireHeavyRunLease(options);
+  activeAdmissions.get(release.admission).master = options.master;
+  return release;
+}
+
 // This observes only an exact local capability, never a PID, path or token
 // reported by a scheduler. Failed or interrupted release remains unconfirmed.
 function heavyRunAdmissionReleased(admission) {
@@ -475,6 +500,7 @@ function heavyRunAdmissionReleased(admission) {
 function assertHeavyRunAdmission(admission, { fsImpl: io = fs, procRoot = '/proc' } = {}) {
   const state = admission && typeof admission === 'object' ? activeAdmissions.get(admission) : null;
   if (!state || state.released) throw new Error('Local-CI heavy-run admission is unavailable or released.');
+  if (state.master) assertHeavyRunAdmission(state.master);
   let directory;
   try { directory = io.lstatSync(state.leasePath); }
   catch (_) { throw new Error('Local-CI heavy-run lease ownership changed; admission was refused.'); }
@@ -532,6 +558,8 @@ module.exports = {
   assessResourceReadiness,
   assertSnapshotReadiness,
   acquireHeavyRunLease,
+  observeQualificationAdmission,
+  acquireQualificationLease,
   assertHeavyRunAdmission,
   heavyRunAdmissionReleased,
   candidateInodeEstimate,

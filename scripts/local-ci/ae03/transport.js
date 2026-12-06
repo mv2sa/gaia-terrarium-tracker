@@ -25,6 +25,7 @@ function createTransport({ store, execute = execFile } = {}) {
       const submitted = await invoke('enqueue', id);
       return submitted.ok ? invoke('status', id) : submitted;
     },
+    status: id => invoke('status', id),
     dequeue: id => invoke('dequeue', id),
     stop: id => invoke('stop', id),
   };

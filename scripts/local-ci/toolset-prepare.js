@@ -225,59 +225,69 @@ async function verifyDistribution(file, { stagingDir, fsImpl: io = fs, fetchImpl
 
 async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, inspectPython = pythonInputs,
   prepareWheels = preparePythonWheels, bootstrap = bootstrapPip, checkPlatform = assertCoveragePlatform, prepareBytecode = preparePythonBytecode }) {
-  const env = controlledEnvironment({ root });
-  for (const dir of ['home', 'home/config', 'home/cache', 'home/data', 'launchers', 'browsers', 'dependencies', 'node']) {
-    io.mkdirSync(path.join(root, dir), { recursive: true, mode: 0o700 });
-  }
-  for (const file of ['npm-user.npmrc', 'npm-global.npmrc']) {
-    io.writeFileSync(path.join(root, file), '', { flag: 'wx', mode: 0o600 });
-  }
-  run('/usr/bin/tar', ['-xJf', archive, '--strip-components=1', '--no-same-owner', '-C', path.join(root, 'node')], { env });
-  const node = path.join(root, 'node/bin/node');
-  if (run(node, ['--version'], { env }).trim() !== `v${NODE_VERSION}`) throw new Error('Prepared Node version mismatch');
-  const python = systemTool('python3', io);
-  // -I still imports host sitecustomize and processes system .pth files. Bootstrap without
-  // site, and explicitly suppress venv's implicit ensurepip child until private startup inputs
-  // have been inspected. No normal-runtime flags or package hooks are silently disabled.
-  freshPython(root, python, ['-I', '-S', '-m', 'venv', '--without-pip', '--copies', path.join(root, 'venv')], { run, env, fsImpl: io });
-  const privatePython = path.join(root, 'venv/bin/python');
-  inspectPython(root, { fsImpl: io, run, env });
-  // Use the same pinned no-site wheel bootstrap on hosts with and without ensurepip. No
-  // system pip, get-pip, or unguarded ensurepip child enters this execution path.
-  checkPlatform(root, privatePython, { run, env, fsImpl: io });
-  await prepareWheels(root, { fsImpl: io });
-  const site = freshPython(root, privatePython, ['-I', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], { run, env, fsImpl: io }).trim();
-  if (!site.startsWith(path.join(root, 'venv') + path.sep)) throw new Error('Bootstrap target escapes private venv');
-  bootstrap(root, privatePython, site, { run, env, fsImpl: io });
-  inspectPython(root, { fsImpl: io, run, env });
-  for (const file of MANIFESTS) {
-    const destination = path.join(root, 'dependencies', file);
-    io.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
-    // Source checkout permissions are not the private toolset policy. Create exclusively;
-    // copyFile would retain a group-writable source mode even under preparation umask 077.
-    io.writeFileSync(destination, io.readFileSync(path.join(cwd, file)), { flag: 'wx', mode: 0o600 });
-  }
-  const constraints = path.join(root, 'python-wheels/constraints.txt');
-  io.writeFileSync(constraints, `${TOOLSET_CONSTRAINTS.join('\n')}\n`, { flag: 'wx', mode: 0o600 });
-  freshPython(root, privatePython, ['-I', '-m', 'pip', 'install', '--no-compile', '-c', constraints,
-    ...REQUIREMENTS.flatMap(file => ['-r', path.join(root, 'dependencies', file)]),
-    'pytest-cov', 'ruff==0.15.21', 'yamllint==1.38.0'], { run, env, fsImpl: io });
-  inspectPython(root, { fsImpl: io, run, env });
-  const inventory = freshPython(root, privatePython, ['-I', '-m', 'pip', 'list', '--format=json'], { run, env, fsImpl: io });
-  JSON.parse(inventory);
-  io.writeFileSync(path.join(root, 'python-inventory.json'), inventory, { flag: 'wx', mode: 0o600 });
-  prepareBytecode(root, privatePython, { run, env, fsImpl: io });
-  // Only manifests/requirements and the exact Husky installer are copied, never origin .npmrc
-  // or node_modules. Native addon lifecycle runs; the existing installer honors HUSKY=0.
-  const npm = path.join(root, 'node/lib/node_modules/npm/bin/npm-cli.js');
-  run(node, [npm, 'ci', '--umask=077', '--include=dev'], { cwd: path.join(root, 'dependencies'), env: { ...env, HUSKY: '0' } });
-  run(node, [path.join(root, 'dependencies/node_modules/playwright/cli.js'), 'install', 'chromium'], { cwd: root, env });
-  const systems = resolveToolPaths(root, io);
-  const targets = { ...systems, node, npm: path.join(root, 'node/bin/npm'), npx: path.join(root, 'node/bin/npx'),
-    ruff: path.join(root, 'venv/bin/ruff') };
-  for (const [name, target] of Object.entries(targets)) io.symlinkSync(target, path.join(root, 'launchers', name));
-  for (const name of ['python', 'python3', 'yamllint']) {
-    io.writeFileSync(path.join(root, 'launchers', name), pythonLauncher(privatePython, name), { mode: 0o700 });
+  assertPrivateRoot(root, io);
+  const cache = path.join(root, 'provision-cache');
+  if (!io.existsSync(cache)) io.mkdirSync(cache, { mode: 0o700 });
+  assertPrivateRoot(cache, io);
+  const tmpDir = path.join(cache, 'tmp');
+  io.mkdirSync(tmpDir, { mode: 0o700 });
+  try {
+    const env = { ...controlledEnvironment({ root }), TMPDIR: tmpDir, TEMP: tmpDir, TMP: tmpDir };
+    for (const dir of ['home', 'home/config', 'home/cache', 'home/data', 'launchers', 'browsers', 'dependencies', 'node']) {
+      io.mkdirSync(path.join(root, dir), { recursive: true, mode: 0o700 });
+    }
+    for (const file of ['npm-user.npmrc', 'npm-global.npmrc']) {
+      io.writeFileSync(path.join(root, file), '', { flag: 'wx', mode: 0o600 });
+    }
+    run('/usr/bin/tar', ['-xJf', archive, '--strip-components=1', '--no-same-owner', '-C', path.join(root, 'node')], { env });
+    const node = path.join(root, 'node/bin/node');
+    if (run(node, ['--version'], { env }).trim() !== `v${NODE_VERSION}`) throw new Error('Prepared Node version mismatch');
+    const python = systemTool('python3', io);
+    // -I still imports host sitecustomize and processes system .pth files. Bootstrap without
+    // site, and explicitly suppress venv's implicit ensurepip child until private startup inputs
+    // have been inspected. No normal-runtime flags or package hooks are silently disabled.
+    freshPython(root, python, ['-I', '-S', '-m', 'venv', '--without-pip', '--copies', path.join(root, 'venv')], { run, env, fsImpl: io });
+    const privatePython = path.join(root, 'venv/bin/python');
+    inspectPython(root, { fsImpl: io, run, env });
+    // Use the same pinned no-site wheel bootstrap on hosts with and without ensurepip. No
+    // system pip, get-pip, or unguarded ensurepip child enters this execution path.
+    checkPlatform(root, privatePython, { run, env, fsImpl: io });
+    await prepareWheels(root, { fsImpl: io });
+    const site = freshPython(root, privatePython, ['-I', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], { run, env, fsImpl: io }).trim();
+    if (!site.startsWith(path.join(root, 'venv') + path.sep)) throw new Error('Bootstrap target escapes private venv');
+    bootstrap(root, privatePython, site, { run, env, fsImpl: io });
+    inspectPython(root, { fsImpl: io, run, env });
+    for (const file of MANIFESTS) {
+      const destination = path.join(root, 'dependencies', file);
+      io.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+      // Source checkout permissions are not the private toolset policy. Create exclusively;
+      // copyFile would retain a group-writable source mode even under preparation umask 077.
+      io.writeFileSync(destination, io.readFileSync(path.join(cwd, file)), { flag: 'wx', mode: 0o600 });
+    }
+    const constraints = path.join(root, 'python-wheels/constraints.txt');
+    io.writeFileSync(constraints, `${TOOLSET_CONSTRAINTS.join('\n')}\n`, { flag: 'wx', mode: 0o600 });
+    freshPython(root, privatePython, ['-I', '-m', 'pip', 'install', '--no-compile', '-c', constraints,
+      ...REQUIREMENTS.flatMap(file => ['-r', path.join(root, 'dependencies', file)]),
+      'pytest-cov', 'ruff==0.15.21', 'yamllint==1.38.0'], { run, env, fsImpl: io });
+    inspectPython(root, { fsImpl: io, run, env });
+    const inventory = freshPython(root, privatePython, ['-I', '-m', 'pip', 'list', '--format=json'], { run, env, fsImpl: io });
+    JSON.parse(inventory);
+    io.writeFileSync(path.join(root, 'python-inventory.json'), inventory, { flag: 'wx', mode: 0o600 });
+    prepareBytecode(root, privatePython, { run, env, fsImpl: io });
+    // Only manifests/requirements and the exact Husky installer are copied, never origin .npmrc
+    // or node_modules. Native addon lifecycle runs; the existing installer honors HUSKY=0.
+    const npm = path.join(root, 'node/lib/node_modules/npm/bin/npm-cli.js');
+    run(node, [npm, 'ci', '--umask=077', '--include=dev'], { cwd: path.join(root, 'dependencies'), env: { ...env, HUSKY: '0' } });
+    run(node, [path.join(root, 'dependencies/node_modules/playwright/cli.js'), 'install', 'chromium'], { cwd: root, env });
+    const systems = resolveToolPaths(root, io);
+    const targets = { ...systems, node, npm: path.join(root, 'node/bin/npm'), npx: path.join(root, 'node/bin/npx'),
+      ruff: path.join(root, 'venv/bin/ruff') };
+    for (const [name, target] of Object.entries(targets)) io.symlinkSync(target, path.join(root, 'launchers', name));
+    for (const name of ['python', 'python3', 'yamllint']) {
+      io.writeFileSync(path.join(root, 'launchers', name), pythonLauncher(privatePython, name), { mode: 0o700 });
+    }
+  } finally {
+    io.rmSync(tmpDir, { recursive: true });
   }
 }
 
@@ -342,10 +352,19 @@ function parsePrepareArgs(args) {
   return options;
 }
 
+async function runExclusiveLifecycle(options) {
+  const release = require('./resource-readiness').acquireHeavyRunLease();
+  try {
+    return options.retire ? retireToolset() : await prepareToolset(options);
+  } finally {
+    release();
+  }
+}
+
 if (require.main === module) {
   Promise.resolve().then(() => { const options = parsePrepareArgs(process.argv.slice(2));
     if (options.help) { console.log(`Explicit isolated setup (downloads pinned tools and dependencies; Linux x64 glibc, CPython 3.14):\nnode scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/${ARCHIVE} [--shellcheck /absolute/path/binary] [--hadolint /absolute/path/binary]\nOptional binaries are admitted only when trusted system tools are absent. No global configuration changes.\n--retire retains the existing worktree-private toolset before explicit replacement; never repairs it in place.`); return { help: true }; }
-    return options.retire ? retireToolset() : prepareToolset(options); })
+    return runExclusiveLifecycle(options); })
     .then(result => { if (!result.help) console.log(result.retired ? `Retained retired toolset: ${result.retired}` : `Prepared private toolset: ${result.toolRoot}`); })
     .catch(error => { console.error(`Toolset preparation failed: ${error.message}`); process.exitCode = 1; });
 }

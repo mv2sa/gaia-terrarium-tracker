@@ -371,6 +371,14 @@ test('transport uses fixed exact-ID commands and confirms enqueue locally', asyn
   expect(calls[0].args).toContain(`--run-id=${id}`);
   expect(calls[2].args).toContain(`--dag-run=ci-all:${id}`);
   expect(calls.every(c => c.args.includes('local'))).toBe(true);
+  calls.length = 0;
+  expect(await transport.status(id)).toEqual({ ok: true });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ binary: '/dagu',
+    args: ['status', '--config', '/private/config', '--context', 'local', `--run-id=${id}`, '/private/ci-all.yaml'],
+    options: { cwd: '/private', env: { HOME: '/private', PATH: '/usr/bin:/bin', LANG: 'C', DAGU_HOME: '/private' } } });
+  await expect(transport.status('invalid')).rejects.toThrow('AE03_INVALID_ID');
+  expect(calls).toHaveLength(1);
 });
 
 test('fixed template has no schedule, retry or alternative command', () => {

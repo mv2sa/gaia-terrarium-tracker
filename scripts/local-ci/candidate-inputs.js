@@ -80,7 +80,7 @@ function sourceIdentity(cwd, recordSourceRead, observe = false) {
 }
 
 function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
-  toolchain, dependencies, metricsClock } = {}, readComparisonBase, observe = false) {
+  toolchain, dependencies, metricsClock, qualificationSlot } = {}, readComparisonBase, observe = false) {
   const captureMetrics = createCandidateCaptureMetrics({ clock: metricsClock });
   cwd = fs.realpathSync(cwd);
   const read = args => git(cwd, args, { noLazyFetch: observe });
@@ -139,9 +139,16 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
   const result = { ...finalSource, comparisonBase: finalComparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
     dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment,
       scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID })) };
+  const ordinary = qualificationSlot === undefined ? null : {
+    environmentDigest: result.environmentDigest, fingerprint: digest(JSON.stringify(result))
+  };
+  if (ordinary) {
+    const { slotPorts } = require('./ae05/slot-binding').readSlot(qualificationSlot);
+    result.environmentDigest = digest(JSON.stringify({ ordinary: ordinary.environmentDigest, ae05: slotPorts }));
+  }
   return { ...result, head: finalHead, fingerprint: digest(JSON.stringify(result)), environment,
     execution: tools?.execution, dependencyRoot: tools?.dependencyRoot, accounting: tools?.accounting,
-    captureMetrics: captureMetrics.snapshot(tools) };
+    captureMetrics: captureMetrics.snapshot(tools), ...(ordinary ? { ordinary } : {}) };
 }
 
 function captureCandidate(options = {}) {

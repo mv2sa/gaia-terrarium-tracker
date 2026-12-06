@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "AE-02 merged in #1138. AE-03 local adapter passed focused checks, disposable stock Dagu and independent review; no host activation."
-next: "Coordinate the exact implementation full gate; live activation and the one real Dagu dispatch remain separately held."
-updated: "2026-11-27"
+current: "AE-03 passed one live gate; AE-05 approved for off-slot capacity-two implementation and disposable verification. Live capacity remains one."
+next: "Review and gate the exact AE-05 candidate; reserve paired trials separately after runner, quota, and descendant custody are qualified."
+updated: "2026-12-05"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -18,8 +18,30 @@ imposing agent-specific workflow requirements on external contributors. The appr
 combines supported external worktrees, bounded validation admission, automatic continuation,
 truthful developer commands, and concise authoritative guidance.
 
-AE-01 is delivered. The Owner authorized **AE-02 source and disposable verification only** on
-2026-11-26. Live activation, actual queued validation, and AE-03–07 remain deferred.
+AE-01 is delivered. The 2026-11-26 authorization covered **AE-02 source and disposable
+verification only**; it initially deferred live activation and AE-03–07. Later decisions follow.
+
+## Live AE-03 proof and AE-05 implementation
+
+The capacity-one AE-03 run for PR #1177
+passed all 43 native commands in 72.93 minutes. Request `16f743f1…` produced native receipt
+`1c5c678f-10b3-412c-abed-6b82e1464d24`; the coordinator confirmed dispatcher, lease and scratch
+settlement. The candidate merged as `941619787414e149a8d8e54f661c9c352a5a24fe`.
+This proves the one-shot dispatch, not sustained enrollment or capacity two.
+
+The Owner approved the AE-05 qualification work; this phase owns only off-slot implementation and
+disposable checks. Keep the ordinary default at one. Pairing must use one runner: a run per host is
+not a same-host capacity test. Reported primary CI host headroom dropped from 20.5 GiB idle to
+6.9 GiB available RAM and zero free of 10 GiB swap in one gate. Do not admit overlap based on that
+observation. Measure comparable serial runs first, qualify actual disk quota and cgroup custody,
+and use a secondary runner host only if independently qualified under the same gates. No capacity change,
+system configuration change, source operation or deployment follows from the off-slot phase.
+
+For three matched comparisons, use two different reviewed, eligible workloads with the same slot
+assignments in serial and paired arms. Count only fresh, first-attempt gates, measured overlap,
+unchanged candidate and live base, clean resources and confirmed settlement. Each paired makespan
+must be at most 85% of the matched serial result. Keep the failed attempts visible and drain to
+capacity one. See the [AE-05 contract](../features/agent-validation-admission.md#ae-05-qualification-window).
 
 ## AE-03 standalone pilot (2026-11-27)
 
@@ -188,9 +210,9 @@ worktree root. OpenCode and OpenChamber remain official and unmodified; no OMOS 
 | AE-00 Contract and evidence plan | Complete | Interview decisions, evidence path, exclusions, ownership, and estimates frozen in this tracker. |
 | AE-01 External worktree and discovery hygiene | Complete in this delivery milestone; PR acceptance required | Private external root for future lanes; root-relative Jest test/module exclusions; real parent/lane discovery regression; corrected validation guidance. |
 | AE-02 Admission core | Probe verified; interim History approved | Private Git-common FIFO guard with stock Dagu dispatch, capacity one, two-hour waits, cancellation, bounded history, CLI/JSON status, and fixed probe. Exact-candidate gate and live use remain on hold. |
-| AE-03 Runner and candidate integration | Deferred; not authorized | Full gate/pre-push, Node coverage, and exclusive toolset lifecycle use one admission boundary without self-deadlock or candidate drift. |
+| AE-03 Runner and candidate integration | One live standalone gate passed | #1177 proved the standalone one-shot path only. Pre-push, coverage, and toolset enrollment remain deferred. |
 | AE-04 Continuation and recovery | Deferred; not authorized | OpenChamber wake, process-tree cancellation, conservative crash reconciliation, and one bounded contention retry. |
-| AE-05 Capacity-two qualification | Deferred; not authorized | Slot-specific scratch/ports, pressure guard, optional cgroups, three clean paired trials, and throughput evidence. |
+| AE-05 Capacity-two qualification | Off-slot implementation approved; live trial not admitted | Slot-specific scratch/ports, pressure guard, descendant settlement, and three clean matched comparisons. |
 | AE-06 Guidance and command ergonomics | Deferred; not authorized | Agent-invoked guidance check, verified source navigation, truthful aggregate lint, read-only doctor, and clarified path policy. |
 | AE-07 Integrated closeout | Deferred; not authorized | Independent security/architecture review, exact gate, continuation trial, capacity-one rollback, public-project handoff, and cleanup. |
 
