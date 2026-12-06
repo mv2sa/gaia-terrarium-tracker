@@ -8,7 +8,7 @@ const { snapshotEnvironment, runSnapshotProcess } = require('../scripts/local-ci
 
 jest.mock('@playwright/test', () => ({
   defineConfig: config => config, devices: { 'Desktop Chrome': {} }
-}), { virtual: true });
+}));
 
 test('slot maps are immutable, exact, distinct and avoid ordinary ports', () => {
   const one = portMapForSlot(1), two = portMapForSlot(2);
