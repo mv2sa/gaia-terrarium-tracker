@@ -4,9 +4,9 @@ description: "Default-off, install-wide visibility for unproven features."
 status: active
 availability: "current"
 availability_note: "Independent Keeper AI and Backup & Restore switches and the initial archive action alignment are source-merged in PR #1119."
-current: "Owner approved both synthetic UI previews for #1127 and #1128; independent source review and focused verification are complete."
-next: "Lead runs exact integrated CI and merges the reviewed #1127/#1128 source follow-up if green; no deployment is planned."
-updated: "2026-11-24"
+current: "Timelapse playback buffer (#1135) graduated to default saved-video playback; Experimental switch retired with rollback-safe disk ignore."
+next: "Qualify the graduated timelapse playback buffer candidate through exact full gate and independent review; keep #1135 open for mobile device checks."
+updated: "2026-12-05"
 ---
 
 # Project Experimental Features
@@ -805,3 +805,30 @@ could trigger buffering again. A native Firefox control reproduced late playback
 candidate and confirmed that the corrected player stays paused after media arrives. Focused tests
 also cover programmatic Reload at both zero and nonzero positions and delayed Pause notifications.
 These corrections do not change the approved visuals.
+
+## Timelapse playback buffer graduation to default (#1135, 2026-12-05)
+
+The Owner approved elevating the timelapse playback buffer from an experimental switch to the
+default saved-video player implementation with four explicit boundaries:
+
+- **Always-on default, no switch:** Normal Play buffers up to 3 continuous seconds ahead (or the
+  rest of a shorter clip) with a 7-second wait limit wherever the saved-video player is available
+  under existing role and Settings navigation rules (including an Owner viewing Demo Mode), without
+  querying `/api/experimental-features`. Existing Owner-only Settings visibility for Timelapse &
+  Capture is unchanged. Idle videos keep `preload="metadata"`. Zero-remaining positions
+  (`duration === 0` or `currentTime >= duration`) pass directly to native Play, and a pending
+  `Ready. Press Play again.` fallback clears if the panel is hidden or the source changes.
+- **Zero-footprint resting player UI:** The `Experimental` badge and permanent helper line are
+  removed. `#timelapse-playback-buffer-status` remains mounted as a polite live region
+  (`role="status"`, `aria-live="polite"`, `aria-atomic="true"`) with `.visually-hidden` while idle
+  and displays inline beneath player metadata only when active (`Buffering video…` or
+  `Ready. Press Play again.`), preserving resting card geometry and downstream visual baselines.
+- **Clean API retirement with rollback safety:** `timelapse_buffer` is removed from
+  `OPTIONAL_LEAVES` in `lib/services/experimental-features.js` and the frontend flag plane.
+  `GET /api/experimental-features` omits `timelapse_buffer`, `PUT /api/experimental-features`
+  returns `400 EXPERIMENTAL_FEATURES_INVALID`, and any leftover
+  `notes/auth/experimental-timelapse-buffer.json` file on disk is ignored untouched. During
+  mixed-version/rollback transitions, the frontend decoder discards a valid legacy
+  `timelapse_buffer` boolean/null response key without affecting unrelated switches while still
+  rejecting invalid types or unknown keys. `lib/authorization.js` is unchanged.
+- **Scope boundary:** Physical mobile-device timing acceptance remains separate; keep #1135 open.

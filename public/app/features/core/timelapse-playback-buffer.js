@@ -2,8 +2,8 @@ const BUFFER_SECONDS = 3;
 const BUFFER_TIMEOUT_MS = 7000;
 const END_TOLERANCE = 0.05;
 
-export function bindTimelapsePlaybackBuffer(video, status, enabled) {
-  if (!video) return { cancel() {}, sync() {}, resume() {}, destroy() {} };
+export function bindTimelapsePlaybackBuffer(video, status) {
+  if (!video) return { cancel() {}, resume() {}, destroy() {} };
   let operation = 0;
   let pending = false;
   let replay = null;
@@ -15,7 +15,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
   let source;
   const listeners = [];
   const observer = new MutationObserver(records => {
-    if ((pending || replay?.unsettled) && (records.some(record => record.target === video && record.attributeName === 'src') || !visible() || !enabled())) cancel();
+    if ((pending || replay?.unsettled || retryOnce) && (records.some(record => record.target === video && record.attributeName === 'src') || !visible())) cancel();
   });
 
   function visible() {
@@ -23,6 +23,12 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
     return video.isConnected && !document.hidden && !video.closest('[hidden]') &&
       (!pane || pane.classList.contains('active')) &&
       getComputedStyle(video).display !== 'none' && getComputedStyle(video).visibility !== 'hidden';
+  }
+
+  function setStatus(message = '') {
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle('visually-hidden', !message);
   }
 
   function clear(message = '', keepObserver = false) {
@@ -33,7 +39,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
       else video.setAttribute('preload', previousPreload);
     }
     pending = false;
-    if (status) status.textContent = message;
+    setStatus(message);
   }
 
   function retire(pauseReplay) {
@@ -49,7 +55,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
   function cancel() { retire(true); }
 
   function valid() {
-    return pending && enabled() && visible() && video.paused && !video.seeking && !video.error &&
+    return pending && visible() && video.paused && !video.seeking && !video.error &&
       video.getAttribute('src') === source && Boolean(source);
   }
 
@@ -57,8 +63,8 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
     const time = video.currentTime;
     if (!Number.isFinite(time)) return false;
     const remaining = Number.isFinite(video.duration) ? Math.max(0, video.duration - time) : BUFFER_SECONDS;
+    if (Number.isFinite(video.duration) && remaining <= END_TOLERANCE) return true;
     const required = Math.min(BUFFER_SECONDS, remaining);
-    if (required <= 0) return false;
     try {
       for (let i = 0; i < video.buffered.length; i++) {
         if (video.buffered.start(i) <= time && video.buffered.end(i) >= time + required - END_TOLERANCE) return true;
@@ -77,7 +83,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
     clear('', true);
     const settle = () => {
       if (replay !== attempt || current !== operation || !attempt.unsettled) return;
-      if (video.paused || !enabled() || !visible() || video.getAttribute('src') !== attempt.source) return cancel();
+      if (video.paused || !visible() || video.getAttribute('src') !== attempt.source) return cancel();
       attempt.unsettled = false;
       observer.disconnect();
       if (attempt.playEventSeen) replay = null;
@@ -85,11 +91,13 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
     const fallback = error => {
       if (replay !== attempt || current !== operation || !attempt.unsettled) return;
       replay = null;
-      observer.disconnect();
-      if (error?.name !== 'NotAllowedError' || !enabled() || !visible() ||
-          video.getAttribute('src') !== attempt.source) return;
+      if (error?.name !== 'NotAllowedError' || !visible() ||
+          video.getAttribute('src') !== attempt.source) {
+        observer.disconnect();
+        return;
+      }
       retryOnce = true;
-      if (status) status.textContent = 'Ready. Press Play again.';
+      setStatus('Ready. Press Play again.');
     };
     try {
       Promise.resolve(video.play()).then(settle, fallback);
@@ -116,6 +124,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
     }
   }
 
+  setStatus('');
   listen(video, 'play', () => {
     if (video.paused) return;
     if (resume) {
@@ -127,14 +136,14 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
       if (!replay.unsettled) replay = null;
       return;
     }
-    if (retryOnce) { retryOnce = false; if (status) status.textContent = ''; return; }
+    if (retryOnce) { retryOnce = false; observer.disconnect(); setStatus(''); return; }
     if (pending) { pauseForBuffer(); return; }
-    if (!enabled() || !visible() || video.seeking || video.error || !video.getAttribute('src') || buffered()) return;
+    if (!visible() || video.seeking || video.error || !video.getAttribute('src') || buffered()) return;
     cancel();
     source = video.getAttribute('src');
     previousPreload = video.getAttribute('preload');
     pending = true;
-    if (status) status.textContent = 'Buffering video…';
+    setStatus('Buffering video…');
     pauseForBuffer();
     video.preload = 'auto';
     observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'class'] });
@@ -149,7 +158,7 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
   listen(video, 'playing', () => {
     if (!replay?.unsettled) return;
     if (video.paused) return;
-    if (!enabled() || !visible() || video.getAttribute('src') !== replay.source) return cancel();
+    if (!visible() || video.getAttribute('src') !== replay.source) return cancel();
     replay.unsettled = false;
     observer.disconnect();
     if (replay.playEventSeen) replay = null;
@@ -164,7 +173,6 @@ export function bindTimelapsePlaybackBuffer(video, status, enabled) {
   listen(window, 'pagehide', cancel);
   return {
     cancel,
-    sync() { if (!enabled()) cancel(); },
     resume() {
       const token = { source: video.getAttribute('src') };
       resume = token;

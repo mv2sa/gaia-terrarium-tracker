@@ -1,7 +1,6 @@
 /* v8 ignore start -- Timelapse player DOM orchestration extracted from public/app.js; covered by focused Vitest and smoke tests. */
 import * as timelapse from './timelapse.js';
 import { bindTimelapsePlaybackBuffer } from './timelapse-playback-buffer.js';
-import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 
 let timelapsePlayerCard = null;
 let timelapsePlayer = null;
@@ -19,9 +18,10 @@ export function init(ctx) {
   linkWatchTimelapse = document.getElementById('link-watch-timelapse');
   linkDownloadTimelapse = document.getElementById('link-download-timelapse');
   timelapsePlayerMeta = document.getElementById('timelapse-player-meta');
-  playbackBuffer = bindTimelapsePlaybackBuffer(timelapsePlayer,
-    document.getElementById('timelapse-playback-buffer-status'),
-    () => experimentalFeatureEnabled(ctx, 'timelapse_buffer'));
+  playbackBuffer = bindTimelapsePlaybackBuffer(
+    timelapsePlayer,
+    document.getElementById('timelapse-playback-buffer-status')
+  );
   return ctx;
 }
 
@@ -117,10 +117,6 @@ function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, poster
   const title = document.getElementById('timelapse-player-title');
   if (title) title.textContent = 'Latest Timelapse';
   renderTimelapseCoverage(coverage, quality);
-}
-
-export function syncTimelapsePlaybackBuffer() {
-  playbackBuffer?.sync();
 }
 
 function reloadTimelapsePlayer() {

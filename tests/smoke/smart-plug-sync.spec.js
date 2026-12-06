@@ -29,7 +29,7 @@ async function mockHardware(page, initial = {}) {
       if (!enabled && mock.binding) return route.fulfill({ status: 409, json: { code: 'SMART_PLUG_SYNC_ACTIVE' } });
       mock.enabled = enabled;
     }
-    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, timelapse_buffer: false, smart_plug_sync: mock.enabled } } });
+    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, smart_plug_sync: mock.enabled } } });
   });
   const calls = [];
   await page.route(url => url.pathname.startsWith(API), async route => {

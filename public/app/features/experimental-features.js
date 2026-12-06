@@ -10,13 +10,12 @@ const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
   keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
   blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' },
-  timelapse_buffer: { id: 'experimental-timelapse-buffer', on: 'Buffers timelapse frames before playback.' },
   monitoring_incidents: { id: 'experimental-monitoring-incidents', on: 'Shows the shared inbox and monitoring controls.' },
   smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily fan schedule linking for a dedicated test bulb.' }
 };
 const LOCAL_OWNER_FLAGS = ['smart_plug_sync', 'monitoring_incidents'];
-const OPTIONAL_FLAGS = ['timelapse_buffer', ...LOCAL_OWNER_FLAGS];
-const UNKNOWN = { keeper_ai: null, blue_whale: null, timelapse_buffer: null };
+const RETIRED_FLAGS = new Set(['timelapse_buffer']);
+const UNKNOWN = { keeper_ai: null, blue_whale: null };
 const READ_ERROR = 'Couldn’t verify the saved setting. Reload to check.';
 const WRITE_ERROR = 'Couldn’t confirm the change. Reload to check.';
 const AUTHORITY_ERROR = 'Couldn’t verify the account or Demo Mode. Reload to check.';
@@ -68,10 +67,6 @@ function renderSurfaces(ctx, work) {
   const eligible = experimentalIdentityEligible(ctx);
   const keeper = experimentalFeatureEnabled(ctx, 'keeper_ai');
   const backup = experimentalFeatureEnabled(ctx, 'blue_whale');
-  const timelapseBuffer = experimentalFeatureEnabled(ctx, 'timelapse_buffer');
-  const bufferSurface = node(ctx, 'timelapse-playback-buffer');
-  if (bufferSurface) bufferSurface.hidden = !timelapseBuffer;
-  ctx.actions?.syncExperimentalTimelapsePlayback?.();
   const card = node(ctx, 'experimental-features-section');
   if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
   syncSmartPlugSync(ctx);
@@ -153,12 +148,12 @@ async function decode(response) {
   const features = payload?.features;
   if (!features || typeof features !== 'object' || Array.isArray(features)
       || Object.keys(payload).length !== 1
-      || Object.keys(features).some(key => !Object.hasOwn(ROWS, key))
+      || Object.keys(features).some(key => !Object.hasOwn(ROWS, key) && !RETIRED_FLAGS.has(key))
       || typeof features.keeper_ai !== 'boolean' || typeof features.blue_whale !== 'boolean'
-      || OPTIONAL_FLAGS.some(key => Object.hasOwn(features, key) && features[key] !== null && typeof features[key] !== 'boolean')) {
+      || [...LOCAL_OWNER_FLAGS, ...RETIRED_FLAGS].some(key => Object.hasOwn(features, key) && features[key] !== null && typeof features[key] !== 'boolean')) {
     throw new Error('Invalid experimental settings');
   }
-  return { ...features, timelapse_buffer: Object.hasOwn(features, 'timelapse_buffer') ? features.timelapse_buffer : false };
+  return Object.fromEntries(Object.entries(features).filter(([key]) => !RETIRED_FLAGS.has(key)));
 }
 
 async function probeIdentity(fetchImpl, signal) {
@@ -188,7 +183,7 @@ function closeKeeperScope(ctx) {
 function setReadError(s, message, kind = 'error') {
   const error = { message, kind };
   s.features = UNKNOWN;
-  s.errors = { keeper_ai: error, blue_whale: error, timelapse_buffer: error };
+  s.errors = { keeper_ai: error, blue_whale: error };
 }
 
 async function requestDecision(ctx, feature, enabled) {
@@ -214,7 +209,7 @@ async function requestDecision(ctx, feature, enabled) {
     s.features = UNKNOWN;
     s.authorityVerified = false;
     render(ctx);
-  } else if (OPTIONAL_FLAGS.includes(feature)) render(ctx);
+  } else if (LOCAL_OWNER_FLAGS.includes(feature)) render(ctx);
   else renderControls(ctx);
   let errorCopy = AUTHORITY_ERROR;
   try {
@@ -251,7 +246,7 @@ async function requestDecision(ctx, feature, enabled) {
     if (!current() || s.needsRefresh) return;
     if (feature && valueFor({ features }, feature) !== enabled) throw new Error('Save not confirmed');
     s.features = features;
-    s.errors = Object.fromEntries(OPTIONAL_FLAGS.filter(key => features[key] === null)
+    s.errors = Object.fromEntries(LOCAL_OWNER_FLAGS.filter(key => features[key] === null)
       .map(key => [key, { message: READ_ERROR, kind: 'error' }]));
   } catch {
     if (!current() || s.needsRefresh) return;

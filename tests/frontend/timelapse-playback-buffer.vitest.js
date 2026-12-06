@@ -1,13 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindTimelapsePlaybackBuffer } from '../../public/app/features/core/timelapse-playback-buffer.js';
-import { init, reloadTimelapsePlayer, syncTimelapsePlaybackBuffer, updateTimelapsePlayer } from '../../public/app/features/core/timelapse-player.js';
-import { experimentalFeatureEnabled } from '../../public/app/core/experimental-access.js';
+import { init, reloadTimelapsePlayer, updateTimelapsePlayer } from '../../public/app/features/core/timelapse-player.js';
 
-vi.mock('../../public/app/core/experimental-access.js', () => ({
-  experimentalFeatureEnabled: vi.fn(ctx => ctx?.allowed === true)
-}));
-
-let video, status, ranges, binding, play, paused, allowed;
+let video, status, ranges, binding, play, paused;
 function setRanges(value) { ranges = value; video.dispatchEvent(new Event('progress')); }
 function nativePlay() { paused = false; video.dispatchEvent(new Event('play')); }
 
@@ -15,12 +10,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = `<div class="tab-pane active"><div id="timelapse-player-card">
     <video id="timelapse-player" src="/video.mp4" preload="metadata"></video>
-    <span id="timelapse-playback-buffer-status"></span></div></div>`;
+    <p id="timelapse-playback-buffer-status" class="timelapse-playback-buffer-status visually-hidden" role="status"></p></div></div>`;
   video = document.getElementById('timelapse-player');
   status = document.getElementById('timelapse-playback-buffer-status');
   ranges = [];
   paused = true;
-  allowed = true;
   Object.defineProperties(video, {
     paused: { configurable: true, get: () => paused },
     readyState: { configurable: true, value: 1 },
@@ -33,7 +27,7 @@ beforeEach(() => {
   video.play = play;
   video.pause = vi.fn(() => { paused = true; video.dispatchEvent(new Event('pause')); });
   video.load = vi.fn();
-  binding = bindTimelapsePlaybackBuffer(video, status, () => allowed);
+  binding = bindTimelapsePlaybackBuffer(video, status);
 });
 afterEach(() => {
   binding?.destroy();
@@ -41,20 +35,19 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('experimental native buffered playback', () => {
-  it('leaves normal play untouched when disabled and does not eagerly preload', () => {
-    allowed = false;
+describe('default native buffered playback', () => {
+  it('does not eagerly preload before play and keeps idle status visually hidden', () => {
     expect(video.preload).toBe('metadata');
-    nativePlay();
-    expect(video.pause).not.toHaveBeenCalled();
-    expect(video.preload).toBe('metadata');
+    expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
   });
 
-  it('defers native play for one contiguous current range and ignores duplicate play', () => {
+  it('defers native play for one contiguous current range, shows live status, and ignores duplicate play', () => {
     nativePlay();
     expect(video.pause).toHaveBeenCalledTimes(1);
     expect(video.preload).toBe('auto');
     expect(status.textContent).toBe('Buffering video…');
+    expect(status.classList.contains('visually-hidden')).toBe(false);
     nativePlay();
     setRanges([[0, 5.5], [5.6, 12]]);
     expect(play).not.toHaveBeenCalled();
@@ -62,14 +55,30 @@ describe('experimental native buffered playback', () => {
     expect(play).toHaveBeenCalledTimes(1);
     expect(video.preload).toBe('metadata');
     expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
   });
 
-  it('passes through already buffered play and handles short remaining clips', () => {
+  it('passes through already buffered play, short remaining clips, and zero-remaining clips', () => {
     Object.defineProperty(video, 'duration', { configurable: true, value: 6 });
     ranges = [[4, 5.97]];
     nativePlay();
     expect(video.pause).not.toHaveBeenCalled();
     expect(play).not.toHaveBeenCalled();
+
+    paused = true;
+    ranges = [];
+    Object.defineProperty(video, 'duration', { configurable: true, value: 0 });
+    video.currentTime = 0;
+    nativePlay();
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(status.classList.contains('visually-hidden')).toBe(true);
+
+    paused = true;
+    Object.defineProperty(video, 'duration', { configurable: true, value: 20 });
+    video.currentTime = 20;
+    nativePlay();
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(status.classList.contains('visually-hidden')).toBe(true);
   });
 
   it('does not intercept a stale play event whose element is paused', () => {
@@ -84,11 +93,30 @@ describe('experimental native buffered playback', () => {
     await vi.advanceTimersByTimeAsync(7000);
     expect(play).toHaveBeenCalledTimes(1);
     expect(status.textContent).toBe('Ready. Press Play again.');
+    expect(status.classList.contains('visually-hidden')).toBe(false);
     expect(video.preload).toBe('metadata');
     nativePlay();
     expect(video.pause).toHaveBeenCalledTimes(1);
+    expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     nativePlay();
     expect(video.pause).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears a pending manual-retry prompt when the player panel is hidden', async () => {
+    play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+    nativePlay();
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(status.textContent).toBe('Ready. Press Play again.');
+    expect(status.classList.contains('visually-hidden')).toBe(false);
+    video.closest('.tab-pane').classList.remove('active');
+    await Promise.resolve();
+    expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
+    video.closest('.tab-pane').classList.add('active');
+    nativePlay();
+    expect(video.pause).toHaveBeenCalledTimes(2);
+    expect(status.textContent).toBe('Buffering video…');
   });
 
   it.each(['seeking', 'emptied', 'error'])('cancels on %s', event => {
@@ -97,9 +125,11 @@ describe('experimental native buffered playback', () => {
     vi.advanceTimersByTime(8000);
     expect(play).not.toHaveBeenCalled();
     expect(video.preload).toBe('metadata');
+    expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
   });
 
-  it('cancels source changes, tab visibility, pagehide and permission rollback', async () => {
+  it('cancels source changes, tab visibility, and pagehide', async () => {
     nativePlay();
     video.src = '/different.mp4';
     await Promise.resolve();
@@ -113,42 +143,38 @@ describe('experimental native buffered playback', () => {
     video.closest('.tab-pane').classList.add('active');
     nativePlay();
     window.dispatchEvent(new Event('pagehide'));
-    nativePlay();
-    allowed = false;
-    binding.sync();
     vi.advanceTimersByTime(8000);
     expect(play).not.toHaveBeenCalled();
+    expect(status.classList.contains('visually-hidden')).toBe(true);
   });
 
-  it('uses the shared permission helper, retains same-source polling and cancels reload or replacement', () => {
+  it('binds unconditionally without experimental flags, retains same-source polling, and cancels reload or replacement', () => {
     binding.destroy();
     binding = null;
-    const ctx = { allowed: true };
-    init(ctx);
+    init({ state: { demoModeActive: true } });
     updateTimelapsePlayer('/video.mp4', { size: 123 });
     nativePlay();
-    expect(experimentalFeatureEnabled).toHaveBeenCalledWith(ctx, 'timelapse_buffer');
+    expect(status.textContent).toBe('Buffering video…');
+    expect(status.classList.contains('visually-hidden')).toBe(false);
     updateTimelapsePlayer('/video.mp4', { size: 123 });
     setRanges([[5, 8]]);
     expect(play).toHaveBeenCalledTimes(1);
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     ranges = [];
     nativePlay();
     reloadTimelapsePlayer();
     vi.advanceTimersByTime(8000);
     expect(play).toHaveBeenCalledTimes(1);
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     nativePlay();
     updateTimelapsePlayer('/next.mp4', {});
     vi.advanceTimersByTime(8000);
     expect(play).toHaveBeenCalledTimes(1);
-    nativePlay();
-    ctx.allowed = false;
-    syncTimelapsePlaybackBuffer();
-    vi.advanceTimersByTime(8000);
-    expect(play).toHaveBeenCalledTimes(1);
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     init({});
   });
 
-  it.each(['off', 'hidden'])('cancels an unsettled owned replay on %s without stale fallback', async reason => {
+  it('cancels an unsettled owned replay when hidden without stale fallback', async () => {
     let reject;
     play.mockImplementation(() => {
       paused = false;
@@ -160,16 +186,17 @@ describe('experimental native buffered playback', () => {
     setRanges([[5, 8]]);
     await vi.advanceTimersByTimeAsync(0);
     expect(paused).toBe(false);
-    if (reason === 'off') { allowed = false; binding.sync(); }
-    else { video.closest('.tab-pane').hidden = true; await Promise.resolve(); }
+    video.closest('.tab-pane').hidden = true;
+    await Promise.resolve();
     expect(paused).toBe(true);
     reject(new DOMException('blocked', 'NotAllowedError'));
     await Promise.resolve();
     expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     expect(video.preload).toBe('metadata');
   });
 
-  it('does not rebuffer queued owned play or pause settled playback after rollback', async () => {
+  it('does not rebuffer queued owned play or pause settled playback', async () => {
     let resolve;
     play.mockImplementation(() => {
       paused = false;
@@ -183,8 +210,6 @@ describe('experimental native buffered playback', () => {
     expect(video.pause).toHaveBeenCalledTimes(1);
     resolve();
     await Promise.resolve();
-    allowed = false;
-    binding.sync();
     expect(video.pause).toHaveBeenCalledTimes(1);
     expect(paused).toBe(false);
   });
@@ -205,6 +230,7 @@ describe('experimental native buffered playback', () => {
     reject(new DOMException('interrupted', 'AbortError'));
     await Promise.resolve();
     expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     expect(paused).toBe(true);
   });
 
@@ -228,13 +254,14 @@ describe('experimental native buffered playback', () => {
     reject(new DOMException('interrupted', 'AbortError'));
     await Promise.resolve();
     expect(status.textContent).toBe('');
+    expect(status.classList.contains('visually-hidden')).toBe(true);
     expect(paused).toBe(false);
   });
 
   it.each([0, 5])('reload resumes an active unbuffered player at %is despite the native event order', async position => {
     binding.destroy();
     binding = null;
-    init({ allowed: true });
+    init({});
     video.currentTime = position;
     paused = false;
     let resolvePlay;

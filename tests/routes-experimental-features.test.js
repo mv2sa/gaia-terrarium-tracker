@@ -164,32 +164,47 @@ describe('routes/experimental-features', () => {
     }
   });
 
-  test('timelapse HTTP updates stay separate and malformed leaf fails closed', async () => {
+  test('retired timelapse_buffer is ignored on GET, rejected on PUT, and optional leaf errors stay isolated', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'experimental-timelapse-route-'));
     try {
       const notesDir = path.join(root, 'notes');
       const directory = path.join(notesDir, 'auth');
       const oldFile = path.join(directory, 'experimental-features.json');
-      const leaf = path.join(directory, 'experimental-timelapse-buffer.json');
+      const retiredLeaf = path.join(directory, 'experimental-timelapse-buffer.json');
+      const monitoringLeaf = path.join(directory, 'experimental-monitoring-incidents.json');
       fs.mkdirSync(directory, { recursive: true });
       fs.writeFileSync(oldFile, '{"enabled":true}\n');
-      const app = appFor(createExperimentalFeaturesService({ fs, path, notesDir }));
+      fs.writeFileSync(retiredLeaf, '{"enabled":true}\n');
+      const app = appFor(createExperimentalFeaturesService({ fs, path, notesDir }), undefined, {
+        authorizeBuzz: () => true,
+        withBuzzFlagMutation: (_enabled, save) => save()
+      });
       expect((await request(app).get('/api/experimental-features')).body)
         .toEqual({ features: { keeper_ai: true, blue_whale: true } });
-      const on = await request(app).put('/api/experimental-features')
+      const retiredWrite = await request(app).put('/api/experimental-features')
         .send({ feature: 'timelapse_buffer', enabled: true });
+      expect(retiredWrite.status).toBe(400);
+      expect(retiredWrite.body.code).toBe(INPUT_INVALID);
+      expect(fs.readFileSync(retiredLeaf, 'utf8')).toBe('{"enabled":true}\n');
+      expect(fs.readFileSync(oldFile, 'utf8')).toBe('{"enabled":true}\n');
+      fs.writeFileSync(retiredLeaf, '{bad');
+      expect((await request(app).get('/api/experimental-features')).body)
+        .toEqual({ features: { keeper_ai: true, blue_whale: true } });
+      expect(fs.readFileSync(retiredLeaf, 'utf8')).toBe('{bad');
+      const on = await request(app).put('/api/experimental-features')
+        .send({ feature: 'monitoring_incidents', enabled: true });
       expect(on.status).toBe(200);
-      expect(on.body.features.timelapse_buffer).toBe(true);
+      expect(on.body.features.monitoring_incidents).toBe(true);
       expect(fs.readFileSync(oldFile, 'utf8')).toBe('{"enabled":true}\n');
       const off = await request(app).put('/api/experimental-features')
-        .send({ feature: 'timelapse_buffer', enabled: false });
+        .send({ feature: 'monitoring_incidents', enabled: false });
       expect(off.body).toEqual({ features: { keeper_ai: true, blue_whale: true } });
-      fs.writeFileSync(leaf, '{"enabled":1}');
+      fs.writeFileSync(monitoringLeaf, '{"enabled":1}');
       expect((await request(app).get('/api/experimental-features')).body.features)
-        .toEqual({ keeper_ai: true, blue_whale: true, timelapse_buffer: null });
+        .toEqual({ keeper_ai: true, blue_whale: true, monitoring_incidents: null });
       expect((await request(app).put('/api/experimental-features')
-        .send({ feature: 'timelapse_buffer', enabled: true })).status).toBe(500);
-      expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":1}');
+        .send({ feature: 'monitoring_incidents', enabled: true })).status).toBe(500);
+      expect(fs.readFileSync(monitoringLeaf, 'utf8')).toBe('{"enabled":1}');
       expect(fs.readFileSync(oldFile, 'utf8')).toBe('{"enabled":true}\n');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

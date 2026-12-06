@@ -86,19 +86,26 @@ never retries them as unrestricted selections.
 
 ## Saved-video playback — #1135
 
-**Timelapse playback buffer** is a single, default-off, installation-wide switch that only the Owner
-can change in **Settings → Setup & Hardware → Experimental features**. There is no separate play
-button or per-enclosure preference. When the saved-video player is eligible and the setting is
-confirmed On, using its native Play control aims to buffer 3 continuous seconds ahead from the
-current position (or the rest of a shorter video), waiting at most 7 seconds before continuing when
-possible. If the hold cannot be used, fall back to native playback. The extra wait does not guarantee
-uninterrupted playback. Off or unverified settings leave native playback unchanged.
+Saved-video playback buffering is the default implementation on the timelapse player wherever the
+saved-video player is available under existing role and Settings navigation rules (including an
+Owner viewing Demo Mode, without querying `/api/experimental-features`), with no experimental
+switch, separate play button, or per-enclosure preference. Existing Owner-only Settings visibility
+for Timelapse & Capture is unchanged. Idle videos keep `preload="metadata"` so opening Settings
+does not eagerly download video bytes. When a user triggers the native Play control on unbuffered
+playback, the player aims to buffer 3 continuous seconds ahead from the current position (or the
+rest of a shorter clip), waiting at most 7 seconds before continuing when possible.
+Already-buffered playback and zero-remaining-duration positions pass straight through. If deferred
+playback cannot start (`NotAllowedError`), the player falls back cleanly to native Play
+(`Ready. Press Play again.`), clearing that prompt if the player panel is hidden or the source
+changes. The extra wait does not guarantee uninterrupted playback.
 
-A compact **Experimental** badge and inline, polite status appear by the enabled player without
-covering the video or its controls. The playback hold uses the current source without resetting or
-replacing it. Source changes clear pending playback and its status. Open, Download, Reload, source
-coverage, the Generate-only primary action, encoding and image quality, and the live camera are
-unchanged.
+A mounted, polite live status (`role="status"`, `aria-live="polite"`, `aria-atomic="true"`) stays
+visually hidden while idle (reserving no resting layout space) and appears inline beneath the
+player metadata while active without covering the video or its controls. The hold uses the current
+source without resetting or replacing it. Source changes, Reload, seeking, errors, tab hiding, and
+`pagehide` clear pending playback and restore `preload="metadata"`. Programmatic Reload resumes
+active playback without re-buffering. Open, Download, speed controls, source coverage, the
+Generate-only primary action, encoding and image quality, and the live camera are unchanged.
 
 ## Selection contract
 

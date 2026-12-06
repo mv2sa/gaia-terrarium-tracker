@@ -48,7 +48,7 @@ async function install(page, started = false) {
       if (!enabled) snapshot.monitoring = false;
     }
     return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, smart_plug_sync: false,
-      timelapse_buffer: false, monitoring_incidents: flag } } });
+      monitoring_incidents: flag } } });
   });
   const writes = [];
   await page.route(url => url.pathname.startsWith('/api/buzz'), async route => {

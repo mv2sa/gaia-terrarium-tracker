@@ -1,7 +1,14 @@
 const { test, expect } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { preserveCaptureOrigin } = require('./style-guide-capture');
 
-for (const [viewport, width, height] of [['desktop', 1280, 900], ['phone', 390, 844]]) {
+// Fractional document origins measured from live base ed8dc74b (in 1/64 px).
+const viewports = [
+  ['desktop', 1280, 900, 19],
+  ['phone', 390, 844, 35]
+];
+
+for (const [viewport, width, height, phase] of viewports) {
   test(`monitoring incident evidence at ${viewport} width`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -30,6 +37,11 @@ for (const [viewport, width, height] of [['desktop', 1280, 900], ['phone', 390, 
     expect(previewBody.y, 'Preview body sits below title').toBeGreaterThan(previewTitle.y + previewTitle.height);
     if (viewport === 'desktop') expect(toggle.width).toBeLessThan(body.width * 0.75);
     else expect(Math.abs(toggle.width - body.width)).toBeLessThanOrEqual(2);
-    await expectVisualComparison(section, 'visual:monitoring-incidents:queue', `buzz-${viewport}.png`, { animations: 'disabled' });
+    const capture = await preserveCaptureOrigin(section, phase / 64, { flowStart: section.locator('..') });
+    try {
+      await expectVisualComparison(section, 'visual:monitoring-incidents:queue', `buzz-${viewport}.png`, { animations: 'disabled' });
+    } finally {
+      await capture.restore();
+    }
   });
 }

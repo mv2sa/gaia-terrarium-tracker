@@ -112,7 +112,7 @@ async function stabilizeCaptureOrigin(subject, phase, guideOnly = false) {
     if (!guideOnly && !root.closest('#timelapse-settings-section')) throw new Error('App capture positioning is Timelapse only.');
     let preceding = root.previousElementSibling;
     let siblingSteps = 1;
-    while (preceding && !preceding.getClientRects().length) {
+    while (preceding && (!preceding.getClientRects().length || ['absolute', 'fixed'].includes(getComputedStyle(preceding).position))) {
       preceding = preceding.previousElementSibling;
       siblingSteps++;
     }

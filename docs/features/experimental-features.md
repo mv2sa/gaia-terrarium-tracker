@@ -13,15 +13,18 @@ verification and deployment. The initial implementation is not authority to chan
   **Backup & Restore** (`blue_whale`) controls all Backup & Restore entry points,
   including destination controls and protected archived-resident export/restore. It does not
   control Blue Whale offline tooling or operational holds.
-- **Timelapse playback buffer** (`timelapse_buffer`) makes normal Play buffer briefly before
-  starting a saved video. It adds no separate player button, does not prefetch on enable, and
-  does not affect the live camera. See the [player contract](timelapse-media-quality.md#saved-video-playback--1135).
 - **Monitoring incidents** (`monitoring_incidents`) reveals the [shared incident inbox](buzz-monitoring-incidents.md)
   to signed-in Keepers and Owners. The Owner starts monitoring separately. Hiding the feature pauses
   checks and browser delivery and preserves history and installation-wide mutes.
 - **Smart Plug Sync** (`smart_plug_sync`) reveals the Owner-only [Babylon bench pilot](smart-plug-sync.md).
   Showing it does not pair a plug or switch a load. An existing or stop-pending link must be
   stopped and verified before the Owner can hide this feature.
+- **Timelapse playback buffer** (`timelapse_buffer`) graduated from experimental to the default
+  [saved-video player implementation](timelapse-media-quality.md#saved-video-playback--1135) and no
+  longer appears in Experimental features. Any pre-existing `experimental-timelapse-buffer.json`
+  file on disk is ignored untouched for rollback safety; during mixed-version/rollback transitions,
+  the browser decoder discards a valid legacy `timelapse_buffer` boolean/null key at the response
+  boundary without exposing flag state or blocking unrelated experimental switches.
 - Missing state defaults all features off. Unknown or unreadable decisions fail closed for new actions;
   do not reveal controls before the authoritative decision arrives. Eligible surfaces retain an
   accessible **Experimental** marker, subject to existing role, capability and Demo Mode rules.
@@ -49,7 +52,7 @@ may wrap onto separate lines when needed, without splitting the marker or reduci
 
 `GET /api/experimental-features` returns
 `{ "features": { "keeper_ai": false, "blue_whale": false } }` with the current booleans.
-Optional keys `timelapse_buffer`, `smart_plug_sync` and `monitoring_incidents` appear when enabled
+Optional keys `smart_plug_sync` and `monitoring_incidents` appear when enabled
 (`true`) or unreadable (`null`). An omitted optional key means Off, including on an older server. Under
 the existing authorization model, Keepers and Owners can read it. Owner-only
 `PUT /api/experimental-features` accepts exactly a known `feature` ID and a boolean `enabled`.

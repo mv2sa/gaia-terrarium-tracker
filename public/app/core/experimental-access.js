@@ -16,7 +16,7 @@ function isDemo(ctx) {
 
 export function experimentalFeatureEnabled(ctx, feature) {
   const decision = state(ctx);
-  return (feature === 'keeper_ai' || feature === 'blue_whale' || feature === 'timelapse_buffer'
+  return (feature === 'keeper_ai' || feature === 'blue_whale'
     || (feature === 'monitoring_incidents' && experimentalSignedIn(ctx) && experimentalRecoveryAuthorityVerified(ctx))
     || (feature === 'smart_plug_sync' && experimentalLocalOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx)))
     && decision?.features?.[feature] === true && experimentalIdentityEligible(ctx)

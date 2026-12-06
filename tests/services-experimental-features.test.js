@@ -80,30 +80,31 @@ describe('experimental-features service', () => {
     });
   });
 
-  test('timelapse uses a private separate leaf and preserves the rollback codec', () => {
+  test('retired timelapse_buffer leaf is ignored untouched on disk and rejected on write', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const legacy = '{"enabled":true}\n';
     fs.writeFileSync(file, legacy);
     const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
     const service = createExperimentalFeaturesService({ fs, path, notesDir });
-    expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
-    expect(service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true })).toEqual({
-      features: { keeper_ai: true, blue_whale: true, timelapse_buffer: true }
-    });
-    expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
-    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":true}\n');
-    expect(fs.statSync(leaf).mode & 0o777).toBe(0o600);
-    expect(service.readExperimentalFeatures().features.timelapse_buffer).toBe(true);
-    service.writeExperimentalFeatures({ feature: 'blue_whale', enabled: false });
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+    for (const bytes of ['{"enabled":true}\n', '{"enabled":false}\n', '{bad']) {
+      fs.writeFileSync(leaf, bytes);
+      expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
+      expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+        .toThrow(expect.objectContaining({ code: INPUT_INVALID }));
+      expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: false }))
+        .toThrow(expect.objectContaining({ code: INPUT_INVALID }));
+      expect(fs.readFileSync(leaf, 'utf8')).toBe(bytes);
+    }
+    const wrappedFs = { ...fs, readFileSync: (target, ...args) => {
+      if (target === leaf) throw Object.assign(new Error('private'), { code: 'EACCES' });
+      return fs.readFileSync(target, ...args);
+    } };
+    const wrappedService = createExperimentalFeaturesService({ fs: wrappedFs, path, notesDir });
+    expect(wrappedService.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
+    expect(wrappedService.writeExperimentalFeatures({ feature: 'blue_whale', enabled: false })).toEqual({
       features: { keeper_ai: true, blue_whale: false }
     });
-    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":true}\n');
-    expect(service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: false })).toEqual({
-      features: { keeper_ai: true, blue_whale: false }
-    });
-    expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":false}\n');
-    expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: false } });
+    expect(fs.readFileSync(leaf, 'utf8')).toBe('{bad');
   });
 
   test('monitoring has its own protected switch and a malformed decision stays closed', () => {
@@ -127,52 +128,52 @@ describe('experimental-features service', () => {
     const service = createExperimentalFeaturesService({ fs, path, notesDir });
     const write = (feature, enabled) => service.writeExperimentalFeatures({ feature, enabled });
     expect(service.readExperimentalFeatures()).toEqual({ features: { keeper_ai: true, blue_whale: true } });
-    expect(write('timelapse_buffer', true).features.smart_plug_sync).toBeUndefined();
+    expect(write('monitoring_incidents', true).features.smart_plug_sync).toBeUndefined();
     expect(write('smart_plug_sync', true)).toEqual({
-      features: { keeper_ai: true, blue_whale: true, timelapse_buffer: true, smart_plug_sync: true }
+      features: { keeper_ai: true, blue_whale: true, monitoring_incidents: true, smart_plug_sync: true }
     });
     expect(fs.readFileSync(file, 'utf8')).toBe('{"enabled":true}\n');
     expect(fs.statSync(leaf).mode & 0o777).toBe(0o600);
     expect(write('smart_plug_sync', false).features.smart_plug_sync).toBeUndefined();
     fs.writeFileSync(leaf, '{"enabled":"yes"}\n');
     expect(write('blue_whale', false).features).toEqual({
-      keeper_ai: true, blue_whale: false, timelapse_buffer: true, smart_plug_sync: null
+      keeper_ai: true, blue_whale: false, monitoring_incidents: true, smart_plug_sync: null
     });
     expect(() => write('smart_plug_sync', true)).toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
     expect(fs.readFileSync(leaf, 'utf8')).toBe('{"enabled":"yes"}\n');
   });
 
   test.each(['{bad', '{}', '{"enabled":true,"extra":1}', '{"enabled":"true"}', 'null'])
-  ('malformed timelapse leaf %s is isolated and cannot be overwritten', bytes => {
+  ('malformed optional leaf %s is isolated and cannot be overwritten', bytes => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
+    const leaf = path.join(path.dirname(file), 'experimental-monitoring-incidents.json');
     fs.writeFileSync(leaf, bytes);
     const service = createExperimentalFeaturesService({ fs, path, notesDir });
     expect(service.readExperimentalFeatures()).toEqual({
-      features: { keeper_ai: false, blue_whale: false, timelapse_buffer: null }
+      features: { keeper_ai: false, blue_whale: false, monitoring_incidents: null }
     });
-    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+    expect(() => service.writeExperimentalFeatures({ feature: 'monitoring_incidents', enabled: true }))
       .toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
     expect(service.writeExperimentalFeatures({ feature: 'keeper_ai', enabled: true })).toEqual({
-      features: { keeper_ai: true, blue_whale: false, timelapse_buffer: null }
+      features: { keeper_ai: true, blue_whale: false, monitoring_incidents: null }
     });
     expect(fs.readFileSync(leaf, 'utf8')).toBe(bytes);
   });
 
-  test('unreadable timelapse leaf is isolated and old corrupt state is never overwritten', () => {
-    const leaf = path.join(path.dirname(file), 'experimental-timelapse-buffer.json');
+  test('unreadable optional leaf is isolated and old corrupt state is never overwritten', () => {
+    const leaf = path.join(path.dirname(file), 'experimental-monitoring-incidents.json');
     const wrappedFs = { ...fs, readFileSync: (target, ...args) => {
       if (target === leaf) throw Object.assign(new Error('private'), { code: 'EACCES' });
       return fs.readFileSync(target, ...args);
     } };
     const service = createExperimentalFeaturesService({ fs: wrappedFs, path, notesDir });
-    expect(service.readExperimentalFeatures().features.timelapse_buffer).toBeNull();
-    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+    expect(service.readExperimentalFeatures().features.monitoring_incidents).toBeNull();
+    expect(() => service.writeExperimentalFeatures({ feature: 'monitoring_incidents', enabled: true }))
       .toThrow(expect.objectContaining({ code: STATE_UNREADABLE }));
     expect(service.writeExperimentalFeatures({ feature: 'blue_whale', enabled: true }).features)
-      .toEqual({ keeper_ai: false, blue_whale: true, timelapse_buffer: null });
+      .toEqual({ keeper_ai: false, blue_whale: true, monitoring_incidents: null });
     fs.writeFileSync(file, '{bad');
-    expect(() => service.writeExperimentalFeatures({ feature: 'timelapse_buffer', enabled: true }))
+    expect(() => service.writeExperimentalFeatures({ feature: 'monitoring_incidents', enabled: true }))
       .toThrow(expect.objectContaining({ code: STATE_MALFORMED }));
     expect(fs.readFileSync(file, 'utf8')).toBe('{bad');
   });
