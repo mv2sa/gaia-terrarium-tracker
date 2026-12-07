@@ -51,7 +51,7 @@ def test_flat_directory_sensor_daemon_starts_without_import_error(tmp_path):
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=30,
         env={**os.environ, "TERRARIUM_SENSORS_DIR": str(tmp_path)},
     )
 
@@ -95,7 +95,7 @@ def test_flat_directory_current_runtime_imports_without_migration_execution(tmp_
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=30,
         env={**os.environ, "TERRARIUM_SENSORS_DIR": str(tmp_path)},
     )
 

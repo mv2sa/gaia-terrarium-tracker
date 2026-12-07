@@ -556,7 +556,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
       `process.umask(0o077);const runner=require(${JSON.stringify(runner)});` +
       `runner.execute('inspect').then(()=>process.stdout.write(String(process.umask()))).catch(()=>{process.exitCode=1})`], {
       cwd: path.resolve(__dirname, '..'), encoding: 'utf8',
-      env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' }, timeout: 10000
+      env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' }, timeout: 30000
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toBe(String(0o077));

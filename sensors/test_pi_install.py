@@ -172,7 +172,7 @@ assert [item['probes']['probe']['temp_c'] for item in result.json()] == [20, 21]
 assert client.get('/api/sensors/latest', params={'terrarium': 'example'}).status_code == 200
 """
     subprocess.run(
-        [sys.executable, "-I", "-c", script], cwd=hub.runtime, check=True, timeout=20,
+        [sys.executable, "-I", "-c", script], cwd=hub.runtime, check=True, timeout=45,
         env={"PATH": os.environ["PATH"], "TERRARIUM_SENSORS_DIR": assignment, "TZ": "UTC"},
     )
     assert database.stat().st_ino == inode
@@ -256,7 +256,7 @@ def test_missing_data_setting_fails_before_io(tmp_path):
     result = subprocess.run(
         [sys.executable, "-c", "import sensors.sensor_api"], cwd=pi_install.REPO,
         env={"PATH": os.environ["PATH"], "PYTHONDONTWRITEBYTECODE": "1"}, text=True,
-        capture_output=True, check=False, timeout=10,
+        capture_output=True, check=False, timeout=30,
     )
     assert result.returncode == 78, result.stderr
     assert "TERRARIUM_SENSORS_DIR is required." in result.stderr

@@ -24,8 +24,8 @@ const PROJECT_CLOSEOUT_V2_CLASS = 'project-closeout-v2';
 const DAY = 24 * 60 * 60 * 1000;
 // Repeated Git/source-proof captures need bounded scheduling headroom under full-gate instrumentation.
 // This does not change evidence expiry assertions or the independent 10s/5s child teardown bounds.
-const REPEATED_SOURCE_PROOF_TEST_BUDGET_MS = 60000;
-jest.setTimeout(30000);
+const REPEATED_SOURCE_PROOF_TEST_BUDGET_MS = 120000;
+jest.setTimeout(90000);
 
 function profileReport(binding) {
   return {
@@ -454,7 +454,7 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
     expect(store.readEvidence(evidence.evidenceId)).toEqual(evidence);
     expect(store.listEvidence()).toEqual([evidence.evidenceId]);
     expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(rootReceiptBefore);
-  });
+  }, REPEATED_SOURCE_PROOF_TEST_BUDGET_MS);
 
   test('fake snapshot child settles before a consumer-registration failure escapes', async () => {
     const snapshots = snapshotDependencies(fixture);

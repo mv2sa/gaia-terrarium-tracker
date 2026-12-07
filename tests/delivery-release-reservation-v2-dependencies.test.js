@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { makeFixture } = require('./helpers/release-reservation-v2-fixture');
+const { makeFixture, pinnedSourceTree } = require('./helpers/release-reservation-v2-fixture');
 const { PRODUCTION_ROOTS, FIXED_CHILD_ROOTS, PROFILE_TOKENS, deriveReservationCheckerClosure,
   sameReservationCheckerClosure, createReservationCheckerReadScope, canonicalJsonString } = require('../scripts/delivery/release-reservation-v2-dependencies');
 const { RELEASE_TEST_FILES } = require('../scripts/local-ci/admin-profile');
@@ -346,9 +346,8 @@ describe('inactive release-reservation-v2 dependency qualification closure', () 
   });
 
   test('fixture index reads allocate the observed size plus one growth sentinel and preserve source bytes', () => {
-    const index = require('child_process').execFileSync('/usr/bin/git',
-      ['rev-parse', '--path-format=absolute', '--git-path', 'index'],
-      { cwd: process.cwd(), encoding: 'utf8' }).trim();
+    fixture = makeFixture();
+    const index = fixture.git(['rev-parse', '--path-format=absolute', '--git-path', 'index']);
     const before = fs.readFileSync(index);
     const size = fs.lstatSync(index).size;
     const allocate = Buffer.alloc;
@@ -357,7 +356,7 @@ describe('inactive release-reservation-v2 dependency qualification closure', () 
       allocations.push(args[0]);
       return allocate(...args);
     });
-    try { fixture = makeFixture(); }
+    try { pinnedSourceTree(fixture.makeGit(), { cwd: fs.realpathSync(fixture.cwd) }); }
     finally { spy.mockRestore(); }
     expect(allocations.filter(length => length === size + 1)).toHaveLength(2);
     expect(allocations).not.toContain(64 * 1024 * 1024 + 1);

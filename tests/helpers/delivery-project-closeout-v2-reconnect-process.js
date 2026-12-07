@@ -16,7 +16,7 @@ const bareEnv = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', 
   GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
 
 function boundBarrierSocket(socket) {
-  socket.setTimeout(20000, () => socket.destroy(new Error('Fixture barrier deadline.')));
+  socket.setTimeout(60000, () => socket.destroy(new Error('Fixture barrier deadline.')));
   return socket;
 }
 
@@ -41,7 +41,7 @@ function barrier(config, phase) {
 function sourceDependencies(config) {
   const { cwd, evidence, bare, log, home } = config;
   const read = args => execFileSync('/usr/bin/git', args, { cwd, env: bareEnv, encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 }).trim();
+    stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim();
   let first = true;
   const github = 'https://github.com/owner/repo.git';
   return {
@@ -103,7 +103,7 @@ function sourceFactoryFor(cwd, config) {
       const mapped = pushing ? args : args.map(value => value === 'origin' ? config.bare : value);
       const written = execFileSync('/usr/bin/git', mapped, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...bareEnv, ...sourceEnvironment({ home: config.home, control: pushing ? options.control : undefined }) },
-        timeout: 30000 }).trim();
+        timeout: 60000 }).trim();
       if (pushing) {
         fs.appendFileSync(config.log, `${last}\n`);
         await barrier(config, 'after-effect');

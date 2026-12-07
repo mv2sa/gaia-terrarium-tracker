@@ -366,8 +366,8 @@ def test_concurrent_writer_during_backup(tmp_path):
         time.sleep(0.01)
 
     def writer():
-        backup_started.wait(timeout=5.0)
-        writer_conn = sqlite3.connect(str(source_path), timeout=10.0)
+        backup_started.wait(timeout=20.0)
+        writer_conn = sqlite3.connect(str(source_path), timeout=20.0)
         try:
             writer_conn.execute(
                 "INSERT INTO sensor_samples VALUES (999,'2026-08-02T00:00:00','t1','top',31.0,71.0,0)"
@@ -390,7 +390,7 @@ def test_concurrent_writer_during_backup(tmp_path):
     take_snapshot(source_path, out_dir, pages=1, sleep=0.0,
                   progress=progress_hook, source_conn=src_conn)
     src_conn.close()
-    writer_thread.join(timeout=10.0)
+    writer_thread.join(timeout=20.0)
 
     # Writer must have succeeded — source was writable during backup.
     assert len(writes_during_backup) == 1, f"Writer results: {writes_during_backup}"

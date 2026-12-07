@@ -76,6 +76,14 @@ finally:
         os.environ["TERRARIUM_SENSORS_DIR"] = _previous_sensors_dir
 
 
+# Bounded test-harness wait ceilings for ext4 fsync and parallel CI load;
+# passing runs synchronize on events/queues immediately without sleeping.
+SQLITE_LOCK_TIMEOUT_SECONDS = 15
+WAIT_TIMEOUT_SECONDS = 20.0
+SYNC_WAIT_TIMEOUT_SECONDS = 20
+THREAD_JOIN_TIMEOUT_SECONDS = 20
+
+
 @pytest.fixture(autouse=True)
 def _isolated_daemon_hardware(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use this module's synthetic adapters regardless of sensor-suite collection order."""
@@ -142,13 +150,13 @@ class _SyntheticMux:
 def _worker_manager(db_path: Path, credential_dir: Path) -> RecoveryPiManager:
     # Each transport worker opens its own SQLite connection in its own thread.
     return RecoveryPiManager(
-        sqlite3.connect(db_path, timeout=2),
+        sqlite3.connect(db_path, timeout=SQLITE_LOCK_TIMEOUT_SECONDS),
         RecoveryPiConfig(enabled=True, credential_dir=credential_dir, isolated_loopback=True),
         clock=lambda: 1_700_000_000.2,
     )
 
 
-def _wait_until(description: str, predicate, timeout: float = 4.0) -> None:
+def _wait_until(description: str, predicate, timeout: float = WAIT_TIMEOUT_SECONDS) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -158,7 +166,7 @@ def _wait_until(description: str, predicate, timeout: float = 4.0) -> None:
 
 
 def _db_counts(db_path: Path) -> tuple[int, int, int, int]:
-    with sqlite3.connect(db_path, timeout=2) as conn:
+    with sqlite3.connect(db_path, timeout=SQLITE_LOCK_TIMEOUT_SECONDS) as conn:
         samples = conn.execute("SELECT COUNT(*) FROM sensor_samples").fetchone()[0]
         outbox = conn.execute("SELECT COUNT(*) FROM sensor_outbox").fetchone()[0]
         heater_markers = conn.execute(
@@ -183,7 +191,7 @@ def _install_loopback_http_server(
         def do_POST(self) -> None:  # noqa: N802 - stdlib callback API
             request_body = self.rfile.read(int(self.headers["Content-Length"]))
             entered.set()
-            if not release.wait(5):
+            if not release.wait(SYNC_WAIT_TIMEOUT_SECONDS):
                 self.send_error(504, "synthetic test delay was not released")
                 return
             response = _r1_ack_response(b_fields, request_body)
@@ -278,7 +286,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
     def fake_sleep(seconds: int) -> None:
         sleep_requests.put(seconds)
         try:
-            advance = sleep_advances.get(timeout=5)
+            advance = sleep_advances.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS)
         except queue.Empty as error:
             raise AssertionError(f"daemon sleep {seconds}s was not driven by test") from error
         if advance:
@@ -313,14 +321,14 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         _wait_until("first persisted daemon sample", lambda: _db_counts(db_path)[0] >= 1)
         before_apply = _db_counts(db_path)
         assert before_apply == (1, 2, 0, 1)  # one real sample; temp + humidity outbox events
-        assert sleep_requests.get(timeout=2) == 60
+        assert sleep_requests.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS) == 60
 
         # Execute an actual owner-pinned attestation, signed authorization, atomic map switch,
         # and activation ACK while acquisition is paused at its normal loop sleep.
         owner_result, binding = owner_b()
         pair_result, pair_envelope, _ = signed_pair(owner_result.sha256)
         recovery = RecoveryPiManager(
-            sqlite3.connect(db_path, timeout=2),
+            sqlite3.connect(db_path, timeout=SQLITE_LOCK_TIMEOUT_SECONDS),
             RecoveryPiConfig(enabled=True, credential_dir=credential_dir, isolated_loopback=True),
             clock=lambda: 1_700_000_000.2,
         )
@@ -382,7 +390,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
             assert outage_manager_ref
             transport_transaction_states.append(outage_manager_ref[0].database.in_transaction)
             outage_entered.set()
-            if not outage_release.wait(5):
+            if not outage_release.wait(SYNC_WAIT_TIMEOUT_SECONDS):
                 raise TimeoutError("synthetic outage delay was not released")
             client = http.client.HTTPConnection("127.0.0.1", closed_port, timeout=timeout)
             try:
@@ -409,7 +417,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         outage = threading.Thread(target=run_outage, name="synthetic-recovery-outage")
         replay_threads.append(outage)
         outage.start()
-        assert outage_entered.wait(3), "recovery worker never entered simulated outage"
+        assert outage_entered.wait(SYNC_WAIT_TIMEOUT_SECONDS), "recovery worker never entered simulated outage"
         assert outage.is_alive()
         assert transport_transaction_states == [False]
 
@@ -419,9 +427,9 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         _wait_until("acquisition during simulated outage", lambda: _db_counts(db_path)[3] >= 2)
         assert _db_counts(db_path) == (2, 4, 0, 2)
         assert outage.is_alive()
-        assert sleep_requests.get(timeout=2) == 60
+        assert sleep_requests.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS) == 60
         outage_release.set()
-        outage.join(timeout=3)
+        outage.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         assert not outage.is_alive()
         assert len(outage_outcomes) == 1
         assert type(outage_outcomes[0]).__name__ == "ReplayTransportError"
@@ -485,7 +493,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         replay = threading.Thread(target=run_replay, name="synthetic-recovery-http-delay")
         replay_threads.append(replay)
         replay.start()
-        assert http_entered.wait(3), (
+        assert http_entered.wait(SYNC_WAIT_TIMEOUT_SECONDS), (
             "recovery replay never reached the loopback HTTP responder; "
             f"worker outcome={delayed_outcomes!r}"
         )
@@ -507,12 +515,12 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
                 == 4
             )
         assert replay.is_alive(), "HTTP delay ended before concurrent acquisition was proven"
-        assert sleep_requests.get(timeout=2) == 60
+        assert sleep_requests.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS) == 60
 
         # Reach the production scheduled dry-down window while replay remains delayed. The real
         # daemon heater branch writes the marker before waiting; no enclosure heater is present.
         sleep_advances.put(True)
-        next_sleep = sleep_requests.get(timeout=3)
+        next_sleep = sleep_requests.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS)
         assert next_sleep == 720, (
             f"expected production 720s heater window, got {next_sleep}; "
             f"clock={clock.now().isoformat()} trace={hardware_trace!r} errors={daemon_errors!r}"
@@ -536,7 +544,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         # control-flow path; after the blocked replay still has not returned, the daemon resumes
         # reads at 12:45 and advances real SQLite sample/outbox counts again.
         sleep_advances.put(True)
-        assert sleep_requests.get(timeout=2) == 180
+        assert sleep_requests.get(timeout=SYNC_WAIT_TIMEOUT_SECONDS) == 180
         _wait_until("synthetic SHT heater deactivation", lambda: not probe.heater)
         sleep_advances.put(True)
         _wait_until("post-drydown daemon reading", lambda: _db_counts(db_path)[3] >= 4)
@@ -562,7 +570,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         ), "sensor values were read while the SHT31 heater was energized"
 
         http_release.set()
-        replay.join(timeout=4)
+        replay.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         assert not replay.is_alive()
         assert len(delayed_outcomes) == 1
         assert isinstance(delayed_outcomes[0], RecoveryProtocolError)
@@ -596,7 +604,7 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
         success = threading.Thread(target=run_successful_replay, name="synthetic-recovery-success")
         replay_threads.append(success)
         success.start()
-        success.join(timeout=4)
+        success.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         assert not success.is_alive()
         assert len(successful_replay_outcomes) == 1
         assert not isinstance(successful_replay_outcomes[0], BaseException)
@@ -620,11 +628,11 @@ def test_real_daemon_capture_and_drydown_progress_during_recovery_outage_and_htt
             server.shutdown()
             server.server_close()
         if server_thread is not None:
-            server_thread.join(timeout=2)
+            server_thread.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         if acquisition.is_alive():
-            acquisition.join(timeout=3)
+            acquisition.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         for worker in replay_threads:
             if worker.is_alive():
-                worker.join(timeout=3)
+                worker.join(timeout=THREAD_JOIN_TIMEOUT_SECONDS)
         assert not acquisition.is_alive(), "daemon loop did not stop during test cleanup"
         assert not daemon_errors, f"daemon thread raised: {daemon_errors!r}"

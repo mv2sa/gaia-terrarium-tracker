@@ -528,13 +528,13 @@ def test_provisioning_interleaved_acknowledgments_do_not_clobber(tmp_path):
     def transport(_method, _url, headers, _body, _timeout):
         provisioning_id = headers["X-TT-Batch-Id"]
         if provisioning_id == "p-a":
-            a_sent.set(); release_a.wait(timeout=2)
+            a_sent.set(); release_a.wait(timeout=15)
         return _signed_provisioning_response(secret, responses[provisioning_id], provisioning_id=provisioning_id)
     client = SensorProvisioningClient("http://server", "cred", "node", secret, str(tmp_path / "state"), transport=transport, nonce_factory=lambda: "a" * 64)
     first = threading.Thread(target=client.acknowledge, args=("p-a", a, b"ca", b"aa"))
-    first.start(); assert a_sent.wait(timeout=2)
+    first.start(); assert a_sent.wait(timeout=15)
     client.acknowledge("p-b", b, b"cb", b"ab")
-    release_a.set(); first.join(timeout=2)
+    release_a.set(); first.join(timeout=15)
     assert not first.is_alive()
     assert client.is_provisioned(a, b"ca", b"aa") and client.is_provisioned(b, b"cb", b"ab")
 

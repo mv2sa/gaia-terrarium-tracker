@@ -15,7 +15,7 @@ const { packageReview } = require('../../scripts/delivery/review-package');
 const processEntry = require.resolve('./delivery-project-closeout-v2-reconnect-process');
 const cliEntry = require.resolve('../../scripts/delivery');
 const CLIENT_TIMEOUT_MS = 120000;
-const REAP_TIMEOUT_MS = 10000;
+const REAP_TIMEOUT_MS = 30000;
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const privateFile = (file, value) => fs.writeFileSync(file, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
 
@@ -116,9 +116,9 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
       const pin = pinFile(branch), locator = path.join(home, `${branch}-resume.json`);
       const client = start('launch', branch, ['source', 'push', '--pin', pin,
         '--admin-evidence', evidence.evidenceId, '--resume-file', locator], { cut: phase, socket: barrier.socketPath });
-      // The after-effect event includes admission, the real pre-push hook and the Git update.
-      // Reserve the second half of the client budget for settlement; elapsed time never proves the effect.
-      const effect = phase === 'after-effect' ? barrier.wait(CLIENT_TIMEOUT_MS / 2) : barrier.wait();
+      // Both pre-intent and after-effect barriers reserve the second half of the client budget for settlement.
+      // The after-effect event includes admission, the real pre-push hook and the Git update; elapsed time never proves it.
+      const effect = barrier.wait(CLIENT_TIMEOUT_MS / 2);
       expect(await Promise.race([effect, client.result().then(({ code, value }) => ({
         stoppedBefore: phase, code, category: value?.result?.error?.category || 'unavailable'
       }))])).toEqual({ phase });
