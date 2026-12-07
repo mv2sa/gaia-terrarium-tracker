@@ -100,8 +100,8 @@ describe('BW-C20 C07 authorization static source descendant', () => {
   });
 
   test('historical C07 authorization bytes remain pinned and remove to their own baseline', () => {
-    const baseline = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show',
-      `${C07.reviewScope.baselineCommit}:${C07.reviewScope.baselineFile}`], {
+    const baseline = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+      C07.reviewScope.baselineGitBlob], {
       cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     });

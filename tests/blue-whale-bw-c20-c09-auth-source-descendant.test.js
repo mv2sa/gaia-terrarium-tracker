@@ -27,8 +27,8 @@ function v6Options(key = 'v6') {
   return Object.fromEntries(REVIEWED_SELECTION_FLAGS[key].map(flag => [flag, true]));
 }
 
-function gitShow(commit, file) {
-  return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show', `${commit}:${file}`], {
+function baselineBytes() {
+  return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob', C09.reviewScope.baselineGitBlob], {
     cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
   });
 }
@@ -92,7 +92,7 @@ describe('BW-C20 C09 authorization static source descendant', () => {
 
   test('only the exact C09 Owner route insertion separates the pinned e04 baseline and descendant', () => {
     const provenance = C09_AUTH_SOURCE_DESCENDANT.sourceProvenance;
-    const baseline = gitShow(provenance.baseline.commit, provenance.baseline.file);
+    const baseline = baselineBytes();
     const current = C09_BYTES;
     const insertion = Buffer.from(C09.authorizedPolicyAddition.exactSourceInsertion, 'utf8');
     const offset = current.indexOf(insertion);
@@ -192,8 +192,7 @@ describe('BW-C20 C09 authorization static source descendant', () => {
     const insertion = Buffer.from(C09.authorizedPolicyAddition.exactSourceInsertion);
     const offset = source.indexOf(insertion);
     const restored = Buffer.concat([source.subarray(0, offset), source.subarray(offset + insertion.length)]);
-    const baseline = gitShow(C09_AUTH_SOURCE_DESCENDANT.sourceProvenance.baseline.commit,
-      C09_AUTH_SOURCE_DESCENDANT.sourceProvenance.baseline.file);
+    const baseline = baselineBytes();
     const report = auditWithAuthBytes(v6Options(), restored);
 
     expect(offset).toBeGreaterThanOrEqual(0);

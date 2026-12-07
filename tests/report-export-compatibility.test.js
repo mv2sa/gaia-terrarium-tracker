@@ -14,7 +14,7 @@ function loadLegacyTablesModule() {
   const filename = path.resolve('lib/diagnostic-telemetry-tables.js');
   const source = execFileSync(
     'git',
-    ['show', 'ffef585d765b980dad48b2ec08585c0ab2a9afde:lib/diagnostic-telemetry-tables.js'],
+    ['cat-file', 'blob', 'a8a6afcda4ad0c9b66f84dd07c686049d5422bab'],
     { encoding: 'utf8' }
   );
   vm.runInNewContext(source, {

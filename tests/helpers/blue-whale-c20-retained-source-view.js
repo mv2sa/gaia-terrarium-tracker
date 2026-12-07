@@ -7,10 +7,9 @@ const { execFileSync } = require('child_process');
 const { types } = require('util');
 
 const ROOT = path.resolve(__dirname, '../..');
-const REVIEWED_COMMIT = 'b455b2adeb52d40c19c7d5516b193e2144fd1775';
 const PINS = Object.freeze({
-  'package.json': { size: 9900, sha256: 'db1be4015cd2f6b24a16bb28b37672c66430e2f1f35255607f8dcb81eb2301cd' },
-  'lib/source-ownership.js': { size: 49973, sha256: 'c1e65acd7ba83070054761afdd5c05f490a46eaad82fd8965519007bece61b43' },
+  'package.json': { gitBlob: '86a6da7fda018f67faa958ac47a13b31edf2ff70', size: 9900, sha256: 'db1be4015cd2f6b24a16bb28b37672c66430e2f1f35255607f8dcb81eb2301cd' },
+  'lib/source-ownership.js': { gitBlob: 'dfe492a515bd3ece9b8014e8b3c98b5fd8c59843', size: 49973, sha256: 'c1e65acd7ba83070054761afdd5c05f490a46eaad82fd8965519007bece61b43' },
   'lib/authorization.js': {
     gitBlob: '4c9ba37c87eb51735aada6755e91974290f1de7b',
     size: 22201,
@@ -28,7 +27,7 @@ function loadHistorical(relative) {
   const pin = Object.hasOwn(PINS, relative) ? PINS[relative] : null;
   if (!pin) throw new Error(`Unpinned retained source path: ${relative}`);
   const bytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null',
-    ...(pin.gitBlob ? ['cat-file', 'blob', pin.gitBlob] : ['show', `${REVIEWED_COMMIT}:${relative}`])], {
+    'cat-file', 'blob', pin.gitBlob], {
     cwd: ROOT, encoding: null, maxBuffer: 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'], env: ENV
   });

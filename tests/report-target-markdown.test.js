@@ -10,7 +10,7 @@ function loadBaselineTargetFormatter() {
   const filename = path.resolve('lib/report-context.js');
   const source = execFileSync(
     'git',
-    ['show', '356312f354e3d310fd0cc58e9ed9105a00b22ed8:lib/report-context.js'],
+    ['cat-file', 'blob', 'b7ff3a168a6d4c7183be73a8deb1b68b4d4f0e29'],
     { encoding: 'utf8' }
   );
   vm.runInNewContext(source, {

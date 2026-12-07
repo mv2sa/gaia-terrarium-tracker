@@ -87,7 +87,7 @@ describe('cleanup capability and real Git hook detached group ownership', () => 
       const { installWorker } = require(${modulePath('delivery/cli-worker.js')});
       const { createSourceCommand } = require(${modulePath('delivery/source-command.js')});
       installWorker(process, { createSourceDelivery: deps => ({ push: async () => {
-        await createSourceCommand(deps).git(['push', ${JSON.stringify(remote)}, 'HEAD:refs/heads/master']);
+        await createSourceCommand(deps).git(['push', ${JSON.stringify(remote)}, 'HEAD:refs/heads/supervision-test']);
         return { ok: true };
       } }) });
     `);

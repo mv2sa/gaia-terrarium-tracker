@@ -225,7 +225,7 @@ test('legacy table defaults retain exact accepted-base bytes while structured ou
     mainLightsSchedule: [{ start_time: '08:00', end_time: '20:00' }] });
   const oldModule = { exports: {} };
   const filename = path.resolve('lib/diagnostic-telemetry-tables.js');
-  const source = execFileSync('git', ['show', 'ffef585d765b980dad48b2ec08585c0ab2a9afde:lib/diagnostic-telemetry-tables.js'], { encoding: 'utf8' });
+  const source = execFileSync('git', ['cat-file', 'blob', 'a8a6afcda4ad0c9b66f84dd07c686049d5422bab'], { encoding: 'utf8' });
   vm.runInNewContext(source, { module: oldModule, exports: oldModule.exports, require: name => require(path.resolve(path.dirname(filename), name)) });
   const window = evidence.windows[0];
   for (const series of window.series) {

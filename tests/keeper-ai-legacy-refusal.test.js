@@ -9,7 +9,11 @@ const { execFileSync } = require('child_process');
 const { createProviderState } = require('../lib/keeper-ai/provider-state');
 
 // Pin the actual rollback reader/deleter, not a hand-written approximation.
-const predecessor = '0efbcff917c4992c4d7c3fce65bfab785949f267';
+const predecessorBlobs = {
+  'lib/keeper-ai/state-file.js': '3287ca7458c0dca0c7b8298428a009d4329e1977',
+  'lib/keeper-ai/state-store.js': '086ea4a0be328ba34b08b563351a629b51ed86a5',
+  'lib/services/keeper-ai.js': 'd7ef55be8894816edfbcfc90803dc9bc3a6f8532'
+};
 function originalModule(relative, overrides = {}) {
   const filename = path.resolve(relative);
   const instance = new Module(filename, module);
@@ -17,7 +21,7 @@ function originalModule(relative, overrides = {}) {
   instance.paths = Module._nodeModulePaths(path.dirname(filename));
   const baseRequire = instance.require.bind(instance);
   instance.require = name => Object.hasOwn(overrides, name) ? overrides[name] : baseRequire(name);
-  instance._compile(execFileSync('git', ['show', `${predecessor}:${relative}`], { encoding: 'utf8' }), filename);
+  instance._compile(execFileSync('git', ['cat-file', 'blob', predecessorBlobs[relative]], { encoding: 'utf8' }), filename);
   return instance.exports;
 }
 

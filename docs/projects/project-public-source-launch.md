@@ -4,9 +4,9 @@ description: "Least-intrusive public repository preparation while private develo
 status: paused
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "V5 synthetic and 1/1 LICENSE pilots passed; Owner recorded asset rights, exclusion, and reporting decisions for #1166."
-next: "Land rights/doc fixes on private master, then run one consolidated offline retained-history scan and resolve deferred fixtures before export."
-updated: "2026-12-05"
+current: "PUB-04 offline scan/E0 (8c4ed9aa) and PUB-05 43/43 full gate (E v4 c2e14687) verified; dormant at PUB-06 with portable test hygiene."
+next: "Stay dormant at PUB-06 until Owner authorizes PUB-07 empty private target prep or PUB-08 S_final refresh, scan, and stage-once handoff."
+updated: "2026-12-07"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -15,8 +15,12 @@ updated: "2026-12-05"
 
 PUB-00 through PUB-02 are complete with open dispositions. The [PUB-03 closeout](#pub-03-offline-rehearsal-closeout--2026-11-19)
 records the completed offline rehearsal. The [PUB-04 handoff](#pub-04-verification-and-private-handoff--2026-11-21)
-records verified local work and authorization for private delivery after full CI and review. Public migration,
-upload, activation and live operations remain held; private development continues.
+records verified local work and authorization for private delivery after full CI and review. The
+[PUB-04 offline scan/E0](#pub-04-consolidated-offline-scan-and-sanitized-export-e0--2026-12-06),
+[PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07), and
+[PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07) checkpoints
+record offline candidate qualification on pin `8c4ed9aa`. Target creation, source upload, visibility
+cutover, private reporting activation, and live operations remain held; private development continues.
 
 ### Historical execution brief — after PUB-02
 
@@ -1408,3 +1412,85 @@ Issue #1166 stays open. Retained-history privacy, historical third-party notice 
 unpinned lines in `sensors/requirements*.txt`, deferred fixture rights, private reporting
 verification, and final export qualification remain outstanding. Target creation, upload,
 publication, activation, and deployment remain held.
+
+## PUB-04 consolidated offline scan and sanitized export E0 — 2026-12-06
+
+PR #1178 landed the rights, manifest, and tracker decisions on private `master` at
+`8c4ed9aac7ba4043942aef78ef137b9f5ba84d79` (tree `c4c924b85453a2ae468f9d10cae769180c3e3982`).
+The Owner confirmed first-party `GPL-3.0-or-later` rights for the 333 previously deferred product
+screenshots and test/vision fixtures (`docs/assets/product/`, `tests/`, and `vision/`) and authorized
+the offline retained-history scan and local sanitized export `E0`, stopping strictly before creating
+any new GitHub repository or pushing externally.
+
+Under a serialized host quiet window, the independently reviewed v5.1 offline packet passed and
+settled cleanly (`RUN-EVIDENCE.SHA256SUMS` SHA-256
+`a498903ac968d55875897c819c80c6354aef64b70641514120736b08db926be0`):
+
+- **Phase 0 (`synth-v6`):** 10 synthetic controls passed with 3 expected detections, proving
+  low-entropy and rule-precedence diagnostic handling on pinned Gitleaks `v8.30.1`.
+- **Pass 1 (149/149 isolated Bubblewrap batches):** 9,529 planned inputs (8,458 non-excluded blobs
+  and 1,071 commit metadata records) -> 9,528 evaluated plus 1 exact dual-bound skip
+  (`public/assets/fonts/Phosphor.woff2`, blob `76ff203b…`), 0 commit-metadata findings, and 4,427
+  redacted blob rows triaged with 0 real credentials (fail-closed build gate `admitted`).
+- **Dual deterministic `E0` build & content audit:** reproduced identical bare HEAD
+  `7457b8f892723710c2bf6e53147b2a0ed12e0102` (tree `e255959c83291e014c2c5ab986b284f03ce7985a`,
+  synthetic GPL root `2e1281517bd2a91a64d6c1cc04b54d9657b9098a`, 357 commits, 4,416 tip files,
+  0 remotes, 2,276 excluded objects verified absent even from unreachable storage). Full-byte
+  content audit scanned 8,418 unique reachable blobs (277.5 MB, 0 unexamined), verified all 393
+  included asset OIDs and absence of all 56 excluded draft/review paths, and found 0 personal paths,
+  0 personal emails, 0 private IPs, 0 tailnet hostnames, 0 historical MIT claims, and 0 `gpgsig`
+  headers.
+- **Pass 2 delta scan (7/7 batches):** 113/113 synthesized replacement inputs evaluated with 0 new
+  findings introduced by sanitation.
+
+## PUB-05 offline migration overlay and 43/43 full gate — 2026-12-07
+
+On an isolated disposable offline clone of `E0` (`7457b8f8…`, 0 remotes, leaving `E0` and private
+`master` untouched), the minimal public-only migration overlay `M` (`M1..M7`) produced candidate
+`E v4` (`HEAD` `c2e1468789317a37a0f5214030cb47c4dc61f034`, tree
+`2da86cdddc8498b80bf4c9469ead25d573dbdff2`, sole root `2e128151…`, `release-ledger.jsonl` SHA-256
+unchanged `919b8956dbc1847167bf14a6983788f68ca3b2cc8c249710d7abf9d5ef7ac74d`):
+
+- Reconciled the 4 excluded-draft Jest suites (`evergreen-ev04-logo-concepts`, `build-brand-assets`,
+  `gaia-shape-review`, `gaia-shape-review-ui`), 5 private-archive doc notes, BW-C20 sanitized
+  `scripts/migrate-environment-events.js` SHA-256 pins (`4b2151dd…`), and 9 historical-OID test
+  files.
+- Bound the fixed synthetic GPL root `2e128151…` in `scripts/release-ci/release-source.js` with real
+  Git-graph tests (no mocked `merge-base`), migrated live public entrypoints to
+  `mv2sa/gaia-terrarium-tracker`, reconciled `scripts/release-ci/evergreen-rename-manifest.js`
+  (0 `blocked_external` remaining; dual GHCR and frozen wire identifiers intact), and documented
+  new-home versus private-archive continuity.
+- Authored advisory fork-safe `.github/workflows/public-pr.yml` (25 canonical pure-Node checks,
+  `pull_request` on `master`, `contents: read`, `ubuntu-24.04`, 40-char pinned action SHAs, no
+  cache/secrets/artifacts/private packages), pinned `actions/checkout` SHA in `ci.yml`, and hardened
+  the closed-schema workflow guard (`YAML 1.2`, directive/alias/merge/duplicate-key rejection).
+- Implemented the dual-bound `initial-public-migration-v1` comparison-base mechanism (exact non-DWIM
+  `show-ref --verify` tracking lookup, `refs/replace/*` refusal, self-comparison and stale-tracking
+  empty-master refusals, receipt fingerprint binding) and fresh-state source/reservation CLI tests.
+- Passed independent architecture and security exact-head reviews on `c2e14687` (0 must-fix), then
+  passed stock full `npm run ci:all` **43/43** on `c2e14687` under a serialized quiet window (run
+  `0d812116-e1eb-4a62-9bd9-1228a26dc42a`, 75.1 min: 19/19 structure, 8/8 lint, 1,361/1,361 Node Jest
+  suites / 25,342 tests, 3/3 liveness, frontend, Python/vision 100% vision branch, browser, and 4/4
+  complete visual suites; `current.json` SHA-256 `8edd485f…`, `run.json` `5d9c6ef8…`). Real-receipt
+  first-push rehearsal to a disposable local bare target passed and confirmed post-fetch tracking
+  deactivates initial mode and rejects initial-mode receipt reuse (`SHA256SUMS.pub05-final`
+  `8491fdaa8cd06236a5a93414f6fd3b52be4071746e18e49c1d9d36bcf657f996`).
+
+## PUB-06 dormant readiness and portable test hygiene — 2026-12-07
+
+The project now rests cleanly at **PUB-06 (dormant rolling readiness)** while private development
+continues normally. Eight behavior-neutral test/helper improvements discovered during PUB-05
+(switching 7 historical-blob test reads from commit-scoped `git show` to immutable `git cat-file
+blob` OIDs plus switching `tests/delivery-supervision.test.js` to push a topic branch instead of
+`master` to its empty test remote) are upstreamed to private `master` alongside this tracker update
+so private behavior stays identical while future `M_final` shrinks further.
+
+**Remaining pre-upload gates (all held pending separate Owner sign-off):**
+
+- Pin or disposition the 7 unpinned lines in `sensors/requirements*.txt` in a dedicated sensor PR.
+- Refresh `S_final` (covering private commits landed after `8c4ed9aa`), rerun full offline
+  retained-history scans, rebuild `E0_final`, replay `M_final`, and pass exact review and 43/43
+  `ci:all` in PUB-08.
+- Obtain separate Owner approval for PUB-07 empty private target creation, PUB-08 stage-once upload
+  and synthetic GitHub Private Vulnerability Reporting verification, and PUB-09 public visibility
+  cutover and private archival. Issue #1166 stays open and the source repository remains private.
