@@ -28,6 +28,7 @@
     "tests/profiles/**/*.profile.js",
     "tests/helpers/report-liveness-server.js",
     "tests/helpers/local-ci-ae03-disposable.js",
+    "tests/helpers/local-ci-queue-disposable.js",
     // The profile launches this generated Owner workflow worker with node and an explicit script path.
     "tests/helpers/backup-managed-owner-workflow-worker.js",
     // Only the dynamically-imported ESM adapter is an entrypoint; do not treat every lib/*.mjs as one.

@@ -1,0 +1,332 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const q = require('../scripts/local-ci/queue/reconcile');
+const { CANDIDATE_PIN_KEYS } = require('../scripts/local-ci/queue/state');
+const { createQueueStore } = require('../scripts/local-ci/queue/store');
+
+let dir;
+const sha = 'a'.repeat(40);
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-reconcile-')); });
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+function submissionDeps() {
+  return { resolveCommonDir: () => '/common', checkCoordinatorParity: () => ({ ok: true }),
+    readLocalBase: () => sha, readRemoteMaster: async () => ({ ok: true, sha }),
+    observeCommittedCandidate: () => Object.fromEntries(CANDIDATE_PIN_KEYS.map(key => [key, key])),
+    readSourcePin: () => ({ source: true }), defaultToolRoot: () => path.join(dir, 'tools'),
+    hashFile: file => `hash:${file}` };
+}
+function fixture(worker = null) {
+  const store = { status: () => ({ blocked: { requestId: 'target' }, queueHealth: 'blocked' }),
+    getRequest: () => ({ checkout: dir, worker }), applyReconcile: jest.fn((id, { beforeCommit }) => {
+      beforeCommit({ request: { checkout: dir, worker } }); return 'updated';
+    }) };
+  const deps = { bootId: () => 'boot', gitDir: () => dir, leasePath: path.join(dir, 'lease'),
+    processAlive: () => false, groupAlive: () => false, scanHeavyProcesses: () => ({ status: 'clear' }) };
+  return { store, deps };
+}
+
+test('coordinator parity compares all files and reports missing or changed files', () => {
+  const a = path.join(dir, 'a'), b = path.join(dir, 'b');
+  const roots = ['scripts/local-ci/full-gate.js', 'scripts/local-ci/snapshot-runner.js',
+    'scripts/local-ci/toolset-prepare.js', 'scripts/local-ci/gate-status.js'];
+  const files = [...roots, '.github/local-merge-policy.json', 'scripts/local-ci/lane-runner.js'];
+  for (const rel of files) {
+    for (const root of [a, b]) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), rel === roots[0] ? "require('./lane-runner')" : 'same');
+    }
+  }
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b }).ok).toBe(true);
+  fs.writeFileSync(path.join(b, 'scripts/local-ci/lane-runner.js'), 'different');
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b }).mismatched).toEqual(['scripts/local-ci/lane-runner.js']);
+  fs.writeFileSync(path.join(b, 'scripts/local-ci/lane-runner.js'), 'same');
+  fs.writeFileSync(path.join(b, 'scripts/local-ci/lane-runner'), 'shadow');
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false,
+    mismatched: ['scripts/local-ci/lane-runner', 'scripts/local-ci/lane-runner.js'] });
+  fs.unlinkSync(path.join(b, 'scripts/local-ci/lane-runner'));
+  fs.symlinkSync(path.join(b, 'scripts/local-ci/lane-runner.js'), path.join(b, 'scripts/local-ci/lane-runner'));
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false,
+    mismatched: ['scripts/local-ci/lane-runner'] });
+  fs.unlinkSync(path.join(b, 'scripts/local-ci/lane-runner'));
+  // Same-byte symlinked fixed root, policy file, and intermediate directory all fail closed.
+  const external = path.join(dir, 'external-same');
+  fs.writeFileSync(external, "require('./lane-runner')");
+  fs.unlinkSync(path.join(b, roots[0]));
+  fs.symlinkSync(external, path.join(b, roots[0]));
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false, mismatched: [roots[0]] });
+  fs.unlinkSync(path.join(b, roots[0]));
+  fs.writeFileSync(path.join(b, roots[0]), "require('./lane-runner')");
+  const externalPolicy = path.join(dir, 'external-policy');
+  fs.writeFileSync(externalPolicy, 'same');
+  fs.unlinkSync(path.join(b, '.github/local-merge-policy.json'));
+  fs.symlinkSync(externalPolicy, path.join(b, '.github/local-merge-policy.json'));
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false,
+    mismatched: ['.github/local-merge-policy.json'] });
+  fs.unlinkSync(path.join(b, '.github/local-merge-policy.json'));
+  fs.writeFileSync(path.join(b, '.github/local-merge-policy.json'), 'same');
+  const realDir = path.join(dir, 'real-local-ci');
+  fs.renameSync(path.join(b, 'scripts/local-ci'), realDir);
+  fs.symlinkSync(realDir, path.join(b, 'scripts/local-ci'));
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false,
+    mismatched: ['scripts/local-ci'] });
+  fs.unlinkSync(path.join(b, 'scripts/local-ci'));
+  fs.renameSync(realDir, path.join(b, 'scripts/local-ci'));
+  fs.unlinkSync(path.join(a, 'scripts/local-ci/lane-runner.js'));
+  expect(q.checkCoordinatorParity({ serviceCheckout: a, checkout: b })).toEqual({ ok: false, mismatched: ['scripts/local-ci/lane-runner.js'] });
+  for (const rel of ['scripts/local-ci/resource-readiness.js', 'scripts/local-ci/gate-status.js',
+    'scripts/local-ci/snapshot-runner.js', 'scripts/local-ci/lane-runner.js', 'scripts/local-ci/toolset-native.js',
+    'scripts/local-ci/input-fingerprint.js', '.github/local-merge-policy.json']) expect(q.COORDINATOR_FILES).toContain(rel);
+});
+
+test('checkout validates permissions and common scope', () => {
+  fs.chmodSync(dir, 0o755);
+  expect(q.checkCheckout({ checkout: dir, commonDir: '/common', resolveCommonDir: () => '/common' })).toBe(dir);
+  expect(() => q.checkCheckout({ checkout: dir, commonDir: '/other', resolveCommonDir: () => '/common' })).toThrow('GAIA_QUEUE_CHECKOUT_SCOPE');
+  fs.chmodSync(dir, 0o775);
+  expect(() => q.checkCheckout({ checkout: dir, commonDir: '/common' })).toThrow('GAIA_QUEUE_CHECKOUT_UNSAFE');
+});
+
+test('remote reads are bound and fail closed', async () => {
+  const remote = jest.fn(async () => ({ ref: 'refs/heads/master', object: { type: 'commit', sha } }));
+  const factory = jest.fn(() => remote);
+  expect(await q.readRemoteMaster({ cwd: dir }, { createReadonlyRemote: factory, home: '/home/test', repository: 'owner/example-repo' })).toEqual({ ok: true, sha });
+  expect(factory.mock.calls[0][0]).toMatchObject({ cwd: dir, repository: 'owner/example-repo', allowHistorical: true, home: '/home/test' });
+  expect(remote).toHaveBeenCalledWith({ endpoint: 'repos/owner/example-repo/git/ref/heads/master' });
+  expect(await q.readRemoteMaster({ cwd: dir }, { createReadonlyRemote: () => async () => ({}), repository: 'owner/example-repo' })).toEqual({ ok: false, code: 'LIVE_BASE_UNAVAILABLE' });
+  expect(await q.readRemoteMaster({ cwd: dir }, { createReadonlyRemote: () => { throw new Error('offline'); }, repository: 'owner/example-repo' })).toEqual({ ok: false, code: 'LIVE_BASE_UNAVAILABLE' });
+});
+
+test('remote reads use service policy rather than checkout origin', async () => {
+  const serviceCheckout = path.join(dir, 'service'), checkout = path.join(dir, 'fork');
+  fs.mkdirSync(path.join(serviceCheckout, '.github'), { recursive: true });
+  fs.mkdirSync(path.join(checkout, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(checkout, '.git', 'config'), '[remote "origin"]\n url = https://example.com/fork/repo\n');
+  fs.writeFileSync(path.join(serviceCheckout, '.github', 'local-merge-policy.json'),
+    JSON.stringify({ version: 1, repo: 'canonical/project', base: 'master' }));
+  const remote = jest.fn(async () => ({ ref: 'refs/heads/master', object: { type: 'commit', sha } }));
+  const factory = jest.fn(() => remote);
+  expect(await q.readRemoteMaster({ cwd: checkout, serviceCheckout }, { createReadonlyRemote: factory })).toEqual({ ok: true, sha });
+  expect(factory.mock.calls[0][0].repository).toBe('canonical/project');
+  expect(remote).toHaveBeenCalledWith({ endpoint: 'repos/canonical/project/git/ref/heads/master' });
+});
+
+test('worker identity maps process fields', () => {
+  expect(q.currentWorkerIdentity({ pid: 42, identity: () => ({ pid: 42, group: 43, start: '5' }), bootId: () => 'boot' }))
+    .toEqual({ pid: 42, pgid: 43, startTicks: '5', bootId: 'boot' });
+});
+
+test('submission projects pins and checks live and pinned bases', async () => {
+  const deps = submissionDeps(), options = { checkout: dir, commonDir: '/common', serviceCheckout: dir };
+  const result = await q.inspectCandidateForSubmit({ ...options, designReviewed: true }, deps);
+  expect(Object.keys(result.candidatePin)).toEqual(CANDIDATE_PIN_KEYS);
+  expect(result.expectedBase).toBe(sha);
+  await expect(q.inspectCandidateForSubmit({ ...options, baseMode: 'pinned-base', expectedBase: 'bad' }, deps)).rejects.toThrow('GAIA_QUEUE_BASE_MISMATCH');
+  await expect(q.inspectCandidateForSubmit(options, { ...deps, readRemoteMaster: async () => ({ ok: true, sha: 'b'.repeat(40) }) }))
+    .rejects.toMatchObject({ code: 'GAIA_QUEUE_LIVE_BASE_STALE' });
+  await expect(q.inspectCandidateForSubmit(options, { ...deps, checkCoordinatorParity: () => ({ ok: false, mismatched: ['x'] }) }))
+    .rejects.toMatchObject({ code: 'GAIA_QUEUE_COORDINATOR_SKEW', mismatched: ['x'] });
+});
+
+test('toolset preparation rejects partial and ready states and hashes inputs', async () => {
+  const deps = submissionDeps(), options = { checkout: dir, commonDir: '/common', kind: 'toolset-prepare',
+    toolset: { nodeDistribution: '/node.tar', shellcheck: '/shellcheck' } };
+  const result = await q.inspectCandidateForSubmit(options, deps);
+  expect(result.toolset).toEqual({ nodeDistribution: '/node.tar', nodeDistributionSha256: 'hash:/node.tar',
+    shellcheck: { path: '/shellcheck', sha256: 'hash:/shellcheck' }, hadolint: null });
+  fs.mkdirSync(path.join(dir, 'tools'));
+  fs.mkdirSync(path.join(dir, 'tools', 'node'));
+  await expect(q.inspectCandidateForSubmit(options, deps)).rejects.toThrow('GAIA_QUEUE_TOOLSET_RETIRE_REQUIRED');
+  fs.writeFileSync(path.join(dir, 'tools', 'ready.json'), '{}');
+  deps.resolveGateToolset = jest.fn();
+  await expect(q.inspectCandidateForSubmit(options, deps)).rejects.toThrow('GAIA_QUEUE_TOOLSET_ALREADY_READY');
+  const ready = await q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate', toolset: null }, deps);
+  expect(ready.toolset).toBeNull();
+  // Ready-at-submit prepare-and-validate must verify explicitly supplied toolset inputs against ready.json.
+  deps.readPrivateJson = () => ({ distribution: { sha256: 'hash:/node.tar' },
+    tools: { shellcheck: { sha256: 'hash:/shellcheck' } } });
+  const matched = await q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate',
+    toolset: { nodeDistribution: '/node.tar', shellcheck: '/shellcheck' } }, deps);
+  expect(matched.candidatePin).not.toBeNull();
+  expect(matched.toolset).toEqual({ nodeDistribution: '/node.tar', nodeDistributionSha256: 'hash:/node.tar',
+    shellcheck: { path: '/shellcheck', sha256: 'hash:/shellcheck' }, hadolint: null });
+  // Replacing ready.json between verification and capture fails closed.
+  let manifestCalls = 0;
+  await expect(q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate',
+    toolset: { nodeDistribution: '/node.tar', shellcheck: '/shellcheck' } }, {
+    ...deps,
+    readPrivateJson: () => {
+      manifestCalls++;
+      return { distribution: { sha256: manifestCalls === 1 ? 'hash:/node.tar' : 'hash:/replaced.tar' },
+        tools: { shellcheck: { sha256: 'hash:/shellcheck' } } };
+    }
+  })).rejects.toThrow('GAIA_QUEUE_TOOLSET_MANIFEST_MISMATCH');
+  await expect(q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate',
+    toolset: { nodeDistribution: '/other-node.tar', shellcheck: '/shellcheck' } }, deps))
+    .rejects.toThrow('GAIA_QUEUE_TOOLSET_MANIFEST_MISMATCH');
+  await expect(q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate',
+    toolset: { nodeDistribution: '/node.tar' } }, deps))
+    .rejects.toThrow('GAIA_QUEUE_TOOLSET_MANIFEST_MISMATCH');
+  await expect(q.inspectCandidateForSubmit({ ...options, kind: 'prepare-and-validate',
+    toolset: { shellcheck: '/shellcheck' } }, deps))
+    .rejects.toThrow('GAIA_QUEUE_TOOLSET_DISTRIBUTION_REQUIRED');
+  expect(Object.keys(ready.candidatePin)).toEqual(CANDIDATE_PIN_KEYS);
+});
+
+test('reconcile checks safety, refuses live worker, and applies dead worker result', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' };
+  const { store, deps } = fixture(worker);
+  expect(q.reconcileQueue({ store }, deps)).toMatchObject({ canReconcile: true, dryRun: true });
+  expect(() => q.reconcileQueue({ store, apply: true }, { ...deps, groupAlive: () => true })).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  expect(q.reconcileQueue({ store, apply: true }, deps)).toMatchObject({ reconciled: true, status: 'updated', quarantinedTo: null });
+  expect(store.applyReconcile).toHaveBeenCalledWith('target', expect.objectContaining({ result: expect.objectContaining({ cleanup: 'confirmed' }) }));
+});
+
+test('unknown lock blocks and owned lease requires explicit quarantine', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' };
+  const { store, deps } = fixture(worker);
+  const lock = path.join(dir, 'ex02-full-gate', 'lock');
+  fs.mkdirSync(lock, { recursive: true });
+  expect(q.reconcileQueue({ store }, deps).canReconcile).toBe(false);
+  fs.rmSync(lock, { recursive: true });
+  fs.mkdirSync(deps.leasePath, { mode: 0o700 });
+  fs.writeFileSync(path.join(deps.leasePath, 'owner.json'), JSON.stringify(leaseOwner(worker)), { mode: 0o600 });
+  expect(q.reconcileQueue({ store }, deps)).toMatchObject({ canReconcile: true, needsQuarantineLease: true });
+  expect(() => q.reconcileQueue({ store, apply: true }, deps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  const result = q.reconcileQueue({ store, apply: true, quarantineLease: true },
+    { ...deps, inspectHeavyRunAdmission: () => ({ status: 'clear', lease: 'none' }) });
+  expect(fs.existsSync(path.join(result.quarantinedTo, 'archived-lease', 'owner.json'))).toBe(true);
+});
+
+function leaseOwner(worker) {
+  return { version: 1, pid: worker.pid, startTicks: worker.startTicks, token: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' };
+}
+
+test('lease directory and owner schema fail closed', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' }, { store, deps } = fixture(worker);
+  const actual = path.join(dir, 'actual');
+  fs.mkdirSync(actual, { mode: 0o700 });
+  fs.symlinkSync(actual, deps.leasePath);
+  expect(q.reconcileQueue({ store }, deps).checks.heavyLease).toMatchObject({ unsafe: true, ownedByTarget: false });
+  fs.unlinkSync(deps.leasePath);
+  fs.mkdirSync(deps.leasePath, { mode: 0o700 });
+  fs.chmodSync(deps.leasePath, 0o770);
+  expect(q.reconcileQueue({ store }, deps).canReconcile).toBe(false);
+  fs.chmodSync(deps.leasePath, 0o700);
+  fs.writeFileSync(path.join(deps.leasePath, 'owner.json'), JSON.stringify(worker), { mode: 0o600 });
+  expect(q.reconcileQueue({ store }, deps).checks.heavyLease).toMatchObject({ unsafe: true });
+});
+
+test('reclaim and lifecycle locks are not reclaimable', () => {
+  const { deps } = fixture(), lock = path.join(dir, 'ex02-full-gate', 'lock');
+  fs.mkdirSync(path.join(lock, 'reclaim'), { recursive: true });
+  const owner = { version: 1, pid: 42, startTicks: '1', bootId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    token: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', consumers: [], role: 'full-gate', kind: 'full-gate', phase: 'running' };
+  const readPrivateJson = () => owner;
+  expect(q.inspectWorktreeLock(dir, 'boot', { ...deps, readPrivateJson })).toMatchObject({ reclaimInProgress: true, reclaimable: false });
+  fs.rmdirSync(path.join(lock, 'reclaim'));
+  expect(q.inspectWorktreeLock(dir, 'boot', { ...deps, readPrivateJson })).toMatchObject({ reclaimable: true });
+  delete owner.token;
+  expect(q.inspectWorktreeLock(dir, 'boot', { ...deps, readPrivateJson })).toMatchObject({ reclaimable: false, ownerDead: false });
+  owner.role = 'lifecycle';
+  expect(q.inspectWorktreeLock({ checkout: dir }, 'boot', { ...deps, readPrivateJson })).toMatchObject({ lifecycleLock: true, reclaimable: false });
+});
+
+test('current boot live replacement lease blocks reconciliation after reboot', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'old' }, { store, deps } = fixture(worker);
+  fs.mkdirSync(deps.leasePath, { mode: 0o700 });
+  fs.writeFileSync(path.join(deps.leasePath, 'owner.json'), JSON.stringify(leaseOwner(worker)), { mode: 0o600 });
+  const live = { ...deps, processAlive: () => true };
+  expect(q.reconcileQueue({ store }, live)).toMatchObject({ canReconcile: false,
+    checks: { workerDead: true, heavyLease: { ownerDead: false, ownedByTarget: true } } });
+  expect(() => q.reconcileQueue({ store, apply: true, quarantineLease: true }, live)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  expect(fs.existsSync(deps.leasePath)).toBe(true);
+});
+
+test('quarantine occurs only inside the store transaction callback', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' }, { store, deps } = fixture(worker);
+  fs.mkdirSync(deps.leasePath, { mode: 0o700 });
+  fs.writeFileSync(path.join(deps.leasePath, 'owner.json'), JSON.stringify(leaseOwner(worker)), { mode: 0o600 });
+  store.applyReconcile = jest.fn((id, { beforeCommit }) => {
+    expect(fs.existsSync(deps.leasePath)).toBe(true);
+    beforeCommit({ request: { checkout: dir, worker } });
+    expect(fs.existsSync(deps.leasePath)).toBe(false);
+    return 'updated';
+  });
+  q.reconcileQueue({ store, apply: true, quarantineLease: true },
+    { ...deps, inspectHeavyRunAdmission: () => ({ status: 'clear', lease: 'none' }) });
+});
+
+test('real store reconciles reboot-fenced worker and lingering lease in one transaction', () => {
+  let clock = { boot: 'old', monotonic: 1, wall: 1 };
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'old' };
+  const leasePath = path.join(dir, 'lease');
+  const admission = () => fs.existsSync(leasePath) ? { status: 'blocked', lease: 'present' } : { status: 'clear', lease: 'none' };
+  const store = createQueueStore({ commonDir: dir, clock: () => clock, inspectAdmission: admission });
+  const pin = Object.fromEntries(CANDIDATE_PIN_KEYS.map(key => [key, sha]));
+  const sourcePin = Object.fromEntries(['head', 'candidateTree', 'comparisonBase', 'sourceDigest', 'policyDigest'].map(key => [key, sha]));
+  const id = 'a'.repeat(32);
+  store.reserve({ id, checkout: dir, kind: 'validate', expectedBase: sha, sourcePin, candidatePin: pin });
+  store.confirm(id);
+  store.beginExecution(id, { worker });
+  fs.mkdirSync(leasePath, { mode: 0o700 });
+  fs.writeFileSync(path.join(leasePath, 'owner.json'), JSON.stringify(leaseOwner(worker)), { mode: 0o600 });
+  clock = { boot: 'new', monotonic: 2, wall: 2 };
+  const result = q.reconcileQueue({ store, apply: true, quarantineLease: true }, {
+    bootId: () => 'new', gitDir: () => dir, leasePath, processAlive: () => false, groupAlive: () => false,
+    scanHeavyProcesses: () => ({ status: 'clear' }), inspectHeavyRunAdmission: admission
+  });
+  expect(result.status.blocked).toBeNull();
+  expect(store.getRequest(id).phase).toBe('aborted-crashed');
+  expect(fs.existsSync(path.join(result.quarantinedTo, 'archived-lease', 'owner.json'))).toBe(true);
+});
+
+test('interrupted preparation blocks reconcile while worktree process is active and requires explicit confirmation', () => {
+  const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' };
+  const req = { checkout: dir, worker, boot: 'boot', kind: 'prepare-and-validate', phase: 'preparing-toolset',
+    result: { cleanup: 'unknown', toolsetPrepared: false } };
+  const store = { status: () => ({ blocked: { requestId: 'target' }, queueHealth: 'blocked-on-unsettled-run' }),
+    getRequest: () => req, applyReconcile: jest.fn((_, { beforeCommit }) => { beforeCommit({ request: req }); return 'updated'; }) };
+  const baseDeps = { bootId: () => 'boot', gitDir: () => dir, defaultToolRoot: () => path.join(dir, 'tools'),
+    leasePath: path.join(dir, 'lease'), processAlive: () => false, groupAlive: () => false,
+    scanHeavyProcesses: () => ({ status: 'clear' }) };
+  const activeDeps = { ...baseDeps, scanWorktreeProcesses: () => ({ status: 'active', matchedPids: [99] }) };
+  expect(q.reconcileQueue({ store }, activeDeps)).toMatchObject({ canReconcile: false, needsConfirmNoPrepDescendants: true });
+  expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, activeDeps))
+    .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  const clearDeps = { ...baseDeps, scanWorktreeProcesses: () => ({ status: 'clear', matchedPids: [] }) };
+  expect(q.reconcileQueue({ store }, clearDeps)).toMatchObject({ canReconcile: true, needsConfirmNoPrepDescendants: true });
+  expect(() => q.reconcileQueue({ store, apply: true }, clearDeps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  expect(q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, clearDeps))
+    .toMatchObject({ reconciled: true, status: 'updated' });
+});
+
+test('proc inspection errors fail closed to unknown and block reconcile even with confirmation', () => {
+  const procDir = path.join(dir, 'fake-proc'), pidDir = path.join(procDir, '555');
+  fs.mkdirSync(pidDir, { recursive: true });
+  fs.symlinkSync('/elsewhere', path.join(pidDir, 'cwd'));
+  fs.symlinkSync('/usr/bin/node', path.join(pidDir, 'exe'));
+  fs.writeFileSync(path.join(pidDir, 'cmdline'), 'node\0app.js');
+  const envFile = path.join(pidDir, 'environ');
+  fs.writeFileSync(envFile, 'PATH=/usr/bin', { mode: 0o000 });
+  const idFn = pid => ({ pid, parent: 1, group: pid, start: '99', state: 'S' });
+  try {
+    const scan = q.scanWorktreeProcesses(path.join(dir, 'tools'), dir, { procRoot: procDir, currentPid: 99999, identity: idFn });
+    expect(scan.status).toBe('unknown');
+    const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' };
+    const req = { checkout: dir, worker, boot: 'boot', kind: 'prepare-and-validate', phase: 'preparing-toolset',
+      result: { cleanup: 'unknown', toolsetPrepared: false } };
+    const store = { status: () => ({ blocked: { requestId: 'target' }, queueHealth: 'blocked-on-unsettled-run' }),
+      getRequest: () => req, applyReconcile: jest.fn((_, { beforeCommit }) => { beforeCommit({ request: req }); return 'updated'; }) };
+    const deps = { bootId: () => 'boot', gitDir: () => dir, defaultToolRoot: () => path.join(dir, 'tools'),
+      leasePath: path.join(dir, 'lease'), processAlive: () => false, groupAlive: () => false,
+      scanHeavyProcesses: () => ({ status: 'clear' }), procRoot: procDir, currentPid: 99999, identity: idFn };
+    expect(q.reconcileQueue({ store }, deps)).toMatchObject({ canReconcile: false,
+      checks: { prepProcesses: { status: 'unknown' } } });
+    expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps))
+      .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  } finally { fs.chmodSync(envFile, 0o600); }
+});

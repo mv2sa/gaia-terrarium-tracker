@@ -1,0 +1,362 @@
+'use strict';
+
+// Manual qualification only: requires the disposable namespace described by the caller.
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const { setInterval: ticks } = require('node:timers/promises');
+
+const repo = path.resolve(__dirname, '../..'), evidencePath = '/tmp/queue-evidence';
+const env = { PATH: '/usr/bin:/bin', LANG: 'C', HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1' };
+const mkdir = dir => fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+const write = (file, data) => fs.writeFileSync(file, data, { mode: 0o600 });
+let stage = 'confinement', evidenceReady = false, cliExit = null, cliCode = null, httpCode = null, stopTransport = null, requestPhase = null;
+
+function confined() {
+  assert.equal(process.platform, 'linux');
+  assert.equal(process.env.QUEUE_DISPOSABLE_OPT_IN, 'yes');
+  assert.deepEqual(os.networkInterfaces() && Object.keys(os.networkInterfaces()), ['lo']);
+  const mounts = fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n');
+  assert(mounts.some(line => / \/tmp .* - tmpfs /.test(line)));
+  assert(mounts.some(line => / \/ .* ro[, ]/.test(line)));
+  const init = fs.readFileSync('/proc/1/comm', 'utf8').trim();
+  assert(['bwrap', 'node'].includes(init), 'private PID namespace required');
+  const evidence = fs.lstatSync(evidencePath);
+  assert(evidence.isDirectory() && !evidence.isSymbolicLink());
+  assert.equal(fs.realpathSync(evidencePath), evidencePath);
+  assert.equal(evidence.uid, process.getuid());
+  assert.equal(evidence.mode & 0o7777, 0o700);
+  assert.deepEqual(fs.readdirSync(evidencePath), []);
+  const mount = mounts.find(line => line.split(' ')[4] === evidencePath);
+  assert(mount, 'dedicated evidence mount required');
+  const filesystem = mount.split(' - ')[1]?.split(' ')[0];
+  assert(['ext4', 'xfs', 'btrfs', 'tmpfs'].includes(filesystem), 'local evidence filesystem required');
+  evidenceReady = true;
+}
+
+function command(bin, args, cwd, timeout = 30000) {
+  const result = spawnSync(bin, args, { cwd, env, encoding: 'utf8', timeout, maxBuffer: 1024 * 1024 });
+  if (result.error) throw result.error;
+  return result;
+}
+
+function copyClosure(checkout, scratch, mode) {
+  const seen = new Set();
+  const seams = {
+    '.github/local-merge-policy.json': JSON.stringify({ version: 1, repo: 'example/fixture', base: 'master',
+      owner: 'example', assurance: 'no-required-github-approvals-or-codeowners', requiredChecks: [] }),
+    'scripts/delivery/readonly-remote.js': `'use strict';
+const fs = require('fs');
+exports.createReadonlyRemote = () => async () => ({ref:'refs/heads/master',
+  object:{type:'commit',sha:fs.readFileSync(${JSON.stringify(path.join(scratch, 'remote-master.txt'))},'utf8').trim()}});
+`,
+    'scripts/local-ci/toolchain-inputs.js': `'use strict';
+const fs = require('fs'), path = require('path');
+const { defaultToolRoot } = require('./toolset-profile');
+exports.resolveGateToolset = ({cwd}) => {
+  if (!fs.existsSync(path.join(defaultToolRoot(cwd),'ready.json'))) throw new Error('not ready');
+  return {dependencyDigest:'d'.repeat(64),toolchainDigest:'e'.repeat(64),environment:{PATH:'/usr/bin:/bin'}};
+};
+`,
+    'scripts/local-ci/toolset-prepare.js': `'use strict';
+const fs = require('fs'), path = require('path');
+const { defaultToolRoot } = require('./toolset-profile');
+exports.prepareToolset = async ({cwd}) => {
+  fs.appendFileSync(${JSON.stringify(path.join(scratch, 'events.jsonl'))},JSON.stringify({event:'prepare',umaskOk:process.umask()===0o077})+'\\n');
+  const root=defaultToolRoot(cwd); fs.mkdirSync(root,{recursive:true,mode:0o700});
+  fs.writeFileSync(path.join(root,'ready.json'),'{}',{mode:0o600});
+};
+`,
+    'scripts/local-ci/full-gate.js': `'use strict';
+const fs = require('fs'), crypto = require('crypto');
+const { acquireHeavyRunLease } = require('./resource-readiness');
+const { observeCommittedCandidate } = require('./candidate-inputs');
+const { receiptStore, bootId } = require('./gate-receipt');
+const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
+exports.ensureFullGate = async ({cwd,signal}) => {
+  const release=acquireHeavyRunLease(), event=${JSON.stringify(path.join(scratch, 'events.jsonl'))};
+  const emit=eventName=>fs.appendFileSync(event,JSON.stringify({event:eventName,cwd})+'\\n');
+  try {
+    emit('start');
+    await new Promise(resolve => {
+      if (signal.aborted) return resolve();
+      const timer=setTimeout(resolve,${mode === 'cancel-stop' ? 60000 : 3500});
+      signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});
+    });
+    emit('end');
+    if (signal.aborted) return {success:false};
+    const candidate=observeCommittedCandidate({cwd,env:{PATH:'/usr/bin:/bin'}}), store=receiptStore(cwd);
+    const unlock=store.lock(), runId=crypto.randomUUID(), now=Date.now();
+    try {
+      unlock.recordRun({runId,phase:'terminal',status:'passed',startedAt:now,endedAt:now,terminal:true,
+        candidate:{fingerprint:candidate.fingerprint,candidateTree:candidate.candidateTree},cleanupState:'clean'});
+      store.publish({...candidate,version:1,status:'passed',runId,bootId:bootId(),startedAt:now,endedAt:now,
+        commands:ALL_STAGE_COMMANDS.map(commandIdentity).map(id=>({id,status:'pass'}))});
+    } finally { unlock(); }
+    return {success:true,reused:false,runId};
+  } finally { release(); }
+};
+`
+  };
+  function copy(relative) {
+    if (seen.has(relative)) return;
+    seen.add(relative);
+    stage = `copy:${relative}`;
+    const text = seams[relative] || fs.readFileSync(path.join(repo, relative), 'utf8');
+    const target = path.join(checkout, relative);
+    mkdir(path.dirname(target)); write(target, text);
+    for (const match of text.matchAll(/require\(['"](\.[^'"]+)['"]\)/g)) {
+      let dependency = path.normalize(path.join(path.dirname(relative), match[1]));
+      assert(!dependency.startsWith('../'));
+      if (!path.extname(dependency)) dependency += '.js';
+      if (fs.existsSync(path.join(repo, dependency)) || seams[dependency]) copy(dependency);
+    }
+  }
+  copy('scripts/local-ci/queue/cli.js');
+  copy('.github/local-merge-policy.json');
+  // Parity includes coordinator modules that are not necessarily in the closure.
+  require('../../scripts/local-ci/queue/reconcile').COORDINATOR_FILES.forEach(copy);
+}
+
+async function waitFor(fn, label, timeout = 30000) {
+  const signal = AbortSignal.timeout(timeout);
+  try {
+    for await (const _ of ticks(100, undefined, { signal })) {
+      const value = fn();
+      if (value) return value;
+    }
+  } catch (error) { if (error.name !== 'AbortError') throw error; }
+  throw new Error(`timeout: ${label}`);
+}
+
+function setup(root, mode) {
+  const checkout = path.join(root, 'checkout'), scratch = path.join(root, 'scratch');
+  const wtA = path.join(root, 'wt-a'), wtB = path.join(root, 'wt-b');
+  mkdir(checkout); mkdir(scratch);
+  const git = (cwd, ...args) => {
+    stage = `git:${args[0]}`;
+    const r = command('/usr/bin/git', args, cwd);
+    assert.equal(r.status, 0, 'fixture git'); return r.stdout.trim();
+  };
+  git(checkout, 'init', '-q');
+  git(checkout, 'config', 'user.name', 'Fixture');
+  git(checkout, 'config', 'user.email', 'fixture@example.invalid');
+  copyClosure(checkout, scratch, mode);
+  stage = 'fixture-commit';
+  git(checkout, 'add', '.'); git(checkout, 'commit', '-qm', 'fixture');
+  const sha = git(checkout, 'rev-parse', 'HEAD');
+  git(checkout, 'remote', 'add', 'origin', 'https://github.com/example/fixture.git');
+  git(checkout, 'update-ref', 'refs/remotes/origin/master', sha);
+  git(checkout, 'worktree', 'add', '-q', '--detach', wtA);
+  git(checkout, 'worktree', 'add', '-q', '--detach', wtB);
+  write(path.join(scratch, 'remote-master.txt'), sha);
+  write(path.join(scratch, 'archive'), 'inert fixture');
+  const ready = cwd => {
+    const dir = path.join(git(cwd, 'rev-parse', '--absolute-git-dir'), 'ex02-toolset');
+    mkdir(dir); write(path.join(dir, 'ready.json'), '{}');
+  };
+  ready(wtA);
+  if (mode !== 'fifo') ready(wtB);
+  return { checkout, scratch, wtA, wtB, sha, git };
+}
+
+function api(port, credentials, method, route, cwd) {
+  const r = command('/usr/bin/curl', ['-sS', '-o', '/dev/null', '-w', '%{http_code}', '-X', method,
+    ...(method === 'POST' ? ['-H', 'Content-Type: application/json', '-d',
+      route === '/api/v1/dags' ? '{"name":"probe"}' : '{}'] : []),
+    ...(credentials ? ['-u', credentials] : []), `http://127.0.0.1:${port}${route}`], cwd, 3000);
+  httpCode = r.status === 0 && /^\d{3}$/.test(r.stdout) ? r.stdout : null;
+  return httpCode;
+}
+
+async function scenario(binary, root, mode) {
+  stage = 'fixture';
+  const f = setup(root, mode), port = 19872;
+  const cli = (...args) => command('/usr/bin/node', [path.join(f.checkout, 'scripts/local-ci/queue/cli.js'), ...args], f.checkout);
+  const parsed = (result, expected = 0) => {
+    cliExit = result.status;
+    try { const value = JSON.parse(result.stderr); cliCode = /^GAIA_QUEUE_[A-Z_]+$/.test(value.code) ? value.code : null; }
+    catch (_) { cliCode = null; }
+    try {
+      const value = JSON.parse(result.stdout);
+      stopTransport = ['requested', 'already-settled', 'unknown'].includes(value.stopTransport) ? value.stopTransport : null;
+      requestPhase = ['running', 'aborted', 'unknown'].includes(value.requests?.[0]?.phase) ? value.requests[0].phase : null;
+    }
+    catch (_) { stopTransport = null; }
+    assert.equal(result.status, expected, 'CLI exit'); return JSON.parse(result.stdout);
+  };
+  stage = 'profile-init';
+  const initialized = parsed(cli('profile-init', '--binary', binary, '--service-checkout', f.checkout,
+    '--scratch-parent', f.scratch, '--port', String(port)));
+  const profile = JSON.parse(fs.readFileSync(path.join(initialized.profileDir, 'profile.json'), 'utf8'));
+  const password = fs.readFileSync(profile.passwordFile, 'utf8').trim();
+  assert(!JSON.stringify(initialized).includes(password) && !JSON.stringify(initialized).includes(profile.username));
+  assert(initialized.systemdUnit.includes('KillMode=control-group') && initialized.systemdUnit.includes('TimeoutStopSec=200'));
+  const log = fs.openSync(path.join(f.scratch, 'dagu.log'), 'wx', 0o600);
+  const daemon = spawn(binary, ['start-all', '--config', initialized.config, '--context', 'local'],
+    { cwd: initialized.profileDir, env: { ...env, HOME: initialized.profileDir, DAGU_HOME: initialized.profileDir },
+      stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  let exited = false, bytes = 0, overflow = false;
+  for (const stream of [daemon.stdout, daemon.stderr]) stream.on('data', chunk => {
+    const remaining = Math.max(0, 1024 * 1024 - bytes);
+    if (remaining) fs.writeSync(log, chunk.subarray(0, remaining));
+    bytes += chunk.length;
+    if (bytes > 1024 * 1024) { overflow = true; try { process.kill(-daemon.pid, 'SIGKILL'); } catch (_) { /* gone */ } }
+  });
+  daemon.on('close', () => { exited = true; });
+  daemon.on('error', () => { exited = true; });
+  const credentials = `${profile.username}:${password}`;
+  const status = id => parsed(cli('status', id)).requests[0];
+  const submit = (cwd, ...options) => parsed(cli('submit', '--cwd', cwd, ...options)).id;
+  const lease = require(path.join(f.checkout, 'scripts/local-ci/resource-readiness')).defaultLeasePath();
+  try {
+    stage = 'startup';
+    await waitFor(() => {
+      if (exited) throw new Error('daemon exited');
+      return api(port, credentials, 'GET', '/api/v1/dags', root) === '200';
+    }, 'startup');
+    assert.equal(parsed(cli('profile-verify')).daemonReachable, true);
+    if (mode === 'fifo') {
+      stage = 'fifo-http-unauthenticated';
+      assert.equal(api(port, null, 'GET', '/api/v1/dags', root), '401');
+      stage = 'fifo-http-wrong-password';
+      assert.equal(api(port, `${profile.username}:wrong_password_value_0000`, 'GET', '/api/v1/dags', root), '401');
+      stage = 'fifo-submit';
+      const id1 = submit(f.wtA, '--kind', 'validate', '--base-mode', 'live-master', '--label', 'wt-a');
+      stage = 'fifo-submit-second';
+      const id2 = submit(f.wtB, '--kind', 'prepare-and-validate', '--base-mode', 'pinned-base',
+        '--expected-base', f.sha, '--node-distribution', path.join(f.scratch, 'archive'), '--label', 'wt-b');
+      stage = 'fifo-http-dequeue';
+      assert.equal(api(port, credentials, 'GET', `/api/v1/dag-runs/ci-all/${id2}/dequeue`, root), '403');
+      stage = 'fifo-http-create';
+      assert.equal(api(port, credentials, 'POST', '/api/v1/dags', root), '403');
+      stage = 'fifo-http-start';
+      assert.equal(api(port, credentials, 'POST', '/api/v1/dags/ci-all/start', root), '403');
+      stage = 'fifo-http-enqueue';
+      assert.equal(api(port, credentials, 'POST', '/api/v1/dags/ci-all/enqueue', root), '403');
+      stage = 'fifo-wait';
+      parsed(cli('wait', id1, '--poll-sec', '1'));
+      parsed(cli('wait', id2, '--poll-sec', '1'));
+      const a = status(id1), b = status(id2);
+      assert.equal(a.phase, 'completed'); assert.equal(a.result.deliveryAuthoritative, true);
+      assert.equal(a.result.liveBaseMatchedAtEnd, true); assert.equal(a.result.reused, false);
+      assert.equal(a.result.cleanup, 'confirmed'); assert.equal(b.phase, 'completed');
+      assert.equal(b.result.toolsetPrepared, true); assert.equal(b.result.deliveryAuthoritative, false);
+      assert.equal(b.result.cleanup, 'confirmed');
+      const events = fs.readFileSync(path.join(f.scratch, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+      assert.deepEqual(events.filter(e => e.event !== 'prepare').map(e => [e.event, e.cwd]),
+        [['start', f.wtA], ['end', f.wtA], ['start', f.wtB], ['end', f.wtB]]);
+      assert(events.some(e => e.event === 'prepare' && e.umaskOk));
+    } else if (mode === 'cancel-stop') {
+      stage = 'cancel-submit';
+      const id1 = submit(f.wtA, '--kind', 'validate');
+      await waitFor(() => status(id1).phase === 'running' && fs.existsSync(lease), 'active lease');
+      const id2 = submit(f.wtB, '--kind', 'validate'), id3 = submit(f.wtB, '--kind', 'validate');
+      const cancelled = parsed(cli('cancel', id2)).requests[0];
+      assert.equal(cancelled.phase, 'cancelled'); assert.equal(cancelled.dequeue, 'confirmed');
+      write(path.join(f.scratch, 'remote-master.txt'), 'b'.repeat(40));
+      const stale = parsed(cli('wait', id3, '--poll-sec', '1', '--check-base-sec', '1'), 1).requests[0];
+      assert.equal(stale.phase, 'stale-base'); assert.equal(stale.dequeue, 'confirmed');
+      assert.equal(stale.result.observedRemoteMaster, 'b'.repeat(40));
+      stage = 'stop';
+      assert(['requested', 'already-settled'].includes(parsed(cli('stop', id1)).stopTransport));
+      const stopped = await waitFor(() => { const r = status(id1); return r.phase === 'aborted' && r; }, 'stop');
+      assert.equal(stopped.result.cleanup, 'confirmed');
+    } else {
+      stage = 'crash-seed';
+      const store = require(path.join(f.checkout, 'scripts/local-ci/queue/store')).createQueueStore({ cwd: f.checkout });
+      const reconcile = require(path.join(f.checkout, 'scripts/local-ci/queue/reconcile'));
+      stage = 'crash-inspect';
+      const inspected = await reconcile.inspectCandidateForSubmit({ checkout: f.wtA, serviceCheckout: f.checkout,
+        commonDir: store.commonDir }, { home: '/nonexistent' });
+      const id0 = '0'.repeat(32), boot = require(path.join(f.checkout, 'scripts/local-ci/gate-receipt')).bootId();
+      stage = 'crash-reserve';
+      store.reserve({ id: id0, kind: 'prepare-and-validate', checkout: f.wtA, expectedBase: inspected.expectedBase,
+        sourcePin: inspected.sourcePin, candidatePin: null,
+        toolset: { nodeDistribution: path.join(f.scratch, 'archive'),
+          nodeDistributionSha256: require('node:crypto').createHash('sha256').update('inert fixture').digest('hex'),
+          shellcheck: null, hadolint: null } });
+      store.confirm(id0);
+      stage = 'crash-activate';
+      store.beginExecution(id0, { phase: 'preparing-toolset', worker: { pid: 999999, pgid: 999999, startTicks: '1', bootId: boot } });
+      mkdir(lease); write(path.join(lease, 'owner.json'), JSON.stringify({ version: 1, pid: 999999, startTicks: '1', token: crypto.randomUUID() }));
+      // Spawn a surviving detached preparation descendant unrecognized by legacy scanHeavyProcesses().
+      const survivor = spawn('/bin/sh', ['-c', 'sleep 30'], { cwd: f.wtA, detached: true, stdio: 'ignore' });
+      try {
+        stage = 'crash-submit';
+        const id1 = submit(f.wtA, '--kind', 'validate');
+        stage = 'crash-hold';
+        await waitFor(() => parsed(cli('status')).blocked?.requestId === id0, 'crash block');
+        assert.equal(status(id1).phase, 'queued');
+        stage = 'crash-survivor-blocks';
+        const blockedDry = parsed(cli('reconcile'));
+        assert.equal(blockedDry.canReconcile, false);
+        assert.equal(blockedDry.checks.prepProcesses.status, 'active');
+        assert.notEqual(cli('reconcile', '--apply', '--quarantine-lease', '--confirm-no-prep-descendants').status, 0);
+        assert(fs.existsSync(lease));
+        process.kill(-survivor.pid, 'SIGKILL');
+        await waitFor(() => { try { process.kill(survivor.pid, 0); return false; } catch (_) { return true; } }, 'survivor exit');
+        const dry = parsed(cli('reconcile'));
+        assert.equal(dry.dryRun, true); assert.equal(dry.canReconcile, true);
+        assert.equal(dry.needsQuarantineLease, true); assert.equal(dry.needsConfirmNoPrepDescendants, true);
+        assert.notEqual(cli('reconcile', '--apply').status, 0); assert(fs.existsSync(lease));
+        assert.notEqual(cli('reconcile', '--apply', '--quarantine-lease').status, 0); assert(fs.existsSync(lease));
+        const applied = parsed(cli('reconcile', '--apply', '--quarantine-lease', '--confirm-no-prep-descendants'));
+        assert.equal(applied.reconciled, true); assert(fs.existsSync(path.join(applied.quarantinedTo, 'archived-lease')));
+        parsed(cli('wait', id1, '--poll-sec', '1'));
+        assert.equal(status(id1).result.cleanup, 'confirmed');
+      } finally {
+        try { process.kill(-survivor.pid, 'SIGKILL'); } catch (_) { /* already exited */ }
+      }
+      stage = 'reboot-fence';
+      const stateFile = path.join(store.directory, 'state.json'), state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      const old = structuredClone(state.requests.find(r => r.id !== id0)), idOld = 'f'.repeat(32);
+      Object.assign(old, { id: idOld, sequence: state.next++, phase: 'queued', consumed: false, boot: 'prior-boot-id',
+        claimedAt: null, worker: null, terminalAt: null, reason: null, result: null });
+      state.boot = 'prior-boot-id'; state.requests.push(old); write(stateFile, JSON.stringify(state));
+      assert.equal(status(idOld).phase, 'fenced-reboot');
+      const id2 = submit(f.wtB, '--kind', 'validate');
+      parsed(cli('wait', id2, '--poll-sec', '1'));
+      assert.equal(status(id2).phase, 'completed');
+      assert.equal(status(idOld).phase, 'fenced-reboot');
+    }
+    assert.equal(fs.existsSync(lease), false);
+    assert.equal(overflow, false);
+  } finally {
+    if (!exited && daemon.pid) {
+      try { process.kill(-daemon.pid, 'SIGTERM'); } catch (_) { /* gone */ }
+      await waitFor(() => exited, 'daemon shutdown', 5000).catch(async () => {
+        try { process.kill(-daemon.pid, 'SIGKILL'); } catch (_) { /* gone */ }
+        await waitFor(() => exited, 'daemon shutdown confirmation', 2000);
+      });
+    }
+    fs.closeSync(log);
+  }
+}
+
+async function main() {
+  confined();
+  stage = 'arguments';
+  assert.equal(process.argv.length, 5);
+  assert.equal(process.argv[2], '--inside');
+  const binary = process.argv[3], mode = process.argv[4];
+  assert(['fifo', 'cancel-stop', 'crash-reboot'].includes(mode));
+  require('../../scripts/local-ci/ae02/profile').validateBinary(binary);
+  const root = fs.mkdtempSync('/tmp/queue-disposable-');
+  await scenario(binary, root, mode);
+  write(path.join(evidencePath, 'result.json'), JSON.stringify({ scenario: mode, outcome: 'passed', realGate: false }) + '\n');
+  process.stdout.write(`Queue disposable: ${mode} passed; no real gate ran.\n`);
+}
+
+if (require.main === module) main().catch(error => {
+  if (evidenceReady) {
+    const errorCode = /^GAIA_QUEUE_[A-Z_]+$/.test(error?.message || '') ? error.message : null;
+    try { write(path.join(evidencePath, 'failure.json'), JSON.stringify({ stage, cliExit, cliCode, httpCode, errorCode, stopTransport, requestPhase }) + '\n'); }
+    catch (_) { /* Never emit unsafe diagnostics. */ }
+  }
+  process.stderr.write(`Queue disposable failed at ${stage}.\n`);
+  process.exitCode = 1;
+});

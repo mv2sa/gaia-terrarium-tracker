@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "AE-03 passed one live gate; AE-05 approved for off-slot capacity-two implementation and disposable verification. Live capacity remains one."
-next: "Review and gate the exact AE-05 candidate; reserve paired trials separately after runner, quota, and descendant custody are qualified."
-updated: "2026-12-05"
+current: "AE-05 harness merged (#1183, cap-2 paused). Persistent cap-1 Dagu queue implemented and disposable-qualified off-slot; live capacity stays one."
+next: "Complete independent review and exact ci:all for the persistent cap-1 queue PR; activate host systemd/Tailscale service only on separate approval."
+updated: "2026-12-06"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -20,6 +20,41 @@ truthful developer commands, and concise authoritative guidance.
 
 AE-01 is delivered. The 2026-11-26 authorization covered **AE-02 source and disposable
 verification only**; it initially deferred live activation and AE-03–07. Later decisions follow.
+
+## Persistent capacity-1 Dagu queue (2026-12-06)
+
+PR #1183 merged the off-slot AE-05 capacity-two qualification harness (`1260e76d`); live capacity-two
+trials remain paused pending primary CI host RAM upgrade and secondary runner review.
+
+To eliminate manual LLM slot traffic-copping while keeping live capacity strictly at one, the Owner
+signed off on a minimal persistent capacity-1 stock Dagu v2.27.0 queue (`scripts/local-ci/queue/`)
+using Gaia's private `<git-common>/gaia-ci-queue-v1/` store as sole authority:
+
+- **Locked design choices:** Full queued operation scope (`validate`, `toolset-prepare`, and
+  single-ticket `prepare-and-validate`); crash-block holds queued FIFO successors intact until
+  explicit `reconcile --apply [--quarantine-lease]`; fresh native runs by default (`force: true`,
+  opt-in `--allow-reuse`); planned post-merge host layout uses a dedicated clean `master` service
+  worktree, operator-copied verified stock Dagu v2.27.0 in a private operator binary directory,
+  private NVMe scratch, a loopback port, and an optional tailnet-only HTTPS serve endpoint
+  (activated only on separate just-in-time Owner approval after merge; keep host-specific paths and
+  tailnet addresses in private operator configuration).
+- **Invariants preserved:** Zero edits to `lib/source-ownership.js` or `package.json` (frozen
+  `careContractDigest` intact), zero edits to `ae02/`, `ae03/`, `ae05/`, and `<git-common>/ae03-dagu-v1`
+  untouched. In-process `ensureFullGate()` and `prepareToolset()` (under `acquireHeavyRunLease()`
+  and scoped `umask 077`) preserve 180s graceful `SIGTERM` teardown, worktree `node_modules`
+  compatibility, and exact lease PID ownership.
+- **Off-slot verification:** 16 focused Jest suites (368 tests, including all 6 queue suites,
+  `source-ownership`, `blue-whale-bw-c20-babylon-source-descendant`, AE-02/AE-03, and doc gates),
+  ESLint, `check:test-hygiene`, `check:file-size`, `check:complexity`, `check:architecture`,
+  `check:evergreen-rename`, `check:docs-size`, `check:project-docs`, and `markdownlint-cli2` all
+  passed. Isolated `bwrap` disposable qualification against pinned stock Dagu v2.27.0 passed all
+  three modes (`fifo`, `cancel-stop`, `crash-reboot`), including HTTP 401 enforcement on
+  unauthenticated/wrong-password requests, HTTP 403 refusal of authenticated dequeue, create, start,
+  and enqueue API mutations, non-overlapping cap-1 execution across linked worktrees, `umask 077`
+  toolset preparation, `wait` stale-base auto-cancel, clean `stop` lease release, crash-block hold +
+  serialized `reconcile --apply --quarantine-lease`, and reboot fencing without replay. No real
+  `ci:all`, host service installation, or `tailscale serve` change ran off-slot.
+  See the [persistent queue contract](../features/agent-validation-admission.md#persistent-capacity-1-validation-queue).
 
 ## Live AE-03 proof and AE-05 implementation
 
@@ -211,8 +246,8 @@ worktree root. OpenCode and OpenChamber remain official and unmodified; no OMOS 
 | AE-01 External worktree and discovery hygiene | Complete in this delivery milestone; PR acceptance required | Private external root for future lanes; root-relative Jest test/module exclusions; real parent/lane discovery regression; corrected validation guidance. |
 | AE-02 Admission core | Probe verified; interim History approved | Private Git-common FIFO guard with stock Dagu dispatch, capacity one, two-hour waits, cancellation, bounded history, CLI/JSON status, and fixed probe. Exact-candidate gate and live use remain on hold. |
 | AE-03 Runner and candidate integration | One live standalone gate passed | #1177 proved the standalone one-shot path only. Pre-push, coverage, and toolset enrollment remain deferred. |
-| AE-04 Continuation and recovery | Deferred; not authorized | OpenChamber wake, process-tree cancellation, conservative crash reconciliation, and one bounded contention retry. |
-| AE-05 Capacity-two qualification | Off-slot implementation approved; live trial not admitted | Slot-specific scratch/ports, pressure guard, descendant settlement, and three clean matched comparisons. |
+| AE-04 Continuation and recovery | Persistent cap-1 queue implemented off-slot; live activation held | Minimal persistent capacity-1 stock Dagu queue (`scripts/local-ci/queue/`), disposable `bwrap` qualification (`fifo`/`cancel-stop`/`crash-reboot`), crash-block hold + `reconcile`, and reboot fencing. Exact `ci:all`, PR merge, and separate post-merge host service activation remain pending. |
+| AE-05 Capacity-two qualification | Harness merged (#1183); live trial paused | Slot-specific scratch/ports, pressure guard, descendant settlement, and three clean matched comparisons. Capacity-two trials remain paused until host RAM upgrade / runner review. |
 | AE-06 Guidance and command ergonomics | Deferred; not authorized | Agent-invoked guidance check, verified source navigation, truthful aggregate lint, read-only doctor, and clarified path policy. |
 | AE-07 Integrated closeout | Deferred; not authorized | Independent security/architecture review, exact gate, continuation trial, capacity-one rollback, public-project handoff, and cleanup. |
 

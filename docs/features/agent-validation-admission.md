@@ -246,3 +246,104 @@ Require three clean first attempts with overlapping execution and 15% lower pair
 Disarm on unknown ownership; retain the lease, evidence and scratch rather than reusing a slot.
 After verified drain, restore capacity one. Neither a Dagu status nor a passing test fixture
 authorizes persistent capacity two.
+
+## Persistent capacity-1 validation queue
+
+The optional persistent capacity-one queue (`scripts/local-ci/queue/`) replaces manual coordinator
+slot handoffs with a shared FIFO queue across linked worktrees of one Git common directory while
+keeping live capacity strictly at one. It leaves AE-02, AE-03 (including `<git-common>/ae03-dagu-v1`),
+AE-05 capacity-two thresholds, and native full-gate acceptance semantics unchanged.
+
+Stock Dagu v2.27.0 (pinned release SHA-256) acts solely as a thin FIFO transport and read-only
+status surface on `127.0.0.1` (`auth.mode: basic` with a separate `0600` `password_file`,
+`permissions.write_dags: false`, `permissions.run_dags: false`, `terminal.enabled: false`,
+`coordinator.enabled: false`, `scheduler.port: 0`, `scheduler.failover_recovery_window: "0s"`,
+queue `ae-pilot` at `max_concurrency: 1`, and `retry_policy.limit: 0`). The single `ci-all.yaml`
+workflow passes only `DAG_RUN_ID` to `/usr/bin/node <serviceCheckout>/scripts/local-ci/queue/cli.js worker`;
+neither Dagu nor browser requests can choose commands, checkouts, or flags.
+
+Gaia's private owner-only store at `<git-common>/gaia-ci-queue-v1/` (bound to
+`<git-common>/gaia-ci-queue-v1-anchor/binding.json`) owns queue state, strict FIFO admission,
+exact committed candidate pins, crash blocks, and reboot fencing:
+
+- **In-process native execution:** The worker invokes stock `prepareToolset()` (under
+  `acquireHeavyRunLease()` with scoped `umask 077`, per-command timeout bounds via
+  `toolset-profile.js:execute`, and stop checks up through the `ready.json` atomic rename) and
+  stock `ensureFullGate()` directly in-process against the normal host
+  `/tmp/.terrarium-local-ci-heavy-run-<uid>` lease and private NVMe scratch. Because synchronous
+  `prepareToolset()` subprocesses do not have an isolated process group, any failure, timeout, or
+  stop after a preparation subprocess starts fails closed: the worker retains the heavy-run lease,
+  marks `cleanup: 'unknown'`, and blocks the queue until operator inspection and
+  `reconcile --apply --quarantine-lease --confirm-no-prep-descendants` (after `/proc` confirms no
+  live same-UID process references the worktree or toolset root, or after a reboot). For
+  `ensureFullGate()`, this preserves full 180-second
+  graceful teardown on `stop`/shutdown, streams stage logs to Dagu History, records the worker's
+  exact `(pid, startTicks)` in the native lease, supports feature worktrees with or without
+  `node_modules`, and avoids modifying `lib/source-ownership.js` or `package.json`.
+- **Queued operations (`--kind`):** `validate` (default; fresh `force: true` run unless
+  `--allow-reuse`), `toolset-prepare` (worktree toolset provisioning), and `prepare-and-validate`
+  (`--prepare-toolset` single FIFO ticket preparing `ex02-toolset` then running `ci:all`).
+- **Base freshness & coordinator parity:** Every `submit` and worker claim verifies canonical
+  caller-owned checkout permissions (accepting `0700` and `0755` `umask 022` checkouts; refusing
+  `0775`/`0777` ancestry) and SHA-256 parity of the core `scripts/local-ci/` coordinator files
+  between `serviceCheckout` and the candidate checkout (`COORDINATOR_SKEW` fails fast). Default
+  `--base-mode live-master` checks authoritative GitHub `master` via read-only `gh api` GET at
+  submit, before launch, and after validation (recording `liveBaseMatchedAtEnd` and
+  `deliveryAuthoritative`). Explicit `--base-mode pinned-base --expected-base SHA` skips the remote
+  equality check for non-master/offline exports and records `deliveryAuthoritative: false`.
+- **Shared `refs/remotes/origin/master` rule:** Linked worktrees share one `origin/master` ref, and
+  `ensureFullGate` re-verifies `comparisonBase` after the run. The queue CLI/worker never executes
+  `git fetch origin`; other sessions sharing `<git-common>` must check `status` before fetching
+  (or use `git ls-remote`) so they do not invalidate an active run (`ORIGIN_MASTER_FETCHED_MID_RUN`).
+- **Timeouts & waiting:** Budget at least 180 seconds for `submit` on prepared toolsets (~30–40s
+  fingerprinting). Default queue wait deadline is 6 hours (`--max-wait-min 15..720`) and default
+  execution budget is 150 minutes (`--runtime-min 60..240`). `wait` never resubmits; for queued
+  `live-master` items it periodically checks remote `master` and auto-cancels/dequeues on base
+  movement unless `--no-cancel-on-stale-base` is passed. Sessions can also use `status ID --check-base --json`
+  with non-LLM watchers.
+
+```sh
+node scripts/local-ci/queue/cli.js submit [--prepare-toolset --node-distribution FILE] [--base-mode live-master|pinned-base --expected-base SHA] [--allow-reuse] [--design-reviewed] [--label SLUG]
+node scripts/local-ci/queue/cli.js status [REQUEST_ID] [--check-base] [--json]
+node scripts/local-ci/queue/cli.js wait REQUEST_ID [--no-cancel-on-stale-base] [--poll-sec 30] [--check-base-sec 120]
+node scripts/local-ci/queue/cli.js cancel REQUEST_ID
+node scripts/local-ci/queue/cli.js stop REQUEST_ID
+node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantine-lease] [--confirm-no-prep-descendants]
+```
+
+### Crash recovery, reboot fencing, and host service boundaries
+
+- **Host reboot:** When kernel `boot_id` changes, prior-boot non-terminal requests are automatically
+  fenced as `fenced-reboot` (never replayed) and the store advances to the new boot. When `/tmp` is
+  `tmpfs` and admission is clear, new post-reboot submissions proceed cleanly; if an unsettled lease
+  persists, the queue stays blocked until `reconcile --apply`.
+- **Same-boot crash:** If an active worker dies abruptly (`SIGKILL`/OOM), the next popped worker
+  marks `blocked-on-unsettled-run` and holds the capacity-one slot watching `state.json` (honoring
+  `cancel`, `stop`, and `deadlineMono`) so queued FIFO items are not cascade-drained. `reconcile` is
+  dry-run by default; `--apply` requires verified dead worker PID/PGID, dead worktree lock owner and
+  consumers, clear heavy-process scan, and (when `/tmp/.terrarium-local-ci-heavy-run-<uid>` is
+  present) exact worker ownership plus explicit `--quarantine-lease` to archive the lease before
+  unblocking. Consumed runs are never auto-replayed.
+- **Unprivileged host service & tailnet monitor:** Installing or starting a persistent service
+  requires separate explicit Owner authorization. Run stock Dagu strictly as an unprivileged
+  `systemd --user` unit (`UMask=0022`, `KillMode=control-group`, `TimeoutStopSec=200`, shared host
+  `/tmp`, real `HOME` for headless read-only `gh`, and a dedicated clean `master` service worktree).
+  Optional tailnet UI access uses `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`
+  (tailnet-only, never Funnel; never print or commit Basic Auth credentials). Monitor via
+  **Workflows → `ci-all` → History** until a stock Dagu release includes the fix for Dagu #4241.
+
+### Disposable queue qualification
+
+For each `mode` (`fifo`, `cancel-stop`, `crash-reboot`), use a fresh empty owner-only `0700`
+directory for `EVIDENCE` and the verified stock Dagu v2.27.0 binary at `DAGU`:
+
+```sh
+timeout 120s bwrap --unshare-all --die-with-parent --tmpfs / \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+  --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+  --bind "$EVIDENCE" /tmp/queue-evidence --dir /tools --ro-bind "$DAGU" /tools/dagu \
+  --ro-bind "$PWD" /src --remount-ro / --chdir /src \
+  --clearenv --setenv PATH /usr/bin:/bin --setenv QUEUE_DISPOSABLE_OPT_IN yes \
+  /bin/sh -c 'umask 022; exec /usr/bin/node "$@"' sh \
+  /src/tests/helpers/local-ci-queue-disposable.js --inside /tools/dagu "$mode"
+```
