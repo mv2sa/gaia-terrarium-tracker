@@ -65,6 +65,22 @@ describe('route wiring sensor-history defaults', () => {
     expect(app.locals.backupExportJobs).toBeUndefined();
     expect(app.locals.cleanupBackupExportJobs).toBeUndefined();
     expect(app.use).toHaveBeenCalled();
+
+    mountBackupDiagnosticsRoutes({
+      ...deps,
+      services: { ...deps.services, piClient: { baseUrl: 'http://live.example' }, sensorsService: { historySource: 'server' } },
+      machineAuthority: { config: { dbPath: '/live.sqlite' } },
+      restoredInstallationContext: {
+        enabled: true,
+        job: { manualRecovery: { paths: { historyDbPath: '/restored/dla.sqlite' } } },
+        readiness: { backupCutoff: '2026-10-01T12:00:00.000Z' }
+      }
+    }, registerSpy());
+    expect(createReportExecutionGroup).toHaveBeenLastCalledWith(expect.objectContaining({
+      sensorHistorySource: 'restored', piBaseUrl: '', dbPath: undefined,
+      restoredHistoryDbPath: '/restored/dla.sqlite',
+      backupCutoff: '2026-10-01T12:00:00.000Z'
+    }));
   });
 
   test('terrarium sensor routes default both sensor-history sources to Pi', () => {

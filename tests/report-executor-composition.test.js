@@ -51,6 +51,29 @@ describe('report-executor-composition', () => {
     await group.stop();
   });
 
+  test.each([true, false])('worker capabilities preserve restored provenance only when supplied: %s', async restored => {
+    const child = new EventEmitter();
+    child.exitCode = null;
+    child.signalCode = null;
+    child.send = jest.fn(() => queueMicrotask(() => { child.exitCode = 1; child.emit('exit', 1, null); }));
+    const group = createReportExecutionGroup({
+      notesDir: tempDir, spoolRoot: tempDir, fork: () => child,
+      ...(restored ? { restoredHistoryDbPath: '/restored/dla.sqlite', backupCutoff: '2026-10-01T12:00:00.000Z' } : {})
+    });
+    try {
+      await expect(group.generateLatestReport({ scope: { id: 'enc-1', kind: 'enclosure' } }))
+        .rejects.toMatchObject({ code: 'REPORT_PROCESS_CRASHED' });
+      const capabilities = child.send.mock.calls[0][0].payload.capabilities;
+      if (restored) expect(capabilities).toMatchObject({
+        restoredHistoryDbPath: '/restored/dla.sqlite', backupCutoff: '2026-10-01T12:00:00.000Z'
+      });
+      else {
+        expect(capabilities).not.toHaveProperty('restoredHistoryDbPath');
+        expect(capabilities).not.toHaveProperty('backupCutoff');
+      }
+    } finally { await group.stop(); }
+  });
+
   test('omitted timezone and host media settings retain literal defaults under the full-gate environment', async () => {
     const original = process.env.TIMELAPSE_HOST_DIR;
     const originalTimezone = process.env.TZ;

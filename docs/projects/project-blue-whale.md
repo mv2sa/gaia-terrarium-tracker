@@ -1,12 +1,12 @@
 ---
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
-status: paused
+status: active
 availability: "partial"
-availability_note: "Reviewed C12 tools, C13 backup CLI, and C14 scratch-restore/merge CLI are source-merged/implemented; last live app 3.16.25. Live/scheduling holds stay."
-current: "BW-C14 checksummed raw-camera scratch restore and plan-bound non-destructive merge CLI, tests, and contract implemented."
-next: "Complete BW-C14 full-gate delivery and C13 off-host verification; keep live camera merge, C10 scheduling, C15 retention, live keys, and deployment held."
-updated: "2026-12-06"
+availability_note: "C12-C14 merged; C20:F closed; C03-a private rehearsal passed; C04-a handover/reports fix qualified. Live/scheduling/retention/deployment holds stay."
+current: "BW-C20:F closed with doubled limits, BW-C03-a private rehearsal and C14 off-host rehearsal passed, and BW-C04-a handover implemented."
+next: "Complete BW-C04-a full-gate merge, then proceed to BW-C20:I; keep live camera merge, C10 scheduling, C15/C16 retention, keys, and deploy held."
+updated: "2026-12-07"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11807,3 +11807,118 @@ safety:
   unchanged. Operational holds remain in force: zero live merges into active production camera
   folders, zero live SSH keys/config edits, zero scheduling (`BW-C10`), zero UI routes (`BW-C11` /
   `BW-C17`), zero retention/pruning (`BW-C15`), and zero application container deployment.
+
+## BW-C20:F closure, BW-C03-a private rehearsal, and BW-C04-a handover (2026-12-07)
+
+Following merged delivery of `BW-C13` (PR #1182, plus live Option A off-host SSH verification on
+an independent off-host Linux target: 5/5 verified points / 7,654 frames) and `BW-C14` (PR #1189,
+`bbd6fb63`, 43/43 full gate), the Owner authorized advancing the remaining `BW-C20:I` prerequisites
+while preserving all operational holds:
+
+### 1. BW-C20:F numeric operating envelope acceptance (CLOSED)
+
+The Owner directed doubling the `C20-Fa` proposed operating envelope limits (PR #1060/#1061) so
+the accepted Strategy B envelope accommodates slower/constrained hardware while keeping all
+existing hard safety caps unchanged:
+
+| Metric | Prior `C20-Fa` proposal | Accepted `BW-C20:F` limit | Unchanged hard cap / scope |
+| --- | ---: | ---: | --- |
+| Complete positive capture | 30 s | **60 s** | 120 s hard operation timeout |
+| Coherent source-cut port (incl. verifier) | 5 s | **10 s** | 15 s G2 server writer-drain budget |
+| Worker-lifetime RSS | 384 MiB | **768 MiB** | Capture worker only (Restic child RSS unmeasured) |
+| Sampled scratch high-water | 32 MiB | **64 MiB** | Observational trigger only (2 GiB logical temp / 512 MiB payload caps unchanged) |
+
+Combined with merged `C20-Fa` (PR #1060/#1061) and `C20-Fb` (PR #1071/#1072), this closes
+**`BW-C20:F`** and satisfies the Option B `C20:F -> C03` dependency edge.
+
+### 2. BW-C03-a isolated private real-dataset rehearsal (PASSED)
+
+Under explicit Owner private-production-data permission, an isolated read-only SQLite Backup API
+snapshot (`212,496,384` bytes, V10 schema, 47 tables; SHA-256
+`5ce82e6bd8c1f264b0f9a6598c887c5ae807afa040da7ec6a28ad2e470ae60f4`) and non-secret registry plus
+`168` observation JSONL files (`38,128,134` bytes, excluding `auth/`, tokens, and salts) were
+staged into private `0700` scratch and verified across **two complete independent export +
+`restoreDla` + `openDlaReadOnly` + `createBackupHistoryReader` cycles** using qualified Node
+`v22.22.1` with zero live data mutation and zero outbound/Pi calls (`outboundCalls: 0`):
+
+- **100% sensor-authority & DLA reconciliation (identical across Run 1 and Run 2):**
+  - `242,155` physical `sensor_events` (SHA-256
+    `739c4f81588f53537066a4c79ad72124bb005ad2122459fd92ddc8b7351701fd`), `0` gap markers, `113`
+    heater markers (`0037d0873f3218f9aeced819b7a2c9af3a633459db38e239b2a010245c3dea03`).
+  - `23` config revisions (`0` payload hash mismatches) and `23` calibration revisions (`0`
+    mismatches), `32` generation bindings, `12` logical series, `6` name events, `7` purpose
+    events, `7` purpose requests, `47 -> 41` tables with all 6 credential/coordinator tables absent.
+  - `496` `sensor_migration_premap_exclusions` (`496/496` physically preserved in DLA, `0` leaked
+    into canonical `createBackupHistoryReader` queries; SHA-256
+    `cf3d1bed0dc43b722abaf9d1a114f485e8aac6e2632d175c14fb3c21e250e0f5`).
+  - Coordinator lock released after export; DLA permissions verified `0700`/`0600` caller-owned;
+    read-only write rejection verified; `createBackupHistoryReader` reported
+    `{ historicalReadReady: true, liveIngestReady: false, hardwareReady: false }` and rejected an
+    explicit unknown terrarium with `SENSOR_TERRARIUM_UNKNOWN`.
+- **100% selective-v2 observation JSONL reconciliation:** `168/168` observation files matched the
+  selective-v2 filter oracle (`107` raw-identical, `61` excluding `290` candidate-tier lines while
+  preserving `3,644` kept lines byte-for-byte; `168/168` identical across Runs 1 and 2).
+- **Observed real-scale timing and footprint (empirical observation, not a new SLA):**
+  - Run 1: export `132.9 s`, restore `55.2 s`, peak RSS `215.5 MiB`, ZIP `32.40 MiB` (`212` entries).
+  - Run 2: export `118.5 s`, restore `49.3 s`, peak RSS `242.1 MiB`, ZIP `32.40 MiB` (`212` entries).
+  - Note for `BW-C20:I`/`BW-C10`: full 242,155-event selective export straddled the legacy `120 s`
+    export budget (`118.5–132.9 s`), while peak worker RSS (`242.1 MiB`) remained comfortably
+    within the accepted `768 MiB` RSS limit. The `32.40 MiB` figure is the compressed ZIP archive
+    size (distinct from the unchanged `512 MiB` uncompressed aggregate payload cap).
+- **Sanitized evidence & cleanup:** Private production scratch was deleted immediately after
+  verification; only the sanitized counts/digests receipt (SHA-256
+  `7018ba45acaf438abdd20909fe7a5e71b8edf351b4d46bea550cc65fae8f3c56`) was retained locally.
+
+### 3. BW-C04-a fresh-install handover and backup-point historical readiness
+
+In isolated `umask 022` worktree `feat/blue-whale-c04a-handover`, unconditional `BW-C04-a`
+handover verification caught and fixed a real production gap in restored-installation deterministic
+report execution:
+
+- **Restored-mode reports worker fix:** `lib/route-wiring/backup-diagnostics-routes.js`,
+  `lib/server-wiring/report-execution-group.js`, `lib/server-wiring/report-worker-entry.js`, and
+  `lib/report-executor/compute.js` now select explicit `sensorHistorySource: "restored"` with
+  `restoredHistoryDbPath` and `backupCutoff` (omitting live V10 `dbPath` and `piBaseUrl`), fail
+  closed on partial or contradictory restored capabilities without falling through to V10/Pi, and
+  open `createBackupHistoryReader` strictly read-only. `GET /api/reports` compiles deterministic
+  historical reports from restored DLA and notes over HTTP; browser **Generate report** still posts
+  to the blocked `POST /api/reports` route and remains a separately scoped restored-UX follow-up.
+- **Read-only Setup Validation presentation:** `public/app/features/setup-validation.js` renders an
+  informational `Historical read-only` badge with the escaped backup cutoff and offline ingest
+  notice when `data.readiness?.historicalReadReady === true`, omits live `Retest` buttons, renders
+  zero "Activate" controls, and keeps non-restored HTML byte-for-byte unchanged
+  (`tests/frontend/setup-validation.vitest.js`: 11/11 passed; `build:frontend` + `check:bundle`
+  passed at `915,053 / 1,006,592` JS bytes).
+- **Unconditional handover acceptance:** Added `tests/blue-whale-c04a-handover.test.js` (zero
+  skips, no Restic required) proving real `server.js` restored-mode startup, fresh Owner setup and
+  restart persistence, `/api/setup-checks` readiness, historical sensors/trends/observations/reports,
+  unknown-terrarium rejection, fail-closed live/write routes, zero Pi outbound calls, and
+  `initialize-source-install-marker.js` fresh-vs-restored format-2 provenance separation, plus
+  unit coverage in `tests/report-executor-compute.test.js`,
+  `tests/report-executor-composition.test.js`, and `tests/route-wiring-defaults.test.js`
+  (focused 20-suite / 240-test replay passed with 100% coverage on all changed lines/branches).
+- **Contract & preserved holds:** Recorded in
+  [`docs/features/blue-whale-bw-c04a-fresh-install-handover.md`](../features/blue-whale-bw-c04a-fresh-install-handover.md).
+  `package.json`, `lib/authorization.js`, `server.js`, and all `BW-C20-BABYLON-SOURCE-01` pins
+  remain untouched. All live holds remain in force: zero live merges, zero SSH key edits, zero
+  `BW-C10` scheduling, zero `BW-C15`/`C16` retention/pruning, and zero deployment.
+
+### 4. Disposable off-host BW-C14 rehearsal (PASSED)
+
+Under Owner execution on the independent off-host Linux target using the deterministic zipapp
+bundle (`raw_camera_backup.pyz`, `46,969` bytes, SHA-256
+`0f6de853d26e56028b3ef0578452af948e25f9665006c88e7aa3ef2ce14f1760`) strictly read-only against
+the retained backup point (`VERIFIED_RAW_CAMERA_POINT`, `run_id`
+`0d34a63a57f082f7ef8e2f5fef8acf5e`, `manifest_sha256`
+`788efd8e015960d58577eb093ea5e8408278a37eb0e0692b09a80dd4ddf7fec0`) into disposable empty `0700`
+scratch and target directories (auto-cleaned on exit, zero live camera mutation):
+
+- `restore-stage` (`restore_id` `ff9656e704a70b218a989d35073cfd90`, `receipt_sha256`
+  `0d7d2a2b9f2902b7b202d6c59b3652b4f9e3551d7b1c63018b195321b749996b`) and `restore-verify` passed
+  for all `7,654` frames (`7,960,106,226` bytes, `disjoint_inodes_verified: true`,
+  `nlink_one_verified: true`, `hashes_verified: true`).
+- `merge-preview --summary-only` passed (`can_apply: true`, `conflicts: []`, `to_add_count: 7654`,
+  `plan_sha256` `aa7c3ca6f99fa415575a6c52e3a3379c834c232f223f6496df88eb7ee4b9587d`).
+- `merge-apply` (`merge_id` `36b3b6f7e09c9e47ff56d60130605865`) passed confirmed apply
+  (`copied_bytes: 7960106226`, `overwritten_files: 0`, `total_target_verified_files: 7654`) and
+  idempotent repeat (`already_completed: true`, `copied_files: 0`, `overwritten_files: 0`).

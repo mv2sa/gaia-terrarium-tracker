@@ -89,4 +89,108 @@ describe('features/setup-validation', () => {
     const html = buildSetupValidationHtml({}, escapeHtml);
     expect(html).toContain('No animal terrariums configured yet.');
   });
+
+  it('renders restored backup-point readiness without live retest or activate controls', () => {
+    const html = buildSetupValidationHtml({
+      overall_status: 'info',
+      checked_at: '2026-10-06T12:05:00Z',
+      backupCutoff: '2026-10-06T12:00:00Z <cutoff>',
+      readiness: {
+        historicalReadReady: true,
+        liveIngestReady: false,
+        hardwareReady: false,
+        backupCutoff: '2026-10-06T12:00:00Z <cutoff>'
+      },
+      global_checks: [
+        { id: 'storage-notes', label: 'Notes storage', status: 'ok', summary: 'Readable' },
+        { id: 'smtp-email-recovery', label: 'SMTP recovery', status: 'info', summary: 'Not configured' }
+      ],
+      terrariums: [{
+        terrarium_id: 'enclosure-a',
+        name: 'Enclosure A',
+        status: 'info',
+        capability_checks: [
+          {
+            id: 'camera',
+            label: 'Camera',
+            status: 'info',
+            check_state: 'historical',
+            summary: 'Restored installation: camera hardware is offline; historical frames are preserved up to backup cutoff.'
+          },
+          {
+            id: 'sensors',
+            label: 'Sensors',
+            status: 'info',
+            check_state: 'historical',
+            code: 'HISTORICAL_RESTORED',
+            summary: 'Restored installation: sensor hardware is offline; historical sensor data is read-only up to backup cutoff.'
+          }
+        ]
+      }]
+    }, escapeHtml);
+    expect(html).toContain('<span class="setup-check-badge info">Historical read-only</span>');
+    expect(html).toContain('<time>2026-10-06T12:00:00Z &lt;cutoff&gt;</time>');
+    expect(html).not.toContain('<cutoff>');
+    expect(html).toContain('Live sensor ingest and hardware are offline');
+    expect(html).toContain('live ingest remains disabled pending separate sensor re-enrolment');
+    expect(html).toContain('Checked: <time>2026-10-06T12:05:00Z</time>');
+    expect(html).not.toContain('data-action="setup-retest"');
+    expect(html).not.toContain('<button');
+    expect(html).not.toMatch(/activate/i);
+  });
+
+  it('resolves restored cutoff fallbacks and handles missing cutoffs gracefully', () => {
+    const fromSnake = buildSetupValidationHtml({
+      backup_cutoff: '2026-10-06T11:30:00Z',
+      readiness: { historicalReadReady: true, liveIngestReady: false, hardwareReady: false }
+    }, escapeHtml);
+    expect(fromSnake).toContain('<time>2026-10-06T11:30:00Z</time>');
+
+    const fromReadiness = buildSetupValidationHtml({
+      readiness: { historicalReadReady: true, liveIngestReady: false, hardwareReady: false, backupCutoff: '2026-10-06T11:45:00Z' }
+    }, escapeHtml);
+    expect(fromReadiness).toContain('<time>2026-10-06T11:45:00Z</time>');
+
+    const withoutCutoff = buildSetupValidationHtml({
+      readiness: { historicalReadReady: true, liveIngestReady: false, hardwareReady: false },
+      global_checks: [{ id: 'storage-notes', label: 'Notes', status: 'ok' }],
+      terrariums: []
+    }, escapeHtml);
+    expect(withoutCutoff).toContain('Historical read-only');
+    expect(withoutCutoff).toContain('historical data is ready to read.');
+    expect(withoutCutoff).not.toContain('up to backup cutoff');
+    expect(withoutCutoff).not.toContain('data-action="setup-retest"');
+    expect(withoutCutoff).not.toMatch(/activate/i);
+  });
+
+  it('keeps normal non-restored rendering unchanged when historicalReadReady is falsy', () => {
+    const basePayload = {
+      overall_status: 'warning',
+      live_checks_performed: false,
+      checked_at: '2026-10-06T12:05:00Z',
+      global_checks: [{ id: 'storage-notes', label: 'Notes', status: 'ok', summary: 'Ready' }],
+      terrariums: [{
+        terrarium_id: 'primary',
+        name: 'Primary',
+        status: 'warning',
+        capability_checks: [{ id: 'sensors', label: 'Sensors', status: 'warning', summary: 'Review' }]
+      }]
+    };
+    const withoutReadiness = buildSetupValidationHtml(basePayload, escapeHtml);
+    const withFalsyReadiness = buildSetupValidationHtml({
+      ...basePayload,
+      readiness: { historicalReadReady: false, liveIngestReady: true, hardwareReady: true }
+    }, escapeHtml);
+    expect(withFalsyReadiness).toBe(withoutReadiness);
+    expect(withFalsyReadiness).toContain('Passive setup summary; Retest checks current evidence when available.');
+    expect(withFalsyReadiness).toContain('data-action="setup-retest"');
+    expect(withFalsyReadiness).not.toContain('Historical read-only');
+    expect(renderSetupCheck({ id: 'sensors', label: 'Sensors', status: 'info' }, escapeHtml, { readOnly: true })).not.toContain('data-action="setup-retest"');
+    expect(renderTerrariumSetupGroup({
+      terrarium_id: 'enclosure-a',
+      name: 'Enclosure A',
+      status: 'info',
+      capability_checks: [{ id: 'camera', label: 'Camera', status: 'info' }]
+    }, escapeHtml, { readOnly: true })).not.toContain('data-action="setup-retest"');
+  });
 });

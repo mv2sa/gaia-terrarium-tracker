@@ -143,6 +143,87 @@ describe('report-executor-compute', () => {
     expect(sensorsCreated).toBe(true);
   });
 
+  test.each([true, false])('restored history reader is scoped and closed, registry loader present: %s', async hasRegistry => {
+    const jobDir = path.join(tempDir, `restored-${hasRegistry}`);
+    fs.mkdirSync(jobDir, { mode: 0o700 });
+    const registry = { terrariums: [{ id: 'enc-1' }] };
+    const loadRegistry = jest.fn(() => registry);
+    const listEvents = jest.fn();
+    const resolver = {};
+    const close = jest.fn();
+    const reader = jest.fn(() => ({ listEvents, logicalSeriesResolver: resolver, close }));
+    const sensors = jest.fn(() => ({}));
+    const liveSnapshot = jest.fn();
+    const Database = function Database() {};
+    await executeReportGeneration({
+      scope: { id: 'enc-1', kind: 'enclosure' }, reportId: null, query: {}, spoolDir: jobDir,
+      capabilities: { notesDir: tempDir, sensorHistorySource: 'restored',
+        restoredHistoryDbPath: '/restored/dla.sqlite', backupCutoff: '2026-10-01T12:00:00.000Z' }
+    }, {
+      fs, path, Database, createBackupHistoryReader: reader, createSensorsService: sensors,
+      openSensorAuthorityStoreSnapshotReadOnlyV10: liveSnapshot,
+      buildReadonlyComputeDeps: () => hasRegistry ? { loadRegistry, getRegistryTerrariums: value => value.terrariums } : {},
+      createDiagnosticService: () => ({ buildReport: async () => ({ body: validReport('enc-1', 'enclosure') }) })
+    });
+    expect(reader).toHaveBeenCalledWith({ dbPath: '/restored/dla.sqlite', registry: hasRegistry ? registry : null,
+      backupCutoff: '2026-10-01T12:00:00.000Z', Database, fs });
+    expect(sensors).toHaveBeenCalledWith(expect.objectContaining({
+      canonicalPageReader: listEvents, logicalSeriesResolver: resolver, selectedSource: 'server', piClient: null
+    }));
+    expect(liveSnapshot).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test('restored reader is closed when sensor service construction fails', async () => {
+    const close = jest.fn();
+    await expect(executeReportGeneration({
+      scope: { id: 'enc-1', kind: 'enclosure' }, query: {}, spoolDir: tempDir,
+      capabilities: { notesDir: tempDir, sensorHistorySource: 'restored', restoredHistoryDbPath: '/restored/dla.sqlite', backupCutoff: '2026-10-01T12:00:00.000Z' }
+    }, {
+      fs, path, createBackupHistoryReader: () => ({ close }),
+      createSensorsService: () => { throw new Error('sensor service failed'); }
+    })).rejects.toThrow('sensor service failed');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test('restored reader closes without a sensors service factory', async () => {
+    const close = jest.fn();
+    await expect(executeReportGeneration({
+      scope: { id: 'enc-1', kind: 'enclosure' }, query: {}, spoolDir: tempDir,
+      capabilities: { notesDir: tempDir, sensorHistorySource: 'restored', restoredHistoryDbPath: '/restored/dla.sqlite', backupCutoff: '2026-10-01T12:00:00.000Z' }
+    }, {
+      fs, path, Database: function Database() {}, createBackupHistoryReader: () => ({ close })
+    })).rejects.toMatchObject({ code: 'REPORT_GENERATION_FAILED' });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['missing path', { restoredHistoryDbPath: undefined }],
+    ['blank path', { restoredHistoryDbPath: '  ' }],
+    ['non-string path', { restoredHistoryDbPath: 42 }],
+    ['missing cutoff', { backupCutoff: undefined }],
+    ['blank cutoff', { backupCutoff: '  ' }],
+    ['non-string cutoff', { backupCutoff: 42 }],
+    ['wrong source', { sensorHistorySource: 'server' }],
+    ['live database', { dbPath: '/live.sqlite' }],
+    ['Pi endpoint', { piBaseUrl: 'http://example.invalid' }],
+    ['missing reader', {}, true]
+  ].map(([label, patch, noReader = false]) => [label, patch, noReader]))('rejects restored report configuration with %s before any external source access', async (_label, patch, noReader) => {
+    const fetch = jest.fn();
+    const snapshot = jest.fn();
+    const reader = jest.fn();
+    await expect(executeReportGeneration({
+      scope: { id: 'enc-1', kind: 'enclosure' }, query: {}, spoolDir: tempDir,
+      capabilities: { notesDir: tempDir, sensorHistorySource: 'restored', restoredHistoryDbPath: '/restored/dla.sqlite',
+        backupCutoff: '2026-10-01T12:00:00.000Z', ...patch }
+    }, { fs, path, fetch, openSensorAuthorityStoreSnapshotReadOnlyV10: snapshot,
+      createBackupHistoryReader: noReader ? undefined : reader, sensorsService: {} }))
+      .rejects.toMatchObject({ code: 'REPORT_GENERATION_FAILED', message: 'Restored report history configuration is invalid.' });
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(reader).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test('executeReportGeneration throws when buildReport returns an error status', async () => {
     const jobDir = path.join(tempDir, 'gen-err-spool');
     fs.mkdirSync(jobDir, { recursive: true, mode: 0o700 });
