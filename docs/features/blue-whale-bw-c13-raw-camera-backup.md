@@ -201,9 +201,12 @@ on the Gaia source host, an operator may optionally configure a dedicated forced
 
 ## Downstream Blue Whale integration seams
 
-- **`BW-C14` (Scratch restore & explicit merge):** Consumes `point-<id>/{frames,expected.json}` and
-  `verify_point()` directly to stage verified restores into isolated scratch, compute dry-run
-  conflict previews, and merge missing files non-destructively on explicit confirmation.
+- **`BW-C14` (Scratch restore & explicit merge):** Implemented in
+  [`docs/features/blue-whale-bw-c14-raw-camera-restore.md`](blue-whale-bw-c14-raw-camera-restore.md)
+  (`restore-stage`, `restore-verify`, `merge-preview`, and `merge-apply`); consumes
+  `point-<id>/{frames,expected.json}` and `verify_point()` directly to stage verified restores into
+  isolated `0700` scratch, compute deterministic dry-run conflict previews, and merge missing files
+  non-destructively on explicit plan-digest confirmation.
 - **`BW-C10` (Opt-in scheduling):** Invokes `backup --batch` on an explicit opt-in daily schedule
   once authorized; C13 remains manual-only (`schedule_enabled: false`).
 - **`BW-C11` (Backup health & storage UX):** Consumes the bounded JSON emitted by `status`

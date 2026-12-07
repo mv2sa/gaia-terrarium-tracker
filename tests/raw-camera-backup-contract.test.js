@@ -1,6 +1,8 @@
 'use strict';
 
 const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   parseCameraFrameFilename,
@@ -139,5 +141,96 @@ describe('BW-C13 raw_camera_backup contract parity', () => {
       }
     );
     expect(typeof output).toBe('string');
+  });
+
+  test('BW-C14 CLI scratch restore, dry-run conflict preview, and confirmed merge contract', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-c14-contract-'));
+    try {
+      const source = path.join(tmpRoot, 'source');
+      const dest = path.join(tmpRoot, 'dest');
+      const scratch = path.join(tmpRoot, 'scratch');
+      const target = path.join(tmpRoot, 'target');
+      fs.mkdirSync(source, { mode: 0o700 });
+      fs.mkdirSync(dest, { mode: 0o700 });
+      fs.mkdirSync(scratch, { mode: 0o700 });
+      fs.mkdirSync(target, { mode: 0o755 });
+      fs.chmodSync(target, 0o755);
+
+      const frameA = '2026/07/05/canopy_20260705123000.jpg';
+      const frameB = '2026/07/05/canopy_20260705123100.jpg';
+      fs.mkdirSync(path.join(source, '2026', '07', '05'), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(source, frameA), Buffer.from('jpeg-frame-a'));
+      fs.writeFileSync(path.join(source, frameB), Buffer.from('jpeg-frame-b'));
+
+      const runCli = (args, expectFail = false) => {
+        const cliArgs = ['-I', '-S', '-B', '-c',
+          'import sys; sys.path.insert(0, "."); from raw_camera_backup.cli import main; sys.exit(main(sys.argv[1:]))',
+          ...args];
+        try {
+          const stdout = execFileSync('python3', cliArgs, {
+            cwd: ROOT_DIR,
+            encoding: 'utf8',
+            env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', TMPDIR: process.env.TMPDIR || '/tmp' },
+            stdio: ['ignore', 'pipe', 'pipe'],
+            timeout: 30000
+          });
+          expect(expectFail).toBe(false);
+          return JSON.parse(stdout);
+        } catch (err) {
+          expect(expectFail).toBe(true);
+          expect(err.status).toBe(1);
+          return JSON.parse(String(err.stderr || ''));
+        }
+      };
+
+      const backedUp = runCli(['backup', '--source-dir', source, '--dest', dest,
+        '--min-free-bytes', '0', '--min-free-inodes', '0']);
+      expect(backedUp.ok).toBe(true);
+
+      const staged = runCli(['restore-stage', '--dest', dest, '--scratch', scratch,
+        '--min-free-bytes', '0', '--min-free-inodes', '0']);
+      expect(staged.ok).toBe(true);
+      expect(staged.hashes_verified).toBe(true);
+      expect(staged.disjoint_inodes_verified).toBe(true);
+      expect(staged.nlink_one_verified).toBe(true);
+
+      // Conflict in target fails closed without overwriting existing bytes.
+      fs.mkdirSync(path.join(target, '2026', '07', '05'), { recursive: true, mode: 0o755 });
+      fs.chmodSync(path.join(target, '2026'), 0o755);
+      fs.chmodSync(path.join(target, '2026', '07'), 0o755);
+      fs.chmodSync(path.join(target, '2026', '07', '05'), 0o755);
+      const conflictPath = path.join(target, frameA);
+      fs.writeFileSync(conflictPath, Buffer.from('existing-conflict'));
+
+      const conflictPreview = runCli(['merge-preview', '--scratch', scratch, '--target', target]);
+      expect(conflictPreview.can_apply).toBe(false);
+      expect(conflictPreview.summary.conflict_count).toBe(1);
+      expect(conflictPreview.summary.to_add_count).toBe(1);
+
+      const refused = runCli(['merge-apply', '--scratch', scratch, '--target', target,
+        '--confirm-plan', conflictPreview.plan_sha256,
+        '--min-free-bytes', '0', '--min-free-inodes', '0'], true);
+      expect(refused).toEqual({ ok: false, code: 'MERGE_CONFLICTS' });
+      expect(fs.readFileSync(conflictPath, 'utf8')).toBe('existing-conflict');
+      expect(fs.existsSync(path.join(target, frameB))).toBe(false);
+
+      // Resolving conflict to exact match allows confirmed non-destructive merge of frameB only.
+      fs.writeFileSync(conflictPath, Buffer.from('jpeg-frame-a'));
+      const cleanPreview = runCli(['merge-preview', '--scratch', scratch, '--target', target]);
+      expect(cleanPreview.can_apply).toBe(true);
+      expect(cleanPreview.summary.exact_match_count).toBe(1);
+      expect(cleanPreview.summary.to_add_count).toBe(1);
+
+      const merged = runCli(['merge-apply', '--scratch', scratch, '--target', target,
+        '--confirm-plan', cleanPreview.plan_sha256,
+        '--min-free-bytes', '0', '--min-free-inodes', '0']);
+      expect(merged.ok).toBe(true);
+      expect(merged.copied_files).toBe(1);
+      expect(merged.skipped_exact_matches).toBe(1);
+      expect(merged.overwritten_files).toBe(0);
+      expect(fs.readFileSync(path.join(target, frameB), 'utf8')).toBe('jpeg-frame-b');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

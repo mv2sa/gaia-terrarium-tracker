@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: paused
 availability: "partial"
-availability_note: "Reviewed C12 tools and C13 incremental raw-camera backup CLI are source-merged; last recorded live app is 3.16.25. C14/scheduling/live holds stay."
-current: "Owner approved BW-C12 fallback; BW-C13 incremental raw-camera backup CLI, parity tests, and opt-in SSH runbook implemented."
-next: "Optional Owner verification on off-host target; keep C14 live merge, C10 scheduling, C15 retention, live keys, and deployment held."
-updated: "2026-12-05"
+availability_note: "Reviewed C12 tools, C13 backup CLI, and C14 scratch-restore/merge CLI are source-merged/implemented; last live app 3.16.25. Live/scheduling holds stay."
+current: "BW-C14 checksummed raw-camera scratch restore and plan-bound non-destructive merge CLI, tests, and contract implemented."
+next: "Complete BW-C14 full-gate delivery and C13 off-host verification; keep live camera merge, C10 scheduling, C15 retention, live keys, and deployment held."
+updated: "2026-12-06"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11774,3 +11774,36 @@ and key-rotation runbook.
   scratch restore and explicit non-destructive live merge), `BW-C10` (opt-in scheduling),
   `BW-C11` (backup health UX), `BW-C15` (opt-in retention preview and audited pruning), and any
   live target or deployment activation remain held pending separate Owner authorization.
+
+## BW-C14 checksummed raw-camera scratch restore and explicit non-destructive merge (2026-12-06)
+
+Following Owner authorization to start `BW-C14` (`C14-a` + `C14-b`) after `BW-C13` merged in
+PR #1182 (`69e5220c6edd22ca213e856d741cd74d4c3e9797`), the pure-stdlib Python CLI
+(`raw_camera_backup/`) now implements isolated checksummed scratch restoration, zero-mutation
+dry-run merge previews, and confirmation-bound non-destructive merges with crash/conflict fault
+safety:
+
+- **Deliverables:**
+  - `raw_camera_backup/restore_stage.py` (`restore-stage`, `restore-verify`): read-only C12/C13
+    point selection (`VERIFIED_AS_FOUND`, `VERIFIED_INCREMENTAL_POINT`,
+    `VERIFIED_RAW_CAMERA_POINT`), disjoint `nlink == 1` frame copying preserving exact bytes and
+    `mtime_ns`, independent full SHA-256 readback (`receiver.verify_point`), atomic
+    `renameat2(RENAME_NOREPLACE)` scratch publication, pairwise overlap and nested-mount guards,
+    and read-only backup point preservation.
+  - `raw_camera_backup/restore_merge.py` (`merge-preview`, `merge-apply`): zero-mutation dry-run
+    target classification (`exact_matches`, `to_add`, `conflicts` covering `size_mismatch`,
+    `sha256_mismatch`, `type_mismatch`, `parent_type_mismatch`) with canonical `plan_sha256`;
+    confirmation-bound non-destructive merge using directory-fd `flock` (zero target lockfiles),
+    atomic `merge-journal.json`, `O_CREAT | O_EXCL` temp files + `renameat2(RENAME_NOREPLACE)` +
+    post-rename SHA-256 readback, symlink/FIFO/device/mount/overlap refusal, and fail-closed
+    crash/restart idempotent resume.
+  - `raw_camera_backup/cli.py` (new subcommands + `MODULES` zipapp registration for standalone
+    `raw_camera_backup.pyz`), focused Python suites (`test_restore_stage.py`,
+    `test_restore_merge.py`, `test_cli_and_continuity.py`), extended Jest CLI contract coverage in
+    `tests/raw-camera-backup-contract.test.js`, and feature contract
+    [`docs/features/blue-whale-bw-c14-raw-camera-restore.md`](../features/blue-whale-bw-c14-raw-camera-restore.md).
+- **Preserved constraints and holds:** `package.json` remains unchanged (preserving frozen
+  `BW-C20-BABYLON-SOURCE-01` pins), and preserved C12/Restic files and `INCOMPLETE` records remain
+  unchanged. Operational holds remain in force: zero live merges into active production camera
+  folders, zero live SSH keys/config edits, zero scheduling (`BW-C10`), zero UI routes (`BW-C11` /
+  `BW-C17`), zero retention/pruning (`BW-C15`), and zero application container deployment.

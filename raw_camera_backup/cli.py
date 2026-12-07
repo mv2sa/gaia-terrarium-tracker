@@ -14,11 +14,20 @@ import threading
 import time
 import zipfile
 
-from . import admission, camera_contract, framing, receiver, source, transport
+from . import (
+    admission,
+    camera_contract,
+    framing,
+    receiver,
+    restore_merge,
+    restore_stage,
+    source,
+    transport,
+)
 
 MODULES = sorted(("__init__.py", "__main__.py", "camera_contract.py", "framing.py",
                   "admission.py", "source.py", "receiver.py", "transport.py",
-                  "dispatch_ssh.py", "cli.py"))
+                  "dispatch_ssh.py", "restore_stage.py", "restore_merge.py", "cli.py"))
 
 
 class CliError(Exception):
@@ -51,6 +60,18 @@ def _positive(value):
 
 def _dest_options(parser):
     parser.add_argument("--dest", required=True)
+
+
+def _capacity_options(parser):
+    parser.add_argument("--min-free-bytes", type=_nonnegative,
+                        default=admission.DEFAULT_MIN_FREE_BYTES)
+    parser.add_argument("--min-free-inodes", type=_nonnegative,
+                        default=admission.DEFAULT_MIN_FREE_INODES)
+    parser.add_argument("--max-allocated-bytes", type=_nonnegative)
+    parser.add_argument("--wall-seconds", type=_positive, default=7200)
+    parser.add_argument("--mount-witness-file")
+    parser.add_argument("--check-quota", action="store_true")
+    parser.add_argument("--allow-unknown-quota", action="store_true")
 
 
 def _parser():
@@ -94,6 +115,27 @@ def _parser():
     recover = commands.add_parser("recover-publication")
     _dest_options(recover)
     recover.add_argument("--point")
+    rstage = commands.add_parser("restore-stage")
+    _dest_options(rstage)
+    rstage.add_argument("--scratch", required=True)
+    rstage.add_argument("--point")
+    _capacity_options(rstage)
+    rstage.add_argument("--max-files", type=_positive, default=receiver.DEFAULT_MAX_FILES)
+    rstage.add_argument("--max-bytes", type=_nonnegative, default=receiver.DEFAULT_MAX_BYTES)
+    rverify = commands.add_parser("restore-verify")
+    rverify.add_argument("--scratch", required=True)
+    rverify.add_argument("--metadata-only", action="store_true")
+    rverify.add_argument("--wall-seconds", type=_positive, default=7200)
+    mpreview = commands.add_parser("merge-preview")
+    mpreview.add_argument("--scratch", required=True)
+    mpreview.add_argument("--target", required=True)
+    mpreview.add_argument("--summary-only", action="store_true")
+    mpreview.add_argument("--wall-seconds", type=_positive, default=7200)
+    mapply = commands.add_parser("merge-apply")
+    mapply.add_argument("--scratch", required=True)
+    mapply.add_argument("--target", required=True)
+    mapply.add_argument("--confirm-plan")
+    _capacity_options(mapply)
     bundle = commands.add_parser("bundle")
     bundle.add_argument("--output", required=True)
     commands.add_parser("source-serve")
@@ -195,34 +237,44 @@ def _check_no_overlap(source_dir, dest_dir):
         raise CliError("INVALID_INPUT") from exc
 
 
-def _backup(args):
+def _with_wall_timeout(wall_seconds, fn):
     if threading.current_thread() is not threading.main_thread():
-        return _backup_impl(args)
+        return fn()
     previous = signal.getsignal(signal.SIGALRM)
     timer = signal.getitimer(signal.ITIMER_REAL)
     start = time.monotonic()
+
     def expired(signum, frame):
         raise CliError("DEADLINE_EXCEEDED")
+
     signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, min(args.wall_seconds, timer[0]) if timer[0]
-                     else args.wall_seconds)
+    signal.setitimer(signal.ITIMER_REAL, min(wall_seconds, timer[0]) if timer[0]
+                     else wall_seconds)
     try:
-        return _backup_impl(args)
+        return fn()
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
         if timer[0]:
             signal.setitimer(signal.ITIMER_REAL, max(0.000001, timer[0] -
-                                                    (time.monotonic() - start)), timer[1])
+                                                     (time.monotonic() - start)), timer[1])
+
+
+def _witness_arg(args):
+    return (framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
+                                                    limit=65536))
+            if args.mount_witness_file else None)
+
+
+def _backup(args):
+    return _with_wall_timeout(args.wall_seconds, lambda: _backup_impl(args))
 
 
 def _backup_impl(args):
     if args.source_dir:
         _check_no_overlap(args.source_dir, args.dest)
     deadline = time.monotonic() + args.wall_seconds
-    witness = (framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
-                                                        limit=65536))
-               if args.mount_witness_file else None)
+    witness = _witness_arg(args)
     with admission.DestinationGuard(
             args.dest, min_free_bytes=args.min_free_bytes, min_free_inodes=args.min_free_inodes,
             max_allocated_bytes=args.max_allocated_bytes, deadline=deadline,
@@ -420,6 +472,57 @@ def _bundle(args):
             "sha256": hashlib.sha256(data).hexdigest(), "modules": MODULES}
 
 
+def _restore_stage(args):
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        return restore_stage.stage_restore(
+            args.dest, args.scratch, point=args.point,
+            min_free_bytes=args.min_free_bytes, min_free_inodes=args.min_free_inodes,
+            max_allocated_bytes=args.max_allocated_bytes, max_files=args.max_files,
+            max_bytes=args.max_bytes, deadline=deadline, mount_witness=_witness_arg(args),
+            check_quota=args.check_quota, allow_unknown_quota=args.allow_unknown_quota,
+        )
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
+def _restore_verify(args):
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        result = restore_stage.verify_scratch_restore(
+            args.scratch, check_hashes=not args.metadata_only, deadline=deadline,
+        )
+        return {
+            "ok": True, "run_id": result["run_id"], "restore_id": result["restore_id"],
+            "point_name": result["point_name"], "manifest_sha256": result["manifest_sha256"],
+            "files": result["files"], "bytes": result["bytes"],
+            "hashes_verified": result["hashes_verified"],
+            "nlink_one_verified": result["nlink_one_verified"],
+        }
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
+def _merge_preview(args):
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        return restore_merge.preview_merge(
+            args.scratch, args.target, summary_only=args.summary_only, deadline=deadline,
+        )
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
+def _merge_apply(args):
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        return restore_merge.apply_merge(
+            args.scratch, args.target, confirm_plan=args.confirm_plan,
+            min_free_bytes=args.min_free_bytes, min_free_inodes=args.min_free_inodes,
+            max_allocated_bytes=args.max_allocated_bytes, deadline=deadline,
+            mount_witness=_witness_arg(args), check_quota=args.check_quota,
+            allow_unknown_quota=args.allow_unknown_quota,
+        )
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     old_umask = os.umask(0o077)
@@ -429,8 +532,9 @@ def main(argv=None):
             return dispatch_ssh.main(args[1:])
         parsed = _parser().parse_args(args)
         result = {"backup": _backup, "verify": _verify, "status": _status,
-                  "recover-publication": _recover,
-                  "bundle": _bundle}[parsed.command](parsed)
+                  "recover-publication": _recover, "restore-stage": _restore_stage,
+                  "restore-verify": _restore_verify, "merge-preview": _merge_preview,
+                  "merge-apply": _merge_apply, "bundle": _bundle}[parsed.command](parsed)
         sys.stdout.write(framing.canonical_json(result).decode("ascii"))
         return 0
     except Exception as exc:

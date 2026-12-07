@@ -151,6 +151,30 @@ class CliContinuityTests(unittest.TestCase):
                                         "--min-free-inodes", "0"],
                                 check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(backup.stdout)["receipt"]["mode"], "full")
+        scratch = self.root / "pyz_scratch"
+        target = self.root / "pyz_target"
+        scratch.mkdir(mode=0o700)
+        target.mkdir(mode=0o755)
+        target.chmod(0o755)
+        staged = subprocess.run(base + ["restore-stage", "--dest", str(self.dest), "--scratch",
+                                        str(scratch), "--min-free-bytes", "0",
+                                        "--min-free-inodes", "0"],
+                                check=True, capture_output=True, text=True)
+        self.assertTrue(json.loads(staged.stdout)["hashes_verified"])
+        verified = subprocess.run(base + ["restore-verify", "--scratch", str(scratch)],
+                                  check=True, capture_output=True, text=True)
+        self.assertTrue(json.loads(verified.stdout)["nlink_one_verified"])
+        preview = subprocess.run(base + ["merge-preview", "--scratch", str(scratch),
+                                         "--target", str(target)],
+                                 check=True, capture_output=True, text=True)
+        plan = json.loads(preview.stdout)
+        self.assertTrue(plan["can_apply"])
+        applied = subprocess.run(base + ["merge-apply", "--scratch", str(scratch), "--target",
+                                         str(target), "--confirm-plan", plan["plan_sha256"],
+                                         "--min-free-bytes", "0", "--min-free-inodes", "0"],
+                                 check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(applied.stdout)["copied_files"], 2)
+        self.assertEqual((target / self.paths[0]).read_bytes(), b"one")
 
     def test_cli_selection_and_modes(self):
         self.assertEqual(self.call("backup", success=False)["code"], "INVALID_ARGUMENT")
@@ -403,3 +427,34 @@ class CliContinuityTests(unittest.TestCase):
         with patch.object(cli.admission, "find_mount_for_fd", side_effect=witness):
             self.assertEqual(self.backup(success=False)["code"], "SOURCE_DEST_OVERLAP")
         self.assertFalse((self.dest / ".c13-backup.lock").exists())
+
+    def test_c14_cli_restore_and_merge_commands(self):
+        first = self.backup()
+        scratch = self.root / "c14_scratch"
+        target = self.root / "c14_target"
+        scratch.mkdir(mode=0o700)
+        target.mkdir(mode=0o755)
+        target.chmod(0o755)
+        staged = self.call("restore-stage", "--dest", str(self.dest), "--scratch", str(scratch),
+                           "--point", first["receipt"]["run_id"], "--min-free-bytes", "0",
+                           "--min-free-inodes", "0")
+        self.assertTrue(staged["ok"])
+        self.assertTrue(staged["disjoint_inodes_verified"])
+        meta = self.call("restore-verify", "--scratch", str(scratch), "--metadata-only")
+        self.assertFalse(meta["hashes_verified"])
+        full = self.call("restore-verify", "--scratch", str(scratch))
+        self.assertTrue(full["hashes_verified"])
+        preview = self.call("merge-preview", "--scratch", str(scratch), "--target", str(target))
+        summary_only = self.call("merge-preview", "--scratch", str(scratch), "--target",
+                                 str(target), "--summary-only")
+        self.assertEqual(preview["plan_sha256"], summary_only["plan_sha256"])
+        self.assertEqual(self.call("merge-apply", "--scratch", str(scratch), "--target",
+                                   str(target), "--min-free-bytes", "0", "--min-free-inodes", "0",
+                                   success=False)["code"], "CONFIRMATION_REQUIRED")
+        applied = self.call("merge-apply", "--scratch", str(scratch), "--target", str(target),
+                            "--confirm-plan", preview["plan_sha256"], "--min-free-bytes", "0",
+                            "--min-free-inodes", "0")
+        self.assertEqual(applied["copied_files"], 2)
+        self.assertEqual(applied["overwritten_files"], 0)
+        self.assertEqual((target / self.paths[0]).read_bytes(), b"one")
+        self.assertEqual((target / self.paths[1]).read_bytes(), b"two")
