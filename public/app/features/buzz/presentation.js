@@ -1,6 +1,25 @@
 import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { escapeHtml as e, escapeAttr as attr } from '../../domain/html-escape.js';
 
+const COVERAGE_REASON_COPY = {
+  pi_upgrade_required: 'Sensor hub answered without Buzz verification — update the Pi sensor services or check the connection',
+  pi_cached_response: 'Sensor hub returned a stale status response',
+  pi_node_id_missing: 'Sensor hub did not report a valid node identity',
+  pi_invalid_response: 'Sensor hub returned an unusable status response',
+  pi_http_error: 'Sensor hub returned an operational-status error',
+  pi_redirect_rejected: 'Configured sensor hub URL redirected and was rejected',
+  pi_unreachable: 'Sensor hub could not be reached for verification',
+  pi_url_invalid: 'Configured Pi sensor URL is invalid for monitoring',
+  pi_transition_pending: 'Waiting for a sensor configuration change on the hub to finish',
+  pi_inventory_invalid: 'Sensor hub reported an incomplete or conflicting probe inventory'
+};
+
+export function coverageReasonText(snapshot) {
+  return snapshot.monitoring === true && (snapshot.coverage === 'unknown' || snapshot.coverage === 'partial')
+    && typeof snapshot.coverageReason === 'string' && Object.hasOwn(COVERAGE_REASON_COPY, snapshot.coverageReason)
+    ? COVERAGE_REASON_COPY[snapshot.coverageReason] : '';
+}
+
 export function condition(kind) {
   return kind === 'hub' ? 'Sensor hub unreachable' : 'Probe readings overdue';
 }
@@ -54,10 +73,10 @@ function countText(count, singular, plural) {
 }
 
 export function overviewTitle(snapshot, groups) {
-  if (!snapshot.monitoring) return coverageLabel(snapshot);
   if (groups.needs.length) return countText(groups.needs.length, 'active incident needs review', 'active incidents need review');
   if (groups.recovered.length) return countText(groups.recovered.length, 'recovered incident needs review', 'recovered incidents need review');
   if (groups.reviewed.length) return countText(groups.reviewed.length, 'reviewed incident still active', 'reviewed incidents still active');
+  if (!snapshot.monitoring) return coverageLabel(snapshot);
   if (snapshot.coverage !== 'available') return coverageLabel(snapshot);
   return groups.history.some(ep => !ep.recoveredAt && !ep.retiredAt) ? 'No incidents need attention' : 'No active monitoring incidents';
 }
@@ -155,5 +174,5 @@ export function detailMarkup(view) {
 export function coverageText(snapshot, names) {
   const waiting = snapshot.waiting?.map(probe => [names.get(probe.terrarium) || probe.terrarium, probe.label].join(' / ')) || [];
   const checked = snapshot.checkedAt ? `Last check · ${stamp(snapshot.checkedAt, snapshot)} (${snapshot.timezone})` : 'No completed check recorded';
-  return [coverageLabel(snapshot), checked, waiting.length && `Waiting for a verified reading from ${waiting.join(', ')}`].filter(Boolean).join('. ');
+  return [coverageLabel(snapshot), coverageReasonText(snapshot), checked, waiting.length && `Waiting for a verified reading from ${waiting.join(', ')}`].filter(Boolean).join('. ');
 }

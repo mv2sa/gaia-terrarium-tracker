@@ -1,4 +1,4 @@
-import { coverageText, groupEpisodes, overviewTitle, queueContext, queueMarkup, settledMarkup, rulesMarkup, detailMarkup } from './presentation.js';
+import { coverageReasonText, coverageText, groupEpisodes, overviewTitle, queueContext, queueMarkup, settledMarkup, rulesMarkup, detailMarkup } from './presentation.js';
 
 export const get = (model, id) => model.doc.getElementById(id);
 
@@ -48,17 +48,52 @@ function settings(model, available) {
     return;
   }
   text(toggle, snapshot.monitoring ? 'Pause monitoring' : snapshot.everStarted ? 'Resume monitoring' : 'Start monitoring');
-  const explanation = snapshot.monitoring ? 'Gaia checks sensor sources, including while the dashboard is closed.'
+  const reason = coverageReasonText(snapshot);
+  const explanation = snapshot.monitoring ? snapshot.coverage === 'unknown'
+    ? 'Monitoring is enabled, but status is currently unavailable.' + (reason ? ' ' + reason + '.' : '')
+    : snapshot.coverage === 'partial'
+      ? 'Monitoring is enabled, but coverage is currently partial.' + (reason ? ' ' + reason + '.' : '')
+    : 'Gaia checks sensor sources, including while the dashboard is closed.'
     : snapshot.everStarted ? 'Monitoring is paused. Resume to check sensor sources again.'
       : 'Start checks to record sensor incidents across all enclosures. An Owner can pause monitoring at any time.';
   text(get(model, 'buzz-monitoring-status'), explanation);
+}
+
+function renderOverview(model, { admitted, snapshot, groups, first, names }) {
+  const overview = get(model, 'buzz-overview');
+  const icon = get(model, 'buzz-overview-icon');
+  const visible = Boolean(admitted && snapshot && first);
+  if (!visible) {
+    if (overview && !overview.hidden && overview.contains(model.doc.activeElement)) {
+      get(model, 'tab-overview-heading')?.focus();
+    }
+    if (overview) {
+      overview.hidden = true;
+      delete overview.dataset.tone;
+    }
+    text(get(model, 'buzz-overview-title'), '');
+    text(get(model, 'buzz-overview-context'), '');
+    return;
+  }
+  const active = !first.recoveredAt;
+  if (overview) {
+    overview.hidden = false;
+    overview.dataset.tone = active ? 'active' : 'recovered';
+  }
+  if (icon) icon.className = active ? 'icon ph ph-warning' : 'icon ph ph-check-circle';
+  text(get(model, 'buzz-overview-title'), overviewTitle(snapshot, groups));
+  const baseContext = queueContext(first, names);
+  const context = !active && groups.reviewed.length > 0
+    ? `${baseContext ? `${baseContext} · ` : ''}${groups.reviewed.length} reviewed still active`
+    : baseContext;
+  text(get(model, 'buzz-overview-context'), context);
 }
 
 export function renderBuzz(model) {
   const { account, snapshot, doc } = model;
   const admitted = Boolean(account && !model.blocked);
   const open = admitted && model.inbox;
-  for (const id of ['buzz-overview', 'buzz-reports']) hidden(model, id, !admitted);
+  hidden(model, 'buzz-reports', !admitted);
   hidden(model, 'buzz-inbox', !open);
   get(model, 'tab-reports').classList.toggle('buzz-inbox-open', open);
   settings(model, admitted);
@@ -67,8 +102,7 @@ export function renderBuzz(model) {
   hidden(model, 'buzz-layout', !snapshot);
   const stateText = model.error || 'Checking monitoring status…';
   if (!snapshot) {
-    text(get(model, 'buzz-overview-title'), admitted ? stateText : '');
-    text(get(model, 'buzz-overview-context'), '');
+    renderOverview(model, { admitted, snapshot: null });
     text(get(model, 'buzz-coverage'), admitted ? stateText : '');
     for (const id of ['buzz-groups', 'buzz-settled', 'buzz-detail', 'buzz-rules']) html(model, id, '');
     return;
@@ -79,10 +113,8 @@ export function renderBuzz(model) {
   if (!snapshot.mutes.some(mute => mute.rule === model.rule)) model.rule = null;
   const names = new Map((model.ctx.state.terrariumsRegistry || []).map(item => [item.id, item.name]));
   const view = { snapshot, groups, selected: model.selected, rule: model.rule, names, owner: model.ctx.state.auth.role === 'owner' };
-  text(get(model, 'buzz-overview-title'), overviewTitle(snapshot, groups));
-  const coverage = coverageText(snapshot, names);
-  text(get(model, 'buzz-overview-context'), first && snapshot.coverage === 'available' ? queueContext(first, names) : coverage);
-  text(get(model, 'buzz-coverage'), coverage);
+  renderOverview(model, { admitted, snapshot, groups, first, names });
+  text(get(model, 'buzz-coverage'), coverageText(snapshot, names));
   text(get(model, 'buzz-history-count'), '· ' + groups.history.length);
   text(get(model, 'buzz-mute-count'), '· ' + snapshot.mutes.length);
   html(model, 'buzz-groups', queueMarkup(view));

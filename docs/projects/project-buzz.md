@@ -4,7 +4,7 @@ description: "Keeper review and optional browser notifications for recurring mon
 status: active
 current: "First release implements server-side hub and probe checks, shared incident review and mutes, and opt-in browser notifications."
 next: "Qualify notifications on physical browsers and compare the initial persistence windows with field evidence before adding signals."
-updated: "2026-12-02"
+updated: "2026-12-07"
 availability: "optional"
 availability_note: "Default-off experiment for signed-in Keepers and Owners. An Owner starts monitoring and each browser opts into notifications."
 ---
@@ -107,3 +107,21 @@ before Gaia can confirm the start.
 A loopback Pi test drops the connection before sending HTTP headers, refuses seven checks
 and then answers again. On return, the keeper sees one unreviewed hub recovery with the
 original last contact, first missed check, opening and recovery times.
+
+## Track 2: coverage diagnostics
+
+Field observation: upgrading the web app independently of the Pi runtime silently left Buzz at
+`coverage: "unknown"` without a container log or UI explanation; pre-Buzz Pi operational-status
+responses omit `buzz_check`.
+
+This slice adds ephemeral in-memory closed-enum `coverageReason` classification in
+`lib/buzz-acquisition.js` and `lib/services/buzz.js`, deduplicated sanitized transition logging,
+and plain-language guidance in Reports' Inbox and Settings. `buzz-incidents.json` remains v2
+for rollback compatibility.
+
+The simplified Overview banner stays hidden without active or unreviewed incidents. Real incidents
+show a compact red alert or recovered indicator; Reports and Settings retain full coverage and
+diagnostic status.
+
+At the next live qualification pass, compare the 30-minute `OVERDUE_MS` window with the daily
+12:30–12:45 PM SHT31 heater dry-down cycle and 15-minute `READ_INTERVAL_SECONDS` cadence.

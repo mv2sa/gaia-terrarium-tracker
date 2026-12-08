@@ -9,6 +9,215 @@ const { at, canopy, buzzFixture } = require('./helpers/buzz-store');
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+test('diagnostics decorate active snapshots, deduplicate transitions and clear on pause and recovery', async () => {
+  let snap = { monitoring: true, coverage: 'unknown' };
+  let observation = { reason: 'pi_unreachable' };
+  const store = {
+    snapshot: () => snap, interrupt: jest.fn(), observe: () => snap,
+    setMonitoring: value => (snap = { ...snap, monitoring: value }),
+    review: () => snap, mute: () => snap, unmute: () => snap
+  };
+  const f = fixture({ store, acquire: async () => observation });
+  f.logger.info = jest.fn();
+  f.service.start(); await settle();
+  for (const result of [f.service.snapshot(), f.service.setMonitoring(true), f.service.review(), f.service.mute(), f.service.unmute()]) {
+    expect(result.coverageReason).toBe('pi_unreachable');
+  }
+  await f.tick();
+  expect(f.logger.warn).toHaveBeenCalledTimes(1);
+  observation = { reason: 'pi_http_error' }; await f.tick();
+  observation = { reason: 'pi_transition_pending' };
+  snap = { ...snap, coverage: 'partial' }; await f.tick();
+  expect(f.logger.warn).toHaveBeenCalledTimes(3);
+  expect(f.logger.warn.mock.calls[2][0]).toContain('coverage partial (pi_transition_pending)');
+  snap = { ...snap, coverage: 'available' }; await f.tick(); await f.tick();
+  expect(f.logger.info).toHaveBeenCalledTimes(1);
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  observation = { reason: 'pi_http_error' };
+  snap = { ...snap, coverage: 'unknown' }; await f.tick();
+  expect(f.service.setMonitoring(false)).not.toHaveProperty('coverageReason');
+  expect(f.service.setMonitoring(true)).not.toHaveProperty('coverageReason');
+  await settle();
+  expect(f.service.snapshot().coverageReason).toBe('pi_http_error');
+  f.service.withFlagMutation(false, () => f.flag(false));
+  f.service.withFlagMutation(true, () => f.flag(true));
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  f.service.stop();
+});
+
+test('only known reasons decorate monitoring and absent info logger is safe on recovery', async () => {
+  let snap = { monitoring: true, coverage: 'unknown' }, observation = { reason: 'pi_unreachable' };
+  const store = { snapshot: () => snap, interrupt: jest.fn(), observe: () => snap };
+  const f = fixture({ store, acquire: async () => observation });
+  f.service.start(); await settle();
+  observation = { reason: 'private raw error' }; await f.tick();
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  observation = {}; await f.tick();
+  observation = { reason: 'pi_unreachable' }; await f.tick();
+  snap = { monitoring: true, coverage: 'unconfigured' }; await f.tick();
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  snap = { monitoring: true, coverage: 'available' }; await f.tick();
+  expect(f.logger.warn).toHaveBeenCalledTimes(2);
+  f.service.stop();
+});
+
+test('unconfigured or unreasoned checks clear warning deduplication', async () => {
+  let snap = { monitoring: true, coverage: 'unknown' }, observation = { reason: 'pi_unreachable' };
+  const store = { snapshot: () => snap, interrupt: jest.fn(), observe: () => snap };
+  const f = fixture({ store, acquire: async () => observation });
+  f.service.start(); await settle();
+  snap = { monitoring: true, coverage: 'unconfigured' }; await f.tick();
+  snap = { monitoring: true, coverage: 'unknown' }; await f.tick();
+  observation = {}; await f.tick();
+  observation = { reason: 'pi_unreachable' }; await f.tick();
+  expect(f.logger.warn).toHaveBeenCalledTimes(3);
+  expect(f.service.snapshot().coverageReason).toBe('pi_unreachable');
+  f.service.stop();
+});
+
+test('a failed check clears stale diagnostics and allows the next warning', async () => {
+  const snap = { monitoring: true, coverage: 'unknown' };
+  const store = { snapshot: () => snap, interrupt: jest.fn(), observe: jest.fn(() => snap) };
+  const f = fixture({ store, acquire: async () => ({ reason: 'pi_unreachable' }) });
+  f.service.start(); await settle();
+  expect(f.service.snapshot().coverageReason).toBe('pi_unreachable');
+  store.observe.mockImplementationOnce(() => { throw new Error('storage failure'); });
+  await f.tick();
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  await f.tick();
+  expect(f.service.snapshot().coverageReason).toBe('pi_unreachable');
+  expect(f.logger.warn.mock.calls.filter(([message]) => message.includes('pi_unreachable'))).toHaveLength(2);
+  f.service.stop();
+});
+
+test('diagnostic reason is ephemeral and never enters the v2 incident ledger across restart', async () => {
+  const data = buzzFixture();
+  const acquire = async () => ({ status: 'unknown', at: at(0), hub: '', probes: [], reason: 'pi_unreachable' });
+  const first = fixture({ store: data.store, acquire });
+  const next = fixture({ store: data.openStore(), acquire: async () => new Promise(() => {}) });
+  try {
+    first.service.setMonitoring(true); first.service.start(); await settle();
+    expect(first.service.snapshot().coverageReason).toBe('pi_unreachable');
+    const persisted = JSON.parse(fs.readFileSync(data.file, 'utf8'));
+    expect(Object.keys(persisted).sort()).toEqual(['checkedAt', 'coverage', 'episodes', 'epoch', 'everStarted',
+      'hub', 'monitoring', 'mutes', 'probes', 'version'].sort());
+    expect(persisted.version).toBe(2);
+    expect(JSON.stringify(persisted)).not.toContain('coverageReason');
+    first.service.stop();
+    expect(next.service.snapshot()).not.toHaveProperty('coverageReason');
+    next.service.start();
+    expect(next.service.snapshot()).not.toHaveProperty('coverageReason');
+  } finally { first.service.stop(); next.service.stop(); data.close(); }
+});
+
+test('real evaluator ignores early timeouts and rejects clock rollback without misattributing reasons', async () => {
+  const data = buzzFixture();
+  let observation = { status: 'ok', at: at(0), hub: 'hub', endpoint: 'endpoint',
+    probes: [], partial: true, reason: 'pi_transition_pending' };
+  const f = fixture({ store: data.store, acquire: async () => observation });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'partial', coverageReason: 'pi_transition_pending' });
+    observation = { status: 'timeout', at: at(1), hub: 'hub', probes: [], reason: 'pi_unreachable' };
+    data.setClock(at(1)); await f.tick();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'partial', coverageReason: 'pi_transition_pending' });
+    observation = { status: 'ok', at: at(1), hub: 'hub', endpoint: 'endpoint',
+      probes: [canopy(1, { sequence: 1 })] };
+    await f.tick();
+    expect(f.service.snapshot().coverage).toBe('available');
+    observation = { status: 'timeout', at: at(2), hub: 'hub', probes: [], reason: 'pi_unreachable' };
+    data.setClock(at(2)); await f.tick();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'available' });
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+    observation = { status: 'ok', at: at(0), hub: 'hub', probes: [], partial: true, reason: 'pi_transition_pending' };
+    await f.tick();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'unknown' });
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('snapshot storage failure clears diagnostics before real store recovery', async () => {
+  const data = buzzFixture();
+  const f = fixture({ store: data.store, acquire: async () => ({
+    status: 'ok', at: at(0), hub: 'hub', endpoint: 'endpoint', probes: [], partial: true, reason: 'pi_transition_pending'
+  }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    expect(f.service.snapshot().coverageReason).toBe('pi_transition_pending');
+    fs.renameSync(data.file, data.file + '.saved');
+    expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    fs.renameSync(data.file + '.saved', data.file);
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'unknown' });
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('failed resume clears an unknown reason even when recovery retains the same epoch', async () => {
+  const data = buzzFixture();
+  const f = fixture({ store: data.store, acquire: async () => ({
+    status: 'unknown', at: at(0), hub: '', probes: [], reason: 'pi_upgrade_required'
+  }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'unknown', coverageReason: 'pi_upgrade_required' });
+    expect(() => f.service.setMonitoring(1)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+    expect(f.service.snapshot().coverageReason).toBe('pi_upgrade_required');
+    fs.renameSync(data.file, data.file + '.saved');
+    expect(() => f.service.setMonitoring(true)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+    fs.renameSync(data.file + '.saved', data.file);
+    const snap = f.service.snapshot();
+    expect(snap.coverage).toBe('unknown');
+    expect(snap).not.toHaveProperty('coverageReason');
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('an independently recovered storage gap changes epoch and invalidates the previous reason', async () => {
+  const data = buzzFixture();
+  const f = fixture({ store: data.store, acquire: async () => ({
+    status: 'ok', at: at(0), hub: 'hub', endpoint: 'endpoint', probes: [], partial: true, reason: 'pi_inventory_invalid'
+  }) });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    expect(f.service.snapshot().coverageReason).toBe('pi_inventory_invalid');
+    fs.renameSync(data.file, data.file + '.saved');
+    expect(() => data.store.snapshot()).toThrow();
+    fs.renameSync(data.file + '.saved', data.file);
+    expect(data.store.snapshot().coverage).toBe('unknown');
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  } finally { f.service.stop(); data.close(); }
+});
+
+test('reason classification must agree with the applied coverage', async () => {
+  let snap = { monitoring: true, coverage: 'unknown' }, observation = { reason: 'pi_transition_pending' };
+  const f = fixture({ store: { snapshot: () => snap, interrupt: jest.fn(), observe: () => snap },
+    acquire: async () => observation });
+  f.service.start(); await settle();
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  snap = { monitoring: true, coverage: 'partial' };
+  observation = { reason: 'pi_http_error' }; await f.tick();
+  expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+  observation = { reason: 'pi_unreachable' }; await f.tick();
+  expect(f.service.snapshot().coverageReason).toBe('pi_unreachable');
+  f.service.stop();
+});
+
+test('reasoned real-store recovery works without an info logger', async () => {
+  const data = buzzFixture();
+  let observation = { status: 'unknown', at: at(0), hub: '', probes: [], reason: 'pi_unreachable' };
+  const f = fixture({ store: data.store, acquire: async () => observation });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    expect(f.service.snapshot().coverageReason).toBe('pi_unreachable');
+    data.setClock(at(1));
+    observation = { status: 'ok', at: at(1), hub: 'hub', endpoint: 'endpoint',
+      probes: [canopy(1, { sequence: 1 })] };
+    await f.tick();
+    expect(f.service.snapshot()).toMatchObject({ coverage: 'available' });
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+    expect(f.logger.warn).toHaveBeenCalledTimes(1);
+  } finally { f.service.stop(); data.close(); }
+});
+
 function fixture(options = {}) {
   let available = options.enabled !== false, monitoring = options.monitoring === true, tick, closing;
   const captured = { at: 100, status: 'unknown', hub: '', probes: [] };
@@ -50,7 +259,7 @@ test('default-off, revealed and paused states have no worker or requests; explic
   await settle();
   expect(f.store.interrupt).toHaveBeenCalledTimes(1);
   expect(f.set).toHaveBeenCalledWith(expect.any(Function), CHECK_INTERVAL_MS);
-  expect(f.store.observe).toHaveBeenCalledWith(f.captured);
+  expect(f.store.observe).toHaveBeenCalledWith(f.captured, expect.any(Function));
   f.service.setMonitoring(true);
   expect(f.set).toHaveBeenCalledTimes(1);
   await f.tick();
@@ -90,7 +299,7 @@ test('overlap is suppressed and the old reply cannot cross a pause and rapid res
   finish({ status: 'ok' });
   await settle();
   expect(acquire).toHaveBeenCalledTimes(2);
-  expect(f.store.observe.mock.calls).toEqual([[{ status: 'unknown' }]]);
+  expect(f.store.observe.mock.calls).toEqual([[{ status: 'unknown' }, expect.any(Function)]]);
 });
 
 test('feature disable invalidates in-flight observations and re-enable requires explicit resume', async () => {

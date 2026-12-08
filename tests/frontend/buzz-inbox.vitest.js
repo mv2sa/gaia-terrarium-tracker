@@ -50,8 +50,11 @@ describe('the production monitoring inbox', () => {
     const f = fixture({ config: { episodes: [episode({ kind: 'hub', id: 'h1', source: '<Hub>', rule: 'hub-rule' }),
       episode({ recoveredAt: at + 1000, revision: 2, events: [{ at, text: '<script>bad()</script>' }] })] } });
     await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('active');
+    expect(byId('buzz-overview-icon').className).toBe('icon ph ph-warning');
     expect(byId('buzz-overview-title').textContent).toBe('1 active incident needs review');
-    expect(byId('buzz-overview-context').textContent).toContain('Fern House');
+    expect(byId('buzz-overview-context').textContent).toBe('Fern House · 1 probe');
     const draft = byId('reports-timeframe');
     draft.value = '90';
     action('open', byId('buzz-overview')).click();
@@ -100,7 +103,9 @@ describe('the production monitoring inbox', () => {
     await vi.waitFor(() => expect(byId('buzz-mute-count').textContent).toBe('· 1'));
     expect(f.showConfirmDialog.mock.calls.at(-1)[0].message).toMatch(/Probe readings overdue.*Fern \/ Canopy.*everyone.*until an Owner/s);
     expect(action('episode', byId('buzz-groups'))).toBeNull();
-    expect(byId('buzz-overview-title').textContent).toBe('No incidents need attention');
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-overview').dataset.tone).toBeUndefined();
+    expect(byId('buzz-groups').textContent).toContain('No incidents need attention');
     expect(byId('buzz-rules').textContent).toContain('View history');
     expect(byId('buzz-detail').textContent).toContain('Muted for everyone by Owner');
     action('episode', byId('buzz-detail')).click();
@@ -113,6 +118,8 @@ describe('the production monitoring inbox', () => {
     });
     action('unmute').click();
     await vi.waitFor(() => expect(byId('buzz-mute-count').textContent).toBe('· 0'));
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('active');
     expect(action('episode', byId('buzz-groups')).dataset.buzzValue).toBe('p1');
     expect(byId('buzz-mute-count').textContent).toBe('· 0');
   });
@@ -122,6 +129,11 @@ describe('the production monitoring inbox', () => {
       episode({ id: 'grouped', grouped: true }), episode({ id: 'retired', retiredAt: at + 9 })],
       mutes: [{ rule: 'obsolete', source: 'Retired source', actor: 'Owner', at }] } });
     await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('active');
+    expect(byId('buzz-overview-icon').className).toBe('icon ph ph-warning');
+    expect(byId('buzz-overview-title').textContent).toBe('1 reviewed incident still active');
+    expect(byId('buzz-overview-context').textContent).toBe('Fern House · Canopy');
     expect(byId('buzz-monitoring-controls').hidden).toBe(true);
     expect(byId('buzz-groups').textContent).toContain('Reviewed · still active · 1');
     expect(byId('buzz-settled').querySelectorAll('li')).toHaveLength(2);
@@ -139,6 +151,9 @@ describe('the production monitoring inbox', () => {
     const f = fixture({ config: { monitoring: false, everStarted: false, coverage: 'unknown', episodes: [], checkedAt: null } });
     await f.bind();
     expect(byId('buzz-monitoring-toggle').textContent).toBe('Start monitoring');
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-reports').hidden).toBe(false);
+    expect(byId('buzz-groups').textContent).toBe('Monitoring has not started');
     expect(f.fetch).toHaveBeenCalledTimes(1);
     f.fetch.mockImplementation(async (path, options) => {
       if (path.endsWith('monitoring')) {
@@ -149,12 +164,169 @@ describe('the production monitoring inbox', () => {
       return reply(f.snapshot);
     });
     byId('buzz-monitoring-toggle').click();
-    await vi.waitFor(() => expect(byId('buzz-overview-title').textContent).toContain('partial'));
+    await vi.waitFor(() => expect(byId('buzz-coverage').textContent).toContain('Monitoring coverage is partial'));
+    expect(byId('buzz-overview').hidden).toBe(true);
     expect(byId('buzz-coverage').textContent).toContain('Waiting for a verified reading from Fern House / Canopy');
     byId('buzz-monitoring-toggle').click();
     await vi.waitFor(() => expect(byId('buzz-monitoring-toggle').textContent).toBe('Resume monitoring'));
-    expect(byId('buzz-overview-title').textContent).toBe('Monitoring paused');
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-groups').textContent).toBe('Monitoring paused');
   });
+
+  it.each([
+    ['available with 0 incidents', { coverage: 'available', episodes: [] }],
+    ['partial coverage with waiting probes', { coverage: 'partial', waiting: [{ terrarium: 'fern', label: 'Canopy' }], episodes: [] }],
+    ['unknown coverage with reason', { coverage: 'unknown', coverageReason: 'pi_upgrade_required', episodes: [] }],
+    ['unconfigured sources', { coverage: 'unconfigured', episodes: [] }],
+    ['paused monitoring', { monitoring: false, everStarted: true, coverage: 'unknown', episodes: [] }],
+    ['not started monitoring', { monitoring: false, everStarted: false, coverage: 'unknown', checkedAt: null, episodes: [] }]
+  ])('hides the Overview banner when there are 0 real incidents (%s) while keeping Reports and Settings visible', async (_label, config) => {
+    const f = fixture({ config });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-overview').dataset.tone).toBeUndefined();
+    expect(byId('buzz-reports').hidden).toBe(false);
+    expect(byId('buzz-monitoring-controls').hidden).toBe(false);
+    expect(byId('buzz-coverage').textContent.length).toBeGreaterThan(0);
+  });
+
+  it('hides the Overview banner on fetch error while keeping Reports retry and Settings status visible', async () => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(reply({ code: 'BUZZ_UNAVAILABLE' }, 503));
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-reports').hidden).toBe(false);
+    expect(byId('buzz-coverage').textContent).toContain('unavailable');
+    expect(byId('buzz-retry').hidden).toBe(false);
+    expect(byId('buzz-monitoring-status').textContent).toContain('unavailable');
+  });
+
+  it('keeps the Overview banner concise with an active red alert during partial coverage with waiting probes', async () => {
+    const f = fixture({ config: {
+      coverage: 'partial',
+      coverageReason: 'pi_transition_pending',
+      waiting: [{ terrarium: 'fern', label: 'Floor' }],
+      episodes: [episode({ kind: 'hub', id: 'h1', source: 'Sensor hub', rule: 'hub-rule',
+        affected: [{ terrarium: 'fern', label: 'Canopy' }, { terrarium: 'fern', label: 'Floor' }] })]
+    } });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('active');
+    expect(byId('buzz-overview-icon').className).toBe('icon ph ph-warning');
+    expect(byId('buzz-overview-title').textContent).toBe('1 active incident needs review');
+    expect(byId('buzz-overview-context').textContent).toBe('Fern House · 2 probes');
+    expect(byId('buzz-overview-context').textContent).not.toContain('Waiting for a verified reading');
+    expect(byId('buzz-overview-context').textContent).not.toContain('partial');
+    expect(byId('buzz-coverage').textContent).toContain('Waiting for a verified reading from Fern House / Floor');
+    expect(byId('buzz-monitoring-status').textContent).toContain('Waiting for a sensor configuration change on the hub to finish');
+  });
+
+  it('shows the calm recovered state on Overview when only recovered-before-review incidents remain', async () => {
+    const f = fixture({ config: {
+      coverage: 'available',
+      episodes: [episode({ recoveredAt: at + 1000, revision: 2 })]
+    } });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('recovered');
+    expect(byId('buzz-overview-icon').className).toBe('icon ph ph-check-circle');
+    expect(byId('buzz-overview-title').textContent).toBe('1 recovered incident needs review');
+    expect(byId('buzz-overview-context').textContent).toBe('Fern House · Canopy');
+  });
+
+  it('matches tone, icon, title and lead enclosure when recovered and reviewed-active incidents coexist', async () => {
+    const f = fixture({ config: {
+      coverage: 'available',
+      episodes: [
+        episode({ id: 'p-fern', rule: 'fern-rule', source: 'Fern / Canopy', affected: [{ terrarium: 'fern', label: 'Canopy' }], recoveredAt: at + 1000, revision: 2 }),
+        episode({ id: 'p-cloud', rule: 'cloud-rule', source: 'Cloud / Mid', affected: [{ terrarium: 'cloud', label: 'Mid' }], reviewedAt: at + 500, reviewedBy: 'Owner' })
+      ]
+    } });
+    f.ctx.state.terrariumsRegistry.push({ id: 'cloud', name: 'Cloud Forest' });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(false);
+    expect(byId('buzz-overview').dataset.tone).toBe('recovered');
+    expect(byId('buzz-overview-icon').className).toBe('icon ph ph-check-circle');
+    expect(byId('buzz-overview-title').textContent).toBe('1 recovered incident needs review');
+    expect(byId('buzz-overview-context').textContent).toBe('Fern House · Canopy · 1 reviewed still active');
+  });
+
+  it('moves focus to the Overview heading when a background poll hides a focused Overview banner without stealing unrelated focus', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    await f.bind();
+    const overviewBtn = action('open', byId('buzz-overview'));
+    overviewBtn.focus();
+    expect(document.activeElement).toBe(overviewBtn);
+    f.snapshot.episodes = [];
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(document.activeElement).toBe(byId('tab-overview-heading'));
+
+    f.snapshot.episodes = [episode()];
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(byId('buzz-overview').hidden).toBe(false);
+    const reportsBtn = action('open', byId('buzz-reports'));
+    reportsBtn.focus();
+    expect(document.activeElement).toBe(reportsBtn);
+    f.fetch.mockResolvedValueOnce(reply({ code: 'BUZZ_UNAVAILABLE' }, 503));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(document.activeElement).toBe(reportsBtn);
+  });
+
+  it('shows actionable verification reasons in Inbox and Settings without surfacing Overview when 0 incidents exist', async () => {
+    const reason = 'Sensor hub answered without Buzz verification — update the Pi sensor services or check the connection';
+    const f = fixture({ config: { coverage: 'unknown', coverageReason: 'pi_upgrade_required', episodes: [] } });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-reports').hidden).toBe(false);
+    for (const id of ['buzz-coverage', 'buzz-monitoring-status']) {
+      expect(byId(id).textContent).toContain(reason);
+    }
+    expect(byId('buzz-monitoring-status').textContent).toBe(`Monitoring is enabled, but status is currently unavailable. ${reason}.`);
+  });
+
+  it('shows a pending transition for partial coverage in Settings', async () => {
+    const f = fixture({ config: { coverage: 'partial', coverageReason: 'pi_transition_pending' } });
+    await f.bind();
+    expect(byId('buzz-coverage').textContent).toContain('Waiting for a sensor configuration change on the hub to finish');
+    expect(byId('buzz-monitoring-status').textContent).toBe('Monitoring is enabled, but coverage is currently partial. Waiting for a sensor configuration change on the hub to finish.');
+    expect(byId('buzz-monitoring-toggle').textContent).toBe('Pause monitoring');
+    expect(byId('buzz-monitoring-toggle').disabled).toBe(false);
+  });
+
+  it('shows generic partial coverage in Settings without a known reason', async () => {
+    const f = fixture({ config: { coverage: 'partial', coverageReason: 'future_reason' } });
+    await f.bind();
+    expect(byId('buzz-monitoring-status').textContent).toBe('Monitoring is enabled, but coverage is currently partial.');
+  });
+
+  it.each([undefined, null, 'future_reason', 'toString'])('falls back for absent or unknown coverage reason %s', async coverageReason => {
+    const f = fixture({ config: { coverage: 'unknown', coverageReason } });
+    await f.bind();
+    expect(byId('buzz-coverage').textContent).toMatch(/^Monitoring status unavailable\. Last check · /);
+    expect(byId('buzz-monitoring-status').textContent).toBe('Monitoring is enabled, but status is currently unavailable.');
+    expect(byId('buzz-retry').hidden).toBe(true);
+  });
+
+  it.each([123, {}, false])('rejects a non-string coverage reason %o', async coverageReason => {
+    const f = fixture({ config: { coverage: 'unknown', coverageReason } });
+    await f.bind();
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-coverage').textContent).toContain('unavailable');
+    expect(byId('buzz-layout').hidden).toBe(true);
+    expect(byId('buzz-retry').hidden).toBe(false);
+  });
+
+  it.each([{ monitoring: false, coverage: 'unknown' }, { monitoring: true, coverage: 'available' }])(
+    'ignores a known reason when monitoring or coverage does not warrant it: %o', async config => {
+      const f = fixture({ config: { ...config, coverageReason: 'pi_upgrade_required' } });
+      await f.bind();
+      for (const id of ['buzz-overview-context', 'buzz-coverage', 'buzz-monitoring-status']) {
+        expect(byId(id).textContent).not.toContain('without Buzz verification');
+      }
+    });
 
   it('keeps Pause available during history loss and distinguishes a saved decision from an unconfirmed request', async () => {
     vi.useFakeTimers();
@@ -231,10 +403,12 @@ describe('the production monitoring inbox', () => {
     const f = fixture();
     f.fetch.mockResolvedValueOnce(reply({ ...f.snapshot, episodes: [{}] }));
     await f.bind();
-    expect(byId('buzz-overview-title').textContent).toContain('unavailable');
+    expect(byId('buzz-overview').hidden).toBe(true);
+    expect(byId('buzz-coverage').textContent).toContain('unavailable');
     expect(byId('buzz-retry').hidden).toBe(false);
     byId('buzz-retry').click();
     await vi.waitFor(() => expect(byId('buzz-retry').hidden).toBe(true));
+    expect(byId('buzz-overview').hidden).toBe(false);
     f.fetch.mockResolvedValueOnce(reply({ code: 'BUZZ_CONFLICT' }, 409));
     action('review').click();
     await vi.waitFor(() => expect(byId('buzz-feedback').textContent).toContain('changed'));

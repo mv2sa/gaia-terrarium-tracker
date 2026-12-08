@@ -33,6 +33,13 @@ test('authorized sessions get installation-wide read-only state, verified accoun
   expect(service.snapshot).toHaveBeenCalledTimes(2);
 });
 
+test('GET forwards the ephemeral coverage reason', async () => {
+  const { client, snapshot } = fixture();
+  snapshot.coverage = 'unknown';
+  snapshot.coverageReason = 'pi_unreachable';
+  expect((await client.get(root).expect(200)).body).toMatchObject({ coverageReason: 'pi_unreachable' });
+});
+
 test.each(mutations)('authorized %s returns the same snapshot shape and derives the actor from the server', async (route, input, method, ownerOnly) => {
   const { client, snapshot, service, authorizeBuzz } = fixture();
   const result = await client.post(root + '/' + route).set(header, pin).send(input).expect(200);

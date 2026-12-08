@@ -14,6 +14,7 @@ function validEpisode(ep) {
 function validSnapshot(snapshot) {
   return snapshot && typeof snapshot.monitoring === 'boolean' && string(snapshot.timezone)
     && ['available', 'partial', 'unknown', 'unconfigured'].includes(snapshot.coverage)
+    && (snapshot.coverageReason == null || typeof snapshot.coverageReason === 'string')
     && (snapshot.checkedAt === null || date(snapshot.checkedAt))
     && Array.isArray(snapshot.episodes) && snapshot.episodes.every(validEpisode)
     && Array.isArray(snapshot.mutes) && snapshot.mutes.every(mute => mute && string(mute.rule) && string(mute.source) && date(mute.at))

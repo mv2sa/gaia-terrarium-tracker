@@ -94,8 +94,14 @@ test('Owner starts Buzz and reviews and mutes from the responsive shared queue',
   await expect(toggle).toHaveText('Pause monitoring');
   await page.locator('.tab-btn[data-tab="tab-overview"]').click();
   const entry = page.locator('#buzz-overview');
+  await expect(entry).toBeVisible();
+  await expect(entry).toHaveAttribute('data-tone', 'active');
+  await expect(entry.locator('#buzz-overview-icon')).toHaveClass(/\bph-warning\b/);
   await expect(entry).toContainText('1 active incident needs review');
-  await entry.getByRole('button', { name: /View incidents/ }).click();
+  await expect(entry.locator('#buzz-overview-context')).toHaveText('Example treebark · 1 probe');
+  const openBtn = entry.getByRole('button', { name: /View incidents/ });
+  expect((await openBtn.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await openBtn.click();
   const inbox = page.locator('#buzz-inbox'), detail = page.locator('#buzz-detail'), list = page.locator('#buzz-list');
   await expect(inbox.getByRole('heading', { level: 2 })).toBeFocused();
   await expect(list).toContainText('Recovered before review · 1');
@@ -160,6 +166,75 @@ test('Settings lets the Owner save Pause while incident history is unavailable',
   await expect(status).toHaveText('Pause saved. Incident history is unavailable.');
   await expect(pause).toBeEnabled();
   await expect(controls.getByRole('button', { name: /Start monitoring|Resume monitoring/ })).toHaveCount(0);
+});
+
+test('Overview stays hidden without incidents while Reports and Settings keep diagnostics, and shows concise active/recovered banners without 320px/200% overflow', async ({ page }) => {
+  const f = await install(page, true);
+  Object.assign(f.snapshot, { coverage: 'unknown', coverageReason: 'pi_upgrade_required', episodes: [] });
+  const reason = 'Sensor hub answered without Buzz verification — update the Pi sensor services or check the connection';
+  await page.goto('/?tab=tab-overview');
+  await expect(page.locator('#buzz-overview')).toBeHidden();
+  await page.goto('/?tab=tab-reports');
+  await expect(page.locator('#buzz-reports')).toBeVisible();
+  await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
+  await expect(page.locator('#buzz-coverage')).toContainText(reason);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware');
+  await expect(page.locator('#buzz-monitoring-status')).toContainText(reason);
+  Object.assign(f.snapshot, { coverage: 'partial', coverageReason: 'pi_transition_pending', waiting: [{ terrarium: scope, label: 'Canopy' }], episodes: [] });
+  await page.reload();
+  await expect(page.locator('#buzz-monitoring-status')).toHaveText('Monitoring is enabled, but coverage is currently partial. Waiting for a sensor configuration change on the hub to finish.');
+  await expect(page.locator('#buzz-monitoring-toggle')).toHaveText('Pause monitoring');
+  await expect(page.locator('#buzz-monitoring-toggle')).toBeEnabled();
+  await page.goto('/?tab=tab-overview');
+  await expect(page.locator('#buzz-overview')).toBeHidden();
+
+  Object.assign(f.snapshot, { coverage: 'partial', waiting: [{ terrarium: scope, label: 'Canopy' }], episodes: [structuredClone(active)] });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const entry = page.locator('#buzz-overview');
+  await expect(entry).toBeVisible();
+  await expect(entry).toHaveAttribute('data-tone', 'active');
+  await expect(entry.locator('#buzz-overview-icon')).toHaveClass(/\bph-warning\b/);
+  await expect(entry.locator('#buzz-overview-title')).toHaveText('1 active incident needs review');
+  await expect(entry.locator('#buzz-overview-context')).toHaveText('Example treebark · 1 probe');
+  await expect(entry.locator('#buzz-overview-context')).not.toContainText('Waiting for a verified reading');
+  const openBtn = entry.getByRole('button', { name: /View incidents/ });
+  const entryBox = await entry.boundingBox();
+  const leadBox = await entry.locator('.buzz-overview-lead').boundingBox();
+  const btnBox = await openBtn.boundingBox();
+  expect(btnBox.height).toBeGreaterThanOrEqual(44);
+  expect(btnBox.x).toBeGreaterThanOrEqual(leadBox.x + leadBox.width - 1);
+  expect(entryBox.height).toBeLessThanOrEqual(80);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const reflow = await entry.evaluate(el => ({ box: el.clientWidth, scroll: el.scrollWidth, viewport: innerWidth }));
+  expect(reflow.scroll).toBeLessThanOrEqual(reflow.box + 1);
+  expect(reflow.box).toBeLessThanOrEqual(reflow.viewport);
+  await scale.evaluate(el => el.remove());
+
+  Object.assign(f.snapshot, { coverage: 'available', waiting: [], episodes: [structuredClone(recovered)] });
+  await page.reload();
+  await expect(entry).toBeVisible();
+  await expect(entry).toHaveAttribute('data-tone', 'recovered');
+  await expect(entry.locator('#buzz-overview-icon')).toHaveClass(/\bph-check-circle\b/);
+  await expect(entry.locator('#buzz-overview-title')).toHaveText('1 recovered incident needs review');
+  await expect(entry.locator('#buzz-overview-context')).toHaveText('Example treebark · Canopy');
+});
+
+test('hiding the Overview banner during a background poll moves focus from its action button to the Overview heading', async ({ page }) => {
+  const f = await install(page, true);
+  Object.assign(f.snapshot, { episodes: [structuredClone(active)] });
+  await page.clock.install({ time: new Date(at) });
+  await page.goto('/?tab=tab-overview');
+  const entry = page.locator('#buzz-overview');
+  await expect(entry).toBeVisible();
+  const openBtn = entry.getByRole('button', { name: /View incidents/ });
+  await openBtn.focus();
+  await expect(openBtn).toBeFocused();
+  f.snapshot.episodes = [];
+  await page.clock.fastForward(15000);
+  await expect(entry).toBeHidden();
+  await expect(page.locator('#tab-overview-heading')).toBeFocused();
 });
 
 test('an opted-in running Chromium tab displays a new opening through the native notification worker', async ({ page, context }) => {

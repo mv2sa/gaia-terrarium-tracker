@@ -11,9 +11,15 @@
             <button type="button" id="btn-overview-monitor-toggle" class="btn secondary small" aria-pressed="false" aria-label="Pause live monitor mode">Pause</button>
           </div>
           <p id="overview-status" class="visually-hidden" role="status" aria-live="polite"></p>
-          <section id="buzz-overview" class="glass-card buzz-entry" aria-label="Monitoring summary on Overview" hidden>
-            <div><strong id="buzz-overview-title">Monitoring incidents</strong> <span class="experimental-badge">Experimental</span><p id="buzz-overview-context" class="evidence-meta"></p></div>
-            <button type="button" class="btn secondary" data-buzz-action="open">View incidents <span aria-hidden="true">→</span></button>
+          <section id="buzz-overview" class="glass-card buzz-entry buzz-overview-banner" aria-label="Monitoring summary on Overview" hidden>
+            <div class="buzz-overview-lead">
+              <span class="buzz-overview-badge" aria-hidden="true"><span id="buzz-overview-icon" class="icon ph ph-warning" aria-hidden="true"></span></span>
+              <div class="buzz-overview-copy">
+                <div class="buzz-overview-heading"><strong id="buzz-overview-title">Monitoring incidents</strong> <span class="experimental-badge">Experimental</span></div>
+                <p id="buzz-overview-context" class="evidence-meta"></p>
+              </div>
+            </div>
+            <button type="button" class="btn secondary buzz-overview-action" data-buzz-action="open"><span class="buzz-overview-action-label">View<span class="buzz-overview-action-detail"> incidents</span></span><span aria-hidden="true">→</span></button>
           </section>
           <div id="overview-grid" class="overview-grid"></div>
           <div class="evidence-pagination"><button type="button" class="btn secondary" data-overview-more hidden>Load more enclosures</button></div>

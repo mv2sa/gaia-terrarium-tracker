@@ -10,8 +10,10 @@ live in the [Buzz tracker](../projects/project-buzz.md).
 
 ## Entry and return visits
 
-Overview shows one compact incident entry above the enclosure cards. Reports keeps its existing
-enclosure-specific landing and adds a **Monitoring incidents** link across all enclosures.
+Overview hides the monitoring banner unless an active or unreviewed recovered incident needs
+attention; then it shows a compact banner with an alert or recovery icon and concise scope context.
+Reports and Settings keep the monitoring entry and full coverage diagnostics reachable. Reports
+keeps its enclosure-specific landing and adds a **Monitoring incidents** link across all enclosures.
 Following that link preserves the enclosure selection used by saved reports. A desktop keeper can
 select an incident beside its evidence. A phone opens the detail as a full-width view with a
 return link to the queue. The independent camera and sensor states remain visible on Overview.
@@ -33,7 +35,7 @@ conditions retain an inspectable history.
 Display the last successful response or reading, first observed miss, time the persistence rule
 was met, and latest check. The actual loss of contact can fall between two checks. Show the
 installation date and timezone. An empty queue with complete evaluations can say **No active
-monitoring incidents**. With incomplete coverage, show **Monitoring status unavailable** or name
+monitoring incidents**. In the inbox, with incomplete coverage, show **Monitoring status unavailable** or name
 the unassessed sources. An unconfigured source stays **Not measured**.
 
 Use the assignment authority and per-probe sample timestamps. The Pi operational status endpoint
@@ -63,6 +65,15 @@ identity. Checks carry a unique challenge to reject cached responses. The Pi bin
 the active producer, generation and assignment fence, excluding heater cycles. An older Pi or
 unattributable sample leaves coverage unverified. The hub and probe detectors use elapsed time
 and source evidence independently of temperature or humidity values.
+
+For `unknown` or `partial` coverage, Gaia classifies the latest in-process acquisition failure
+with a closed set of sanitized reasons: `pi_upgrade_required`, `pi_cached_response`,
+`pi_node_id_missing`, `pi_invalid_response`, `pi_http_error`, `pi_redirect_rejected`,
+`pi_unreachable`, `pi_url_invalid`, `pi_transition_pending`, and `pi_inventory_invalid`.
+The server logs deduplicated sanitized transition warnings; Reports' incident inbox and Settings
+show plain-language guidance. Overview stays silent for non-incident `unknown` or `partial`
+coverage. Reasons are not persisted in the v2 incident ledger, and URLs, hostnames and raw errors
+are not exposed.
 
 In both server-managed and Pi-managed modes the daemon reads the channel selection and its
 assignment identity together before sampling. It records the authority, physical assignment

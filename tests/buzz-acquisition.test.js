@@ -63,7 +63,7 @@ test.each([
   ['https://monitor.invalid/?origin=1', 'unknown'], ['https://monitor.invalid/#fragment', 'unknown']
 ])('never contacts an absent or invalid configured endpoint', async (baseUrl, status) => {
   const { read, getJson } = fixture({ baseUrl });
-  expect((await read()).status).toBe(status);
+  expect(await read()).toEqual({ status, at, hub: '', probes: [], ...(status === 'unknown' && { reason: 'pi_url_invalid' }) });
   expect(getJson).not.toHaveBeenCalled();
 });
 
@@ -74,7 +74,9 @@ test.each([
   { active_scopes: null }, { active_scopes: Array(9).fill(seed) }
 ])('fails closed on a malformed or cached Pi response', async override => {
   const { read } = fixture({ data: path => override && Object.keys(override).length ? { ...response(path), ...override } : override });
-  expect(await read()).toEqual({ status: 'unknown', at, hub: '', probes: [] });
+  const reason = override?.buzz_check === 'cached' ? 'pi_cached_response'
+    : Object.hasOwn(override || {}, 'node_id') ? 'pi_node_id_missing' : 'pi_invalid_response';
+  expect(await read()).toEqual({ status: 'unknown', at, hub: '', probes: [], reason });
 });
 
 test.each([
@@ -85,7 +87,7 @@ test.each([
   [seed, { ...second, assignment_identity: seed.assignment_identity }]
 ].map(inventory => [inventory]))('keeps hub contact but withholds ambiguous assignment inventories', async inventory => {
   const { read } = fixture({ data: path => response(path, inventory) });
-  expect(await read()).toMatchObject({ status: 'ok', partial: true, probes: [] });
+  expect(await read()).toMatchObject({ status: 'ok', partial: true, probes: [], reason: 'pi_inventory_invalid' });
 });
 
 test.each([
@@ -128,7 +130,7 @@ test.each(['future sample', 'unproven lineage'])('retires removed probes even wi
 
 test('unresolved authority transitions block sampling decisions but prove which hub answered', async () => {
   const { read } = fixture({ data: path => ({ ...response(path), transition: { available: true, unresolved_count: 1 } }) });
-  expect(await read()).toMatchObject({ status: 'ok', partial: true, probes: [] });
+  expect(await read()).toMatchObject({ status: 'ok', partial: true, probes: [], reason: 'pi_transition_pending' });
 });
 
 test('a socket close before headers followed by refusals leaves one unreviewed recovery for the next visit', async () => {
@@ -261,13 +263,25 @@ test.each([
   const hubFor = jest.fn(() => 'previously-verified'), { read } = fixture({ data: () => Promise.reject(error), hubFor });
   const observation = await read();
   expect(observation.status).toBe(status);
+  expect(observation.reason).toBe(error?.status != null ? (error.status >= 200 && error.status < 300 ? 'pi_invalid_response' : 'pi_http_error') : error?.code === 'PI_BAD_JSON'
+    ? 'pi_invalid_response' : 'pi_unreachable');
   if (status === 'timeout') {
     expect(hubFor).toHaveBeenCalledWith(expect.stringMatching(/^[a-f0-9]{64}$/));
     expect(observation.hub).toBe('previously-verified');
   } else expect(hubFor).not.toHaveBeenCalled();
 });
 
-test.each([200, 503])('a socket failure in the body of an HTTP %i response leaves the hub status unknown', async status => {
+test('classifies old, cached, non-object and redirected responses without exposing details', async () => {
+  const old = fixture({ data: path => { const data = response(path); delete data.buzz_check; return data; } });
+  expect(await old.read()).toEqual({ status: 'unknown', at, hub: '', probes: [], reason: 'pi_upgrade_required' });
+  for (const data of [[], 'private', 42, new (class Response {})()]) {
+    expect((await fixture({ data: () => data }).read()).reason).toBe('pi_invalid_response');
+  }
+  const redirect = fixture({ data: () => Promise.reject({ cause: { message: 'unexpected redirect' } }) });
+  expect((await redirect.read()).reason).toBe('pi_redirect_rejected');
+});
+
+test.each([200, 403, 503])('a socket failure in the body of an HTTP %i response leaves the hub status unknown', async status => {
   const body = new ReadableStream({ start(controller) {
     controller.error(Object.assign(new Error('socket closed'), { code: 'UND_ERR_SOCKET' }));
   } });
@@ -275,7 +289,8 @@ test.each([200, 503])('a socket failure in the body of an HTTP %i response leave
   const piClient = createPiClient({ baseUrl: 'http://monitor.invalid', fetchImpl });
   const hubFor = jest.fn(() => 'previously-verified');
   const acquire = createBuzzAcquisition({ piClient, hubFor });
-  expect((await acquire(new AbortController().signal)).status).toBe('unknown');
+  expect(await acquire(new AbortController().signal)).toMatchObject({ status: 'unknown',
+    reason: status === 200 ? 'pi_invalid_response' : 'pi_http_error' });
   expect(hubFor).not.toHaveBeenCalled();
 });
 
