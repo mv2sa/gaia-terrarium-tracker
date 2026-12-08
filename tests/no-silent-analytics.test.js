@@ -1,13 +1,13 @@
 'use strict';
 
-// Structural guardrail for the "no silent analytics; explicit diagnostics/feedback and structured
-// interviews only" program decision (Amora 2.0 A2-11 Part D). This turns that decision into
-// something CI actually checks instead of a policy-only statement:
-//   1. No known analytics/telemetry/error-tracking SDK package is a dependency.
-//   2. No passive-tracking call pattern (a beacon-style network call, a generic analytics event
+// Structural guardrail for the "no silent analytics; explicit opt-in observability and diagnostics
+// only" program decision (originally Amora 2.0 A2-11 Part D, updated to permit strictly opt-in,
+// default-off Sentry backend and browser observability behind explicit configuration):
+//   1. No silent analytics or tracking SDK package is a dependency.
+//   2. `@sentry/node` remains inert (never initializes) unless `SENTRY_DSN` is explicitly set and
+//      locks down PII/body/cookie/query/local-variable collection by default.
+//   3. No passive-tracking call pattern (a beacon-style network call, a generic analytics event
 //      call, or an inline third-party analytics tag/script reference) appears in shipped source.
-// Diagnostics bundle downloads (`lib/diagnostics-bundle.js`) and structured interviews remain the
-// only sanctioned evidence channels; this test fails if that ever silently changes.
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -24,7 +24,8 @@ const DENYLISTED_PACKAGES = [
   'mixpanel', 'mixpanel-browser',
   'amplitude-js', '@amplitude/analytics-browser', '@amplitude/analytics-node',
   'posthog-js', 'posthog-node',
-  '@sentry/node', '@sentry/browser', '@sentry/react', '@sentry/nextjs',
+  '@sentry/react', '@sentry/nextjs',
+  '@sentry/replay', '@sentry/replay-canvas', '@sentry/feedback', '@sentry/profiling-node',
   'fullstory', '@fullstory/browser',
   'hotjar',
   'heap',
@@ -81,6 +82,28 @@ describe('no silent analytics contract', () => {
     ]);
     const found = DENYLISTED_PACKAGES.filter(name => declared.has(name));
     expect(found).toEqual([]);
+  });
+
+  test('optional @sentry/node integration stays inert without SENTRY_DSN and disables PII collection', () => {
+    const { initializeSentry, buildSentryOptions, resolveBrowserSentryConfig } = require('../lib/sentry-bootstrap');
+    const init = jest.fn();
+    expect(initializeSentry({ env: {}, sentryImpl: { init }, allowInTest: true })).toBeNull();
+    expect(initializeSentry({ env: { SENTRY_DSN: '   ' }, sentryImpl: { init }, allowInTest: true })).toBeNull();
+    expect(init).not.toHaveBeenCalled();
+    expect(resolveBrowserSentryConfig({})).toEqual({ enabled: false });
+    expect(resolveBrowserSentryConfig({ SENTRY_DSN: 'x', SENTRY_BROWSER_ENABLED: '0' }, { allowInTest: true }))
+      .toEqual({ enabled: false });
+
+    const options = buildSentryOptions({ env: { SENTRY_DSN: 'https://key@o1.ingest.us.sentry.io/1' } });
+    expect(options.includeServerName).toBe(false);
+    expect(options.dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      databaseQueryData: false,
+      stackFrameVariables: false
+    });
   });
 
   test('the denylist itself is non-empty and lowercase (guards against a silently emptied list)', () => {

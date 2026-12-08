@@ -17,6 +17,8 @@
     "check:complexity": "node scripts/check-complexity.js",
     "check:compose-env": "node scripts/check-compose-env.js",
     "deploy:app": "npm run check:compose-env && docker compose up -d --build",
+    "check:vendor-sentry": "node scripts/verify-vendor-sentry.js",
+    "sync:vendor-sentry": "node scripts/verify-vendor-sentry.js --sync",
     "check:vendor-chart": "node scripts/verify-vendor-chart.js",
     "sync:vendor-chart": "node scripts/verify-vendor-chart.js --sync",
     "check:vendor-simplewebauthn": "node scripts/verify-vendor-simplewebauthn.js",
@@ -91,6 +93,8 @@
   },
   "dependencies": {
     "@better-auth/passkey": "1.6.23",
+    "@sentry/browser": "11.24.0",
+    "@sentry/node": "11.24.0",
     "@simplewebauthn/browser": "13.3.0",
     "@zip.js/zip.js": "2.23.0",
     "archiver": "^7.0.1",
@@ -144,7 +148,9 @@
       "JSON",
       "Math"
     ],
-    "setupFiles": ["<rootDir>/tests/jest-setup.js"],
+    "setupFiles": [
+      "<rootDir>/tests/jest-setup.js"
+    ],
     "testPathIgnorePatterns": [
       "<rootDir>/[.]local-ci-tmp/",
       "/node_modules/",

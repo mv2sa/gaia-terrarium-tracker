@@ -33,20 +33,27 @@ const MUSL_PAYLOADS = [
   ['@rolldown/binding-linux-x64-musl', '1.1.4', 'rolldown-binding', 'rolldown/dist/shared/binding-BmkJW3Wy.mjs', '9f2ec751f985378c1c4f89b830af91f3c184d8c8868d3cf78d0e85ef05156897', 'sha512-rT6yQcxUuXs4CnbofqwHRRV0iem349rLMYpTjkgQGLjrY4ado/eDzwPZPTCgTOlF6Nkp8NEv70yLMTn6qkWxsQ=='],
   ['lightningcss-linux-x64-musl', '1.33.0', 'lightningcss', 'lightningcss/node/index.js', '8b7f10ff14d65a382bd7041a747df4a0d4b7c4e22b2842bcaca2588cd86bb045', 'sha512-RYiYbkokw0trfKqqzfF55lginwEPrD3OJDfTuJzFs1MK6iFnDenaz1fqLLtX4ITG3OktJQXOeTaw1awrBAlZPw=='],
   ['@unrs/resolver-binding-linux-x64-musl', '1.12.2', 'resolver', 'unrs-resolver/index.js', '27d182dbbaf5eefe65230cf8ab257037197376ca3da067adae26530401ccd19f', 'sha512-azrt6+5ydLd8Vt210AAFis/lZevSfPw93EJRIJG+xPu4WCJ8K0kppCTpMyLPcKT7H15M4Jnt2tMp5bOvCkRC6A=='],
+  ['@oxc-parser/binding-linux-x64-musl', '0.152.0', 'parser', 'oxc-parser/src-js/bindings.js', '79b5a3bc982a2264fca8837ae7797135bfc9db80a989f58ce50f05062fdf076b', 'sha512-LcMp6BvrBnewSfdkLHoSqidhoAq4syKOTBV5TYHWd+2VnGkfD/nPRRVIzTBt/Lkbt7pfOFDGtkiTntFS0p6sQQ==', '@sentry/bundler-plugins/node_modules/'],
   ['@oxc-parser/binding-linux-x64-musl', '0.137.0', 'parser', 'oxc-parser/src-js/bindings.js', '07d4c71e66469df57c05a84ae0d6907fd2704fb27bc6bf538e0673b094cd2cf9', 'sha512-/Jqx6+N7A44n2BdvUr7pXhVr2vFjs6WGH3unZRczwrfiH0H1zY0QwKQMG/dtRiTlKGDKGukznPT8lx84/oEsZg=='],
   ['@oxc-resolver/binding-linux-x64-musl', '11.21.3', 'resolver', 'oxc-resolver/index.js', 'b45fb1afd0ec67fc190c09430fd48697423f7f3bda6eb416ed300d20dee9454a', 'sha512-QTBAb7JuHlZ7JUEyM8UiQi2f7m/L4swBhP2TNpYIDc9Wp/wRw1G/8sl6i13aIzQAXH7LKIm294LeOHd0lQR8zA=='],
   ['@resvg/resvg-js-linux-x64-musl', '2.6.2', 'resvgjs', '@resvg/resvg-js/js-binding.js', 'd5fbe3b7450d1e393ea9856e86e16465d25be8743cae7db03e2f3249aed61e56', 'sha512-UOf83vqTzoYQO9SZ0fPl2ZIFtNIz/Rr/y+7X8XRX1ZnBYsQ/tTb+cj9TE+KHOdmlTFBxhYzVkP2lRByCzqi4jQ==']
-].map(([name, version, binary, selector, selectorHash, integrity]) => ({ name, version,
-  relative: `${name}/${binary}.linux-x64-musl.node`, binary: `${binary}.linux-x64-musl.node`, selector, selectorHash, integrity }));
+].map(([name, version, binary, selector, selectorHash, integrity, prefix = '']) => ({
+  name, version, prefix,
+  relative: `${prefix}${name}/${binary}.linux-x64-musl.node`,
+  lockKey: `node_modules/${prefix}${name}`,
+  manifestRelative: `${prefix}${name}/package.json`,
+  selectorRelative: `${prefix}${selector}`,
+  binary: `${binary}.linux-x64-musl.node`, selector, selectorHash, integrity
+}));
 
 function muslOwnership(file, declaration, io, glibc) {
   if (!glibc) throw new Error('Musl alternative requires verified controlled glibc runtime');
   const modules = file.slice(0, -declaration.relative.length);
-  const manifestFile = path.join(modules, declaration.name, 'package.json');
-  const lockFile = path.join(modules, '../package-lock.json'), selector = path.join(modules, declaration.selector);
+  const manifestFile = path.join(modules, declaration.manifestRelative);
+  const lockFile = path.join(modules, '../package-lock.json'), selector = path.join(modules, declaration.selectorRelative);
   for (const source of [file, manifestFile, lockFile, selector]) privateFile(source, io);
   const manifest = JSON.parse(io.readFileSync(manifestFile, 'utf8'));
-  const lock = JSON.parse(io.readFileSync(lockFile, 'utf8')).packages?.[`node_modules/${declaration.name}`];
+  const lock = JSON.parse(io.readFileSync(lockFile, 'utf8')).packages?.[declaration.lockKey];
   const selectorHash = crypto.createHash('sha256').update(io.readFileSync(selector)).digest('hex');
   if (manifest.name !== declaration.name || manifest.version !== declaration.version || manifest.main !== declaration.binary ||
       JSON.stringify(manifest.os) !== '["linux"]' || JSON.stringify(manifest.cpu) !== '["x64"]' || JSON.stringify(manifest.libc) !== '["musl"]' ||

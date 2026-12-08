@@ -132,21 +132,24 @@ const BABYLON_SOURCE_DESCENDANT = freezeTree({
       "projectionContractDigest": "d0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917",
       "ledgerContractDigest": "5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc",
       "writersContractDigest": "6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4",
-      "careContractDigest": "c51d54f212a2f7fb8bae0faa7285572f455cb1e95e52e6b9b3e728b8c7782802"
+      // Owner-authorized package.json optional Sentry dependency transition only; no care writer/workflow or native-admission qualification.
+      "careContractDigest": "13120d8262ad2ed31573d3876fdc7c3204d8280afe05c4af31675ddde5db33bc"
     },
     "v8": {
       "contractVersion": 8,
       "projectionContractDigest": "d0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917",
       "ledgerContractDigest": "5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc",
       "writersContractDigest": "6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4",
-      "careContractDigest": "b68f0c1dfdd64b85b6c22be00ee48e4d867b530f9d8fdb476b9dc8519159c6b3"
+      // Owner-authorized package.json optional Sentry dependency transition only; no care writer/workflow or native-admission qualification.
+      "careContractDigest": "2dc8f496c88c3816bcf4b302680780d527aed2714a346f05441f35a660327517"
     },
     "v9": {
       "contractVersion": 9,
       "projectionContractDigest": "d0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917",
       "ledgerContractDigest": "5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc",
       "writersContractDigest": "6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4",
-      "careContractDigest": "92c0f9612829216996d5cb503bb3029b57b1fe62a16d9e4203adc46e8e133be1"
+      // Owner-authorized package.json optional Sentry dependency transition only; no care writer/workflow or native-admission qualification.
+      "careContractDigest": "99fa9664b1a54c2b693e16c024329046622b93f4bdc2d1fcda7d9928886df536"
     },
     "v10": {
       "contractVersion": 10,
@@ -154,14 +157,16 @@ const BABYLON_SOURCE_DESCENDANT = freezeTree({
       "ledgerContractDigest": "5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc",
       "writersContractDigest": "6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4",
       "continuityContractDigest": "986668c863b07df58431469d8968fa3e9fdd83cf6b8a806270beb4080dcacddc",
-      "careContractDigest": "19c707cca420cee4270722e78339fd908ead2cd74779234086931e5ed312609d"
+      // Owner-authorized package.json optional Sentry dependency transition only; no care writer/workflow or native-admission qualification.
+      "careContractDigest": "87ef2b3e18e94a679594d9207a5bb8c9b48acf24683f4a25c8a67fc0eee27229"
     },
     "v11_weight_preference": {
       "contractVersion": 11,
       "projectionContractDigest": "d0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917",
       "ledgerContractDigest": "5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc",
       "writersContractDigest": "6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4",
-      "careContractDigest": "a1acea0f3d81f6b3cf2aa931a8bbb93a8f922fe4258d3f8a0a522a2dc7418cea"
+      // Owner-authorized package.json optional Sentry dependency transition only; no care writer/workflow or native-admission qualification.
+      "careContractDigest": "dbe91fb695e486d4e1bbc3382f2f708096449ff700f289cc6790bf77fa79dd47"
     }
   },
   "sourceProvenance": {

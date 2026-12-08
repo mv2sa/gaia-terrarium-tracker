@@ -221,7 +221,7 @@ test.each(['invalid utf8', 'BOM', 'noncanonical', 'duplicate key', 'hardlink', '
     expect(() => readHandledReport(root)).toThrow();
   });
 
-test('minimal two-file inspector closure still exits zero with the exact 43 identities', async () => {
+test('minimal two-file inspector closure still exits zero with the exact 44 identities', async () => {
   const destination = path.join(root, 'scripts/local-ci');
   fs.mkdirSync(destination, { recursive: true });
   for (const name of ['snapshot-runner.js', 'command-manifest.js']) {
@@ -242,6 +242,6 @@ test('minimal two-file inspector closure still exits zero with the exact 43 iden
   expect(outcome).toEqual({ code: 0, signal: null });
   expect(stderr).toBe('');
   const expected = ALL_STAGE_COMMANDS.map(commandIdentity);
-  expect(expected).toHaveLength(43);
+  expect(expected).toHaveLength(44);
   expect(JSON.parse(output)).toEqual({ commands: expected });
 });

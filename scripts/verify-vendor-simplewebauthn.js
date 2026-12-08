@@ -130,6 +130,8 @@ function verifyVendoredSimplewebauthn({
   // an extra file here could smuggle unverified first-party code past lint/size/complexity/knip.
   const allowedRootFiles = new Set([
     CHART_VENDOR_FILE,
+    // Content is independently verified by scripts/verify-vendor-sentry.js.
+    'sentry-browser.esm.min.js',
     ...VENDORED_RELATIVE_FILES.map(relativeFile => `simplewebauthn-browser/${relativeFile}`)
   ]);
   for (const actual of listFilesRecursive(vendorRoot)) {

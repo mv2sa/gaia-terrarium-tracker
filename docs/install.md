@@ -326,6 +326,27 @@ image's age-pruning behavior could discard older rows.
 
 ## Optional capabilities
 
+### Sentry observability
+
+Sentry Cloud or a Sentry-compatible DSN is optional and disabled by default. A blank or unset
+`SENTRY_DSN` disables backend telemetry. To opt in, set `SENTRY_DSN` in your
+private `.env` file (loaded by Docker Compose via `env_file`) or native process environment and
+restart. `SENTRY_ENVIRONMENT` defaults to `NODE_ENV` or `production`; `SENTRY_TRACES_SAMPLE_RATE`
+defaults to `0.2` and accepts `0`–`1`.
+
+The SDK excludes user information, cookies, request bodies, local stack-frame variables, and query
+parameters, restricts headers, and redacts known credentials, private IPs, and configured paths
+from supported event fields. This is not a guarantee that arbitrary free text contains no private
+data. Enable the project's **Prevent Storing of IP Addresses** setting as an additional safeguard.
+Only `gaia-demo-workspace-sweep` uses a cron monitor (fits one free-tier monitor).
+
+Browser telemetry uses the same DSN unless `SENTRY_BROWSER_DSN` overrides it; set
+`SENTRY_BROWSER_ENABLED=0` to disable browser telemetry. Redacted diagnostics logger warnings
+and errors are forwarded as Sentry Structured Logs. Session Replay is not bundled.
+Leave both DSNs blank to disable all telemetry. Browser telemetry rejects legacy DSNs containing a
+password; disabling browser telemetry does not disable the backend. Restored mode
+(`GAIA_RESTORED_JOB`) forces both backend and browser telemetry off.
+
 ### Camera
 
 The camera path uses an externally managed upload or local-copy workflow that writes `.jpg` frames into:

@@ -31,6 +31,7 @@ const STRUCTURE_COMMANDS = [
   { id: 'check-complexity', stage: 'structure', run: npm('check:complexity'), ciText: 'npm run check:complexity' },
   { id: 'check-vendor-chart', stage: 'structure', run: npm('check:vendor-chart'), ciText: 'npm run check:vendor-chart' },
   { id: 'check-vendor-simplewebauthn', stage: 'structure', run: npm('check:vendor-simplewebauthn'), ciText: 'npm run check:vendor-simplewebauthn' },
+  { id: 'check-vendor-sentry', stage: 'structure', run: npm('check:vendor-sentry'), ciText: 'npm run check:vendor-sentry' },
   // Full (non---staged) project-docs check — distinct from pre-commit's check:project-docs:staged.
   { id: 'check-project-docs', stage: 'structure', run: npm('check:project-docs'), ciText: 'npm run check:project-docs' },
   // Documentation context budget (issue #364): hard budgets on the always-loaded agent context set

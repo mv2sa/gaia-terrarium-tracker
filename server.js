@@ -1,5 +1,10 @@
 'use strict';
 
+// Load opt-in Sentry instrumentation before Express or HTTP modules are required.
+// Inert (zero network calls, no SDK init) whenever SENTRY_DSN is unset/blank or under Jest.
+const { initializeSentry, getSentry, closeSentry, createMonitoredCronRunner, createSentryDiagnosticsSink } = require('./lib/sentry-bootstrap');
+if (require.main === module && process.env.TERRARIUM_HELPERS_ONLY !== '1') initializeSentry();
+
 const { createRuntimeLifecycle } = require('./lib/runtime-lifecycle');
 const { createRuntimeProcess, resolveListenTarget } = require('./lib/runtime-process');
 const runtimeLifecycle = createRuntimeLifecycle();
@@ -365,7 +370,7 @@ const diagnosticsObservability = createDiagnosticsObservabilityGroup({
   maxEvents: DIAGNOSTICS_LOG_MAX_EVENTS, maxBytes: DIAGNOSTICS_LOG_MAX_BYTES,
   redactionOptions: { notesDir: NOTES_DIR, timelapseDir: TIMELAPSE_DIR,
     timelapseHostDir: process.env.TIMELAPSE_HOST_DIR || '', publicDir: PUBLIC_DIR },
-  underlying: console, dateFactory: () => new Date()
+  underlying: console, dateFactory: () => new Date(), onRecord: createSentryDiagnosticsSink()
 });
 
 const registryService = createRegistryGroup({ fs, path, notesDir: NOTES_DIR, publicDir: PUBLIC_DIR,
@@ -514,7 +519,9 @@ if (require.main === module) {
       startSchedulers({ runtime, cron, fs, path, piClient: runtime.services.piClient,
         loadRegistry, getRegistryTerrariums, getSensorTerrariumParam, getTerrariumPaths,
         writeSensorLogAtomic, sensorHistorySource: SENSOR_HISTORY_SOURCE,
-        sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
+        sweepIdleSessionWorkspaces: getSentry() ? createMonitoredCronRunner(sweepIdleSessionWorkspaces,
+          { monitorSlug: 'gaia-demo-workspace-sweep', schedule: '17 * * * *' }) : sweepIdleSessionWorkspaces,
+        demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
         demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
       routeWiring.startSmartPlugSync();
       routeWiring.startBuzz();
@@ -526,6 +533,7 @@ if (require.main === module) {
   });
 }
 
+if (runtimeProcess && getSentry()) runtimeProcess.registerAfterDrain(() => closeSentry(1500));
 return app;
 }
 

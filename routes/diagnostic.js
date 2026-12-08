@@ -51,6 +51,12 @@ function createDiagnosticRouter(deps) {
   const routes = selectedRoutes(deps.routes);
 
   if (routes.has('bundle')) {
+    router.get('/api/diagnostics/client-telemetry', (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      return res.json(typeof deps.localAuthEnabled === 'function' && deps.localAuthEnabled() === true &&
+        req.auth?.user && typeof deps.getBrowserTelemetryConfig === 'function'
+        ? deps.getBrowserTelemetryConfig() : { enabled: false });
+    });
     router.post('/api/diagnostics/bundle', async (req, res) => {
       const result = await service.diagnosticsBundle(req.body?.feedbackNote || '');
       if (result.status) return res.status(result.status).json(result.body);

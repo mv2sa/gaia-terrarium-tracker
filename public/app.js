@@ -7,6 +7,7 @@ import {
   renderErrorState as componentRenderErrorState,
   showConfirmDialog as componentShowConfirmDialog,
 } from './components.js';
+import { initBrowserSentry } from './app/core/sentry-browser.js';
 import { bindAppWhitespaceNormalization } from './app/core/form-validation.js';
 import { bindClockPreference, formatDisplayDateTime } from './app/core/clock-preference.js';
 import { bindIdleReturn, releaseFieldDrafts } from './app/core/idle-return.js';
@@ -286,6 +287,7 @@ window.addEventListener('pagehide', event => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  void initBrowserSentry();
   initializeAppShell({ signal: appShellLifecycle.signal }).catch(error => {
     console.error('App shell initialization failed:', error);
     markAppShellFailed(error);
