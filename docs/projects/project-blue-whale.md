@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C12-C14 merged; C20:F closed; C03-a private rehearsal passed; C04-a handover/reports fix qualified. Live/scheduling/retention/deployment holds stay."
-current: "BW-C20:F closed with doubled limits, BW-C03-a private rehearsal and C14 off-host rehearsal passed, and BW-C04-a handover implemented."
-next: "Complete BW-C04-a full-gate merge, then proceed to BW-C20:I; keep live camera merge, C10 scheduling, C15/C16 retention, keys, and deploy held."
+availability_note: "C02-C09, C12-C14, and C20 (Slice F + Slice I) offline proofs delivered; C10 scheduling, C11/C17 UX, C15/C16 retention, and live holds stay."
+current: "BW-C20:I (C20-Ia) integrated all-category offline proof and cross-root closure suite implemented after BW-C04-a merge (PR #1193)."
+next: "Complete BW-C20:I full-gate merge, unlocking parallel BW-C10 (opt-in scheduler) and BW-C17 (unified restore UX); keep live/deploy holds."
 updated: "2026-12-07"
 ---
 
@@ -11922,3 +11922,51 @@ scratch and target directories (auto-cleaned on exit, zero live camera mutation)
 - `merge-apply` (`merge_id` `36b3b6f7e09c9e47ff56d60130605865`) passed confirmed apply
   (`copied_bytes: 7960106226`, `overwritten_files: 0`, `total_target_verified_files: 7654`) and
   idempotent repeat (`already_completed: true`, `copied_files: 0`, `overwritten_files: 0`).
+
+## BW-C20:I (C20-Ia) integrated all-category offline proof (2026-12-07)
+
+Following merged delivery of `BW-C04-a` in PR #1193 (`41b46273d74503baf072a975a0db7855102edfd2`,
+43/43 full gate `d13bebf7-7a82-425b-8a52-6f715984f69f`), all seven `BW-C20:I` Option B
+prerequisites (`BW-C20:F`, `BW-C02`, `BW-C03`, `BW-C04`, `BW-C09`, `BW-C13`, `BW-C14`) were
+satisfied and the Owner authorized **`BW-C20:I` (`C20-Ia`)** offline integrated proof:
+
+- **Deliverables:**
+  - `tests/blue-whale-c20-i-integrated-proof.test.js`: unconditional (zero skips, no Restic
+    dependency) end-to-end all-category proof composing real `createSelectiveBackupArchiveToFile`
+    (populated payloads across all six v2 portable categories plus real `snapshotBaselineFiles`,
+    candidate-tier exclusion, and `CREDENTIAL_DROP_CANARY`/path-exclusion checks), real `BW-C09`
+    `createBackupDestinationService` file-backed local delivery (`independence: "unverified"`,
+    independent SHA-256 readback, path/session/canary-free receipt), real `BW-C13` pure-stdlib
+    Python raw camera backup + `verify --all` + `status`, complete source-workspace, export-staging,
+    and producer-side settled-file deletion before recovery, clean-host reconstruction strictly
+    from the C09-delivered ZIP bytes (`readBackupManifest` + per-entry manifest digest verification
+    and `restoreDla` + physical premap survival check) and C13 backup repository via `BW-C14`
+    (`restore-stage`, `restore-verify`, `merge-preview`, confirmed + idempotent repeat
+    `merge-apply`) BEFORE binding `initializeRestoreMarker` and `readCompletedRestoreJob` (with
+    separate protected resident-profile/keeper-continuity archives documented as outside the
+    selective-v2 + C13 artifact pair), cross-root directory `dev:ino` closure across all 9 admitted
+    roots, and real clean-host `server.js` HTTP startup (ephemeral port `0`) and restart verifying
+    setup readiness, sensors v1/v2 (premap exclusion hidden in both), logical series v1/v2, exact
+    bucket/probe trends v1/v2, observations, deterministic reports, absent `.keeper-reports` latest
+    state, byte-identical raw camera media via `/api/images/timelapse/...`, unknown-terrarium
+    rejection, exact fail-closed refusal codes on deployed ingest/live camera/mutations, and zero
+    outbound Pi calls.
+  - Bounded cross-seam failure drills in the same suite against the generated archive and recovered
+    artifacts: `BW-C09` source-digest mismatch (`BACKUP_DELIVERY_SOURCE_MISMATCH`) and
+    post-publication uncertainty (`BACKUP_DELIVERY_COMPLETION_UNCERTAIN` with verified published
+    ZIP digest, retained hold, and zero verified receipt), `BW-C14` merge conflict
+    (`MERGE_CONFLICTS` with zero overwrite and zero partial merge of the addable frame) and
+    cross-target journal mismatch (`TARGET_MISMATCH`), and tampered `backup-manifest.json`
+    (`COMPLETED_RESTORE_EVIDENCE_MISMATCH`) / `dla.sqlite` (`COMPLETED_RESTORE_DLA_HASH_MISMATCH`)
+    fail-closed refusal before server boot.
+  - Feature contract
+    [`docs/features/blue-whale-bw-c20-i-integrated-proof.md`](../features/blue-whale-bw-c20-i-integrated-proof.md).
+- **Focused verification:** `4/4` suites (`38/38` tests across `blue-whale-c20-i-integrated-proof`,
+  `blue-whale-c04a-handover`, `raw-camera-backup-contract`, `services-backup-destinations`),
+  `check:evergreen-rename`, `check:test-hygiene`, `check:size`, `check:project-docs`,
+  `check:docs-size`, `lint:js`, `lint:md`, and Babylon source-pin checks passed.
+- **Unlocks and preserved holds:** Satisfies the `BW-C20:I -> BW-C10` and `BW-C20:I -> BW-C17`
+  Option B DAG edges (`authority: false`, `productionActivated: false`). `package.json`,
+  `server.js`, `lib/authorization.js`, and all frozen Babylon pins remain untouched; all
+  operational holds (live data/camera merges, SSH key edits, `BW-C10` scheduling, `BW-C15`/`C16`
+  retention/pruning, and deployment) remain strictly in force.
