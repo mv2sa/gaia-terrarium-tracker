@@ -4,8 +4,8 @@ description: "Least-intrusive public repository preparation while private develo
 status: paused
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "PUB-04 offline scan/E0 (8c4ed9aa) and PUB-05 43/43 full gate (E v4 c2e14687) verified; dormant at PUB-06 with portable test hygiene."
-next: "Stay dormant at PUB-06 until Owner authorizes PUB-07 empty private target prep or PUB-08 S_final refresh, scan, and stage-once handoff."
+current: "PUB-07 empty private target prepared (Actions off, 0 refs) and 7 sensor/test Python requirements pinned with 0 OSV hits."
+next: "Hold until Owner authorizes PUB-08 handoff window, S_final scan/rebuild/43/43 gate, and single private staging push."
 updated: "2026-12-07"
 ---
 
@@ -17,10 +17,12 @@ PUB-00 through PUB-02 are complete with open dispositions. The [PUB-03 closeout]
 records the completed offline rehearsal. The [PUB-04 handoff](#pub-04-verification-and-private-handoff--2026-11-21)
 records verified local work and authorization for private delivery after full CI and review. The
 [PUB-04 offline scan/E0](#pub-04-consolidated-offline-scan-and-sanitized-export-e0--2026-12-06),
-[PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07), and
-[PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07) checkpoints
-record offline candidate qualification on pin `8c4ed9aa`. Target creation, source upload, visibility
-cutover, private reporting activation, and live operations remain held; private development continues.
+[PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07),
+[PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07), and
+[PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07)
+checkpoints record verified offline qualification, resolved sensor requirement pins, and the prepared
+empty private target. Source upload, workflow activation, visibility cutover, private reporting
+activation, and live operations remain held; private development continues.
 
 ### Historical execution brief — after PUB-02
 
@@ -1494,3 +1496,80 @@ so private behavior stays identical while future `M_final` shrinks further.
 - Obtain separate Owner approval for PUB-07 empty private target creation, PUB-08 stage-once upload
   and synthetic GitHub Private Vulnerability Reporting verification, and PUB-09 public visibility
   cutover and private archival. Issue #1166 stays open and the source repository remains private.
+
+## PUB-07 empty private target, sensor pins, and PUB-08 staging spec — 2026-12-07
+
+Following Owner authorization for sensor requirement pinning and PUB-07 empty-target preparation:
+
+### Sensor and test requirement pins
+
+All 7 previously unpinned direct requirements in `sensors/requirements.txt` and
+`sensors/requirements-test.txt` are now pinned to the exact versions already exercised in the
+qualified CPython 3.14 EX-02 toolset (`pytest-cov==7.1.0` matches
+`scripts/local-ci/python-startup-policy.js`), enforced by `tests/python-requirements-pinning.test.js`
+across all three tracked Python requirement files:
+
+- `sensors/requirements.txt`: `adafruit-circuitpython-sht31d==2.3.31`,
+  `adafruit-circuitpython-tca9548a==0.8.6`, `fastapi==0.165.2`, `uvicorn==0.55.0`.
+- `sensors/requirements-test.txt`: `pytest==9.2.0`, `pytest-cov==7.1.0`, `httpx==0.29.0`.
+- Read-only OSV PyPI advisory batch query on 2026-12-07 returned **0 advisories** across all 7
+  exact pins. Both `fastapi==0.165.2` and `uvicorn==0.55.0` require **Python 3.11 or newer**, now
+  documented in [`docs/hardware/pi-install.md`](../hardware/pi-install.md#fresh-installation).
+  Disposable `pip install --dry-run --only-binary=:all:` resolved all 33 packages for Python 3.11 on
+  64-bit `aarch64` (`manylinux_2_17_aarch64`/`manylinux2014_aarch64`), and a disposable CPython
+  `3.11.15` venv installed both files, imported all pinned sensor/API/test modules, and passed
+  `sensors/test_sensors.py` (49/49). Transitive sensor packages and physical Raspberry Pi hardware
+  deployment remain separate from synthetic CI fixtures; `vision/requirements.txt` (including Pillow)
+  is unchanged here.
+
+### Empty private target surface inventory (`mv2sa/gaia-terrarium-tracker`)
+
+Created empty **PRIVATE** repository `mv2sa/gaia-terrarium-tracker` under Owner account `mv2sa`
+with zero source initialization and GitHub Actions explicitly disabled. Independent read-only GitHub
+API checks verified:
+
+- **Visibility and content:** `private: true`, `visibility: "private"`, `archived: false`,
+  `size: 0`, `branches: 0`, `tags: 0`, `issues: 0`, `pulls: 0`, `releases: 0`.
+- **Disabled surfaces:** `actions_enabled: false`, `workflows: 0`, `secrets: 0`, `keys: 0`,
+  `hooks: 0`, `environments: 0`, `has_wiki: false`, `has_projects: false`, `has_discussions: false`,
+  `has_pages: false`, `allow_auto_merge: false`, `allow_merge_commit: false`,
+  `allow_rebase_merge: false`, `allow_squash_merge: true`, `delete_branch_on_merge: true`.
+- **Platform observations for PUB-08/PUB-09:** empty creation sets placeholder
+  `default_branch: "main"` (PUB-08 single push of `refs/heads/master` must verify
+  `default_branch === "master"` afterward); `security_and_analysis` returned `null` and
+  `private-vulnerability-reporting` returned HTTP 404 while private (confirming GitHub Private
+  Vulnerability Reporting must be enabled and synthetically verified immediately upon PUB-09 public
+  visibility, keeping `SECURITY.md` conditional until then).
+- **Preserved original surfaces:** original private repository remains `private: true`,
+  `archived: false`, Issue #1166 stays `open`, and both existing GHCR container packages retain
+  `visibility: "private"`.
+
+### PUB-08 staging specification (held pending separate Owner sign-off)
+
+- **Stage-once rule:** zero source upload occurs in PUB-07. Upload happens once in PUB-08 after
+  agreeing on a bounded handoff barrier, pinning `S_final`, rebuilding `E0_final`, replaying
+  `M_final` (`E_final = E0_final + M_final`), independently verifying `E_final`, running a
+  **complete exported-content and metadata scan bound to exact `E_final`** alongside clearing
+  affected retained-history human-review deltas (`8c4ed9aa..S_final` — a delta scan alone cannot
+  clear bytes introduced by the rebuild or overlay), passing independent architecture/security
+  review, and passing exact full 43/43 `npm run ci:all` against `E0_final`. Any mechanical rebuild
+  after upload stops for a new Owner decision rather than force-pushing.
+- **Target configuration on staging:** keep target PRIVATE during PUB-08; push allowlisted
+  `refs/heads/master` only; confirm `default_branch === "master"`; confirm zero copied secrets,
+  keys, runners, or private package grants; verify whether any GitHub-managed dynamic Copilot
+  workflows are active outside the tracked-YAML guard and require explicit Owner disposition before
+  enabling Actions.
+- **Hosted Actions admission & cost bounds:** Actions remains disabled until PUB-08 explicitly
+  enables read-only execution for `.github/workflows/public-pr.yml` (25 pure-Node checks,
+  `timeout-minutes: 15`, `concurrency.cancel-in-progress: true`, pinned 40-char SHAs, no cache or
+  artifacts) and manual `.github/workflows/ci.yml` (`timeout-minutes: 5`), bounded to one benign
+  private staging verification run on `mv2sa/gaia-terrarium-tracker` (recognizing private Actions
+  billing minutes differ from public allowances).
+- **PUB-09 go/no-go prerequisites:** verified fresh hosted clone, tracking refs, protected follow-up
+  delivery, documented old-lineage pre-cutover verification context, explicit Owner approval for
+  public visibility, immediate post-visibility GitHub Private Vulnerability Reporting enablement +
+  synthetic report verification before updating `SECURITY.md`, one cleared benign real fork-PR check,
+  and separate Owner approval to archive the original private repository read-only.
+
+Issue #1166 remains open and the original source repository remains private. PUB-08 and PUB-09 remain
+held.

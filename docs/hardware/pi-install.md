@@ -41,8 +41,10 @@ data root or specify the existing database with `--database`.
 ## Fresh installation
 
 Before running the installer, create the local service account with the hardware access appropriate
-for your Pi, prepare a flat code directory and data root, and provision a Python interpreter with
-the dependencies in `sensors/requirements.txt`. The account must be able to read the runtime
+for your Pi, prepare a flat code directory and data root, and provision a **Python 3.11 or newer**
+interpreter (for example, 64-bit Raspberry Pi OS Bookworm; older Python 3.10 interpreters cannot
+resolve the pinned `fastapi` and `uvicorn` releases) with the dependencies in
+`sensors/requirements.txt`. The account must be able to read the runtime
 and write its data and configuration below the data root.
 
 ```sh
