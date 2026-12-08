@@ -519,6 +519,7 @@ if (require.main === module) {
       routeWiring.startSmartPlugSync();
       routeWiring.startBuzz();
       routeWiring.weeklyReports.startSchedule(cron, runtimeLifecycle);
+      routeWiring.backupScheduler?.startSchedule(cron, runtimeLifecycle);
     }
     const listener = runtimeProcess.listen(app, listenTarget, () =>
       console.log(`Gaia Terrarium Tracker Backend listening on port ${listener.address()?.port ?? PORT}`));

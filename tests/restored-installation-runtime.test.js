@@ -63,6 +63,11 @@ describe('restored-installation-runtime', () => {
     expect(context.sanitizedEnv.PI_API_URL).toBe('');
     expect(context.sanitizedEnv.SENSOR_AUTHORITY_ENABLED).toBe('0');
     expect(context.sanitizedEnv.SENSOR_ASSIGNMENT_CONTROLS_ENABLED).toBe('0');
+    expect(context.sanitizedEnv.BACKUP_SCHEDULE_ENABLED).toBe('0');
+    expect(context.sanitizedEnv.BACKUP_SCHEDULE_JSON).toBe('');
+    expect(context.sanitizedEnv.BACKUP_SCHEDULE_STATE_DIR).toBe('');
+    expect(context.sanitizedEnv.BACKUP_DESTINATIONS_ENABLED).toBe('0');
+    expect(context.sanitizedEnv.BACKUP_DESTINATIONS_JSON).toBe('');
 
     // Historical reader queries
     const events = context.reader.listEvents({

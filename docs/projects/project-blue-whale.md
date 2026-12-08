@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C09, C12-C14, and C20 (Slice F + Slice I) offline proofs delivered; C10 scheduling, C11/C17 UX, C15/C16 retention, and live holds stay."
-current: "BW-C20:I (C20-Ia) integrated all-category offline proof and cross-root closure suite implemented after BW-C04-a merge (PR #1193)."
-next: "Complete BW-C20:I full-gate merge, unlocking parallel BW-C10 (opt-in scheduler) and BW-C17 (unified restore UX); keep live/deploy holds."
-updated: "2026-12-07"
+availability_note: "C02-C10, C12-C14, and C20 (F+I) offline code/proofs delivered; C10 default-off; C11/C17 UX, C15/C16 retention, and live/deploy holds stay."
+current: "BW-C10 (C10-a + C10-b) default-off daily all-category backup scheduler implemented and verified after BW-C20:I merge (PR #1196)."
+next: "Complete BW-C10 full-gate merge, unlocking BW-C11 (backup health view) alongside parallel BW-C17 (unified restore UX); keep live/deploy holds."
+updated: "2026-12-08"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -11970,3 +11970,67 @@ satisfied and the Owner authorized **`BW-C20:I` (`C20-Ia`)** offline integrated 
   `server.js`, `lib/authorization.js`, and all frozen Babylon pins remain untouched; all
   operational holds (live data/camera merges, SSH key edits, `BW-C10` scheduling, `BW-C15`/`C16`
   retention/pruning, and deployment) remain strictly in force.
+
+## BW-C10 (`C10-a` + `C10-b`) opt-in, restart-safe daily all-category backup scheduling (2026-12-08)
+
+Following merged delivery of `BW-C20:I` in PR #1196 (`f90e128c42d8284e7e1ce57d1569e61cea53abed`,
+43/43 full gate `c65062f3-65e3-4d73-a43e-761ebd4063b3`), all Option B prerequisites for `BW-C10`
+(`C02`, `C09`, `C13`, `C20:I`) were satisfied and the Owner approved three `BW-C10` policy
+boundaries before implementation:
+
+1. **Dedicated `BW-C10` phase timeout caps** accommodating `BW-C03-a`'s empirical `118.5–132.9 s`
+   242,155-event export timing without altering frozen `BW-C20:F` / `backup-recovery/resources.js`
+   `120 s` caps or `15 s` G2 drain: Track 1 (App+DLA export + C09 delivery) default `600 s` (hard
+   cap `1800 s`), Track 2 (`BW-C13` raw camera backup) default `1800 s` (hard cap `7200 s`), with
+   strict non-overlapping single-flight execution.
+2. **Parity with `BW-C20:I` unattended delivery:** Full-fleet 6-category plain selective-v2 export
+   (`createBackupArchiveToFile`) published into a server-registered C09 destination under a
+   strictly distinct scheduled namespace (`scheduled-backup-<attemptId>.{zip,receipt.json}`) paired
+   with `raw_camera_backup backup` (`BW-C13`), leaving C07/C09 live-Owner HTTP guards untouched and
+   disclosing `encryption: "plain"` and `specialized_authorities_excluded` honestly.
+3. **Service-only status projection (zero new HTTP routes in `BW-C10`):** Durable journal and
+   frozen `getStatus()` DTO ready for `BW-C11`, leaving `lib/authorization.js`,
+   `lib/application-authorization.js`, and frontend assets untouched.
+
+- **Deliverables:**
+  - `lib/backup-schedule-config.js`, `lib/backup-schedule-calendar.js`,
+    `lib/backup-schedule-journal.js`, `lib/backup-schedule-publication.js`,
+    `lib/backup-schedule-runner.js`, `lib/services/backup-scheduler.js`, and
+    `lib/application-source-ownership.js`: default-off
+    (`schedule_enabled: false`) daily all-category scheduler with exact DST/ICU-safe civil due-day
+    conversion (including 30-minute folds), monotonic `>= dueDay` fall-back protection,
+    descriptor-pinned fail-closed `0700`/`0600` durable journal and kernel-managed `O_CLOEXEC`
+    `flock(2)` directory locking with unconditional reload-and-reconcile-under-lock multi-process
+    serialization, crash reconciliation charging daily attempts without cross-restart split-brain
+    track reuse, fast read-only C13/C09 preflight + bounded per-day backoff + distinct C13 vs.
+    Track 1 cross-day reconciliation latching, async chunk-yielding C09 publication with deadline,
+    post-link uncertainty promotion, and post-receipt placement revalidation, descriptor-anchored
+    ZIP staging with pre-scratch placement verification and non-recursive owned cleanup, detached
+    process-group `python3 -I -S -B` invocation with descriptor-verified zipapp execution, minimal
+    secret-free child env, and tracked `SIGKILL` escalation, immediate t=0s shutdown cancellation,
+    and complete-success-only cycle publication preserving prior verified recovery points and honest
+    `rpo_age_seconds` aging on failure.
+  - Server composition & restored-mode guards in `lib/server-wiring/restored-installation-group.js`
+    (rejecting truthy `BACKUP_SCHEDULE_ENABLED`/`BACKUP_DESTINATIONS_ENABLED` and stripping all
+    schedule/destination vars in `sanitizedEnv`), `lib/route-wiring/backup-diagnostics-routes.js`
+    (separated base vs. opted-in C09 exclusion lists and pre-mutation `assertRestoreFenceEstablished`
+    503 fail-closed gate before restore writes), `lib/server-route-wiring.js`
+    (`onRestoreMutation` immediate durable fence + active-cycle abort), and `server.js` (guarded
+    `startSchedule` outside `lib/schedulers.js`).
+  - Feature contract
+    [`docs/features/blue-whale-bw-c10-scheduled-backups.md`](../features/blue-whale-bw-c10-scheduled-backups.md)
+    and focused + real end-to-end integration suites (`backup-schedule-calendar`,
+    `backup-schedule-config`, `backup-schedule-journal`, `backup-schedule-publication`,
+    `backup-schedule-runner`, `services-backup-scheduler`, `backup-schedule-integration`, plus
+    `source-ownership` and restored-installation guard extensions).
+- **Focused verification & independent review:** `8/8` coverage-enforced suites (`203/203` tests,
+  including `124/124` `BW-C10` tests and `79/79` `source-ownership` tests) passed with `97.72%`
+  statements, `95.24%` branches, `100%` functions, `99.49%` lines across all 7 new modules; `7/7`
+  wiring/restored-mode/Babylon/auth-inventory suites (`75/75` tests) passed; all 11 static/lint
+  gates passed; independent `@reviewer` approved after resolving all findings.
+- **Unlocks and preserved holds:** Satisfies the `BW-C10 -> BW-C11` Option B DAG edge while keeping
+  `schedule_enabled: false` by default. Frozen `BW-C20-BABYLON-SOURCE-01` pins (including
+  `lib/schedulers.js` and `lib/backup-export.js`), `lib/authorization.js`, and `package.json`
+  remain untouched; all operational holds (live scheduling activation, live data/camera mutation,
+  live camera merges, SSH key edits, `BW-C15`/`C16` retention/pruning, and deployment) remain
+  strictly in force.

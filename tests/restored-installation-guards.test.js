@@ -67,7 +67,9 @@ describe('restored-installation-guards', () => {
       { SENSOR_ASSIGNMENT_PUBLISH_ENABLED: '1' },
       { SENSOR_PURPOSE_EDIT_ENABLED: '1' },
       { SMTP_HOST: 'mail.example.com' },
-      { LIVE_MONITOR_MODE: '1' }
+      { LIVE_MONITOR_MODE: '1' },
+      { BACKUP_SCHEDULE_ENABLED: '1' },
+      { BACKUP_DESTINATIONS_ENABLED: '1' }
     ];
 
     for (const badEnv of badConfigs) {

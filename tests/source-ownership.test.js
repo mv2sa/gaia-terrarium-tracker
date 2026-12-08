@@ -13,6 +13,10 @@ const {
   operationalDataPathReason,
   createSourceOwnershipDiagnostic
 } = require('../lib/source-ownership');
+const {
+  APPLICATION_EXECUTION_SOURCE_INVENTORY,
+  assertApplicationExecutionSourceInventory
+} = require('../lib/application-source-ownership');
 const { optionValue, main } = require('../scripts/audit-notes-source-ownership');
 const { pythonExecutionCalls, pythonExecutionCallsBatch } = require('./source-ownership-python-helpers');
 
@@ -175,7 +179,7 @@ describe('executable source ownership', () => {
       const relative = path.relative(ROOT, file).split(path.sep).join('/');
       if (calls.length) discovered.set(relative, calls.length);
       for (const call of calls) {
-        const matches = EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation));
+        const matches = APPLICATION_EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation));
         if (matches.length !== 1) throw new Error(`Expected one source-ownership entry for ${relative}: ${call}; found ${matches.length}.`);
       }
     }
@@ -186,12 +190,12 @@ describe('executable source ownership', () => {
       const relative = path.relative(ROOT, file).split(path.sep).join('/');
       if (calls.length) discovered.set(relative, calls.length);
       for (const call of calls) {
-        expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation))).toHaveLength(1);
+        expect(APPLICATION_EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation))).toHaveLength(1);
       }
     }
 
     const inventoried = new Map();
-    for (const item of EXECUTION_SOURCE_INVENTORY) {
+    for (const item of APPLICATION_EXECUTION_SOURCE_INVENTORY) {
       inventoried.set(item.callsite, (inventoried.get(item.callsite) || 0) + 1);
       const matches = executionCalls(path.join(ROOT, item.callsite)).filter(call => call.startsWith(item.invocation));
       if (matches.length !== 1) throw new Error(`Inventory entry ${item.id} does not match exactly one discovered call; found ${matches.length}.`);
@@ -199,11 +203,16 @@ describe('executable source ownership', () => {
     }
     expect([...discovered.entries()].sort()).toEqual([...inventoried.entries()].sort());
     expect(REPOSITORY_OPERATIONAL_TARGETS.every(target => fs.existsSync(path.join(ROOT, target)))).toBe(true);
-    expect(assertExecutionSourceInventory({
+    expect(assertApplicationExecutionSourceInventory({
       repositoryRoot: ROOT,
       dataRoots: [path.join(ROOT, 'tests', 'temp_env')],
       path
     })).toBe(true);
+    expect(() => assertApplicationExecutionSourceInventory({
+      repositoryRoot: ROOT,
+      path,
+      entries: [{ approvedExecutables: ['unapproved-bin'], source: 'raw_camera_backup/cli.py' }]
+    })).toThrow(/Unapproved execution binary/);
   });
   test('delivery entrypoint delegates without launching a direct child', () => {
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery.js'))).toEqual([]);
