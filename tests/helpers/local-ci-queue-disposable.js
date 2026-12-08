@@ -125,7 +125,7 @@ async function waitFor(fn, label, timeout = 30000) {
   const signal = AbortSignal.timeout(timeout);
   try {
     for await (const _ of ticks(100, undefined, { signal })) {
-      const value = fn();
+      const value = await fn();
       if (value) return value;
     }
   } catch (error) { if (error.name !== 'AbortError') throw error; }
@@ -163,13 +163,111 @@ function setup(root, mode) {
   return { checkout, scratch, wtA, wtB, sha, git };
 }
 
-function api(port, credentials, method, route, cwd) {
-  const r = command('/usr/bin/curl', ['-sS', '-o', '/dev/null', '-w', '%{http_code}', '-X', method,
-    ...(method === 'POST' ? ['-H', 'Content-Type: application/json', '-d',
-      route === '/api/v1/dags' ? '{"name":"probe"}' : '{}'] : []),
-    ...(credentials ? ['-u', credentials] : []), `http://127.0.0.1:${port}${route}`], cwd, 3000);
-  httpCode = r.status === 0 && /^\d{3}$/.test(r.stdout) ? r.stdout : null;
-  return httpCode;
+async function api(port, token, method, route, body) {
+  try {
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await fetch(`http://127.0.0.1:${port}${route}`, {
+      method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
+      redirect: 'manual', signal: AbortSignal.timeout(3000)
+    });
+    httpCode = String(response.status);
+    const text = route.startsWith('/api/v1/events/stream') ? (await response.body?.cancel(), '') : await response.text();
+    return { status: httpCode, body: text };
+  } catch (_) {
+    httpCode = null;
+    return { status: null, body: '' };
+  }
+}
+
+async function login(port, username, password) {
+  const res = await api(port, null, 'POST', '/api/v1/auth/login', { username, password });
+  if (res.status !== '200') return { status: res.status, token: null, role: null };
+  const parsed = JSON.parse(res.body);
+  return { status: res.status, token: parsed.token || null, role: parsed.user?.role || null };
+}
+
+async function verifyMigrationStartupInhibition(binary, f) {
+  stage = 'fifo-migration-inhibit';
+  const profileMod = require(path.join(f.checkout, 'scripts/local-ci/queue/profile'));
+  const { PIN } = require(path.join(f.checkout, 'scripts/local-ci/ae02/profile'));
+  const migCommon = path.join(f.scratch, 'mig-common'), migStoreDir = path.join(migCommon, 'gaia-ci-queue-v1');
+  const dir = path.join(migStoreDir, 'profile'), port = 19873, q = JSON.stringify;
+  mkdir(migCommon); mkdir(migStoreDir); mkdir(dir);
+  for (const sub of ['dags', 'data', 'logs', 'proc', 'queue']) mkdir(path.join(dir, sub));
+  const username = 'gaia_q_0123456789abcdef012345', password = 'MigrateRacePass_0123456789abcdef';
+  const legacyPass = path.join(dir, profileMod.LEGACY_PASSWORD_FILE_NAME), configPath = path.join(dir, 'config.yaml');
+  const legacyProfile = { binary, passwordFile: legacyPass, port, scratchParent: f.scratch,
+    serviceCheckout: f.checkout, sha256: PIN, username };
+  const paths = [['dags_dir', 'dags'], ['data_dir', 'data'], ['log_dir', 'logs'],
+    ['base_config', 'base.yaml'], ['proc_dir', 'proc'], ['queue_dir', 'queue']];
+  const legacyConfig = `host: 127.0.0.1\nport: ${port}\ncheck_updates: false\nallow_web_upgrade: false\n` +
+    'cors_allowed_origins: []\nterminal:\n  enabled: false\ncoordinator:\n  enabled: false\n  health_port: 0\n' +
+    'scheduler:\n  port: 0\n  failover_recovery_window: "0s"\npaths:\n' +
+    paths.map(([k, n]) => `  ${k}: ${q(`${dir}/${n}`)}\n`).join('') +
+    `auth:\n  mode: basic\n  basic:\n    username: ${q(username)}\n    password_file: ${q(legacyPass)}\n` +
+    `permissions:\n  write_dags: false\n  run_dags: false\nqueues:\n  enabled: true\n  config:\n    - name: ${profileMod.QUEUE_NAME}\n      max_concurrency: 1\n`;
+  const workflow = `queue: ${profileMod.QUEUE_NAME}\nmax_clean_up_time_sec: 180\nretry_policy:\n  limit: 0\nsteps:\n` +
+    `  - id: ci_all\n    run: ${q(`/usr/bin/node ${f.checkout}/scripts/local-ci/queue/cli.js worker`)}\n`;
+  write(legacyPass, password); write(path.join(dir, 'profile.json'), `${JSON.stringify(legacyProfile)}\n`);
+  write(path.join(dir, 'base.yaml'), '{}\n'); write(configPath, legacyConfig);
+  write(path.join(dir, 'dags', `${profileMod.DAG_NAME}.yaml`), workflow);
+  const migStore = { directory: migStoreDir, commonDir: migCommon, status: () => ({ active: null, blocked: null, requests: [] }) };
+  // 1. Live pinned Dagu process running on legacy profile blocks migration even if probeDaemon races false.
+  const liveLegacy = spawn(binary, ['start-all', '--config', configPath, '--context', 'local'],
+    { cwd: dir, env: { ...env, HOME: dir, DAGU_HOME: dir }, stdio: 'ignore', detached: true });
+  let liveExited = false;
+  liveLegacy.on('close', () => { liveExited = true; });
+  try {
+    await waitFor(async () => (await api(port, null, 'GET', '/api/v1/health')).status === '200', 'legacy startup');
+    await assert.rejects(() => profileMod.migrateProfile({ store: migStore, apply: true,
+      resolveCommonDir: () => migCommon, probeDaemon: async () => false }), /GAIA_QUEUE_MIGRATE_REFUSED/);
+  } finally {
+    if (!liveExited && liveLegacy.pid) {
+      try { process.kill(-liveLegacy.pid, 'SIGTERM'); } catch (_) { /* gone */ }
+      await waitFor(() => liveExited, 'legacy shutdown', 5000);
+    }
+  }
+  // 2. Concurrent pinned Dagu startup during cutover fails immediately on 0000 config.yaml inhibition (before scheduler start).
+  let racingStartExit = null, racingStartOutput = '';
+  const migrated = await profileMod.migrateProfile({
+    store: migStore, apply: true, resolveCommonDir: () => migCommon,
+    onMigrationStep: step => {
+      if (step === 'after-config-inhibit') {
+        const raced = spawnSync(binary, ['start-all', '--config', configPath, '--context', 'local'],
+          { cwd: dir, env: { ...env, HOME: dir, DAGU_HOME: dir }, encoding: 'utf8', timeout: 5000 });
+        racingStartExit = raced.status;
+        racingStartOutput = `${raced.stdout || ''}\n${raced.stderr || ''}`;
+      }
+    }
+  });
+  assert.equal(migrated.migrated, true);
+  assert.notEqual(racingStartExit, 0);
+  assert.notEqual(racingStartExit, null);
+  assert(racingStartOutput.includes('failed to read config') && racingStartOutput.includes('permission denied'));
+  assert(!racingStartOutput.includes('Scheduler started'));
+  // 3. Migrated profile boots cleanly under pinned Dagu with builtin viewer auth and preserved credentials.
+  const liveBuiltin = spawn(binary, ['start-all', '--config', configPath, '--context', 'local'],
+    { cwd: dir, env: { ...env, HOME: dir, DAGU_HOME: dir }, stdio: 'ignore', detached: true });
+  let builtinExited = false;
+  liveBuiltin.on('close', () => { builtinExited = true; });
+  try {
+    let auth = null;
+    await waitFor(async () => {
+      auth = await login(port, username, password);
+      return auth.status === '200' && Boolean(auth.token);
+    }, 'migrated startup');
+    assert.equal(auth.role, 'viewer');
+    assert.equal((await api(port, null, 'GET', '/api/v1/dags')).status, '401');
+    assert.equal((await api(port, auth.token, 'POST', '/api/v1/remote-nodes',
+      { name: 'rn', apiBaseUrl: 'http://127.0.0.1:9', authType: 'none' })).status, '403');
+  } finally {
+    if (!builtinExited && liveBuiltin.pid) {
+      try { process.kill(-liveBuiltin.pid, 'SIGTERM'); } catch (_) { /* gone */ }
+      await waitFor(() => builtinExited, 'migrated shutdown', 5000);
+    }
+  }
 }
 
 async function scenario(binary, root, mode) {
@@ -193,7 +291,9 @@ async function scenario(binary, root, mode) {
     '--scratch-parent', f.scratch, '--port', String(port)));
   const profile = JSON.parse(fs.readFileSync(path.join(initialized.profileDir, 'profile.json'), 'utf8'));
   const password = fs.readFileSync(profile.passwordFile, 'utf8').trim();
-  assert(!JSON.stringify(initialized).includes(password) && !JSON.stringify(initialized).includes(profile.username));
+  const tokenSecret = fs.readFileSync(profile.tokenSecretFile, 'utf8').trim();
+  const initJson = JSON.stringify(initialized);
+  assert(!initJson.includes(password) && !initJson.includes(profile.username) && !initJson.includes(tokenSecret));
   assert(initialized.systemdUnit.includes('KillMode=control-group') && initialized.systemdUnit.includes('TimeoutStopSec=200'));
   const log = fs.openSync(path.join(f.scratch, 'dagu.log'), 'wx', 0o600);
   const daemon = spawn(binary, ['start-all', '--config', initialized.config, '--context', 'local'],
@@ -208,35 +308,62 @@ async function scenario(binary, root, mode) {
   });
   daemon.on('close', () => { exited = true; });
   daemon.on('error', () => { exited = true; });
-  const credentials = `${profile.username}:${password}`;
   const status = id => parsed(cli('status', id)).requests[0];
   const submit = (cwd, ...options) => parsed(cli('submit', '--cwd', cwd, ...options)).id;
   const lease = require(path.join(f.checkout, 'scripts/local-ci/resource-readiness')).defaultLeasePath();
   try {
     stage = 'startup';
-    await waitFor(() => {
+    let session = null;
+    await waitFor(async () => {
       if (exited) throw new Error('daemon exited');
-      return api(port, credentials, 'GET', '/api/v1/dags', root) === '200';
+      const auth = await login(port, profile.username, password);
+      if (auth.status === '200' && auth.token) { session = auth; return true; }
+      return false;
     }, 'startup');
+    assert.equal(session.role, 'viewer');
+    const token = session.token;
+    assert.equal((await api(port, token, 'GET', '/api/v1/dags')).status, '200');
     assert.equal(parsed(cli('profile-verify')).daemonReachable, true);
+    assert.equal(parsed(cli('profile-migrate')).alreadyMigrated, true);
     if (mode === 'fifo') {
       stage = 'fifo-http-unauthenticated';
-      assert.equal(api(port, null, 'GET', '/api/v1/dags', root), '401');
+      assert.equal((await api(port, null, 'GET', '/api/v1/dags')).status, '401');
+      assert.equal((await api(port, null, 'GET', '/api/v1/dag-runs')).status, '401');
+      assert.equal((await api(port, null, 'GET', '/api/v1/metrics')).status, '401');
+      assert.equal((await api(port, null, 'GET', '/api/v1/events/stream')).status, '401');
+      assert(['403', '500'].includes((await api(port, null, 'POST', '/api/v1/auth/setup',
+        { username: 'attacker_01234567', password: 'AttackerPassword_0123456789' })).status));
+      assert.equal((await login(port, 'attacker_01234567', 'AttackerPassword_0123456789')).status, '401');
       stage = 'fifo-http-wrong-password';
-      assert.equal(api(port, `${profile.username}:wrong_password_value_0000`, 'GET', '/api/v1/dags', root), '401');
+      assert.equal((await login(port, profile.username, 'wrong_password_value_0000')).status, '401');
+      stage = 'fifo-http-viewer-reads';
+      assert.equal((await api(port, token, 'GET', '/api/v1/dag-runs')).status, '200');
+      assert.equal((await api(port, token, 'GET', '/api/v1/queues')).status, '200');
+      assert.equal((await api(port, null, 'GET', `/api/v1/events/stream?token=${encodeURIComponent(token)}`)).status, '200');
       stage = 'fifo-submit';
       const id1 = submit(f.wtA, '--kind', 'validate', '--base-mode', 'live-master', '--label', 'wt-a');
       stage = 'fifo-submit-second';
       const id2 = submit(f.wtB, '--kind', 'prepare-and-validate', '--base-mode', 'pinned-base',
         '--expected-base', f.sha, '--node-distribution', path.join(f.scratch, 'archive'), '--label', 'wt-b');
       stage = 'fifo-http-dequeue';
-      assert.equal(api(port, credentials, 'GET', `/api/v1/dag-runs/ci-all/${id2}/dequeue`, root), '403');
+      assert.equal((await api(port, token, 'GET', `/api/v1/dag-runs/ci-all/${id2}/dequeue`)).status, '403');
       stage = 'fifo-http-create';
-      assert.equal(api(port, credentials, 'POST', '/api/v1/dags', root), '403');
+      assert.equal((await api(port, token, 'POST', '/api/v1/dags', { name: 'probe' })).status, '403');
       stage = 'fifo-http-start';
-      assert.equal(api(port, credentials, 'POST', '/api/v1/dags/ci-all/start', root), '403');
+      assert.equal((await api(port, token, 'POST', '/api/v1/dags/ci-all/start', {})).status, '403');
       stage = 'fifo-http-enqueue';
-      assert.equal(api(port, credentials, 'POST', '/api/v1/dags/ci-all/enqueue', root), '403');
+      assert.equal((await api(port, token, 'POST', '/api/v1/dags/ci-all/enqueue', {})).status, '403');
+      stage = 'fifo-http-admin-denied';
+      assert.equal((await api(port, token, 'POST', '/api/v1/remote-nodes',
+        { name: 'rn', apiBaseUrl: 'http://127.0.0.1:9', authType: 'none' })).status, '403');
+      assert.equal((await api(port, token, 'GET', '/api/v1/users')).status, '403');
+      assert.equal((await api(port, token, 'POST', '/api/v1/users',
+        { username: 'evil_user_01234567', password: 'EvilPassword_0123456789', role: 'admin' })).status, '403');
+      assert.equal((await api(port, token, 'POST', '/api/v1/terminal/sessions', {})).status, '404');
+      stage = 'fifo-http-password-immutable';
+      assert.notEqual((await api(port, token, 'POST', '/api/v1/auth/change-password',
+        { currentPassword: password, newPassword: 'RotatedPassword_0123456789abcdef' })).status, '200');
+      assert.equal((await login(port, profile.username, password)).status, '200');
       stage = 'fifo-wait';
       parsed(cli('wait', id1, '--poll-sec', '1'));
       parsed(cli('wait', id2, '--poll-sec', '1'));
@@ -250,6 +377,7 @@ async function scenario(binary, root, mode) {
       assert.deepEqual(events.filter(e => e.event !== 'prepare').map(e => [e.event, e.cwd]),
         [['start', f.wtA], ['end', f.wtA], ['start', f.wtB], ['end', f.wtB]]);
       assert(events.some(e => e.event === 'prepare' && e.umaskOk));
+      await verifyMigrationStartupInhibition(binary, f);
     } else if (mode === 'cancel-stop') {
       stage = 'cancel-submit';
       const id1 = submit(f.wtA, '--kind', 'validate');
@@ -325,6 +453,8 @@ async function scenario(binary, root, mode) {
     }
     assert.equal(fs.existsSync(lease), false);
     assert.equal(overflow, false);
+    const daguLog = fs.readFileSync(path.join(f.scratch, 'dagu.log'), 'utf8');
+    assert(!daguLog.includes(password) && !daguLog.includes(tokenSecret) && !daguLog.includes(token));
   } finally {
     if (!exited && daemon.pid) {
       try { process.kill(-daemon.pid, 'SIGTERM'); } catch (_) { /* gone */ }

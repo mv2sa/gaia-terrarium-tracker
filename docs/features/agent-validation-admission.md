@@ -255,12 +255,18 @@ keeping live capacity strictly at one. It leaves AE-02, AE-03 (including `<git-c
 AE-05 capacity-two thresholds, and native full-gate acceptance semantics unchanged.
 
 Stock Dagu v2.27.0 (pinned release SHA-256) acts solely as a thin FIFO transport and read-only
-status surface on `127.0.0.1` (`auth.mode: basic` with a separate `0600` `password_file`,
-`permissions.write_dags: false`, `permissions.run_dags: false`, `terminal.enabled: false`,
-`coordinator.enabled: false`, `scheduler.port: 0`, `scheduler.failover_recovery_window: "0s"`,
-queue `ae-pilot` at `max_concurrency: 1`, and `retry_policy.limit: 0`). The single `ci-all.yaml`
-workflow passes only `DAG_RUN_ID` to `/usr/bin/node <serviceCheckout>/scripts/local-ci/queue/cli.js worker`;
-neither Dagu nor browser requests can choose commands, checkouts, or flags.
+status surface on `127.0.0.1` (`auth.mode: builtin` with a pre-seeded sole `viewer` user in an
+owner-read-only `0500` `users/` directory, no `initial_admin`, separate `0600`
+`builtin-auth.password` and `builtin-auth.token-secret` files with `24h` JWT TTL,
+`access_log_mode: none`, `metrics: private`, `permissions.write_dags: false`,
+`permissions.run_dags: false`, `terminal.enabled: false`, `coordinator.enabled: false`,
+`scheduler.port: 0`, `scheduler.failover_recovery_window: "0s"`, queue `ae-pilot` at
+`max_concurrency: 1`, and `retry_policy.limit: 0`). Builtin login serves a real `/login` form on
+mobile and desktop browsers (avoiding silent HTTP Basic Auth `401` failures on Android Firefox)
+while keeping APIs, metrics, and SSE streams authenticated and mutations/admin APIs denied. The
+single `ci-all.yaml` workflow passes only `DAG_RUN_ID` to
+`/usr/bin/node <serviceCheckout>/scripts/local-ci/queue/cli.js worker`; neither Dagu nor browser
+requests can choose commands, checkouts, or flags.
 
 Gaia's private owner-only store at `<git-common>/gaia-ci-queue-v1/` (bound to
 `<git-common>/gaia-ci-queue-v1-anchor/binding.json`) owns queue state, strict FIFO admission,
@@ -303,6 +309,7 @@ exact committed candidate pins, crash blocks, and reboot fencing:
   with non-LLM watchers.
 
 ```sh
+node scripts/local-ci/queue/cli.js profile-migrate [--apply]
 node scripts/local-ci/queue/cli.js submit [--prepare-toolset --node-distribution FILE] [--base-mode live-master|pinned-base --expected-base SHA] [--allow-reuse] [--design-reviewed] [--label SLUG]
 node scripts/local-ci/queue/cli.js status [REQUEST_ID] [--check-base] [--json]
 node scripts/local-ci/queue/cli.js wait REQUEST_ID [--no-cancel-on-stale-base] [--poll-sec 30] [--check-base-sec 120]
@@ -329,8 +336,21 @@ node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantin
   `systemd --user` unit (`UMask=0022`, `KillMode=control-group`, `TimeoutStopSec=200`, shared host
   `/tmp`, real `HOME` for headless read-only `gh`, and a dedicated clean `master` service worktree).
   Optional tailnet UI access uses `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`
-  (tailnet-only, never Funnel; never print or commit Basic Auth credentials). Monitor via
-  **Workflows → `ci-all` → History** until a stock Dagu release includes the fix for Dagu #4241.
+  (tailnet-only, never Funnel; never print or commit UI auth credentials or token signing secrets).
+  To upgrade an existing legacy Basic Auth profile: (1) confirm zero active, queued, or submitting
+  runs (`status --json`) and stop `gaia-ci-queue.service` (keep the service stopped through
+  cutover), (2) update the dedicated `serviceCheckout` to the merged commit first so workers
+  understand the builtin profile schema, (3) run
+  `node <serviceCheckout>/scripts/local-ci/queue/cli.js profile-migrate` (dry-run) then
+  `profile-migrate --apply` (which holds the queue directory lock and loopback listener guard,
+  inhibits concurrent Dagu config reads via `0000` `config.yaml` + `/proc` scan across cutover and
+  crash recovery, leaves unchanged `base.yaml` and `dags/ci-all.yaml` untouched, journals cutover
+  for safe retry, and removes `basic-auth.password` only after `loadProfile` verifies the migrated
+  profile), and (4) verify with `profile-verify` before starting the service. Generated
+  48-character passwords are preserved; manually set legacy passwords longer than 72 bytes are
+  refused (`GAIA_QUEUE_LEGACY_PASSWORD_TOO_LONG`, never truncated) and must be rotated privately to
+  24–72 characters in `basic-auth.password` before retrying. Monitor via **Workflows → `ci-all` →
+  History** until a stock Dagu release includes the fix for Dagu #4241.
 
 ### Disposable queue qualification
 

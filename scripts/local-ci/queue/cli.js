@@ -4,11 +4,12 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { ID, SHA40, KINDS, BASE_MODES, TERMINAL } = require('./state');
 
-const HELP = 'Usage: queue <help|profile-init|profile-verify|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
+const HELP = 'Usage: queue <help|profile-init|profile-verify|profile-migrate|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
   'Budget >= 180s timeout for submit on prepared toolsets. Do not run git fetch origin while a run is active.\n';
 const definitions = {
   'profile-init': { binary: 'value', 'service-checkout': 'value', 'scratch-parent': 'value', port: 'port', 'tailscale-port': 'port', json: 'bool' },
   'profile-verify': { json: 'bool' },
+  'profile-migrate': { apply: 'bool', json: 'bool' },
   submit: { cwd: 'value', kind: 'kind', 'prepare-toolset': 'bool', 'toolset-only': 'bool',
     'node-distribution': 'value', shellcheck: 'value', hadolint: 'value', 'base-mode': 'base',
     'expected-base': 'sha', 'allow-reuse': 'bool', 'design-reviewed': 'bool', label: 'label',
@@ -162,7 +163,17 @@ function createCli(deps = {}) {
     }
     if (command === 'profile-verify') {
       const p = await profile(), daemonReachable = await deps.probeDaemon({ port: p.port });
-      write({ ok: true, dir: p.dir, port: p.port, serviceCheckout: p.serviceCheckout, scratchParent: p.scratchParent, identity: p.identity, daemonReachable }); return 0;
+      write({ ok: true, dir: p.dir, port: p.port, authMode: p.authMode, serviceCheckout: p.serviceCheckout, scratchParent: p.scratchParent, identity: p.identity, daemonReachable }); return 0;
+    }
+    if (command === 'profile-migrate') {
+      const result = await deps.migrateProfile({ store, apply: !!o.apply, probeDaemon: deps.probeDaemon });
+      const allowed = ['ok', 'dryRun', 'alreadyMigrated', 'migrated', 'resumable', 'canMigrate',
+        'cleanedLegacyPassword', 'legacyPasswordPresent', 'fromAuthMode', 'toAuthMode', 'profileDir',
+        'config', 'port', 'identity', 'daemonReachable', 'processesClear', 'pendingRuns', 'activeRun',
+        'blocked', 'usersExists', 'serviceCheckoutReady', 'passwordTooLong'];
+      const view = Object.fromEntries(allowed.filter(k => result[k] !== undefined).map(k => [k, result[k]]));
+      write(view);
+      return result.ok ? 0 : 1;
     }
     if (command === 'submit') return submit(o);
     if (command === 'status') return status(id, o);
