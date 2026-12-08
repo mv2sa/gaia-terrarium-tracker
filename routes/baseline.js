@@ -142,7 +142,7 @@ function createBaselineRouter(deps) {
         if (Object.prototype.hasOwnProperty.call(data, 'environment_targets')) sanitized.environment_targets = sanitizeEnvironmentTargets(data.environment_targets || {});
         const merged = baselineService.mergeAuthority(req.tPaths, fs, sanitized, new Date());
         responseBaseline = merged.envelope;
-        await guardedCommit(req, canonicalizeBaselineSchedules(merged.authority), () => {
+          await guardedCommit(req, merged.authority, () => {
           try {
             writeBaselineFiles(req.tPaths, merged.authority, { lockHeld: true, authority: true });
           } catch (writeError) {

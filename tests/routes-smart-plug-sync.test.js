@@ -5,7 +5,7 @@ const { createSmartPlugSyncRouter } = require('../routes/smart-plug-sync');
 const { decideApplicationAccess } = require('../lib/application-authorization');
 
 function fixture({ authorized = true, paths, overrides = {}, pinned = true } = {}) {
-  const result = { available: true, plugs: [], binding: null };
+  const result = { available: true, plugs: [], bindings: [] };
   const service = Object.assign({
     snapshot: jest.fn(() => result),
     register: jest.fn(() => result),
@@ -31,12 +31,14 @@ test('Owner routes dispatch and use no-store', async () => {
   const removed = await client.delete('/api/smart-plug-sync/plugs').send({ plugId: 'plug-1' });
   expect(removed.status).toBe(200);
   expect(removed.headers['cache-control']).toBe('no-store');
-  expect((await client.put('/api/smart-plug-sync/binding?terrarium=t').send({ timingId: 'a' })).status).toBe(200);
-  expect((await client.delete('/api/smart-plug-sync/binding?terrarium=t').send({ timingId: 'a' })).status).toBe(200);
+  const body = { target: 'ventilation', plugId: 'plug-1', bulbOnly: true,
+    expectedSchedule: { intervals: [{ start: '08:00', end: '09:00' }], timezone: 'UTC' } };
+  expect((await client.put('/api/smart-plug-sync/binding?terrarium=t').send(body)).status).toBe(200);
+  expect((await client.delete('/api/smart-plug-sync/binding?terrarium=t').send({ target: 'ventilation' })).status).toBe(200);
   expect(service.register).toHaveBeenCalledWith({ name: 'bulb' }, issuer);
   expect(service.remove).toHaveBeenCalledWith({ plugId: 'plug-1' }, issuer);
-  expect(service.bind).toHaveBeenCalledTimes(1);
-  expect(service.stop).toHaveBeenCalledTimes(1);
+  expect(service.bind).toHaveBeenCalledWith(expect.any(Object), body, issuer);
+  expect(service.stop).toHaveBeenCalledWith(expect.any(Object), { target: 'ventilation' });
 });
 
 test('refuses all operations without the Owner guard', async () => {

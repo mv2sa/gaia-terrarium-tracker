@@ -52,6 +52,23 @@ test('authenticated fixed operations use read-only challenges and strict device 
   expect(() => client.createJob({ enable: true })).toThrow('arguments');
 });
 
+test.each([
+  ['create', (client, hook) => client.createJob({ enable: false, timespec: '0 0 9 * * *',
+    calls: [{ method: 'Switch.Set', params: { id: 0, on: true, tag: 'gaia1234567890abcdef' } }] }, hook)],
+  ['update', (client, hook) => client.updateJob(1, true, hook)],
+  ['delete', (client, hook) => client.deleteJob(1, hook)],
+  ['output', (client, hook) => client.setOutput(true, hook)],
+])('aborts %s after the read-only challenge and before the mutation', async (_, operation) => {
+  const f = fixture();
+  const client = await f.connect();
+  const before = f.requests.length;
+  const hook = jest.fn(async () => false);
+  await expect(operation(client, hook)).rejects.toMatchObject({ code: 'aborted' });
+  expect(hook).toHaveBeenCalledTimes(1);
+  expect(f.requests.slice(before)).toHaveLength(1);
+  expect(f.requests[before]).toMatchObject({ frame: { method: 'Switch.GetStatus' }, headers: {} });
+});
+
 test.each(['http://192.168.1.4', '127.0.0.1', '192.168.1.4:80', 'example.com', '192.168.1.5'])(
   'rejects target %s before request', async (address) => {
     const request = jest.fn();

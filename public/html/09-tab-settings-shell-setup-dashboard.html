@@ -47,12 +47,12 @@
             </section>
             <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>
               <h3 id="smart-plug-sync-heading" tabindex="-1"><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Smart Plug Sync <span class="experimental-badge">Experimental</span></h3>
-              <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure. Gaia does not control or measure the actual fan.</p>
-              <p class="section-desc">The bulb follows one saved daily fan schedule: on during the scheduled hours, off outside them. The plug keeps its last verified schedule while Gaia is offline.</p>
+              <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure. Gaia does not control or measure actual enclosure equipment.</p>
+              <p class="section-desc">Each linked plug follows one saved daily equipment schedule (lighting, fogger, misting, or ventilation): on during the scheduled hours, off outside them. Each plug keeps its last verified schedule while Gaia is offline.</p>
               <p id="smart-plug-setup-status" class="smart-plug-feedback section-desc" role="status"></p>
               <div id="smart-plug-setup-assignment" class="smart-plug-assignment" hidden>
-                <p class="smart-plug-status" data-plug-status role="status" tabindex="-1"><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
-                <button type="button" class="btn secondary small" data-plug-stop hidden>Stop sync</button>
+                <h4 id="smart-plug-assignments-heading">Active links</h4>
+                <ul id="smart-plug-assignment-list" class="smart-plug-assignments"></ul>
               </div>
               <button type="button" id="smart-plug-setup-retry" class="btn secondary small" hidden>Refresh plug status</button>
               <div id="smart-plug-inventory" class="smart-plug-inventory" hidden>
@@ -69,7 +69,6 @@
                   <ol class="smart-plug-setup-steps">
                     <li>Connect the Shelly Plug US Gen4 to your local 2.4 GHz Wi-Fi and reserve a private IPv4 address (<code>10.x</code>, <code>172.16–31.x</code>, or <code>192.168.x</code>) on your router.</li>
                     <li>Open the plug’s local web interface (<code>http://&lt;plug-ip&gt;</code>), set a <strong>Device password</strong> under Settings → Authentication, match Gaia’s time zone, and verify power-on state is <strong>Off</strong> with no auto-on/off timers.</li>
-                    <li><strong>QR code note:</strong> The QR sticker on the plug is for Matter pairing (Apple Home / Google Home), not Gaia’s local schedule sync. Enter the plug’s local IPv4 address and device password here.</li>
                   </ol>
                 </details>
                 <fieldset id="smart-plug-register-fields">

@@ -4,9 +4,9 @@ description: "Local smart-outlet automation, schedule synchronization, and hardw
 status: active
 availability: "optional"
 availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
-current: "Selected Shelly Plug US Gen4; Smart Plug Sync supports direct App Settings plug registration/removal for the isolated bulb pilot."
+current: "Selected Shelly Plug US Gen4; Smart Plug Sync provides one toggle per equipment schedule (lighting, fogger, mister, ventilation) for the isolated bulb pilot."
 next: "Qualify the exact Shelly firmware on an authorized isolated bench; no enclosure equipment or live activation."
-updated: "2026-12-05"
+updated: "2026-12-07"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
@@ -39,6 +39,29 @@ edit preserves the previous device jobs until reconciliation; a stop preserves t
 owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
 backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
 data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
+
+By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule
+subsection in **Settings → Environmental Setup** (**Main Lights**, **UVB Lights**, **Fogger**,
+**Rain / Mister**, and **Ventilation**) rather than per-row fan timing cards, and removes the
+unneeded Matter QR code note from the Setup & Hardware setup guide and `/style-guide`.
+
+- **Whole-schedule multi-interval sync & multi-binding (`v2` protected state):** Each toggle links
+  one registered Shelly Plug US Gen4 to all saved daily `HH:MM` cycles in that table (1–10 disjoint
+  intervals = 2–20 on-device Shelly jobs), with concurrent multi-binding across targets/enclosures
+  (strict 1-to-1 plug-to-target exclusivity, available-plug picker filtering, immutable `bindingId`
+  compare-and-swap on stop, and per-plug device locking so a slow plug never blocks recording a stop
+  for another plug). Real-instant DST edge checks guard every ON enable and relay correction.
+- **Upgrade inhibition & baseline parity:** Existing `v1` protected state upgrades cleanly on read;
+  any active legacy single-row fan binding stays inhibited (`Needs attention` / `legacy-binding`,
+  zero unsolicited expansion onto sibling rows) while preserving unrelated enclosure saves and full
+  verified disarm on **Stop sync**. Nullable baseline saves guard the exact persisted authority
+  object, keeping `lib/authorization.js` and `BW-C20-BABYLON-SOURCE-01` unchanged.
+- **Unchanged holds:** This source update keeps the isolated test-bulb pilot boundary
+  (`bulbOnly: true`, daily `HH:MM` schedules only — seconds-level misting pulses and humidity
+  thresholds remain out of scope), Local Auth Owner-only gate, and physical BA-02 bench
+  qualification, general release, and deployment holds intact.
 
 ### Direct App Settings plug registration and removal (2026-12-05)
 

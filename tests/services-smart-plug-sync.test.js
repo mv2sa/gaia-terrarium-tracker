@@ -10,9 +10,9 @@ let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plug-test-')); });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 const expected = code => expect.objectContaining({ code });
-const timing = (baseline, id, timezone) => baseline?.id === id && baseline.valid !== false
-  ? { start: baseline.start, end: baseline.end, timezone } : null;
-const proof = { start: '09:00', end: '17:00', timezone: 'UTC' };
+const timing = (baseline, id, timezone) => baseline?.id === (id === 'ventilation' ? 'fan' : id) && baseline.valid !== false
+  ? { intervals: [{ start: baseline.start, end: baseline.end }], timezone } : null;
+const proof = { intervals: [{ start: '09:00', end: '17:00' }], timezone: 'UTC' };
 const issuer = { isLive: () => true, run: fn => fn() };
 
 function setup(extra = {}) {
@@ -24,11 +24,12 @@ function setup(extra = {}) {
     fs, path, notesDir: dir, timezone: 'UTC', available: true,
     featureEnabled: () => enabled, canRun: () => running, connect, reconcile: jest.fn(),
     nowMs: () => 0, readBaseline: () => baseline, randomUUID: () => `id-${++seq}`,
-    projectFanTiming: timing, makeWorker: () => ({ runOnce }), store, ...extra
+    projectTargetSchedule: timing, makeWorker: () => ({ runOnce }), store, ...extra
   });
   const service = { ...raw, register: (body, authority = issuer) => raw.register(body, authority),
     remove: (body, authority = issuer) => raw.remove(body, authority),
-    bind: (paths, body, authority = issuer) => raw.bind(paths, { expectedTiming: proof, ...body }, authority) };
+    stop: (paths, body) => raw.stop(paths, body?.target ? { bindingId: store.read().bindings[0]?.id, ...body } : body),
+    bind: (paths, body, authority = issuer) => raw.bind(paths, { expectedSchedule: proof, ...body }, authority) };
   const paths = { terrariumId: 't', baselineJsonFile: path.join(dir, 't', 'baseline.json'), terrarium: { id: 't' } };
   return { service, raw, store, connect, runOnce, paths, setEnabled: v => { enabled = v; },
     setRunning: v => { running = v; }, setBaseline: v => { baseline = v; } };
@@ -39,23 +40,23 @@ async function registered(f) {
 }
 async function bound(f) {
   const plugId = await registered(f);
-  await f.service.bind(f.paths, { plugId, timingId: 'fan', bulbOnly: true });
+  await f.service.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true });
   return plugId;
 }
 
 test('store persists private atomic state and refuses corrupt or unsafe files', async () => {
   const store = createSmartPlugStore({ fs, path, notesDir: dir });
-  expect(store.read()).toEqual({ version: 1, plugs: [], binding: null });
-  store.write({ version: 1, plugs: [], binding: null });
+  expect(store.read()).toEqual({ version: 2, plugs: [], bindings: [] });
+  store.write({ version: 2, plugs: [], bindings: [] });
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-  expect(store.read().version).toBe(1);
+  expect(store.read().version).toBe(2);
   fs.writeFileSync(file, '{');
   expect(() => store.read()).toThrow();
   fs.unlinkSync(file);
   fs.symlinkSync(path.join(dir, 'missing'), file);
   expect(() => store.read()).toThrow();
-  expect(() => store.write({ version: 1, plugs: [], binding: null })).toThrow();
+  expect(() => store.write({ version: 2, plugs: [], bindings: [] })).toThrow();
 });
 
 test('store locks reject a concurrent controller', async () => {
@@ -67,16 +68,16 @@ test('store locks reject a concurrent controller', async () => {
 
 test('snapshot is read-only and corrupt state never becomes an empty snapshot', async () => {
   const f = setup();
-  expect(await f.service.snapshot()).toEqual({ available: true, timezone: 'UTC', plugs: [], binding: null });
+  expect(await f.service.snapshot()).toEqual({ available: true, timezone: 'UTC', plugs: [], bindings: [] });
   expect(fs.existsSync(path.join(dir, 'auth'))).toBe(false);
-  f.store.write({ version: 1, plugs: [], binding: null });
+  f.store.write({ version: 2, plugs: [], bindings: [] });
   fs.writeFileSync(path.join(dir, 'auth', 'smart-plug-sync.json'), '{');
   await expect(f.service.snapshot()).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
 });
 
 test('private state rejects hard links, incorrect mode and ownership, and a FIFO without blocking', () => {
   const store = createSmartPlugStore({ fs, path, notesDir: dir });
-  store.write({ version: 1, plugs: [], binding: null });
+  store.write({ version: 2, plugs: [], bindings: [] });
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   const link = path.join(dir, 'link');
   fs.linkSync(file, link);
@@ -100,11 +101,11 @@ test('private state rejects hard links, incorrect mode and ownership, and a FIFO
 test.each(['pending', 'synced', 'stop_pending'])('snapshot and restore check bypass held lock with %s binding', async status => {
   const f = setup(); await bound(f);
   const state = f.store.read();
-  state.binding.status = status;
-  state.binding.stopping = status === 'stop_pending';
+  state.bindings[0].status = status;
+  state.bindings[0].stopping = status === 'stop_pending';
   f.store.write(state);
   await f.store.withLock(async () => {
-    expect((await f.service.snapshot()).binding.status).toBe(status);
+    expect((await f.service.snapshot()).bindings[0].status).toBe(status);
     await expect(f.service.assertRestoreAllowed(['other'])).resolves.toBeUndefined();
     await expect(f.service.assertRestoreAllowed(['t'])).rejects.toMatchObject(expected('SMART_PLUG_SYNC_RESTORE_BLOCKED'));
   });
@@ -115,7 +116,7 @@ test('an ambiguous orphan lock does not prevent atomic status or unrelated resto
   const lock = path.join(dir, 'auth', 'smart-plug-sync.json.mutation-lock');
   fs.mkdirSync(lock);
   fs.writeFileSync(path.join(lock, 'owner.json'), '{}', { mode: 0o600 });
-  expect((await f.service.snapshot()).binding.status).toBe('pending');
+  expect((await f.service.snapshot()).bindings[0].status).toBe('pending');
   await expect(f.service.assertRestoreAllowed(['other'])).resolves.toBeUndefined();
   await expect(f.service.assertRestoreAllowed(['t'])).rejects.toMatchObject(expected('SMART_PLUG_SYNC_RESTORE_BLOCKED'));
   expect(fs.existsSync(lock)).toBe(true);
@@ -124,26 +125,26 @@ test('an ambiguous orphan lock does not prevent atomic status or unrelated resto
 test('snapshot only exposes output for synced matching projection and stop clears it', async () => {
   const f = setup(); await bound(f);
   const state = f.store.read();
-  state.binding.status = 'synced'; state.binding.output = true;
+  state.bindings[0].status = 'synced'; state.bindings[0].output = true;
   f.store.write(state);
-  expect((await f.service.snapshot()).binding.output).toBe(true);
+  expect((await f.service.snapshot()).bindings[0].output).toBe(true);
   f.setBaseline({ id: 'fan', start: '10:00', end: '18:00' });
-  expect((await f.service.snapshot()).binding).toMatchObject({ status: 'attention', reason: 'baseline-changed' });
-  expect((await f.service.snapshot()).binding).not.toHaveProperty('output');
-  state.binding.status = 'pending'; state.binding.reason = 'identity';
+  expect((await f.service.snapshot()).bindings[0]).toMatchObject({ status: 'attention', reason: 'baseline-changed' });
+  expect((await f.service.snapshot()).bindings[0]).not.toHaveProperty('output');
+  state.bindings[0].status = 'pending'; state.bindings[0].reason = 'identity';
   f.store.write(state);
   f.setBaseline({ id: 'fan', start: '09:00', end: '17:00' });
-  expect((await f.service.snapshot()).binding).toMatchObject({ status: 'pending', reason: 'identity' });
-  expect((await f.service.snapshot()).binding).not.toHaveProperty('output');
-  expect((await f.service.stop(f.paths, { timingId: 'fan' })).binding).not.toHaveProperty('output');
-  expect(f.store.read().binding).not.toHaveProperty('output');
+  expect((await f.service.snapshot()).bindings[0]).toMatchObject({ status: 'pending', reason: 'identity' });
+  expect((await f.service.snapshot()).bindings[0]).not.toHaveProperty('output');
+  expect((await f.service.stop(f.paths, { target: 'ventilation' })).bindings[0]).not.toHaveProperty('output');
+  expect(f.store.read().bindings[0]).not.toHaveProperty('output');
 });
 
 test('real worker and timing modules compose against the durable empty store', async () => {
   const service = createSmartPlugSyncService({ fs, path, notesDir: dir, timezone: 'UTC',
     available: true, featureEnabled: () => true, canRun: () => true,
     connect: jest.fn(), reconcile: jest.fn(), nowMs: Date.now, readBaseline: () => ({}) });
-  expect(await service.snapshot()).toEqual({ available: true, timezone: 'UTC', plugs: [], binding: null });
+  expect(await service.snapshot()).toEqual({ available: true, timezone: 'UTC', plugs: [], bindings: [] });
   expect(await service.runOnce()).toEqual({ status: 'idle' });
 });
 
@@ -152,12 +153,12 @@ test('register and bind persist only protected identity and return redacted snap
   const id = await bound(f);
   const snapshot = await f.service.snapshot();
   expect(snapshot).toEqual({ available: true, timezone: 'UTC', plugs: [{ id, name: 'bulb', model: 'S4PL-00116US' }],
-    binding: { terrariumId: 't', timingId: 'fan', plugId: id, status: 'pending' } });
+    bindings: [{ id: 'id-2', terrariumId: 't', target: 'ventilation', plugId: id, status: 'pending' }] });
   expect(JSON.stringify(snapshot)).not.toMatch(/secret|192\.168|device-1/);
-  expect(f.store.read().binding.desired).toEqual({ start: '09:00', end: '17:00', timezone: 'UTC', generation: 'id-2' });
+  expect(f.store.read().bindings[0].desired).toEqual({ intervals: [{ start: '09:00', end: '17:00' }], timezone: 'UTC', generation: 'id-3' });
   expect(f.connect).toHaveBeenCalledTimes(1);
   const restart = createSmartPlugStore({ fs, path, notesDir: dir });
-  expect(restart.read().binding.plugId).toBe(id);
+  expect(restart.read().bindings[0].plugId).toBe(id);
 });
 
 test.each([
@@ -223,17 +224,17 @@ test('private-LAN view inhibits legacy or allowlist bindings and store rejects i
   const f = setup({ hostMode: 'allowlist' });
   await bound(f);
   const state = f.store.read();
-  expect(state.binding.hostMode).toBe('allowlist');
-  state.binding.status = 'synced';
-  state.binding.output = true;
+  expect(state.bindings[0].hostMode).toBe('allowlist');
+  state.bindings[0].status = 'synced';
+  state.bindings[0].output = true;
   f.store.write(state);
 
   const upgraded = setup({ hostMode: 'private-lan', store: f.store });
   const snap = await upgraded.service.snapshot();
-  expect(snap.binding).toMatchObject({ status: 'attention', reason: 'host-policy' });
-  expect(snap.binding).not.toHaveProperty('output');
+  expect(snap.bindings[0]).toMatchObject({ status: 'attention', reason: 'host-policy' });
+  expect(snap.bindings[0]).not.toHaveProperty('output');
 
-  expect(() => f.store.write({ ...state, binding: { ...state.binding, hostMode: 'invalid' } })).toThrow();
+  expect(() => f.store.write({ ...state, bindings: [{ ...state.bindings[0], hostMode: 'invalid' }] })).toThrow();
 });
 
 test('remove deletes only unlinked plugs with pinned authority, even when host policy is unavailable', async () => {
@@ -247,9 +248,9 @@ test('remove deletes only unlinked plugs with pinned authority, even when host p
   await expect(f.raw.remove({ plugId: id2 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
   await expect(f.service.remove({ plugId: 'missing' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
 
-  await f.service.bind(f.paths, { plugId: id1, timingId: 'fan', bulbOnly: true });
+  await f.service.bind(f.paths, { plugId: id1, target: 'ventilation', bulbOnly: true });
   await expect(f.service.remove({ plugId: id1 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
-  await f.service.stop(f.paths, { timingId: 'fan' });
+  await f.service.stop(f.paths, { target: 'ventilation' });
   await expect(f.service.remove({ plugId: id1 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
 
   // An unlinked sibling plug can still be removed while another plug is bound.
@@ -288,42 +289,42 @@ test('remove deletes only unlinked plugs with pinned authority, even when host p
 
 test('bind requires explicit bulb, known plug, valid projection and exclusive binding', async () => {
   const f = setup(); const id = await registered(f);
-  await expect(f.service.bind(f.paths, { plugId: id, timingId: 'fan' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
-  await expect(f.service.bind(f.paths, { plugId: 'missing', timingId: 'fan', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
-  await expect(f.service.bind(f.paths, { plugId: id, timingId: 'other', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_INELIGIBLE'));
-  await f.service.bind(f.paths, { plugId: id, timingId: 'fan', bulbOnly: true });
-  await expect(f.service.bind(f.paths, { plugId: id, timingId: 'fan', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  await expect(f.service.bind(f.paths, { plugId: id, target: 'ventilation' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  await expect(f.service.bind(f.paths, { plugId: 'missing', target: 'ventilation', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
+  await expect(f.service.bind(f.paths, { plugId: id, target: 'main_lights', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_INELIGIBLE'));
+  await f.service.bind(f.paths, { plugId: id, target: 'ventilation', bulbOnly: true });
+  await expect(f.service.bind(f.paths, { plugId: id, target: 'ventilation', bulbOnly: true })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
 });
 
 test('grant proof requires exact current saved timing without changing protected bytes', async () => {
   const f = setup(); const plugId = await registered(f);
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   const before = fs.readFileSync(file);
-  const body = { plugId, timingId: 'fan', bulbOnly: true };
-  for (const invalid of [undefined, null, { ...proof, extra: true }, { ...proof, start: '9:00' },
-    { ...proof, timezone: 'bad-zone' }, { ...proof, end: '09:00' }]) {
-    await expect(f.raw.bind(f.paths, { ...body, expectedTiming: invalid }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  const body = { plugId, target: 'ventilation', bulbOnly: true };
+  for (const invalid of [undefined, null, { ...proof, extra: true }, { ...proof, intervals: [{ start: '9:00', end: '17:00' }] },
+    { ...proof, timezone: 'bad-zone' }, { ...proof, intervals: [{ start: '09:00', end: '09:00' }] }]) {
+    await expect(f.raw.bind(f.paths, { ...body, expectedSchedule: invalid }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
   }
-  for (const changed of [{ ...proof, start: '08:00' }, { ...proof, end: '18:00' }, { ...proof, timezone: 'Etc/UTC' }]) {
-    await expect(f.raw.bind(f.paths, { ...body, expectedTiming: changed }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_CHANGED'));
+  for (const changed of [{ ...proof, intervals: [{ start: '08:00', end: '17:00' }] }, { ...proof, intervals: [{ start: '09:00', end: '18:00' }] }, { ...proof, timezone: 'Etc/UTC' }]) {
+    await expect(f.raw.bind(f.paths, { ...body, expectedSchedule: changed }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_CHANGED'));
   }
   f.setBaseline({ id: 'fan', start: '10:00', end: '17:00' });
-  await expect(f.raw.bind(f.paths, { ...body, expectedTiming: proof }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_CHANGED'));
+  await expect(f.raw.bind(f.paths, { ...body, expectedSchedule: proof }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_CHANGED'));
   f.setBaseline({ id: 'fan', valid: false });
-  await expect(f.raw.bind(f.paths, { ...body, expectedTiming: proof }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_INELIGIBLE'));
+  await expect(f.raw.bind(f.paths, { ...body, expectedSchedule: proof }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_INELIGIBLE'));
   expect(fs.readFileSync(file)).toEqual(before);
   expect(f.connect).toHaveBeenCalledTimes(1);
   f.setBaseline({ id: 'fan', start: '09:00', end: '17:00' });
-  expect((await f.raw.bind(f.paths, { ...body, expectedTiming: proof }, issuer)).binding.status).toBe('pending');
+  expect((await f.raw.bind(f.paths, { ...body, expectedSchedule: proof }, issuer)).bindings[0].status).toBe('pending');
 });
 
 test('an unprojectable timing fails without device, worker, or protected state mutation', async () => {
   const projection = jest.fn(() => null);
-  const f = setup({ projectFanTiming: projection });
+  const f = setup({ projectTargetSchedule: projection });
   const plugId = await registered(f);
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   const before = fs.readFileSync(file);
-  await expect(f.raw.bind(f.paths, { plugId, timingId: 'fan', bulbOnly: true, expectedTiming: proof }, issuer))
+  await expect(f.raw.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true, expectedSchedule: proof }, issuer))
     .rejects.toMatchObject(expected('SMART_PLUG_SYNC_TIMING_INELIGIBLE'));
   expect(projection).toHaveBeenCalled();
   expect(fs.readFileSync(file)).toEqual(before);
@@ -356,7 +357,7 @@ test('revoked issuer while queued for bind publication leaves bytes and device u
   const authority = { isLive: () => live, run: fn => { started(); return new Promise((resolve, reject) => {
     release = () => { try { resolve(fn()); } catch (err) { reject(err); } };
   }); } };
-  const pending = f.raw.bind(f.paths, { plugId, timingId: 'fan', bulbOnly: true, expectedTiming: proof }, authority);
+  const pending = f.raw.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true, expectedSchedule: proof }, authority);
   await entered;
   live = false; release();
   await expect(pending).rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
@@ -372,9 +373,9 @@ test('flag off and restore are blocked only for active matching binding; stop pe
   expect(await f.service.withFlagMutation(true, commit)).toBe('ok');
   await expect(f.service.assertRestoreAllowed(['t'])).rejects.toMatchObject(expected('SMART_PLUG_SYNC_RESTORE_BLOCKED'));
   await expect(f.service.assertRestoreAllowed(['other'])).resolves.toBeUndefined();
-  await expect(f.service.stop(f.paths, { timingId: 'wrong' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
-  expect((await f.service.stop(f.paths, { timingId: 'fan' })).binding.status).toBe('stop_pending');
-  expect(f.store.read().binding.stopping).toBe(true);
+  await expect(f.service.stop(f.paths, { target: 'main_lights' })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
+  expect((await f.service.stop(f.paths, { target: 'ventilation' })).bindings[0].status).toBe('stop_pending');
+  expect(f.store.read().bindings[0].stopping).toBe(true);
   await expect(f.service.withFlagMutation(false, commit)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
 });
 
@@ -388,8 +389,8 @@ test('linked baseline edits are owner-gated, commit then seal; unrelated saves p
   await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: false }, commit)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
   await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: {}, owner: true }, commit)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
   expect(await f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: true }, commit)).toBe('saved');
-  expect(f.store.read().binding.desired).toMatchObject({ start: '10:00', generation: 'id-3' });
-  expect((await f.service.snapshot()).binding.status).toBe('pending');
+  expect(f.store.read().bindings[0].desired).toMatchObject({ intervals: [{ start: '10:00', end: '18:00' }], generation: 'id-4' });
+  expect((await f.service.snapshot()).bindings[0].status).toBe('pending');
 });
 
 test('unchanged linked saves bypass a held grant lock without writing protected state', async () => {
@@ -427,26 +428,26 @@ test('a failing unchanged baseline commit is not retried', async () => {
 test('in-flight journal overrides stale synced status before and after stop', async () => {
   const f = setup(); await bound(f);
   const state = f.store.read();
-  state.binding.status = 'synced'; state.binding.output = true;
-  state.binding.journal = { inFlight: { action: 'create' } };
+  state.bindings[0].status = 'synced'; state.bindings[0].output = true;
+  state.bindings[0].journal = { inFlight: { action: 'create' } };
   f.store.write(state);
-  const before = (await f.service.snapshot()).binding;
+  const before = (await f.service.snapshot()).bindings[0];
   expect(before).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
   expect(before).not.toHaveProperty('output');
-  const stopped = (await f.service.stop(f.paths, { timingId: 'fan' })).binding;
+  const stopped = (await f.service.stop(f.paths, { target: 'ventilation' })).bindings[0];
   expect(stopped).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
   expect(stopped).not.toHaveProperty('output');
-  expect(f.store.read().binding).toMatchObject({ stopping: true, status: 'attention', reason: 'unknown-mutation' });
-  expect((await f.service.snapshot()).binding).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
+  expect(f.store.read().bindings[0]).toMatchObject({ stopping: true, status: 'attention', reason: 'unknown-mutation' });
+  expect((await f.service.snapshot()).bindings[0]).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
   await expect(f.service.withFlagMutation(false, () => {})).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
 });
 
 test('stop preserves existing attention while ordinary offline stops remain pending', async () => {
   const f = setup(); await bound(f);
   const state = f.store.read();
-  state.binding.status = 'attention'; state.binding.reason = 'ownership';
+  state.bindings[0].status = 'attention'; state.bindings[0].reason = 'ownership';
   f.store.write(state);
-  expect((await f.service.stop(f.paths, { timingId: 'fan' })).binding)
+  expect((await f.service.stop(f.paths, { target: 'ventilation' })).bindings[0])
     .toMatchObject({ status: 'attention', reason: 'ownership' });
 });
 
@@ -456,7 +457,7 @@ test('synchronous deletion fence refuses bound and stopping enclosure without ta
     expect(() => f.service.assertTerrariumDeletionAllowed('other')).not.toThrow();
     expect(() => f.service.assertTerrariumDeletionAllowed('t')).toThrow(expected('SMART_PLUG_SYNC_ACTIVE'));
   });
-  await f.service.stop(f.paths, { timingId: 'fan' });
+  await f.service.stop(f.paths, { target: 'ventilation' });
   expect(() => f.service.assertTerrariumDeletionAllowed('t')).toThrow(expected('SMART_PLUG_SYNC_ACTIVE'));
   expect(() => f.service.assertTerrariumDeletionAllowed('other')).not.toThrow();
 });
@@ -469,12 +470,12 @@ test('failed seal after committed save returns success and snapshot reports mism
     f.setBaseline(changed); return 'saved';
   });
   expect(result).toBe('saved');
-  expect((await f.service.snapshot()).binding).toMatchObject({ status: 'attention', reason: 'baseline-changed' });
+  expect((await f.service.snapshot()).bindings[0]).toMatchObject({ status: 'attention', reason: 'baseline-changed' });
   await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: false }, () => 'saved'))
     .rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
   f.store.write.mockRestore();
   expect(await f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: true }, () => 'saved')).toBe('saved');
-  expect((await f.service.snapshot()).binding.status).toBe('pending');
+  expect((await f.service.snapshot()).bindings[0].status).toBe('pending');
 });
 
 test('a keeper cannot revert a mismatched baseline to the old sealed timing', async () => {
@@ -483,4 +484,285 @@ test('a keeper cannot revert a mismatched baseline to the old sealed timing', as
   await expect(f.service.mutateBaseline({ terrariumId: 't',
     baseline: { id: 'fan', start: '09:00', end: '17:00' }, owner: false }, () => 'saved'))
     .rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
+});
+
+test('v1 grants upgrade on read and all writes are v2; duplicate v2 grants are rejected', () => {
+  const store = createSmartPlugStore({ fs, path, notesDir: dir });
+  const plug = { id: 'p', name: 'P', model: 'S4PL-00116US', address: '10.0.0.1', password: 'x', deviceId: 'd' };
+  const legacy = { terrariumId: 't', timingId: 'row', plugId: 'p', stopping: false, status: 'pending', journal: null,
+    desired: { start: '09:00', end: '17:00', timezone: 'UTC', generation: 'g' } };
+  fs.mkdirSync(path.join(dir, 'auth'));
+  const file = path.join(dir, 'auth', 'smart-plug-sync.json');
+  const put = state => fs.writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
+  put({ version: 1, plugs: [plug], binding: null });
+  expect(store.read()).toEqual({ version: 2, plugs: [plug], bindings: [] });
+  put({ version: 1, plugs: [plug], binding: legacy });
+  const upgraded = store.read();
+  expect(upgraded.bindings[0]).toMatchObject({ target: 'ventilation', legacyTimingId: 'row',
+    desired: { intervals: [{ start: '09:00', end: '17:00' }] } });
+  expect(upgraded.bindings[0]).not.toHaveProperty('timingId');
+  store.write({ version: 1, plugs: [plug], binding: legacy });
+  expect(JSON.parse(fs.readFileSync(file)).version).toBe(2);
+  const second = { ...plug, id: 'p2', address: '10.0.0.2', deviceId: 'd2' };
+  const b = upgraded.bindings[0];
+  expect(() => store.write({ ...upgraded, bindings: [b, { ...b, terrariumId: 'other' }] })).toThrow();
+  expect(() => store.write({ ...upgraded, plugs: [plug, second], bindings: [b, { ...b, plugId: 'p2' }] })).toThrow();
+  for (const bad of [null, {}, { version: 1, plugs: [] }, { version: 2, plugs: [], bindings: null },
+    { version: 2, plugs: [plug, plug], bindings: [] },
+    { version: 1, plugs: [plug], binding: { ...legacy, timingId: '' } },
+    { version: 1, plugs: [plug], binding: { ...legacy, desired: { ...legacy.desired, end: '09:00' } } },
+    { version: 2, plugs: [plug], bindings: [{ ...b, legacyTimingId: '' }] },
+    { version: 2, plugs: [plug], bindings: [{ ...b, target: 'fogger' }] }]) {
+    expect(() => store.write(bad)).toThrow();
+  }
+  fs.rmSync(path.join(dir, 'auth'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'auth'), 'not a directory');
+  expect(() => store.read()).toThrow();
+});
+
+test('multiple targets are independently bound, fenced and updated in one baseline commit', async () => {
+  const projection = (baseline, target, timezone) => baseline?.[target] ?
+    { intervals: [baseline[target]], timezone } : null;
+  const initial = { ventilation: { start: '09:00', end: '17:00' }, main_lights: { start: '08:00', end: '18:00' } };
+  let saved = initial;
+  const f = setup({ projectTargetSchedule: projection, readBaseline: () => saved });
+  const p1 = await registered(f);
+  f.connect.mockResolvedValueOnce({ deviceId: 'device-2', model: 'S4PL-00116US' });
+  await f.service.register({ name: 'second', address: '10.0.0.2', password: 'secret' });
+  const p2 = f.store.read().plugs[1].id;
+  const bind = (target, plugId) => f.raw.bind(f.paths, { target, plugId, bulbOnly: true,
+    expectedSchedule: { intervals: [initial[target]], timezone: 'UTC' } }, issuer);
+  await bind('ventilation', p1);
+  await expect(bind('main_lights', p1)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  await expect(bind('ventilation', p2)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  await bind('main_lights', p2);
+  expect((await f.service.snapshot()).bindings).toHaveLength(2);
+  await expect(f.service.remove({ plugId: p2 })).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  await expect(f.service.withFlagMutation(false, () => {})).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  expect(await f.service.mutateBaseline({ terrariumId: 't', baseline: initial, owner: false }, () => 'ok')).toBe('ok');
+  const changed = { ventilation: { start: '10:00', end: '17:00' }, main_lights: { start: '11:00', end: '18:00' } };
+  await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: false }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_FORBIDDEN'));
+  await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: {}, owner: true }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  await f.service.mutateBaseline({ terrariumId: 't', baseline: changed, owner: true }, () => { saved = changed; });
+  expect(f.store.read().bindings.map(b => b.desired.intervals[0].start)).toEqual(['10:00', '11:00']);
+});
+
+test('legacy ventilation grant blocks timer changes while allowing unrelated edits', async () => {
+  const f = setup(); await bound(f);
+  const state = f.store.read();
+  state.bindings[0].legacyTimingId = 'fan';
+  f.store.write(state);
+  const linked = { id: 'fan', action: 'run', start_time: '09:00', end_time: '17:00', max_intensity_pct: 100 };
+  const sibling = { id: 'other', action: 'run', start_time: '18:00', duration_minutes: 20, timing_mode: 'duration' };
+  f.setBaseline({ schedules: { ventilation: { timer: [linked, sibling] } } });
+  const sameTimer = { schedules: { ventilation: { timer: [{ end_time: '17:00', ...linked },
+    { id: 'other', action: 'run', start_time: '18:00', duration_minutes: 20, end_time: '18:20' }] } } };
+  expect(await f.service.mutateBaseline({ terrariumId: 't', baseline: sameTimer, owner: false }, () => 'ok')).toBe('ok');
+  await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: {}, owner: true }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: { schedules: { ventilation: { timer: [{ ...linked, end_time: '16:00' }] } } }, owner: true }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  expect((await f.service.snapshot()).bindings[0]).toMatchObject({ reason: 'legacy-binding' });
+});
+
+test('orphan lock never assumes an owner has died', () => {
+  jest.isolateModules(() => {
+    let options;
+    jest.doMock('../lib/fs-mutation-lock', () => ({ withFileMutationLock: (_path, fn, opts) => { options = opts; return fn(); } }));
+    const { createSmartPlugStore: create } = require('../lib/smart-plug-sync/state');
+    const store = create({ fs, path, notesDir: dir });
+    store.withLock(() => {});
+    expect(options.isOwnerAlive()).toBe(true);
+    store.withPlugLock('../../unsafe', () => {});
+    expect(options.isOwnerAlive()).toBe(true);
+    expect(options.busyError()).toMatchObject({ code: 'SMART_PLUG_SYNC_BUSY', message: 'Smart plug device is busy.' });
+    jest.dontMock('../lib/fs-mutation-lock');
+  });
+});
+
+test('scope, schedules and runtime failures are rejected safely', async () => {
+  const f = setup(), id = await registered(f);
+  const body = { target: 'ventilation', plugId: id, bulbOnly: true, expectedSchedule: proof };
+  for (const paths of [null, { ...f.paths, demo: true }, { ...f.paths, terrarium: { role: 'reference' } }]) {
+    await expect(f.raw.bind(paths, body, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  }
+  for (const intervals of [
+    [{ start: '10:00', end: '11:00' }, { start: '08:00', end: '09:00' }],
+    [{ start: '08:00', end: '09:00', extra: 1 }],
+    [Object.assign(Object.create(null), { start: '08:00', end: '09:00' })]
+  ]) await expect(f.raw.bind(f.paths, { ...body, expectedSchedule: { intervals, timezone: 'UTC' } }, issuer))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  await expect(f.service.stop(f.paths, {})).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  await expect(f.service.assertRestoreAllowed(null)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_INVALID'));
+  const locked = setup({ withBaselineMutationLock: () => { throw Object.assign(Error('busy'), { code: 'FILE_LOCK_BUSY' }); } });
+  await expect(locked.raw.bind(locked.paths, body, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_BUSY'));
+  const unavailable = setup({ readBaseline: () => { throw Error('disk'); }, store: f.store });
+  await f.raw.bind(f.paths, body, issuer);
+  expect((await unavailable.service.snapshot()).bindings[0]).toMatchObject({ reason: 'baseline-unavailable' });
+  await f.service.stop(f.paths, { target: 'ventilation' });
+  await expect(f.service.mutateBaseline({ terrariumId: 't', baseline: { id: 'fan', start: '10:00', end: '17:00' }, owner: true }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+});
+
+test('stale stop cannot stop a replacement binding', async () => {
+  const f = setup(); const plugId = await bound(f);
+  const old = f.store.read().bindings[0].id;
+  await f.raw.stop(f.paths, { target: 'ventilation', bindingId: old });
+  const state = f.store.read();
+  state.bindings = [];
+  f.store.write(state);
+  await f.service.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true });
+  const replacement = f.store.read().bindings[0];
+  expect(replacement.id).not.toBe(old);
+  await expect(f.raw.stop(f.paths, { target: 'ventilation', bindingId: old }))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_NOT_FOUND'));
+  expect(f.store.read().bindings[0]).toEqual(replacement);
+});
+
+test('registration probe releases the state lock so a binding can be stopped', async () => {
+  const f = setup(); await bound(f);
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  f.connect.mockImplementationOnce(() => {
+    entered(); return new Promise(resolve => { release = resolve; });
+  });
+  const pending = f.service.register({ name: 'second', address: '10.0.0.2', password: 'secret' });
+  await started;
+  const id = f.store.read().bindings[0].id;
+  await f.raw.stop(f.paths, { target: 'ventilation', bindingId: id });
+  expect(f.store.read().bindings[0].stopping).toBe(true);
+  release({ deviceId: 'device-2', model: 'S4PL-00116US' });
+  await pending;
+  expect(f.store.read().plugs).toHaveLength(2);
+});
+
+test('registration rechecks uniqueness after an unlocked probe', async () => {
+  const f = setup();
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  f.connect.mockImplementationOnce(() => {
+    entered(); return new Promise(resolve => { release = resolve; });
+  });
+  const first = f.service.register({ name: 'same', address: '10.0.0.1', password: 'secret' });
+  await started;
+  f.connect.mockResolvedValueOnce({ deviceId: 'other', model: 'S4PL-00116US' });
+  await f.service.register({ name: 'same', address: '10.0.0.2', password: 'secret' });
+  release({ deviceId: 'first', model: 'S4PL-00116US' });
+  await expect(first).rejects.toMatchObject(expected('SMART_PLUG_SYNC_CONFLICT'));
+  expect(f.store.read().plugs).toHaveLength(1);
+});
+
+test('legacy fence compares current saved row despite historic timezone differences', async () => {
+  const f = setup(); await bound(f);
+  const state = f.store.read();
+  state.bindings[0].legacyTimingId = 'fan';
+  state.bindings[0].desired.timezone = 'America/New_York';
+  f.store.write(state);
+  const row = { id: 'fan', action: 'run', start_time: '09:00', end_time: '17:00', max_intensity_pct: 100 };
+  const current = { schedules: { ventilation: { timer: [row] } } };
+  f.setBaseline(current);
+  expect(await f.service.mutateBaseline({ terrariumId: 't', baseline: current, owner: false }, () => 'saved')).toBe('saved');
+  await expect(f.service.mutateBaseline({ terrariumId: 't', owner: true,
+    baseline: { schedules: { ventilation: { timer: [{ ...row, end_time: '18:00' }] } } } }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+});
+
+test.each(['register', 'remove', 'bind'])('%s does not hold the state lock while issuer is queued', async operation => {
+  const f = setup();
+  let plugId;
+  if (operation !== 'register') plugId = await registered(f);
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const authority = { isLive: () => true, run: fn => {
+    entered();
+    return new Promise((resolve, reject) => { release = () => Promise.resolve().then(fn).then(resolve, reject); });
+  } };
+  let pending;
+  if (operation === 'register') pending = f.raw.register({ name: 'bulb', address: '10.0.0.1', password: 'secret' }, authority);
+  else if (operation === 'remove') pending = f.raw.remove({ plugId }, authority);
+  else pending = f.raw.bind(f.paths, { target: 'ventilation', plugId, bulbOnly: true, expectedSchedule: proof }, authority);
+  await started;
+  await expect(f.store.withLock(() => 'available')).resolves.toBe('available');
+  release();
+  await expect(pending).resolves.toBeDefined();
+});
+
+test('legacy DST-ambiguous fan row does not block unrelated saves but remains protected', async () => {
+  const f = setup(); await bound(f);
+  const state = f.store.read();
+  state.bindings[0].legacyTimingId = 'fan';
+  f.store.write(state);
+  const row = { id: 'fan', action: 'run', start_time: '02:30', end_time: '03:30', max_intensity_pct: 100 };
+  const baseline = { schedules: { ventilation: { timer: [row] } } };
+  f.setBaseline(baseline);
+  const upgraded = setup({ timezone: 'America/New_York', store: f.store, readBaseline: () => baseline });
+  expect(await upgraded.service.mutateBaseline({ terrariumId: 't', baseline, owner: false }, () => 'saved')).toBe('saved');
+  await expect(upgraded.service.mutateBaseline({ terrariumId: 't', owner: true,
+    baseline: { schedules: { ventilation: { timer: [{ ...row, start_time: '02:31' }] } } } }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+});
+
+test('keeper cannot replace linked lights with an OFF row that carries end_time', async () => {
+  const { projectTargetSchedule } = require('../lib/smart-plug-sync/timing');
+  const row = { action: 'ON', start_time: '09:00', end_time: '17:00', max_intensity_pct: 100 };
+  const initial = { schedules: { main_lights: [row] } };
+  const f = setup({ projectTargetSchedule, readBaseline: () => initial, nowMs: () => Date.parse('2026-07-01T00:00:00Z') });
+  const plugId = await registered(f);
+  await f.raw.bind(f.paths, { target: 'main_lights', plugId, bulbOnly: true, expectedSchedule: proof }, issuer);
+  await expect(f.service.mutateBaseline({ terrariumId: 't', owner: false,
+    baseline: { schedules: { main_lights: [{ ...row, action: 'OFF' }] } } }, () => {}))
+    .rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+});
+
+test.each(['other', 'same'])('network RPC releases shared lock for %s plug stop', async choice => {
+  const { createSmartPlugSyncWorker } = require('../lib/smart-plug-sync/worker');
+  const f = setup();
+  const plugs = ['a', 'b'].map((id, i) => ({ id, name: id, model: 'S4PL-00116US',
+    address: `10.0.0.${i + 1}`, password: 'secret', deviceId: id }));
+  const desired = { intervals: [{ start: '09:00', end: '17:00' }], timezone: 'UTC', generation: 'g' };
+  const bindings = plugs.map((p, i) => ({ id: `binding-${p.id}`, terrariumId: i ? 'other' : 't',
+    target: 'ventilation', plugId: p.id, desired, stopping: false, journal: null, status: 'pending' }));
+  f.store.write({ version: 2, plugs, bindings });
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  let calls = 0;
+  const worker = createSmartPlugSyncWorker({ store: f.store, canRun: () => true, featureEnabled: () => true,
+    connect: async () => ({}), reconcile: async () => {
+      if (calls++) return { status: 'synced' };
+      entered(); return new Promise(resolve => { release = resolve; });
+    },
+    nowMs: () => Date.parse('2026-07-01T00:00:00Z'), timezone: 'UTC',
+    readBaseline: () => ({ schedules: { ventilation: { timer: [{ action: 'run', start_time: '09:00', end_time: '17:00', max_intensity_pct: 100 }] } } }) });
+  const pending = worker.runOnce();
+  await started;
+  const index = choice === 'same' ? 0 : 1;
+  await f.raw.stop({ ...f.paths, terrariumId: bindings[index].terrariumId },
+    { target: 'ventilation', bindingId: bindings[index].id });
+  expect(f.store.read().bindings[index].stopping).toBe(true);
+  release({ status: 'synced', output: true });
+  await pending;
+  expect(f.store.read().bindings[0]).toMatchObject(choice === 'same'
+    ? { stopping: true, status: 'stop_pending' }
+    : { stopping: false, status: 'synced' });
+});
+
+test('128-character v1 timingId upgrades deterministically and can be stopped', async () => {
+  const f = setup();
+  const timingId = 'a'.repeat(128);
+  const authDir = path.join(dir, 'auth');
+  fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(authDir, 'smart-plug-sync.json'), JSON.stringify({
+    version: 1,
+    plugs: [{ id: 'p1', name: 'Bench', model: 'S4PL-00116US', address: '10.0.0.5', password: 'secret', deviceId: 'dev-1' }],
+    binding: { terrariumId: 't', timingId, plugId: 'p1', hostMode: 'private-lan',
+      desired: { start: '09:00', end: '17:00', timezone: 'UTC', generation: 'g1' }, stopping: false, journal: null, status: 'synced' }
+  }), { mode: 0o600 });
+  const first = await f.service.snapshot();
+  const second = await f.service.snapshot();
+  expect(first.bindings[0].id).toBe(second.bindings[0].id);
+  expect(first.bindings[0].id.length).toBeLessThanOrEqual(128);
+  const stopped = await f.raw.stop(f.paths, { target: 'ventilation', bindingId: first.bindings[0].id });
+  expect(stopped.bindings[0]).toMatchObject({ id: first.bindings[0].id, status: 'stop_pending' });
 });

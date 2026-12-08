@@ -67,6 +67,24 @@
                     <tbody></tbody>
                   </table>
                   <button type="button" class="btn secondary small" data-schedule-add="table-main-lights">+ Add Timer</button>
+                  <section id="smart-plug-main-lights-section" class="smart-plug-sync smart-plug-target" data-plug-target="main_lights" aria-labelledby="smart-plug-main-lights-heading" hidden>
+                    <h4 id="smart-plug-main-lights-heading" tabindex="-1">Smart Plug Sync<span class="visually-hidden"> — Main Lights</span> <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link the saved Main Lights schedule to a dedicated test bulb, not to enclosure equipment. Save timing changes first; all saved daily cycles sync automatically.</p>
+                    <p class="smart-plug-feedback section-desc" data-plug-target-status role="status"></p>
+                    <div class="smart-plug-target-actions">
+                      <button type="button" class="btn secondary small" data-plug-retry data-draft-policy="ignore" hidden>Refresh plug status</button>
+                      <button type="button" class="btn secondary small" data-plug-open-setup data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
+                    </div>
+                    <div class="smart-plug-timing" data-plug-target-control hidden>
+                      <div class="smart-plug-timing-title"><strong data-plug-target-name></strong><span data-plug-hours></span></div>
+                      <div class="smart-plug-timing-controls">
+                        <label class="form-check experimental-features-switch"><input type="checkbox" role="switch" class="switch-input" data-plug-toggle data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="smart-plug-main-lights-help smart-plug-main-lights-status"><span>Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                        <div class="form-field-sm" data-plug-picker><label for="smart-plug-main-lights-choice" class="form-label">Registered plug</label><select id="smart-plug-main-lights-choice" class="custom-select" data-plug-choice data-dirty-ignore="true" data-draft-policy="ignore"></select></div>
+                      </div>
+                      <p id="smart-plug-main-lights-help" class="section-desc" data-plug-help></p>
+                      <p id="smart-plug-main-lights-status" class="smart-plug-status" data-plug-status role="status" hidden><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                    </div>
+                  </section>
                 </div>
                 <div class="sub-section uvb-settings-subsection">
                   <h4>UVB Bulb Settings</h4>
@@ -92,6 +110,24 @@
                     <tbody></tbody>
                   </table>
                   <button type="button" class="btn secondary small" data-schedule-add="table-uvb-lights">+ Add Timer</button>
+                  <section id="smart-plug-uvb-lights-section" class="smart-plug-sync smart-plug-target" data-plug-target="uvb_lights" aria-labelledby="smart-plug-uvb-lights-heading" hidden>
+                    <h4 id="smart-plug-uvb-lights-heading" tabindex="-1">Smart Plug Sync<span class="visually-hidden"> — UVB Lights</span> <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link the saved UVB Lights schedule to a dedicated test bulb, not to enclosure equipment. Save timing changes first; all saved daily cycles sync automatically.</p>
+                    <p class="smart-plug-feedback section-desc" data-plug-target-status role="status"></p>
+                    <div class="smart-plug-target-actions">
+                      <button type="button" class="btn secondary small" data-plug-retry data-draft-policy="ignore" hidden>Refresh plug status</button>
+                      <button type="button" class="btn secondary small" data-plug-open-setup data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
+                    </div>
+                    <div class="smart-plug-timing" data-plug-target-control hidden>
+                      <div class="smart-plug-timing-title"><strong data-plug-target-name></strong><span data-plug-hours></span></div>
+                      <div class="smart-plug-timing-controls">
+                        <label class="form-check experimental-features-switch"><input type="checkbox" role="switch" class="switch-input" data-plug-toggle data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="smart-plug-uvb-lights-help smart-plug-uvb-lights-status"><span>Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                        <div class="form-field-sm" data-plug-picker><label for="smart-plug-uvb-lights-choice" class="form-label">Registered plug</label><select id="smart-plug-uvb-lights-choice" class="custom-select" data-plug-choice data-dirty-ignore="true" data-draft-policy="ignore"></select></div>
+                      </div>
+                      <p id="smart-plug-uvb-lights-help" class="section-desc" data-plug-help></p>
+                      <p id="smart-plug-uvb-lights-status" class="smart-plug-status" data-plug-status role="status" hidden><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                    </div>
+                  </section>
                 </div>
               </div>
               <!-- Section: Water Cycles -->
@@ -113,6 +149,24 @@
                     <tbody></tbody>
                   </table>
                   <button type="button" class="btn secondary small" data-schedule-add="table-fogger">+ Add Fog Cycle</button>
+                  <section id="smart-plug-fogger-section" class="smart-plug-sync smart-plug-target" data-plug-target="fogger" aria-labelledby="smart-plug-fogger-heading" hidden>
+                    <h4 id="smart-plug-fogger-heading" tabindex="-1">Smart Plug Sync<span class="visually-hidden"> — Fogger</span> <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link the saved Fogger schedule to a dedicated test bulb, not to enclosure equipment. Save timing changes first; all saved daily cycles sync automatically.</p>
+                    <p class="smart-plug-feedback section-desc" data-plug-target-status role="status"></p>
+                    <div class="smart-plug-target-actions">
+                      <button type="button" class="btn secondary small" data-plug-retry data-draft-policy="ignore" hidden>Refresh plug status</button>
+                      <button type="button" class="btn secondary small" data-plug-open-setup data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
+                    </div>
+                    <div class="smart-plug-timing" data-plug-target-control hidden>
+                      <div class="smart-plug-timing-title"><strong data-plug-target-name></strong><span data-plug-hours></span></div>
+                      <div class="smart-plug-timing-controls">
+                        <label class="form-check experimental-features-switch"><input type="checkbox" role="switch" class="switch-input" data-plug-toggle data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="smart-plug-fogger-help smart-plug-fogger-status"><span>Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                        <div class="form-field-sm" data-plug-picker><label for="smart-plug-fogger-choice" class="form-label">Registered plug</label><select id="smart-plug-fogger-choice" class="custom-select" data-plug-choice data-dirty-ignore="true" data-draft-policy="ignore"></select></div>
+                      </div>
+                      <p id="smart-plug-fogger-help" class="section-desc" data-plug-help></p>
+                      <p id="smart-plug-fogger-status" class="smart-plug-status" data-plug-status role="status" hidden><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                    </div>
+                  </section>
                 </div>
                 <div class="sub-section rain-cycles-subsection">
                   <h4>Rain / Water Soak Cycles</h4>
@@ -130,6 +184,24 @@
                     <tbody></tbody>
                   </table>
                   <button type="button" class="btn secondary small" data-schedule-add="table-mist-king">+ Add Rain Cycle</button>
+                  <section id="smart-plug-mist-king-section" class="smart-plug-sync smart-plug-target" data-plug-target="mist_king" aria-labelledby="smart-plug-mist-king-heading" hidden>
+                    <h4 id="smart-plug-mist-king-heading" tabindex="-1">Smart Plug Sync<span class="visually-hidden"> — Rain / Mister</span> <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link the saved Rain / Mister schedule to a dedicated test bulb, not to enclosure equipment. Save timing changes first; all saved daily cycles sync automatically.</p>
+                    <p class="smart-plug-feedback section-desc" data-plug-target-status role="status"></p>
+                    <div class="smart-plug-target-actions">
+                      <button type="button" class="btn secondary small" data-plug-retry data-draft-policy="ignore" hidden>Refresh plug status</button>
+                      <button type="button" class="btn secondary small" data-plug-open-setup data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
+                    </div>
+                    <div class="smart-plug-timing" data-plug-target-control hidden>
+                      <div class="smart-plug-timing-title"><strong data-plug-target-name></strong><span data-plug-hours></span></div>
+                      <div class="smart-plug-timing-controls">
+                        <label class="form-check experimental-features-switch"><input type="checkbox" role="switch" class="switch-input" data-plug-toggle data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="smart-plug-mist-king-help smart-plug-mist-king-status"><span>Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                        <div class="form-field-sm" data-plug-picker><label for="smart-plug-mist-king-choice" class="form-label">Registered plug</label><select id="smart-plug-mist-king-choice" class="custom-select" data-plug-choice data-dirty-ignore="true" data-draft-policy="ignore"></select></div>
+                      </div>
+                      <p id="smart-plug-mist-king-help" class="section-desc" data-plug-help></p>
+                      <p id="smart-plug-mist-king-status" class="smart-plug-status" data-plug-status role="status" hidden><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                    </div>
+                  </section>
                 </div>
               </div>
               <!-- Section: Fans & Ventilation -->
@@ -164,13 +236,23 @@
                   </table>
                   <!-- html-validate-enable no-redundant-role -->
                   <button type="button" class="btn secondary small" data-schedule-add="table-ventilation">+ Add Venting Cycle</button>
-                  <section id="smart-plug-fan-section" class="smart-plug-sync smart-plug-fan" aria-labelledby="smart-plug-fan-heading" hidden>
-                    <h4 id="smart-plug-fan-heading" tabindex="-1">Smart Plug Sync <span class="experimental-badge">Experimental</span></h4>
-                    <p class="section-desc">Link one saved fan schedule to a dedicated test bulb, not to the fan. Save timing changes first; linked hours sync automatically.</p>
-                    <p id="smart-plug-fan-status" class="smart-plug-feedback section-desc" role="status"></p>
-                    <button type="button" id="smart-plug-fan-retry" class="btn secondary small" data-draft-policy="ignore" hidden>Refresh plug status</button>
-                    <button type="button" id="smart-plug-fan-open-setup" class="btn secondary small" data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
-                    <div id="smart-plug-fan-rows" class="smart-plug-fan-rows"></div>
+                  <section id="smart-plug-fan-section" class="smart-plug-sync smart-plug-target" data-plug-target="ventilation" aria-labelledby="smart-plug-fan-heading" hidden>
+                    <h4 id="smart-plug-fan-heading" tabindex="-1">Smart Plug Sync<span class="visually-hidden"> — Ventilation</span> <span class="experimental-badge">Experimental</span></h4>
+                    <p class="section-desc">Link the saved Ventilation schedule to a dedicated test bulb, not to enclosure equipment. Save timing changes first; all saved daily cycles sync automatically.</p>
+                    <p class="smart-plug-feedback section-desc" data-plug-target-status role="status"></p>
+                    <div class="smart-plug-target-actions">
+                      <button type="button" class="btn secondary small" data-plug-retry data-draft-policy="ignore" hidden>Refresh plug status</button>
+                      <button type="button" class="btn secondary small" data-plug-open-setup data-draft-policy="ignore" hidden>Go to Setup &amp; Hardware</button>
+                    </div>
+                    <div class="smart-plug-timing" data-plug-target-control hidden>
+                      <div class="smart-plug-timing-title"><strong data-plug-target-name></strong><span data-plug-hours></span></div>
+                      <div class="smart-plug-timing-controls">
+                        <label class="form-check experimental-features-switch"><input type="checkbox" role="switch" class="switch-input" data-plug-toggle data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="smart-plug-fan-help smart-plug-fan-status"><span>Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
+                        <div class="form-field-sm" data-plug-picker><label for="smart-plug-fan-choice" class="form-label">Registered plug</label><select id="smart-plug-fan-choice" class="custom-select" data-plug-choice data-dirty-ignore="true" data-draft-policy="ignore"></select></div>
+                      </div>
+                      <p id="smart-plug-fan-help" class="section-desc" data-plug-help></p>
+                      <p id="smart-plug-fan-status" class="smart-plug-status" data-plug-status role="status" hidden><strong data-plug-status-label></strong><span data-plug-status-detail></span></p>
+                    </div>
                   </section>
                 </div>
               </div>

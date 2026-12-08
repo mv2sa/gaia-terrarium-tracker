@@ -160,9 +160,9 @@ describe('authorization server integration', () => {
     expect(showPilot.body.features.smart_plug_sync).toBe(true);
     const pilot = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
     expect(pilot.status).toBe(200);
-    expect(pilot.body).toEqual({ available: true, timezone: expect.any(String), plugs: [], binding: null });
+    expect(pilot.body).toEqual({ available: true, timezone: expect.any(String), plugs: [], bindings: [] });
     const unknownPilotScope = await request(app).put('/api/smart-plug-sync/binding?terrarium=unknown')
-      .set('Cookie', cookie).send({ timingId: 'fan-id', plugId: 'plug-id', bulbOnly: true });
+      .set('Cookie', cookie).send({ target: 'ventilation', plugId: 'plug-id', bulbOnly: true });
     expect(unknownPilotScope.status).toBe(404);
 
     const config = await request(app).get('/api/config').set('Cookie', cookie);

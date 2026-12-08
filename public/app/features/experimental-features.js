@@ -11,7 +11,7 @@ const ROWS = {
   keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
   blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' },
   monitoring_incidents: { id: 'experimental-monitoring-incidents', on: 'Shows the shared inbox and monitoring controls.' },
-  smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily fan schedule linking for a dedicated test bulb.' }
+  smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily schedule linking for dedicated test bulbs.' }
 };
 const LOCAL_OWNER_FLAGS = ['smart_plug_sync', 'monitoring_incidents'];
 const RETIRED_FLAGS = new Set(['timelapse_buffer']);
@@ -237,7 +237,7 @@ async function requestDecision(ctx, feature, enabled) {
       const { code } = (await response.json().catch(() => null)) || {};
       if (current() && !s.needsRefresh) {
         s.errors[feature] = { kind: 'blocked', message: code === 'SMART_PLUG_SYNC_ACTIVE'
-          ? 'Stop the linked schedule first. This setting stays on until the plug confirms the stop.'
+          ? 'Stop all linked schedules first. This setting stays on until each plug confirms the stop.'
           : 'Smart Plug Sync is busy. Check the plug status and try again.' };
       }
       return;

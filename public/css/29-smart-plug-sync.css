@@ -1,4 +1,4 @@
-/* Babylon: bench-only plug registration and a companion to saved fan timings. */
+/* Babylon: bench-only plug registration and companion controls for saved equipment schedules. */
 .smart-plug-sync {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -29,18 +29,11 @@
   border-block-start: var(--space-hairline) solid var(--card-border);
 }
 
-.smart-plug-assignment:not([hidden]),
-.smart-plug-timing-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-2) var(--space-4);
-}
-
-.smart-plug-assignment .smart-plug-status { flex: 1 1 22rem; }
-.smart-plug-inventory :is(h3, h4) { margin: 0 0 var(--space-2); }
+.smart-plug-assignment :is(h3, h4),
+.smart-plug-inventory :is(h3, h4),
 .smart-plug-register h4 { margin: 0 0 var(--space-2); }
 
+.smart-plug-assignments,
 .smart-plug-list {
   display: grid;
   gap: var(--space-2);
@@ -49,6 +42,7 @@
   margin: 0;
 }
 
+.smart-plug-assignments li,
 .smart-plug-list li {
   display: flex;
   flex-wrap: wrap;
@@ -60,6 +54,12 @@
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--card-bg) 65%, transparent);
   font-size: var(--text-sm);
+}
+
+.smart-plug-assignments .smart-plug-status {
+  flex: 1 1 min(100%, 18rem);
+  min-inline-size: 0;
+  margin: 0;
 }
 
 .smart-plug-item-meta {
@@ -152,7 +152,7 @@
 
 .smart-plug-fields > .form-field-sm { gap: var(--space-2); }
 
-.smart-plug-fan {
+.smart-plug-target {
   margin-block-start: var(--space-4);
   padding: var(--space-3);
   border: var(--space-hairline) solid var(--card-border);
@@ -160,22 +160,27 @@
   background: color-mix(in srgb, var(--card-bg) 85%, transparent);
 }
 
-.smart-plug-fan h4 { margin-block: 0 var(--space-1); }
-#smart-plug-fan-retry:not([hidden]),
-#smart-plug-fan-open-setup:not([hidden]) { margin-block-start: var(--space-2); }
-.smart-plug-fan-rows:not(:empty) {
-  display: grid;
+.smart-plug-target h4 { margin-block: 0 var(--space-1); }
+
+.smart-plug-target-actions { display: none; }
+
+.smart-plug-target-actions:has(> :not([hidden])) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   margin-block-start: var(--space-2);
 }
 
-.smart-plug-timing {
+.smart-plug-timing:not([hidden]) {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border: var(--space-hairline) solid var(--card-border);
   border-radius: var(--radius-sm);
 }
+
+.smart-plug-target > .smart-plug-timing:not([hidden]) { margin-block-start: var(--space-2); }
 
 .smart-plug-timing-title {
   display: flex;
@@ -185,8 +190,16 @@
 }
 
 .smart-plug-timing-title > span { font-variant-numeric: tabular-nums; }
+
+.smart-plug-timing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+}
+
 .smart-plug-timing-controls > .form-field-sm {
-  flex: 0 1 20rem;
+  flex: 0 1 min(100%, 20rem);
   min-inline-size: 0;
   margin: 0;
 }
@@ -210,7 +223,7 @@
   color: var(--accent-info);
   font-size: var(--text-xs);
 }
-.smart-plug-status > span { flex: 1 1 15rem; color: var(--text-secondary); }
+.smart-plug-status > span { flex: 1 1 min(100%, 15rem); min-inline-size: 0; color: var(--text-secondary); }
 .smart-plug-status[data-state="synced"] > strong { color: var(--forest-light); }
 .smart-plug-status:is([data-state="attention"], [data-state="stop_pending"], [data-state="stale"]) > strong { color: var(--accent-warning); }
 

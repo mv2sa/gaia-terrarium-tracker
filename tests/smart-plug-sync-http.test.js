@@ -121,25 +121,25 @@ test('authenticated baseline and native schedule settle through real protected s
     const beforeConsent = fs.readFileSync(stateFile);
     expect((await postBaseline(timing('09:00', '11:00'))).status).toBe(200);
     const stale = await request(app).put('/api/smart-plug-sync/binding?terrarium=primary')
-      .set('Cookie', cookie).send({ timingId: 'fan-1', plugId, bulbOnly: true,
-        expectedTiming: { start: '08:00', end: '11:00', timezone: 'UTC' } });
+      .set('Cookie', cookie).send({ target: 'ventilation', plugId, bulbOnly: true,
+        expectedSchedule: { intervals: [{ start: '08:00', end: '11:00' }], timezone: 'UTC' } });
     expect(stale.status).toBe(409);
     expect(stale.body).toEqual({ code: 'SMART_PLUG_SYNC_TIMING_CHANGED' });
     expect(fs.readFileSync(stateFile)).toEqual(beforeConsent);
     expect(fake.mutations).toEqual([]);
     expect((await postBaseline(timing('08:00', '11:00'))).status).toBe(200);
     const bound = await request(app).put('/api/smart-plug-sync/binding?terrarium=primary')
-      .set('Cookie', cookie).send({ timingId: 'fan-1', plugId, bulbOnly: true,
-        expectedTiming: { start: '08:00', end: '11:00', timezone: 'UTC' } });
+      .set('Cookie', cookie).send({ target: 'ventilation', plugId, bulbOnly: true,
+        expectedSchedule: { intervals: [{ start: '08:00', end: '11:00' }], timezone: 'UTC' } });
     expect(bound.status).toBe(200);
-    expect(bound.body.binding.status).toBe('pending');
+    expect(bound.body.bindings[0].status).toBe('pending');
     for (const preserveData of [true, false]) {
       const deletion = await request(app).delete('/api/terrariums/primary').set('Cookie', cookie).send({ preserveData });
       expect(deletion.status).toBe(409);
       expect(deletion.body).toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
       expect(deletion.body.error).toMatch(/stop.*verify/i);
     }
-    expect(await captured.runOnce()).toEqual({ status: 'synced', output: true });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'synced', output: true }] });
     expect(fake.output()).toBe(true);
     expect(fake.jobs().filter(job => job.id !== 900).map(job => job.timespec).sort())
       .toEqual(['0 0 11 * * *', '0 0 8 * * *']);
@@ -150,18 +150,18 @@ test('authenticated baseline and native schedule settle through real protected s
     const baselineBytes = fs.readFileSync(baselineFile);
     const contacts = fake.connect.mock.calls.length;
     fs.writeFileSync(baselineFile, '{invalid');
-    expect(await captured.runOnce()).toMatchObject({ status: 'attention', reason: 'baseline-unavailable' });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'attention', reason: 'baseline-unavailable' }] });
     expect(fake.connect).toHaveBeenCalledTimes(contacts);
     expect(fake.jobs()).toEqual(beforeEdit);
     fs.writeFileSync(baselineFile, baselineBytes);
     fake.setOnline(false);
     const edited = await postBaseline(timing('12:00', '13:00'));
     expect(edited.status).toBe(200);
-    expect(await captured.runOnce()).toMatchObject({ status: 'pending', reason: 'unavailable' });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'pending', reason: 'unavailable' }] });
     expect(fake.jobs()).toEqual(beforeEdit);
     expect(fake.output()).toBe(true);
     fake.setOnline(true);
-    expect(await captured.runOnce()).toEqual({ status: 'synced', output: false });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'synced', output: false }] });
     expect(fake.output()).toBe(false);
     expect(fake.jobs().filter(job => job.id !== 900).map(job => job.timespec).sort())
       .toEqual(['0 0 12 * * *', '0 0 13 * * *']);
@@ -169,21 +169,21 @@ test('authenticated baseline and native schedule settle through real protected s
 
     expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId })).status).toBe(409);
     const stop = await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary')
-      .set('Cookie', cookie).send({ timingId: 'fan-1' });
+      .set('Cookie', cookie).send({ target: 'ventilation', bindingId: bound.body.bindings[0].id });
     expect(stop.status).toBe(200);
     const stoppedDeletion = await request(app).delete('/api/terrariums/primary').set('Cookie', cookie).send({ preserveData: false });
     expect(stoppedDeletion.status).toBe(409);
     expect(stoppedDeletion.body.code).toBe('SMART_PLUG_SYNC_ACTIVE');
     expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId })).status).toBe(409);
     fake.setOnline(false);
-    expect(await captured.runOnce()).toMatchObject({ status: 'stop_pending' });
-    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.binding.status).toBe('stop_pending');
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'stop_pending' }] });
+    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.bindings[0].status).toBe('stop_pending');
     fake.setOnline(true);
-    expect(await captured.runOnce()).toEqual({ status: 'stopped' });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'stopped' }] });
     expect(fake.jobs()).toEqual([{ id: 900, enable: false, timespec: 'unrelated', calls: [] }]);
     expect(fake.mutations.filter(call => call[0] === 'delete').slice(-2).map(call => call[1]).sort()).toEqual(ownedIds.sort());
     expect(fake.output()).toBe(false);
-    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.binding).toBeNull();
+    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.bindings).toEqual([]);
     const removed = await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId });
     expect(removed.status).toBe(200);
     expect(removed.body.plugs).toEqual([]);
@@ -278,12 +278,12 @@ test.each([undefined, '   '])('direct app-settings registration, bind, and remov
     expect(added.status).toBe(200);
     expect(added.body.plugs).toHaveLength(1);
     const plugId = added.body.plugs[0].id;
-    await request(app).put('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
-      .send({ timingId: 'fan-1', plugId, bulbOnly: true, expectedTiming: { start: '08:00', end: '11:00', timezone: 'UTC' } }).expect(200);
-    expect(await captured.runOnce()).toEqual({ status: 'synced', output: true });
+    const binding = await request(app).put('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+      .send({ target: 'ventilation', plugId, bulbOnly: true, expectedSchedule: { intervals: [{ start: '08:00', end: '11:00' }], timezone: 'UTC' } }).expect(200);
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'synced', output: true }] });
     await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
-      .send({ timingId: 'fan-1' }).expect(200);
-    expect(await captured.runOnce()).toEqual({ status: 'stopped' });
+      .send({ target: 'ventilation', bindingId: binding.body.bindings[0].id }).expect(200);
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'stopped' }] });
     const removed = await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie)
       .send({ plugId });
     expect(removed.status).toBe(200);
@@ -305,13 +305,52 @@ test('upgrading with a pre-existing legacy binding and unset SMART_PLUG_SYNC_BEN
     await request(app).post('/api/baseline?terrarium=primary').set('Cookie', cookie).send({
       resident: { id: 'resident', name: 'Example', species: 'Example species', active: true },
       schedules: { ventilation: { timer: [{ id: 'fan-1', action: 'run', start_time: '08:00', end_time: '11:00', max_intensity_pct: 100 }] } }
-    }).expect(200);
+    }).expect(409);
     const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
     expect(status.status).toBe(200);
-    expect(status.body.binding).toMatchObject({ status: 'attention', reason: 'host-policy' });
-    expect(await captured.runOnce()).toEqual({ status: 'attention', reason: 'host-policy' });
+    expect(status.body.bindings[0]).toMatchObject({ status: 'attention', reason: 'host-policy' });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'attention', reason: 'host-policy' }] });
     expect(fake.connect).not.toHaveBeenCalled();
   }, { seedState: legacyState });
+}, 30000);
+
+test('composed HTTP accepts simultaneous targets on distinct plugs', async () => {
+  const seedState = { version: 2, bindings: [], plugs: [
+    { id: 'p1', name: 'One', model: 'S4PL-00116US', address: ADDRESS, password: PASSWORD, deviceId: 'device-1' },
+    { id: 'p2', name: 'Two', model: 'S4PL-00116US', address: '192.168.42.12', password: PASSWORD, deviceId: 'device-2' }
+  ] };
+  await runHostPolicyComposition(ADDRESS, async ({ app, cookie }) => {
+    const row = { start_time: '08:00', end_time: '11:00', max_intensity_pct: 100 };
+    await request(app).post('/api/baseline?terrarium=primary').set('Cookie', cookie).send({
+      resident: { id: 'resident', name: 'Example', species: 'Example species', active: true },
+      schedules: { ventilation: { timer: [{ ...row, action: 'run' }] }, main_lights: [{ ...row, action: 'ON' }] }
+    }).expect(200);
+    for (const [target, plugId] of [['ventilation', 'p1'], ['main_lights', 'p2']]) {
+      const response = await request(app).put('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+        .send({ target, plugId, bulbOnly: true, expectedSchedule: { intervals: [{ start: '08:00', end: '11:00' }], timezone: 'UTC' } });
+      expect(response.status).toBe(200);
+    }
+    const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(status.body.bindings.map(b => b.target)).toEqual(['ventilation', 'main_lights']);
+    await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+      .send({ target: 'main_lights', bindingId: status.body.bindings[1].id }).expect(200);
+  }, { seedState });
+}, 30000);
+
+test('HTTP upgrades a legacy binding and disarms it via the worker', async () => {
+  const seedState = { version: 1,
+    plugs: [{ id: 'p1', name: 'One', model: 'S4PL-00116US', address: ADDRESS, password: PASSWORD, deviceId: 'shelly-test-1' }],
+    binding: { terrariumId: 'primary', timingId: 'fan-1', plugId: 'p1',
+      desired: { start: '08:00', end: '11:00', timezone: 'UTC', generation: 'old' },
+      stopping: false, journal: null, status: 'pending' } };
+  await runHostPolicyComposition(ADDRESS, async ({ app, cookie, captured }) => {
+    const status = await request(app).get('/api/smart-plug-sync').set('Cookie', cookie);
+    expect(status.body.bindings[0]).toMatchObject({ target: 'ventilation', reason: 'legacy-binding' });
+    await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary').set('Cookie', cookie)
+      .send({ target: 'ventilation', bindingId: status.body.bindings[0].id }).expect(200);
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'stopped' }] });
+    expect((await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.bindings).toEqual([]);
+  }, { seedState });
 }, 30000);
 
 test.each(['8.8.8.8', '192.168.42.11,', 'not-an-ip'])('invalid SMART_PLUG_SYNC_BENCH_HOSTS (%s) fails closed without contacting device', async badValue => {

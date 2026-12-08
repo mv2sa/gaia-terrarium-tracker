@@ -72,3 +72,11 @@ test.each([false, true])('seals after authoritative JSON even when markdown fail
   expect(response.body.baseline_markdown_status).toBe('regeneration_required');
   expect(t.alias).toHaveBeenCalled();
 });
+
+test('nullable mode passes the exact persisted authority, including OFF end_time, to the guard', async () => {
+  const t = setup({ nullable: true });
+  const candidate = { schedules: { main_lights: [{ action: 'OFF', start_time: '08:00', end_time: '09:00' }] } };
+  expect((await t.client.post('/api/baseline').send(candidate)).status).toBe(200);
+  expect(t.hook.mock.calls[0][0].baseline).toEqual(t.getWritten());
+  expect(t.getWritten().schedules.main_lights[0]).toMatchObject(candidate.schedules.main_lights[0]);
+});

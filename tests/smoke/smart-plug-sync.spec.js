@@ -8,16 +8,28 @@ const API = '/api/smart-plug-sync';
 const scope = 'example-treebark';
 const timezone = 'America/New_York';
 const model = 'S4PL-00116US';
-const fanTiming = { id: 'bench-evening', label: 'Evening ventilation', start_time: '17:30', end_time: '19:45', desc: 'Example daily fan cycle', max_intensity_pct: 100, timing_mode: 'wall_clock_end' };
+const fanTiming = { id: 'fan-2', label: 'Evening ventilation', start_time: '17:30', end_time: '19:45', desc: 'Evening air exchange', max_intensity_pct: 100, action: 'run', timing_mode: 'wall_clock_end' };
 const plug = { id: 'bench-plug', name: 'Bench bulb', model };
 const backupPlug = { id: 'spare-plug', name: 'Spare bulb', model };
-const binding = { terrariumId: scope, timingId: fanTiming.id, plugId: plug.id, status: 'synced' };
+const binding = { id: 'binding-1', terrariumId: scope, target: 'ventilation', plugId: plug.id, status: 'synced' };
 const ownerStatus = { enabled: true, authenticated: true, user: { id: 'synthetic-owner', role: 'owner' } };
 const setupUrl = '/?tab=tab-settings&settings=setup-hardware';
 const fansUrl = '/?tab=tab-settings&settings=environmental-setup&section=settings-fans-section';
 
 async function mockHardware(page, initial = {}) {
-  const mock = { enabled: false, available: true, plugs: [], binding: null, baseline: { schedules: { ventilation: { timer: [fanTiming] } } }, ...initial };
+  const mock = { enabled: false, available: true, plugs: [], bindings: [], baseline: { schedules: {
+    main_lights: [{ id: 'main-1', label: 'Daylight LED', start_time: '08:00', end_time: '20:00', action: 'ON', max_intensity_pct: 100, timing_mode: 'wall_clock_end' }],
+    uvb_lights: { bulb: 'T5 5%', last_changed_date: '2026-01-15', timer: [{ id: 'uvb-1', label: 'Midday UVB', start_time: '10:00', end_time: '16:00', action: 'ON', max_intensity_pct: 100, timing_mode: 'wall_clock_end' }] },
+    fogger: [{ id: 'fog-1', label: 'Dawn fog', start_time: '06:45', end_time: '06:55', desc: 'Morning humidity', action: 'run', timing_mode: 'wall_clock_end' }],
+    mist_king: [
+      { id: 'mist-1', label: 'Morning mist', start_time: '07:00', end_time: '07:02', desc: 'Morning soak', action: 'run', timing_mode: 'wall_clock_end' },
+      { id: 'mist-2', label: 'Evening mist', start_time: '19:00', end_time: '19:02', desc: 'Evening soak', action: 'run', timing_mode: 'wall_clock_end' }
+    ],
+    ventilation: { fans: 'Dual exhaust', airflow: 'Front to rear', timer: [
+      { id: 'fan-1', label: 'Morning ventilation', start_time: '08:00', end_time: '08:30', desc: 'Morning air exchange', max_intensity_pct: 80, action: 'run', timing_mode: 'wall_clock_end' },
+      fanTiming
+    ] }
+  } }, ...initial };
   const logs = await setupGhostEditsFixture(page, { baseline: mock.baseline, authStatus: initial.authStatus || ownerStatus });
   // The shared fixture otherwise answers {}. An authenticated foreground must explicitly verify real scope.
   await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
@@ -26,7 +38,7 @@ async function mockHardware(page, initial = {}) {
     if (request.method() === 'PUT') {
       const { feature, enabled } = request.postDataJSON();
       expect(feature).toBe('smart_plug_sync');
-      if (!enabled && mock.binding) return route.fulfill({ status: 409, json: { code: 'SMART_PLUG_SYNC_ACTIVE' } });
+      if (!enabled && mock.bindings.length > 0) return route.fulfill({ status: 409, json: { code: 'SMART_PLUG_SYNC_ACTIVE' } });
       mock.enabled = enabled;
     }
     return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, smart_plug_sync: mock.enabled } } });
@@ -54,21 +66,31 @@ async function mockHardware(page, initial = {}) {
       }
     } else if (address.pathname === `${API}/binding`) {
       expect(address.searchParams.get('terrarium')).toBe(scope);
-      expect(payload.timingId).toBe(fanTiming.id);
-      mock.binding = { ...binding, status: method === 'DELETE' ? 'stop_pending' : 'pending' };
+      expect(payload.target).toBeTruthy();
+      if (method === 'PUT') {
+        expect(payload).toEqual({ target: expect.any(String), plugId: expect.any(String), bulbOnly: true,
+          expectedSchedule: { intervals: expect.any(Array), timezone } });
+        mock.bindings = mock.bindings.filter(item => item.terrariumId !== scope || item.target !== payload.target);
+        mock.bindings.push({ id: `binding-${payload.target}`, terrariumId: scope, target: payload.target, plugId: payload.plugId, status: 'pending' });
+      } else {
+        expect(method).toBe('DELETE');
+        expect(payload).toEqual({ target: expect.any(String), bindingId: expect.any(String) });
+        expect(mock.bindings.some(item => item.id === payload.bindingId && item.target === payload.target)).toBe(true);
+        mock.bindings = mock.bindings.map(item => item.terrariumId === scope && item.target === payload.target && item.id === payload.bindingId ? { ...item, status: 'stop_pending' } : item);
+      }
     } else {
       expect(method).toBe('GET');
       if (mock.failStatus) return route.fulfill({ status: 503, json: { code: 'SMART_PLUG_SYNC_UNAVAILABLE' } });
     }
-    return route.fulfill({ json: { available: mock.available, timezone, plugs: mock.plugs, binding: mock.binding } });
+    return route.fulfill({ json: { available: mock.available, timezone, plugs: mock.plugs, bindings: mock.bindings } });
   });
   await page.route(url => url.pathname === '/api/baseline', async route => {
     const request = route.request();
     if (request.method() === 'GET') return route.fulfill({ json: mock.baseline });
     const posted = request.postDataJSON();
-    expect(posted.schedules.ventilation.timer[0].id).toBe(fanTiming.id);
+    expect(posted.schedules.ventilation.timer[1].id).toBe(fanTiming.id);
     mock.baseline = posted;
-    if (mock.binding) mock.binding = { ...mock.binding, status: 'pending' };
+    mock.bindings = mock.bindings.map(item => ({ ...item, status: 'pending' }));
     return route.fulfill({ json: { ok: true, baseline: mock.baseline } });
   });
   return { mock, calls, ...logs };
@@ -104,11 +126,11 @@ async function capture(locator, info, name) {
   await info.attach(`${name}-origin`, { path: originPath, contentType: 'application/json' });
 }
 
-const fanControl = page => page.getByRole('switch', { name: /Smart Plug Sync for Evening ventilation/ });
+const fanControl = page => page.getByRole('switch', { name: 'Smart Plug Sync for Ventilation' });
 const fanHeading = page => page.getByRole('button', { name: 'Fans & Ventilation', exact: true });
 const setup = page => page.locator('#smart-plug-sync-section');
 const fans = page => page.locator('#settings-fans-section');
-const fanStatus = page => page.locator('[data-plug-timing] [data-plug-status]');
+const fanStatus = page => page.locator('#smart-plug-fan-section [data-plug-status]');
 const experiment = page => page.getByRole('switch', { name: 'Smart Plug Sync', exact: true });
 
 test('Owner registers, explicitly arms one saved timing, edits it, and requests a retained stop', async ({ page }, info) => {
@@ -129,7 +151,10 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await expect(guide).not.toHaveAttribute('open', '');
   await guide.locator('summary').click();
   await expect(guide).toHaveAttribute('open', '');
-  await expect(guide).toContainText('Matter pairing');
+  await expect(guide.locator('.smart-plug-setup-steps li')).toHaveCount(2);
+  await expect(guide).toContainText('Device password');
+  await expect(guide).not.toContainText('QR code note');
+  await expect(guide).not.toContainText('Matter pairing');
   await guide.locator('summary').click();
   await expect(guide).not.toHaveAttribute('open', '');
 
@@ -157,17 +182,20 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await expect(fanHeading(page)).toBeVisible();
   await fanHeading(page).click();
   const switcher = fanControl(page);
-  const picker = page.getByRole('combobox', { name: /Registered plug for Evening ventilation/ });
+  const picker = fans(page).locator('[data-plug-choice]');
+  await expect(switcher).toHaveCount(1);
+  await expect(fans(page).locator('[data-plug-hours]')).toHaveText('2 daily cycles: 08:00–08:30, 17:30–19:45');
   await expect(switcher).toHaveAttribute('aria-disabled', 'false');
   await expect(picker.locator('option')).toHaveText(['Choose a plug', plug.name, backupPlug.name]);
   await picker.selectOption(plug.id);
-  await capture(fans(page), info, 'fan-ready-desktop');
+  await capture(fans(page), info, 'fans-desktop');
   await switcher.focus();
   await page.keyboard.press('Space');
   const dialog = page.getByRole('dialog', { name: 'Link a dedicated test bulb?' });
   const confirm = dialog.getByRole('button', { name: 'Link bench plug' });
   await expect(confirm).toBeDisabled();
-  await expect(dialog).toContainText(`17:30–19:45 daily, ${timezone}`);
+  await expect(dialog).toContainText('08:00–08:30');
+  await expect(dialog).toContainText('17:30–19:45');
   await page.keyboard.press('Escape');
   await expect(switcher).toBeFocused();
   expect(calls.filter(call => call.method === 'PUT')).toHaveLength(0);
@@ -176,34 +204,34 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await confirm.click();
   await expect(switcher).toBeChecked();
   await expect(fanStatus(page)).toContainText('Pending');
-  expect(calls.find(call => call.method === 'PUT')).toMatchObject({ payload: { timingId: fanTiming.id, plugId: plug.id, bulbOnly: true,
-    expectedTiming: { start: '17:30', end: '19:45', timezone } } });
+  expect(calls.find(call => call.method === 'PUT')).toMatchObject({ payload: { target: 'ventilation', plugId: plug.id, bulbOnly: true,
+    expectedSchedule: { intervals: expect.any(Array), timezone } } });
 
-  const end = fans(page).getByLabel('End', { exact: true });
+  const end = fans(page).getByLabel('End', { exact: true }).last();
   await end.fill('20:00');
-  await expect(fans(page)).toContainText('Unsaved timing changes do not change');
+  await expect(fans(page)).toContainText('Unsaved schedule changes do not change');
   const save = page.getByRole('button', { name: 'Save Environmental Setup Settings' });
   await save.click();
-  await expect(fans(page).locator('[data-plug-hours]')).toHaveText('17:30–20:00 daily');
+  await expect(fans(page).locator('[data-plug-hours]')).toHaveText('2 daily cycles: 08:00–08:30, 17:30–20:00');
   await expect(page.locator('#toast-container .toast.success').filter({ hasText: 'Enclosure baseline configuration saved successfully' })).toBeVisible();
   await expect(fanStatus(page)).toContainText('Pending');
   expect(calls.filter(call => call.method === 'PUT')).toHaveLength(1);
-  mock.binding = { ...binding, status: 'synced' };
+  mock.bindings = [{ ...binding, status: 'synced' }];
   await expect(fanStatus(page)).toContainText('Schedule verified on the plug', { timeout: 14000 });
   await expect(fanStatus(page)).toContainText('This is not a power reading.');
   await page.setViewportSize({ width: 390, height: 844 });
   await assertSurfaceFits(fans(page), { hasTable: true });
-  await capture(fans(page).locator('[data-plug-timing]'), info, 'fan-synced-390');
+  await capture(fans(page), info, 'fans-mobile');
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await switcher.focus();
   await page.keyboard.press('Space');
   await expect(fanStatus(page)).toContainText('Stop pending');
   await expect(fanStatus(page)).toContainText('Unplug the test load if you need it to stop now.');
-  expect(calls.find(call => call.method === 'DELETE')).toMatchObject({ payload: { timingId: fanTiming.id } });
+  expect(calls.find(call => call.method === 'DELETE')).toMatchObject({ payload: { target: 'ventilation', bindingId: 'binding-1' } });
   await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
   await expect(setup(page)).toContainText('Stop pending');
-  await expect(setup(page).locator('#smart-plug-list li').first()).toContainText('Reserved · Stop sync to remove');
+  await expect(setup(page).locator('#smart-plug-list li').first()).toContainText('Reserved (Ventilation) · Stop sync to remove');
   await expect(setup(page).locator('#smart-plug-list li').first().getByRole('button', { name: /Remove/ })).toHaveCount(0);
   const removeSpare = setup(page).getByRole('button', { name: `Remove ${backupPlug.name}` });
   await removeSpare.click();
@@ -216,10 +244,74 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await expect(setup(page).locator('#smart-plug-name')).toBeFocused();
 
   await experiment(page).click();
-  await expect(page.locator('#experimental-smart-plug-sync-status')).toContainText('Stop the linked schedule first.');
+  await expect(page.locator('#experimental-smart-plug-sync-status')).toContainText('Stop all linked schedules first.');
   await expect(experiment(page)).toBeChecked();
   await expect(setup(page)).toContainText('Stop pending');
   expect(calls.filter(call => call.method === 'GET').every(call => call.query === '')).toBe(true);
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('one control per equipment schedule supports simultaneous target links', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { mock, calls, errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [plug, backupPlug] });
+  await page.goto(fansUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(fanControl(page)).toHaveCount(1);
+  await expect(fans(page).getByRole('table', { name: 'Fan Schedule' }).locator('tbody tr')).toHaveCount(2);
+  await expect(fans(page).locator('[data-plug-hours]')).toHaveText('2 daily cycles: 08:00–08:30, 17:30–19:45');
+  await capture(fans(page), info, 'fans-desktop');
+
+  async function link(section, plugId) {
+    await section.locator('[data-plug-choice]').selectOption(plugId);
+    await section.getByRole('switch').click();
+    const dialog = page.getByRole('dialog', { name: 'Link a dedicated test bulb?' });
+    await dialog.getByRole('checkbox', { name: /physically separate from any enclosure/ }).check();
+    await dialog.getByRole('button', { name: 'Link bench plug' }).click();
+    await expect(section.getByRole('switch')).toBeChecked();
+  }
+
+  await link(page.locator('#smart-plug-fan-section'), plug.id);
+  await page.getByRole('button', { name: 'Lighting Schedules', exact: true }).click();
+  const lighting = page.locator('#settings-lighting-section');
+  const main = page.locator('#smart-plug-main-lights-section');
+  const uvb = page.locator('#smart-plug-uvb-lights-section');
+  await expect(main.getByRole('switch')).toHaveCount(1);
+  await expect(uvb.getByRole('switch')).toHaveCount(1);
+  await expect(main.locator('[data-plug-choice] option')).toHaveText(['Choose a plug', backupPlug.name]);
+  await capture(lighting, info, 'lighting-desktop');
+  await link(main, backupPlug.id);
+  expect(calls.filter(call => call.method === 'PUT').map(call => call.payload.target)).toEqual(['ventilation', 'main_lights']);
+
+  await page.getByRole('button', { name: 'Fogger & Misting Schedules', exact: true }).click();
+  const water = page.locator('#settings-water-cycles-section');
+  await expect(page.locator('#smart-plug-fogger-section').getByRole('switch')).toHaveCount(1);
+  const mist = page.locator('#smart-plug-mist-king-section');
+  await expect(mist.getByRole('switch')).toHaveCount(1);
+  await expect(mist.locator('[data-plug-hours]')).toHaveText('2 daily cycles: 07:00–07:02, 19:00–19:02');
+  await capture(water, info, 'water-desktop');
+
+  await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
+  const assignments = page.locator('#smart-plug-assignment-list');
+  await expect(assignments.locator('li')).toHaveCount(2);
+  await expect(assignments).toContainText('Ventilation');
+  await expect(assignments).toContainText('Main Lights');
+  await expect(assignments).toContainText(plug.name);
+  await expect(assignments).toContainText(backupPlug.name);
+  await expect(assignments.getByRole('button', { name: /Stop sync/ })).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertSurfaceFits(setup(page));
+  await capture(setup(page), info, 'setup-mobile');
+  const mainItem = assignments.locator('li').filter({ hasText: 'Main Lights' });
+  await mainItem.getByRole('button', { name: /Stop sync/ }).click();
+  await expect(mainItem).toContainText('Stop pending');
+  const mainStatus = mainItem.locator('[data-plug-status]');
+  await expect(mainStatus).toBeFocused();
+  // When an earlier assignment disappears on the next poll, focus stays on the surviving Main Lights status.
+  mock.bindings = mock.bindings.filter(item => item.target !== 'ventilation');
+  await expect(assignments.locator('li')).toHaveCount(1, { timeout: 12000 });
+  await expect(mainStatus).toBeFocused();
+  expect(calls.find(call => call.method === 'DELETE')).toMatchObject({ payload: { target: 'main_lights', bindingId: 'binding-main_lights' } });
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
@@ -316,11 +408,11 @@ test('setup and registration keep their spacing when a plug status check fails',
 });
 
 test('bench controls reflow at 320px and 390px, including at 200% text', async ({ page }, info) => {
-  const { errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [plug], binding: { ...binding, status: 'stop_pending' } });
+  const { errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [{ ...binding, status: 'stop_pending' }] });
   await page.goto(fansUrl);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(fanStatus(page)).toContainText('Stop pending');
-  await expect(fans(page).getByLabel('Start', { exact: true })).toHaveValue('17:30');
+  await expect(fans(page).getByLabel('Start', { exact: true }).last()).toHaveValue('17:30');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const scale of [100, 200]) {
@@ -353,7 +445,7 @@ test('the legacy auth-disabled Owner never sees or requests smart-plug capabilit
   const { calls } = await mockHardware(page, { enabled: true, authStatus: { enabled: false, authenticated: false, role: 'owner' } });
   await page.goto(fansUrl);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
-  await expect(fans(page).getByLabel('Start', { exact: true })).toHaveValue('17:30');
+  await expect(fans(page).getByLabel('Start', { exact: true }).last()).toHaveValue('17:30');
   await expect(page.locator('#smart-plug-fan-section')).toBeHidden();
   await page.getByRole('button', { name: 'Setup & Hardware', exact: true }).click();
   await expect(page.locator('#experimental-features-section')).toBeVisible();
@@ -367,12 +459,12 @@ test('Fans & Ventilation offers a shortcut to Setup & Hardware when no plugs are
   const { errors, consoleErrors } = await mockHardware(page, { enabled: true, plugs: [] });
   await page.goto(fansUrl);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
-  const shortcut = page.locator('#smart-plug-fan-open-setup');
+  const shortcut = page.locator('#smart-plug-fan-section [data-plug-open-setup]');
   await expect(shortcut).toBeVisible();
   await expect(shortcut).toHaveText('Go to Setup & Hardware');
 
   // Dirty the fan timing form first, then verify unsaved-changes confirmation protects the draft on Cancel.
-  const endInput = fans(page).getByLabel('End', { exact: true });
+  const endInput = fans(page).getByLabel('End', { exact: true }).last();
   await endInput.fill('20:15');
   await shortcut.click();
   const switchDialog = page.getByRole('dialog', { name: 'Switch Settings page?' });
