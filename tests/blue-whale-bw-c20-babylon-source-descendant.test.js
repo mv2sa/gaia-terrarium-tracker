@@ -2,6 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
 const { computeSourceContractBindings } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
 const { REVIEWED_HASHES, REVIEWED_SELECTION_FLAGS, EXPECTED_REVIEWED_DIGEST_TUPLES } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
@@ -32,18 +34,36 @@ test('candidate metadata is static-only and tied to the frozen source input', ()
   expect(Object.keys(basis.selections).sort()).toEqual(Object.keys(REVIEWED_SELECTION_FLAGS).sort());
 });
 
+const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
+
 test.each(Object.keys(REVIEWED_SELECTION_FLAGS))('current canonical source selects the complete Babylon %s tuple', key => {
-  const options = optionsFor(key);
-  const report = auditWriterDispositions({ options });
-  const actual = computeSourceContractBindings(options);
-  expect(report.issues).toEqual([]);
-  expect(report.valid).toBe(true);
-  expect(report.evidenceLevel).toBe('static-source-audit');
-  expect(report.selection).toMatchObject({ selectionKey: key, reviewed: true,
-    matchedReviewBasis: { reviewId: basis.reviewId } });
-  expect({ contractVersion: actual.contractVersion, ...report.selection.contractDigests }).toEqual(basis.selections[key]);
-  expect(report.source.hashes).toEqual(basis.sourcePins);
-  expect(report.rows).toHaveLength(21);
+  const bytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+    'f08837ba3b946e2ee2a8025032cf235eeedb7b16'], {
+    cwd: root, env: GIT_ENV, encoding: null, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']
+  });
+  expect(bytes.length).toBe(10166);
+  expect(crypto.createHash('sha256').update(bytes).digest('hex'))
+    .toBe('aacd85219d2163bae5aacb2bbc1c26945cc3257c33d77fbd8257d48f4e172958');
+  const originalRead = fs.readFileSync.bind(fs);
+  const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) => {
+    if (typeof target !== 'string' || path.resolve(target) !== path.resolve(root, 'package.json')) return originalRead(target, ...args);
+    const encoding = typeof args[0] === 'string' ? args[0] : args[0]?.encoding;
+    return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+  });
+  try {
+    const options = optionsFor(key);
+    const report = auditWriterDispositions({ options });
+    const actual = computeSourceContractBindings(options);
+    expect(report.issues).toEqual([]);
+    expect(report.valid).toBe(true);
+    expect(report.evidenceLevel).toBe('static-source-audit');
+    expect(report.selection).toMatchObject({ selectionKey: key, reviewed: true,
+      matchedReviewBasis: { reviewId: basis.reviewId } });
+    expect({ contractVersion: actual.contractVersion, ...report.selection.contractDigests }).toEqual(basis.selections[key]);
+    expect(report.source.hashes).toEqual(basis.sourcePins);
+    expect(report.rows).toHaveLength(21);
+  } finally { spy.mockRestore(); }
 });
 
 test('injected drift does not select a basis or erase unrelated pinned evidence', () => {

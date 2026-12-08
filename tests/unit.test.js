@@ -425,7 +425,7 @@ describe('Upload Delete Manager Unit Tests', () => {
     it('configures JPEG-only bounded custom storage with unique scope-specific filenames and removal', async () => {
       createUploadMiddleware(mockPhotosDir);
       const { storage, fileFilter, limits } = mockUploadOptions;
-      expect(limits).toEqual({ fileSize: 25 * 1024 * 1024 });
+      expect(limits).toEqual({ fileSize: 25 * 1024 * 1024, files: 1 });
       const filter = jest.fn(), rejected = {};
       fileFilter(rejected, { mimetype: 'image/png' }, filter);
       expect(filter).toHaveBeenLastCalledWith(null, false);

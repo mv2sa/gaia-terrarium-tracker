@@ -120,6 +120,7 @@ function selectionFrom(options, issues, basis) {
     const { REVIEWED_AUTH_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-c07-source-descendant');
     const { C09_AUTH_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-c09-source-descendant');
     const { EXPERIMENTAL_AUTH_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-experimental-source-descendant');
+    const { MANIFEST_CARE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-manifest-source-descendant');
     const bindings = computeSourceContractBindings(Object.freeze(options));
     const digests = Object.fromEntries(Object.entries(bindings).filter(([key]) => key.endsWith('ContractDigest')));
     const trueFlags = Object.keys(options).filter(key => options[key]).sort();
@@ -134,7 +135,9 @@ function selectionFrom(options, issues, basis) {
     }));
     const matchedReviewBasis = basis === 'babylon'
       ? matchesTuple(selectionKey && BABYLON_SOURCE_DESCENDANT.selections[selectionKey])
-        ? { label: 'source-only-descendant', reviewId: BABYLON_SOURCE_DESCENDANT.reviewId } : null
+        ? { label: 'source-only-descendant', reviewId: BABYLON_SOURCE_DESCENDANT.reviewId }
+        : matchesTuple(selectionKey && MANIFEST_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey])
+          ? { label: 'source-only-descendant', reviewId: MANIFEST_CARE_SOURCE_DESCENDANT.reviewId } : null
       : basis !== 'legacy' ? null
       : matchesTuple(expected)
       ? { label: 'retained-reviewed-baseline', reviewId: REVIEWED_BASE }

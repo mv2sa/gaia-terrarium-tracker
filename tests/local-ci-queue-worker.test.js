@@ -7,6 +7,7 @@ const { createQueueStore } = require('../scripts/local-ci/queue/store');
 const { runWorker } = require('../scripts/local-ci/queue/worker');
 
 const sha = 'a'.repeat(40), other = 'b'.repeat(40), id = '1'.repeat(32);
+const runId = '12345678-1234-4234-8234-123456789abc';
 const sourcePin = { head: sha, candidateTree: sha, comparisonBase: sha, sourceDigest: sha, policyDigest: sha };
 const candidatePin = { ...sourcePin, dependencyDigest: sha, toolchainDigest: sha, environmentDigest: sha, fingerprint: sha };
 const identity = { pid: 2, pgid: 2, startTicks: '1', bootId: 'boot-1' };
@@ -38,10 +39,99 @@ function reserve(overrides = {}) {
 }
 async function work(options = {}) {
   return runWorker({ id, store, profile: { serviceCheckout: dir, scratchParent: dir }, monotonic: () => 100,
-    log: () => {}, ...options }, deps);
+    log: () => {}, errorLog: () => {}, ...options }, deps);
 }
 const request = result => result.status.requests[0];
 const toolset = { nodeDistribution: '/archive', nodeDistributionSha256: 'c'.repeat(64), shellcheck: null, hadolint: null };
+
+test('successful worker emits no terminal stderr diagnostic', async () => {
+  reserve();
+  const errorLog = jest.fn();
+  expect((await work({ errorLog })).exitCode).toBe(0);
+  expect(errorLog).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['stale', 'phase=stale-base reason=LIVE_BASE_STALE cleanup=not-started observedRemoteMaster=bbbbbbbbbbbb', null, []],
+  ['gate', `phase=failed reason=GATE_FAILED cleanup=confirmed nativeRunId=${runId}`, runId, []],
+  ['cleanup', 'phase=unknown reason=CLEANUP_UNKNOWN cleanup=unknown blocked=true', null, []],
+  ['stop', 'phase=aborted reason=STOPPED cleanup=confirmed', null, []],
+  ['drift', 'phase=failed reason=ORIGIN_MASTER_FETCHED_MID_RUN cleanup=confirmed drift=comparison-base', 'private-run-slug', ['comparison-base']]
+])('terminal %s emits exactly one safe diagnostic', async (scenario, expected, expectedNativeRunId, expectedDrift) => {
+  reserve();
+  deps.baseEnv = { SECRET: 'private-env-value' };
+  if (scenario === 'stale') remote = other;
+  if (scenario === 'gate') deps.ensureFullGate = async () => ({ success: false, runId });
+  if (scenario === 'cleanup') deps.ensureFullGate = async () => ({ success: false, cleanupUnknown: true });
+  if (scenario === 'stop') deps.ensureFullGate = async () => { store.requestStop(id); return { success: false }; };
+  if (scenario === 'drift') deps.ensureFullGate = async () => ({ success: false, runId: 'private-run-slug',
+    drift: ['comparison-base', 'comparison-base', dir, 'private-env-value'] });
+  const errorLog = jest.fn();
+  const result = await work({ errorLog });
+  expect(result.exitCode).toBe(1);
+  expect(request(result).result.nativeRunId).toBe(expectedNativeRunId);
+  expect(request(result).result.drift).toEqual(expectedDrift);
+  expect(errorLog).toHaveBeenCalledTimes(1);
+  expect(errorLog).toHaveBeenCalledWith(`gaia-ci-queue terminal: id=${id} ${expected}`);
+  expect(errorLog.mock.calls[0][0]).not.toContain(dir);
+  expect(errorLog.mock.calls[0][0]).not.toContain('private-env-value');
+  expect(errorLog.mock.calls[0][0]).not.toContain('private-run-slug');
+});
+
+test('failed gate without an invocation-bound runId does not adopt another caller run from gateStatus', async () => {
+  reserve();
+  const foreignRunId = '22222222-3333-4444-8555-666666666666';
+  deps.ensureFullGate = async () => { gateCalls++; return { success: false }; };
+  deps.gateStatus = () => ({ ownerLiveness: 'none', cleanupUnknown: false,
+    run: { runId: gateCalls ? foreignRunId : 'old', status: 'failed' } });
+  const errorLog = jest.fn();
+  const result = await work({ errorLog });
+  expect(request(result).result.nativeRunId).toBeNull();
+  expect(errorLog).toHaveBeenCalledWith(`gaia-ci-queue terminal: id=${id} phase=failed reason=GATE_FAILED cleanup=confirmed`);
+  expect(errorLog.mock.calls[0][0]).not.toContain(foreignRunId);
+});
+
+test.each(['terminal', 'signal', 'timeout', 'transition', 'unexpected', 'claim'])(
+  'early %s exit emits one safe diagnostic', async scenario => {
+    if (scenario === 'timeout') store.reserve({ id, kind: 'validate', checkout: dir, expectedBase: sha, sourcePin, candidatePin });
+    else reserve();
+    const controller = new AbortController();
+    let expected;
+    if (scenario === 'terminal') {
+      await work();
+      expected = 'phase=completed reason=ALREADY_TERMINAL';
+    } else if (scenario === 'signal') {
+      controller.abort(); expected = 'phase=queued reason=SIGNAL_ABORTED';
+    } else if (scenario === 'timeout') expected = 'phase=submitting reason=SUBMIT_WAIT_TIMEOUT';
+    else if (scenario === 'transition') {
+      deps.checkCoordinatorParity = () => { store.beginExecution(id, { worker: identity }); return { ok: false }; };
+      expected = 'phase=running reason=INVALID_TRANSITION';
+    } else if (scenario === 'unexpected') {
+      store.beginExecution(id, { worker: identity }); expected = 'phase=running reason=UNEXPECTED_PHASE';
+    } else {
+      deps.checkCoordinatorParity = () => { store.beginExecution(id, { worker: identity }); return { ok: true }; };
+      expected = 'phase=running reason=CLAIM_SKIPPED';
+    }
+    const errorLog = jest.fn();
+    expect((await work({ errorLog, signal: controller.signal, submitWaitMs: 0 })).exitCode).toBe(1);
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(errorLog).toHaveBeenCalledWith(`gaia-ci-queue terminal: id=${id} ${expected}`);
+    expect(errorLog.mock.calls[0][0]).not.toContain(dir);
+  }
+);
+
+test('default terminal diagnostic writes to stderr', async () => {
+  reserve(); remote = other;
+  const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    await work({ errorLog: undefined });
+    expect(stderr).toHaveBeenCalledWith(`gaia-ci-queue terminal: id=${id} phase=stale-base reason=LIVE_BASE_STALE cleanup=not-started observedRemoteMaster=bbbbbbbbbbbb\n`);
+  } finally { stderr.mockRestore(); }
+});
+
+test('worker is not a coordinator parity file', () => {
+  expect(require('../scripts/local-ci/queue/reconcile').COORDINATOR_FILES).not.toContain('scripts/local-ci/queue/worker.js');
+});
 
 test('fresh force run verifies new receipt and live base', async () => {
   reserve();

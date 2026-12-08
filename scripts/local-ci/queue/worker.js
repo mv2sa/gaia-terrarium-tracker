@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const reconcile = require('./reconcile');
-const { TERMINAL, CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS } = require('./state');
+const { ID, PHASES, SHA40, TERMINAL, CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS } = require('./state');
 const { observeCommittedCandidate, candidateDrift } = require('../candidate-inputs');
 const { ensureFullGate } = require('../full-gate');
 const { prepareToolset, verifyDistribution, provision } = require('../toolset-prepare');
@@ -17,6 +17,17 @@ const { ALL_STAGE_COMMANDS, commandIdentity } = require('../command-manifest');
 const { readChecked } = require('../ae02/profile');
 
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const DIAGNOSTIC_PHASES = new Set(PHASES);
+const DIAGNOSTIC_CLEANUP = new Set(['confirmed', 'not-started', 'reboot-cleared', 'unknown']);
+const DIAGNOSTIC_REASONS = new Set(['LIVE_BASE_STALE', 'LIVE_BASE_UNAVAILABLE', 'LOCAL_BASE_MOVED',
+  'COORDINATOR_SKEW', 'ADMISSION_UNKNOWN', 'WORKTREE_LOCK_ACTIVE', 'CANDIDATE_DRIFT',
+  'TOOLSET_MANIFEST_MISMATCH', 'TOOLSET_RETIRE_REQUIRED', 'TOOLSET_SPEC_MISSING', 'PRE_CLAIM_FAILED',
+  'TOOLSET_PREPARE_FAILED', 'ORIGIN_MASTER_FETCHED_MID_RUN', 'RECEIPT_VERIFICATION_FAILED', 'GATE_FAILED',
+  'CLEANUP_UNKNOWN', 'RUNTIME_TIMEOUT', 'STOPPED', 'deadline', 'INVALID_TRANSITION', 'SIGNAL_ABORTED',
+  'ALREADY_TERMINAL', 'SUBMIT_WAIT_TIMEOUT', 'UNEXPECTED_PHASE', 'CLAIM_SKIPPED']);
+const DIAGNOSTIC_DRIFT = new Set(['source-tree', 'source-bytes', 'gate-policy', 'dependencies', 'toolchain',
+  'environment-policy', 'comparison-base', 'missing-identity', 'aggregate-identity']);
+const DIAGNOSTIC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const defaultMonotonic = () => Number(process.hrtime.bigint() / 1000000n);
 const makeResult = overrides => ({ outcome: 'unknown', nativeRunId: null, reused: false, cleanup: 'unknown',
   deliveryAuthoritative: false, liveBaseMatchedAtEnd: null, observedRemoteMaster: null,
@@ -39,14 +50,35 @@ async function abortableSleep(ms, signal, sleepImpl) {
   finally { signal?.removeEventListener('abort', wake); }
 }
 
+function terminalDiagnostic(ctx, phase, reason, result = {}, blocked = false) {
+  const fields = [
+    `id=${typeof ctx.id === 'string' && ID.test(ctx.id) ? ctx.id : 'unknown'}`,
+    `phase=${DIAGNOSTIC_PHASES.has(phase) ? phase : 'unknown'}`,
+    `reason=${reason == null ? 'none' : DIAGNOSTIC_REASONS.has(reason) ? reason : 'unknown'}`
+  ];
+  if (result.cleanup !== undefined) fields.push(`cleanup=${DIAGNOSTIC_CLEANUP.has(result.cleanup) ? result.cleanup : 'unknown'}`);
+  if (blocked) fields.push('blocked=true');
+  if (typeof result.nativeRunId === 'string' && DIAGNOSTIC_UUID.test(result.nativeRunId)) fields.push(`nativeRunId=${result.nativeRunId}`);
+  if (typeof result.observedRemoteMaster === 'string' && SHA40.test(result.observedRemoteMaster)) fields.push(`observedRemoteMaster=${result.observedRemoteMaster.slice(0, 12)}`);
+  if (Array.isArray(result.drift)) {
+    const drift = [...new Set(result.drift.filter(item => DIAGNOSTIC_DRIFT.has(item)))].slice(0, 16);
+    if (drift.length) fields.push(`drift=${drift.join(',')}`);
+  }
+  ctx.errorLog(`gaia-ci-queue terminal: ${fields.join(' ')}`);
+}
+
 function finish(ctx, phase, reason, result, blockQueue = false, worker = null) {
-  try { ctx.store.finishExecution(ctx.id, { phase, reason, result: makeResult(result), blockQueue, worker,
+  const normalizedResult = makeResult(result);
+  try { ctx.store.finishExecution(ctx.id, { phase, reason, result: normalizedResult, blockQueue, worker,
     ...(worker === null ? { expectedPhase: 'queued' } : {}) }); }
   catch (error) {
     if (worker !== null || error?.code !== 'GAIA_QUEUE_INVALID_TRANSITION') throw error;
-    return { exitCode: 1, status: ctx.store.status(ctx.id) };
+    const status = ctx.store.status(ctx.id);
+    terminalDiagnostic(ctx, status.requests?.find(request => request.id === ctx.id)?.phase, 'INVALID_TRANSITION');
+    return { exitCode: 1, status };
   }
   ctx.emit('terminal', { phase });
+  if (phase !== 'completed' || blockQueue) terminalDiagnostic(ctx, phase, reason, normalizedResult, blockQueue);
   return { exitCode: phase === 'completed' && !blockQueue ? 0 : 1, status: ctx.store.status(ctx.id) };
 }
 function finishCompleted(ctx, result, worker) {
@@ -350,32 +382,38 @@ async function runGate(ctx, req, beforeGate, toolsetPrepared) {
     }
   }
   const drift = [...new Set([...capturedDrift, ...(Array.isArray(result?.drift) ? result.drift : [])])].filter(item =>
-    typeof item === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(item)).slice(0, 16);
+    DIAGNOSTIC_DRIFT.has(item)).slice(0, 16);
   const stop = timedOut ? 'RUNTIME_TIMEOUT' : stopReason(ctx);
   const phase = !cleanup ? 'unknown' : stop ? 'aborted' : 'failed';
   const reason = !cleanup ? 'CLEANUP_UNKNOWN' : stop || (drift.includes('comparison-base') ? 'ORIGIN_MASTER_FETCHED_MID_RUN' :
     drift.length ? 'CANDIDATE_DRIFT' : result?.success ? 'RECEIPT_VERIFICATION_FAILED' : 'GATE_FAILED');
-  return finish(ctx, phase, reason, { outcome: phase, nativeRunId: result?.runId || afterGate?.run?.runId || null,
+  return finish(ctx, phase, reason, { outcome: phase, nativeRunId: result?.runId || null,
     cleanup: cleanup ? 'confirmed' : 'unknown', toolsetPrepared, drift }, !cleanup, worker);
 }
 
 async function runWorker({ id, store, profile, signal, log = line => process.stdout.write(`${line}\n`),
-  sleep = defaultSleep, monotonic = defaultMonotonic, now = Date.now, holdPollMs = 2000, submitWaitMs = 45000, stopPollMs = 2000 }, deps = {}) {
-  const ctx = { id, store, profile, signal, sleep, monotonic, now, holdPollMs, stopPollMs, deps,
+  errorLog = line => process.stderr.write(`${line}\n`), sleep = defaultSleep, monotonic = defaultMonotonic,
+  now = Date.now, holdPollMs = 2000, submitWaitMs = 45000, stopPollMs = 2000 }, deps = {}) {
+  const ctx = { id, store, profile, signal, sleep, monotonic, now, holdPollMs, stopPollMs, deps, errorLog,
     emit: (event, fields = {}) => log(JSON.stringify({ ts: now(), event, id, ...fields })) };
+  const earlyExit = (phase, reason) => {
+    terminalDiagnostic(ctx, phase, reason);
+    return { exitCode: 1, status: store.status(id) };
+  };
   const start = monotonic();
   for (;;) {
     const req = store.getRequest(id);
-    if (signal?.aborted || TERMINAL.has(req.phase)) return { exitCode: 1, status: store.status(id) };
+    if (signal?.aborted || TERMINAL.has(req.phase)) return earlyExit(req.phase, signal?.aborted ? 'SIGNAL_ABORTED' : 'ALREADY_TERMINAL');
     if (monotonic() >= req.deadlineMono) return req.phase === 'queued' ?
-      finish(ctx, 'expired', 'deadline', { outcome: 'expired', cleanup: 'not-started' }) : { exitCode: 1, status: store.status(id) };
+      finish(ctx, 'expired', 'deadline', { outcome: 'expired', cleanup: 'not-started' }) : earlyExit(req.phase, 'SUBMIT_WAIT_TIMEOUT');
     if (req.phase === 'queued') break;
-    if (req.phase !== 'submitting' || monotonic() - start >= submitWaitMs) return { exitCode: 1, status: store.status(id) };
+    if (req.phase !== 'submitting' || monotonic() - start >= submitWaitMs) return earlyExit(req.phase,
+      req.phase !== 'submitting' ? 'UNEXPECTED_PHASE' : 'SUBMIT_WAIT_TIMEOUT');
     await abortableSleep(250, signal, sleep);
   }
   ctx.worker = (deps.currentWorkerIdentity || reconcile.currentWorkerIdentity)(deps);
   const claimed = await claim(ctx);
-  if (!claimed) return { exitCode: 1, status: store.status(id) };
+  if (!claimed) return earlyExit(store.getRequest(id).phase, signal?.aborted ? 'SIGNAL_ABORTED' : 'CLAIM_SKIPPED');
   if (claimed.done) return claimed.done;
   let req = claimed.req;
   const interrupted = stopped(ctx);

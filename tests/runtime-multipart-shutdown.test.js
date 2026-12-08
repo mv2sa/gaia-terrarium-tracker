@@ -137,6 +137,29 @@ test.each(['transient', 'persistent'])('successful durable photo publication kee
   expect(fs.readFileSync(path.join(photos, response.body.filename))).toEqual(original);
 });
 
+test('rejected first photo still counts towards the multipart file limit', async () => {
+  const runtime = lifecycle(), staging = path.join(root, 'staging'), photos = path.join(root, 'photos');
+  fs.mkdirSync(staging); fs.mkdirSync(photos);
+  const app = express();
+  app.use((req, res, next) => { req.tPaths = { terrariumId: 'arbitrary', photosDir: photos }; next(); });
+  app.use(createUploadsRouter({ fs, path, runtimeLifecycle: runtime, routes: ['upload'], service: {},
+    uploadSinglePhoto: createUploadMiddleware(staging, { runtimeLifecycle: runtime }),
+    explicitTerrariumId: () => 'arbitrary', rejectUnresolvedTerrariumUpload: () => false,
+    isLikelyJpeg: () => true, resolveUploadTakenDate: async () => new Date('2026-03-01T00:00:00Z'),
+    moveUploadWithoutOverwrite: (source, dir, filename) => {
+      const target = path.join(dir, filename); fs.copyFileSync(source, target); return { path: target, filename };
+    }, logger: { error: jest.fn() } }));
+  app.use((error, req, res, next) => res.status(400).json({ code: error.code }));
+  const response = await request(app).post('/api/upload')
+    .attach('photo', Buffer.from('not a JPEG'), { filename: 'bad.txt', contentType: 'text/plain' })
+    .attach('photo', Buffer.from([255, 216, 255, 1]), { filename: 'good.jpg', contentType: 'image/jpeg' });
+  expect(response.status).toBe(400);
+  expect(response.body.code).toBe('LIMIT_FILE_COUNT');
+  expect((await runtime.shutdown('test')).status).toBe('drained');
+  expect(fs.readdirSync(photos)).toEqual([]);
+  expect(fs.readdirSync(staging)).toEqual([]);
+});
+
 test('parser response and early callback cannot settle retained file work', async () => {
   const retained = gate(), req = new PassThrough(); req.headers = {};
   let done;
