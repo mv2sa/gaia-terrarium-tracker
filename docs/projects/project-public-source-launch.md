@@ -4,9 +4,9 @@ description: "Least-intrusive public repository preparation while private develo
 status: active
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "Pre-PUB-08 cleanup ready after 3.20.0: Pillow==13.0.0 (0 OSV hits) and 8c4ed9aa..657e9dc1 privacy/portability fixes."
-next: "Merge pre-PUB-08 PR (44/44 gate), then run PUB-08 S_final scan, E_final 44/44 gate, and await Owner staging sign-off."
-updated: "2026-12-08"
+current: "PUB-08 staged once privately on mv2sa/gaia-terrarium-tracker (1f729afb, 44/44 gate, 3-pass Gitleaks, dual review)."
+next: "Complete PUB-09 public visibility approval, Private Vulnerability Reporting proof, fork-PR check, and private archive."
+updated: "2026-12-09"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -20,11 +20,13 @@ records verified local work and authorization for private delivery after full CI
 [PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07),
 [PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07),
 [PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07), and
-[pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08)
-checkpoints record verified offline qualification, resolved Python requirement pins (including
-`Pillow==13.0.0`), the prepared empty private target, and pre-`S_final` privacy/portability hygiene.
-Source upload, workflow activation, visibility cutover, private reporting activation, and live
-operations remain held pending exact-candidate PUB-08/PUB-09 approvals.
+[pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08), and
+[PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09)
+checkpoints record verified offline qualification, `Pillow==13.0.0`, full-graph Bubblewrap scans,
+exact 44/44 local acceptance on `E_final`, and the single private staging upload to
+`mv2sa/gaia-terrarium-tracker`. Public visibility cutover, Private Vulnerability Reporting
+verification, private archive of the original repository, and live operations remain held pending
+exact-candidate PUB-09 approval.
 
 ### Historical execution brief — after PUB-02
 
@@ -1606,3 +1608,46 @@ private `master` (`657e9dc1`):
 
 Issue #1166 stays open; target source upload, workflow activation, public visibility cutover, and
 private archival remain held pending exact-candidate PUB-08/PUB-09 approvals.
+
+## PUB-08 final candidate, 44/44 gate, and private staging — 2026-12-09
+
+After release `3.20.0` (`657e9dc1`) and the pre-PUB-08 cleanup (`ccfa4d78`, `Pillow==13.0.0` plus
+privacy/portability hygiene) merged cleanly onto the private repository's `master` branch, the
+PUB-08 handoff barrier pinned `S_final = ccfa4d78e744dc05fdf893f1a05e119a6ec2d6fe` (tree
+`e7e0739ccab2f10bb7e747a87e9c38296ebf8906`). The Owner confirmed first-party `GPL-3.0-or-later`
+rights for the two updated synthetic Buzz Playwright baseline PNGs (`19fd10e4…`, `7c8a6a07…`).
+
+- **Consolidated offline scan & deterministic `E0_final`:** `synth-v6` calibration passed 10/10
+  controls (`fa512e49…`). Pass 1 evaluated 9,991 inputs + 1 dual-bound `Phosphor.woff2` skip across
+  157/157 Bubblewrap batches (`4,740` redacted rows triaged, 0 real credentials, fail-closed build
+  gate `admitted`). Dual deterministic builds reproduced identical bare `E0_final`
+  `49588fe05da1dac1b371d9f53aaa3a7bdd178341` (tree `32221735fbcb7f10994c8656480d3c75d2a3124f`, sole
+  synthetic GPL root `2e1281517bd2a91a64d6c1cc04b54d9657b9098a`, 380 commits, 170/170 forbidden
+  original OIDs absent even from unreachable storage, `release-ledger.jsonl` byte-identical
+  `ba5f07df…` including `3.20.0`). Pass 2 evaluated 123/123 synthesized replacement payloads/metadata
+  across 9/9 batches with 0 new findings introduced by sanitation.
+- **Minimal `M_final` overlay & exact `E_final`:** Replayed four public-only migration commits
+  producing `E_final` `1f729afbd4bb694bc69bc42943de1b8887fda021` (tree
+  `f3ba2b7e0ba3f19eff704d00dafe416916e25620`, 384 commits, sole root `2e128151…`, advisory 26-check
+  `.github/workflows/public-pr.yml` including `check:vendor-sentry`, pinned `ci.yml`, closed YAML
+  1.2 workflow guard, fixed GPL root anchor in `release-source.js`, and dual-bound
+  `initial-public-migration-v1` comparison base). Pass 3 scanned all 55 `M_final` blobs/metadata
+  inputs (0 new findings), and full-byte content verification across all 8,853 reachable blobs
+  (296.1 MB, 0 unexamined) and all 384 commit messages confirmed 0 owner home paths, 0 owner emails,
+  0 private IPs, 0 private hostnames, 0 non-example `.ts.net` hosts, 0 historical MIT claims,
+  0 `gpgsig` headers, and 394/394 included + 56/56 excluded asset manifest entries.
+- **Independent review & 44/44 stock gate:** Independent architecture and security reviews both
+  **APPROVED** exact `1f729afb` / `f3ba2b7e` with 0 must-fix findings (low-risk historical
+  first-name note acknowledged by Owner). Stock `npm run ci:all` passed **44/44** (`runId`
+  `21b3cb12-7b8b-4d39-9ba7-16ff8f67b2b8`, 72.8 min, `Pillow 13.0.0`, `cleanupState: clean`,
+  `PUB08-CLOSEOUT.SHA256SUMS` `61cd8cd3…`), followed by a passing disposable bare-target `.husky/pre-push`
+  rehearsal.
+- **Single private staging push (Owner authorized):** Pushed `refs/heads/master` once through real
+  `.husky/pre-push` to private `mv2sa/gaia-terrarium-tracker`, updated `default_branch` from `main`
+  to `master`, confirmed 1 branch / 0 tags / 0 secrets / 0 keys / 0 hooks / 0 environments,
+  verified a fresh hosted clone (`git fsck --full --strict`, sole root `2e128151…`), and enabled
+  read-only Actions (`sha_pinning_required: true`, `default_workflow_permissions: read`) for bounded
+  staging verification of `.github/workflows/public-pr.yml`.
+
+Repository visibility remains **PRIVATE** and the original repository remains **PRIVATE** and
+unarchived pending explicit PUB-09 go/no-go approval.
