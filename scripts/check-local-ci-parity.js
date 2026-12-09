@@ -17,12 +17,24 @@ const {
   manifestCommandLines
 } = require('./local-ci/command-manifest');
 
-const { PINNED_CHECKOUT_ACTION, PUBLIC_PR_WORKFLOW_NAME, checkPublicPrWorkflowStructure } =
-  require('./local-ci/public-pr-workflow-guard');
+const {
+  PINNED_CHECKOUT_ACTION,
+  PUBLIC_PR_WORKFLOW_NAME,
+  PR_INTAKE_WORKFLOW_NAME,
+  ISSUE_TRIAGE_WORKFLOW_NAME,
+  checkPublicPrWorkflowStructure,
+  checkPrIntakeWorkflowStructure,
+  checkIssueTriageWorkflowStructure
+} = require('./local-ci/public-pr-workflow-guard');
 
 const WORKFLOWS_DIR = path.resolve(__dirname, '../.github/workflows');
 const CI_WORKFLOW_PATH = path.join(WORKFLOWS_DIR, 'ci.yml');
-const ALLOWED_WORKFLOW_FILES = Object.freeze(new Set(['ci.yml', 'public-pr.yml']));
+const ALLOWED_WORKFLOW_FILES = Object.freeze(new Set([
+  'ci.yml',
+  PUBLIC_PR_WORKFLOW_NAME,
+  PR_INTAKE_WORKFLOW_NAME,
+  ISSUE_TRIAGE_WORKFLOW_NAME
+]));
 const CHECKOUT_ACTION_PATTERN = /^actions\/checkout@[0-9a-f]{40}$/;
 const VERIFY_RUN_CMD = 'node scripts/local-ci/portable-receipt.js --verify';
 
@@ -65,9 +77,11 @@ function defaultReadFile(filePath) {
   return fs.readFileSync(filePath, 'utf8');
 }
 
-function checkWorkflowTextSecurity(rawText, label) {
+function checkWorkflowTextSecurity(rawText, label, { allowSecretsAndVars = false } = {}) {
   const errors = [];
-  if (/\b(?:secrets|vars)\s*\./i.test(rawText)) errors.push(`${label}: secrets and vars contexts are forbidden`);
+  if (!allowSecretsAndVars && /\b(?:secrets|vars)\s*(?:\.|\[)/i.test(rawText)) {
+    errors.push(`${label}: secrets and vars contexts are forbidden`);
+  }
   if (/\$\{\{\s*(?:github\.(?:event\.|head_ref|base_ref)|inputs\.)[\s\S]*?\}\}/.test(rawText) &&
       /^\s*(?:-\s+)?run:\s*[|>]/m.test(rawText)) {
     errors.push(`${label}: direct context interpolation into run steps is forbidden`);
@@ -342,7 +356,9 @@ function checkParity({
     }
 
     const label = path.basename(filePath);
-    errors.push(...checkWorkflowTextSecurity(rawText, label));
+    errors.push(...checkWorkflowTextSecurity(rawText, label, {
+      allowSecretsAndVars: label === ISSUE_TRIAGE_WORKFLOW_NAME
+    }));
 
     let parsed;
     try {
@@ -352,8 +368,15 @@ function checkParity({
       continue;
     }
 
-    errors.push(...(label === PUBLIC_PR_WORKFLOW_NAME
-      ? checkPublicPrWorkflowStructure(parsed, rawText, label) : checkWorkflowStructure(parsed, label)));
+    if (label === PUBLIC_PR_WORKFLOW_NAME) {
+      errors.push(...checkPublicPrWorkflowStructure(parsed, rawText, label));
+    } else if (label === PR_INTAKE_WORKFLOW_NAME) {
+      errors.push(...checkPrIntakeWorkflowStructure(parsed, rawText, label));
+    } else if (label === ISSUE_TRIAGE_WORKFLOW_NAME) {
+      errors.push(...checkIssueTriageWorkflowStructure(parsed, rawText, label));
+    } else {
+      errors.push(...checkWorkflowStructure(parsed, label));
+    }
   }
 
   const ok = errors.length === 0;

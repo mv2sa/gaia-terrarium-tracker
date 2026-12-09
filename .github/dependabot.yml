@@ -1,0 +1,33 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      dependencies:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /sensors
+    schedule:
+      interval: monthly
+    groups:
+      python-sensors:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /vision
+    schedule:
+      interval: monthly
+    groups:
+      python-vision:
+        patterns: ["*"]

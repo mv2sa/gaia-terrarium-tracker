@@ -239,3 +239,10 @@ owner-submitted report proves consistency only, not independent execution or sig
 Manual receipt verification in `ci.yml` must use a trusted verifier and treat candidate source as
 data, never executable code. Private local boot/toolset-bound receipts remain distinct from portable reports. Never commit
 private evidence, credentials, raw care records or a receipt that circularly changes its own tree.
+
+Two SHA-pinned reusable community workflows from `mv2sa/.github` also operate under closed schemas
+in `scripts/check-local-ci-parity.js`: `pr-intake.yml` runs metadata-only `pull_request_target`
+intake with zero secrets (permitted strictly by repository Actions policy `28185`), and
+`issue-triage.yml` runs maintainer-triggered `/triage` on a read-only checkout with explicit
+allowlisted AI-provider secrets only (`OPENCODE_API_KEY`, `AZURE_API_KEY`, `AZURE_RESOURCE_NAME`,
+`OPENAI_API_KEY`) and optional `vars.ISSUE_TRIAGE_MODELS`.
