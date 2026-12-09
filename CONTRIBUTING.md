@@ -21,8 +21,8 @@ Run the smallest relevant check and include the exact command and result in your
 project tracker change, use `npm run check:project-docs`. For a code change, see the
 [testing guide](docs/operations/testing.md) for running the affected test.
 
-A focused pass is not the repository's full merge gate. Public-fork checks are not yet qualified;
-do not assume a hosted check will run or that a fork can use private validation tools or data.
+Approved fork-safe GitHub-hosted pull request checks run read-only for advisory feedback, without
+access to private packages or secrets. `npm run ci:all` remains the complete maintainer pre-merge gate.
 
 ## Reporting a security concern
 

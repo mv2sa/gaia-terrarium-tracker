@@ -532,7 +532,7 @@ describe('runRenameCheck: live repository check', () => {
     expect(counts.dual_compatibility).toBeGreaterThan(0);
     expect(counts.retained_internal).toBeGreaterThan(0);
     expect(counts.test_fixture).toBeGreaterThan(0);
-    expect(counts.blocked_external).toBeGreaterThan(0);
+    expect(counts.blocked_external || 0).toBe(0);
 
     // Dynamic drift protection: generated totals match manifest entries
     const totalOccurrences = Object.values(counts).reduce((a, b) => a + b, 0);

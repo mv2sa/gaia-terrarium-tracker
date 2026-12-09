@@ -38,9 +38,9 @@ describe('coordinator live base proof', () => {
     const t = setup();
     await expect(t.run()).resolves.toBe(true);
     expect(t.createReadonlyRemote).toHaveBeenCalledWith({
-      cwd: '/checkout', repository: 'mv2sa/terrarium-tracker', allowHistorical: true, signal: expect.any(AbortSignal)
+      cwd: '/checkout', repository: 'mv2sa/gaia-terrarium-tracker', allowHistorical: true, signal: expect.any(AbortSignal)
     });
-    expect(t.remote).toHaveBeenCalledWith({ endpoint: 'repos/mv2sa/terrarium-tracker/git/ref/heads/master' });
+    expect(t.remote).toHaveBeenCalledWith({ endpoint: 'repos/mv2sa/gaia-terrarium-tracker/git/ref/heads/master' });
     expect(t.store.confirmStart).toHaveBeenCalledWith('id', { nonce: input.nonce, comparisonBase: sha, observedAt: 200 });
   });
 

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { performance } = require('node:perf_hooks');
 const { createReadonlyRemote } = require('../../delivery/readonly-remote');
 
-const REPOSITORY = 'mv2sa/terrarium-tracker';
+const REPOSITORY = 'mv2sa/gaia-terrarium-tracker';
 const ENDPOINT = `repos/${REPOSITORY}/git/ref/heads/master`;
 const SHA = /^[a-f0-9]{40}$/;
 const PROOF_MS = 15000;

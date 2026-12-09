@@ -14,6 +14,7 @@ const { createAdminStore, contentHash } = require('../../scripts/delivery/admin-
 const { createSourceJournal } = require('../../scripts/delivery/source-journal');
 const { createReservationCheckerReadScope } = require('../../scripts/delivery/release-reservation-v2-dependencies');
 const { formatLedgerEntry, DUAL_IMAGE_REPOSITORIES } = require('../../lib/services/release-ledger');
+const { PUBLIC_ROOT_ANCESTOR } = require('../../scripts/release-ci/release-source');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../../scripts/local-ci/command-manifest');
 const { sourceIdentity } = require('../../scripts/local-ci/candidate-inputs');
 const { captureCandidate: readOnlyCaptureCandidate } = require('../../scripts/local-ci/candidate-inputs');
@@ -440,7 +441,7 @@ function makeFixture({ historicalAgeMs = 0, omitProductionLeaf, fullTree = false
     const pack = execFileSync('/bin/sh', [
       '-c', 'umask 022; exec "$@"', 'release-reservation-v2-fixture-pack', '/usr/bin/git',
       'pack-objects', '--stdout', '--revs'
-    ], { cwd: PROJECT_ROOT, encoding: null, input: `${sourceFiles.tree}\n`, maxBuffer: 256 * 1024 * 1024, env: gitEnv });
+    ], { cwd: PROJECT_ROOT, encoding: null, input: `${sourceFiles.tree}\n${PUBLIC_ROOT_ANCESTOR}\n`, maxBuffer: 256 * 1024 * 1024, env: gitEnv });
     gitRaw(['index-pack', '--stdin'], { encoding: null, input: pack });
     git(['read-tree', '--reset', sourceFiles.tree]);
     git(['checkout-index', '-a']);
@@ -457,7 +458,7 @@ function makeFixture({ historicalAgeMs = 0, omitProductionLeaf, fullTree = false
     if (!baseMutation && !addedLedger && baseTree !== sourceFiles.tree) {
       throw new Error('Pinned full-tree fixture changed while materializing Git objects.');
     }
-    baseCommit = git(['commit-tree', baseTree, '-m', 'fixture qualification base']);
+    baseCommit = git(['commit-tree', baseTree, '-p', PUBLIC_ROOT_ANCESTOR, '-m', 'fixture qualification base']);
     git(['update-ref', 'refs/heads/master', baseCommit]);
     git(['symbolic-ref', 'HEAD', 'refs/heads/master']);
   } else {

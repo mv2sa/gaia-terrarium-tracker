@@ -32,6 +32,19 @@ The descendant release prototype PRs (#213, #216, and #217) predate this correct
 must be rebased, reconciled, and independently re-reviewed; none is approved merely because it is
 stacked on this design PR.
 
+### Release lineage after public source launch
+
+The new public home has a rewritten lineage rooted at
+`2e1281517bd2a91a64d6c1cc04b54d9657b9098a`. New source deliveries use fresh
+`<git-common-dir>` coordination state and reservations, with `prepareReleaseSource` and
+`release-plan` operating on new-lineage commits. Never import private old-lineage pins, receipts,
+admin grants, or recovery stores into that context.
+
+The original private repository retains original commit objects, tracking refs, and historical
+records for non-mutating `release-plan`, `release-preview`, and rollback-evidence verification
+of the latest pre-cutover release. `release-ledger.jsonl` bytes remain unchanged across lineages.
+Preview and planning do not establish executable rollback or deployment authority.
+
 ## 2. Trust architecture
 
 ### 2.1 Two independent channels are mandatory

@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const { readLedger, assertLedgerIntegrity } = require('../../lib/services/release-ledger');
 const { assertReleasePublishable } = require('./quarantined-releases');
 
-const OPTION_C_ANCESTOR = 'c72cc6bbcd2f630d73250533f44490440df41b71';
+const PUBLIC_ROOT_ANCESTOR = '2e1281517bd2a91a64d6c1cc04b54d9657b9098a';
 const LEDGER_FILE = 'release-ledger.jsonl';
 const SOURCE_PREFIX = 'gaia-release-source-';
 
@@ -44,7 +44,7 @@ function committedLedger(repoRoot, exec = defaultExec, fsImpl = fs) {
 
 function verifyRevision(repoRoot, revision, exec = defaultExec) {
   exec('git', ['cat-file', '-e', `${revision}^{commit}`], { cwd: repoRoot });
-  exec('git', ['merge-base', '--is-ancestor', OPTION_C_ANCESTOR, revision], { cwd: repoRoot });
+  exec('git', ['merge-base', '--is-ancestor', PUBLIC_ROOT_ANCESTOR, revision], { cwd: repoRoot });
 }
 
 function verifyDetachedWorktree(worktree, revision, exec = defaultExec) {
@@ -112,7 +112,7 @@ function verifyImageMetadata({ metadata, version, revision }) {
 }
 
 module.exports = {
-  OPTION_C_ANCESTOR,
+  PUBLIC_ROOT_ANCESTOR,
   SOURCE_PREFIX,
   sha256,
   oneReservation,

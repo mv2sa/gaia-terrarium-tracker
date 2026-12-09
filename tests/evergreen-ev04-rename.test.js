@@ -170,8 +170,7 @@ describe('evergreen-rename-manifest: exported constants', () => {
     expect(seamMap.has('release-reservation')).toBe(true);
     expect(seamMap.get('release-reservation').classification).toBe('dual_compatibility');
     expect(seamMap.has('release-workflow')).toBe(false);
-    expect(seamMap.has('docker-source-url')).toBe(true);
-    expect(seamMap.get('docker-source-url').classification).toBe('blocked_external');
+    expect(seamMap.has('docker-source-url')).toBe(false);
     expect(seamMap.has('local-dry-run')).toBe(true);
     expect(seamMap.get('local-dry-run').classification).toBe('dual_compatibility');
     expect(seamMap.has('release-command-manifest')).toBe(true);
@@ -275,7 +274,7 @@ describe('evergreen-rename-manifest: ENTRIES structural integrity', () => {
   });
 
   it('has entries for every still-active legacy classification', () => {
-    expect(ENTRIES.some(e => e.classification === 'blocked_external')).toBe(true);
+    expect(ENTRIES.some(e => e.classification === 'blocked_external')).toBe(false);
     expect(ENTRIES.some(e => e.classification === 'migrate')).toBe(false);
     expect(ENTRIES.some(e => e.classification === 'retained_internal')).toBe(true);
     expect(ENTRIES.some(e => e.classification === 'test_fixture')).toBe(true);
@@ -320,10 +319,10 @@ describe('evergreen-rename-manifest: ENTRIES structural integrity', () => {
     }
   });
 
-  it('keeps only the Docker source URL blocked pending repository rename', () => {
-    const dockerSource = ENTRIES.find(e => e.path === 'Dockerfile' && e.literal === 'https://github.com/mv2sa/terrarium-tracker');
-    expect(dockerSource).toBeDefined();
-    expect(dockerSource.classification).toBe('blocked_external');
+  it('requires the migrated public repository identity seams', () => {
+    expect(REQUIRED_GAIA_IDENTITY_SEAMS.map(seam => seam.id)).toEqual(expect.arrayContaining([
+      'docker-source-url', 'local-merge-policy-repo', 'ae03-live-base-repo'
+    ]));
   });
 });
 

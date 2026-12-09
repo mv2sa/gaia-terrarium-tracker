@@ -80,14 +80,6 @@ const REQUIRED_SEMANTIC_SEAMS = [
     description: 'Release ID reservation CLI and ledger service binding IMAGE_REPOSITORY to GHCR package path with dual old/new image repository parameter support.'
   },
   {
-    id: 'docker-source-url',
-    name: 'Docker Image Source URL',
-    path: 'Dockerfile',
-    literal: 'https://github.com/mv2sa/terrarium-tracker',
-    classification: 'blocked_external',
-    description: 'Container image source repository URL label (org.opencontainers.image.source) blocked on external GitHub repository rename.'
-  },
-  {
     id: 'local-dry-run',
     name: 'Local Dry-Run Fallback',
     path: 'scripts/release-ci/local-dry-run.sh',
@@ -122,6 +114,24 @@ const REQUIRED_SEMANTIC_SEAMS = [
 ];
 
 const REQUIRED_GAIA_IDENTITY_SEAMS = [
+  {
+    id: 'docker-source-url',
+    path: 'Dockerfile',
+    literal: 'org.opencontainers.image.source="https://github.com/mv2sa/gaia-terrarium-tracker"',
+    expectedCount: 1
+  },
+  {
+    id: 'local-merge-policy-repo',
+    path: '.github/local-merge-policy.json',
+    literal: '"repo": "mv2sa/gaia-terrarium-tracker"',
+    expectedCount: 1
+  },
+  {
+    id: 'ae03-live-base-repo',
+    path: 'scripts/local-ci/ae03/live-base.js',
+    literal: "const REPOSITORY = 'mv2sa/gaia-terrarium-tracker';",
+    expectedCount: 1
+  },
   {
     id: 'docker-display-title',
     path: 'Dockerfile',
@@ -167,8 +177,6 @@ const ENTRIES = [
   {"path":".opencode/oh-my-opencode-slim/security-reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
   {"path":"deploy-to-pi.sh","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Operator guidance identifies the source repository without a fixed checkout path.","expectedCount":1},
   {"path":"docker-compose.yml","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen local development image tag (terrarium-tracker-dev:local) retained for internal backward compatibility.","expectedCount":1},
-  {"path":"Dockerfile","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"blocked_external","rationale":"Blocked on GitHub repository rename by repository owner in Phase 4; exit evidence: repository URL updated and verified from clean clone.","expectedCount":1},
-  {"path":".github/local-merge-policy.json","literal":"mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"The standing private-branch acknowledgment binds the current GitHub repository identity and must be retired or reassessed at public cutover.","expectedCount":1},
   {"path":"docs/backup-restore-semantics.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
   {"path":"docs/fat-suit/final-report.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
   {"path":"docs/fat-suit/project-fat-suit.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
@@ -255,7 +263,6 @@ const ENTRIES = [
   {"path":"public/app/runtime-context.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
   {"path":"routes/backup.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
   {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"INTERNAL_IMAGE_RE","classification":"dual_compatibility","rationale":"Internal GHCR validator seam accepting both old and new repository paths with old as default.","expectedCount":1},
-  {"path":"scripts/local-ci/ae03/live-base.js","literal":"mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"The AE-03 trusted live-base verifier pins the current GitHub repository identity; changing it requires the separately controlled repository rename and corresponding trust review.","expectedCount":1},
   {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"DEFAULT_DEVELOPMENT_IMAGE","classification":"retained_internal","rationale":"Frozen local development image identifier retained for compatibility.","expectedCount":1},
   {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"OFFLINE_IMAGE_RE","classification":"retained_internal","rationale":"Frozen offline bundle image identifier retained for compatibility.","expectedCount":1},
   {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"DEVELOPMENT_IMAGE_RE","classification":"retained_internal","rationale":"Frozen local development image family retained for compatibility.","expectedCount":1},
@@ -267,7 +274,6 @@ const ENTRIES = [
   {"path":"scripts/release-ci/verify-published-metadata.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Post-publication child metadata verifier checks both historical and Gaia repositories.","expectedCount":1},
   {"path":"scripts/release-ci/reserve-release-id.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
   {"path":"server.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
-  {"path":"tests/local-ci-ae03-live-base.test.js","literal":"mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"AE-03 live-base tests assert the fixed current repository identity and its exact GitHub endpoint; both must track any reviewed repository rename.","expectedCount":2},
   {"path":"tests/auth-v2-legacy-import.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
   {"path":"tests/auth-v2-local-auth-regression.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
   {"path":"tests/backup-export.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
