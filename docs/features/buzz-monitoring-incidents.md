@@ -1,7 +1,7 @@
 # Monitoring incidents
 
-[Desktop queue](../projects/assets/buzz/desktop-queue.png) · [Phone detail](../projects/assets/buzz/phone-detail.png) ·
-[Mute for everyone](../projects/assets/buzz/phone-mute.png) · [Browser alerts](../projects/assets/buzz/browser-alerts.png)
+Desktop queue, phone detail, mute for everyone, and browser alerts review images are retained in
+the private archive.
 
 A keeper returning to Gaia should be able to answer three questions quickly. Which sources stopped
 reporting? Which enclosures lost coverage? Which sources produced fresh evidence again?

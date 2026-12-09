@@ -68,7 +68,7 @@ describe('BW-C20 retained Experimental Features exact authorization source desce
       cwd: ROOT, input: current, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: GIT_ENV
     }).trim();
     expect(EXP.sourceProvenance.baseline.gitBlob).toBe('b6df102229ea9251deb5d04dd3bcdd2f2f7b4b56');
-    expect(execFileSync('/usr/bin/git', ['show', `${EXP.sourceProvenance.baseline.commit}:${EXP.sourceProvenance.baseline.file}`], {
+    expect(execFileSync('/usr/bin/git', ['cat-file', 'blob', 'b6df102229ea9251deb5d04dd3bcdd2f2f7b4b56'], {
       cwd: ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     })).toEqual(BASELINE);
     expect(BASELINE.length).toBe(21912);

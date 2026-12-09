@@ -11,15 +11,13 @@ availability_note: "Default-off experiment for signed-in Keepers and Owners. An 
 
 # Project Buzz
 
-[![Desktop incident queue with a shared hub outage and its supporting evidence](assets/buzz/desktop-queue.png)](assets/buzz/desktop-queue.png)
-
-[Phone incident](assets/buzz/phone-detail.png) · [Mute confirmation](assets/buzz/phone-mute.png) ·
-[Browser notifications](assets/buzz/browser-alerts.png) · [Overview entry](assets/buzz/overview-entry.png) ·
-[Recovered probe](assets/buzz/phone-recovery.png) · [Experimental switch](assets/buzz/experiment-off.png)
+The desktop incident queue with shared hub outage and supporting evidence, phone incident,
+mute confirmation, browser notifications, overview entry, recovered probe, and experimental switch
+review images are retained in the private archive.
 
 ## Review the design
 
-Open the [interactive design study](assets/buzz/review.html) in a browser. Start in Settings, turn
+The interactive design study is retained in the private archive. Open it in a browser. Start in Settings, turn
 on **Monitoring incidents**, choose **Start monitoring**, then open **View incidents**. The study
 represents an Owner with synthetic equipment. The scenes share one timeline in installation-local
 time. Changes persist in that browser’s sample storage. The notification control simulates consent.

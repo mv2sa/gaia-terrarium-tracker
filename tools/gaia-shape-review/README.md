@@ -4,7 +4,8 @@ An interactive, zoomable review canvas for working versions of the Gaia brand ma
 paths, shows advisory geometry checks, records human decisions, and exports a JSON or Markdown
 handoff for the artist. The current comparison is **v8 → v9-human**, the owner's manual
 node and loop cleanup. `v9-human-cleanup.svg` in this tool is the original editable human
-Inkscape comparison artifact (retained byte-exact for inspection and history); the production marks
+Inkscape comparison artifact (retained byte-exact for inspection and history in the private archive);
+the review `versions/` directory and its manifest are not included in the public tree. The production marks
 in `brand/gaia/*.svg` represent the promoted canonical family, produced by sanitizing and
 normalizing that lineage while preserving pixel-identical geometry.
 
@@ -88,8 +89,9 @@ drag, touch pan and two-finger pinch zoom remain available.
 
 ## Versions and comparison
 
-Review works against a **version**, not the canonical file. Versions live in `versions/` and are
-listed by `versions/manifest.json`. `brand/gaia/*.svg` stays authoritative for production assets;
+When the private archive's review artifacts are available, review works against a **version**, not
+the canonical file. Versions live in `versions/` and are listed by `versions/manifest.json`. Without
+them, the tool falls back to the canonical full mark. `brand/gaia/*.svg` stays authoritative for production assets;
 the `v9-human` artifact here preserves the original human Inkscape comparison version, distinct
 from the sanitized and normalized canonical production family promoted to `brand/gaia/`.
 

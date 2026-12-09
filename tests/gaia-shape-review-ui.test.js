@@ -1,13 +1,32 @@
 'use strict';
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const vm = require('vm');
 const { JSDOM } = require('jsdom');
 const utils = require('../tools/gaia-shape-review/path-utils');
 const ui = require('../tools/gaia-shape-review/analysis-ui');
 const toolDir = path.join(__dirname, '../tools/gaia-shape-review');
-const source = name => fs.readFileSync(path.join(toolDir, name), 'utf8');
+const fixturePaths = Array.from({ length: 153 }, (_, index) =>
+  `<path fill="#${index.toString(16).padStart(6, '0')}" d="${index === 0 ? 'M0 0 L0 0' : `M${index} 0 L${index} 1`}"/>`);
+const fixtureSvg = paths => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">${paths.join('')}</svg>`;
+const v8 = fixtureSvg(fixturePaths);
+const v9 = fixtureSvg(fixturePaths.filter((_, index) => index !== 124));
+const version = (id, file, text, basedOn) => ({
+  id, label: id, file, basedOn,
+  sha256: crypto.createHash('sha256').update(text).digest('hex'),
+  bytes: Buffer.byteLength(text), paths: utils.extractSvgPaths(text).length,
+});
+const fixtureFiles = {
+  'versions/v8-round-8.svg': v8,
+  'versions/v9-human-cleanup.svg': v9,
+  'versions/manifest.json': JSON.stringify({
+    current: 'v9-human',
+    versions: [version('v8', 'v8-round-8.svg', v8, null), version('v9-human', 'v9-human-cleanup.svg', v9, 'v8')],
+  }),
+};
+const source = name => Object.hasOwn(fixtureFiles, name) ? fixtureFiles[name] : fs.readFileSync(path.join(toolDir, name), 'utf8');
 
 function analyzed(d, transform = '') {
   return ui.analyzeShapes([{ index: 0, id: '', fill: '#336535', d, transform }])[0];
@@ -338,7 +357,7 @@ describe('Gaia review browser integration (DOM)', () => {
     window.cmpApply(pane(key));
     const before = view(key);
     const select = window.document.querySelector('#cmp-' + key + '-select');
-    select.value = 'v7-calico';
+    select.value = key === 'a' ? 'v9-human' : 'v8';
     select.dispatchEvent(new window.Event('change'));
     await new Promise(resolve => setImmediate(resolve));
     expect(vm.runInContext('cmp.ready', context)).toBe(true);
@@ -354,7 +373,7 @@ describe('Gaia review browser integration (DOM)', () => {
     const point = focal(key, dimensions[key]);
     dimensions[key] = { width: 560, height: 470 };
     const select = window.document.querySelector('#cmp-' + key + '-select');
-    select.value = 'v7-calico'; select.dispatchEvent(new window.Event('change'));
+    select.value = key === 'a' ? 'v9-human' : 'v8'; select.dispatchEvent(new window.Event('change'));
     await new Promise(resolve => setImmediate(resolve));
     for (const side of ['a', 'b']) { expect(view(side).scale).toBe(4); expectFocal(side, dimensions[side], point); }
   }, GAIA_REVIEW_DOM_TIMEOUT_MS);

@@ -1,6 +1,5 @@
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -248,45 +247,22 @@ describe('Gaia Shape Review - Path Utilities & Detector (Phase 1)', () => {
   });
 
   describe('Ordered A/B alignment and v8#124 deletion shift', () => {
-    test('deletion shift: proves v8#124 deletion shift using v8 and v9 SVG fixtures', () => {
-      const v8Path = path.join(__dirname, '../tools/gaia-shape-review/versions/v8-round-8.svg');
-      const v9Path = path.join(__dirname, '../tools/gaia-shape-review/versions/v9-human-cleanup.svg');
-
-      const v8Content = fs.readFileSync(v8Path, 'utf8');
-      const v9Content = fs.readFileSync(v9Path, 'utf8');
-
-      const shapes8 = extractSvgPaths(v8Content);
-      const shapes9 = extractSvgPaths(v9Content);
-
-      expect(shapes8).toHaveLength(153);
-      expect(shapes9).toHaveLength(152);
-
-      const alignment = alignShapes(shapes8, shapes9);
-
-      // Total matched elements should equal 152
+    test('synthetic deletion preserves ordered mapping and shifts later indices', () => {
+      const paths = Array.from({ length: 153 }, (_, index) =>
+        `<path fill="#${index.toString(16).padStart(6, '0')}" d="M${index} 0 L${index} 1"/>`);
+      const svg = entries => `<svg xmlns="http://www.w3.org/2000/svg">${entries.join('')}</svg>`;
+      const shapesA = extractSvgPaths(svg(paths));
+      const shapesB = extractSvgPaths(svg(paths.filter((_, index) => index !== 124)));
+      const alignment = alignShapes(shapesA, shapesB);
+      expect(shapesA).toHaveLength(153);
+      expect(shapesB).toHaveLength(152);
       expect(alignment.aligned).toHaveLength(152);
-
-      // Exactly one deleted shape in A at true index 124
       expect(alignment.unmatchedA).toHaveLength(1);
       expect(alignment.unmatchedA[0].aIndex).toBe(124);
-      expect(alignment.unmatchedA[0].signature).toBe('#9cbc95|translate(518,412)');
-
-      // No added shapes in B
       expect(alignment.unmatchedB).toHaveLength(0);
-
-      // Verify 1:1 identity for 0..123
-      for (let idx = 0; idx < 124; idx++) {
-        expect(alignment.aligned[idx].aIndex).toBe(idx);
-        expect(alignment.aligned[idx].bIndex).toBe(idx);
-      }
-
-      // Verify index shift for 124..151: v8[idx + 1] matches v9[idx]
-      expect(alignment.aligned[124].aIndex).toBe(125);
-      expect(alignment.aligned[124].bIndex).toBe(124);
-
-      for (let idx = 124; idx < 152; idx++) {
-        expect(alignment.aligned[idx].aIndex).toBe(idx + 1);
-        expect(alignment.aligned[idx].bIndex).toBe(idx);
+      for (let index = 0; index < 152; index++) {
+        expect(alignment.aligned[index].aIndex).toBe(index < 124 ? index : index + 1);
+        expect(alignment.aligned[index].bIndex).toBe(index);
       }
     });
 
@@ -518,51 +494,17 @@ describe('Gaia Shape Review - Path Utilities & Detector (Phase 1)', () => {
     });
   });
 
-  describe('Shape review version manifest integrity', () => {
-    test('verifies every version file matches declared bytes, SHA-256, and path count', () => {
-      const manifestPath = path.join(__dirname, '../tools/gaia-shape-review/versions/manifest.json');
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      const versionsDir = path.dirname(manifestPath);
-
-      expect(manifest.versions.length).toBeGreaterThan(0);
-      for (const entry of manifest.versions) {
-        const filePath = path.join(versionsDir, entry.file);
-        expect(fs.existsSync(filePath)).toBe(true);
-
-        const content = fs.readFileSync(filePath);
-        expect(content.length).toBe(entry.bytes);
-
-        const sha = crypto.createHash('sha256').update(content).digest('hex');
-        expect(sha).toBe(entry.sha256);
-
-        const paths = (content.toString('utf8').match(/<path\b/gi) || []).length;
-        expect(paths).toBe(entry.paths);
-      }
-    });
-
-    test('pins byte-exact historical canonical snapshot families', () => {
-      const snapshots = {
-        v6: {
-          paths: 155,
-          full: [56919, 'b44c8b5f32b147cc3633872c10dde2638fc6f89d335e5af0c7ba02ac3d6983ae'],
-          compact: [56927, 'bbb541f97f3e22d3562e885f6758adb866259b708a14967e0e818df6a5f4e2fa'],
-          micro: [56925, '33d1c63e5dff3fca9d2dc77d8999a88864854ae48a22d0c02ebd22b198007650'],
-        },
-        calico: {
-          paths: 153,
-          full: [56449, 'ae76aa430f299e52f463d964f7d87db9637eb92f88aa20ccf24317b6c88b4fa0'],
-          compact: [56457, '4e019e2f7cf351a586812cc9cb396269d5657ba23f73247f17478d2dd941c75e'],
-          micro: [56455, 'af35af3c744ce664681d725164f6701e4e126eb93628e43cbce149839be195a6'],
-        },
-      };
-      for (const [family, contract] of Object.entries(snapshots)) {
-        for (const variant of ['full', 'compact', 'micro']) {
-          const bytes = fs.readFileSync(path.join(__dirname, `../brand/snapshots/${family}/${variant}.svg`));
-          expect(bytes.length).toBe(contract[variant][0]);
-          expect(crypto.createHash('sha256').update(bytes).digest('hex')).toBe(contract[variant][1]);
-          expect((bytes.toString('utf8').match(/<path\b/gi) || []).length).toBe(contract.paths);
-        }
-      }
+  describe('Canonical shape review fallback', () => {
+    test('canonical sources exist with matching nonzero path counts and fallback', () => {
+      const counts = ['full', 'compact', 'micro'].map(variant => {
+        const file = path.join(__dirname, `../brand/gaia/${variant}.svg`);
+        expect(fs.existsSync(file)).toBe(true);
+        return extractSvgPaths(fs.readFileSync(file, 'utf8')).length;
+      });
+      expect(counts[0]).toBeGreaterThan(0);
+      expect(counts).toEqual([counts[0], counts[0], counts[0]]);
+      const app = fs.readFileSync(path.join(__dirname, '../tools/gaia-shape-review/app.js'), 'utf8');
+      expect(app).toContain("const SOURCE = '../../brand/gaia/full.svg';");
     });
   });
 });

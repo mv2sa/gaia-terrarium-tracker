@@ -19,8 +19,9 @@ generated derivatives (`public/assets/brand/gaia-{full,compact,micro}.svg`,
 `lib/generated/gaia-inline-mark.js`, `public/html/02-body-loading-splash.html`, `public/favicon.svg`,
 `public/favicon-16x16.png`, `public/favicon-32x32.png`, `public/favicon.ico`, plus generated
 `public/index.html`) in PR #963 (merge `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`). The prior 152-path
-`new.svg` canonical family is preserved byte-exact in `brand/snapshots/new-v1/` with its restoration
-pins documented in `brand/snapshots/new-v1/README.md` and verified by `tests/build-brand-assets.test.js`.
+`new.svg` canonical family is preserved byte-exact in the private archive at `brand/snapshots/new-v1/`
+with its restoration pins documented in `brand/snapshots/new-v1/README.md` and historically verified
+by `tests/build-brand-assets.test.js`.
 
 Release **3.16.0** was reserved dry-run-first in PR #964 (merge `e2393b800fab48b5f29bb0cec3896068a6560d6b`)
 for source revision `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78` after both PR #963 and PR #964 passed
@@ -986,7 +987,7 @@ Structure, lint, Python/vision, and independent review evidence complete the mil
   `573cf08829a1798af9f0a74fd77aedfe1634295037f37d7c732732d627d8af9c`, 32px
   `b56671a461c6fa4c5ac311afac878b926c9a20373e91e32295ef9b30ebc18254`, and ICO
   `7e93a09b7edbb3c9fcf8bfeca895a01b3a1a528493c44c38877c0fe51f8249ad`. The previous human v9
-  source family remains byte-exact in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md).
+  source family remains byte-exact in `brand/snapshots/human-v9/` in the private archive.
   Brand generation, HTML generation, `npm run build:frontend`, and 58 focused tests across three
   suites passed locally; docs-size and project-doc checks also pass. On this date the owner explicitly
   authorized full implementation, review, necessary PRs/merges, immutable publication, and app-only

@@ -40,7 +40,7 @@ const BABYLON_SOURCE_DESCENDANT = freezeTree({
     "lib/resident-care-backup.js": "35d6f490dd3729a4d347deddf04aaa1a0259c8ce8af74cd277f9df4b5e59b376",
     "lib/backup-export.js": "fd0b573e74da71ef2bebfc407355ac3a69419427fdfc41ffca691bd765dc8ad1",
     "lib/backup-selective-baseline-capture.js": "6dbe36ab40d241913648b64fc4f4673858eb3834d71078f1772eae764af31441",
-    "scripts/migrate-environment-events.js": "36955ff47b6250d78540a39df31fb78a171619cdc13eac3f63c305bee9178f03",
+    "scripts/migrate-environment-events.js": "4b2151ddd0a2d01af604378309e005ae918fd46fb7744a12e8b616ec646d7a7b",
     "tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract.js": "03b5e48555eb36cf21840b483e0c5720fd94974eb0fb6eb350730223e4279a5b",
     "tools/blue-whale/bw-c20-durable-admission/pilot-file-observation-birth.js": "82f49f7bba20ee9ddc2bd95cfdfbcf067e7602f658619398b1385c2f4d8eb347",
     "tools/blue-whale/bw-c20-durable-admission/pilot-component-bootstrap-birth.js": "a67b2bbb7f6acde0fb31732772c9f3a6b4769723445d9e01b98d7e46976263ea"

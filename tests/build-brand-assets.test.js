@@ -11,16 +11,6 @@ const {
 
 const repoRoot = path.resolve(__dirname, '..');
 const source = kind => fs.readFileSync(path.join(repoRoot, CANONICAL_FILES[kind]));
-const HUMAN_V9_SNAPSHOT = Object.freeze({
-  full: Object.freeze({ bytes: 58028, sha256: '741651d79c99038d63a24fff8edb05a543d0b044b74c0c7be9619c8d147a70e7', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  compact: Object.freeze({ bytes: 58036, sha256: '4903be85ec985149e013ee789819c1b50b3b5e2ed6220d94d03314945a800ac1', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  micro: Object.freeze({ bytes: 58034, sha256: 'c2bcd6341d673a391dcd13d5f6afafe932a11840e1efeaaf1a808b804847387e', colors: 8, viewBox: '0 0 1024 1024', paths: 152 })
-});
-const NEW_V1_SNAPSHOT = Object.freeze({
-  full: Object.freeze({ bytes: 51964, sha256: 'ff8ebb9123b2c60851a6b6bfe16a43a86d4bc3bd17fbf950cb07f537fbf4c666', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  compact: Object.freeze({ bytes: 51972, sha256: '95ffebcc23be5f928396fdea69d6da1d3e3ebc5e29f3c8a81e1f80655606031b', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  micro: Object.freeze({ bytes: 51970, sha256: 'f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48', colors: 8, viewBox: '0 0 1024 1024', paths: 152 })
-});
 function fixtureRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-brand-assets-'));
   for (const file of Object.values(CANONICAL_FILES)) { const target = path.join(root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(repoRoot, file), target); }
@@ -32,17 +22,6 @@ describe('Gaia brand asset generator', () => {
   test('freezes all three canonical hashes, geometry, viewBox, colors, and path count', () => {
     const geometries = Object.keys(CANONICAL_FILES).map(kind => { const bytes = source(kind); expect(svgMetrics(bytes)).toEqual(EXPECTED_CANONICAL[kind]); return normalizedGeometry(bytes); });
     expect(new Set(geometries).size).toBe(1);
-  });
-
-  test('preserves the superseded human v9 and new v1 source families as byte-frozen restoration inputs', () => {
-    for (const [kind, expected] of Object.entries(HUMAN_V9_SNAPSHOT)) {
-      const bytes = fs.readFileSync(path.join(repoRoot, 'brand/snapshots/human-v9', `${kind}.svg`));
-      expect(svgMetrics(bytes)).toEqual(expected);
-    }
-    for (const [kind, expected] of Object.entries(NEW_V1_SNAPSHOT)) {
-      const bytes = fs.readFileSync(path.join(repoRoot, 'brand/snapshots/new-v1', `${kind}.svg`));
-      expect(svgMetrics(bytes)).toEqual(expected);
-    }
   });
 
   test('keeps editor and RDF metadata out of canonical sources and inline splash markup', () => {

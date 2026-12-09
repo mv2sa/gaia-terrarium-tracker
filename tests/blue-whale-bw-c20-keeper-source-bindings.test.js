@@ -37,7 +37,7 @@ const STREAM_RELATIVE = CURRENT_INVENTORY_FIXTURE.approvedDescendant.relativePat
 const STREAM_CONTRACT_FIELD = category => `${category}ContractDigest`;
 const sha256Bytes = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const sha256Json = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const C09_BASELINE_COMMIT = C09_AUTH_DESCENDANT.reviewScope.baselineCommit;
+const C09_BASELINE_COMMIT = 'e8ed373241c1082fad9aa9b93fcc48e7d52d0cdf';
 const C09_BASELINE_BYTES_CACHE = new Map();
 const HISTORICAL_C07_AUTH_BYTES = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
   C07_AUTH_DESCENDANT.reviewScope.currentGitBlob], {
@@ -79,7 +79,7 @@ function readFrozenBytes(relative, expected) {
     return current;
   }
 
-  const historical = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show', `${FROZEN_E590.historicalCommit}:${repoRelative}`], {
+  const historical = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show', `6abf11e2cb14c78638c7ee71af16d1084847098e:${repoRelative}`], {
     cwd: REPO_ROOT, encoding: null, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
   });
   if (!matches(historical)) throw new Error(`Historical Git blob does not match frozen bytes for ${repoRelative}`);
@@ -235,8 +235,8 @@ describe('BW-C20 retained Keeper source bindings canary verification', () => {
   });
 
   test('9152 and 8614 UI overlays retain their reviewed historical seven-field transition on e590 inventories', () => {
-    const historical9152 = reviewedRevisionSourceBytes('9152f2692a90eaa13186067bdc47504f748ba0cc', HISTORICAL_9152_SOURCE_HASHES);
-    const previous8614 = reviewedRevisionSourceBytes('8614c0b0c3c653dba3f6e95b94b30a084615dae6', PREVIOUS_8614_SOURCE_HASHES);
+    const historical9152 = reviewedRevisionSourceBytes('e7488c5b6985f554419e4c3d691aa083def49ae8', HISTORICAL_9152_SOURCE_HASHES);
+    const previous8614 = reviewedRevisionSourceBytes('8752f510622889ddec7e2f0fe0fdfae3d83b9022', PREVIOUS_8614_SOURCE_HASHES);
     const readWith = sourceBytes => relative => sourceBytes.get(path.resolve(REPO_ROOT, inventoryPathToRepoRelative(relative))) ||
       readFrozenContractBytes(relative);
     const changedFrom8614 = [];
@@ -300,8 +300,8 @@ describe('BW-C20 retained Keeper source bindings canary verification', () => {
     expect(C09_AUTH_DESCENDANT.unaffectedSelections).toEqual(C09_AUTH_SOURCE_DESCENDANT.unaffectedSelections);
 
     const c07Source = C07_AUTH_DESCENDANT.reviewScope;
-    const preC07AuthBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show',
-      `${c07Source.baselineCommit}:${c07Source.baselineFile}`], {
+    const preC07AuthBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+      c07Source.baselineGitBlob], {
       cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     });
     const c07AuthBytes = HISTORICAL_C07_AUTH_BYTES;
@@ -601,7 +601,7 @@ describe('current unreviewed Keeper integration is not a new C20 source descenda
       sourceContractInventory(Object.fromEntries(flags.map(flag => [flag, true])))).flat())
       .map(inventoryPathToRepoRelative));
     const changed = execFileSync('/usr/bin/git', ['diff', '--name-only',
-      'b455b2adeb52d40c19c7d5516b193e2144fd1775', '712d4ec6a2fe1c7d55bffc9f397a5b9d4a27d390', '--'], {
+      'c68b61eca132fa64702ffa6da61544178a43a4cd', 'd2009f4eea284bab61bbb37b7db545b7712ef5a7', '--'], {
       cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
     }).trim().split('\n').filter(file => inventory.has(file)).sort();
