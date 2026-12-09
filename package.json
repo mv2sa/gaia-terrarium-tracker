@@ -102,7 +102,7 @@
     "better-sqlite3": "12.11.1",
     "chart.js": "4.5.1",
     "cors": "^2.8.5",
-    "express": "^4.19.2",
+    "express": "^4.22.3",
     "jsonc-parser": "^3.3.1",
     "multer": "^2.5.0",
     "node-cron": "^3.0.3",
