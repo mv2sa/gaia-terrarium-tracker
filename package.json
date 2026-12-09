@@ -134,7 +134,7 @@
     "jsdom": "^26.1.0",
     "knip": "^6.25.0",
     "lightningcss": "1.33.0",
-    "markdownlint-cli2": "^0.23.0",
+    "markdownlint-cli2": "^0.24.2",
     "stylelint": "^17.14.0",
     "stylelint-config-recommended": "^18.0.0",
     "supertest": "^7.2.2",
