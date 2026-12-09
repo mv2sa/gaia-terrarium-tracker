@@ -7,6 +7,7 @@ const { hookEnvironment } = require('./hook-environment');
 const { connectSupervision, bridgeFromEnvironment } = require('./delivery-supervision');
 const { validateAdminSelection, verifyAdminEvidence } = require('../delivery/source-acceptance');
 const { RELEASE_RESERVATION_V2_CLASS } = require('../delivery/admin-change-policy');
+const { resolveExactTrackingBase, resolveInitialPushContext } = require('./initial-comparison-base');
 
 function parseUpdates(input) {
   const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
@@ -43,7 +44,13 @@ function outgoingTree(updates, { cwd, execImpl }) {
 // missing origin/master, unrelated histories and ambiguous merge-bases all fail closed.
 function pushContexts(commits, { cwd, execImpl }) {
   const git = args => execImpl('git', args, { cwd, encoding: 'utf8' }).trim();
-  const comparisonBase = git(['rev-parse', '--verify', 'origin/master^{commit}']);
+  const initial = resolveInitialPushContext({ cwd, commits, gitImpl: (_cwd, args) => git(args) });
+  if (initial) return initial;
+  if (commits.some(({ remoteRef, remoteOid }) => remoteRef === 'refs/heads/master' && /^0+$/.test(remoteOid))) {
+    throw new Error('Refusing empty-target master creation while local refs/remotes/origin/master already exists.');
+  }
+  const comparisonBase = resolveExactTrackingBase(cwd, (_cwd, args) => git(args));
+  if (!comparisonBase) throw new Error('Cannot resolve refs/remotes/origin/master comparison base');
   return commits.map(({ commit, remoteOid, remoteRef }) => {
     const base = /^0+$/.test(remoteOid)
       ? git(['merge-base', '--all', comparisonBase, commit])
@@ -51,6 +58,14 @@ function pushContexts(commits, { cwd, execImpl }) {
     if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)) throw new Error('Cannot resolve a unique outgoing comparison base');
     return { commit, base, comparisonBase, remoteRef };
   });
+}
+
+function assertComparisonBinding(candidate, contexts) {
+  if ((candidate.comparisonBaseBinding || contexts.some(context => context.comparisonBaseBinding)) &&
+      contexts.some(context => context.comparisonBase !== candidate.comparisonBase ||
+        JSON.stringify(context.comparisonBaseBinding || null) !== JSON.stringify(candidate.comparisonBaseBinding || null))) {
+    throw new Error('Outgoing comparison-base binding does not match captured candidate.');
+  }
 }
 
 // Lazy imports keep deletion-only pushes independent of the product gate and permit focused
@@ -91,6 +106,7 @@ async function runPrePush({
   if (acceptanceSelection) {
     if (commits.length !== 1) throw new Error('Administrative evidence requires exactly one outgoing commit.');
     const candidate = captureCandidateImpl({ cwd });
+    if (candidate?.comparisonBaseBinding) throw new Error('Administrative evidence is not permitted in initial migration mode.');
     if (signal?.aborted) throw new Error('Pre-push interrupted.');
     if (!candidate || candidate.head !== commits[0].commit || candidate.candidateTree !== tree ||
         !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.comparisonBase || '')) {
@@ -101,6 +117,7 @@ async function runPrePush({
         throw new Error('Administrative outgoing candidate changed.');
       }
       const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+      assertComparisonBinding(fresh, contexts);
       if (contexts.length !== 1 || contexts[0].commit !== fresh.head ||
           contexts[0].comparisonBase !== fresh.comparisonBase || contexts[0].base !== fresh.comparisonBase) {
         throw new Error('Administrative outgoing context does not match the captured comparison base.');
@@ -129,6 +146,7 @@ async function runPrePush({
         throw new Error('Outgoing tree does not match the index and working candidate; no stash or checkout is performed');
       }
       const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+      assertComparisonBinding(candidate, contexts);
       const context = await contextChecksImpl({ cwd, contexts });
       if (signal?.aborted) throw new Error('Pre-push interrupted.');
       if (!context || context.ok !== true) throw new Error('Fresh context checks did not pass');
@@ -152,6 +170,7 @@ async function runPrePush({
     throw new Error('Outgoing tree does not match the index and working candidate; no stash or checkout is performed');
   }
   const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+  assertComparisonBinding(candidate, contexts);
   const context = await contextChecksImpl({ cwd, contexts });
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (!context || context.ok !== true) throw new Error('Fresh context checks did not pass');

@@ -151,7 +151,8 @@ async function executeCandidateRun(ctx) {
   if (controller.signal.aborted || endedAt < startedAt || endedAt - startedAt > 86400000) throw new Error('Full gate interrupted or clock changed.');
   const { fingerprint, candidateTree, sourceDigest, policyDigest, dependencyDigest, toolchainDigest, environmentDigest, comparisonBase } = candidate;
   store.publish({ version: 1, status: 'passed', runId, fingerprint, candidateTree, sourceDigest, policyDigest,
-    dependencyDigest, toolchainDigest, environmentDigest, comparisonBase, startedAt, endedAt, bootId: boot, commands: passList });
+    dependencyDigest, toolchainDigest, environmentDigest, comparisonBase, startedAt, endedAt, bootId: boot, commands: passList,
+    ...(candidate.comparisonBaseBinding ? { comparisonBaseBinding: candidate.comparisonBaseBinding } : {}) });
   store.recordRun?.({
     version: 1,
     runId,

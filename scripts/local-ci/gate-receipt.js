@@ -180,6 +180,7 @@ function reusableReceipt(receipt, candidate, { now, boot, commands }) {
     Number.isSafeInteger(now) && now >= 0 && Number.isSafeInteger(receipt.startedAt) && receipt.startedAt >= 0 &&
     Number.isSafeInteger(receipt.endedAt) && receipt.endedAt >= 0 && receipt.startedAt <= receipt.endedAt && receipt.endedAt <= now &&
     now - receipt.startedAt <= 86400000 && IDENTITIES.every(key => typeof candidate[key] === 'string' && candidate[key].length > 0 && receipt[key] === candidate[key]) &&
+    JSON.stringify(receipt.comparisonBaseBinding || null) === JSON.stringify(candidate.comparisonBaseBinding || null) &&
     JSON.stringify(receipt.commands) === JSON.stringify(commands.map(id => ({ id, status: 'pass' })));
 }
 

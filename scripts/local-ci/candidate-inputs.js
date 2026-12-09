@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { resolveGateToolset } = require('./toolchain-inputs');
 const { createCandidateCaptureMetrics } = require('./capture-metrics');
+const { resolveComparisonBase } = require('./initial-comparison-base');
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const SCRATCH_POLICY_ID = 'private-per-run-v1';
@@ -90,7 +91,7 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
     source = sourceIdentity(cwd, captureMetrics.sourceReader('sourceBefore'), observe);
     captureMetrics.recordSourceSnapshot('sourceBefore', source.sourceDigest);
     head = read(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-    comparisonBase = readComparisonBase();
+    comparisonBase = readComparisonBase({ head, candidateTree: source.candidateTree });
   });
   const tools = captureMetrics.measure('toolset', () => {
     // Compatibility for hook unit-test callbacks only. There is no CLI/env seam
@@ -114,7 +115,7 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
         throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
       }
       finalHead = read(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-      finalComparisonBase = readComparisonBase();
+      finalComparisonBase = readComparisonBase({ head: finalHead, candidateTree: finalSource.candidateTree });
     } catch (error) {
       if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
       throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
@@ -122,7 +123,7 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
     if (finalSource.candidateTree !== source.candidateTree ||
         finalSource.sourceDigest !== source.sourceDigest ||
         finalHead !== head ||
-        finalComparisonBase !== comparisonBase) {
+        JSON.stringify(finalComparisonBase) !== JSON.stringify(comparisonBase)) {
       throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
     }
   });
@@ -136,9 +137,10 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
     throw new Error('Gate toolchain and dependency identities are required.');
   }
   const policyEntries = finalSource.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
-  const result = { ...finalSource, comparisonBase: finalComparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
+  const result = { ...finalSource, comparisonBase: finalComparisonBase.comparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
     dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment,
       scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID })) };
+  if (finalComparisonBase.binding) result.comparisonBaseBinding = finalComparisonBase.binding;
   const ordinary = qualificationSlot === undefined ? null : {
     environmentDigest: result.environmentDigest, fingerprint: digest(JSON.stringify(result))
   };
@@ -152,8 +154,8 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
 }
 
 function captureCandidate(options = {}) {
-  return captureCandidateWith(options, () => git(fs.realpathSync(options.cwd || process.cwd()),
-    ['rev-parse', '--verify', 'origin/master^{commit}']).trim());
+  const cwd = fs.realpathSync(options.cwd || process.cwd());
+  return captureCandidateWith({ ...options, cwd }, identity => resolveComparisonBase({ cwd, ...identity, gitImpl: git }));
 }
 
 // For inert planning only: establish the same fingerprint on a committed, clean tree without
@@ -162,7 +164,7 @@ function observeCommittedCandidate(options = {}) {
   const cwd = fs.realpathSync(options.cwd || process.cwd());
   const read = args => git(cwd, args, { noLazyFetch: true }).trim();
   const candidate = captureCandidateWith({ ...options, cwd },
-    () => read(['rev-parse', '--verify', 'origin/master^{commit}']), true);
+    identity => resolveComparisonBase({ cwd, ...identity, gitImpl: (dir, args) => git(dir, args, { noLazyFetch: true }) }), true);
   // The returned commit and tree must name the same exact Git object, even across a concurrent HEAD change.
   if (read(['rev-parse', '--verify', `${candidate.head}^{tree}`]) !== candidate.candidateTree) {
     throw new Error('Committed candidate identity changed during observation.');
@@ -179,7 +181,7 @@ function captureCandidateAtAcceptedBase(options = {}, context = {}) {
   const cwd = fs.realpathSync(options.cwd || process.cwd());
   return captureCandidateWith({ ...options, cwd }, () => {
     context.observeSharedBase();
-    return context.acceptedBase;
+    return { comparisonBase: context.acceptedBase, binding: null };
   });
 }
 
@@ -191,6 +193,7 @@ function candidateDrift(first, second) {
     dependencyDigest: 'dependencies', toolchainDigest: 'toolchain', environmentDigest: 'environment-policy', comparisonBase: 'comparison-base' };
   if (!first || !second) return ['missing-identity'];
   const changed = Object.entries(fields).filter(([key]) => first[key] !== second[key]).map(([, label]) => label);
+  if (JSON.stringify(first.comparisonBaseBinding || null) !== JSON.stringify(second.comparisonBaseBinding || null)) changed.push('comparison-base-binding');
   if (!changed.length && first.fingerprint !== second.fingerprint) changed.push('aggregate-identity');
   return changed;
 }
