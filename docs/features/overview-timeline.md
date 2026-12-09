@@ -121,7 +121,7 @@ Camera and upload thumbnails share one foundation under the bounded coordination
 Thumbnail failure retains an explicit original-file action; never automatically load the
 full-resolution original as a thumbnail fallback. Originals stay byte-identical through indexing,
 decoding failures and derivative creation. The accepted decoder profile uses existing **Pillow
-12.3.0** in a bounded JPEG-to-JPEG subprocess, not a new sharp dependency: maximum 512-pixel
+13.0.0** in a bounded JPEG-to-JPEG subprocess, not a new sharp dependency: maximum 512-pixel
 output dimensions, JPEG quality 82, 40 million input pixels and 12,000-pixel input dimensions.
 Input caps are 25 MiB for uploads and 50 MiB for camera frames; output is capped at 2 MiB and
 stderr at 4 KiB. CPU soft/hard limits are 6/8 seconds, wall timeout 10 seconds, and address space

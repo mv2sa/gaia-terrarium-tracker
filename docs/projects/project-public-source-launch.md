@@ -1,12 +1,12 @@
 ---
 project: "Public Source Launch"
 description: "Least-intrusive public repository preparation while private development continues."
-status: paused
+status: active
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "PUB-07 empty private target prepared (Actions off, 0 refs) and 7 sensor/test Python requirements pinned with 0 OSV hits."
-next: "Hold until Owner authorizes PUB-08 handoff window, S_final scan/rebuild/43/43 gate, and single private staging push."
-updated: "2026-12-07"
+current: "Pre-PUB-08 cleanup ready after 3.20.0: Pillow==13.0.0 (0 OSV hits) and 8c4ed9aa..657e9dc1 privacy/portability fixes."
+next: "Merge pre-PUB-08 PR (44/44 gate), then run PUB-08 S_final scan, E_final 44/44 gate, and await Owner staging sign-off."
+updated: "2026-12-08"
 ---
 
 # Project Public Source Launch — Execution Tracker
@@ -18,11 +18,13 @@ records the completed offline rehearsal. The [PUB-04 handoff](#pub-04-verificati
 records verified local work and authorization for private delivery after full CI and review. The
 [PUB-04 offline scan/E0](#pub-04-consolidated-offline-scan-and-sanitized-export-e0--2026-12-06),
 [PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07),
-[PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07), and
-[PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07)
-checkpoints record verified offline qualification, resolved sensor requirement pins, and the prepared
-empty private target. Source upload, workflow activation, visibility cutover, private reporting
-activation, and live operations remain held; private development continues.
+[PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07),
+[PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07), and
+[pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08)
+checkpoints record verified offline qualification, resolved Python requirement pins (including
+`Pillow==13.0.0`), the prepared empty private target, and pre-`S_final` privacy/portability hygiene.
+Source upload, workflow activation, visibility cutover, private reporting activation, and live
+operations remain held pending exact-candidate PUB-08/PUB-09 approvals.
 
 ### Historical execution brief — after PUB-02
 
@@ -1573,3 +1575,34 @@ API checks verified:
 
 Issue #1166 remains open and the original source repository remains private. PUB-08 and PUB-09 remain
 held.
+
+## PUB-08 pre-launch Pillow 13.0.0 and portability cleanup — 2026-12-08
+
+Following Owner approval of the end-to-end PUB-08/PUB-09 launch plan (keeping Issue #1181
+contributor governance deferred post-public) and completion of pre-cutover release `3.20.0` on
+private `master` (`657e9dc1`):
+
+- **Vision Pillow security upgrade:** Updated `vision/requirements.txt` from `Pillow==12.3.0` to
+  `Pillow==13.0.0` (and updated the active thumbnail decoder profile note in
+  [`docs/features/overview-timeline.md`](../features/overview-timeline.md)). Read-only OSV PyPI
+  batch verification on 2026-12-08 returned **0 advisories** across `Pillow==13.0.0`, `numpy==2.2.6`,
+  and `opencv-python-headless==4.12.0.88` (clearing all 62 OSV records reported for `12.3.0`).
+  Verified prebuilt `manylinux_2_28` wheels for CPython 3.11 (`x86_64` and `aarch64`) and CPython
+  3.14 (`x86_64`), passed all 554 tests in `vision/tests` inside a disposable CPython `3.11.15` venv
+  with `Pillow==13.0.0`, and verified `scripts/media-thumbnail.py` resizing/EXIF stripping plus
+  `PIL.Image._getexif()` on both CPython `3.11.15` and `3.14.4`.
+- **Delta privacy & portability hygiene (`8c4ed9aa..657e9dc1`):** Replaced literal personal-home and
+  non-example Tailscale hostname strings in `tests/sentry-bootstrap.test.js` and
+  `tests/frontend/sentry-browser.vitest.js` with neutral `/home/user/a` and `*.example.ts.net`
+  fixtures; neutralized private host names in `docs/projects/project-agent-enablement.md`; and
+  switched `tests/blue-whale-bw-c20-manifest-care-source-descendant.test.js` from commit-scoped
+  `git rev-parse` to immutable blob-OID verification (`cat-file -t`) so rewritten commits preserve
+  the exact blob contract without changing `package.json` or `careContractDigest`. Historical
+  pre-cleanup blobs from commits in `8c4ed9aa..657e9dc1` remain scheduled for full sanitation in the
+  PUB-08 `E0_final` recipe alongside the complete Bubblewrap Gitleaks `v8.30.1` scan.
+- **Full-gate count update:** After PR #1200 added `check:vendor-sentry`, the canonical full local
+  gate is **44/44** commands and the PUB-08 `M_final` advisory workflow (`.github/workflows/public-pr.yml`)
+  will cover **26** pure-Node checks.
+
+Issue #1166 stays open; target source upload, workflow activation, public visibility cutover, and
+private archival remain held pending exact-candidate PUB-08/PUB-09 approvals.

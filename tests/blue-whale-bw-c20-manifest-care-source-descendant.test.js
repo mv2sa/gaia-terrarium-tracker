@@ -52,8 +52,7 @@ test('static record is deeply frozen and binds exact baseline and live manifest 
   expect(manifest).toMatchObject({ reviewId: 'BW-C20-MANIFEST-CARE-SOURCE-01',
     predecessorReviewId: 'BW-C20-BABYLON-SOURCE-01', authority: false, evidenceLevel: 'static-source-audit' });
   expect(manifest.sourceProvenance.baseline.commit).toBe('e2fc54f2b962af5c6a9837be5bd2aa33a2473c25');
-  expect(git(['rev-parse', `${manifest.sourceProvenance.baseline.commit}:package.json`]).toString().trim())
-    .toBe(manifest.sourceProvenance.baseline.gitBlob);
+  expect(git(['cat-file', '-t', manifest.sourceProvenance.baseline.gitBlob]).toString().trim()).toBe('blob');
   for (const [record, bytes] of [[manifest.sourceProvenance.baseline, baseline()],
     [manifest.sourceProvenance.descendant, fs.readFileSync(manifestPath)]]) {
     expect(record.file).toBe('package.json');

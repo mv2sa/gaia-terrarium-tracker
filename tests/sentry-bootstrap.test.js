@@ -293,7 +293,7 @@ test('real SDK envelopes scrub error, streamed span and structured log', async (
   expect(itemTypes.has('event')).toBe(true);
   expect(itemTypes.has('span')).toBe(true);
   expect(itemTypes.has('log')).toBe(true);
-  expect(payload).not.toMatch(/100\.64\.1\.2|192\.168\.1\.5|my\.home\.ts\.net|private-cookie|private-agent|\/private\/notes/);
+  expect(payload).not.toMatch(/100\.64\.1\.2|192\.168\.1\.5|my\.example\.ts\.net|private-cookie|private-agent|\/private\/notes/);
   expect(payload).not.toContain(require('os').hostname());
 });
 
