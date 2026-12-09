@@ -4,8 +4,8 @@ description: "Least-intrusive public repository preparation while private develo
 status: active
 availability: "not-applicable"
 availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "PUB-08 staged once privately on mv2sa/gaia-terrarium-tracker (1f729afb, 44/44 gate, 3-pass Gitleaks, dual review)."
-next: "Complete PUB-09 public visibility approval, Private Vulnerability Reporting proof, fork-PR check, and private archive."
+current: "PUB-09 public on mv2sa/gaia-terrarium-tracker (1f729afb): PVR/Secret Scanning/Push Protection on, anon clone & PR #1 26/26 passed."
+next: "Merge PR #1 (SECURITY.md + PUB-09 record) after 44/44 gate, then obtain Owner approval to privately archive original repo."
 updated: "2026-12-09"
 ---
 
@@ -20,13 +20,14 @@ records verified local work and authorization for private delivery after full CI
 [PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07),
 [PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07),
 [PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07), and
-[pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08), and
-[PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09)
+[pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08),
+[PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09), and
+[PUB-09 public cutover](#pub-09-public-visibility-cutover-and-verification--2026-12-09)
 checkpoints record verified offline qualification, `Pillow==13.0.0`, full-graph Bubblewrap scans,
-exact 44/44 local acceptance on `E_final`, and the single private staging upload to
-`mv2sa/gaia-terrarium-tracker`. Public visibility cutover, Private Vulnerability Reporting
-verification, private archive of the original repository, and live operations remain held pending
-exact-candidate PUB-09 approval.
+exact 44/44 local acceptance on `E_final`, the single staging upload, public visibility cutover of
+`mv2sa/gaia-terrarium-tracker`, Private Vulnerability Reporting and Secret Scanning enablement, and
+anonymous clone verification. Private read-only archival of the original repository awaits separate
+Owner approval; live operations and private GHCR packages remain unchanged.
 
 ### Historical execution brief — after PUB-02
 
@@ -1651,3 +1652,42 @@ rights for the two updated synthetic Buzz Playwright baseline PNGs (`19fd10e4…
 
 Repository visibility remains **PRIVATE** and the original repository remains **PRIVATE** and
 unarchived pending explicit PUB-09 go/no-go approval.
+
+## PUB-09 public visibility cutover and verification — 2026-12-09
+
+Following Owner go/no-go approval of the exact PUB-08 packet (`1f729afb`, tree `f3ba2b7e`) and
+passing hosted verification of `.github/workflows/public-pr.yml` on PR #1 (run `48259823011`,
+26/26 pure-Node checks on GitHub-hosted `ubuntu-24.04`, 0 artifacts, 0 unexpected dynamic
+workflows):
+
+- **Public visibility & security lockdown:** Switched `mv2sa/gaia-terrarium-tracker` to `public`
+  (`default_branch: master`, `has_wiki/projects/discussions/pages: false`, 0 secrets/keys/hooks/envs,
+  Actions `sha_pinning_required: true`, `default_workflow_permissions: read`,
+  `can_approve_pull_request_reviews: false`). Immediately enabled GitHub **Private Vulnerability
+  Reporting** (`{"enabled": true}`), **Dependabot vulnerability alerts** (0 alerts), and **Secret
+  Scanning + Push Protection**. Resolved the two Secret Scanning alerts on synthetic redaction
+  unit-test Google API key canaries (`tests/keeper-ai-*.test.js`) as `used_in_tests` (0 open
+  alerts).
+- **Private Vulnerability Reporting verification & `SECURITY.md`:** Confirmed the public
+  unauthenticated Security tab exposes the **Report a vulnerability** intake
+  (`/mv2sa/gaia-terrarium-tracker/security/advisories/new`) while unauthenticated
+  `/security-advisories` returns `[]` (0 public advisories). GitHub's `/security-advisories/reports`
+  endpoint enforces HTTP 403 for owner self-reporting; enablement and public intake availability
+  were verified directly before updating [`SECURITY.md`](../../SECURITY.md).
+- **Anonymous clone & graph integrity:** Fresh credential-free anonymous clone of
+  `https://github.com/mv2sa/gaia-terrarium-tracker.git` passed `git fsck --full --strict` at exact
+  HEAD `1f729afbd4bb694bc69bc42943de1b8887fda021` (tree `f3ba2b7e0ba3f19eff704d00dafe416916e25620`,
+  sole synthetic GPL root `2e1281517bd2a91a64d6c1cc04b54d9657b9098a`, 384 commits), with `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `README.md` verified present.
+- **Single-account CI disposition (Owner approved):** Because GitHub does not permit the sole
+  `mv2sa` account to fork its own repository into the same account, the Owner explicitly recorded a
+  single-account disposition accepting PR #1's verified ephemeral `ubuntu-24.04` `public-pr.yml` run
+  (`48259823011`, `contents: read`, 0 secrets, `sha_pinning_required: true`) plus the closed-schema
+  workflow guard tests in lieu of an external second-account fork PR.
+- **Continuity & preserved holds:** Private old-lineage `delivery release plan` (`verified: true`,
+  index `sha256:91c45b5c…`, amd64 manifest `sha256:cfd63518…`) and `delivery release preview`
+  (`containsRevision: true`, `ledger: reserved-matching`) both passed for pre-cutover release
+  `3.20.0`. Both existing GHCR container packages (legacy and Gaia namespaces) remain
+  **PRIVATE**, live production and Pi sensors remain untouched, Issue #1181 contributor governance
+  stays deferred post-public, and archiving the original private repository awaits separate final
+  Owner approval after PR #1 merges.
