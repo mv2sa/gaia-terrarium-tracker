@@ -19,7 +19,7 @@ records verified local work and authorization for private delivery after full CI
 [PUB-04 offline scan/E0](#pub-04-consolidated-offline-scan-and-sanitized-export-e0--2026-12-06),
 [PUB-05 offline 43/43 qualification](#pub-05-offline-migration-overlay-and-4343-full-gate--2026-12-07),
 [PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07),
-[PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07), and
+[PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07),
 [pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08),
 [PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09), and
 [PUB-09 public cutover](#pub-09-public-visibility-cutover-and-verification--2026-12-09)
@@ -1623,9 +1623,9 @@ rights for the two updated synthetic Buzz Playwright baseline PNGs (`19fd10e4…
   157/157 Bubblewrap batches (`4,740` redacted rows triaged, 0 real credentials, fail-closed build
   gate `admitted`). Dual deterministic builds reproduced identical bare `E0_final`
   `49588fe05da1dac1b371d9f53aaa3a7bdd178341` (tree `32221735fbcb7f10994c8656480d3c75d2a3124f`, sole
-  synthetic GPL root `2e1281517bd2a91a64d6c1cc04b54d9657b9098a`, 380 commits, 170/170 forbidden
-  original OIDs absent even from unreachable storage, `release-ledger.jsonl` byte-identical
-  `ba5f07df…` including `3.20.0`). Pass 2 evaluated 123/123 synthesized replacement payloads/metadata
+  synthetic GPL root `2e1281517bd2a91a64d6c1cc04b54d9657b9098a`, 380 commits, 2,309/2,309 forbidden
+  original OIDs (original commits, trees, and 176 distinct replaced/excluded blobs) absent even from
+  unreachable storage, `release-ledger.jsonl` byte-identical `ba5f07df…` including `3.20.0`). Pass 2 evaluated 123/123 synthesized replacement payloads/metadata
   across 9/9 batches with 0 new findings introduced by sanitation.
 - **Minimal `M_final` overlay & exact `E_final`:** Replayed four public-only migration commits
   producing `E_final` `1f729afbd4bb694bc69bc42943de1b8887fda021` (tree
@@ -1688,6 +1688,6 @@ workflows):
   index `sha256:91c45b5c…`, amd64 manifest `sha256:cfd63518…`) and `delivery release preview`
   (`containsRevision: true`, `ledger: reserved-matching`) both passed for pre-cutover release
   `3.20.0`. Both existing GHCR container packages (legacy and Gaia namespaces) remain
-  **PRIVATE**, live production and Pi sensors remain untouched, Issue #1181 contributor governance
-  stays deferred post-public, and archiving the original private repository awaits separate final
-  Owner approval after PR #1 merges.
+  **PRIVATE**, live production and Pi sensors remain untouched, post-public contributor governance
+  (private tracker item 1181) remains deferred, and archiving the original private repository awaits
+  separate final Owner approval after PR #1 merges.
