@@ -71,8 +71,8 @@ describe('Arcadia demo resident notes', () => {
     const editedItem = godofredoView.items.find(item => item.revisions && item.revisions.length > 1);
     expect(editedItem).toBeDefined();
     expect(editedItem.revisions).toHaveLength(2);
-    expect(editedItem.revisions[0].note).toBe('Active near the feeding ledge; prepared diet refreshed.');
-    expect(editedItem.revisions[1].note).toBe('Active near the upper cork branch; prepared diet refreshed and feeding ledge wiped down.');
+    expect(editedItem.revisions[0].note).toBe('Active near the feeding ledge; insect feeders offered.');
+    expect(editedItem.revisions[1].note).toBe('Active near the upper cork branch; insect feeders offered and feeding ledge wiped down.');
     expect(editedItem.note).toBe(editedItem.revisions[1].note);
     expect(editedItem.revisions[0].revision_id).toBe(editedItem.note_id);
     expect(editedItem.revision_id).toBe(editedItem.revisions[1].revision_id);
@@ -276,7 +276,7 @@ describe('Arcadia demo resident notes', () => {
     expect(editedTimelineItem).toBeDefined();
     expect(editedTimelineItem.resident.name).toBe('Godofredo');
     expect(editedTimelineItem.resident.archived).toBe(false);
-    expect(editedTimelineItem.note).toBe('Active near the upper cork branch; prepared diet refreshed and feeding ledge wiped down.');
+    expect(editedTimelineItem.note).toBe('Active near the upper cork branch; insect feeders offered and feeding ledge wiped down.');
   });
 
   test('scenario-ids deterministicUuid, residentNoteId and residentNoteRevisionId behave deterministically', () => {

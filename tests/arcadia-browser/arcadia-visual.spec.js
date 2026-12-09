@@ -113,6 +113,8 @@ async function captureViewport(page, target, snapshotName, { pinBelowHeader = fa
    // en-US, America/Los_Angeles. Trends retain their canonical CI images.
    // #1027 additionally approves all six desktop/mobile captures for the larger responsive
    // header and its below-header positioning only; chart/data content and tolerances stay unchanged.
+   // 2026-12-09 owner-authorized Cloud Forest real-media & Abronia graminea refresh updates
+   // arcadia-{observation,trends,residents}-{desktop,mobile} for fixed camera media, montane targets, and species copy.
   await expectVisualComparison.soft(page, 'visual:arcadia-browser:dashboard', snapshotName, {
     animations: 'disabled',
     maxDiffPixelRatio: 0.02

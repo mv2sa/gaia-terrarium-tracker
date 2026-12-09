@@ -6,8 +6,8 @@ A local dashboard for one terrarium or many: review camera evidence, follow clim
 keep resident notes and measurements, and generate reports from recorded data.
 Camera and sensor hardware are optional; manual-only use needs no AI provider or credential.
 
-[![Overview showing a synthetic enclosure, probe reading, and illustrated camera frame](docs/assets/product/overview.webp)](docs/assets/product/overview.webp)
-*Overview · synthetic demo data, not a real installation. [More views and capture provenance](docs/assets/product/README.md).*
+[![Overview showing a synthetic enclosure dashboard with owner-contributed Cloud Forest photography](docs/assets/product/overview.webp)](docs/assets/product/overview.webp)
+*Overview · synthetic demo records with real Cloud Forest photography. [More views, Gaia timelapse, and provenance](docs/assets/product/README.md).*
 
 ## Explore the app
 

@@ -14,6 +14,11 @@ const PINS = Object.freeze({
     gitBlob: '4c9ba37c87eb51735aada6755e91974290f1de7b',
     size: 22201,
     sha256: '6a2f9d9c66bf4494095933772d9c8e139b19434acd4328077fdf7fb371cab66a'
+  },
+  'lib/arcadia-contract.json': {
+    gitBlob: 'a8ecf2956060b1e68fcc4d4bcb94ff7af8f23beb',
+    size: 12665,
+    sha256: '67f5a6ee7bf061cf8a9e7a32ee79a28a22e2bc204ba4e0e3fa57aad6dd52e907'
   }
 });
 const ENV = Object.freeze({

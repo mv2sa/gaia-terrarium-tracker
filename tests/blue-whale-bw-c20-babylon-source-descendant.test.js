@@ -38,18 +38,30 @@ const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
 
 test.each(Object.keys(REVIEWED_SELECTION_FLAGS))('current canonical source selects the complete Babylon %s tuple', key => {
-  const bytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+  const pkgBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
     'f08837ba3b946e2ee2a8025032cf235eeedb7b16'], {
     cwd: root, env: GIT_ENV, encoding: null, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']
   });
-  expect(bytes.length).toBe(10166);
-  expect(crypto.createHash('sha256').update(bytes).digest('hex'))
+  expect(pkgBytes.length).toBe(10166);
+  expect(crypto.createHash('sha256').update(pkgBytes).digest('hex'))
     .toBe('aacd85219d2163bae5aacb2bbc1c26945cc3257c33d77fbd8257d48f4e172958');
+  const arcadiaBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
+    'a8ecf2956060b1e68fcc4d4bcb94ff7af8f23beb'], {
+    cwd: root, env: GIT_ENV, encoding: null, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']
+  });
+  expect(arcadiaBytes.length).toBe(12665);
+  expect(crypto.createHash('sha256').update(arcadiaBytes).digest('hex'))
+    .toBe('67f5a6ee7bf061cf8a9e7a32ee79a28a22e2bc204ba4e0e3fa57aad6dd52e907');
+  const historical = new Map([
+    [path.resolve(root, 'package.json'), pkgBytes],
+    [path.resolve(root, 'lib/arcadia-contract.json'), arcadiaBytes]
+  ]);
   const originalRead = fs.readFileSync.bind(fs);
   const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) => {
-    if (typeof target !== 'string' || path.resolve(target) !== path.resolve(root, 'package.json')) return originalRead(target, ...args);
+    const pinned = typeof target === 'string' && historical.get(path.resolve(target));
+    if (!pinned) return originalRead(target, ...args);
     const encoding = typeof args[0] === 'string' ? args[0] : args[0]?.encoding;
-    return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+    return encoding ? pinned.toString(encoding) : Buffer.from(pinned);
   });
   try {
     const options = optionsFor(key);

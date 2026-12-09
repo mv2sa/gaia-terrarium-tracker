@@ -11,6 +11,7 @@ const { MANIFEST_CARE_SOURCE_DESCENDANT: manifest } = require('../tools/blue-wha
 
 const root = path.resolve(__dirname, '..');
 const manifestPath = path.resolve(root, 'package.json');
+const arcadiaContractPath = path.resolve(root, 'lib/arcadia-contract.json');
 const modulePath = '../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-manifest-source-descendant';
 const auditPath = '../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions';
 const optionsFor = key => Object.fromEntries(REVIEWED_SELECTION_FLAGS[key].map(flag => [flag, true]));
@@ -22,6 +23,7 @@ const git = (args, input) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath
   stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
 });
 const baseline = () => git(['cat-file', 'blob', manifest.sourceProvenance.baseline.gitBlob]);
+const arcadiaBaseline = () => git(['cat-file', 'blob', 'a8ecf2956060b1e68fcc4d4bcb94ff7af8f23beb']);
 
 function expectFrozen(value) {
   if (!value || typeof value !== 'object') return;
@@ -30,11 +32,15 @@ function expectFrozen(value) {
 }
 
 function auditWithBytes(key, bytes, audit = auditWriterDispositions) {
+  const historicalArcadia = arcadiaBaseline();
   const originalRead = fs.readFileSync.bind(fs);
   const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) => {
-    if (typeof target !== 'string' || path.resolve(target) !== manifestPath) return originalRead(target, ...args);
+    if (typeof target !== 'string') return originalRead(target, ...args);
+    const resolved = path.resolve(target);
+    const override = resolved === manifestPath ? bytes : resolved === arcadiaContractPath ? historicalArcadia : null;
+    if (!override) return originalRead(target, ...args);
     const encoding = typeof args[0] === 'string' ? args[0] : args[0]?.encoding;
-    return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+    return encoding ? override.toString(encoding) : Buffer.from(override);
   });
   try { return audit({ options: optionsFor(key) }); }
   finally { spy.mockRestore(); }
@@ -74,7 +80,7 @@ test.each(manifest.unaffectedSelections)('live unaffected %s retains Babylon bas
 });
 
 test.each(Object.keys(manifest.affectedSelections))('live affected %s selects manifest and historical bytes select Babylon', key => {
-  expectBasis(auditWriterDispositions({ options: optionsFor(key) }), manifest.reviewId);
+  expectBasis(auditWithBytes(key, fs.readFileSync(manifestPath)), manifest.reviewId);
   expectBasis(auditWithBytes(key, baseline()), babylon.reviewId);
 });
 
@@ -99,7 +105,7 @@ test.each([
     jest.isolateModules(() => {
       jest.doMock(modulePath, () => ({ MANIFEST_CARE_SOURCE_DESCENDANT: replacement }));
       audit = require(auditPath).auditWriterDispositions;
-      const report = audit({ options: optionsFor('v7') });
+      const report = auditWithBytes('v7', fs.readFileSync(manifestPath), audit);
       expect(report.valid).toBe(false);
       expect(report.selection.reviewed).toBe(false);
       expect(report.selection.matchedReviewBasis).toBeNull();

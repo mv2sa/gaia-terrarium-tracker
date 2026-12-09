@@ -1,13 +1,13 @@
 # Demo fixtures
 
 Demo Mode uses the deterministic Project Arcadia scenario. Arcadia is an isolated, rolling,
-synthetic enclosure with a fictional crested gecko named Godofredo.
+synthetic cloud-forest enclosure with a fictional Mexican alligator lizard (*Abronia graminea*) named Godofredo.
 
 ## Guarantees
 
 - Demo terrarium ids use the `demo-` prefix.
 - Fixtures contain no real animal records.
-- Media is committed synthetic artwork with hashes and provenance; no real photos are used.
+- Media is owner-authorized, metadata-stripped Cloud Forest photography and timelapse footage (`GPL-3.0-or-later`) with pinned hashes and provenance; no unredacted private photos are used.
 - Fixtures contain no live Pi data.
 - Fixtures contain no live AI output.
 - Fixture image references use `demo://assets/<id>` and resolve only through the committed asset manifest.

@@ -53,9 +53,11 @@ describe('provider-free Arcadia scenario API', () => {
     for (const row of [...entries, ...scenario.uploads]) expect(ids).toContain(row.asset_id);
     for (const asset of scenario.assets) {
       for (const key of contract.provenance.required_asset_fields) expect(asset).toHaveProperty(key);
-      expect(asset.synthetic).toBe(true);
+      expect(asset.owner_authorized).toBe(true);
+      expect(asset.metadata_stripped).toBe(true);
     }
-    expect(scenario.provenance).toMatchObject({ demo: true, fixture_version: 3, contains_real_photos: false,
+    expect(scenario.provenance).toMatchObject({ demo: true, fixture_version: 3, contains_real_photos: true,
+      contains_unredacted_private_photos: false,
       contains_real_animal_records: false, contains_live_pi_data: false, contains_live_ai_output: false });
     expect(scenario.source_ledger.map(fact => fact.id)).toEqual(SPECIES_FACTS.map(fact => fact.id));
     expect(scenario.source_ledger.every(fact => fact.hedge_level === 'general_reference')).toBe(true);
