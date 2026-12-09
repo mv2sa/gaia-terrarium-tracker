@@ -15,7 +15,9 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const ERROR_COPY = Object.freeze({
   BACKUP_KEY_CONFIRM_RATE_LIMITED: 'Too many recent Owner confirmations. Wait before trying again; no key action was started.',
   BACKUP_KEY_CONFIRM_UNAVAILABLE: 'Password confirmation is unavailable. Sign in again or ask the administrator to review Local Auth.',
+  BACKUP_KEY_CONFIRMATION_FAILED: 'Owner password confirmation failed. Check your password and try again; no key action was started.',
   BACKUP_KEY_DISABLED: 'Managed backup keys are disabled on this installation. Plain selective backups remain available.',
+  BACKUP_KEY_MANAGEMENT_DISABLED: 'Managed backup keys are disabled on this installation. Plain selective backups remain available.',
   BACKUP_KEY_NOT_CONFIGURED: 'Managed backup keys are not configured. Ask the administrator to review installation configuration.',
   BACKUP_KEY_NOT_INITIALIZED: 'Protected key storage is not initialized. Refresh status before choosing an action.',
   BACKUP_KEY_ARTIFACT_UNAVAILABLE: 'The published recovery file is unavailable and was not regenerated. Refresh status and ask the maintainer to review it.',
@@ -169,7 +171,12 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || busy || loading || Boolean(pending));
   const restoreAllowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || ports.isRecoveryAllowed());
   const authorityVerified = () => ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx);
-  const canConfirm = action => action.kind === 'restore' ? restoreAllowed() && authorityVerified() : ports.isExperimentalEnabled();
+  const standaloneRecoveryConfirm = expectedRevision => expectedRevision === 0;
+  const restoreStateAllowed = expectedRevision => status?.state !== 'not-configured'
+    && (status?.state !== 'disabled' || standaloneRecoveryConfirm(expectedRevision));
+  const canConfirm = action => action.kind === 'restore'
+    ? restoreAllowed() && authorityVerified() && restoreStateAllowed(action.request?.expectedRevision)
+    : ports.isExperimentalEnabled();
   const current = requestGeneration => requestGeneration === generation && allowed()
     && scopeIdentity === access.identity();
   const currentRestore = requestGeneration => requestGeneration === generation && restoreAllowed()
@@ -679,7 +686,8 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run }) {
-    if (!restoreAllowed() || !authorityVerified() || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
+    if (!restoreAllowed() || !authorityVerified() || !restoreStateAllowed(expectedRevision)
+        || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
         || !DIGEST.test(sourceSha256 || '') || !['preview', 'apply'].includes(phase)
         || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || pending || busy) {
       return Promise.reject(Object.assign(new Error('Fresh Owner confirmation is unavailable. Re-enter the material and try again.'), { safeCopy: true }));

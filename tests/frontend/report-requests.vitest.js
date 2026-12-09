@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createReportRequests } from '../../public/app/core/report-requests.js';
+import { createReportRequests, isRestoredReadOnlyResponse } from '../../public/app/core/report-requests.js';
 
 function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({ result: true }) }))) {
   const apiPathForTerrarium = vi.fn((url, scopeId) => /[?&]terrarium=/.test(url)
@@ -9,6 +9,32 @@ function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({
 }
 
 describe('core/report-requests', () => {
+  it('keeps restored response metadata out of snapshots and uses GET for read-only compilation', async () => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ status: 'absent' }), {
+      headers: { 'X-Gaia-Restored-Mode': 'read-only' }
+    })));
+    const snapshot = await ports.requestLatestReport({ scopeId: 'custom' });
+    expect(snapshot).toEqual({ status: 'absent' });
+    expect(Object.keys(snapshot)).toEqual(['status']);
+    expect(isRestoredReadOnlyResponse(snapshot)).toBe(true);
+    await ports.requestReadOnlyReport({ scopeId: 'custom', range: { startDate: '2026-01-01', endDate: '2026-01-02' }, sections: { sensors: true }, reportId: 'ignored' });
+    const [url, options] = ports.fetch.mock.calls[1];
+    expect(options.method).toBe('GET');
+    expect(Object.fromEntries(new URL(url, 'http://localhost').searchParams)).toEqual({
+      startDate: '2026-01-01', endDate: '2026-01-02', sensors: 'true', terrarium: 'custom'
+    });
+  });
+
+  it.each([
+    ['POST', 403, 'RESTORED_INSTALLATION_READ_ONLY'],
+    ['GET', 400, 'DATA_REPORT_RANGE_INVALID'],
+    ['GET', 404, 'REPORT_SCOPE_UNAVAILABLE'],
+    ['GET', 500, 'REPORT_VALIDATION_FAILED'],
+    ['GET', 503, 'REPORT_DEMO_UNAVAILABLE']
+  ])('preserves recognized %s %s error codes', async (method, status, code) => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: 'private', code }), { status })));
+    await expect(ports.requestReport({ scopeId: 'custom', readOnly: method === 'GET' })).rejects.toMatchObject({ code });
+  });
   it('reads the selected weekly archive and revision through the scoped report collection', async () => {
     const ports = createPorts();
     const signal = new AbortController().signal;

@@ -26,7 +26,7 @@ describe('explicit managed export and staged restore material', () => {
       }
       if (path.endsWith('/apply') && init.method === 'POST') {
         calls.push({ phase: 'apply', body: JSON.parse(init.body) });
-        return response({ files_written: ['notes/fern/config.json'], archive_scope: 'selective', preview: stagedPreview() });
+        return response({ success: true, job_id: RESTORE_JOB, mode: 'additive', files_written: ['notes/fern/config.json'], archive_scope: 'selective', preview: stagedPreview() });
       }
       return response({});
     });
@@ -312,7 +312,7 @@ describe('explicit managed export and staged restore material', () => {
       }
       if (path.endsWith('/apply') && init.method === 'POST') {
         applied = true; restoreCalls.push({ phase: 'apply', body: JSON.parse(init.body) });
-        return response({ files_written: ['notes/fern/config.json'], archive_scope: 'selective', preview: stagedPreview() });
+        return response({ success: true, job_id: RESTORE_JOB, mode: 'additive', files_written: ['notes/fern/config.json'], archive_scope: 'selective', preview: stagedPreview() });
       }
       return response({});
     });
@@ -388,7 +388,7 @@ describe('explicit managed export and staged restore material', () => {
     const fetch = vi.fn(async (path, init = {}) => {
       if (path === '/api/backup/restore/jobs' && init.method === 'POST') return response(stagedJob());
       if (path.endsWith('/preview')) return response({ ...stagedJob({ status: 'previewed' }), preview: stagedPreview() });
-      if (path.endsWith('/apply')) return response({ files_written: ['notes/fern/config.json'],
+      if (path.endsWith('/apply')) return response({ success: true, job_id: RESTORE_JOB, mode: 'additive', files_written: ['notes/fern/config.json'],
         key_accounting_warning: { code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' } });
       return response({});
     });

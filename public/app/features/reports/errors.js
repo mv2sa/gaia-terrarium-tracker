@@ -4,6 +4,7 @@ const CONTEXT = 'Saved enclosure information could not be read for this report. 
 const SCOPE = 'This enclosure is unavailable for reports. Select a registered enclosure in the header and try again.';
 const ACTIVE = 'A report is already being generated for this enclosure. Wait, then check the saved report.';
 const KNOWN = Object.freeze({
+  RESTORED_INSTALLATION_READ_ONLY: ['This restored installation is read-only. Reports cannot be saved to disk, but you can view and download a historical report instead.', false],
   DATA_REPORT_RANGE_INVALID: ['The server could not use this date range. Review the dates and generate again.', false],
   REPORT_SCOPE_REQUIRED: [SCOPE, false],
   REPORT_SCOPE_UNAVAILABLE: [SCOPE, false],

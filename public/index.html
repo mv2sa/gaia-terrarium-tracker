@@ -1979,7 +1979,30 @@
                     </div>
                   </div>
                  </div>
+                 <section id="backup-media-merge" class="backup-media-merge" data-draft-policy="ignore" aria-labelledby="backup-media-merge-title">
+                   <div class="backup-media-merge-heading">
+                     <div>
+                       <p class="backup-key-eyebrow">Offline CLI review · BW-C14</p>
+                       <h4 id="backup-media-merge-title"><span class="icon ph ph-film-strip" aria-hidden="true"></span> Raw camera media merge review <span class="experimental-badge">Experimental</span></h4>
+                     </div>
+                   </div>
+                   <p class="section-desc">Inspect a verified <code>raw_camera_backup merge-preview</code> JSON report before running any separately authorized offline merge. The browser never runs shell commands or modifies camera folders.</p>
+                   <div class="backup-media-merge-body" data-media-merge-mount></div>
+                 </section>
                 </div>
+                <div id="staged-restore-progress" class="restore-progress" role="status" aria-live="polite" aria-atomic="true" hidden>
+                  <div class="restore-progress-header">
+                    <span id="staged-restore-progress-label" class="restore-progress-label"></span>
+                    <span id="staged-restore-progress-detail" class="restore-progress-detail"></span>
+                  </div>
+                  <progress id="staged-restore-progress-bar" class="restore-progress-bar" max="100" value="0" aria-labelledby="staged-restore-progress-label"></progress>
+                </div>
+                <div id="staged-restore-error-banner" class="restore-error-banner" role="alert" aria-live="assertive" hidden>
+                  <strong id="staged-restore-error-heading" class="restore-error-heading"></strong>
+                  <p id="staged-restore-error-message" class="restore-error-message"></p>
+                  <p id="staged-restore-error-next" class="restore-error-next"></p>
+                </div>
+                <section id="staged-restore-conflicts" class="restore-conflicts-panel" aria-label="Restore conflicts" hidden></section>
                 <pre id="restore-preview-output" class="restore-preview-output" aria-live="polite" tabindex="0">No restore preview run yet.</pre>
                 <p id="restore-key-accounting-warning" class="restore-key-accounting-warning" role="alert" aria-live="assertive" hidden></p>
                 <p id="staged-restore-recovery" class="section-desc" role="status" hidden></p>
@@ -2399,6 +2422,11 @@
             <p id="demo-launcher-status">Arcadia requires Local Auth to be enabled and an authenticated session.</p>
             <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status"><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
           </div>
+          <div id="onboarding-restore-callout" class="onboarding-restore-callout" hidden>
+            <strong>Already have a Gaia backup?</strong>
+            <p>Restore your enclosures, observations, notes, and settings from a portable backup ZIP instead of starting from scratch. You will review the exact archive contents before anything is written.</p>
+            <button type="button" id="btn-open-onboarding-restore" class="btn secondary"><span class="icon ph ph-upload-simple" aria-hidden="true"></span> Restore from backup</button>
+          </div>
         </div>
         <!-- Step 2: Resident -->
         <div class="onboarding-pane" data-pane="2">
@@ -2461,6 +2489,7 @@
           </div>
           <p class="section-desc" id="ob-care-sheet-residentless-note" hidden><span class="icon ph ph-plant" aria-hidden="true"></span> Care sheets are tied to a resident's species. Add a resident in Settings &rarr; Residents &amp; Care to attach one later.</p>
         </div>
+        <div id="onboarding-restore-mount" class="onboarding-restore-pane" hidden></div>
       </div>
       <div class="onboarding-footer">
         <button type="button" id="onboarding-back" class="btn secondary" disabled>Back</button>

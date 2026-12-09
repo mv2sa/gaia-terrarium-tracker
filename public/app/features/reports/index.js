@@ -59,6 +59,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   view.cancel = null;
   view.busy = false;
   const preserve = ['controls', 'tab-exit', 'pagehide'].includes(reason) && view.workspace === workspaceKey(ctx);
+  if (reason === 'unbind' || ctx.state.demoModeActive) view.restoredReadOnly = false;
   if (!preserve) { view.result = null; view.snapshot = null; view.pending = null; view.saveUncertain = false; }
   if (view.pending) view.saveUncertain = true;
   ctx.state.dataReportGenerating = false;

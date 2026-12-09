@@ -80,7 +80,14 @@ status still requires a current live Owner. Managed operations refuse before pro
 effects. Enabled configuration still strictly validates its real providers and never falls back to
 a fake constructor or disabled service. This does not make the production SQLite package optional.
 The legacy raw-passphrase restore path retains its existing Owner checks and does not require C07
-enablement merely because managed-key capabilities are inactive.
+enablement merely because managed-key capabilities are inactive. Similarly, on a default clean
+installation where `BACKUP_KEY_MANAGEMENT_ENABLED` is unset or `0` (`state: "disabled"`), an
+authenticated active Owner may confirm (`POST /api/backup/keys/confirm` with
+`type: "RESTORE_MATERIAL"` and `expectedRevision: 0`) and decrypt using a standalone canonical
+recovery file (`recoveryFile`) via an isolated non-lifecycle confirmation scope with the same
+5-minute TTL, single-use grant, and 40/120 actor/IP rate limits. Managed key lifecycle operations,
+managed exports, `managedKey` restores, and `not-configured` installations remain fail-closed
+without touching `Database`, protected roots, or `fs`.
 
 - `status(req)`, `confirm(req, body)`, `operate(req, body)`, `download(req, body, useBytes)`.
   The service owns authority, strict parsing, exact binding, bounded secret lifetime and errors.

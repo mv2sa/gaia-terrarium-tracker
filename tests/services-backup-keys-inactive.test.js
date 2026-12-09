@@ -2,6 +2,9 @@
 
 const { createBackupKeysService } = require('../lib/services/backup-keys');
 const { makeBackupKeyOwnerFixture, uuid } = require('./helpers/backup-key-owner-fixtures');
+const { makeRecoveryArtifact } = require('./helpers/backup-managed-owner-test-harness');
+const realCrypto = require('node:crypto');
+const { createStandaloneRecoveryConfirmation } = require('../lib/backup-key-owner-confirmation');
 
 const fixtures = [];
 const services = [];
@@ -66,6 +69,74 @@ async function prepareActiveKey(value, req, base = 8200) {
 afterEach(async () => {
   for (const value of services.splice(0)) value.close();
   for (const value of fixtures.splice(0)) await value.close();
+});
+
+test('standalone confirmation refuses new buckets at capacity', () => {
+  const store = createStandaloneRecoveryConfirmation({ crypto: realCrypto, now: () => 1000 });
+  for (let i = 0; i < 1024; i++) {
+    expect(store.admit({ userId: uuid(100_000 + i), sessionId: uuid(200_000 + i), authorityRevision: 0 },
+      `generated-ip-${i}`)).toBe(true);
+  }
+  expect(store.admit({ userId: uuid(300_000), sessionId: uuid(300_001), authorityRevision: 0 },
+    'generated-extra-ip')).toBeNull();
+  store.close();
+});
+
+test('disabled standalone recovery is owner-confirmed, single-use, bounded, and storage-free', async () => {
+  const value = fixture({ enabled: false });
+  const calls = [];
+  const inactive = service(value, { Database: null, crypto: realCrypto, fs: fixedFs(calls) });
+  const req = value.request();
+  const material = realCrypto.randomBytes(32).toString('base64url');
+  const artifact = makeRecoveryArtifact(material);
+  const binding = { jobId: uuid(9901), sha256: 'b'.repeat(64), phase: 'preview' };
+  const action = { opId: uuid(9902), expectedRevision: 0, type: 'RESTORE_MATERIAL',
+    ...binding, sourceSha256: artifact.sha256 };
+  const body = { request: action, password: 'fixture-owner-password' };
+  const grant = await inactive.confirm(req, body);
+  expect(body).not.toHaveProperty('password');
+  req.body = { recoveryFile: artifact.text, keyConfirmation: { request: action, grant: grant.grant } };
+  let retained;
+  await inactive.withRestoreMaterial(req, binding, bytes => {
+    retained = bytes;
+    expect(bytes.toString()).toBe(material);
+    expect(bytes).toHaveLength(43);
+  });
+  expect(retained.every(byte => byte === 0)).toBe(true);
+  expect(req.body).toEqual({});
+  req.body = { recoveryFile: artifact.text, keyConfirmation: { request: action, grant: grant.grant } };
+  await expect(inactive.withRestoreMaterial(req, binding, () => {}))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_CONFIRMATION_REQUIRED');
+  for (const request of [{ ...action, expectedRevision: 1 }, { opId: uuid(9903), expectedRevision: 0, type: 'INITIALIZE' }]) {
+    await expect(inactive.confirm(req, { request, password: 'fixture-owner-password' }))
+      .rejects.toHaveProperty('code', 'BACKUP_KEY_MANAGEMENT_DISABLED');
+  }
+  const absent = service(value, { Database: null, crypto: null });
+  await expect(absent.confirm(req, { request: action, password: 'fixture-owner-password' }))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_MANAGEMENT_DISABLED');
+  req.body = { recoveryFile: artifact.text, keyConfirmation: { request: action, grant: grant.grant } };
+  await expect(absent.withRestoreMaterial(req, binding, () => {}))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_MANAGEMENT_DISABLED');
+  req.body = { recoveryFile: artifact.text, keyConfirmation: { request: {}, grant: grant.grant } };
+  await expect(inactive.withRestoreMaterial(req, binding, () => {}))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_MANAGEMENT_DISABLED');
+  const fresh = service(value, { Database: null, crypto: realCrypto });
+  req.body = { recoveryFile: artifact.text, keyConfirmation: { request: action, grant: grant.grant } };
+  await expect(fresh.withRestoreMaterial(req, binding, () => {}))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_CONFIRMATION_REQUIRED');
+  const denied = value.request({ authDenied: true });
+  await expect(inactive.confirm(denied, { request: action, password: 'fixture-owner-password' }))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_OWNER_REQUIRED');
+  value.state.live = false;
+  await expect(inactive.confirm(req, { request: action, password: 'fixture-owner-password' }))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_OWNER_REQUIRED');
+  value.state.live = true;
+  for (let i = 1; i < 40; i++) {
+    await inactive.confirm(req, { request: action, password: 'fixture-owner-password' });
+  }
+  await expect(inactive.confirm(req, { request: action, password: 'fixture-owner-password' }))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_CONFIRM_RATE_LIMITED');
+  expect(calls).toEqual([]);
 });
 
 test('disabled and not-configured services accept absent inactive providers without touching them', () => {
@@ -188,6 +259,9 @@ test('not-configured operations strip credentials and do not touch inactive prov
   } });
   await expect(inactive.confirm(req, req.body)).rejects.toHaveProperty('code', 'BACKUP_KEY_NOT_CONFIGURED');
   expect(Object.hasOwn(req.body, 'password')).toBe(false);
+  req.body = { recoveryFile: 'invalid', keyConfirmation: { request: {}, grant: 'x' } };
+  await expect(inactive.withRestoreMaterial(req, { jobId: uuid(8150), sha256: 'b'.repeat(64), phase: 'preview' }, () => {}))
+    .rejects.toHaveProperty('code', 'BACKUP_KEY_NOT_CONFIGURED');
   expect(reads).toEqual([]);
   expect(calls).toEqual([]);
 });

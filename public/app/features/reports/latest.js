@@ -1,7 +1,8 @@
 import { validateSnapshot } from './view-model.js';
-import { clearResult, workspaceKey, publishSnapshot, scopeReady, updateReportControls } from './state.js';
+import { clearResult, workspaceKey, publishSnapshot, scopeReady, updateReportControls, isRestoredReadOnly } from './state.js';
 import { checkPendingReport } from './recovery.js';
 import { latestFailureMessage } from './errors.js';
+import { isRestoredReadOnlyResponse } from '../../core/report-requests.js';
 
 export function isLatestReportLoading(ctx) {
   // Keeper waits only for an explicit reload, not passive Reports hydration.
@@ -59,12 +60,19 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
       return false;
     }
     validateSnapshot(snapshot, scopeId, { latest: true });
+    if (!ctx.state.demoModeActive && isRestoredReadOnlyResponse(snapshot)) {
+      view.restoredReadOnly = true;
+      ctx.state.restoredReadOnly = true;
+    } else if (!ctx.state.demoModeActive && ctx.state.restoredReadOnly === 'unknown') {
+      ctx.state.restoredReadOnly = false;
+    }
     if (snapshot.status === 'absent') {
       view.result = null;
       view.snapshot = null;
       view.ports.onReportSnapshot?.();
       clearResult(doc);
-      status.textContent = ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure. Generate one when ready.';
+      status.textContent = isRestoredReadOnly(ctx) ? 'Restored read-only installation: saved reports are not stored here. Select a range and choose View historical report to compile a read-only report.'
+        : ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure. Generate one when ready.';
     } else {
       publishSnapshot(ctx, snapshot);
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
@@ -78,6 +86,10 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
     return true;
   } catch (error) {
     if (!current()) return false;
+    if (!ctx.state.demoModeActive && isRestoredReadOnlyResponse(error)) {
+      view.restoredReadOnly = true;
+      ctx.state.restoredReadOnly = true;
+    }
     status.textContent = latestFailureMessage(error);
     if (view.result) status.textContent += ' The snapshot already shown is still available to download.';
     if (view.saveUncertain) status.textContent += ' The result of the earlier request is still unconfirmed. Any snapshot shown may not be the latest saved report.';

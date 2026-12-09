@@ -1,9 +1,18 @@
 const fs = require('fs');
 const path = require('path');
-const { expect, test, getSmokeNotesDir } = require('./smoke-server-fixture');
+const os = require('os');
+const crypto = require('crypto');
+const { expect, test, getSmokeNotesDir, spawnWorkerServer, stopWorkerServer, isPidAlive } = require('./smoke-server-fixture');
 const { createSmokePage } = require('./trends-loading-helpers');
 const { readZipEntryBuffer, listZipEntries } = require('../../lib/archive-helper');
 const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
+const { createBackupArchiveToFile, snapshotBaselineFiles } = require('../../lib/backup-export');
+const { ENCRYPTION_MODE } = require('../../lib/backup-encrypted-zip');
+const { encodeRecoveryCandidate } = require('../../lib/backup-recovery-artifact');
+const { run: initializeMarker } = require('../../scripts/initialize-source-install-marker');
+const { createBlueWhaleC02aFixture } = require('../helpers/blue-whale-c02a-fixture');
+const { launchServer, stopServer, unusedPort } = require('../helpers/gaia-http-process');
+const Database = require('better-sqlite3');
 
 function seed() {
   const notes = getSmokeNotesDir();
@@ -42,6 +51,206 @@ function seed() {
   const raw = Buffer.from('{"timestamp":"2026-01-01T12:00:00Z","resident_sighted":false}\r\n\r\n{unclassified synthetic row}\r\n');
   fs.writeFileSync(observation, raw);
   return { notes, core, observation, raw };
+}
+
+async function openFirstRunRestore(page) {
+  const overlay = page.locator('#onboarding-overlay');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(overlay).toBeVisible();
+  await expect(page.locator('#onboarding-restore-callout')).toBeVisible();
+  await expect(overlay.locator('.btn.primary:visible')).toHaveCount(1);
+  await expect(overlay.locator('.btn.primary:visible')).toHaveText('Next');
+  await page.locator('#btn-open-onboarding-restore').click();
+  await expect(page.locator('#onboarding-restore-mount')).toBeVisible();
+  await expect(overlay.locator('.btn.primary:visible')).toHaveCount(1);
+  await expect(overlay.locator('.btn.primary:visible')).toHaveText('Preview backup');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function finishFirstRun(page) {
+  await expect(page.locator('[aria-label="Restore completed"]')).toContainText('Restored');
+  await page.locator('#ob-restore-open-dashboard').click();
+  await expect(page.locator('#onboarding-overlay')).toBeHidden();
+  await expect(page.locator('body')).toContainText('Fern enclosure');
+}
+
+function errorCapture(page) {
+  const consoleErrors = [], pageErrors = [];
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  page.on('pageerror', error => pageErrors.push(error.message));
+  return { consoleErrors, pageErrors };
+}
+
+function assertOnlyExpected400(errors) {
+  expect(errors.every(message => /^Failed to load resource: the server responded with a status of 400\b/.test(message))).toBe(true);
+  errors.length = 0;
+}
+
+test('no-auth first run refuses restore', async ({ smokeServer }, info) => {
+  const fixture = seed();
+  fs.writeFileSync(path.join(fixture.notes, 'terrariums.json'), JSON.stringify({ default_terrarium: null, terrariums: [] }));
+  const { page, cleanup } = await createSmokePage(test, info, { viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#onboarding-overlay')).toBeVisible();
+    await expect(page.locator('#onboarding-restore-callout')).toBeHidden();
+  } finally { await cleanup(); }
+});
+
+async function setupOwner(page, baseURL, notes, password) {
+  await page.goto(`${baseURL}/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('#setupToken').fill(fs.readFileSync(path.join(notes, 'setup-token.txt'), 'utf8').trim());
+  await page.locator('#username').fill('C17Owner');
+  await page.locator('#email').fill('c17-owner@example.test');
+  await page.locator('#password').fill(password);
+  await page.locator('#confirmPassword').fill(password);
+  await page.locator('#submit').click();
+  await page.waitForURL(url => url.pathname === '/');
+}
+
+async function rejectCorruptArchive(page, consoleErrors) {
+  await page.locator('#ob-restore-file').setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('not a zip') });
+  await page.locator('#ob-restore-primary').click();
+  await expect(page.locator('#ob-restore-error[data-kind="corrupted-archive"]')).toBeVisible();
+  assertOnlyExpected400(consoleErrors);
+  await page.locator('#ob-restore-cancel').click();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#ob-restore-file')).toBeEnabled();
+}
+
+async function previewEncryptedRecovery(page, consoleErrors, recovery, ownerPassword) {
+  const missingResponse = page.waitForResponse(r => r.url().includes('/preview') && r.request().method() === 'POST');
+  await page.locator('#ob-restore-primary').click();
+  expect((await (await missingResponse).json()).code).toBe('BACKUP_KEY_INVALID_INPUT');
+  await expect(page.locator('#ob-restore-error[data-kind="material-required"]')).toBeVisible();
+  await expect(page.locator('#ob-restore-material')).toHaveClass(/restore-material-highlight/);
+  assertOnlyExpected400(consoleErrors);
+  await page.locator('[name="ob-restore-material-source"][value="passphrase"]').check();
+  await page.locator('#onboarding-restore-passphrase').fill('wrong-passphrase-for-c17-test!');
+  const wrongResponse = page.waitForResponse(r => r.url().includes('/preview') && r.request().method() === 'POST');
+  await page.locator('#ob-restore-primary').click();
+  expect((await (await wrongResponse).json()).code).toBe('RESTORE_AUTHENTICATION_FAILED');
+  await expect(page.locator('#ob-restore-error[data-kind="wrong-key"]')).toContainText(/no backdoor/i);
+  await expect(page.locator('#onboarding-restore-passphrase')).toHaveValue('');
+  assertOnlyExpected400(consoleErrors);
+  await page.locator('[name="ob-restore-material-source"][value="recovery-file"]').check();
+  await page.locator('#ob-restore-recovery-file').setInputFiles({ name: 'backup-recovery-key.json', mimeType: 'application/json', buffer: recovery });
+  await page.locator('#ob-restore-primary').click();
+  await expect(page.locator('#ob-restore-owner-confirm')).toBeVisible();
+  await expect(page.locator('#ob-restore-material')).toHaveAttribute('disabled', '');
+  await page.locator('#ob-restore-owner-confirm button[type="button"]').focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => {
+    const active = document.activeElement;
+    return document.querySelector('#onboarding-overlay').contains(active) &&
+      !active.matches('#ob-restore-material input:disabled');
+  })).toBe(true);
+  await page.locator('#ob-restore-owner-password').fill(ownerPassword);
+  await page.locator('#ob-restore-owner-confirm button[type="submit"]').click();
+}
+
+for (const encrypted of [false, true]) {
+test(`${encrypted ? 'encrypted' : 'plain'} selective first-run restore with local Owner auth`, async ({ smokeServer }, info) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-c17-auth-'));
+  const data = path.join(root, 'data');
+  const names = ['notes', 'resident-profile-authority', 'demo-notes', 'timelapse',
+    'sensor-authority', 'evergreen-installation-state', 'media-quality-cache', 'backup-export-staging',
+    'backup-restore-staging', 'upload-staging', 'tmp'];
+  let server, browser;
+  try {
+    fs.mkdirSync(data, { mode: 0o700 });
+    for (const name of names) fs.mkdirSync(path.join(data, name), { mode: 0o700 });
+    const nativeEnv = Object.fromEntries(Object.entries({
+      NOTES_DIR: 'notes', RESIDENT_PROFILE_AUTHORITY_DIR: 'resident-profile-authority', DEMO_NOTES_DIR: 'demo-notes',
+      TIMELAPSE_DIR: 'timelapse', SENSOR_AUTHORITY_DIR: 'sensor-authority', EVERGREEN_INSTALLATION_STATE_DIR: 'evergreen-installation-state',
+      MEDIA_QUALITY_CACHE_DIR: 'media-quality-cache', BACKUP_EXPORT_STAGING_DIR: 'backup-export-staging',
+      BACKUP_RESTORE_STAGING_DIR: 'backup-restore-staging', UPLOAD_STAGING_DIR: 'upload-staging', TMPDIR: 'tmp'
+    }).map(([key, name]) => [key, path.join(data, name)]));
+    initializeMarker({ argv: ['--native', '--apply'], environment: nativeEnv });
+    const source = path.join(root, 'source');
+    fs.mkdirSync(path.join(source, 'fern', 'observations'), { recursive: true, mode: 0o700 });
+    const registry = { default_terrarium: 'fern', terrariums: [
+      { id: 'fern', name: 'Fern enclosure', theme: 'tropical', role: 'animal', has_camera: false, has_sensors: false }
+    ] };
+    fs.writeFileSync(path.join(source, 'terrariums.json'), JSON.stringify(registry));
+    const baseline = { schema_version: 2, terrarium_id: 'fern', bioactive: false, plants: [], equipment: [],
+      installation_timezone: 'Etc/UTC', provenance: { source: 'seed' }, residents: [], primary_resident_id: null, periods: [] };
+    baseline.context_epoch = require('../../lib/occupancy-authority').contextEpoch(baseline);
+    fs.writeFileSync(path.join(source, 'fern', 'enclosure_baseline.json'), JSON.stringify(baseline));
+    fs.writeFileSync(path.join(source, 'fern', 'observations', '2026-01-01-observations.jsonl'),
+      '{"timestamp":"2026-01-01T12:00:00Z","type":"caretaker_note","note":"Synthetic confirmed note","resident_sighted":true,"resident_confirmed":true}\n');
+    const material = crypto.randomBytes(32).toString('base64url');
+    const identity = { modelId: '00000000-0000-4000-8000-000000070001', purpose: 'portable-backup',
+      keyId: '00000000-0000-4000-8000-000000000701', fingerprint: crypto.createHash('sha256').update(material).digest('hex'),
+      keyGeneration: 1, exportId: '00000000-0000-4000-8000-000000001701', exportGeneration: 1, descriptorVersion: 1 };
+    const recovery = encodeRecoveryCandidate(identity, material);
+    const dest = path.join(root, 'archive.zip');
+    await createBackupArchiveToFile({ notesDir: source, registry, tmpPath: `${dest}.tmp`, destPath: dest,
+      scratchDir: path.join(root, 'scratch'), selection: { format_version: 2, terrariums: ['fern'], categories: ['core', 'observations'] },
+      ...(encrypted ? { encryption: { mode: ENCRYPTION_MODE, passphrase: material } } : {}), ports: { snapshotBaselineFiles } });
+    server = await spawnWorkerServer({ notesDir: nativeEnv.NOTES_DIR, timelapseDir: nativeEnv.TIMELAPSE_DIR, workspaceDir: root,
+      env: { ...nativeEnv, LOCAL_AUTH_ENABLED: '1', BACKUP_KEY_MANAGEMENT_ENABLED: undefined, BIND_HOST: '127.0.0.1' } });
+    expect(fs.existsSync(path.join(nativeEnv.NOTES_DIR, 'auth', 'experimental-features.json'))).toBe(false);
+    const setup = await createSmokePage(test, info, { viewport: encrypted ? { width: 1280, height: 900 } : { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    browser = setup;
+    const { page } = setup;
+    const { consoleErrors, pageErrors } = errorCapture(page);
+    const ownerPassword = 'synthetic-c17-owner-password!';
+    const confirmations = [], uploads = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/backup/restore/jobs' && request.method() === 'POST') uploads.push(request);
+    });
+    page.on('response', response => {
+      if (new URL(response.url()).pathname === '/api/backup/keys/confirm') confirmations.push(response.status());
+    });
+    await setupOwner(page, server.baseURL, nativeEnv.NOTES_DIR, ownerPassword);
+    await openFirstRunRestore(page);
+    if (!encrypted) await rejectCorruptArchive(page, consoleErrors);
+    await page.locator('#ob-restore-file').setInputFiles(dest);
+    if (encrypted) {
+      await previewEncryptedRecovery(page, consoleErrors, recovery, ownerPassword);
+    } else {
+      await page.locator('#ob-restore-primary').click();
+    }
+    const preview = page.locator('[aria-label="Backup preview summary"]');
+    await expect(preview).toContainText('Fern enclosure');
+    await preview.locator('summary').click();
+    await expect(preview).toContainText('Checksum verification: passed');
+    // The recovery file is cleared after preview and must be supplied again for apply.
+    if (encrypted) {
+      await page.locator('[name="ob-restore-material-source"][value="recovery-file"]').check();
+      await page.locator('#ob-restore-recovery-file').setInputFiles({ name: 'backup-recovery-key.json', mimeType: 'application/json', buffer: recovery });
+    }
+    await page.locator('#ob-restore-primary').click();
+    await expect(page.locator('#system-dialog-modal')).toContainText(/Archive SHA-256: [a-f0-9]{64}/);
+    await page.locator('#system-dialog-confirm').click();
+    if (encrypted) {
+      await expect(page.locator('#ob-restore-owner-confirm')).toBeVisible();
+      await page.locator('#ob-restore-owner-password').fill(ownerPassword);
+      await page.locator('#ob-restore-owner-confirm button[type="submit"]').click();
+    } else {
+      await expect(page.locator('#ob-restore-jump-latest')).toHaveText('View latest restored data (2026-01-01)');
+    }
+    await finishFirstRun(page);
+    expect(confirmations).toEqual(encrypted ? [200, 200] : []);
+    expect(uploads).toHaveLength(encrypted ? 1 : 2);
+    const storage = await page.evaluate(() => JSON.stringify(localStorage));
+    for (const secret of [material, recovery.toString(), ownerPassword, 'wrong-passphrase-for-c17-test!']) expect(storage).not.toContain(secret);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    try {
+      if (browser) await browser.cleanup();
+    } finally {
+      if (server) await stopWorkerServer(server.child, root, server.serverPid);
+      else fs.rmSync(root, { recursive: true, force: true });
+    }
+    expect(isPidAlive(server?.child.pid)).toBe(false);
+    expect(isPidAlive(server?.serverPid)).toBe(false);
+    expect(fs.existsSync(root)).toBe(false);
+  }
+});
 }
 
 for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
@@ -133,6 +342,178 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
   });
 }
 
+for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844]]) {
+  test(`raw camera offline merge review at ${name}`, async ({ smokeServer }, info) => {
+    seed();
+    const { page, consoleErrors, cleanup } = await createSmokePage(test, info, { viewport: { width, height }, reducedMotion: 'reduce' });
+    const plan = 'a'.repeat(64);
+    const ready = {
+      ok: true, dry_run: true, hashes_verified: true, run_id: '1'.repeat(32), restore_id: '2'.repeat(32),
+      manifest_sha256: 'b'.repeat(64), plan_sha256: plan, can_apply: true, journal_status: null,
+      journal_plan_sha256: null, conflicts: [],
+      summary: { total_staged_files: 3, total_staged_bytes: 30, exact_match_count: 2, exact_match_bytes: 20,
+        identical_mtime_differs_count: 1, to_add_count: 1, to_add_bytes: 10, conflict_count: 0, conflict_bytes: 0 }
+    };
+    const blocked = { ...ready, can_apply: false,
+      summary: { total_staged_files: 2, total_staged_bytes: 20, exact_match_count: 0, exact_match_bytes: 0,
+        identical_mtime_differs_count: 0, to_add_count: 0, to_add_bytes: 0, conflict_count: 2, conflict_bytes: 20 },
+      conflicts: ['size_mismatch', 'parent_type_mismatch'].map((reason, i) => ({
+        path: `2024/frame${i}.jpg`, reason, staged_size: 10, staged_sha256: plan,
+        target_size: i === 0 ? 8 : null, target_sha256: null,
+        ...(i === 1 ? { blocked_ancestor: '2024' } : {})
+      })) };
+    try {
+      await page.goto('/?tab=tab-settings&settings=data-support&section=data-protection-section', { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      const root = page.locator('#backup-media-merge');
+      await expect(root).toBeVisible();
+      await root.locator('.c14-paste-disclosure summary').click();
+      await root.locator('#c14-merge-json').fill(JSON.stringify(blocked));
+      await root.locator('#btn-c14-merge-review').click();
+      await expect(root.locator('.c14-merge-banner')).toContainText('Blocked by conflicts');
+      await expect(root.locator('.c14-reason-card')).toHaveCount(2);
+      await expect(root.locator('.c14-conflict-item')).toHaveCount(2);
+      await expect(root.locator('.c14-conflict-list')).toContainText('2024/frame1.jpg');
+      await expect(root.locator('.c14-cli-command')).toHaveCount(0);
+      await root.locator('#btn-c14-merge-clear').click();
+      await root.locator('#c14-merge-json').fill(JSON.stringify(ready));
+      await root.locator('#btn-c14-merge-review').click();
+      await expect(root.locator('.c14-merge-banner')).toContainText('Ready to apply');
+      await expect(root.locator('.c14-summary-card')).toHaveCount(4);
+      await expect(root.locator('.c14-plan-details')).toContainText(plan);
+      await expect(root.locator('.c14-cli-command')).toHaveText(`python3 -m raw_camera_backup merge-apply --scratch <SCRATCH_DIR> --target <TARGET_TIMELAPSE_DIR> --confirm-plan ${plan}`);
+      await expect(root.locator('.c14-handoff-notice')).toContainText(/non-destructive.*UID.*permissions/s);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(consoleErrors).toEqual([]);
+    } finally { await cleanup(); }
+  });
+}
+
+async function createRestoredBrowserFixture() {
+  const source = await createBlueWhaleC02aFixture();
+  try {
+    const mkdir = directory => { fs.mkdirSync(directory, { recursive: true, mode: 0o700 }); return directory; };
+    const root = mkdir(path.join(source.root, 'installation'));
+    const paths = Object.fromEntries(Object.entries({ notesDir: 'notes', profileDir: 'resident-profile-authority',
+      timelapseDir: 'timelapse', authorityDir: 'sensor-authority', installationStateDir: 'evergreen-installation-state'
+    }).map(([key, name]) => [key, mkdir(path.join(root, name))]));
+    const historyRoot = mkdir(path.join(root, 'sensor-history'));
+    mkdir(path.join(paths.notesDir, 'auth'));
+    const cutoff = new Date().toISOString(), jobId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', recoveryId = 'c'.repeat(32);
+    const baseline = { schema_version: 2, terrarium_id: 'terra', bioactive: false, plants: [], equipment: [],
+      installation_timezone: 'Etc/UTC', provenance: { source: 'seed' }, residents: [], primary_resident_id: null, periods: [] };
+    baseline.context_epoch = require('../../lib/occupancy-authority').contextEpoch(baseline);
+    fs.writeFileSync(path.join(source.notesDir, 'terra', 'enclosure_baseline.json'), JSON.stringify(baseline), { mode: 0o600 });
+    mkdir(path.join(source.notesDir, 'terra', 'observations'));
+    fs.writeFileSync(path.join(source.notesDir, 'terra', 'observations', '2026-01-01-observations.jsonl'),
+      '{"timestamp":"2026-01-01T12:00:00Z","type":"caretaker_note","note":"Synthetic historical note"}\n', { mode: 0o600 });
+    fs.cpSync(source.notesDir, paths.notesDir, { recursive: true });
+    const dest = path.join(source.root, 'handover.zip');
+    const exported = await require('../../lib/backup-selective-export').createSelectiveBackupArchiveToFile({
+      notesDir: source.notesDir, registry: source.registry, generatedAt: cutoff,
+      selection: { format_version: 2, categories: ['core', 'observations', 'sensor_authority'], terrariums: source.registry.terrariums.map(item => item.id) },
+      tmpPath: `${dest}.tmp`, destPath: dest, scratchDir: path.join(source.root, 'handover-scratch'),
+      ports: { sensorAuthorityArchiveEnabled: true, snapshotLogicalAuthorityForExport: source.snapshotProvider, Database, fs, snapshotBaselineFiles: async files => files }
+    });
+    const zip = fs.readFileSync(dest), hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const archiveSha256 = hash(zip), manifest = exported.manifest;
+    await require('../../lib/sensor-authority-dla').restoreDla({ manifest, readChunk: entry => readZipEntryBuffer(zip, entry),
+      recoveryRoot: historyRoot, recoveryId, archiveSha256, jobId, fs, Database,
+      protectedRoots: { authorityDir: paths.authorityDir, liveDir: paths.authorityDir, notesDir: paths.notesDir,
+        authDir: path.join(paths.notesDir, 'auth'), mediaDir: paths.timelapseDir } });
+    paths.historyDbPath = path.join(historyRoot, recoveryId, 'dla.sqlite');
+    const authorityBytes = await readZipEntryBuffer(zip, 'sensor-authority/manifest.json');
+    const manifestBytes = await readZipEntryBuffer(zip, 'backup-manifest.json');
+    const { WIRE_FORMAT, AUTHORITY_FORMAT } = require('../../lib/keeper-continuity-schema');
+    const continuity = Buffer.from(JSON.stringify({ format: WIRE_FORMAT, version: 2, archive_scope: 'keeper_continuity', generated_at: cutoff, events: [] }));
+    mkdir(path.join(paths.notesDir, 'keeper-continuity'));
+    fs.writeFileSync(path.join(paths.notesDir, 'keeper-continuity', 'events.json'), JSON.stringify({ format: AUTHORITY_FORMAT, version: 1, events: [] }), { mode: 0o600 });
+    const evidence = mkdir(path.join(paths.installationStateDir, 'recovery-evidence'));
+    for (const [name, bytes] of [['backup-manifest.json', manifestBytes], ['sensor-authority-manifest.json', authorityBytes], ['keeper-continuity-events.json', continuity]]) {
+      fs.writeFileSync(path.join(evidence, name), bytes, { mode: 0o600 });
+    }
+    require('../../lib/app-data-format-marker-core').initializeRestoreMarker({ stateDir: paths.installationStateDir,
+      restoreOperationId: jobId, pointBinding: archiveSha256, restoreInstant: cutoff });
+    const rootIdentity = Object.fromEntries(Object.entries({ notes: paths.notesDir, profile: paths.profileDir, timelapse: paths.timelapseDir,
+      authority: paths.authorityDir, installationState: paths.installationStateDir }).map(([key, dir]) => {
+      const stat = fs.statSync(dir, { bigint: true }); return [key, { dev: String(stat.dev), ino: String(stat.ino) }];
+    }));
+    const point = require('../../lib/backup-recovery/descriptor').createPointIndex({ pointId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      sourceCutoff: cutoff, nativeIds: { app: 'a'.repeat(64), media: 'b'.repeat(64) }, manifestSha256: hash(manifestBytes) });
+    const categories = require('../../lib/backup-recovery/completed-job').REQUIRED_CATEGORIES;
+    const dlaRoot = manifest.sensor_authority.dla_root;
+    const job = { id: jobId, sha256: archiveSha256, status: 'applied', recoveryId, dlaPublished: true,
+      dlaCheckpoint: { phase: 'published', recoveryId, dlaRoot }, sensorAuthorityResult: { recovery_id: recoveryId, dla_root: dlaRoot },
+      sensorAuthorityManifestSha256: hash(authorityBytes), continuityEvidenceSha256: hash(continuity),
+      continuityPlan: { archive_scope: 'keeper_continuity', archive_sha256: hash(continuity), event_count: 0 },
+      categoryCheckpoints: Object.fromEntries(categories.map(category => [category, { phase: 'complete' }])),
+      manualRecovery: { point, paths, completedCategories: [...categories], rootIdentity, historySha256: hash(fs.readFileSync(paths.historyDbPath)) } };
+    const store = mkdir(path.join(source.root, 'jobs'));
+    const { restoreJobPaths, writeRestoreJobRecord } = require('../../lib/restore-jobs');
+    const jobPath = restoreJobPaths(store, jobId).recordPath;
+    writeRestoreJobRecord(jobPath, job);
+    return { source, paths, jobPath };
+  } catch (error) { await source.cleanup(); throw error; }
+}
+
+test('restored-mode reports use the real read-only historical report', async ({ smokeServer }, info) => {
+  test.setTimeout(90000);
+  let fixture, child, browser, releaseLatest;
+  try {
+    fixture = await createRestoredBrowserFixture();
+    const { source, paths, jobPath } = fixture;
+    const port = await unusedPort();
+    const env = { PATH: process.env.PATH, HOME: source.root, TMPDIR: source.root, TZ: 'Etc/UTC',
+      PORT: String(port), BIND_HOST: '127.0.0.1', NOTES_DIR: paths.notesDir, RESIDENT_PROFILE_AUTHORITY_DIR: paths.profileDir,
+      TIMELAPSE_DIR: paths.timelapseDir, SENSOR_AUTHORITY_DIR: paths.authorityDir, EVERGREEN_INSTALLATION_STATE_DIR: paths.installationStateDir,
+      GAIA_RESTORED_JOB: jobPath, GAIA_RESTORED_HISTORY_DB: paths.historyDbPath, LOCAL_AUTH_ENABLED: '1',
+      SENSOR_HISTORY_SOURCE: 'server', UPLOAD_STAGING_DIR: path.join(source.root, 'uploads') };
+    ({ child } = await launchServer(env));
+    browser = await createSmokePage(test, info, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+    const { page, consoleErrors } = browser, requests = [];
+    const setupToken = fs.readFileSync(path.join(paths.notesDir, 'setup-token.txt'), 'utf8').trim();
+    const setupRes = await page.request.post(`http://127.0.0.1:${port}/api/auth/setup`, {
+      data: { setupToken, username: 'RestoredOwner', email: 'restored-owner@example.test',
+        password: 'synthetic-c17-owner-password!', confirmPassword: 'synthetic-c17-owner-password!' }
+    });
+    expect(setupRes.ok()).toBe(true);
+    const gate = new Promise(resolve => { releaseLatest = resolve; });
+    let latestReached;
+    const latestPending = new Promise(resolve => { latestReached = resolve; });
+    await page.route('**/api/reports**', async route => {
+      const request = route.request(), pathname = new URL(request.url()).pathname;
+      requests.push({ path: pathname, method: request.method() });
+      if (pathname === '/api/reports/latest' && request.method() === 'GET') { latestReached(); await gate; }
+      await route.continue();
+    });
+    await page.route('**/api/auth/status**', route => route.abort(), { times: 1 });
+    await page.goto(`http://127.0.0.1:${port}/?tab=tab-reports`, { waitUntil: 'domcontentloaded' });
+    await latestPending;
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const generate = page.locator('#btn-generate-report');
+    await expect(generate).toBeDisabled();
+    const latestResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reports/latest');
+    releaseLatest(); releaseLatest = null;
+    expect((await latestResponse).headers()['x-gaia-restored-mode']).toBe('read-only');
+    await expect(generate).toHaveText('View historical report');
+    await expect(generate).toBeEnabled();
+    await expect(page.locator('#btn-reload-report')).toBeDisabled();
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reports' && r.request().method() === 'GET');
+    await generate.click();
+    const reportResponse = await response;
+    expect(reportResponse.status(), await reportResponse.text()).toBe(200);
+    await expect(page.locator('body')).toContainText('Read-only historical report · not saved.');
+    await expect(page.locator('#btn-download-report')).toBeEnabled();
+    await expect(page.locator('#reports-snapshot-status')).toBeHidden();
+    expect(requests.filter(r => r.path === '/api/reports' && r.method === 'POST')).toEqual([]);
+    expect(consoleErrors.filter(message => !/^Failed to load resource: net::ERR_FAILED$/.test(message))).toEqual([]);
+  } finally {
+    if (releaseLatest) releaseLatest();
+    try { if (browser) await browser.cleanup(); }
+    finally { try { if (child) await stopServer(child); } finally { if (fixture) await fixture.source.cleanup(); } }
+  }
+});
+
 for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
   test(`synthetic completion warning, reload and same-job Finish restore at ${name}`, async ({ smokeServer }, info) => {
     seed();
@@ -155,7 +536,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       }
       if (pathname.endsWith('/apply')) {
         applyCount++; status = 'applied';
-        return route.fulfill({ json: { files_written: ['notes/smoke-enclosure/keeper-record.md'], preview,
+        return route.fulfill({ json: { success: true, job_id: id, mode: 'overwrite', files_written: ['notes/smoke-enclosure/keeper-record.md'], preview,
           ...(applyCount < 3 ? { persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED', message: 'ENOSPC /private/synthetic-host-path' } } : {}) } });
       }
       return route.fulfill({ json: job });
@@ -203,20 +584,20 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(finish).toBeEnabled();
       expect(calls.slice(firstFinishStart).filter(call => call.path.endsWith('/preview'))).toHaveLength(0);
       expect(calls.slice(firstFinishStart).filter(call => call.path.endsWith('/apply'))).toEqual([
-        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } }
+        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite', completion_only: true } }
       ]);
       const secondFinishStart = calls.length;
       await finish.click(); await page.locator('#system-dialog-confirm').click();
       await expect(output).toContainText('Restore completion recorded: 1 file(s) written.'); await expect(page.locator('#btn-restore-apply')).toBeDisabled();
       expect(calls.slice(secondFinishStart).filter(call => call.path.endsWith('/preview'))).toHaveLength(0);
       expect(calls.slice(secondFinishStart).filter(call => call.path.endsWith('/apply'))).toEqual([
-        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } }
+        { path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite', completion_only: true } }
       ]);
       expect(await page.evaluate(() => localStorage.getItem('terrarium_selective_restore_job_v2'))).toBeNull();
       expect(calls.filter(call => call.path === '/api/backup/restore/jobs')).toHaveLength(1);
       const applied = calls.filter(call => call.path.endsWith('/apply'));
       expect(applied).toHaveLength(3);
-      for (const call of applied) expect(call).toEqual({ path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite' } });
+      for (const [index, call] of applied.entries()) expect(call).toEqual({ path: `/api/backup/restore/jobs/${id}/apply`, method: 'POST', body: { sha256: hash, mode: 'overwrite', ...(index ? { completion_only: true } : {}) } });
       expect(calls.filter(call => call.path.endsWith('/preview'))).toHaveLength(1);
       expect(calls.filter(call => call.path.endsWith('/abort'))).toHaveLength(0);
       expect(consoleErrors).toEqual([]);

@@ -23,12 +23,18 @@ let backupControlsBound = false;
 const dataProtectionBindings = new WeakMap();
 let protectedRestoreFeaturePromise;
 let protectedRestoreFeature;
+let mediaMergeFeaturePromise;
+let mediaMergeView;
 function loadProtectedRestoreFeature() {
   protectedRestoreFeaturePromise ||= import('./protected-restore.js').then(feature => {
     protectedRestoreFeature = feature;
     return feature;
   });
   return protectedRestoreFeaturePromise;
+}
+function loadMediaMergeFeature() {
+  mediaMergeFeaturePromise ||= import('./media-merge-view.js');
+  return mediaMergeFeaturePromise;
 }
 
 function retryProtectedRestoreRecovery(current, signal, context = activeCtx) {
@@ -203,6 +209,7 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   stagedRestore?.reset();
   backupKeyWorkflow?.reset();
   backupDestinations?.reset();
+  mediaMergeView?.reset();
   selectiveExport?.sync();
   stagedRestore?.sync();
   backupKeyWorkflow?.sync();
@@ -808,6 +815,33 @@ function setupSelectiveBackupControls(signal) {
     stagedRestore.sync();
   }
   selectiveExport.bind({ signal });
+  const mediaMergeRoot = doc()?.getElementById('backup-media-merge');
+  if (mediaMergeRoot) {
+    void loadMediaMergeFeature().then(feature => {
+      if (signal?.aborted || activeCtx !== ctx) return;
+      mediaMergeView = feature.createMediaMergeViewController(ctx, {
+        root: mediaMergeRoot,
+        document: doc(),
+        window: ctx.deps.window || window,
+        showToast
+      });
+      mediaMergeView.bind({ signal });
+    });
+  }
+}
+
+function recoverStagedRestore(signal) {
+  const controller = stagedRestore;
+  if (!controller || !hasSelectiveRestoreRecoveryPointer(activeCtx)) return;
+  void controller.recover().then(() => {
+    if (signal?.aborted || controller !== stagedRestore) return;
+    const job = controller.model.job;
+    if (!job || !(job.completion_pending === true || job.status === 'interrupted')) return;
+    const selected = doc()?.getElementById('settings-subpage-chip-data-support')?.getAttribute('aria-selected') === 'true';
+    if (getActiveTabId() !== 'tab-settings' || !selected) {
+      showToast('A staged restore is waiting to finish in Settings → Data & Support.', 'warning');
+    }
+  });
 }
 
 function setupStagedRestoreRecoveryControls(signal) {
@@ -848,7 +882,7 @@ function setupStagedRestoreRecoveryControls(signal) {
   } else {
     stagedRestore.sync();
   }
-  void stagedRestore.recover();
+  recoverStagedRestore(signal);
 }
 
 // An active protected-restore job (previewed, applying, interrupted, or aborting) has durable
@@ -954,7 +988,7 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
   // never query the real gate. When a real owner reloads, that ordering means
   // the normal demo-mode sync happened before this controller existed; replay
   // the existing staged-restore pointer now, without starting any new job.
-  if (!state().demoModeActive && state().backupAvailabilityKnown === true) void stagedRestore?.recover();
+  if (!state().demoModeActive && state().backupAvailabilityKnown === true) recoverStagedRestore(signal);
   registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
 }
 

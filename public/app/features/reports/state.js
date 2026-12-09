@@ -5,6 +5,12 @@ export const workspaceKey = ctx => [ctx.state.evidenceEpoch || 0, ctx.state.demo
   ctx.state.demoTerrariumId, ctx.state.activeTerrarium, ctx.state.auth?.userId, ctx.state.auth?.role,
   ctx.state.auth?.authenticated].join('|');
 
+export const isRestoredReadOnly = ctx => !ctx.state.demoModeActive
+  && (ctx.state.restoredReadOnly === true || ctx.state.reportsView?.restoredReadOnly === true);
+
+export const isRestoredModeUnknown = ctx => !ctx.state.demoModeActive
+  && ctx.state.restoredReadOnly === 'unknown' && ctx.state.reportsView?.restoredReadOnly !== true;
+
 export const scopeReady = ctx => {
   const view = ctx.state.reportsView;
   return Boolean(view && !view.scopeBlocked && view.scopeId === ctx.state.activeTerrarium
@@ -26,23 +32,27 @@ export function updateReportControls(ctx) {
   const doc = ctx.deps.document;
   if (!view || !doc.getElementById('reports-form')) return;
   const ready = scopeReady(ctx);
-  const checked = Boolean(view.pending?.checkedUnknown && !view.pending.postInFlight);
+  const restored = isRestoredReadOnly(ctx);
+  const unknownMode = isRestoredModeUnknown(ctx);
+  const checked = Boolean(!restored && view.pending?.checkedUnknown && !view.pending.postInFlight);
   const acknowledgement = doc.getElementById('reports-recovery-ack');
   doc.getElementById('reports-recovery').hidden = !checked;
   const button = doc.getElementById('btn-generate-report');
-  button.textContent = checked ? 'Generate another report…' : view.busy ? 'Generating…'
+  button.textContent = restored ? (view.busy ? 'Loading…' : view.retry ? 'Retry report' : 'View historical report')
+    : checked ? 'Generate another report…' : view.busy ? 'Generating…'
     : view.retry && !view.pending ? 'Retry report' : 'Generate report';
-  button.disabled = !ready || view.busy || Boolean(view.pending?.postInFlight) || Boolean(view.checkCancel)
+  button.disabled = !ready || unknownMode || view.busy || Boolean(view.pending?.postInFlight) || Boolean(view.checkCancel)
     || Boolean(view.pending && !(checked && acknowledgement.checked));
   const reload = doc.getElementById('btn-reload-report');
   reload.textContent = view.pending ? 'Check saved report' : 'Reload saved report';
-  reload.disabled = !ready || Boolean(view.latestCancel) || Boolean(view.check?.manual);
+  reload.disabled = restored || !ready || Boolean(view.latestCancel) || Boolean(view.check?.manual);
   doc.getElementById('reports-form').setAttribute('aria-busy', String(Boolean(view.busy || view.check?.manual)));
 }
 
 export function publishSnapshot(ctx, snapshot) {
   const view = ctx.state.reportsView;
   renderReport(ctx, snapshot.report, snapshot);
+  if (snapshot.status === 'read_only') ctx.deps.document.querySelector('#reports-metadata .reports-snapshot-label').textContent = 'Read-only historical report · not saved.';
   view.result = snapshot.report;
   view.snapshot = snapshot;
   view.installationTimezone = snapshot.report.period.timezone;

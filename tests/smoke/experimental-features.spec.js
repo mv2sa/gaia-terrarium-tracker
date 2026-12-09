@@ -245,7 +245,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await page.route(`**/api/backup/restore/jobs/${recoveryId}`, route => route.fulfill({
         json: { id: recoveryId, sha256: recoveryHash, status: 'applied', mode: 'overwrite', completion_pending: true }
       }));
-      await page.route(`**/api/backup/restore/jobs/${recoveryId}/apply`, route => route.fulfill({ json: { completion_pending: false, files_written: [] } }));
+      await page.route(`**/api/backup/restore/jobs/${recoveryId}/apply`, route => route.fulfill({ json: { success: true, job_id: recoveryId, mode: 'overwrite', completion_pending: false, files_written: [] } }));
       await page.evaluate(({ id, sha256 }) => localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id, sha256, mode: 'overwrite', completion_pending: true })), { id: recoveryId, sha256: recoveryHash });
       await open(page, `${DATA_SUPPORT}&section=data-protection-section`);
       await expect(page.locator('#data-protection-section')).toBeVisible();

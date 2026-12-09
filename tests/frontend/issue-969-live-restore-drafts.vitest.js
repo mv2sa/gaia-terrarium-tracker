@@ -118,7 +118,7 @@ describe('Live staged and protected restore draft completion (#969)', () => {
     expect(f.ctx.state.dataProtectionBusy).toBe(false);
 
     // Apply restore
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: ['notes/fern/config.json'], preview }));
+    f.ports.fetch.mockResolvedValueOnce(response({ success: true, job_id: 'restore-staged-1', mode: 'overwrite', files_written: ['notes/fern/config.json'], preview }));
     await f.controller.apply();
 
     expect(f.ports.onApplied).toHaveBeenCalledOnce();
@@ -140,7 +140,7 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       .mockResolvedValueOnce(response(job({ preview })));
     await f.controller.preview();
 
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: ['notes/fern/config.json'], preview }));
+    f.ports.fetch.mockResolvedValueOnce(response({ success: true, job_id: 'restore-staged-1', mode: 'overwrite', files_written: ['notes/fern/config.json'], preview }));
     await f.controller.apply();
 
     // Now user switches restore-mode to a newer value
@@ -165,6 +165,10 @@ describe('Live staged and protected restore draft completion (#969)', () => {
 
     // Return apply with persistence_warning
     f.ports.fetch.mockResolvedValueOnce(response({
+      success: true,
+      job_id: 'restore-staged-1',
+      mode: 'overwrite',
+      files_written: ['notes/fern/config.json'],
       persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' },
       completion_pending: true,
       preview

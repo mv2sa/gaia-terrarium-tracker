@@ -73,11 +73,17 @@ export async function readAuthState(fetchImpl, { signal } = {}) {
 export async function fetchAuthRole() {
   const generation = ++requestGeneration;
   let next = normalizedAuthState();
+  let restoredMode = 'unknown';
   try {
     const resp = await fetch('/api/auth/status');
+    if (resp.ok) restoredMode = resp.headers?.get?.('x-gaia-restored-mode') === 'read-only';
     const auth = resp.ok ? await resp.json() : {};
     next = normalizedAuthState(auth);
-  } catch (_) { /* Unavailable metadata clears the last known account before notifying subscribers. */ }
+  } catch (_) { restoredMode = 'unknown'; }
   // A slower, older session read cannot replace a newer read (including a loss of access).
-  if (generation === requestGeneration) publishAuthState(next);
+  if (generation === requestGeneration) {
+    if (restoredMode === 'unknown' && appState.restoredReadOnly === true) restoredMode = true;
+    appState.restoredReadOnly = restoredMode;
+    publishAuthState(next);
+  }
 }

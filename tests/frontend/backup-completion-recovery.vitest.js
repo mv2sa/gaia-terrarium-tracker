@@ -10,8 +10,9 @@ const preview = { archive_scope: 'selective', checksum_verified: true,
   files: [{ path: 'notes/fern/config.json', action: 'write' }], terrariums: [{ id: 'fern', name: 'Fern enclosure', action: 'create' }] };
 const job = (extra = {}) => ({ id: 'restore-completion', sha256: hash, status: 'previewed', ...extra });
 const response = (data, ok = true) => ({ ok, json: async () => data });
-const warning = { files_written: ['notes/fern/config.json'], persistence_warning: {
-  code: 'RESTORE_APPLY_PERSIST_FAILED', message: 'ENOSPC /private/synthetic-host-path', path: '/private/synthetic-host-path' } };
+const applied = (extra = {}) => ({ success: true, job_id: 'restore-completion', mode: 'overwrite', files_written: ['notes/fern/config.json'], ...extra });
+const warning = applied({ persistence_warning: {
+  code: 'RESTORE_APPLY_PERSIST_FAILED', message: 'ENOSPC /private/synthetic-host-path', path: '/private/synthetic-host-path' } });
 const keyAccountingWarning = { code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' };
 const combinedWarning = { ...warning, completion_pending: true, key_accounting_warning: keyAccountingWarning };
 const combinedStatus = { status: 'applied', mode: 'overwrite', files_written_count: 1, completion_pending: true,
@@ -78,12 +79,12 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.ports.showConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Finish this restore?', confirmLabel: 'Finish restore',
       message: expect.stringContaining(`original overwrite mode`), variant: 'danger' }));
     expect(f.ports.showConfirmDialog.mock.lastCall[0].message).toContain(hash);
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: ['notes/fern/config.json'], preview })); await f.controller.apply();
+    f.ports.fetch.mockResolvedValueOnce(response(applied({ preview }))); await f.controller.apply();
     const applyCalls = f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'));
     expect(applyCalls).toHaveLength(3);
-    for (const [url, options] of applyCalls) {
+    for (const [index, [url, options]] of applyCalls.entries()) {
       expect(url).toBe('/api/backup/restore/jobs/restore-completion/apply');
-      expect(JSON.parse(options.body)).toEqual({ sha256: hash, mode: 'overwrite' });
+      expect(JSON.parse(options.body)).toEqual(index === 0 ? { sha256: hash, mode: 'overwrite' } : { sha256: hash, mode: 'overwrite', completion_only: true });
     }
     expect(f.ports.fetch.mock.calls.filter(([, options]) => options?.body instanceof FormData)).toHaveLength(1);
     expect(window.localStorage.getItem(key)).toBeNull(); expect(f.controller.model.preview).toBeNull();
@@ -179,11 +180,11 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.ports.confirmRestoreMaterial).not.toHaveBeenCalled();
     const finishCall = f.ports.fetch.mock.lastCall;
     expect(finishCall[0]).toBe('/api/backup/restore/jobs/restore-completion/apply');
-    expect(JSON.parse(finishCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
+    expect(JSON.parse(finishCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite', completion_only: true });
     expect(JSON.parse(finishCall[1].body)).not.toHaveProperty('keyConfirmation');
     expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/preview'))).toHaveLength(1);
     expect(f.ports.fetch.mock.calls.filter(([, options]) => options?.body instanceof FormData)).toHaveLength(1);
-    complete(response({ completion_pending: false, files_written: ['notes/fern/config.json'] }));
+    complete(response(applied({ completion_pending: false })));
     await finish;
     expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
       completion_pending: false, key_accounting_warning: keyAccountingWarning });
@@ -242,7 +243,7 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.output.textContent).toContain('does not roll them back'); expect(f.cancel.hidden).toBe(false); expect(f.apply.disabled).toBe(true);
     previewResponse(f, { status: 'interrupted' }); await f.controller.preview(); expect(f.apply.disabled).toBe(false);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual({ id: 'restore-completion', sha256: hash, mode: 'overwrite' });
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply();
+    f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [] }))); await f.controller.apply();
     expect(JSON.parse(f.ports.fetch.mock.lastCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
     expect(f.ports.onApplied).toHaveBeenCalledOnce(); expect(window.localStorage.getItem(key)).toBeNull();
   });
@@ -283,15 +284,21 @@ describe('staged restore terminal-record recovery', () => {
     statusOnly(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false);
   });
 
-  it('keeps Finish retryable after a transport error without exposing host-error content', async () => {
+  it('fences Finish after a transport error until status refresh without exposing host-error content', async () => {
     const f = fixture(); await stagePending(f); f.ports.fetch.mockRejectedValueOnce(new Error('ENOSPC /private/synthetic-host-path'));
-    await f.controller.apply(); expect(f.apply.disabled).toBe(false); expect(f.controller.model.preview).toEqual(preview);
+    await f.controller.apply(); expect(f.apply.disabled).toBe(true); expect(f.controller.model.preview).toBeNull();
     expect(f.output.textContent).not.toContain('/private/'); expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
-    expect(f.ports.onApplied).not.toHaveBeenCalled(); f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] }));
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    statusOnly(f); await f.controller.refresh(); expect(f.apply.disabled).toBe(false);
+    f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [] })));
     await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
   });
 
-  it.each([{ persistence_warning: { code: 'UNKNOWN', message: '/private/synthetic' } }, { completion_pending: null }, { completion_pending: 'true' }])('never treats an unverified 200 completion response %j as clean success', async data => {
+  it.each([
+    applied({ persistence_warning: { code: 'UNKNOWN', message: '/private/synthetic' } }),
+    applied({ completion_pending: null }),
+    applied({ completion_pending: 'true' })
+  ])('never treats an unverified 200 completion response %j as clean success', async data => {
     const f = fixture(); await stagePending(f); f.ports.fetch.mockResolvedValueOnce(response(data)); await f.controller.apply();
     expect(f.controller.active()).toBe(true); expect(f.apply.textContent).toBe('Finish restore');
     expect(f.apply.disabled).toBe(Object.prototype.hasOwnProperty.call(data, 'completion_pending'));
@@ -307,8 +314,8 @@ describe('staged restore terminal-record recovery', () => {
     expect(f.controller.model.preview).toEqual(preview); const calls = f.ports.fetch.mock.calls.length;
     f.cancel.dispatchEvent(new Event('click')); await f.controller.preview(); expect(f.ports.fetch).toHaveBeenCalledTimes(calls);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply();
-    expect(JSON.parse(f.ports.fetch.mock.lastCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
+    f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [] }))); await f.controller.apply();
+    expect(JSON.parse(f.ports.fetch.mock.lastCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite', completion_only: true });
   });
 
   it('keeps confirmation and the existing unsaved-Settings prompt ahead of a Finish retry', async () => {
@@ -317,7 +324,7 @@ describe('staged restore terminal-record recovery', () => {
     f.ports.anySettingsFormDirty.mockReturnValue(true); f.ports.confirmDiscardSettingsChanges.mockResolvedValueOnce(false);
     await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(calls); expect(f.ports.onApplied).not.toHaveBeenCalled();
     expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledWith({ reason: 'apply this staged restore' });
-    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
+    f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [] }))); await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
   });
 
   it('fences Finish at evidence-epoch changes until a fresh status and preview review', async () => {
@@ -341,7 +348,7 @@ describe('staged restore terminal-record recovery', () => {
     const f = fixture(); await stagePending(f); let complete;
     f.ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     const pending = f.controller.apply(); await vi.waitFor(() => expect(complete).toBeTypeOf('function'));
-    f.ctx.state.demoModeActive = true; f.controller.reset(); complete(response({ files_written: [] })); await pending;
+    f.ctx.state.demoModeActive = true; f.controller.reset(); complete(response(applied({ files_written: [] }))); await pending;
     expect(f.controller.model.job).toBeNull(); expect(f.controller.model.preview).toBeNull(); expect(f.ctx.state.dataProtectionBusy).toBe(false);
     expect(f.ports.onApplied).not.toHaveBeenCalled(); expect(f.output.textContent).toBe('No restore preview run yet.');
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());
@@ -350,7 +357,7 @@ describe('staged restore terminal-record recovery', () => {
   it('keeps server recovery authoritative when optional browser storage cannot be written', async () => {
     const f = fixture(); vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
     await stagePending(f); expect(f.controller.active()).toBe(true); expect(f.apply.disabled).toBe(false);
-    expect(f.ports.onApplied).not.toHaveBeenCalled(); f.ports.fetch.mockResolvedValueOnce(response({ files_written: [], completion_pending: false }));
+    expect(f.ports.onApplied).not.toHaveBeenCalled(); f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [], completion_pending: false })));
     await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
   });
 });

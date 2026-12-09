@@ -11,7 +11,7 @@
 // so this suite never duplicates router-mounting boilerplate.
 
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
-const { restoreJobPaths, restoreLockPath } = require('../lib/restore-jobs');
+const { restoreJobPaths, restoreLockPath, acquireRestoreLock } = require('../lib/restore-jobs');
 
 const {
   fs,
@@ -322,6 +322,70 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
       expect(replay.status).toBe(200);
       expect(replay.body.idempotent_replay).toBe(true);
       expect(replay.body.terrariums_created).toEqual(['restored']);
+  });
+
+  test('completion-only persists an applied job with pending completion', async () => {
+    const archive = await archiveFor({ files: [], terrariums: [] });
+    const { client, router } = mountedBackup();
+    const { id, sha256 } = await uploadPreviewedJob(client, archive);
+    const first = await client.post(`/api/backup/restore/jobs/${id}/apply`).send({ sha256, mode: 'additive' });
+    expect(first.status).toBe(200);
+    const job = router.restoreJobs.get(id);
+    job.completionPersistPending = true;
+    const lockPath = restoreLockPath(router.restoreStagingDir);
+    acquireRestoreLock(lockPath, id);
+
+    const response = await client.post(`/api/backup/restore/jobs/${id}/apply`)
+      .send({ sha256, mode: 'additive', completion_only: true });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ success: true, idempotent_replay: true });
+    expect(job.completionPersistPending).toBeUndefined();
+    expect(JSON.parse(fs.readFileSync(restoreJobPaths(router.restoreStagingDir, id).recordPath, 'utf8')).status).toBe('applied');
+    expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
+  test.each(['interrupted', 'previewed', 'uploaded'])('completion-only refuses %s without writes or lock release', async status => {
+    const archive = await archiveFor({
+      terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
+      files: [{ path: 'notes/restored/config.json', buffer: Buffer.from('{"restored":true}') }]
+    });
+    const { client, router } = mountedBackup();
+    const { id, sha256 } = await uploadPreviewedJob(client, archive);
+    router.restoreJobs.get(id).status = status;
+    const lockPath = restoreLockPath(router.restoreStagingDir);
+    acquireRestoreLock(lockPath, id);
+    const lock = fs.readFileSync(lockPath);
+    const { recordPath, uploadPath } = restoreJobPaths(router.restoreStagingDir, id);
+    const record = fs.readFileSync(recordPath);
+    const upload = fs.readFileSync(uploadPath);
+    const writeSpy = jest.spyOn(fs, 'writeFileSync');
+    const renameSpy = jest.spyOn(fs, 'renameSync');
+    try {
+      const response = await client.post(`/api/backup/restore/jobs/${id}/apply`)
+        .send({ sha256, mode: 'additive', completion_only: true });
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('RESTORE_JOB_NOT_APPLIED');
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(renameSpy).not.toHaveBeenCalled();
+      expect(fs.readFileSync(lockPath)).toEqual(lock);
+      expect(fs.readFileSync(recordPath)).toEqual(record);
+      expect(fs.readFileSync(uploadPath)).toEqual(upload);
+      expect(fs.existsSync(path.join(notesDir, 'restored', 'config.json'))).toBe(false);
+    } finally {
+      writeSpy.mockRestore();
+      renameSpy.mockRestore();
+    }
+  });
+
+  test('rejects non-boolean completion-only flags', async () => {
+    const archive = await archiveFor({ files: [], terrariums: [] });
+    const { client } = mountedBackup();
+    const { id, sha256 } = await uploadPreviewedJob(client, archive);
+    const response = await client.post(`/api/backup/restore/jobs/${id}/apply`)
+      .send({ sha256, mode: 'additive', completion_only: 'true' });
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Invalid completion_only flag.', code: 'UNSUPPORTED_RESTORE_MODE' });
   });
 
   test('rejects apply on an aborted job', async () => {

@@ -10,9 +10,13 @@ verification and deployment. The initial implementation is not authority to chan
   install-wide switches. Only the Owner can change them. Each saves separately and remains
   discoverable while off; there is no master switch.
 - **Keeper AI** (`keeper_ai`) controls provider setup, Reports review and care research/comparison.
-  **Backup & Restore** (`blue_whale`) controls all Backup & Restore entry points,
-  including destination controls and protected archived-resident export/restore. It does not
-  control Blue Whale offline tooling or operational holds.
+  **Backup & Restore** (`blue_whale`) controls ongoing Settings → Data & Support Backup & Restore
+  entry points, including destination controls, managed keys, raw camera merge review, and
+  protected archived-resident export/restore. First-run onboarding restore on an empty installation
+  (`needs_setup: true`) is available directly to an authenticated non-Demo Owner so a fresh install
+  can recover from a backup without creating a placeholder enclosure first; see
+  [`docs/features/blue-whale-bw-c17-unified-restore-ux.md`](blue-whale-bw-c17-unified-restore-ux.md).
+  This switch does not control Blue Whale offline tooling or operational holds.
 - **Monitoring incidents** (`monitoring_incidents`) reveals the [shared incident inbox](buzz-monitoring-incidents.md)
   to signed-in Keepers and Owners. The Owner starts monitoring separately. Hiding the feature pauses
   checks and browser delivery and preserves history and installation-wide mutes.

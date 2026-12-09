@@ -590,6 +590,91 @@
         </div>
       </div>
     </section>
+    <section class="style-guide-section glass-card" aria-label="First-run and unified restore" data-style-guide-unified-restore>
+      <h2>First-run and unified restore <span class="experimental-badge">Experimental</span></h2>
+      <p class="section-desc">Synthetic examples only. First-run onboarding offers a calm secondary restore path without displacing New Setup; each restore view keeps at most one primary CTA, distinct failure banners, and explicit SHA-256 confirmation.</p>
+      <div class="onboarding-restore-callout">
+        <strong>Already have a Gaia backup?</strong>
+        <p>Restore your enclosures, observations, notes, and settings from a portable backup ZIP instead of starting from scratch. Review the archive before anything is written.</p>
+        <button type="button" class="btn secondary"><span class="icon ph ph-upload-simple" aria-hidden="true"></span> Restore from backup</button>
+      </div>
+      <div class="onboarding-restore-pane">
+        <div class="onboarding-restore-steps">
+          <span class="onboarding-step done">1 · Select &amp; preview</span>
+          <span class="onboarding-step active">2 · Review &amp; confirm</span>
+          <span class="onboarding-step">3 · Restored</span>
+        </div>
+        <div class="restore-progress" role="status">
+          <div class="restore-progress-header">
+            <span id="sg-restore-progress-label" class="restore-progress-label">Validating archive</span>
+            <span class="restore-progress-detail">Checking SHA-256 checksums and enclosure scope…</span>
+          </div>
+          <progress class="restore-progress-bar" max="100" value="65" aria-labelledby="sg-restore-progress-label"></progress>
+        </div>
+        <div class="onboarding-restore-review-card">
+          <div class="onboarding-restore-review-head"><h4>Archive preview · synthetic</h4><span class="setup-check-badge info">Selective backup · format 2</span></div>
+          <ul class="onboarding-restore-zone-list">
+            <li class="onboarding-restore-zone-item"><strong>Fern enclosure</strong><span class="setup-check-badge ok">Create</span></li>
+            <li class="onboarding-restore-zone-item"><strong>Room Reference</strong><span class="setup-check-badge ok">Create</span></li>
+          </ul>
+          <div class="onboarding-restore-actions">
+            <button type="button" class="btn primary">Restore backup</button>
+            <button type="button" class="btn secondary">Refresh status</button>
+            <button type="button" class="btn tertiary">Cancel staged restore</button>
+          </div>
+        </div>
+      </div>
+      <div class="restore-error-banner" data-kind="wrong-key" role="alert">
+        <strong class="restore-error-heading">Decryption failed</strong>
+        <p class="restore-error-message">Decryption authentication failed: the passphrase or recovery key does not match. Nothing was applied. There is no backdoor recovery for a lost passphrase or recovery key.</p>
+        <p class="restore-error-next">Enter the matching material and review the same staged archive without re-uploading.</p>
+      </div>
+      <div class="restore-error-banner" data-kind="unsupported-version" role="alert">
+        <strong class="restore-error-heading">Unsupported backup format</strong>
+        <p class="restore-error-message">Unsupported backup format or encryption. Only Gaia v1 and selective v2 archives (plain or AES-256) are supported; corrupted or ZipCrypto archives are refused.</p>
+        <p class="restore-error-next">Choose an intact, supported backup ZIP.</p>
+      </div>
+      <section class="restore-conflicts-panel" aria-label="Example restore conflict and resume summary">
+        <strong class="restore-conflicts-heading">Conflicts &amp; interrupted resume · synthetic example</strong>
+        <ul class="restore-conflicts-list">
+          <li class="restore-conflict-row"><span class="setup-check-badge warning">1 enclosure conflict</span><span>Matching enclosure ID already exists: fern.</span></li>
+          <li class="restore-conflict-row"><span class="setup-check-badge warning">3 file conflicts</span><span>Additive mode refuses file conflicts; explicit overwrite replaces listed files. Interrupted restores review the same staged archive before resuming.</span></li>
+        </ul>
+      </section>
+      <section class="backup-media-merge" aria-labelledby="sg-c14-merge-title">
+        <div class="backup-media-merge-heading">
+          <div>
+            <p class="backup-key-eyebrow">Offline CLI review · BW-C14 · synthetic</p>
+            <h4 id="sg-c14-merge-title"><span class="icon ph ph-film-strip" aria-hidden="true"></span> Raw camera media merge preview</h4>
+          </div>
+        </div>
+        <div class="c14-merge-banner" data-state="ready">
+          <div class="c14-merge-banner-head"><span class="setup-check-badge ok">Ready to apply</span><span class="backup-choice-tag">Summary only</span></div>
+          <p>All staged camera frames passed verification with zero conflicts. Run the plan-bound offline CLI command below only after separate authorization.</p>
+        </div>
+        <div class="c14-summary-grid">
+          <div class="c14-summary-card"><span class="c14-summary-label">Exact matches</span><strong class="c14-summary-count">120</strong><span class="c14-summary-bytes">48.2 MB</span><small class="c14-summary-note">2 with differing mtime (kept untouched)</small></div>
+          <div class="c14-summary-card"><span class="c14-summary-label">To add</span><strong class="c14-summary-count">18</strong><span class="c14-summary-bytes">7.4 MB</span><small class="c14-summary-note">Missing frames to copy</small></div>
+          <div class="c14-summary-card"><span class="c14-summary-label">Conflicts</span><strong class="c14-summary-count">0</strong><span class="c14-summary-bytes">0 B</span><small class="c14-summary-note">Zero conflicts</small></div>
+        </div>
+        <div class="c14-cli-box">
+          <div class="c14-cli-head"><strong>Confirmation-bound offline CLI command</strong><button type="button" class="btn secondary small">Copy command</button></div>
+          <pre class="c14-cli-command"><code>python3 -m raw_camera_backup merge-apply --scratch &lt;SCRATCH_DIR&gt; --target &lt;TARGET_TIMELAPSE_DIR&gt; --confirm-plan aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></pre>
+        </div>
+        <p class="c14-handoff-notice">This preview is non-destructive; the browser performs no live merge or shell execution. Before any separately authorized live merge, verify the caller UID and container read permissions: new directories use 0700 and frames use 0600.</p>
+        <details class="backup-coverage-details">
+          <summary>See BW-C14 conflict state example</summary>
+          <div class="c14-merge-banner" data-state="conflicts">
+            <div class="c14-merge-banner-head"><span class="setup-check-badge error">Blocked by conflicts</span><span class="backup-choice-tag">2 conflicts</span></div>
+            <p>Merge cannot apply while target conflicts remain. Resolve conflicting entries without overwriting files, then generate a fresh preview.</p>
+          </div>
+          <div class="c14-reason-grid">
+            <div class="c14-reason-card"><div class="c14-reason-head"><strong>Different content</strong><span class="setup-check-badge error">1</span></div><p class="section-desc">The target file has a different SHA-256 digest.</p></div>
+            <div class="c14-reason-card"><div class="c14-reason-head"><strong>Blocked parent</strong><span class="setup-check-badge error">1</span></div><p class="section-desc">A file occupies a required parent directory.</p></div>
+          </div>
+        </details>
+      </section>
+    </section>
   </main>
   <section class="style-guide-shell" aria-labelledby="sg-weight-title"><div class="glass-card style-guide-section">
     <h2 id="sg-weight-title">Resident measurements · Weight</h2><p class="section-desc">Manual measurements. Source decimals remain unchanged; corrections retain earlier versions.</p>

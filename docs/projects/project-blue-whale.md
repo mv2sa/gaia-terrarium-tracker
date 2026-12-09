@@ -3,9 +3,9 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C10, C12-C14, and C20 (F+I) offline code/proofs delivered; C10 default-off; C11/C17 UX, C15/C16 retention, and live/deploy holds stay."
-current: "BW-C10 (C10-a + C10-b) default-off daily all-category backup scheduler implemented and verified after BW-C20:I merge (PR #1196)."
-next: "Complete BW-C10 full-gate merge, unlocking BW-C11 (backup health view) alongside parallel BW-C17 (unified restore UX); keep live/deploy holds."
+availability_note: "C02-C10, C12-C14, C20 (F+I) merged (C10 default-off); C17 unified restore UX reviewed & visually approved. C11/C15/C16 and live holds stay."
+current: "BW-C17 (C17-a/C17-b/C17-c) first-run onboarding & unified restore UX reviewed and Owner visually approved after BW-C10 (#1198) & BW-C20:I (#1196)."
+next: "Complete BW-C17 43/43 full-gate merge via cap-1 Dagu CI queue, unlocking BW-C18 alongside BW-C11; keep live/deploy/C10-activation/C15/C16 holds."
 updated: "2026-12-08"
 ---
 
@@ -12034,3 +12034,71 @@ boundaries before implementation:
   remain untouched; all operational holds (live scheduling activation, live data/camera mutation,
   live camera merges, SSH key edits, `BW-C15`/`C16` retention/pruning, and deployment) remain
   strictly in force.
+
+## BW-C17 (C17-a / C17-b / C17-c) first-run and unified restore UX (2026-12-08)
+
+Following merged delivery of `BW-C20:I` in PR #1196 (`f90e128c42d8284e7e1ce57d1569e61cea53abed`,
+43/43 full gate `c65062f3-65e3-4d73-a43e-761ebd4063b3`), all four `BW-C17` Option B prerequisites
+(`BW-C04`, `BW-C07`, `BW-C14`, `BW-C20:I`) were satisfied. Under the Owner-approved design
+decisions, `BW-C17` (`C17-a`, `C17-b`, `C17-c`) is implemented in one integrated branch
+(`feat/blue-whale-c17-unified-restore-ux`) while remaining disjoint from parallel `BW-C10`:
+
+- **Approved architecture decisions:**
+  1. First-run onboarding restore is directly available to an authenticated non-Demo Owner on an
+     empty installation (`needs_setup: true`) without requiring a placeholder enclosure to toggle
+     `blue_whale`; ongoing Settings -> Data & Support Backup & Restore remains behind `blue_whale`.
+  2. Clean installations with `BACKUP_KEY_MANAGEMENT_ENABLED` unset or `0` (`state: "disabled"`)
+     admit standalone `RESTORE_MATERIAL` (`expectedRevision: 0`) recovery-file confirmation and
+     decryption via an isolated non-lifecycle scope with the same 5-minute TTL, single-use grant,
+     and 40/120 rate limits, while preserving fail-closed `not-configured` and managed-lifecycle
+     refusals with zero `Database`/protected-root/`fs` access.
+  3. `BW-C14` raw camera media preview/merge UX runs strictly client-side (validating canonical
+     `raw_camera_backup merge-preview` JSON and generating confirmation-bound `--confirm-plan`
+     offline CLI commands) with zero new HTTP routes, zero edits to `lib/authorization.js`,
+     `server.js`, or frozen Babylon pins, and zero live camera merges.
+  4. Restored-mode Reports (`BW-C04-a` follow-up) emits `X-Gaia-Restored-Mode: read-only` on
+     permitted `GET`/`HEAD` responses in `lib/server-wiring/restored-installation-group.js` while
+     keeping `POST /api/reports` blocked (`403 RESTORED_INSTALLATION_READ_ONLY`); the browser
+     relabels the action to **View historical report**, compiles on demand via `GET /api/reports`
+     with zero `403` console errors, and keeps `.keeper-reports` absent.
+- **Deliverables:**
+  - Backend: `lib/backup-key-owner-confirmation.js`, `lib/services/backup-keys.js`,
+    `lib/restore-job-routes.js` (server-side `completion_only: true` guard returning `409
+    RESTORE_JOB_NOT_APPLIED` on non-applied jobs), `lib/server-wiring/restored-installation-group.js`.
+  - Frontend: `public/app/features/backup-restore/{restore-copy,restore-session,restore-material,onboarding-restore-dom,onboarding-restore,media-merge-contract,media-merge-view,staged-restore,owner-workflow,index}.js`,
+    `public/app/features/onboarding/index.js`, `public/app/features/auth/role.js`,
+    `public/app/core/report-requests.js`,
+    `public/app/features/reports/{index,latest,request,state,errors}.js`,
+    `public/html/{14-tab-settings-data-protection-support-manage,16-onboarding-wizard-scripts-close}.html`,
+    `public/css/14-onboarding.css`, regenerated `public/index.html` & `public/index.css`,
+    `public/style-guide.html`, and `DESIGN.md` (`356/356` lines).
+  - Contracts & tests: [`docs/features/blue-whale-bw-c17-unified-restore-ux.md`](../features/blue-whale-bw-c17-unified-restore-ux.md),
+    updated `docs/features/experimental-features.md` and `docs/features/blue-whale-bw-c07-owner-workflow.md`,
+    strict 100% Jest backend tests, new frontend Vitest suites (including live Python
+    `raw_camera_backup merge-preview` stdout verification), and real-server Playwright E2E
+    journeys in `tests/smoke/backup-selective.spec.js`.
+- **Focused verification and approvals:**
+  - Backend Jest: `124/124` key-service/recovery-file tests (`100%` S/B/F/L on `backup-keys.js` and
+    `backup-key-owner-confirmation.js`), `415/415` restore-route tests (`100%` coverage on added
+    `completion_only` lines in `lib/restore-job-routes.js`), `33/33` restored-installation tests
+    (`100%` S/B/F/L on `restored-installation-group.js`), `120/120` Babylon/C20
+    auth-descendant/wiring/visual-inventory tests, and `26/26` Gandalf isolation tests passed.
+  - Frontend Vitest: `524/524` focused tests across `19/19` suites (and full `235/235` files,
+    `4,362+` tests, `94.02%` S / `87.86%` B / `96.48%` F / `97.27%` L); zero test-hygiene findings.
+  - Build/lint/structure: `build:frontend`, `check:bundle` (`943,898 / 1,006,592` B JS,
+    `225,302 / 234,496` B CSS), `check:design`, `check:docs-size`, `check:deadcode` (`0/0`),
+    `check:complexity`, `check:size`, `check:architecture`, `check:evergreen-rename`,
+    `check:project-docs`, `lint:js`, `lint:html`, `lint:css`, `lint:md` passed.
+  - Browser & visual subsets: `13/13` `tests/smoke/backup-selective.spec.js` +
+    `tests/smoke/backup-key-owner-workflow.spec.js` (including real Local Auth `setup-token.txt`
+    plain and encrypted recovery-file first-run onboarding restore with `blue_whale` and
+    `BACKUP_KEY_MANAGEMENT_ENABLED` off, no-auth refusal, Owner-confirm keyboard Tab wrap, `BW-C14`
+    merge review, and real `GAIA_RESTORED_JOB` server Reports with failed-boot/delayed-latest
+    coverage), plus `21/21` affected `/style-guide` + backup visual baseline tests (`0` failed
+    comparisons).
+  - Independent reviews & visual sign-off: independent `@reviewer` (`APPROVE — no remaining
+    material findings`), independent `@observer` (`APPROVE` across all 6 desktop `1280x900` and
+    mobile `390x844` captures), and explicit Owner visual approval completed prior to full CI.
+- **Preserved holds:** All operational holds (zero live data/camera mutation, zero live camera
+  merges, zero SSH/`authorized_keys` edits, zero `BW-C10` scheduling activation, zero
+  `BW-C15`/`C16` retention, zero deployment) remain strictly in force.

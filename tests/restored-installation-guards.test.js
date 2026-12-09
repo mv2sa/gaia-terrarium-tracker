@@ -178,6 +178,7 @@ describe('restored-installation-guards', () => {
     // Safe reads succeed
     const vRes = await request(app).get('/api/version');
     expect(vRes.status).toBe(200);
+    expect(vRes.headers['x-gaia-restored-mode']).toBe('read-only');
     expect(vRes.body.version).toBe('3.14.0');
 
     const notesRes = await request(app).get('/api/terrariums/terra/notes');
@@ -191,6 +192,9 @@ describe('restored-installation-guards', () => {
     const repRes = await request(app).get('/api/reports/generate');
     expect(repRes.status).toBe(403);
     expect(repRes.body.code).toBe('RESTORED_INSTALLATION_READ_ONLY');
+    const reportPost = await request(app).post('/api/reports');
+    expect(reportPost.status).toBe(403);
+    expect(reportPost.body.code).toBe('RESTORED_INSTALLATION_READ_ONLY');
 
     // Machine routes blocked
     const batchRes = await request(app).post('/api/sensors/authority/batch').send({});

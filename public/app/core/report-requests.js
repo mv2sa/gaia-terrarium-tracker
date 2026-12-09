@@ -1,13 +1,22 @@
 const MAX_ERROR_BODY_BYTES = 4096;
 const RANGE_ERROR_CODE = 'DATA_REPORT_RANGE_INVALID';
+const restoredResponses = new WeakSet();
+export const isRestoredReadOnlyResponse = value => value !== null && typeof value === 'object' && restoredResponses.has(value);
 const ERROR_CODES = Object.freeze({
   'POST /api/reports': {
     400: [RANGE_ERROR_CODE, 'REPORT_SCOPE_REQUIRED'],
+    403: ['RESTORED_INSTALLATION_READ_ONLY'],
     404: ['REPORT_SCOPE_UNAVAILABLE'],
     409: ['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'],
     500: ['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED'],
     503: ['REPORT_GENERATION_BUSY', 'REPORT_SAVE_FAILED', 'REPORT_SAVE_TOO_LARGE', 'REPORT_SAVE_UNCERTAIN',
       'REPORT_RESTORE_BLOCKED', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS']
+  },
+  'GET /api/reports': {
+    400: [RANGE_ERROR_CODE, 'REPORT_SCOPE_REQUIRED'],
+    404: ['REPORT_SCOPE_UNAVAILABLE'],
+    500: ['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED'],
+    503: ['REPORT_GENERATION_BUSY', 'REPORT_RESTORE_BLOCKED', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS', 'REPORT_DEMO_UNAVAILABLE']
   },
   'GET /api/reports/latest': {
     400: ['REPORT_SCOPE_REQUIRED'],
@@ -91,18 +100,27 @@ async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params,
     throw new Error(failureMessage);
   }
   if (!response?.ok) {
+    const fail = (message, code) => {
+      const error = new Error(message);
+      if (code) error.code = code;
+      if (path === '/api/reports/latest' && response?.headers?.get?.('x-gaia-restored-mode') === 'read-only') restoredResponses.add(error);
+      return error;
+    };
     const allowed = ERROR_CODES[`${method} ${path}`]?.[response?.status];
     if (allowed) {
       const errorBody = await readBoundedErrorJson(response, signal);
       const code = safeErrorCode(errorBody, allowed);
       if (!signal?.aborted && code) {
-        throw Object.assign(new Error(code === RANGE_ERROR_CODE ? 'The requested report range is invalid.' : failureMessage), { code });
+        throw fail(code === RANGE_ERROR_CODE ? 'The requested report range is invalid.' : failureMessage, code);
       }
     }
-    throw new Error(failureMessage);
+    throw fail(failureMessage);
   }
   try {
-    return await response.json();
+    const payload = await response.json();
+    if (path === '/api/reports/latest' && response.headers?.get?.('x-gaia-restored-mode') === 'read-only'
+      && payload && typeof payload === 'object') restoredResponses.add(payload);
+    return payload;
   } catch {
     throw Object.assign(new Error('The Reports response could not be read.'), { code: 'REPORT_RESPONSE_UNREADABLE' });
   }
@@ -113,9 +131,9 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
   if (typeof apiPathForTerrarium !== 'function') throw new TypeError('Reports requests require apiPathForTerrarium.');
 
   /** The server receipt's report_id, not the query string, correlates a completed POST. */
-  function requestReport({ scopeId, range = {}, sections = {}, reportId, signal } = {}) {
+  function requestReport({ scopeId, range = {}, sections = {}, reportId, signal, readOnly = false } = {}) {
     const params = new URLSearchParams();
-    if (reportId != null) params.set('reportId', String(reportId));
+    if (!readOnly && reportId != null) params.set('reportId', String(reportId));
     if (range.startDate && range.endDate) {
       params.set('startDate', range.startDate);
       params.set('endDate', range.endDate);
@@ -126,8 +144,9 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
       params.set(key, String(Boolean(selected)));
     }
     return decodeResponse(fetch, apiPathForTerrarium, '/api/reports', scopeId, params, signal,
-      'Reports could not be generated for this scope.', 'POST');
+      'Reports could not be generated for this scope.', readOnly ? 'GET' : 'POST');
   }
+  const requestReadOnlyReport = options => requestReport({ ...options, readOnly: true });
 
   /** @returns {Promise<{contract_version: string, scope: {id: string, kind: string}, status: 'saved'|'absent', saved_at: string|null, report: object|null}>} */
   function requestLatestReport({ scopeId, signal } = {}) {
@@ -149,5 +168,5 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
     if (revision !== undefined) params.set('revision', revision);
     return decodeResponse(fetch, apiPathForTerrarium, '/api/reports', scopeId, params, signal, 'Weekly reports are unavailable.');
   }
-  return { requestReport, requestLatestReport, requestReportProgress, requestWeeklyReport };
+  return { requestReport, requestReadOnlyReport, requestLatestReport, requestReportProgress, requestWeeklyReport };
 }

@@ -12,9 +12,16 @@ import { checklistStatusBadge } from './view-model.js';
 import { isFirstRunChecklistEligible, settleChecklist, evidenceLoading } from '../evidence/view-state.js';
 import { TERRARIUM_THEMES } from '../settings/constants.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
+import { subscribeAuthState } from '../auth/role.js';
 
 let activeCtx = null;
 let submitInFlight = false;
+let onboardingRestoreBusy = false;
+let onboardingRestoreMode = false;
+let onboardingRestoreController = null;
+let onboardingRestoreModulePromise = null;
 const checklistControlContexts = new WeakMap();
 
 export function init(ctx) {
@@ -69,8 +76,128 @@ function clearOnboardingError() {
   setOnboardingError('');
 }
 
+function canUseFirstRunRestore(initial) {
+  if (!initial) return false;
+  const s = activeCtx?.state || appState;
+  const auth = s.auth;
+  return auth?.enabled === true && auth.authenticated === true
+    && typeof auth.userId === 'string' && auth.userId.trim().length > 0
+    && auth.role === 'owner' && s.backupAvailabilityKnown === true && s.demoModeActive !== true;
+}
+
+function setOnboardingRestoreMode(active) {
+  onboardingRestoreMode = Boolean(active);
+  const overlay = document.getElementById('onboarding-overlay');
+  if (!overlay) return;
+  const steps = document.getElementById('onboarding-steps');
+  const footer = overlay.querySelector('.onboarding-footer');
+  const errorEl = document.getElementById('onboarding-error');
+  const mount = document.getElementById('onboarding-restore-mount');
+  if (steps) steps.hidden = onboardingRestoreMode;
+  if (footer) footer.hidden = onboardingRestoreMode;
+  overlay.querySelectorAll('.onboarding-pane').forEach(pane => {
+    pane.hidden = onboardingRestoreMode;
+    if (onboardingRestoreMode) pane.classList.remove('active');
+    else pane.classList.toggle('active', Number(pane.dataset.pane) === appState.onboardingStep);
+  });
+  if (onboardingRestoreMode && errorEl) errorEl.hidden = true;
+  if (!onboardingRestoreMode && mount) mount.hidden = true;
+  const title = document.getElementById('onboarding-title');
+  if (title) {
+    const icon = onboardingRestoreMode ? 'ph-upload-simple' : 'ph-plant';
+    const headingText = onboardingRestoreMode
+      ? 'Restore From Backup'
+      : appState.onboardingInitial
+        ? 'Welcome — Set Up Your First Terrarium'
+        : 'New Terrarium Setup';
+    title.innerHTML = `<span class="icon ph ${icon}" aria-hidden="true"></span> ${headingText}`;
+  }
+}
+
+async function handleOnboardingRestoreComplete({ result, jumpDate } = {}) {
+  onboardingRestoreBusy = false;
+  setOnboardingRestoreMode(false);
+  call('invalidateEvidenceViews');
+  const registryState = await call('fetchTerrariums');
+  const lifecycleState = activeCtx?.state || appState;
+  if (registryState?.needsSetup === true || !Array.isArray(lifecycleState.terrariumsRegistry) || lifecycleState.terrariumsRegistry.length === 0) {
+    onboardingRestoreController?.resetCompleted();
+    goToOnboardingStep(1);
+    setOnboardingRestoreMode(false);
+    setOnboardingError('No enclosure was restored from that archive. Restore a backup containing at least one enclosure, or create a terrarium to finish setup.');
+    return;
+  }
+  lifecycleState.checklistGeneration = (lifecycleState.checklistGeneration || 0) + 1;
+  lifecycleState.checklistRenderedContext = null;
+  document.getElementById('onboarding-checklist-items')?.replaceChildren();
+  const checklistCard = document.getElementById('onboarding-checklist-card');
+  if (checklistCard) { checklistCard.hidden = true; delete checklistCard.dataset.hasTasks; }
+  settleChecklist(activeCtx);
+  appState.onboardingPreviousTheme = null;
+  invalidateSettingsForms({ resetOverviewReading: true });
+  const targetDate = jumpDate || new Date().toLocaleDateString('en-CA');
+  const targetTab = jumpDate ? 'tab-overview' : getActiveTabId();
+  appState.onboardingInitial = false;
+  document.body.classList.remove('onboarding-initial');
+  const overlay = document.getElementById('onboarding-overlay');
+  if (overlay) {
+    const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
+    if (typeof release === 'function') release(overlay, { owner: 'settings' });
+    overlay.hidden = true;
+  }
+  unlockBodyScroll('onboarding');
+  appState.onboardingPreviousFocus = null;
+  populateSwitcher(appState.activeTerrarium);
+  applyTerrariumSettings();
+  if (jumpDate) call('switchTab', 'tab-overview');
+  call('syncStateToUrl', targetDate, targetTab, appState.activeTerrarium);
+  setSelectedDateAndSync(targetDate);
+  fetchConfig();
+  fetchData();
+  loadOnboardingChecklist();
+  loadSensorAssignment();
+  call('checkRenderStatus');
+  call('resetArchive');
+  document.getElementById('tab-overview-heading')?.focus?.({ preventScroll: true });
+  if (result?.restore_audit?.view_latest_data_date && jumpDate) {
+    showToast(`Opened latest restored data (${jumpDate}).`, 'success');
+  }
+}
+
+async function openOnboardingRestore({ recoverExisting = false } = {}) {
+  if (submitInFlight || !canUseFirstRunRestore(appState.onboardingInitial)) return;
+  const mount = document.getElementById('onboarding-restore-mount');
+  if (!mount) return;
+  setOnboardingRestoreMode(true);
+  try {
+    onboardingRestoreModulePromise ||= import('../backup-restore/onboarding-restore.js');
+    const mod = await onboardingRestoreModulePromise;
+    if (!onboardingRestoreMode || !canUseFirstRunRestore(appState.onboardingInitial)) return;
+    if (!onboardingRestoreController) {
+      onboardingRestoreController = mod.createOnboardingRestoreController(activeCtx || { state: appState, deps: {}, actions: {} }, {
+        mount,
+        document: dep('document') || document,
+        window: dep('window') || window,
+        fetch: (...args) => (dep('fetch') || fetch)(...args),
+        showToast,
+        showConfirmDialog,
+        onBack: () => {
+          setOnboardingRestoreMode(false);
+          document.getElementById('btn-open-onboarding-restore')?.focus?.({ preventScroll: true });
+        },
+        onComplete: payload => { void handleOnboardingRestoreComplete(payload); },
+        onBusyChange: busy => { onboardingRestoreBusy = Boolean(busy); }
+      });
+    }
+    onboardingRestoreController.open({ recoverExisting });
+  } catch (err) {
+    setOnboardingRestoreMode(false);
+    setOnboardingError(err?.message || 'Restore interface could not be loaded.');
+  }
+}
+
 function openOnboarding(initial = false) {
-  if (submitInFlight) return;
+  if (submitInFlight || onboardingRestoreBusy) return;
   const overlay = document.getElementById('onboarding-overlay');
   if (!overlay) return;
   if (!overlay.hidden && isOnboardingDirty()) return;
@@ -118,15 +245,18 @@ function openOnboarding(initial = false) {
   if (typeof release === 'function') release(overlay, { owner: 'settings' });
 
   document.body.classList.toggle('onboarding-initial', initial);
-  const title = document.getElementById('onboarding-title');
-  if (title) {
-    const headingText = initial ? 'Welcome — Set Up Your First Terrarium' : 'New Terrarium Setup';
-    title.innerHTML = `<span class="icon ph ph-plant" aria-hidden="true"></span> ${headingText}`;
-  }
+  const restoreCallout = document.getElementById('onboarding-restore-callout');
+  const restoreEligible = canUseFirstRunRestore(initial);
+  if (restoreCallout) restoreCallout.hidden = !restoreEligible;
+  onboardingRestoreController?.close();
+  setOnboardingRestoreMode(false);
   overlay.hidden = false;
   lockBodyScroll('onboarding');
   clearOnboardingError();
   goToOnboardingStep(1);
+  if (restoreEligible && hasSelectiveRestoreRecoveryPointer(activeCtx || { deps: { window } })) {
+    void openOnboardingRestore({ recoverExisting: true });
+  }
 }
 
 export function applyThemePreview(theme) {
@@ -144,7 +274,7 @@ function isOnboardingDirty() {
 }
 
 async function closeOnboarding(force = false) {
-  if (submitInFlight) return;
+  if (submitInFlight || onboardingRestoreBusy || onboardingRestoreController?.isBusy()) return;
   if (appState.onboardingInitial) return; // initial setup is mandatory
   if (force !== true && isOnboardingDirty()) {
     const discard = await showConfirmDialog({
@@ -179,9 +309,9 @@ async function closeOnboarding(force = false) {
 function getOnboardingFocusable() {
   const overlay = document.getElementById('onboarding-overlay');
   if (!overlay || overlay.hidden) return [];
-  const selector = 'button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])';
+  const selector = 'button, input, select, textarea, summary, [href], [tabindex]:not([tabindex="-1"])';
   return Array.from(overlay.querySelectorAll(selector)).filter(el =>
-    !el.disabled && el.getAttribute('aria-hidden') !== 'true' && el.offsetParent !== null
+    !el.disabled && !el.closest('fieldset:disabled') && !el.closest('[hidden]') && el.getAttribute('aria-hidden') !== 'true' && el.offsetParent !== null
   );
 }
 
@@ -302,6 +432,16 @@ function setupOnboardingWizard({ signal } = {}) {
   overlay.dataset.ready = 'true';
 
   const options = signal ? { signal } : undefined;
+  subscribeAuthState(() => {
+    onboardingRestoreController?.interrupt();
+    const eligible = canUseFirstRunRestore(appState.onboardingInitial);
+    const callout = document.getElementById('onboarding-restore-callout');
+    if (callout) callout.hidden = !eligible;
+    if (!eligible && onboardingRestoreMode) {
+      onboardingRestoreController?.close();
+      setOnboardingRestoreMode(false);
+    }
+  }, options);
 
   // Live clearing: a required-field error clears as soon as the keeper types a value, and is
   // (re)shown on blur. Only the two required fields are managed here.
@@ -325,6 +465,16 @@ function setupOnboardingWizard({ signal } = {}) {
   document.getElementById('ob-care-sheet-file')?.addEventListener('change', (e) => {
     readCareSheetFile(e.target, document.getElementById('ob-care-sheet'));
   }, options);
+  document.getElementById('btn-open-onboarding-restore')?.addEventListener('click', () => {
+    void openOnboardingRestore({ recoverExisting: false });
+  }, options);
+  registerUnloadGuard('onboarding-restore', () => Boolean(onboardingRestoreBusy || onboardingRestoreController?.isBusy()));
+  signal?.addEventListener('abort', () => {
+    onboardingRestoreController?.dispose();
+    onboardingRestoreController = null;
+    onboardingRestoreBusy = false;
+    onboardingRestoreMode = false;
+  }, { once: true });
 }
 
 // Evergreen EV-01A2: the server contract is an explicit `occupancy: 'residentless'` marker with

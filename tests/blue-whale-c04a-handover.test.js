@@ -271,6 +271,7 @@ test('real restored server hands historical data to a fresh owner and remains re
       expect(JSON.stringify(report)).toContain('22.25');
       expect(JSON.stringify(report)).toContain(fixture.observation.note);
       expect((await json('/api/reports/latest?terrarium=terra')).status).toBe('absent');
+      expect((await call('/api/reports/latest?terrarium=terra')).headers.get('x-gaia-restored-mode')).toBe('read-only');
     }
     ({ child } = await launchServer(env));
     assertLoopbackListener(child, env.PORT);

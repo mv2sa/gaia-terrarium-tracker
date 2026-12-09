@@ -117,6 +117,46 @@ async function upload(client, archivePath) {
   return result.body;
 }
 
+test('disabled key management admits owner recovery confirmations for encrypted preview and apply', async () => {
+  const material = crypto.randomBytes(32).toString('base64url');
+  const artifact = makeRecoveryArtifact(material);
+  const configBytes = Buffer.from('{"fixture":"standalone-recovery"}');
+  const archive = await createEncryptedArchive('standalone-disabled', material, configBytes);
+  const actor = { userId: crypto.randomUUID(), sessionId: crypto.randomUUID(), authorityRevision: 1 };
+  const config = parseBackupKeyOwnerConfig({ env: { BACKUP_KEY_MANAGEMENT_ENABLED: '0' },
+    notesDir: fixtures.notesDir, dataRoots: [fixtures.notesDir, fixtures.testDir] });
+  const service = createBackupKeysService({ config, fs, Database: null, crypto, now: Date.now,
+    getOwner: req => req.testOwner.authenticated ? actor : null, isOwnerLive: () => true,
+    verifyPassword: () => ({ user: { id: actor.userId }, session: { id: actor.sessionId, userId: actor.userId },
+      authorityRevision: actor.authorityRevision }) });
+  const { app, client } = mountOwnerBackup(fixtures, { backupKeys: service });
+  app.use(createBackupKeysRouter({ service }));
+  try {
+    const job = await upload(client, archive.archivePath);
+    async function confirmed(phase) {
+      const action = { opId: crypto.randomUUID(), expectedRevision: 0, type: 'RESTORE_MATERIAL',
+        jobId: job.id, sha256: job.sha256, phase, sourceSha256: artifact.sha256 };
+      const response = await client.post('/api/backup/keys/confirm').set('x-c07-test-owner', 'owner')
+        .send({ request: action, password: 'fixture-password' });
+      expect(response.status).toBe(200);
+      return { recoveryFile: artifact.text, keyConfirmation: { request: action, grant: response.body.grant } };
+    }
+    const managed = await client.post(`/api/backup/restore/jobs/${job.id}/preview`)
+      .set('x-c07-test-owner', 'owner').send({ managedKey: { mode: 'managed-key', modelId: crypto.randomUUID(),
+        keyId: crypto.randomUUID(), fingerprint: 'a'.repeat(64), expectedRevision: 0 },
+      keyConfirmation: { request: {}, grant: 'unused' } });
+    expect(managed.body.code).toBe('BACKUP_KEY_MANAGEMENT_DISABLED');
+    const preview = await client.post(`/api/backup/restore/jobs/${job.id}/preview`)
+      .set('x-c07-test-owner', 'owner').send(await confirmed('preview'));
+    expect(preview.status).toBe(200);
+    const apply = await client.post(`/api/backup/restore/jobs/${job.id}/apply`)
+      .set('x-c07-test-owner', 'owner')
+      .send({ ...await confirmed('apply'), sha256: job.sha256, mode: 'additive' });
+    expect(apply.status).toBe(200);
+    expect(fs.readFileSync(path.join(fixtures.notesDir, 'habitat', 'config.json'))).toEqual(configBytes);
+  } finally { service.close(); }
+}, 20000);
+
 function materialBody(job, artifact, phase, extra = {}) {
   return {
     ...extra,
