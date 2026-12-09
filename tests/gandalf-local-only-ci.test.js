@@ -435,15 +435,16 @@ describe('Gandalf GD-07: Local-only authority and portable receipt verification'
       expect(result.errors).toEqual([]);
     });
 
-    it('rejects rogue second workflow files in .github/workflows directory via checkParity and main', () => {
+    it('rejects rogue extra workflow files in .github/workflows directory via checkParity and main', () => {
       const testWorkflowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workflows-test-'));
       fs.copyFileSync(CI_WORKFLOW_PATH, path.join(testWorkflowDir, 'ci.yml'));
+      fs.copyFileSync(path.join(path.dirname(CI_WORKFLOW_PATH), 'public-pr.yml'), path.join(testWorkflowDir, 'public-pr.yml'));
 
-      // 1. Single valid ci.yml passes
+      // 1. Approved workflow pair passes
       const cleanResult = checkParity({ workflowDir: testWorkflowDir });
       expect(cleanResult.ok).toBe(true);
 
-      // 2. Add rogue second workflow file
+      // 2. Add rogue workflow file
       fs.writeFileSync(path.join(testWorkflowDir, 'rogue.yml'), 'name: Rogue\non: workflow_dispatch:\n');
       const dirtyResult = checkParity({ workflowDir: testWorkflowDir });
       expect(dirtyResult.ok).toBe(false);

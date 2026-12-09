@@ -1,0 +1,65 @@
+# Advisory fork-safe PR feedback only; never replaces npm run ci:all.
+# Ephemeral GitHub-hosted runners, minimal read-only permissions, no secrets,
+# private packages, cache, artifacts, self-hosted runners, or tailnet access.
+name: Public PR Feedback
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'public-pr-${{ github.ref }}'
+  cancel-in-progress: true
+
+jobs:
+  public-pr-feedback:
+    name: Public PR feedback (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: '1'
+      HUSKY: '0'
+      npm_config_audit: 'false'
+      npm_config_fund: 'false'
+      npm_config_update_notifier: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.1'
+      - name: Install public npm dependencies
+        run: npm ci
+      - name: Run canonical structure, web-lint, and frontend feedback checks
+        run: |
+          npm run check:size
+          npm run check:deadcode
+          npm run check:baseline
+          npm run check:coverage-ignores
+          npm run check:architecture
+          npm run check:observation-writes
+          npm run check:resident-consumers
+          npm run check:complexity
+          npm run check:vendor-chart
+          npm run check:vendor-simplewebauthn
+          npm run check:vendor-sentry
+          npm run check:project-docs
+          npm run check:docs-size
+          npm run check:local-ci-parity
+          npm run check:release-dry-run-parity
+          npm run check:evergreen-rename
+          npm run check:html-drift
+          npm run check:schema-versions
+          npm run check:test-hygiene
+          npm run lint:css
+          npm run lint:js
+          npm run lint:html
+          npm run lint:md
+          npm run build:frontend
+          npm run check:bundle
+          npm run test:coverage:frontend

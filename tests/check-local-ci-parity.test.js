@@ -112,7 +112,7 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['docker/login-action', 'uses: docker/login-action@v3'],
       ['upload-artifact', 'uses: actions/upload-artifact@v4']
     ])('rejects forbidden hosted action %s', (_name, actionYaml) => {
-      const modified = validWorkflow().replace('uses: actions/checkout@v4', `uses: actions/checkout@v4\n      - ${actionYaml}`);
+      const modified = validWorkflow().replace('uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262', `uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n      - ${actionYaml}`);
       const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
       expect(result.errors.some(e => e.includes('forbidden'))).toBe(true);
@@ -133,6 +133,79 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
       expect(result.errors.some(e => e.includes('direct context interpolation'))).toBe(true);
+    });
+  });
+
+  describe('public PR feedback schema', () => {
+    const YAML = require('yaml');
+    const publicPath = path.join(path.dirname(CI_WORKFLOW_PATH), 'public-pr.yml');
+    const job = workflow => workflow.jobs['public-pr-feedback'];
+
+    it('accepts both real workflows', () => {
+      expect(checkParity().errors).toEqual([]);
+    });
+
+    it.each([
+      ['flow alias', 'extra: [*a]\n', 'YAML anchors'],
+      ['flow anchor', 'extra: [&a value]\n', 'YAML anchors'],
+      ['flow map alias', 'extra: {*a}\n', 'YAML anchors'],
+      ['flow map anchor', 'extra: {&a key: value}\n', 'YAML anchors'],
+      ['merge key', '<<: {extra: value}\n', 'merge keys'],
+      ['duplicate key', 'name: Other\n', 'invalid YAML syntax'],
+      ['YAML directive', '%YAML 1.1\n---\n', 'YAML directives'],
+      ['TAG directive', '%TAG !e! tag:example.org,2020:\n---\n', 'YAML directives']
+    ])('rejects %s in public workflow text', (_name, injection, expected) => {
+      const text = fs.readFileSync(publicPath, 'utf8');
+      const result = checkParity({ workflowPath: '/virtual/public-pr.yml', readFileImpl: () => injection + text });
+      expect(result.ok).toBe(false);
+      expect(result.errors.some(error => error.includes(expected))).toBe(true);
+    });
+
+    it.each([
+      ...['pull_request_target', 'workflow_run', 'push', 'schedule', 'workflow_dispatch']
+        .map(trigger => [trigger, workflow => { workflow.on[trigger] = {}; }]),
+      ['contents write', workflow => { workflow.permissions.contents = 'write'; }],
+      ...['packages', 'id-token', 'pull-requests']
+        .map(key => [key, workflow => { workflow.permissions[key] = key === 'packages' ? 'read' : 'write'; }]),
+      ['self-hosted', workflow => { job(workflow)['runs-on'] = 'self-hosted'; }],
+      ['floating action', workflow => { job(workflow).steps[0].uses = 'actions/checkout@v4'; }],
+      ['unknown action', workflow => { job(workflow).steps[1].uses = 'other/action@v1'; }],
+      ['credentials', workflow => { job(workflow).steps[0].with['persist-credentials'] = true; }],
+      ['cache', workflow => { job(workflow).steps[1].with.cache = 'npm'; }],
+      ['secrets', workflow => { job(workflow).steps[3].run += '${{ secrets.TOKEN }}'; }],
+      ['vars', workflow => { job(workflow).steps[3].run += '${{ vars.TOKEN }}'; }],
+      ['PR title', workflow => { job(workflow).steps[3].run += '${{ github.event.pull_request.title }}'; }],
+      ['head ref', workflow => { job(workflow).steps[3].run += '${{ github.head_ref }}'; }],
+      ['base ref', workflow => { job(workflow).steps[3].run += '${{ github.base_ref }}'; }],
+      ['concurrency', workflow => { delete workflow.concurrency['cancel-in-progress']; }],
+      ['timeout', workflow => { job(workflow)['timeout-minutes'] = 21; }],
+      ['extra job', workflow => { workflow.jobs.extra = {}; }],
+      ['extra step', workflow => { job(workflow).steps.push({ run: 'true' }); }],
+      ['artifact', workflow => { job(workflow).steps.push({ uses: 'actions/upload-artifact@v4' }); }],
+      ['command drift', workflow => { job(workflow).steps[3].run += 'npm test\n'; }]
+    ])('rejects %s', (_name, mutate) => {
+      const workflow = YAML.parse(fs.readFileSync(publicPath, 'utf8'));
+      mutate(workflow);
+      const result = checkParity({ workflowPath: '/virtual/public-pr.yml', readFileImpl: () => YAML.stringify(workflow) });
+      expect(result.ok).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+    });
+
+    it.each(['ci.yml', 'public-pr.yml'])('requires %s when scanning workflows', missing => {
+      const entries = jest.spyOn(fs, 'readdirSync').mockReturnValue(
+        ['ci.yml', 'public-pr.yml'].filter(name => name !== missing));
+      try {
+        const result = checkParity();
+        expect(result.errors).toContain(`Missing required hosted workflow '${missing}'`);
+      } finally {
+        entries.mockRestore();
+      }
+    });
+
+    it('rejects floating checkout in the receipt verifier', () => {
+      const text = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8').replace(
+        'actions/checkout@11d5960a326750d5838078e36cf38b85af677262', 'actions/checkout@v4');
+      expect(checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => text }).ok).toBe(false);
     });
   });
 

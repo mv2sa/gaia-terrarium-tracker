@@ -11,8 +11,8 @@ receipt. Use `npm run ci:<stage>` for one diagnostic stage, `npm run test:flake-
 for bounded repeat/shuffle diagnostics, and `npm run ci:all` for authoritative acceptance.
 See [testing operations](../operations/testing.md) for prerequisites and evidence limits.
 
-`npm run ci:all` remains the pre-merge gate because this repository intentionally has **no automatic
-`pull_request` CI**. The local candidate policy (EX-02) uses the same coordinator for this command and
+`npm run ci:all` remains the sole complete pre-merge gate. Fork-safe public PR feedback is advisory;
+manual `ci.yml` verifies receipts. The local candidate policy (EX-02) uses the same coordinator for this command and
 pre-push: only verified exact full-gate success can be reused. Run it before the first commit when
 practical; `--force` reruns, while identical-tree commits alone do not invalidate evidence. See
 [validation evidence](validation-evidence.md) for toolset preparation, bound Python imports and evidence limits.

@@ -1,8 +1,7 @@
 name: CI
 
 # Budget and local-authority policy (Project Gandalf GD-07):
-# All test suites, linters, visual regressions, frontend builds, and release rehearsals
-# run exclusively on the local orchestrator (scripts/local-ci.js / `npm run ci:all`).
+# The complete pre-merge gate is `npm run ci:all`; public PR feedback is advisory.
 # This hosted workflow is optional, manually dispatched only, and performs receipt
 # verification against trusted git objects without running tests, builds, or package installs.
 
@@ -27,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: master
           persist-credentials: false

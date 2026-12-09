@@ -22,12 +22,12 @@ paths. Existing user edits in the primary checkout are excluded and must remain 
 
 Observable outcome: a contributor can discover one documented command for preflight, a focused test,
 a diagnostic gate stage, flake hunting, the complete local gate and a private owner preview; failures
-appear before unnecessary expensive work, and no hosted workflow repeats local tests or builds.
+appear before unnecessary expensive work. PUB-05 permits advisory public PR feedback.
 
 ## Owner decisions and fixed contracts
 
 - Local validation is authoritative. Hosted CI is optional, manually invoked, receipt-verification
-  only; no automatic pushes/PR triggers, test execution or release rehearsal builds on hosted runners.
+  only, except the fork-safe advisory public PR subset described below.
   Release rehearsal/building remains local. Existing protected checks must be inspected, not bypassed.
 - Coverage is risk-based: 100% statements/branches/functions/lines for core safety, authorization,
   persistence, recovery and domain behavior; 98% statements/functions/lines and 95% branches only for
@@ -451,3 +451,9 @@ PR #1005 merged as
 verified against the PR head tree. The PR #1005 feature branch and worktree were removed after verifying
 its head was merged. No production mirror preview or deployment occurred; launch remains fail-closed until
 the immutable artifact and trusted acquisition verifier are prepared.
+
+### PUB-05 policy amendment
+
+`public-pr.yml` provides advisory fork-safe canonical pure-Node structure/lint/frontend feedback on
+ephemeral GitHub-hosted runners, with read-only permissions, pinned SHAs and no private access.
+`npm run ci:all` remains the sole complete pre-merge gate; `ci.yml` remains manual receipt verification.

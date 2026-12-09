@@ -3,8 +3,7 @@
 // Local-CI / hosted workflow safety guard (Project Gandalf GD-07).
 //
 // Single authoritative source of truth: scripts/local-ci/command-manifest.js.
-// All test suites, linters, visual regressions, builds, and release rehearsals are LOCAL.
-// Hosted CI is strictly optional, manual workflow_dispatch only, for receipt verification.
+// Complete acceptance is local. Public PR feedback is advisory; receipt verification is manual.
 //
 // This guard enforces a closed, allowlist-only schema for all hosted workflows.
 
@@ -18,10 +17,13 @@ const {
   manifestCommandLines
 } = require('./local-ci/command-manifest');
 
+const { PINNED_CHECKOUT_ACTION, PUBLIC_PR_WORKFLOW_NAME, checkPublicPrWorkflowStructure } =
+  require('./local-ci/public-pr-workflow-guard');
+
 const WORKFLOWS_DIR = path.resolve(__dirname, '../.github/workflows');
 const CI_WORKFLOW_PATH = path.join(WORKFLOWS_DIR, 'ci.yml');
-const ALLOWED_WORKFLOW_FILES = Object.freeze(new Set(['ci.yml']));
-const CHECKOUT_ACTION_PATTERN = /^actions\/checkout@v4(?:\.\d+)?$/;
+const ALLOWED_WORKFLOW_FILES = Object.freeze(new Set(['ci.yml', 'public-pr.yml']));
+const CHECKOUT_ACTION_PATTERN = /^actions\/checkout@[0-9a-f]{40}$/;
 const VERIFY_RUN_CMD = 'node scripts/local-ci/portable-receipt.js --verify';
 
 // Trusted verifier execution is a closed contract, not just a run-command allowlist.
@@ -36,7 +38,7 @@ const HOSTED_SCHEMA = {
   jobs: { 'verify-receipt': {
     name: 'Verify portable receipt', 'runs-on': 'ubuntu-latest', 'timeout-minutes': 5,
     steps: [
-      { uses: 'actions/checkout@v4', with: { ref: 'master', 'persist-credentials': false, 'fetch-depth': 0 } },
+      { uses: PINNED_CHECKOUT_ACTION, with: { ref: 'master', 'persist-credentials': false, 'fetch-depth': 0 } },
       { name: 'Verify owner-reported local evidence consistency',
         env: { RECEIPT_JSON: '${{ inputs.receipt_json }}', TARGET_COMMIT: '${{ inputs.target_commit }}' },
         run: VERIFY_RUN_CMD }
@@ -65,6 +67,11 @@ function defaultReadFile(filePath) {
 
 function checkWorkflowTextSecurity(rawText, label) {
   const errors = [];
+  if (/\b(?:secrets|vars)\s*\./i.test(rawText)) errors.push(`${label}: secrets and vars contexts are forbidden`);
+  if (/\$\{\{\s*(?:github\.(?:event\.|head_ref|base_ref)|inputs\.)[\s\S]*?\}\}/.test(rawText) &&
+      /^\s*(?:-\s+)?run:\s*[|>]/m.test(rawText)) {
+    errors.push(`${label}: direct context interpolation into run steps is forbidden`);
+  }
   const lines = rawText.replace(/\r\n/g, '\n').split('\n');
 
   for (let i = 0; i < lines.length; i++) {
@@ -72,8 +79,11 @@ function checkWorkflowTextSecurity(rawText, label) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
-    // Reject YAML anchors, aliases, and merge keys
-    if (/(?:^|\s)[&*][a-zA-Z0-9_-]+/.test(trimmed) || /^<<\s*:/.test(trimmed)) {
+    if (/^\s*%(?:YAML|TAG)\b/i.test(line)) {
+      errors.push(`${label}:${i + 1}: YAML directives are forbidden in hosted workflows`);
+    }
+    // Reject YAML anchors, aliases, and merge keys, including flow collections.
+    if (/(?:^|[\s\[{,:])[&*][a-zA-Z0-9_-]+/.test(trimmed.replace(/\s+#.*$/, '')) || /^<<\s*:/.test(trimmed)) {
       errors.push(`${label}:${i + 1}: YAML anchors, aliases, and merge keys are forbidden in hosted workflows`);
     }
 
@@ -149,7 +159,7 @@ function checkJobStepOne(step, jobId, label) {
   if (!step || typeof step !== 'object') return [`${label}: forbidden checkout step shape`];
   const errors = [];
   if (!CHECKOUT_ACTION_PATTERN.test(step.uses)) {
-    errors.push(`${label}: job '${jobId}' step 1 must use actions/checkout@v4 (found '${step.uses}')`);
+    errors.push(`${label}: job '${jobId}' step 1 must use a pinned actions/checkout SHA (found '${step.uses}')`);
   }
 
   const withArgs = step.with;
@@ -306,10 +316,14 @@ function checkParity({
       .filter(name => name.endsWith('.yml') || name.endsWith('.yaml'))
       .map(name => path.join(workflowDir, name));
 
+    for (const name of ALLOWED_WORKFLOW_FILES) {
+      if (!entries.includes(name)) errors.push(`Missing required hosted workflow '${name}'`);
+    }
+
     // Forbid unexpected or rogue workflows in .github/workflows/
     for (const name of entries) {
       if ((name.endsWith('.yml') || name.endsWith('.yaml')) && !ALLOWED_WORKFLOW_FILES.has(name)) {
-        errors.push(`Unexpected hosted workflow '${name}'; only 'ci.yml' is permitted under GD-07 local authority policy.`);
+        errors.push(`Unexpected hosted workflow '${name}'; only approved workflows are permitted.`);
       }
     }
   }
@@ -332,13 +346,14 @@ function checkParity({
 
     let parsed;
     try {
-      parsed = YAML.parse(rawText);
+      parsed = YAML.parse(rawText, { version: '1.2', merge: false, uniqueKeys: true, maxAliasCount: 0 });
     } catch (yamlErr) {
       errors.push(`${label}: invalid YAML syntax: ${yamlErr.message}`);
       continue;
     }
 
-    errors.push(...checkWorkflowStructure(parsed, label));
+    errors.push(...(label === PUBLIC_PR_WORKFLOW_NAME
+      ? checkPublicPrWorkflowStructure(parsed, rawText, label) : checkWorkflowStructure(parsed, label)));
   }
 
   const ok = errors.length === 0;
@@ -362,7 +377,7 @@ function main({
 } = {}) {
   const result = checkParity({ workflowPath, workflowDir, readFileImpl });
   if (result.ok) {
-    logger.log('Local-CI / hosted workflow safety guard passed — all validation is canonical local; hosted workflows are dispatch-only receipt verifiers with no tests, builds, or automatic triggers.');
+    logger.log('Local-CI / hosted workflow safety guard passed — full acceptance remains local; hosted PR feedback is advisory and receipt verification is manual.');
     return exit(0);
   }
 

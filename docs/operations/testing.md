@@ -232,10 +232,10 @@ verify revision/health and retain rollback evidence. A healthy deployment is not
 
 ## Hosted evidence
 
-The approved destination is optional manual receipt verification only: no hosted test suites,
-dependency installs, image builds or release rehearsals. The Gandalf tracker identifies rollout
-status; existing workflows are not silently waived while they are being replaced. An unsigned
+`public-pr.yml` runs advisory canonical pure-Node structure/lint/frontend checks on ephemeral
+GitHub-hosted runners with read-only permissions, pinned SHAs, no secrets and no private packages.
+`npm run ci:all` remains the sole complete pre-merge gate; `ci.yml` manually verifies receipts. An unsigned
 owner-submitted report proves consistency only, not independent execution or signer authenticity.
-Hosted checking must use a trusted verifier and treat candidate source as data, never executable
-code. Private local boot/toolset-bound receipts remain distinct from portable reports. Never commit
+Manual receipt verification in `ci.yml` must use a trusted verifier and treat candidate source as
+data, never executable code. Private local boot/toolset-bound receipts remain distinct from portable reports. Never commit
 private evidence, credentials, raw care records or a receipt that circularly changes its own tree.

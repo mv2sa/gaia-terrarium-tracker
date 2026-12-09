@@ -8,8 +8,7 @@ below are reference detail.
 
 - **Full gate.** `npm run ci:all` is the complete pre-merge gate, and the pre-push hook uses the same
   coordinator. It runs every blocking structure, lint, Node, frontend, Python, browser and visual
-  command. This repository has no automatic `pull_request` CI, so the local full gate is the
-  pre-merge check.
+  command. Advisory public PR feedback never replaces this pre-merge check.
 - **Receipt.** A successful full run leaves a private local receipt. It is reusable only for the
   same candidate (tracked bytes, installed dependencies, toolchain, gate policy and comparison
   base), on the same machine and boot, for at most 24 hours. A receipt never covers ignored local
@@ -22,8 +21,9 @@ below are reference detail.
   22.22.1 and CPython 3.14. It is not a promise for macOS, Windows, musl, ARM or other Python
   versions. Preparation is explicit and separate; the gate never installs missing inputs.
 - **Local, hosted and deployed evidence are separate.** Local evidence is the receipt above.
-  Hosted evidence is optional `workflow_dispatch` receipt verification only: no automatic trigger,
-  tests, installs or builds. It verifies owner-reported consistency, not independent execution. Deployed
+  Hosted PR feedback runs a canonical structure/lint/frontend subset on ephemeral read-only runners;
+  pinned actions have no private access. Manual receipt verification proves owner-reported consistency,
+  not independent execution. Deployed
   evidence is health, version and data checks on a running install, and is needed only when
   runtime behavior changes. Tooling-only or documentation-only work needs no application restart.
   None of these substitutes for another, and no gate or threshold is waived.
@@ -65,7 +65,7 @@ Frontend build/bundle/Vitest, sensor Python, the single vision pytest invocation
 all linters/structural checks, and browser journeys remain required. Every manifest visual command
 is **blocking locally**; hosted verification never repeats it. The historical visual burn-in warning
 posture is not a waiver. Parity checks the local manifest and recursively closed receipt-only
-workflow policy. Worker counts/configurations are explicit per suite, not omitted validation.
+workflow and advisory public feedback policies. Worker counts/configurations are explicit per suite, not omitted validation.
 
 ## Fast commit checks do not confer product acceptance
 

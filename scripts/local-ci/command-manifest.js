@@ -202,6 +202,12 @@ const STAGE_COMMANDS = {
 // orchestrator iterates for `all` and what the parity guard treats as "must exist in ci.yml".
 const ALL_STAGE_COMMANDS = STAGE_ORDER.flatMap(stage => STAGE_COMMANDS[stage]);
 
+const PUBLIC_PR_FEEDBACK_COMMAND_IDS = new Set(['lint-css', 'lint-js', 'lint-html', 'lint-md']);
+// check-design inspects staged changes only, staged against base in the authoritative local ci:all snapshot.
+const PUBLIC_PR_FEEDBACK_COMMANDS = ALL_STAGE_COMMANDS.filter(command =>
+  (command.stage === 'structure' && command.id !== 'check-design') ||
+  command.stage === 'frontend' || PUBLIC_PR_FEEDBACK_COMMAND_IDS.has(command.id));
+
 // Every command the parity guard is aware of, including preflight/ci-only rows that are not part
 // of any orchestrator stage but still must be accounted for against ci.yml (design section 3 is
 // exhaustive over the workflow file, not just the seven stages).
@@ -245,6 +251,7 @@ module.exports = {
   STAGE_ORDER,
   STAGE_COMMANDS,
   ALL_STAGE_COMMANDS,
+  PUBLIC_PR_FEEDBACK_COMMANDS,
   ALL_MANIFEST_COMMANDS,
   PREFLIGHT_BOOTSTRAP_COMMANDS,
   CI_ONLY_COMMANDS,
