@@ -191,9 +191,9 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       expect(result.errors.length).toBeGreaterThan(0);
     });
 
-    it.each(['ci.yml', 'public-pr.yml'])('requires %s when scanning workflows', missing => {
+    it.each(['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml'])('requires %s when scanning workflows', missing => {
       const entries = jest.spyOn(fs, 'readdirSync').mockReturnValue(
-        ['ci.yml', 'public-pr.yml'].filter(name => name !== missing));
+        ['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml'].filter(name => name !== missing));
       try {
         const result = checkParity();
         expect(result.errors).toContain(`Missing required hosted workflow '${missing}'`);
@@ -206,6 +206,55 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       const text = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8').replace(
         'actions/checkout@11d5960a326750d5838078e36cf38b85af677262', 'actions/checkout@v4');
       expect(checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => text }).ok).toBe(false);
+    });
+  });
+
+  describe('governed community workflows (pr-intake.yml & issue-triage.yml)', () => {
+    const YAML = require('yaml');
+    const prIntakePath = path.join(path.dirname(CI_WORKFLOW_PATH), 'pr-intake.yml');
+    const issueTriagePath = path.join(path.dirname(CI_WORKFLOW_PATH), 'issue-triage.yml');
+
+    it('passes the active on-disk pr-intake.yml and issue-triage.yml workflows', () => {
+      expect(checkParity({ workflowPath: prIntakePath }).ok).toBe(true);
+      expect(checkParity({ workflowPath: issueTriagePath }).ok).toBe(true);
+      expect(checkParity().ok).toBe(true);
+    });
+
+    it.each([
+      ['floating reusable ref', wf => { wf.jobs.intake.uses = 'mv2sa/.github/.github/workflows/pr-intake.yml@main'; }],
+      ['contents write', wf => { wf.permissions.contents = 'write'; }],
+      ['extra trigger', wf => { wf.on.push = {}; }],
+      ['extra trigger type', wf => { wf.on.pull_request_target.types.push('labeled'); }],
+      ['secrets inherit', wf => { wf.jobs.intake.secrets = 'inherit'; }],
+      ['secrets context', wf => { wf.jobs.intake.secrets = { TOKEN: '${{ secrets.TOKEN }}' }; }],
+      ['vars context', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = '${{ vars.PREFIXES }}'; }],
+      ['extra job', wf => { wf.jobs.extra = { 'runs-on': 'ubuntu-latest', steps: [{ run: 'true' }] }; }],
+      ['inline run step', wf => { wf.jobs.intake.steps = [{ run: 'echo bad' }]; }],
+      ['media prefix drift', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = ''; }]
+    ])('rejects %s in pr-intake.yml', (_name, mutate) => {
+      const workflow = YAML.parse(fs.readFileSync(prIntakePath, 'utf8'));
+      mutate(workflow);
+      const result = checkParity({ workflowPath: '/virtual/pr-intake.yml', readFileImpl: () => YAML.stringify(workflow) });
+      expect(result.ok).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['floating reusable ref', wf => { wf.jobs.triage.uses = 'mv2sa/.github/.github/workflows/issue-triage.yml@main'; }],
+      ['secrets inherit', wf => { wf.jobs.triage.secrets = 'inherit'; }],
+      ['unapproved secret', wf => { wf.jobs.triage.secrets.DEPLOY_KEY = '${{ secrets.DEPLOY_KEY }}'; }],
+      ['bracket secret access', wf => { wf.jobs.triage.secrets.OPENCODE_API_KEY = "${{ secrets['OPENCODE_API_KEY'] }}"; }],
+      ['unapproved var', wf => { wf.jobs.triage.with.models = '${{ vars.OTHER_VAR }}'; }],
+      ['weakened trigger condition', wf => { wf.jobs.triage.if = 'true'; }],
+      ['contents write', wf => { wf.permissions.contents = 'write'; }],
+      ['pull_request_target trigger', wf => { wf.on.pull_request_target = {}; }],
+      ['inline run step', wf => { wf.jobs.triage.steps = [{ run: 'echo bad' }]; }]
+    ])('rejects %s in issue-triage.yml', (_name, mutate) => {
+      const workflow = YAML.parse(fs.readFileSync(issueTriagePath, 'utf8'));
+      mutate(workflow);
+      const result = checkParity({ workflowPath: '/virtual/issue-triage.yml', readFileImpl: () => YAML.stringify(workflow) });
+      expect(result.ok).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
     });
   });
 

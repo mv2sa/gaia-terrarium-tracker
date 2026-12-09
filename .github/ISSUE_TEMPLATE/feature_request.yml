@@ -1,0 +1,45 @@
+name: Feature request
+description: Something new, or a change to how something works.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write a few sentences in your own words, the way you'd explain it to a person.
+        Skip long generated write-ups (implementation plans, file lists, edge-case tables).
+        Please wait for agreement on scope here before opening a pull request for a new feature or behavior change.
+        Do not include secrets, setup tokens, environment or infrastructure details, animal-care records,
+        real photos, backups, or unredacted diagnostics.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and didn't find this request.
+          required: true
+        - label: I checked this request and included only safe synthetic details (no private photos, care records, or infrastructure info).
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what gets in the way?
+      description: Describe the situation and pain point, not just a proposed implementation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you want instead?
+      description: The shape of the outcome you're looking for. Not knowing the exact design is fine.
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Examples or references (optional)
+      description: A synthetic screenshot, rough sketch, or link to a similar workflow elsewhere.

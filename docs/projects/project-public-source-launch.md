@@ -1,11 +1,11 @@
 ---
 project: "Public Source Launch"
 description: "Least-intrusive public repository preparation while private development continues."
-status: active
+status: complete
 availability: "not-applicable"
-availability_note: "The clean source-install proof is scoped to the tested host and does not qualify a final public candidate."
-current: "PUB-09 public on mv2sa/gaia-terrarium-tracker (1f729afb): PVR/Secret Scanning/Push Protection on, anon clone & PR #1 26/26 passed."
-next: "Merge PR #1 (SECURITY.md + PUB-09 record) after 44/44 gate, then obtain Owner approval to privately archive original repo."
+availability_note: "Public source repository mv2sa/gaia-terrarium-tracker is live and original private repo is archived; not an app feature."
+current: "Public launch complete on mv2sa/gaia-terrarium-tracker (1b5f91e9); original private repo archived and CI queue cut over."
+next: "None — project closed. Post-public contributor governance (private tracker item 1181) runs on mv2sa/gaia-terrarium-tracker."
 updated: "2026-12-09"
 ---
 
@@ -21,13 +21,15 @@ records verified local work and authorization for private delivery after full CI
 [PUB-06 dormant readiness](#pub-06-dormant-readiness-and-portable-test-hygiene--2026-12-07),
 [PUB-07 empty-target preparation](#pub-07-empty-private-target-sensor-pins-and-pub-08-staging-spec--2026-12-07),
 [pre-PUB-08 cleanup](#pub-08-pre-launch-pillow-1300-and-portability-cleanup--2026-12-08),
-[PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09), and
-[PUB-09 public cutover](#pub-09-public-visibility-cutover-and-verification--2026-12-09)
+[PUB-08 private staging](#pub-08-final-candidate-4444-gate-and-private-staging--2026-12-09),
+[PUB-09 public cutover](#pub-09-public-visibility-cutover-and-verification--2026-12-09), and
+[post-public governance activation](#post-public-governance-activation--2026-12-09)
 checkpoints record verified offline qualification, `Pillow==13.0.0`, full-graph Bubblewrap scans,
 exact 44/44 local acceptance on `E_final`, the single staging upload, public visibility cutover of
-`mv2sa/gaia-terrarium-tracker`, Private Vulnerability Reporting and Secret Scanning enablement, and
-anonymous clone verification. Private read-only archival of the original repository awaits separate
-Owner approval; live operations and private GHCR packages remain unchanged.
+`mv2sa/gaia-terrarium-tracker`, Private Vulnerability Reporting and Secret Scanning enablement,
+anonymous clone verification, Owner-approved private read-only archival of the original repository,
+local and Dagu CI queue cutover, and post-public repository governance activation. Live operations
+and private GHCR packages remain unchanged.
 
 ### Historical execution brief — after PUB-02
 
@@ -1684,10 +1686,33 @@ workflows):
   single-account disposition accepting PR #1's verified ephemeral `ubuntu-24.04` `public-pr.yml` run
   (`48259823011`, `contents: read`, 0 secrets, `sha_pinning_required: true`) plus the closed-schema
   workflow guard tests in lieu of an external second-account fork PR.
-- **Continuity & preserved holds:** Private old-lineage `delivery release plan` (`verified: true`,
-  index `sha256:91c45b5c…`, amd64 manifest `sha256:cfd63518…`) and `delivery release preview`
-  (`containsRevision: true`, `ledger: reserved-matching`) both passed for pre-cutover release
-  `3.20.0`. Both existing GHCR container packages (legacy and Gaia namespaces) remain
-  **PRIVATE**, live production and Pi sensors remain untouched, post-public contributor governance
-  (private tracker item 1181) remains deferred, and archiving the original private repository awaits
-  separate final Owner approval after PR #1 merges.
+- **Continuity & final archival (Owner approved):** Private old-lineage `delivery release plan`
+  (`verified: true`, index `sha256:91c45b5c…`, amd64 manifest `sha256:cfd63518…`) and
+  `delivery release preview` (`containsRevision: true`, `ledger: reserved-matching`) both passed for
+  pre-cutover release `3.20.0`. PR #1 (`SECURITY.md` + PUB-08/PUB-09 checkpoints) passed stock
+  44/44 `delivery validate` (`runId` `a4f529ad-7696-406d-9f08-37d13d069246`), 26/26 hosted
+  `public-pr.yml` (`48350492120`), and independent `@oracle` exact-receipt review (`6d49760e…`), and
+  merged cleanly onto `mv2sa/gaia-terrarium-tracker` `master` (`1b5f91e9`, `anchorHandoff`
+  registered). Following explicit Owner cutover approval, the original private repository was
+  archived read-only (`private: true`, `archived: true`, Actions disabled, sanitized successor
+  notice added, private launch issue closed `completed`), the local primary checkout and persistent
+  capacity-1 Dagu CI queue were cut over to `mv2sa/gaia-terrarium-tracker`, and both existing GHCR
+  container packages (legacy and Gaia namespaces) remain **PRIVATE** with live `3.20.0` production
+  and Pi sensors untouched.
+
+## Post-public governance activation — 2026-12-09
+
+Following public launch completion, live GitHub repository governance was activated on
+`mv2sa/gaia-terrarium-tracker` (active `"Protect master"` branch Ruleset `29123009` enforcing
+no deletion, no force-push, squash-only PRs with `required_approving_review_count: 0`, required
+`Public PR feedback (advisory)` check, and automatic Copilot code review; scoped Actions Policy
+`28185` permitting `pull_request_target` strictly for `.github/workflows/pr-intake.yml`; Dependabot
+automated security fixes, `allow_update_branch: true`, and repository topics enabled; inherited
+`CODE_OF_CONDUCT.md` from `mv2sa/.github` verified at 100% community health). Repository templates
+(`.github/ISSUE_TEMPLATE/{config.yml,feature_request.yml}`, `.github/PULL_REQUEST_TEMPLATE.md`),
+`.github/dependabot.yml`, and SHA-pinned reusable callers `.github/workflows/pr-intake.yml` and
+`.github/workflows/issue-triage.yml` (pinned to `mv2sa/.github@19e34595`) align with the `@mv2sa`
+public baseline while preserving Gaia's stricter synthetic-data and privacy warnings and closed-schema
+workflow validation in `scripts/check-local-ci-parity.js`. `.github/local-merge-policy.json` remains
+tracked as the Dagu queue's canonical repository identifier and is automatically inactive as a merge
+fallback on public repositories.
