@@ -21,6 +21,11 @@ const PROCESS_SUPERVISION_OWNERS = Object.freeze([
 ].sort());
 
 describe('bounded dependency-sensitive delivery test selection', () => {
+  test('public PR workflow guard selects its parity test', () => {
+    const selected = selectDependentTests(parseNameStatusDiff(delta(['M', 'scripts/local-ci/public-pr-workflow-guard.js'])));
+    expect(selected.tests).toEqual(['tests/check-local-ci-parity.test.js']);
+    expect(selected.unsupportedPaths).toEqual([]);
+  });
   test('production-only source operation changes select the independent owner and public/native recovery subset', () => {
     const records = parseNameStatusDiff(delta(['M', 'scripts/delivery/source-operations.js']));
     const selected = selectDependentTests(records);

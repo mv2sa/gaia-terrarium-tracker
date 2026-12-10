@@ -152,7 +152,7 @@ function receiptStore(cwd) {
     write(runPath, run);
   }
   function readRun() { try { return readPrivateJson(runPath); } catch (_) { return null; } }
-  return { read, publish, invalidate, lock, setPhase, registerConsumer, recordRun, readRun,
+  return { read, publish, invalidate, lock, assertOwned, setPhase, registerConsumer, recordRun, readRun,
     getPhase: () => activeState?.owner.phase || 'none', directory };
 }
 

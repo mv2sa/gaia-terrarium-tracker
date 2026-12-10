@@ -87,7 +87,8 @@ An owner-issued grant and that handoff are prerequisites, not side effects of en
   these at submission from a normal host shell. Disposable namespaces never prove live admission.
 - Pin exact HEAD, tree, comparison base, source, policy, dependencies, toolchain, controlled
   environment, and aggregate fingerprint. Keep managed starts held during manual source and
-  pre-push receipt-verification windows, even when source reuses a receipt. The coordinator
+  pre-push receipt-verification windows; the AE-05 writer freeze begins before `ensureFullGate`,
+  even when a receipt can be reused without the host lease. The coordinator
   checks authoritative upstream before enqueue and freezes known candidate/ref/toolset writers
   through settlement. The worker rechecks the full local pin after readiness and requires
   fresh authoritative base proof before claiming. Recheck upstream again before acceptance.
@@ -289,6 +290,9 @@ exact committed candidate pins, crash blocks, and reboot fencing:
 - **Queued operations (`--kind`):** `validate` (default; fresh `force: true` run unless
   `--allow-reuse`), `toolset-prepare` (worktree toolset provisioning), and `prepare-and-validate`
   (`--prepare-toolset` single FIFO ticket preparing `ex02-toolset` then running `ci:all`).
+  Exact cross-worktree receipt reverification and `--retire` use the worktree-local
+  `ex02-full-gate/lock` rather than contending for the host-wide heavy-run lease. A cache miss
+  and toolset preparation still require host admission; local locks and writer freezes remain required.
 - **Base freshness & coordinator parity:** Every `submit` and worker claim verifies canonical
   caller-owned checkout permissions (accepting `0700` and `0755` `umask 022` checkouts; refusing
   `0775`/`0777` ancestry) and SHA-256 parity of the core `scripts/local-ci/` coordinator files

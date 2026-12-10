@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const acorn = require('acorn');
 const { spawnCommand } = require('./lane-runner');
 const { ALL_STAGE_COMMANDS } = require('./command-manifest');
 const { readPrivateRegularFile, assertExclusiveTarget, writeExclusivePrivateFile } = require('../delivery/admin-store-private');
@@ -19,7 +18,17 @@ const command = Object.freeze({ id: 'delivery-ready-browser', stage: 'browser',
   run: Object.freeze({ cmd: 'node', args: Object.freeze(['scripts/local-ci/browser-cohort.js']) }) });
 const refuse = () => { throw new Error('BROWSER_COHORT_EVIDENCE_INVALID'); };
 
+function loadAcorn() {
+  try { return require('acorn'); }
+  catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND' || !error.message.startsWith("Cannot find module 'acorn'")) throw error;
+    throw Object.assign(new Error('Required parser dependency "acorn" is unavailable; run from a checkout with installed dependencies or inside the prepared private toolset.'),
+      { code: 'PREREQUISITE_ACORN_UNAVAILABLE' });
+  }
+}
+
 function declarations(root) {
+  const acorn = loadAcorn();
   const expected = new Set(), sources = [];
   for (const file of [...FILES, CONFIG]) {
     const absolute = path.join(root, file), stat = fs.lstatSync(absolute);

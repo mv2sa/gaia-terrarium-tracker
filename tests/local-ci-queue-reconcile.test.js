@@ -420,6 +420,11 @@ describe('pre-worker inaccessible process fields', () => {
     expect(q.reconcileQueue({ store }, deps).checks.prepProcesses.status).toBe('unknown');
     blocked();
   });
+  test('fails closed on cmdline EACCES even before worker', () => {
+    failures[path.join(pidDir, 'cmdline')] = 'EACCES';
+    expect(scan()).toMatchObject({ status: 'unknown' });
+    blocked();
+  });
   test.each(['EPERM', 'EIO'])('fails closed for %s even before worker', code => {
     failures[path.join(pidDir, 'cwd')] = code;
     expect(scan()).toMatchObject({ status: 'unknown' });

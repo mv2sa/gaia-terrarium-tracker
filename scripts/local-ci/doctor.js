@@ -38,6 +38,11 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
       const record = { id, status: 'blocked', action };
       if (id === 'hooks' && error && typeof error.code === 'string' && ALLOWED_HOOK_CODES.has(error.code)) {
         record.code = error.code;
+        if (error.code === 'HOOK_MISSING') {
+          record.action = 'Repository hook wrappers (.husky/_) or hook files are missing (common in fresh linked worktrees). Run npm run delivery -- checkout prepare after preparing the private toolset. Doctor never executes user hook configuration or changes it.';
+        } else if (['HOOK_ANCESTRY_UNSAFE', 'HOOK_MODE_UNSAFE'].includes(error.code)) {
+          record.action = 'Checkout, hook, or toolset directory ancestry has unsafe or group/other-writable permissions. Create worktrees with umask 022, tighten permissions (chmod -R go-w), and run npm run delivery -- checkout prepare. Doctor never executes user hook configuration or changes it.';
+        }
       }
       checks.push(record);
     }

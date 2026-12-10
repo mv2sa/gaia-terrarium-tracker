@@ -10,6 +10,8 @@ const LIMITS = Object.freeze({ entries: 100000, bytes: 4 * 1024 ** 3, symlinks: 
 const SYSTEM_ROOTS = ['/usr/bin', '/usr/local/bin', '/bin', '/usr/lib', '/usr/lib64', '/lib', '/lib64'];
 const REQUIREMENTS = ['sensors/requirements.txt', 'sensors/requirements-test.txt', 'vision/requirements.txt'];
 const MANIFESTS = ['package.json', 'package-lock.json', '.husky/install.mjs', ...REQUIREMENTS];
+const REQUIRED_SYSTEM_TOOLS = Object.freeze(['sh', 'bash', 'git', 'python3', 'tar', 'readelf', 'docker']);
+const EXPLICIT_OPTIONAL_TOOLS = Object.freeze(['shellcheck', 'hadolint']);
 
 function inside(file, root) { return file === root || file.startsWith(root + path.sep); }
 
@@ -64,6 +66,16 @@ function systemTool(name, io = fs) {
     return real;
   }
   throw Object.assign(new Error(`Required system tool unavailable: ${name}; prepare prerequisites explicitly`), { code: 'TOOL_UNAVAILABLE' });
+}
+
+function checkToolsetPrerequisites(supplied = {}, { fsImpl: io = fs, lookup = systemTool } = {}) {
+  for (const name of REQUIRED_SYSTEM_TOOLS) lookup(name, io);
+  for (const name of EXPLICIT_OPTIONAL_TOOLS) {
+    if (!Object.hasOwn(supplied, name)) { lookup(name, io); continue; }
+    try { lookup(name, io); }
+    catch (error) { if (error.code === 'TOOL_UNAVAILABLE') continue; throw error; }
+    throw new Error(`Explicit ${name} is permitted only when the trusted system tool is absent`);
+  }
 }
 
 function assertToolElf(header) {
@@ -127,4 +139,4 @@ function fingerprint(options) {
 
 module.exports = { NODE_VERSION, LIMITS, SYSTEM_ROOTS, REQUIREMENTS, MANIFESTS, inside, controlledEnvironment,
   execute, defaultToolRoot, assertPrivateRoot, assertLinuxProfile, systemTool, executionPaths, sourceInputs, fingerprint,
-  assertToolElf, preparedTools, resolveToolPaths };
+  assertToolElf, preparedTools, resolveToolPaths, REQUIRED_SYSTEM_TOOLS, EXPLICIT_OPTIONAL_TOOLS, checkToolsetPrerequisites };

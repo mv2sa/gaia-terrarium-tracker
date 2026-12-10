@@ -6,6 +6,8 @@ const { setup, operation, preflight, sourceFactory } = require('../scripts/deliv
 const { installWorker } = require('../scripts/delivery/cli-worker');
 const { safeTestReport, diagnosticReproduction, PREFLIGHT_RESULT_BYTES, SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/diagnostic-report');
 const { PREFLIGHT_TEST_FILES } = require('../scripts/local-ci/delivery-preflight-profile');
+const { POLICY } = require('../scripts/local-ci/delivery-supervision');
+const { ALL_STAGE_COMMANDS } = require('../scripts/local-ci/command-manifest');
 
 async function fixture(options = {}, dependencies = {}, action = 'validate') {
   const child = new EventEmitter(); child.send = jest.fn(); child.pid = 12345;
@@ -147,7 +149,7 @@ describe('delivery fixed child boundaries', () => {
   });
   it('reports unknown if drained close cannot be confirmed', async () => {
     jest.useFakeTimers(); const f = await fixture({}, { runtimeMs: 1 });
-    jest.advanceTimersByTime(10000);
+    jest.advanceTimersByTime(POLICY.startupMs);
     expect(await f.pending).toEqual({ ok: false, cleanup: 'unknown' });
     expect(f.child.listenerCount('message')).toBe(0);
   });
@@ -179,6 +181,28 @@ describe('delivery fixed child boundaries', () => {
     expect(JSON.stringify(channel.send.mock.calls)).not.toContain('SECRET');
     expect(ensureFullGate.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
     expect(channel.exitCode).toBe(1);
+  });
+  it('projects failed validation commands and files across the worker boundary', async () => {
+    const command = ALL_STAGE_COMMANDS[0];
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((_value, callback) => callback?.());
+    channel.disconnect = jest.fn();
+    const complete = new Promise(resolve => { channel.disconnect.mockImplementation(resolve); });
+    installWorker(channel, {
+      connectSupervision: async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }),
+      ensureFullGate: async () => ({ success: false, failureSummary: { failed: [
+        { id: command.id, stage: 'SECRET', status: 'fail', exitCode: 1, signal: null, title: 'SECRET title' },
+        { id: 'SECRET', status: 'fail', exitCode: 1, signal: null }
+      ] }, failedFiles: ['tests/example.test.js', '/etc/passwd', '../secret.test.js', 'SECRET'] })
+    });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'validate',
+      method: null, options: { cwd: '/checkout' }, control: {} });
+    await complete;
+    const result = channel.send.mock.calls.map(([value]) => value).find(value => value.type === 'result');
+    expect(result.value).toEqual({ ok: false, coordinatorStatus: 'failed',
+      failedCommands: [{ id: command.id, stage: command.stage, status: 'fail', exitCode: 1, signal: null }],
+      failedFiles: ['tests/example.test.js'] });
+    expect(JSON.stringify(channel.send.mock.calls)).not.toContain('SECRET');
   });
   it('exports preflight through the same supervised fixed worker and retains its explicit diagnostic report', async () => {
     const child = new EventEmitter(); child.send = jest.fn();
@@ -488,7 +512,7 @@ describe('delivery fixed child boundaries', () => {
       await done; expect(invoke).toHaveBeenCalled(); expect(channel.exitCode).toBe(0);
     } else {
       expect(connectSupervision).not.toHaveBeenCalled(); expect(invoke).not.toHaveBeenCalled();
-      jest.advanceTimersByTime(10000); await done;
+      jest.advanceTimersByTime(POLICY.startupMs); await done;
       expect(channel.exitCode).toBe(1);
     }
   });

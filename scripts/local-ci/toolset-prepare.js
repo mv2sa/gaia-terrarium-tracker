@@ -5,7 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const https = require('https');
 const { NODE_VERSION, LIMITS, MANIFESTS, REQUIREMENTS, controlledEnvironment, execute, defaultToolRoot,
-  assertPrivateRoot, assertLinuxProfile, systemTool, sourceInputs, fingerprint, assertToolElf, resolveToolPaths, preparedTools } = require('./toolset-profile');
+  assertPrivateRoot, assertLinuxProfile, systemTool, sourceInputs, fingerprint, assertToolElf, resolveToolPaths, preparedTools,
+  checkToolsetPrerequisites } = require('./toolset-profile');
 const { captureToolset, pythonInputs } = require('./toolchain-inputs');
 const { preparePythonWheels, freshPython, bootstrapPip, WHEELS, assertCoveragePlatform, preparePythonBytecode } = require('./python-startup-policy');
 const TOOLSET_CONSTRAINTS = Object.freeze([
@@ -293,7 +294,7 @@ async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, i
 
 async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution, shellcheck, hadolint, fsImpl: io = fs, run = execute,
   verify = verifyDistribution, install = provision, fingerprintImpl = fingerprint, validate = captureToolset,
-  platform = process.platform, arch = process.arch } = {}) {
+  platform = process.platform, arch = process.arch, lookup = systemTool } = {}) {
   assertLinuxProfile(platform, arch);
   cwd = io.realpathSync(cwd);
   const root = toolRoot || defaultToolRoot(cwd, run);
@@ -312,7 +313,9 @@ async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution,
       throw new Error('Toolset already provisioned or incomplete; run explicit --retire before preparing again');
     }
     const source = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
-    const tools = prepareExplicitTools(root, { ...(shellcheck ? { shellcheck } : {}), ...(hadolint ? { hadolint } : {}) }, { fsImpl: io });
+    const supplied = { ...(shellcheck ? { shellcheck } : {}), ...(hadolint ? { hadolint } : {}) };
+    checkToolsetPrerequisites(supplied, { fsImpl: io, lookup });
+    const tools = prepareExplicitTools(root, supplied, { fsImpl: io, lookup });
     stagingDir = io.mkdtempSync(path.join(lock, 'archive-'));
     const { verifiedPath, ...distribution } = await verify(nodeDistribution, { stagingDir, fsImpl: io });
     if (verifiedPath !== path.join(stagingDir, ARCHIVE) || io.realpathSync(verifiedPath) !== verifiedPath ||
@@ -353,9 +356,10 @@ function parsePrepareArgs(args) {
 }
 
 async function runExclusiveLifecycle(options) {
+  if (options.retire) return retireToolset();
   const release = require('./resource-readiness').acquireHeavyRunLease();
   try {
-    return options.retire ? retireToolset() : await prepareToolset(options);
+    return await prepareToolset(options);
   } finally {
     release();
   }

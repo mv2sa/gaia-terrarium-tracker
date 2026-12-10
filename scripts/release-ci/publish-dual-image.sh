@@ -8,6 +8,16 @@ fi
 
 RELEASE_VERSION="$1"
 node -e 'require("./scripts/release-ci/quarantined-releases").assertReleasePublishable(process.argv[1])' "${RELEASE_VERSION}"
+if ! BUILDER_INSPECT="$(docker buildx inspect 2>&1)"; then
+  echo "Failed to inspect active docker buildx builder; verify Docker Buildx is available before publishing." >&2
+  exit 1
+fi
+BUILDER_PLATFORMS="$(printf '%s\n' "${BUILDER_INSPECT}" | grep -E '^[[:space:]]*Platforms:' || true)"
+if ! printf '%s\n' "${BUILDER_PLATFORMS}" | grep -Eq '(^|[,[:space:]])linux/amd64\*?([,[:space:]]|$)' \
+  || ! printf '%s\n' "${BUILDER_PLATFORMS}" | grep -Eq '(^|[,[:space:]])linux/arm64(/v8)?\*?([,[:space:]]|$)'; then
+  echo "Active docker buildx builder does not advertise required platforms (linux/amd64, linux/arm64); verify docker buildx inspect --bootstrap and binfmt_misc / qemu-aarch64 registration before publishing." >&2
+  exit 1
+fi
 RESERVATION_ROOT="$(pwd -P)"
 BUILD_CONTEXT=""
 SOURCE_MANIFEST=""

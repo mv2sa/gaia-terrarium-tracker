@@ -125,8 +125,17 @@ function readBlobText(git, entry) {
   return text;
 }
 
+function loadAcorn() {
+  try { return require('acorn'); }
+  catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND' || !error.message.startsWith("Cannot find module 'acorn'")) throw error;
+    throw Object.assign(new Error('Required parser dependency "acorn" is unavailable; run from a checkout with installed dependencies or inside the prepared private toolset.'),
+      { code: 'PREREQUISITE_ACORN_UNAVAILABLE' });
+  }
+}
+
 function parseAst(source, file) {
-  const acorn = require('acorn');
+  const acorn = loadAcorn();
   const options = { ecmaVersion: 'latest', allowHashBang: true };
   const preferred = file.endsWith('.mjs') ? 'module' : 'script';
   for (const sourceType of [preferred, preferred === 'module' ? 'script' : 'module']) {

@@ -62,8 +62,17 @@ function tableDeclaration(node) {
   return tableDeclaration(node.callee);
 }
 
+function loadAcorn() {
+  try { return require('acorn'); }
+  catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND' || !error.message.startsWith("Cannot find module 'acorn'")) throw error;
+    throw Object.assign(new Error('Required parser dependency "acorn" is unavailable; run from a checkout with installed dependencies or inside the prepared private toolset.'),
+      { code: 'PREREQUISITE_ACORN_UNAVAILABLE' });
+  }
+}
+
 function declarationsIn(source) {
-  const acorn = require('acorn');
+  const acorn = loadAcorn();
   const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true });
   const locations = new Set();
   function visit(value) {
@@ -107,7 +116,9 @@ function computeSelectedSourceIdentity(root, files, { fsImpl = fs } = {}) {
       entries.push([file, stat.mode & 0o7777, bytes.length,
         crypto.createHash('sha256').update(bytes).digest('hex')]);
       try { declarations.set(file, declarationsIn(bytes.toString('utf8'))); }
-      catch (_) { return { error: 'NATIVE_INVENTORY_SOURCE_PARSE_INVALID' }; }
+      catch (error) {
+        return { error: error?.code === 'PREREQUISITE_ACORN_UNAVAILABLE' ? error.code : 'NATIVE_INVENTORY_SOURCE_PARSE_INVALID' };
+      }
     } catch (_) { return { error: 'NATIVE_INVENTORY_SOURCE_INVALID' }; }
   }
   return { sourceIdentity: crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex'), declarations };
