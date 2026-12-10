@@ -1,12 +1,12 @@
 # Optional developer validation queue
 
-AE-02 is a probe-only qualification of Dagu v2.27.0 on Linux x86-64. It does not queue `ci:all`,
+AE-02 is a probe-only qualification of stock Dagu (currently pinned to v2.28.1 on Linux x86-64). It does not queue `ci:all`,
 pre-push, Node coverage, or toolset operations. Native [local testing](../operations/testing.md)
 does not require Dagu. No application, CI workflow, service installation, or contributor setup
 changes are part of this work. Do not start a profile on the shared validation host without
 separate authorization.
 
-Use the official Linux binary from the [v2.27.0 release](https://github.com/dagucloud/dagu/releases/tag/v2.27.0)
+Use the official Linux binary from the [v2.28.1 release](https://github.com/dagucloud/dagu/releases/tag/v2.28.1)
 in a disposable trial. Verify its release checksum and build attestation before execution.
 The trial uses private loopback, process, and `/tmp` namespaces so it cannot take the shared
 host's lease. No other machine needs to mirror this setup.
@@ -67,11 +67,14 @@ FIFO position. Use `status --json` for full IDs and queue position and `wait REQ
 reattach. Two disposable Chromium runs found no named job controls in History or after
 selecting either probe.
 
-The authenticated stock Queues page can show a running and a waiting probe. Dagu v2.27.0 still
-enables **Dequeue selected** after a row is selected on the queue detail page. With both run and
-write permissions off, the action's per-run API returns HTTP 403 and leaves the request queued.
-Do not use Queues as the read-only monitor until
-[Dagu #4241](https://github.com/dagucloud/dagu/issues/4241) is fixed and verified in a stock release.
+The authenticated stock **Queues** page shows running and waiting items. Stock Dagu v2.28.1
+includes the fix for [Dagu #4241](https://github.com/dagucloud/dagu/issues/4241)
+([PR #4242](https://github.com/dagucloud/dagu/pull/4242)), verified by disposable Chromium smokes
+against both Basic Auth (read-only and operator) and the persistent `auth.mode: builtin` viewer
+profile (`/login` → `/queues`): with `run_dags: false` and `write_dags: false`, selection and
+**Dequeue selected** controls stay hidden while the server continues returning HTTP 403 on
+per-run dequeue requests. Both **Queues** and **Workflows → `ci-all` → History** are safe
+read-only monitors on stock v2.28.1.
 
 ## One-shot standalone gate pilot
 
@@ -82,7 +85,7 @@ suppresses the manual copy, and reserves the heavy-work slot until reconciliatio
 An owner-issued grant and that handoff are prerequisites, not side effects of enqueue.
 
 - Use a dedicated clean, private checkout and already-qualified toolset, private external SSD
-  scratch, and stock Dagu v2.27.0 with attestation and the existing release digest pin. The live
+  scratch, and stock Dagu v2.28.1 with attestation and the existing release digest pin. The live
   process must share the normal host UID, `/tmp`, and mount and PID namespaces. The grant binds
   these at submission from a normal host shell. Disposable namespaces never prove live admission.
 - Pin exact HEAD, tree, comparison base, source, policy, dependencies, toolchain, controlled
@@ -255,7 +258,7 @@ slot handoffs with a shared FIFO queue across linked worktrees of one Git common
 keeping live capacity strictly at one. It leaves AE-02, AE-03 (including `<git-common>/ae03-dagu-v1`),
 AE-05 capacity-two thresholds, and native full-gate acceptance semantics unchanged.
 
-Stock Dagu v2.27.0 (pinned release SHA-256) acts solely as a thin FIFO transport and read-only
+Stock Dagu v2.28.1 (pinned release SHA-256) acts solely as a thin FIFO transport and read-only
 status surface on `127.0.0.1` (`auth.mode: builtin` with a pre-seeded sole `viewer` user in an
 owner-read-only `0500` `users/` directory, no `initial_admin`, separate `0600`
 `builtin-auth.password` and `builtin-auth.token-secret` files with `24h` JWT TTL,
@@ -343,23 +346,32 @@ node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantin
   (tailnet-only, never Funnel; never print or commit UI auth credentials or token signing secrets).
   To upgrade an existing legacy Basic Auth profile: (1) confirm zero active, queued, or submitting
   runs (`status --json`) and stop `gaia-ci-queue.service` (keep the service stopped through
-  cutover), (2) update the dedicated `serviceCheckout` to the merged commit first so workers
-  understand the builtin profile schema, (3) run
+  cutover, keeping a rollback copy of any prior binary), (2) update the dedicated `serviceCheckout`
+  to the merged commit first so workers understand the builtin profile schema and pinned binary
+  digest, (3) if the host still has the previous stock v2.27.0 binary, atomically replace it with
+  the checksum- and attestation-verified stock v2.28.1 binary, (4) run
   `node <serviceCheckout>/scripts/local-ci/queue/cli.js profile-migrate` (dry-run) then
   `profile-migrate --apply` (which holds the queue directory lock and loopback listener guard,
   inhibits concurrent Dagu config reads via `0000` `config.yaml` + `/proc` scan across cutover and
   crash recovery, leaves unchanged `base.yaml` and `dags/ci-all.yaml` untouched, journals cutover
   for safe retry, and removes `basic-auth.password` only after `loadProfile` verifies the migrated
-  profile), and (4) verify with `profile-verify` before starting the service. Generated
+  profile), and (5) verify with `profile-verify` before starting the service. Generated
   48-character passwords are preserved; manually set legacy passwords longer than 72 bytes are
   refused (`GAIA_QUEUE_LEGACY_PASSWORD_TOO_LONG`, never truncated) and must be rotated privately to
-  24–72 characters in `basic-auth.password` before retrying. Monitor via **Workflows → `ci-all` →
-  History** until a stock Dagu release includes the fix for Dagu #4241.
+  24–72 characters in `basic-auth.password` before retrying. To upgrade an existing builtin profile
+  from the previous stock pin (v2.27.0) to v2.28.1: (1) confirm zero active, queued, or submitting
+  runs (`status --json`) and stop `gaia-ci-queue.service` (keeping a rollback copy of the v2.27.0
+  binary), (2) update `serviceCheckout` to the merged v2.28.1 commit first, (3) atomically replace
+  the operator binary with the checksum- and attestation-verified stock v2.28.1 binary, (4) run
+  `profile-migrate` (dry-run) then `profile-migrate --apply` (verifying idle state, `/proc` clear,
+  port guard, checkout parity, and the new binary digest before atomically updating `profile.json`),
+  and (5) verify with `profile-verify` before starting `gaia-ci-queue.service` on separate Owner
+  approval. Monitor via **Queues** or **Workflows → `ci-all` → History** on stock v2.28.1.
 
 ### Disposable queue qualification
 
 For each `mode` (`fifo`, `cancel-stop`, `crash-reboot`), use a fresh empty owner-only `0700`
-directory for `EVIDENCE` and the verified stock Dagu v2.27.0 binary at `DAGU`:
+directory for `EVIDENCE` and the verified stock Dagu v2.28.1 binary at `DAGU`:
 
 ```sh
 timeout 120s bwrap --unshare-all --die-with-parent --tmpfs / \

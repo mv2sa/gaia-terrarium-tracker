@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
-const { PIN } = require('../scripts/local-ci/ae02/profile');
+const { PIN, PREVIOUS_PIN } = require('../scripts/local-ci/ae02/profile');
 const { DEFAULT_COST, BCRYPT_HASH, hashPassword, verifyPassword } = require('../scripts/local-ci/queue/bcrypt');
 const { DEFAULT_PORT, DEFAULT_TAILSCALE_PORT, QUEUE_NAME, DAG_NAME, PASSWORD_FILE_NAME,
   LEGACY_PASSWORD_FILE_NAME, TOKEN_SECRET_FILE_NAME, validateProfileSchema, templates, loadProfile,
@@ -68,9 +68,12 @@ beforeEach(() => {
   const checkout = path.join(root, 'checkout'), scratch = path.join(root, 'scratch');
   const queueDir = path.join(checkout, 'scripts/local-ci/queue');
   fs.mkdirSync(queueDir, { recursive: true, mode: 0o700 });
-  for (const name of ['cli.js', 'profile.js', 'bcrypt.js']) {
+  for (const name of ['cli.js', 'profile.js', 'bcrypt.js', 'pin-upgrade.js']) {
     fs.writeFileSync(path.join(queueDir, name), fs.readFileSync(path.join(QUEUE_SRC_DIR, name)), { mode: 0o600 });
   }
+  fs.mkdirSync(path.join(checkout, 'scripts/local-ci/ae02'), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(checkout, 'scripts/local-ci/ae02/profile.js'),
+    fs.readFileSync(path.join(QUEUE_SRC_DIR, '../ae02/profile.js')), { mode: 0o600 });
   fs.mkdirSync(scratch, { mode: 0o700 });
   store = { directory: path.join(root, 'store'), commonDir: root,
     status: () => ({ active: null, blocked: null, requests: [] }) };
@@ -85,6 +88,132 @@ afterEach(() => {
   unlockDirTree(path.join(profileDir, '.init-users-staging'));
   unlockDirTree(path.join(profileDir, '.migrate-users-staging'));
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('pin upgrade revalidates under lock and inhibits racing startup', async () => {
+  const result = initProfile({ ...options, port: await freeEphemeralPort() });
+  const profilePath = path.join(result.profileDir, 'profile.json'), configPath = result.config;
+  const prior = { ...JSON.parse(fs.readFileSync(profilePath, 'utf8')), sha256: PREVIOUS_PIN };
+  fs.writeFileSync(profilePath, `${JSON.stringify(prior)}\n`);
+  const originalConfig = fs.readFileSync(configPath, 'utf8');
+  const opts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
+    probeDaemon: async () => false, scanProcesses: () => ({ status: 'clear' }), apply: true };
+  await expect(migrateProfile({ ...opts, acquirePortGuard: async () => {
+    fs.appendFileSync(configPath, 'tampered: true\n');
+    return async () => {};
+  } })).rejects.toThrow('GAIA_QUEUE_PROFILE_TEMPLATE');
+  expect(JSON.parse(fs.readFileSync(profilePath, 'utf8'))).toEqual(prior);
+  fs.writeFileSync(configPath, originalConfig);
+  let racing = false;
+  await expect(migrateProfile({ ...opts, scanProcesses: () => ({ status: racing ? 'active' : 'clear' }),
+    onMigrationStep: step => { if (step === 'after-pin-config-inhibit') racing = true; }
+  })).rejects.toThrow('GAIA_QUEUE_MIGRATE_REFUSED');
+  expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(fs.readFileSync(profilePath, 'utf8'))).toEqual(prior);
+  expect(fs.existsSync(path.join(result.profileDir, '.migrate-pin.json'))).toBe(false);
+});
+
+test.each(['after-pin-config-inhibit', 'after-pin-profile-commit', 'after-pin-config-restore'])(
+  'interrupted pin upgrade at %s fails loadProfile closed and recovers cleanly on retry', async crashStep => {
+    const result = initProfile({ ...options, port: await freeEphemeralPort() });
+    const profilePath = path.join(result.profileDir, 'profile.json'), configPath = result.config;
+    const journalPath = path.join(result.profileDir, '.migrate-pin.json');
+    const prior = { ...JSON.parse(fs.readFileSync(profilePath, 'utf8')), sha256: PREVIOUS_PIN };
+    fs.writeFileSync(profilePath, `${JSON.stringify(prior)}\n`);
+    const opts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
+      probeDaemon: async () => false, scanProcesses: () => ({ status: 'clear' }) };
+    await expect(migrateProfile({ ...opts, apply: true, onMigrationStep: step => {
+      if (step === crashStep) throw new Error('SIMULATED_CRASH');
+    } })).rejects.toThrow('SIMULATED_CRASH');
+    expect(fs.existsSync(journalPath)).toBe(true);
+    expect(fs.statSync(configPath).mode & 0o777).toBe(crashStep === 'after-pin-config-restore' ? 0o600 : 0o000);
+    expect(JSON.parse(fs.readFileSync(profilePath, 'utf8')).sha256).toBe(crashStep === 'after-pin-config-inhibit' ? PREVIOUS_PIN : PIN);
+    expect(() => loadProfile(store, options)).toThrow('GAIA_QUEUE_PROFILE_MIGRATION_INCOMPLETE');
+    expect(await migrateProfile(opts)).toMatchObject({ dryRun: true, resumable: true, canMigrate: true, pinUpgrade: true });
+    expect(fs.statSync(configPath).mode & 0o777).toBe(crashStep === 'after-pin-config-restore' ? 0o600 : 0o000);
+    const recovered = await migrateProfile({ ...opts, apply: true });
+    expect(recovered).toMatchObject({ migrated: true, resumable: true, pinUpgrade: true });
+    expect(fs.existsSync(journalPath)).toBe(false);
+    expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+    expect(loadProfile(store, options).sha256).toBe(PIN);
+  }
+);
+
+test('pin upgrade recovery keeps a tampered inhibited config off config.yaml and retries from staged inspect', async () => {
+  const result = initProfile({ ...options, port: await freeEphemeralPort() });
+  const profilePath = path.join(result.profileDir, 'profile.json'), configPath = result.config;
+  const journalPath = path.join(result.profileDir, '.migrate-pin.json');
+  const inspectPath = path.join(result.profileDir, '.migrate-pin-config.inspect');
+  const originalConfig = fs.readFileSync(configPath, 'utf8');
+  const prior = { ...JSON.parse(fs.readFileSync(profilePath, 'utf8')), sha256: PREVIOUS_PIN };
+  fs.writeFileSync(profilePath, `${JSON.stringify(prior)}\n`);
+  const opts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
+    probeDaemon: async () => false, scanProcesses: () => ({ status: 'clear' }) };
+  await expect(migrateProfile({ ...opts, apply: true, onMigrationStep: step => {
+    if (step === 'after-pin-config-inhibit') throw new Error('SIMULATED_CRASH');
+  } })).rejects.toThrow('SIMULATED_CRASH');
+  fs.chmodSync(configPath, 0o600);
+  fs.appendFileSync(configPath, 'tampered: true\n');
+  fs.chmodSync(configPath, 0o000);
+  await expect(migrateProfile({ ...opts, apply: true })).rejects.toThrow('GAIA_QUEUE_PROFILE_TEMPLATE');
+  expect(fs.existsSync(configPath)).toBe(false);
+  expect(fs.statSync(inspectPath).mode & 0o777).toBe(0o000);
+  expect(fs.existsSync(journalPath)).toBe(true);
+  expect(JSON.parse(fs.readFileSync(profilePath, 'utf8')).sha256).toBe(PREVIOUS_PIN);
+  await expect(migrateProfile({ ...opts, apply: true })).rejects.toThrow('GAIA_QUEUE_PROFILE_TEMPLATE');
+  fs.chmodSync(inspectPath, 0o600);
+  fs.writeFileSync(inspectPath, originalConfig);
+  fs.chmodSync(inspectPath, 0o000);
+  expect(await migrateProfile({ ...opts, apply: true })).toMatchObject({ migrated: true, resumable: true, pinUpgrade: true });
+  expect(fs.existsSync(inspectPath)).toBe(false);
+  expect(fs.existsSync(journalPath)).toBe(false);
+  expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+  expect(loadProfile(store, options).sha256).toBe(PIN);
+});
+
+test('init and load reject an outdated ae02 profile in the service checkout', () => {
+  const file = path.join(options.serviceCheckout, 'scripts/local-ci/ae02/profile.js');
+  const original = fs.readFileSync(file, 'utf8');
+  const stale = original.replace(PIN, PREVIOUS_PIN);
+  fs.writeFileSync(file, stale);
+  expect(() => initProfile(options)).toThrow('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+  fs.writeFileSync(file, original);
+  initProfile(options);
+  fs.writeFileSync(file, stale);
+  expect(() => loadProfile(store, options)).toThrow('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+});
+
+test('upgrades the previous builtin pin only when the profile and environment are safe', async () => {
+  const result = initProfile({ ...options, port: await freeEphemeralPort() });
+  const profilePath = path.join(result.profileDir, 'profile.json');
+  const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
+  const writeProfile = value => fs.writeFileSync(profilePath, `${JSON.stringify(value)}\n`);
+  writeProfile({ ...profile, sha256: PREVIOUS_PIN });
+  const opts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
+    probeDaemon: async () => false, scanProcesses: () => ({ status: 'clear' }) };
+  expect(await migrateProfile(opts)).toMatchObject({ pinUpgrade: true, canMigrate: true, fromSha256: PREVIOUS_PIN, toSha256: PIN });
+  await expect(migrateProfile({ ...opts, verifyBinary: () => { throw new Error('AE02_BINARY_DIGEST'); } })).rejects.toThrow('AE02_BINARY_DIGEST');
+  for (const override of [
+    { probeDaemon: async () => true },
+    { scanProcesses: () => ({ status: 'unknown' }) },
+    { store: { ...store, status: () => ({ active: {}, requests: [] }) } },
+  ]) await expect(migrateProfile({ ...opts, ...override, apply: true })).rejects.toThrow('GAIA_QUEUE_MIGRATE_REFUSED');
+  for (const file of ['scripts/local-ci/ae02/profile.js', 'scripts/local-ci/queue/pin-upgrade.js']) {
+    const target = path.join(options.serviceCheckout, file), contents = fs.readFileSync(target);
+    if (file.includes('ae02')) fs.writeFileSync(target, 'old'); else fs.unlinkSync(target);
+    expect(await migrateProfile(opts)).toMatchObject({ serviceCheckoutReady: false, canMigrate: false });
+    await expect(migrateProfile({ ...opts, apply: true })).rejects.toThrow('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+    fs.writeFileSync(target, contents, { mode: 0o600 });
+  }
+  const files = ['config.yaml', 'base.yaml', 'dags/ci-all.yaml', 'builtin-auth.password', 'builtin-auth.token-secret',
+    `users/${profile.userId}.json`];
+  const before = files.map(file => fs.readFileSync(path.join(result.profileDir, file), 'utf8'));
+  expect(await migrateProfile({ ...opts, apply: true })).toMatchObject({ migrated: true, pinUpgrade: true });
+  expect(files.map(file => fs.readFileSync(path.join(result.profileDir, file), 'utf8'))).toEqual(before);
+  expect(loadProfile(store, options).sha256).toBe(PIN);
+  expect(await migrateProfile(opts)).toMatchObject({ alreadyMigrated: true });
+  writeProfile({ ...profile, sha256: '0'.repeat(64) });
+  await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
 });
 
 test('bcrypt matches standard OpenBSD vectors and enforces cost and 72-byte bounds', () => {
@@ -393,6 +522,9 @@ test('migrates legacy basic profile safely with dry-run default, pending-work/li
   const { passwordFile: legacyPasswordFile } = writeLegacyBasicProfile(dir, {
     checkout: options.serviceCheckout, scratch: options.scratchParent, username, password, port
   });
+  const legacyPath = path.join(dir, 'profile.json');
+  const legacy = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+  fs.writeFileSync(legacyPath, `${JSON.stringify({ ...legacy, sha256: PREVIOUS_PIN })}\n`);
   const migrateOpts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
     probeDaemon: async () => false };
   // Dry-run when daemon is running reports cannot migrate and apply refuses without disk changes.
@@ -435,6 +567,7 @@ test('migrates legacy basic profile safely with dry-run default, pending-work/li
   expect(JSON.stringify(applied)).not.toMatch(new RegExp(`${username}|${password}`));
   expect(fs.existsSync(legacyPasswordFile)).toBe(false);
   const loaded = loadProfile(store, options);
+  expect(loaded.sha256).toBe(PIN);
   expect(loaded.username).toBe(username);
   expect(fs.readFileSync(loaded.passwordFile, 'utf8')).toBe(password);
   expect(verifyPassword(password, JSON.parse(fs.readFileSync(loaded.userFile, 'utf8')).password_hash)).toBe(true);
@@ -552,6 +685,12 @@ test.each(['after-prepared', 'after-config-inhibit', 'after-journal-committing',
       ...baseOpts, apply: true,
       onMigrationStep: step => { if (step === crashStep) throw new Error('SIMULATED_CRASH'); }
     })).rejects.toThrow('SIMULATED_CRASH');
+    if (crashStep === 'after-journal-committing') {
+      const journalPath = path.join(dir, '.migrate-builtin.json');
+      const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
+      journal.next.sha256 = PREVIOUS_PIN;
+      fs.writeFileSync(journalPath, `${JSON.stringify(journal)}\n`);
+    }
     const expectedMode = ['after-config-inhibit', 'after-journal-committing', 'after-users-rename'].includes(crashStep) ? 0o000 : 0o600;
     expect(fs.lstatSync(path.join(dir, 'config.yaml')).mode & 0o777).toBe(expectedMode);
     // Simulate a SIGKILL mid-write leaving an orphaned config.yaml.*.tmp artifact on disk.
@@ -567,6 +706,7 @@ test.each(['after-prepared', 'after-config-inhibit', 'after-journal-committing',
     expect(fs.existsSync(path.join(dir, '.migrate-builtin.json'))).toBe(false);
     expect(fs.existsSync(path.join(dir, '.migrate-users-staging'))).toBe(false);
     const loaded = loadProfile(store, options);
+    expect(loaded.sha256).toBe(PIN);
     expect(fs.readFileSync(loaded.passwordFile, 'utf8')).toBe(password);
   }
 );

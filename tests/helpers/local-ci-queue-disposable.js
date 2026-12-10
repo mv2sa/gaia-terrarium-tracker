@@ -53,6 +53,8 @@ const fs = require('fs');
 exports.createReadonlyRemote = () => async () => ({ref:'refs/heads/master',
   object:{type:'commit',sha:fs.readFileSync(${JSON.stringify(path.join(scratch, 'remote-master.txt'))},'utf8').trim()}});
 `,
+    'scripts/local-ci/toolset-profile.js': fs.readFileSync(path.join(repo, 'scripts/local-ci/toolset-profile.js'), 'utf8')
+      .replace('stat.uid !== 0 ||', '(stat.uid !== 0 && stat.uid !== 65534) ||'),
     'scripts/local-ci/toolchain-inputs.js': `'use strict';
 const fs = require('fs'), path = require('path');
 const { defaultToolRoot } = require('./toolset-profile');
@@ -191,7 +193,7 @@ async function login(port, username, password) {
 async function verifyMigrationStartupInhibition(binary, f) {
   stage = 'fifo-migration-inhibit';
   const profileMod = require(path.join(f.checkout, 'scripts/local-ci/queue/profile'));
-  const { PIN } = require(path.join(f.checkout, 'scripts/local-ci/ae02/profile'));
+  const { PIN, PREVIOUS_PIN } = require(path.join(f.checkout, 'scripts/local-ci/ae02/profile'));
   const migCommon = path.join(f.scratch, 'mig-common'), migStoreDir = path.join(migCommon, 'gaia-ci-queue-v1');
   const dir = path.join(migStoreDir, 'profile'), port = 19873, q = JSON.stringify;
   mkdir(migCommon); mkdir(migStoreDir); mkdir(dir);
@@ -199,7 +201,7 @@ async function verifyMigrationStartupInhibition(binary, f) {
   const username = 'gaia_q_0123456789abcdef012345', password = 'MigrateRacePass_0123456789abcdef';
   const legacyPass = path.join(dir, profileMod.LEGACY_PASSWORD_FILE_NAME), configPath = path.join(dir, 'config.yaml');
   const legacyProfile = { binary, passwordFile: legacyPass, port, scratchParent: f.scratch,
-    serviceCheckout: f.checkout, sha256: PIN, username };
+    serviceCheckout: f.checkout, sha256: PREVIOUS_PIN, username };
   const paths = [['dags_dir', 'dags'], ['data_dir', 'data'], ['log_dir', 'logs'],
     ['base_config', 'base.yaml'], ['proc_dir', 'proc'], ['queue_dir', 'queue']];
   const legacyConfig = `host: 127.0.0.1\nport: ${port}\ncheck_updates: false\nallow_web_upgrade: false\n` +
@@ -268,6 +270,26 @@ async function verifyMigrationStartupInhibition(binary, f) {
       await waitFor(() => builtinExited, 'migrated shutdown', 5000);
     }
   }
+  const profilePath = path.join(dir, 'profile.json');
+  const prior = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
+  write(profilePath, `${JSON.stringify({ ...prior, sha256: PREVIOUS_PIN })}\n`);
+  const migrationOptions = { store: migStore, resolveCommonDir: () => migCommon };
+  assert.equal((await profileMod.migrateProfile(migrationOptions)).canMigrate, true);
+  let pinRace;
+  const upgraded = await profileMod.migrateProfile({ ...migrationOptions, apply: true, onMigrationStep: step => {
+    if (step !== 'after-pin-config-inhibit') return;
+    pinRace = spawnSync(binary, ['start-all', '--config', configPath, '--context', 'local'],
+      { cwd: dir, env: { ...env, HOME: dir, DAGU_HOME: dir }, encoding: 'utf8', timeout: 5000 });
+  } });
+  assert(pinRace);
+  assert.notEqual(pinRace.status, 0);
+  assert.notEqual(pinRace.status, null);
+  const pinRaceOutput = `${pinRace.stdout || ''}\n${pinRace.stderr || ''}`;
+  assert(pinRaceOutput.includes('failed to read config') && pinRaceOutput.includes('permission denied'));
+  assert(!pinRaceOutput.includes('Scheduler started'));
+  assert.equal(upgraded.migrated, true);
+  assert.equal(upgraded.pinUpgrade, true);
+  assert.equal(profileMod.loadProfile(migStore, { resolveCommonDir: () => migCommon }).sha256, PIN);
 }
 
 async function scenario(binary, root, mode) {
@@ -343,8 +365,17 @@ async function scenario(binary, root, mode) {
       stage = 'fifo-submit';
       const id1 = submit(f.wtA, '--kind', 'validate', '--base-mode', 'live-master', '--label', 'wt-a');
       stage = 'fifo-submit-second';
+      const { systemTool } = require(path.join(f.checkout, 'scripts/local-ci/toolset-profile'));
+      const optionalTools = [];
+      for (const name of ['shellcheck', 'hadolint']) {
+        try { systemTool(name); } catch (error) {
+          if (error.code !== 'TOOL_UNAVAILABLE') throw error;
+          const fixture = path.join(f.scratch, `fixture-${name}`);
+          write(fixture, 'fixture'); optionalTools.push(`--${name}`, fixture);
+        }
+      }
       const id2 = submit(f.wtB, '--kind', 'prepare-and-validate', '--base-mode', 'pinned-base',
-        '--expected-base', f.sha, '--node-distribution', path.join(f.scratch, 'archive'), '--label', 'wt-b');
+        '--expected-base', f.sha, '--node-distribution', path.join(f.scratch, 'archive'), '--label', 'wt-b', ...optionalTools);
       stage = 'fifo-http-dequeue';
       assert.equal((await api(port, token, 'GET', `/api/v1/dag-runs/ci-all/${id2}/dequeue`)).status, '403');
       stage = 'fifo-http-create';

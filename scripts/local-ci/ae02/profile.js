@@ -5,7 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { trustedDirectory } = require('../../delivery/admin-store-private');
 
-const PIN = 'd8e319e15d3afde8bc7759a19192aba924ff3e23203fc29ce61f92f505fdf9bc';
+const PIN = 'b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc';
+const PREVIOUS_PIN = 'd8e319e15d3afde8bc7759a19192aba924ff3e23203fc29ce61f92f505fdf9bc';
 const BINARY_LIMIT = 256 * 1024 * 1024;
 
 function safeArgument(value) {
@@ -127,4 +128,4 @@ function loadProfile(store, { createStore, verifyBinary = validateBinary } = {})
   return { binary: profile.binary, dir, config, workflow };
 }
 
-module.exports = { loadProfile, templates, PIN, checkEntry, readChecked, validateBinary, safeArgument };
+module.exports = { loadProfile, templates, PIN, PREVIOUS_PIN, checkEntry, readChecked, validateBinary, safeArgument };
