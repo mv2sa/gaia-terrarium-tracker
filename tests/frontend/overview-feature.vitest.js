@@ -350,7 +350,7 @@ describe('fleet overview', () => {
     expect(mark).not.toBeNull();
     expect(mark.getAttribute('src')).toBe('/assets/brand/gaia-full.svg');
     expect(mark.getAttribute('alt')).toBe('');
-    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.hasAttribute('aria-hidden')).toBe(false);
     expect(document.querySelector('#overview-grid').textContent).toContain('Loading enclosures');
     // The region announces a neutral loading status, never an error, and the mark stays out of it.
     expect(document.getElementById('overview-status').getAttribute('role')).toBe('status');

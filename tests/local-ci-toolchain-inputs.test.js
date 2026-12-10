@@ -149,6 +149,27 @@ describe('private controlled gate toolset inputs', () => {
     expect(() => classifyNativeSeeds([file], { glibc: true })).toThrow(/selector mismatch/);
   });
 
+  it('classifies musl payloads whose glibc sibling uses the linux-x64-glibc suffix and explicit .node main', () => {
+    const modules = path.join(root, 'dependencies/node_modules');
+    const sourceModules = path.resolve(__dirname, '../node_modules');
+    const pkg = '@parcel/watcher-linux-x64-musl', relative = `${pkg}/watcher.node`;
+    const file = path.join(modules, relative), host = file.replaceAll('linux-x64-musl', 'linux-x64-glibc');
+    const bytes = runtimeElf();
+    const put = (target, value) => { write(target, value); fs.chmodSync(target, 0o600); };
+    put(file, bytes); put(host, bytes);
+    put(path.join(modules, `${pkg}/package.json`), JSON.stringify({
+      name: pkg, version: '2.6.0', main: 'watcher.node', os: ['linux'], cpu: ['x64'], libc: ['musl']
+    }));
+    put(path.join(modules, '@parcel/watcher/index.js'), fs.readFileSync(path.join(sourceModules, '@parcel/watcher/index.js')));
+    put(path.join(modules, '../package-lock.json'), fs.readFileSync(path.resolve(__dirname, '../package-lock.json')));
+    const result = classifyNativeSeeds([file, host], { glibc: true });
+    expect(result.payloads).toHaveLength(1);
+    expect(result.payloads[0].name).toBe(pkg);
+    expect(result.runtimeSeeds).toEqual([host]);
+    fs.unlinkSync(host);
+    expect(() => classifyNativeSeeds([file], { glibc: true })).toThrow();
+  });
+
   it('captures a valid admitted cross-root module closure and accounting', () => {
     const result = resolveGateToolset(options);
     expect(result.toolchainDigest).toMatch(/^[a-f0-9]{64}$/);

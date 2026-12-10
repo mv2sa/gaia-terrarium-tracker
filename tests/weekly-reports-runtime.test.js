@@ -72,7 +72,7 @@ test('startup and the Saturday tick coalesce, retain completed scopes and recove
   const lifecycle = createRuntimeLifecycle();
   reports.startSchedule(cron, lifecycle);
   const [, tick, opts] = cron.schedule.mock.calls.find(([expression]) => expression === '0 5 * * 6');
-  expect(opts).toEqual({ timezone, recoverMissedExecutions: true });
+  expect(opts).toEqual({ timezone });
   const settled = tick();
   expect(deps.executor.generateWeeklyReport).toHaveBeenCalledTimes(1);
   expect(deps.executor.generateWeeklyReport).toHaveBeenCalledWith({ scope, saturday, now: deps.now });
@@ -93,17 +93,20 @@ test('startup and the Saturday tick coalesce, retain completed scopes and recove
 
 test('the installed scheduler catches a Saturday deadline missed by a delayed timer', async () => {
   jest.useFakeTimers({ now: Date.parse('2026-12-05T04:59:59.250Z') });
+  const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
   const lifecycle = createRuntimeLifecycle();
   try {
     const { reports, deps } = runtime({ timezone: 'Etc/UTC', now: Date.now, scopes: () => [scope] });
     reports.startSchedule(require('node-cron'), lifecycle);
     await reports.sweep();
-    jest.setSystemTime(Date.parse('2026-12-05T05:00:00.750Z'));
+    jest.setSystemTime(Date.parse('2026-12-05T05:00:05.000Z'));
     await jest.advanceTimersByTimeAsync(1000);
     const saturdays = deps.executor.generateWeeklyReport.mock.calls.map(([job]) => job.saturday);
     expect(saturdays).toEqual(['2026-11-28', '2026-12-05']);
+    expect(warnSpy).not.toHaveBeenCalled();
   } finally {
     await lifecycle.shutdown('SIGTERM');
+    warnSpy.mockRestore();
     jest.useRealTimers();
   }
 });

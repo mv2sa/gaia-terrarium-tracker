@@ -16,8 +16,11 @@ describe('evidence loading state', () => {
     expect(html).toContain('class="evidence-loading evidence-loading-branded"');
     expect(html).toContain('src="/assets/brand/gaia-full.svg"');
     expect(html).toContain('class="evidence-loading-mark"');
-    expect(html).toContain('alt=""');
-    expect(html).toContain('aria-hidden="true"');
+    const imgMatch = html.match(/<img[^>]+class="evidence-loading-mark"[^>]*>/);
+    expect(imgMatch).not.toBeNull();
+    expect(imgMatch[0]).toContain('alt=""');
+    expect(imgMatch[0]).not.toContain('aria-hidden');
+    expect(html).toContain('<span class="chart-state-spinner" aria-hidden="true"></span>');
     expect(html).toContain('width="128"');
     expect(html).toContain('height="128"');
     // The loading copy stays the single announced message; the mark is decorative only.

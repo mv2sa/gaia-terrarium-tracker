@@ -10,7 +10,7 @@ export function evidenceLoading(message, { mark = false } = {}) {
   if (!mark) {
     return `<div class="evidence-loading"><div class="chart-plot-state-body">${caption}</div></div>`;
   }
-  return `<div class="evidence-loading evidence-loading-branded"><div class="chart-plot-state-body"><img class="evidence-loading-mark" src="${LOADING_MARK_SRC}" alt="" aria-hidden="true" width="${LOADING_MARK_SIZE}" height="${LOADING_MARK_SIZE}" decoding="async"><span class="evidence-loading-caption">${caption}</span></div></div>`;
+  return `<div class="evidence-loading evidence-loading-branded"><div class="chart-plot-state-body"><img class="evidence-loading-mark" src="${LOADING_MARK_SRC}" alt="" width="${LOADING_MARK_SIZE}" height="${LOADING_MARK_SIZE}" decoding="async"><span class="evidence-loading-caption">${caption}</span></div></div>`;
 }
 
 export function evidenceStatus(doc, view, message, failed = false) {

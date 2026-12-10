@@ -1,4 +1,4 @@
 adafruit-circuitpython-sht31d==2.3.31
 adafruit-circuitpython-tca9548a==0.8.6
 fastapi==0.165.2
-uvicorn==0.55.0
+uvicorn==0.56.0
