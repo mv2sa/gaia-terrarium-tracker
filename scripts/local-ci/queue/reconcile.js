@@ -371,15 +371,15 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
     const predatesWorker = Boolean(validWorkerStart && typeof info.start === 'string' &&
       TICK_RE.test(info.start) && BigInt(info.start) < BigInt(workerStartTicks));
     const fields = [
-      () => fs.readlinkSync(path.join(procRoot, entry, 'cwd')),
-      () => fs.readlinkSync(path.join(procRoot, entry, 'exe')),
-      () => fs.readFileSync(path.join(procRoot, entry, 'cmdline'), 'utf8'),
-      () => fs.readFileSync(path.join(procRoot, entry, 'environ'), 'utf8')
+      ['cwd', () => fs.readlinkSync(path.join(procRoot, entry, 'cwd'))],
+      ['exe', () => fs.readlinkSync(path.join(procRoot, entry, 'exe'))],
+      ['cmdline', () => fs.readFileSync(path.join(procRoot, entry, 'cmdline'), 'utf8')],
+      ['environ', () => fs.readFileSync(path.join(procRoot, entry, 'environ'), 'utf8')]
     ];
-    for (const reader of fields) {
+    for (const [name, reader] of fields) {
       const read = readProcField(reader, pid, info.start, idFn);
       if (!read.ok) {
-        if (read.code === 'EACCES' && predatesWorker) {
+        if (read.code === 'EACCES' && predatesWorker && name !== 'cmdline') {
           let current;
           try { current = idFn(pid); }
           catch (error) { if (isProcGone(error)) break; return { status: 'unknown', matchedPids }; }
