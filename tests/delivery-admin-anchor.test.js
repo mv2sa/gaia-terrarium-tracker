@@ -11,6 +11,20 @@ const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../scripts/local-ci/command-manifest');
 const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const { trustedDirectory } = require('../scripts/delivery/admin-store-private');
+
+test('trusted directory reports the exact writable ancestor and its mode', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-ancestry-'));
+  try {
+    const child = path.join(root, 'child');
+    fs.mkdirSync(child, { mode: 0o700 });
+    fs.chmodSync(root, 0o775);
+    expect(() => trustedDirectory(child)).toThrow(expect.objectContaining({
+      message: expect.stringContaining(`${root} (mode 0775 is group/other-writable)`),
+      offendingPath: root, reason: 'mode', actualMode: 0o775
+    }));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 function digest(value) {
   return crypto.createHash('sha256').update(value).digest('hex');

@@ -6,12 +6,13 @@ const path = require('path');
 const os = require('os');
 const { captureCandidate, compareCandidate, candidateDrift } = require('./candidate-inputs');
 const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
-const { receiptStore, reusableReceipt, bootId } = require('./gate-receipt');
+const { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { runSnapshotProcess } = require('./snapshot-process');
 const { gateEvidence } = require('./gate-evidence');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 const { createFailureSummary } = require('./failure-summary');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
+const { safeRelative } = require('./diagnostic-report');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
   assertHeavyRunAdmission, defaultLeasePath, observeQualificationAdmission, acquireQualificationLease } = require('./resource-readiness');
 const { readSlot } = require('./ae05/slot-binding');
@@ -42,11 +43,48 @@ async function inspectSnapshotCommands(ctx, inspector) {
   return result.commands;
 }
 
+function assertGateOwnership(ctx) {
+  if (ctx.admission) assertHeavyRunAdmission(ctx.admission);
+  else ctx.store.assertOwned?.();
+}
+
+function isReceiptTimeEligible(previous, { now, boot }) {
+  return Boolean(previous && previous.version === 1 && previous.status === 'passed' &&
+    typeof previous.runId === 'string' && previous.runId.length > 0 && previous.bootId === boot &&
+    Number.isSafeInteger(now) && now >= 0 && Number.isSafeInteger(previous.startedAt) && previous.startedAt >= 0 &&
+    Number.isSafeInteger(previous.endedAt) && previous.endedAt >= 0 && previous.startedAt <= previous.endedAt &&
+    previous.endedAt <= now && now - previous.startedAt <= 86400000);
+}
+
+function acquireFullGateAdmission(ctx, resourceTarget, leasePath, acquireLease) {
+  ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
+    headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: ctx.resourceObservers, includeAdmission: true, leasePath });
+  assertSnapshotReadiness(ctx.resourceReadiness, { requireAdmission: true, requireSolidState: false });
+  ctx.releaseHeavyLease = ctx.slot ? acquireQualificationLease(ctx.qualificationSlot) : acquireLease({ leasePath,
+    admissionObserver: ctx.resourceObservers.admission, processObserver: ctx.resourceObservers.processObserver, target: resourceTarget });
+  ctx.admission = ctx.releaseHeavyLease?.admission;
+  assertHeavyRunAdmission(ctx.admission);
+}
+
+function prepareFullGateAdmission(ctx, { force, storeFactory, resourceTarget, leasePath, acquireLease }) {
+  let store;
+  const peekPrevious = force || ctx.slot ? null
+    : storeFactory === receiptStore ? readOnlyReceiptStore(ctx.cwd).read() : (store = storeFactory(ctx.cwd)).read();
+  if (force || ctx.slot || !isReceiptTimeEligible(peekPrevious, { now: ctx.startedAt, boot: ctx.boot })) {
+    acquireFullGateAdmission(ctx, resourceTarget, leasePath, acquireLease);
+  } else {
+    ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
+      headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: ctx.resourceObservers, includeAdmission: false, leasePath });
+    assertSnapshotReadiness(ctx.resourceReadiness, { requireAdmission: false, requireSolidState: false });
+  }
+  ctx.store = store || storeFactory(ctx.cwd);
+}
+
 async function verifyReusableReceipt(ctx) {
   const { previous, candidate, startedAt, boot, commands, cwd, env, capture, revoke, controller, now, getBootId, store, runId, token } = ctx;
-  assertHeavyRunAdmission(ctx.admission);
+  assertGateOwnership(ctx);
   const verified = capture({ cwd, env });
-  assertHeavyRunAdmission(ctx.admission);
+  assertGateOwnership(ctx);
   if (!compareCandidate(candidate, verified)) {
     ctx.drift = candidateDrift(candidate, verified);
     revoke();
@@ -281,10 +319,13 @@ function handleGateFailure(error, ctx) {
   ctx.cleanupUncertain = cleanupState === 'unknown' || cleanupUnknown;
   ctx.failedMessage = ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message;
   if (ctx.cleanupUncertain) ctx.disposable = null;
+  const failedFiles = !ctx.cleanupUncertain && !ctx.drift.length && !controller.signal.aborted && Array.isArray(ctx.recurrence?.jest?.cases)
+    ? [...new Set(ctx.recurrence.jest.cases.filter(item => item?.status === 'failed').map(item => safeRelative(item.file))
+      .filter(file => file && /^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(file)))].sort().slice(0, 100) : [];
   return { success: false, reused: false, error: ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message, drift: ctx.drift, receiptDrift,
     ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}),
     ...(ctx.cleanupUncertain ? { cleanupUnknown: true } : {}), ...(evidencePath ? { runId, evidencePath } : {}),
-    ...(failureSummary ? { failureSummary } : {}) };
+    ...(failureSummary ? { failureSummary } : {}), ...(failedFiles.length ? { failedFiles } : {}) };
 }
 
 // Public hook/CLI seam. No env flag or receipt path override. Injected callbacks
@@ -323,14 +364,8 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     }
     if (usesHostToolset) require('./compose-readiness').assertComposeReadiness();
     const resourceTarget = scratchParent || os.tmpdir();
-    ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
-      headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: ctx.resourceObservers, leasePath });
-    assertSnapshotReadiness(ctx.resourceReadiness, { requireSolidState: false });
-    ctx.releaseHeavyLease = ctx.slot ? acquireQualificationLease(qualificationSlot) : acquireLease({ leasePath,
-      admissionObserver: resourceObservers.admission, processObserver: resourceObservers.processObserver, target: resourceTarget });
-    ctx.admission = ctx.releaseHeavyLease?.admission;
-    assertHeavyRunAdmission(ctx.admission);
-    ctx.store = storeFactory(ctx.cwd);
+    const boot = getBootId(); ctx.boot = boot;
+    prepareFullGateAdmission(ctx, { force, storeFactory, resourceTarget, leasePath, acquireLease });
     ctx.unlock = ctx.store.lock();
     ctx.token = ctx.unlock.token;
     ctx.previous = ctx.store.read();
@@ -351,7 +386,10 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
       cleanupState: 'running'
     }, ctx.token);
 
-    assertHeavyRunAdmission(ctx.admission);
+    if (!ctx.releaseHeavyLease && !isReceiptTimeEligible(ctx.previous, { now: ctx.startedAt, boot })) {
+      acquireFullGateAdmission(ctx, resourceTarget, leasePath, acquireLease);
+    }
+    assertGateOwnership(ctx);
     ctx.candidate = capture({ cwd: ctx.cwd, env, ...(ctx.slot ? { qualificationSlot } : {}) });
     if (usesHostToolset) {
       try {
@@ -360,19 +398,20 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
         throw new Error('Prepared Node has unsafe directory ancestry for delivery hooks. Run npm run delivery -- doctor and inspect checkout and toolset directory permissions.');
       }
     }
-    assertHeavyRunAdmission(ctx.admission);
+    assertGateOwnership(ctx);
     if (ctx.previous) {
       ctx.receiptDrift = candidateDrift(ctx.previous, ctx.candidate);
       if (ctx.receiptDrift.length) revoke();
     }
-    const boot = getBootId();
-    ctx.boot = boot;
     if (controller.signal.aborted) throw new Error('Full gate interrupted.');
     if (typeof validateCandidate === 'function') {
       await validateCandidate(ctx.candidate);
     }
     if (controller.signal.aborted) throw new Error('Full gate interrupted.');
 
+    if (!ctx.releaseHeavyLease && (!ctx.previous || ctx.receiptDrift.length > 0)) {
+      acquireFullGateAdmission(ctx, resourceTarget, leasePath, acquireLease);
+    }
     if (!commands) {
       commands = await inspectSnapshotCommands(ctx, inspector);
     }
@@ -382,6 +421,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
       return await verifyReusableReceipt(ctx);
     }
 
+    if (!ctx.releaseHeavyLease) acquireFullGateAdmission(ctx, resourceTarget, leasePath, acquireLease);
     return await executeCandidateRun(ctx);
   } catch (error) {
     return handleGateFailure(error, ctx);

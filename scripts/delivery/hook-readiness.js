@@ -106,17 +106,15 @@ function checkAncestry(targetPath, io = fs) {
     try {
       stat = io.lstatSync(current);
     } catch (_) {
-      throw createHookError(HOOK_CODES.ANCESTRY_UNSAFE);
-    }
-    if (!stat.isDirectory() || stat.isSymbolicLink()) {
-      throw createHookError(HOOK_CODES.ANCESTRY_UNSAFE);
-    }
-    if (process.getuid && ![0, process.getuid()].includes(stat.uid)) {
-      throw createHookError(HOOK_CODES.ANCESTRY_UNSAFE);
+      throw Object.assign(createHookError(HOOK_CODES.ANCESTRY_UNSAFE), { offendingPath: current, reason: 'stat', actualMode: null });
     }
     const isQualifiedTempRoot = stat.uid === 0 && (stat.mode & 0o1000) && (current === '/tmp' || current === '/var/tmp');
-    if ((stat.mode & 0o022) && !isQualifiedTempRoot) {
-      throw createHookError(HOOK_CODES.ANCESTRY_UNSAFE);
+    const reason = stat.isSymbolicLink() ? 'symlink' : !stat.isDirectory() ? 'type' :
+      process.getuid && ![0, process.getuid()].includes(stat.uid) ? 'owner' :
+        (stat.mode & 0o022) && !isQualifiedTempRoot ? 'mode' : null;
+    if (reason) {
+      throw Object.assign(createHookError(HOOK_CODES.ANCESTRY_UNSAFE),
+        { offendingPath: current, reason, actualMode: stat.mode & 0o7777 });
     }
     const parent = path.dirname(current);
     if (parent === current) break;

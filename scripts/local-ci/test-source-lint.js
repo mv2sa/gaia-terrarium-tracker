@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isBuiltin } = require('node:module');
 
-const acorn = require('acorn');
 const { createSourceLintEngine } = require('./test-source-lint-config');
 const {
   deriveBrowserRealmPlan,
@@ -466,7 +465,17 @@ function hasUnsupportedLoaderRootUse(nodes, parents, bindings, bindingIdentifier
   return false;
 }
 
+function loadAcorn() {
+  try { return require('acorn'); }
+  catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND' || !error.message.startsWith("Cannot find module 'acorn'")) throw error;
+    throw Object.assign(new Error('Required parser dependency "acorn" is unavailable; run from a checkout with installed dependencies or inside the prepared private toolset.'),
+      { code: 'PREREQUISITE_ACORN_UNAVAILABLE' });
+  }
+}
+
 function staticImports(source, importer, root, testsRoot, fileSystem) {
+  const acorn = loadAcorn();
   let ast;
   try {
     ast = acorn.parse(source, {

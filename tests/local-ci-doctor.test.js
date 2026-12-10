@@ -217,6 +217,9 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     const hooksCheck = result.checks.find(item => item.id === 'hooks');
     expect(hooksCheck.code).toBe('HOOK_MISSING');
     expect(hooksCheck.action).toContain('npm run delivery -- checkout prepare');
+    expect(hooksCheck.action).toContain('.husky/_');
+    expect(hooksCheck.action).toContain('fresh linked worktrees');
+    expect(JSON.stringify(result)).not.toContain(cwd);
   });
   it.each([
     ['bridge', '.husky/_/h', 'HOOK_MODE_UNSAFE'],
@@ -240,6 +243,9 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     try {
       const result = inspectDoctor(localOptions);
       const hooksCheck = result.checks.find(item => item.id === 'hooks');
+      expect(hooksCheck.action).toContain('umask 022');
+      expect(hooksCheck.action).toContain('chmod -R go-w');
+      expect(JSON.stringify(result)).not.toContain(nestedParent);
       expect(hooksCheck).toMatchObject({
         status: 'blocked',
         code: 'HOOK_ANCESTRY_UNSAFE',

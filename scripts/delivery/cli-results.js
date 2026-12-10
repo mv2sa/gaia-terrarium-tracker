@@ -272,12 +272,42 @@ function observationalResult(result, action) {
   return { ok: true, ...flags, operations, ...(allocationGuard ? { allocationGuard } : {}), ...(capacity ? { capacity } : {}) };
 }
 
+function failedCoordinatorCommands(rows) {
+  if (!Array.isArray(rows)) return [];
+  const commands = require('../local-ci/command-manifest').ALL_STAGE_COMMANDS;
+  const definitions = new Map(commands.map(command => [command.id, command]));
+  const seen = new Set();
+  const projected = [];
+  for (const row of rows) {
+    const command = definitions.get(row?.id);
+    if (!command || seen.has(command.id) || !['fail', 'error'].includes(row.status) ||
+        !(row.exitCode === null || Number.isSafeInteger(row.exitCode) && row.exitCode >= 0 && row.exitCode <= 255) ||
+        !(row.signal === null || DIAGNOSTIC_SIGNALS.has(row.signal))) continue;
+    seen.add(command.id);
+    projected.push({ id: command.id, stage: command.stage, status: row.status, exitCode: row.exitCode, signal: row.signal });
+    if (projected.length === commands.length) break;
+  }
+  return projected;
+}
+
+function failedCoordinatorFiles(files) {
+  if (!Array.isArray(files)) return [];
+  return [...new Set(files.filter(file => SAFE_RELATIVE(file) &&
+    /^tests\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?js$/.test(file)))].sort().slice(0, 100);
+}
+
 function coordinatorDiagnostics(result) {
   const safe = {};
   if (['passed', 'failed', 'unavailable'].includes(result?.coordinatorStatus)) safe.coordinatorStatus = result.coordinatorStatus;
   for (const key of ['drift', 'receiptDrift']) if (Array.isArray(result?.[key])) {
     safe[key] = [...new Set(result[key].filter(value => COMPONENTS.has(value)))];
   }
+  const commands = failedCoordinatorCommands(Array.isArray(result?.failureSummary?.failed)
+    ? result.failureSummary.failed : result?.failedCommands);
+  const files = failedCoordinatorFiles(Array.isArray(result?.failedFiles)
+    ? result.failedFiles : result?.failureSummary?.diagnostic?.failedFiles);
+  if (commands.length) safe.failedCommands = commands;
+  if (files.length) safe.failedFiles = files;
   return safe;
 }
 

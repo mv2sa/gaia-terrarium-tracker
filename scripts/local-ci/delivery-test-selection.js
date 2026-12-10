@@ -173,7 +173,8 @@ const IMPACT_TEST_FAMILIES = Object.freeze([
   ]), prefixes: Object.freeze(['scripts/test-hygiene/']), tests: Object.freeze([
     'tests/gandalf-test-hygiene.test.js', 'tests/gandalf-hygiene-diff.test.js'
   ]) }),
-  Object.freeze({ id: 'local-ci-parity', exact: Object.freeze(['scripts/check-local-ci-parity.js']), tests: Object.freeze([
+  Object.freeze({ id: 'local-ci-parity', exact: Object.freeze(['scripts/check-local-ci-parity.js',
+    'scripts/local-ci/public-pr-workflow-guard.js']), tests: Object.freeze([
     'tests/check-local-ci-parity.test.js'
   ]) }),
   Object.freeze({ id: 'delivery-test-selection', exact: Object.freeze(['scripts/local-ci/delivery-test-selection.js']), tests: Object.freeze([

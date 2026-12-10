@@ -31,18 +31,14 @@ function heldThenRetire(dir) {
     const lease = defaultLeasePath();
     const owner = JSON.parse(fs.readFileSync(lease + '/owner.json'));
     assertHeavyRunAdmission(release.admission);
-    const ready = fs.readFileSync('.git/ex02-toolset/ready.json', 'base64');
-    const receipt = fs.readFileSync('.git/ex02-full-gate/current.json', 'base64');
-    let blocked;
+    let allowed, ownerAfter;
     try {
-      blocked = spawnSync(process.execPath, [${JSON.stringify(cli)}, '--retire'], { encoding: 'utf8' });
-      if (blocked.error) throw blocked.error;
-      if (ready !== fs.readFileSync('.git/ex02-toolset/ready.json', 'base64') ||
-          receipt !== fs.readFileSync('.git/ex02-full-gate/current.json', 'base64')) throw new Error('artifacts changed');
+      allowed = spawnSync(process.execPath, [${JSON.stringify(cli)}, '--retire'], { encoding: 'utf8' });
+      if (allowed.error) throw allowed.error;
+      ownerAfter = JSON.parse(fs.readFileSync(lease + '/owner.json'));
+      assertHeavyRunAdmission(release.admission);
     } finally { release(); }
-    const allowed = spawnSync(process.execPath, [${JSON.stringify(cli)}, '--retire'], { encoding: 'utf8' });
-    if (allowed.error) throw allowed.error;
-    console.log(JSON.stringify({ owner, pid: process.pid, blocked: { status: blocked.status, stderr: blocked.stderr },
+    console.log(JSON.stringify({ owner, ownerAfter, pid: process.pid,
       allowed: { status: allowed.status, stdout: allowed.stdout, stderr: allowed.stderr } }));
   `;
   return isolated(dir, ['-e', script]);

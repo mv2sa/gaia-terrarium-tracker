@@ -19,7 +19,7 @@ const PROC_STAT_UINT64_MAX = 18446744073709551615n;
 const PROC_STAT_INT64_MIN = -9223372036854775808n;
 const PROC_STAT_INT64_MAX = 9223372036854775807n;
 let identityGeneration = 0n;
-const POLICY = Object.freeze({ startupMs: 10000, termMs: 2000, killMs: 3000, pollMs: 25,
+const POLICY = Object.freeze({ startupMs: 20000, termMs: 2000, killMs: 3000, pollMs: 25,
   validateMs: 90 * 60 * 1000, sourceMs: 100 * 60 * 1000, networkMs: 120000, pushMs: 95 * 60 * 1000,
   outputBytes: 16 * 1024 * 1024, frameBytes: 2048, groups: 32, coordinators: 64 });
 const CONTROL_KEYS = ['DELIVERY_CONTROL_SOCKET', 'DELIVERY_CONTROL_TOKEN'];

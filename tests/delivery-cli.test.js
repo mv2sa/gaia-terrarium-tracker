@@ -226,6 +226,19 @@ describe('strict delivery command boundary', () => {
     deps.validate.mockResolvedValue({ ok: false, coordinatorStatus: 'SECRET' });
     expect(JSON.stringify(await runDelivery(['validate'], deps))).not.toContain('SECRET');
   });
+  it('returns only trusted failed commands and safe test files for validation', async () => {
+    const command = require('../scripts/local-ci/command-manifest').ALL_STAGE_COMMANDS[0];
+    const row = { id: command.id, stage: 'SECRET', status: 'error', exitCode: null, signal: 'SIGTERM', title: 'SECRET title' };
+    deps.validate.mockResolvedValue({ ok: false, failedCommands: [row, row,
+      { ...row, id: 'SECRET' }, { ...row, exitCode: 256 }],
+    failureSummary: { diagnostic: { failedFiles: ['tests/z.spec.mjs', 'tests/a.test.js', 'tests/a.test.js',
+      '/etc/passwd', '../secret.test.js', 'tests/../secret.test.js', 'SECRET'] } } });
+    const result = await runDelivery(['validate'], deps);
+    expect(result).toEqual({ exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
+      failedCommands: [{ id: command.id, stage: command.stage, status: 'error', exitCode: null, signal: 'SIGTERM' }],
+      failedFiles: ['tests/a.test.js', 'tests/z.spec.mjs'] } });
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
   it.each(['review', 'checks-unknown', 'receipt', 'protection'])('preserves recognized source refusal category %s only', async category => {
     deps.createSourceDelivery.mockReturnValue({ push: async () => ({ ok: false, error: { category, message: 'SECRET' }, stdout: 'SECRET' }) });
     expect(await runDelivery(['source', 'push', '--pin', file('pin', pin)], deps)).toEqual({ exitCode: 1,

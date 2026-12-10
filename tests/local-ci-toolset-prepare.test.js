@@ -19,7 +19,7 @@ describe('explicit private toolset preparation', () => {
     for (const file of MANIFESTS) {
       fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true }); fs.writeFileSync(path.join(cwd, file), '{}\n');
     }
-    options = { cwd, toolRoot: root, nodeDistribution: path.join(dir, 'node.tar.xz'),
+    options = { cwd, toolRoot: root, nodeDistribution: path.join(dir, 'node.tar.xz'), lookup: name => `/usr/bin/${name}`,
       verify: jest.fn(async (_, { stagingDir }) => {
         const verifiedPath = path.join(stagingDir, `node-v${NODE_VERSION}-linux-x64.tar.xz`);
         fs.writeFileSync(verifiedPath, 'accepted', { mode: 0o600 });
@@ -69,7 +69,7 @@ describe('explicit private toolset preparation', () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toMatch(kind === 'preparation' ? /EEXIST/ : /Existing full-gate lock blocks toolset lifecycle/);
       expect(fs.existsSync(path.join(root, 'ready.json'))).toBe(true); expect(store.read()).toEqual({ fixture: true });
-      if (kind === 'preparation') expect(fs.existsSync(path.join(root, 'prepare.lock'))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'prepare.lock'))).toBe(kind === 'preparation');
     } finally { release?.(); }
   });
   it('CLI preserves unlocked incomplete tools and rejects arbitrary retirement roots', () => {
@@ -80,7 +80,7 @@ describe('explicit private toolset preparation', () => {
     expect(fs.readFileSync(path.join(cwd, '.git', output.trim().split(' ').at(-1), 'diagnostic.txt'), 'utf8')).toBe('keep');
     expect(() => parsePrepareArgs(['--retire', '--tool-root', '/arbitrary'])).toThrow();
   });
-  it('real CLI refuses a held private stock master lease, then retires after release', async () => {
+  it('real CLI retires without disturbing a held private stock master lease', async () => {
     execFileSync('/usr/bin/git', ['init', '-q', cwd]);
     root = path.join(cwd, '.git/ex02-toolset'); options.toolRoot = undefined;
     await prepareToolset(options);
@@ -91,8 +91,7 @@ describe('explicit private toolset preparation', () => {
     const evidence = JSON.parse(result.stdout);
     expect(evidence.owner.pid).toBe(evidence.pid);
     expect(evidence.owner.startTicks).toMatch(/^\d+$/);
-    expect(evidence.blocked.status).toBe(1);
-    expect(evidence.blocked.stderr).toMatch(/Another local-CI heavy run is already running or ownership is unknown/);
+    expect(evidence.ownerAfter).toEqual(evidence.owner);
     expect(evidence.allowed.status).toBe(0);
     const retired = evidence.allowed.stdout.trim().split(' ').at(-1);
     expect(fs.existsSync(path.join(cwd, '.git', retired, 'ready.json'))).toBe(true);
@@ -168,6 +167,27 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
     const bytes = Buffer.alloc(64); bytes.set([127, 69, 76, 70, 2, 1, 1]);
     bytes.writeUInt16LE(2, 16); bytes.writeUInt16LE(62, 18); return bytes;
   }
+  it.each(['shellcheck', 'hadolint', 'docker'])('fails preflight before downloads when %s is unavailable', async missing => {
+    options.lookup = name => {
+      if (name === missing) throw Object.assign(new Error(`missing ${name}`), { code: 'TOOL_UNAVAILABLE' });
+      return `/usr/bin/${name}`;
+    };
+    await expect(prepareToolset(options)).rejects.toThrow(`missing ${missing}`);
+    expect(options.verify).not.toHaveBeenCalled();
+    expect(options.install).not.toHaveBeenCalled();
+  });
+  it.each(['shellcheck', 'hadolint'])('admits explicit %s only when absent from the trusted system', async name => {
+    const file = path.join(dir, name); fs.writeFileSync(file, elf(), { mode: 0o700 });
+    options[name] = file;
+    await expect(prepareToolset(options)).rejects.toThrow(`Explicit ${name} is permitted only`);
+    expect(options.verify).not.toHaveBeenCalled();
+    options.lookup = tool => {
+      if (tool === name) throw Object.assign(new Error('missing'), { code: 'TOOL_UNAVAILABLE' });
+      return `/usr/bin/${tool}`;
+    };
+    await expect(prepareToolset(options)).resolves.toHaveProperty('toolRoot', root);
+    expect(options.verify).toHaveBeenCalledTimes(1);
+  });
   it('copies explicit tools once, fingerprints the private bytes and never retains origin paths', () => {
     fs.mkdirSync(root, { mode: 0o700 }); const source = path.join(dir, 'shellcheck');
     fs.writeFileSync(source, elf(), { mode: 0o700 });

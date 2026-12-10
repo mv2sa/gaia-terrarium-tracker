@@ -28,8 +28,14 @@ function trustedDirectory(directory, { fsImpl = fs, uid = process.getuid(), priv
   for (const current of chain) {
     const stat = fsImpl.lstatSync(current);
     const stickyTmp = ['/tmp', '/var/tmp'].includes(current) && stat.uid === 0 && (stat.mode & 0o1000);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || ![0, uid].includes(stat.uid) ||
-        ((stat.mode & 0o022) && !stickyTmp)) fail('Untrusted or noncanonical directory ancestry.');
+    const reason = stat.isSymbolicLink() ? 'symlink' : !stat.isDirectory() ? 'type' :
+      ![0, uid].includes(stat.uid) ? 'owner' : (stat.mode & 0o022) && !stickyTmp ? 'mode' : null;
+    if (reason) {
+      const actualMode = stat.mode & 0o7777;
+      const detail = reason === 'mode' ? `mode 0${actualMode.toString(8)} is group/other-writable` : reason;
+      throw Object.assign(new Error(`Untrusted or noncanonical directory ancestry: ${current} (${detail}).`),
+        { offendingPath: current, reason, actualMode });
+    }
     const identity = `${stat.dev}:${stat.ino}`;
     if (inodeMap?.has(current) && inodeMap.get(current) !== identity) fail('Directory ancestry inode changed.');
     inodeMap?.set(current, identity);
