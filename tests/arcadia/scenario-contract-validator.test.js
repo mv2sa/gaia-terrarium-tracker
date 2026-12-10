@@ -221,7 +221,7 @@ describe('checkFactReferences', () => {
     const scenario = cloneScenario();
     const someDate = Object.keys(scenario.observations)[0];
     scenario.observations[someDate][0].fact_ids = ['not-a-real-fact-id'];
-    scenario.observations[someDate].push({ fact_ids: ['crepuscular-nocturnal-activity'] });
+    scenario.observations[someDate].push({ fact_ids: ['diurnal-arboreal-activity'] });
     const { errors } = validateScenarioContract(scenario, baseMeta, baseOptions);
     expect(errors).toContain('Observation references unknown species-fact id "not-a-real-fact-id".');
   });

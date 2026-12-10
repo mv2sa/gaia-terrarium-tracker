@@ -5,8 +5,8 @@
     "terrarium_name": "Arcadia",
     "resident_id": "godofredo",
     "resident_name": "Godofredo",
-    "species_common_name": "Crested gecko",
-    "species_scientific_name": "Correlophus ciliatus",
+    "species_common_name": "Mexican alligator lizard",
+    "species_scientific_name": "Abronia graminea",
     "synthetic": true
   },
   "runtime": {
@@ -123,11 +123,13 @@
       "reviewer",
       "sha256",
       "synthetic",
+      "owner_authorized",
+      "metadata_stripped",
       "usage"
     ],
     "forbidden_sources": [
       "real_animal_record",
-      "real_photo",
+      "unredacted_private_photo",
       "live_pi",
       "live_camera",
       "live_ai"

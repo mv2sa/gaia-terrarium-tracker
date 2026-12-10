@@ -133,7 +133,8 @@ describe('demo-workspace', () => {
       expect(registry.terrariums[0].demo).toBe(true);
 
       const provenance = JSON.parse(fs.readFileSync(path.join(demoRoot, 'demo-provenance.json'), 'utf8'));
-      expect(provenance.contains_real_photos).toBe(false);
+      expect(provenance.contains_real_photos).toBe(true);
+      expect(provenance.contains_unredacted_private_photos).toBe(false);
       expect(provenance.contains_real_animal_records).toBe(false);
       expect(provenance.contains_live_pi_data).toBe(false);
       expect(provenance.contains_live_ai_output).toBe(false);
@@ -144,6 +145,16 @@ describe('demo-workspace', () => {
       const baseline = JSON.parse(fs.readFileSync(path.join(demoRoot, DEMO_TERRARIUM_ID, 'enclosure_baseline.json'), 'utf8'));
       expect(baseline.demo).toBe(true);
       expect(baseline.primary_resident_id).toBe(contract.identity.resident_id);
+      const primaryResident = baseline.residents.find(r => r.id === contract.identity.resident_id);
+      expect(primaryResident.species).toBe('Abronia graminea');
+      expect(primaryResident.photo).toBe('residents/godofredo/profile.jpg');
+      expect(primaryResident.reference_photos).toEqual({
+        head: 'residents/godofredo/head.jpg',
+        side: 'residents/godofredo/side.jpg'
+      });
+      for (const rel of [primaryResident.photo, primaryResident.reference_photos.head, primaryResident.reference_photos.side]) {
+        expect(fs.existsSync(path.join(demoRoot, DEMO_TERRARIUM_ID, rel))).toBe(true);
+      }
 
       const anchorObservationsFile = path.join(demoRoot, DEMO_TERRARIUM_ID, 'observations', `${FIXED_ANCHOR_DATE}-observations.jsonl`);
       const anchorLines = fs.readFileSync(anchorObservationsFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));

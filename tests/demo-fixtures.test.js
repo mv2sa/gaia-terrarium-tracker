@@ -73,7 +73,8 @@ describe('demo-fixtures', () => {
         budgets: contract.budgets,
         provenance: {
           generation_source: contract.provenance.generation_source,
-          contains_real_photos: false,
+          contains_real_photos: true,
+          contains_unredacted_private_photos: false,
           contains_real_animal_records: false,
           contains_live_pi_data: false,
           contains_live_ai_output: false,

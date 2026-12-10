@@ -129,7 +129,7 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await openTab(page, 'tab-settings');
   await page.locator('#settings-subpage-chip-residents-care').click();
   await expect(page.locator('#resident-roster [data-resident-field="name"]')).toHaveValue('Godofredo');
-  await expect(page.locator('#resident-roster [data-resident-field="species"]')).toHaveValue('Correlophus ciliatus');
+  await expect(page.locator('#resident-roster [data-resident-field="species"]')).toHaveValue('Abronia graminea');
   await page.locator('#settings-subpage-chip-data-support').click();
   await expect(page.locator('#data-protection-section')).toBeHidden();
   await openSettingsSection(page, 'support-diagnostics-section');

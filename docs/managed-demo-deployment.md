@@ -13,7 +13,7 @@ Start with an invite-only managed demo instance. Move to broader public access o
 - `LOCAL_AUTH_COOKIE_SECURE=1` for HTTPS deployments.
 - Separate deployment from the real homelab app.
 - Separate persistent mounts for empty real `NOTES_DIR` and synthetic `DEMO_NOTES_DIR`.
-- No real photos, real observations, real sensor history, real auth database, `.env`, AI credentials, or setup tokens from the homelab deployment.
+- No unredacted private photos, real observations, real sensor history, real auth database, `.env`, AI credentials, or setup tokens from the homelab deployment.
 - Demo routes use deterministic fixtures and no live Pi/camera/AI calls.
 - A reset/provision path exists for the demo workspace.
 - Logs/support bundles are redacted before sharing.
@@ -51,7 +51,7 @@ Before any managed demo deployment:
   per-workspace cap.
 - `.env` has no homelab `PI_API_URL`, AI credentials, SMTP credentials, or real backup path.
 - Authenticated `/api/demo/status` reports provisioned state after activation.
-- `/api/demo/fixtures` provenance reports no real photos/records/live Pi/live AI data.
+- `/api/demo/fixtures` provenance reports `contains_unredacted_private_photos: false` and no real animal records, live Pi, or live AI data (committed demo media is owner-authorized and metadata-stripped).
 - `/api/terrariums` overlays only the current session's `demo-arcadia` registry record.
 - Normal report, observation, trend, resident, and caretaker-note APIs use the session workspace.
 - Sensor scanning, Oracle/provider setup, backup/restore, and registry mutation are unavailable
@@ -73,4 +73,4 @@ Before any managed demo deployment:
 - Self-hosted public deployment.
 - Public demo without Local Auth or an equivalent gate.
 - Live Pi/camera/AI integration in demo mode.
-- Real animal records or real photos in demo.
+- Real animal records or unredacted private photos in demo.

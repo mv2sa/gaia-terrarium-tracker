@@ -28,50 +28,167 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 function readJpegDimensions(buffer) {
   if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return null;
   let offset = 2;
-  while (offset + 4 <= buffer.length) {
+  while (offset + 2 <= buffer.length) {
     if (buffer[offset] !== 0xff) {
       offset += 1;
       continue;
     }
-    const marker = buffer[offset + 1];
-    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      offset += 2;
-      continue;
-    }
-    if (marker === 0xd9) return null; // EOI reached without finding a SOF marker
+    while (offset < buffer.length && buffer[offset] === 0xff) offset += 1;
+    if (offset >= buffer.length) return null;
+    const marker = buffer[offset];
+    offset += 1;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9 || marker === 0xda) return null;
+    if (offset + 2 > buffer.length) return null;
+    const segmentLength = buffer.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buffer.length) return null;
     const isStartOfFrame = marker >= 0xc0 && marker <= 0xcf
       && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
-    const segmentLength = buffer.readUInt16BE(offset + 2);
-    if (isStartOfFrame) {
-      return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+    if (isStartOfFrame && segmentLength >= 7) {
+      return { height: buffer.readUInt16BE(offset + 3), width: buffer.readUInt16BE(offset + 5) };
     }
-    offset += 2 + segmentLength;
+    offset += segmentLength;
   }
   return null;
 }
 
-// Walks top-level ISO BMFF boxes and returns their (type, size) pairs, or null if the buffer
-// does not look like a well-formed box stream. Used to prove the committed clip is a genuine,
-// structurally sound MP4 container (ftyp/moov/mdat present) without requiring ffprobe.
-function readMp4TopLevelBoxes(buffer) {
-  if (buffer.length < 8 || buffer.slice(4, 8).toString('ascii') !== 'ftyp') return null;
+// Walks ISO BMFF boxes within [start, end) and returns their (type, start, size, payloadStart, end)
+// records, or null if malformed. Used to verify MP4 structure, dimensions, and metadata cleanliness.
+function readIsoBmffBoxes(buffer, start = 0, end = buffer.length) {
   const boxes = [];
-  let offset = 0;
-  while (offset + 8 <= buffer.length) {
+  let offset = start;
+  while (offset + 8 <= end) {
     const size = buffer.readUInt32BE(offset);
     const type = buffer.slice(offset + 4, offset + 8).toString('ascii');
-    if (!/^[a-zA-Z0-9]{4}$/.test(type) || size < 8) return null;
-    boxes.push({ type, size });
+    if (!/^[\x20-\x7e]{4}$/.test(type) || size < 8 || offset + size > end) return null;
+    boxes.push({ type, start: offset, size, payloadStart: offset + 8, end: offset + size });
     offset += size;
   }
-  return offset === buffer.length ? boxes : null;
+  return offset === end ? boxes : null;
+}
+
+function readMp4TopLevelBoxes(buffer) {
+  if (buffer.length < 8 || buffer.slice(4, 8).toString('ascii') !== 'ftyp') return null;
+  return readIsoBmffBoxes(buffer, 0, buffer.length);
+}
+
+// Parses MP4 moov -> mvhd & tkhd headers to read actual container dimensions, duration, and
+// creation/modification timestamps without requiring external ffprobe.
+function inspectMp4Moov(buffer, moovBox) {
+  const children = readIsoBmffBoxes(buffer, moovBox.payloadStart, moovBox.end);
+  if (!children) return null;
+  let durationSeconds = 0;
+  const timestamps = [];
+  let width = null;
+  let height = null;
+  let udtaPayloadBytes = 0;
+  for (const child of children) {
+    if (child.type === 'mvhd') {
+      const version = buffer[child.payloadStart];
+      const base = child.payloadStart + 4;
+      if (version === 0) {
+        timestamps.push(buffer.readUInt32BE(base), buffer.readUInt32BE(base + 4));
+        const timescale = buffer.readUInt32BE(base + 8);
+        const duration = buffer.readUInt32BE(base + 12);
+        durationSeconds = timescale > 0 ? duration / timescale : 0;
+      } else if (version === 1) {
+        timestamps.push(Number(buffer.readBigUInt64BE(base)), Number(buffer.readBigUInt64BE(base + 8)));
+        const timescale = buffer.readUInt32BE(base + 16);
+        const duration = Number(buffer.readBigUInt64BE(base + 20));
+        durationSeconds = timescale > 0 ? duration / timescale : 0;
+      }
+    } else if (child.type === 'trak') {
+      const trakChildren = readIsoBmffBoxes(buffer, child.payloadStart, child.end) || [];
+      for (const tc of trakChildren) {
+        if (tc.type === 'tkhd') {
+          const version = buffer[tc.payloadStart];
+          const base = tc.payloadStart + 4;
+          if (version === 0) {
+            timestamps.push(buffer.readUInt32BE(base), buffer.readUInt32BE(base + 4));
+            const w = buffer.readUInt32BE(tc.end - 8) >>> 16;
+            const h = buffer.readUInt32BE(tc.end - 4) >>> 16;
+            if (w > 0 && h > 0) { width = w; height = h; }
+          } else if (version === 1) {
+            timestamps.push(Number(buffer.readBigUInt64BE(base)), Number(buffer.readBigUInt64BE(base + 8)));
+            const w = buffer.readUInt32BE(tc.end - 8) >>> 16;
+            const h = buffer.readUInt32BE(tc.end - 4) >>> 16;
+            if (w > 0 && h > 0) { width = w; height = h; }
+          }
+        }
+      }
+    } else if (child.type === 'udta') {
+      const udtaChildren = readIsoBmffBoxes(buffer, child.payloadStart, child.end) || [];
+      for (const uc of udtaChildren) {
+        if (uc.type === 'meta') {
+          const metaChildren = readIsoBmffBoxes(buffer, uc.payloadStart + 4, uc.end) || [];
+          for (const mc of metaChildren) {
+            if (mc.type === 'ilst') udtaPayloadBytes += mc.end - mc.payloadStart;
+          }
+        } else {
+          udtaPayloadBytes += uc.end - uc.payloadStart;
+        }
+      }
+    }
+  }
+  return { width, height, durationSeconds, timestamps, udtaPayloadBytes };
+}
+
+// Inspects JPEG header segments prior to SOS (0xda) and returns any disallowed metadata markers
+// (APP1..APP15 0xe1..0xef including EXIF/XMP/ICC/IPTC, and COM 0xfe). Handles repeated 0xff fills.
+function findJpegMetadataMarkers(buffer) {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return ['INVALID_SOI'];
+  const found = [];
+  let offset = 2;
+  while (offset + 2 <= buffer.length) {
+    if (buffer[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    while (offset < buffer.length && buffer[offset] === 0xff) offset += 1;
+    if (offset >= buffer.length) break;
+    const marker = buffer[offset];
+    offset += 1;
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > buffer.length) {
+      found.push('TRUNCATED_SEGMENT');
+      break;
+    }
+    const segmentLength = buffer.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buffer.length) {
+      found.push('INVALID_SEGMENT_LENGTH');
+      break;
+    }
+    if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) {
+      found.push(`0x${marker.toString(16)}`);
+    }
+    offset += segmentLength;
+  }
+  return found;
+}
+
+// Walks RIFF WebP chunks and returns any metadata chunks (EXIF, XMP , ICCP).
+function findWebpMetadataChunks(buffer) {
+  if (buffer.length < 12 || buffer.slice(0, 4).toString('ascii') !== 'RIFF'
+    || buffer.slice(8, 12).toString('ascii') !== 'WEBP') {
+    return ['INVALID_WEBP'];
+  }
+  const found = [];
+  let offset = 12;
+  while (offset + 8 <= buffer.length) {
+    const fourcc = buffer.slice(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    if (fourcc === 'EXIF' || fourcc === 'XMP ' || fourcc === 'ICCP') found.push(fourcc);
+    offset += 8 + size + (size % 2);
+  }
+  return found;
 }
 
 function sha256Of(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-describe('Project Arcadia synthetic asset pack', () => {
+describe('Project Arcadia owner-authorized Cloud Forest media pack', () => {
   test('manifest declares exactly the contract-required asset ids, in order', () => {
     expect(listAssetIds()).toEqual(contract.content.required_asset_ids);
     expect(ARCADIA_ASSET_MANIFEST.length).toBe(contract.content.minimum_assets);
@@ -97,26 +214,28 @@ describe('Project Arcadia synthetic asset pack', () => {
     }
   });
 
-  test('every manifest entry is marked synthetic and carries usage/alt copy with no forbidden-source markers', () => {
+  test('every manifest entry carries owner-authorized GPL provenance and no forbidden-source markers', () => {
     const forbidden = contract.provenance.forbidden_sources;
     for (const entry of ARCADIA_ASSET_MANIFEST) {
-      expect(entry.synthetic).toBe(true);
+      expect(entry.synthetic).toBe(false);
+      expect(entry.owner_authorized).toBe(true);
+      expect(entry.metadata_stripped).toBe(true);
       expect(typeof entry.usage).toBe('string');
       expect(entry.usage.length).toBeGreaterThan(10);
-      expect(entry.usage).toContain('Not a real photograph or video of any animal or enclosure.');
+      expect(entry.usage).toContain('Owner-authorized first-party Cloud Forest');
       expect(entry.usage).toContain('GPL-3.0-or-later');
       expect(entry.usage.toLowerCase()).not.toContain('not licensed for use outside');
       expect(typeof entry.alt).toBe('string');
       expect(entry.alt.length).toBeGreaterThan(10);
+      expect(entry.alt.toLowerCase()).not.toContain('illustrated');
       expect(typeof entry.purpose).toBe('string');
       expect(typeof entry.generation_note).toBe('string');
       for (const marker of forbidden) {
         expect(entry.generator.toLowerCase()).not.toContain(marker.replace(/_/g, ' '));
         expect(entry.generation_note.toLowerCase()).not.toContain(marker.replace(/_/g, ' '));
       }
-      // Explicit no-real-photo / no-network-generation assertions per asset.
       expect(entry.generation_note).not.toMatch(/https?:\/\//i);
-      expect(entry.generation_note.toLowerCase()).toMatch(/no camera, .*(photograph|video capture).*, or generative model was used/);
+      expect(entry.generation_note.toLowerCase()).toContain('metadata');
     }
   });
 
@@ -126,14 +245,6 @@ describe('Project Arcadia synthetic asset pack', () => {
       const absolutePath = path.resolve(REPO_ROOT, entry.servedPath);
       const buffer = fs.readFileSync(absolutePath);
       expect(sha256Of(buffer)).toBe(entry.sha256);
-    }
-  });
-
-  test('source SVG artwork referenced by each manifest entry exists on disk', () => {
-    for (const entry of ARCADIA_ASSET_MANIFEST) {
-      const absoluteSource = path.resolve(REPO_ROOT, entry.sourcePath);
-      expect(fs.existsSync(absoluteSource)).toBe(true);
-      expect(entry.sourcePath.endsWith('.svg')).toBe(true);
     }
   });
 
@@ -154,19 +265,20 @@ describe('Project Arcadia synthetic asset pack', () => {
     expect(actualFiles).toEqual(manifestFiles);
   });
 
-  test('every JPEG still is a decodable JPEG whose SOF dimensions match the manifest', () => {
+  test('every JPEG still is decodable, matches manifest dimensions, and has zero EXIF/XMP/ICC/IPTC/COM metadata', () => {
     const stills = ARCADIA_ASSET_MANIFEST.filter(entry => entry.mimeType === 'image/jpeg');
     expect(stills.length).toBe(12);
     for (const entry of stills) {
       const buffer = fs.readFileSync(path.resolve(REPO_ROOT, entry.servedPath));
       expect(buffer.slice(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+      expect(findJpegMetadataMarkers(buffer)).toEqual([]);
       const dims = readJpegDimensions(buffer);
       expect(dims).not.toBeNull();
       expect(dims).toEqual({ width: entry.width, height: entry.height });
     }
   });
 
-  test('the timelapse clip is a structurally valid MP4 with the manifest-declared dimensions', () => {
+  test('the timelapse clip is a structurally valid, metadata-clean MP4 with manifest-declared dimensions', () => {
     const entry = getManifestEntry('arcadia-timelapse-clip');
     expect(entry.mimeType).toBe('video/mp4');
     const buffer = fs.readFileSync(path.resolve(REPO_ROOT, entry.servedPath));
@@ -175,9 +287,31 @@ describe('Project Arcadia synthetic asset pack', () => {
     const boxTypes = boxes.map(box => box.type);
     expect(boxTypes[0]).toBe('ftyp');
     expect(boxTypes).toEqual(expect.arrayContaining(['moov', 'mdat']));
-    expect(entry.width).toBe(640);
-    expect(entry.height).toBe(480);
-    expect(entry.durationSeconds).toBeGreaterThan(0);
+    // ISO BMFF / QuickTime GPS atom ©xyz uses single-byte Latin-1 <a9 78 79 7a>.
+    expect(buffer.includes(Buffer.from('©xyz', 'latin1'))).toBe(false);
+    expect(buffer.includes(Buffer.from('Exif', 'ascii'))).toBe(false);
+    const moov = inspectMp4Moov(buffer, boxes.find(box => box.type === 'moov'));
+    expect(moov).not.toBeNull();
+    expect(moov.width).toBe(entry.width);
+    expect(moov.height).toBe(entry.height);
+    expect(moov.width).toBe(640);
+    expect(moov.height).toBe(480);
+    expect(moov.durationSeconds).toBeGreaterThan(0);
+    expect(Math.abs(moov.durationSeconds - entry.durationSeconds)).toBeLessThan(0.25);
+    expect(moov.timestamps.every(ts => ts === 0)).toBe(true);
+    expect(moov.udtaPayloadBytes).toBe(0);
+  });
+
+  test('docs/assets/product WebPs have zero EXIF/XMP/ICC chunks and match docs/assets/product/README.md SHA-256 table', () => {
+    const productDir = path.resolve(REPO_ROOT, 'docs/assets/product');
+    const readme = fs.readFileSync(path.join(productDir, 'README.md'), 'utf8');
+    for (const file of ['overview.webp', 'trends.webp', 'reports.webp', 'timelapse-preview.webp']) {
+      const buffer = fs.readFileSync(path.join(productDir, file));
+      expect(findWebpMetadataChunks(buffer)).toEqual([]);
+      expect(readme).toContain(`\`${sha256Of(buffer)}\``);
+    }
+    const mp4 = fs.readFileSync(path.resolve(REPO_ROOT, 'public/demo/arcadia/media/arcadia-timelapse-clip.mp4'));
+    expect(readme).toContain(`\`${sha256Of(mp4)}\``);
   });
 
   test('crop rectangles stay within their declared source canvas and focal points fall inside the crop', () => {
@@ -194,176 +328,32 @@ describe('Project Arcadia synthetic asset pack', () => {
     }
   });
 
-  test('crop source dimensions match each source SVG canvas', () => {
-    for (const entry of ARCADIA_ASSET_MANIFEST) {
-      const source = fs.readFileSync(path.join(REPO_ROOT, entry.sourcePath), 'utf8');
-      const viewBox = source.match(/\bviewBox="0 0 (\d+) (\d+)"/);
-      expect(viewBox).not.toBeNull();
-      expect(entry.crop.source_width).toBe(Number(viewBox[1]));
-      expect(entry.crop.source_height).toBe(Number(viewBox[2]));
-    }
-  });
-
-  test('the misting-recovery gecko is grounded on the cork branch', () => {
-    const source = fs.readFileSync(
-      path.join(REPO_ROOT, 'public/demo/arcadia/source/arcadia-misting-recovery.svg'),
-      'utf8'
-    );
-    const transform = source.match(/id="godofredo"[^>]+transform="translate\((\d+),(\d+)\)/);
-    expect(transform).not.toBeNull();
-    const x = Number(transform[1]);
-    const y = Number(transform[2]);
-    const branchY = 1020 + ((x - 180) * (540 - 1020)) / (1360 - 180);
-    expect(Math.abs(branchY - y)).toBeLessThan(180);
-  });
-
   test('getManifestEntry returns null for an unknown id', () => {
     expect(getManifestEntry('not-a-real-asset')).toBeNull();
   });
 });
 
-// These assertions defend the *content* of the redraw (Godofredo must read as a crested gecko,
-// not a beetle/blob) against silent regressions, using durable semantic hooks in the SVG source
-// and the manifest alt copy rather than brittle pixel snapshots.
-describe('Project Arcadia crested-gecko anatomy and scene semantics (source hooks)', () => {
-  const SOURCE_DIR = path.resolve(REPO_ROOT, 'public/demo/arcadia/source');
-  const readSource = name => fs.readFileSync(path.join(SOURCE_DIR, name), 'utf8');
-  const allSourceNames = fs.readdirSync(SOURCE_DIR).filter(f => f.endsWith('.svg'));
-  const geckoScenes = allSourceNames.filter(f => readSource(f).includes('id="godofredo"'));
-
-  test('the shared gecko appears in the expected scenes and is absent from ambient-only scenes', () => {
-    expect(geckoScenes.sort()).toEqual([
-      'arcadia-misting-recovery.svg',
-      'arcadia-overview-night.svg',
-      'arcadia-upload-candidate.svg',
-      'godofredo-evening-sighting.svg',
-      'godofredo-feeding.svg',
-      'godofredo-pending-review.svg',
-      'godofredo-profile-left.svg',
-      'godofredo-profile-right.svg'
-    ]);
-    for (const ambient of ['arcadia-overview-day.svg', 'arcadia-condensation.svg', 'arcadia-foliage.svg', 'arcadia-cleanup-crew.svg']) {
-      expect(readSource(ambient)).not.toContain('id="godofredo"');
-    }
-  });
-
-  test('every gecko group is an accessible, fully-formed crested-gecko silhouette', () => {
-    for (const name of geckoScenes) {
-      const svg = readSource(name);
-      // Accessibility: the group is exposed as an image with a descriptive label.
-      expect(svg).toMatch(/<g id="godofredo"[^>]*role="img"[^>]*aria-label="Godofredo the crested gecko"/);
-      // Core anatomy hooks (body silhouette, wedge head via eye, four-limb + splayed pads, crest).
-      for (const cls of [
-        'gecko-body', 'gecko-tail', 'gecko-limb', 'gecko-foot', 'gecko-toepad',
-        'gecko-crest', 'gecko-eyelash', 'gecko-eye-iris', 'gecko-eye-pupil', 'gecko-eye-catchlight'
-      ]) {
-        expect(svg).toContain(`class="${cls}"`);
-      }
-      // The tail is an attached tapering path, never a detached sphere.
-      expect(svg).toMatch(/<path class="gecko-tail" d="M[^"]*C[^"]*"/);
-      // Multiple splayed climbing feet (near + far limbs imply four legs).
-      expect((svg.match(/class="gecko-foot"/g) || []).length).toBeGreaterThanOrEqual(2);
-      expect((svg.match(/class="gecko-toe"/g) || []).length).toBeGreaterThanOrEqual(8);
-    }
-  });
-
-  test('the eye has a vertical slit pupil (taller than wide) with an iris and catchlight', () => {
-    for (const name of geckoScenes) {
-      const svg = readSource(name);
-      const pupil = svg.match(/class="gecko-eye-pupil" cx="[-0-9.]+" cy="[-0-9.]+" rx="([0-9.]+)" ry="([0-9.]+)"/);
-      expect(pupil).not.toBeNull();
-      const rx = Number(pupil[1]);
-      const ry = Number(pupil[2]);
-      expect(ry).toBeGreaterThan(rx * 2); // clearly a vertical slit, not a round pupil
-    }
-  });
-
-  test('the crest/eyelash fringe is a continuous body-tone ridge, not orange spikes', () => {
-    for (const name of geckoScenes) {
-      const svg = readSource(name);
-      // Crest and eyelash are filled paths in a warm body-adjacent brown, not saturated orange.
-      expect(svg).toMatch(/<path class="gecko-crest" d="[^"]*" fill="#a9784a"/);
-      expect(svg).toMatch(/<path class="gecko-eyelash" d="[^"]*" fill="#a9784a"/);
-      // The old orange spike colour must not come back.
-      expect(svg).not.toContain('#e08b3f');
-    }
-  });
-
-  test('profile-right is a distinct pose, not an obvious clipped mirror of profile-left', () => {
-    const left = readSource('godofredo-profile-left.svg');
-    const right = readSource('godofredo-profile-right.svg');
-    const xf = svg => svg.match(/<g id="godofredo"[^>]*transform="([^"]+)"/)[1];
-    const leftXf = xf(left);
-    const rightXf = xf(right);
-    expect(leftXf).not.toBe(rightXf);
-    // The left profile is mirrored to face left; the right profile is not a mirror.
-    expect(leftXf).toContain('scale(-1,1)');
-    expect(rightXf).not.toContain('scale(-1,1)');
-    // Different rotation proves it is a genuinely different composition.
-    const rot = s => (s.match(/rotate\((-?[0-9.]+)\)/) || [])[1];
-    expect(rot(leftXf)).not.toBe(rot(rightXf));
-  });
-
-  test('the feeding scene shows a feeding ledge/cup with crested gecko diet and an active mouth', () => {
-    const svg = readSource('godofredo-feeding.svg');
-    expect(svg).toContain('class="feeding-ledge"');
-    expect(svg).toContain('class="cgd-diet"');
-    expect(svg).toContain('class="gecko-mouth"');
-    expect(svg).toContain('class="gecko-tongue"');
-  });
-
-  test('foliage uses at least three distinct leaf silhouettes anchored to stems/nodes', () => {
-    const svg = readSource('arcadia-overview-day.svg');
-    for (const leaf of ['leaf-lanceolate', 'leaf-ovate', 'leaf-cordate']) {
-      expect(svg).toContain(`class="leaf ${leaf}"`);
-    }
-    // Leaves carry midrib veins and every plant roots a stem to the branch (anchored, not floating).
-    expect(svg).toContain('class="leaf-vein"');
-    expect((svg.match(/class="stem"/g) || []).length).toBeGreaterThanOrEqual(3);
-  });
-
-  test('condensation is an irregular droplet/runnel field, not a repeating grid', () => {
-    const svg = readSource('arcadia-condensation.svg');
-    expect(svg).toContain('class="condensation-drop"');
-    expect(svg).toContain('class="condensation-runnel"');
-    // Droplet radii vary (an irregular scatter), unlike the old fixed r="70" lattice.
-    const radii = [...svg.matchAll(/class="condensation-drop"[^>]*r="([0-9.]+)"/g)].map(m => m[1]);
-    expect(radii.length).toBeGreaterThan(40);
-    expect(new Set(radii).size).toBeGreaterThan(6);
-    expect(svg).not.toMatch(/<circle cx="80" cy="80" r="70"/); // old grid origin cell
-  });
-});
-
-describe('Project Arcadia manifest alt copy matches the redrawn content', () => {
+describe('Project Arcadia manifest alt copy matches real Cloud Forest media', () => {
   const byId = id => getManifestEntry(id);
 
-  test('alt text names the crested gecko wherever the animal is visible', () => {
+  test('resident portrait alts describe two distinct reference angles', () => {
+    expect(byId('godofredo-profile-left').alt.toLowerCase()).toContain('portrait');
+    expect(byId('godofredo-profile-right').alt.toLowerCase()).toContain('side-profile');
+  });
+
+  test('camera-frame alts describe fixed terrarium camera frames while resident/upload alts describe handheld keeper photos', () => {
     for (const id of [
-      'arcadia-overview-night', 'godofredo-profile-left', 'godofredo-profile-right',
-      'godofredo-evening-sighting', 'godofredo-feeding', 'godofredo-pending-review',
-      'arcadia-misting-recovery', 'arcadia-upload-candidate', 'arcadia-timelapse-clip'
+      'arcadia-overview-day', 'arcadia-overview-night', 'godofredo-pending-review',
+      'godofredo-evening-sighting', 'godofredo-feeding', 'arcadia-misting-recovery',
+      'arcadia-condensation', 'arcadia-foliage', 'arcadia-cleanup-crew'
     ]) {
-      expect(byId(id).alt.toLowerCase()).toContain('crested gecko');
+      expect(byId(id).alt.toLowerCase()).toContain('fixed terrarium camera');
     }
-  });
-
-  test('profile alts state the correct facing direction', () => {
-    expect(byId('godofredo-profile-left').alt.toLowerCase()).toContain('facing left');
-    expect(byId('godofredo-profile-right').alt.toLowerCase()).toContain('facing right');
-  });
-
-  test('the daytime overview alt states the gecko is not visible', () => {
-    expect(byId('arcadia-overview-day').alt.toLowerCase()).toContain('not visible');
-  });
-
-  test('feeding alt references the feeding diet/cup and condensation alt references droplets/runnels', () => {
-    expect(byId('godofredo-feeding').alt.toLowerCase()).toMatch(/diet|cgd|cup/);
-    expect(byId('arcadia-condensation').alt.toLowerCase()).toMatch(/droplet|runnel/);
-  });
-
-  test('the timelapse alt describes the dawn -> midday -> dusk -> night cycle in order', () => {
-    const alt = byId('arcadia-timelapse-clip').alt.toLowerCase();
-    expect(alt).toMatch(/dawn,\s*midday,\s*dusk,\s*and\s*night/);
+    expect(byId('arcadia-upload-candidate').alt.toLowerCase()).toContain('keeper-uploaded');
+    expect(byId('arcadia-misting-recovery').alt.toLowerCase()).toContain('misting');
+    expect(byId('arcadia-condensation').alt.toLowerCase()).toMatch(/condensation|mist/);
+    expect(byId('arcadia-foliage').alt.toLowerCase()).toContain('foliage');
+    expect(byId('arcadia-timelapse-clip').alt.toLowerCase()).toContain('timelapse');
   });
 });
 
@@ -415,7 +405,7 @@ describe('Arcadia demo:// asset resolver', () => {
       'public/demo/arcadia/media/../../../etc/passwd',
       '../../../../etc/passwd',
       '/etc/passwd',
-      'public/demo/arcadia/source/arcadia-overview-day.svg', // real file, wrong directory
+      'package.json', // real file, wrong directory
       '',
       null,
       42

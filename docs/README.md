@@ -6,22 +6,24 @@ Gaia Terrarium Tracker · [Install](install.md) · [Safety and confidence](safet
 
 ## Product tour
 
-Current UI, isolated synthetic demo data. Expand a view; select its image for full resolution.
+Current UI with synthetic Arcadia records and owner-authorized Cloud Forest media. Expand a view; select an image for full resolution.
 
 <details><summary><strong>Overview</strong> — enclosure sources, probe readings, and camera evidence</summary>
 
-[![Overview with a synthetic enclosure and illustrated camera frame](assets/product/overview.webp)](assets/product/overview.webp)
+[![Overview with synthetic telemetry and real Cloud Forest enclosure photo](assets/product/overview.webp)](assets/product/overview.webp)
 
+</details>
+<details><summary><strong>Timelapse</strong> — real Gaia Cloud Forest timelapse clip</summary>
+
+[![Looping preview of a real Gaia Cloud Forest terrarium timelapse](assets/product/timelapse-preview.webp)](../public/demo/arcadia/media/arcadia-timelapse-clip.mp4)
 </details>
 <details><summary><strong>Trends</strong> — temperature, humidity, gradients, and visible data limits</summary>
 
 [![Four full-width sensor charts showing synthetic daily variation, target bands and coverage qualifiers](assets/product/trends.webp)](assets/product/trends.webp)
-
 </details>
 <details><summary><strong>Reports</strong> — on-demand summaries and complete Markdown downloads</summary>
 
 [![Generated synthetic report showing dates, climate readings, and measurement coverage](assets/product/reports.webp)](assets/product/reports.webp)
-
 </details>
 
 [Capture provenance and refresh](assets/product/README.md). Use the smallest document set below;

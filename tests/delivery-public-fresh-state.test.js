@@ -147,7 +147,7 @@ test('fresh new-home checkout completes source inspect, push, pr, and merge with
   const tree = git(cwd, ['rev-parse', 'HEAD^{tree}']);
 
   const toolSeam = { toolchain: () => ({ digest: 'a'.repeat(64) }), dependencies: () => 'b'.repeat(64) };
-  const candidate = captureCandidate({ cwd, ...toolSeam });
+  const candidate = captureCandidate({ cwd, env: { PATH: process.env.PATH }, ...toolSeam });
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const nowMs = Date.now();
   receiptStore(cwd).publish({
@@ -211,7 +211,7 @@ test('fresh new-home checkout completes source inspect, push, pr, and merge with
   fs.mkdirSync(hookDir, { mode: 0o700 });
   const delivery = createSourceDelivery({
     cwd, remote, onOperationBinding: () => {},
-    captureCandidateImpl: opts => captureCandidate({ ...opts, ...toolSeam }),
+    captureCandidateImpl: opts => captureCandidate({ ...opts, env: { PATH: process.env.PATH }, ...toolSeam }),
     verifyInstalledRepositoryHookImpl: () => ({ ok: true }),
     preparePrivateHookImpl: ({ operationId, requestIdentity }) => ({
       hooksPath: hookDir, witnessPath: path.join(hookDir, `${operationId}.witness`),
