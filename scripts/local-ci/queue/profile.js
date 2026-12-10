@@ -5,7 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const net = require('node:net');
 const os = require('node:os');
-const { PIN, validateBinary, checkEntry, readChecked, safeArgument } = require('../ae02/profile');
+const { PIN, PREVIOUS_PIN, validateBinary, checkEntry, readChecked, safeArgument } = require('../ae02/profile');
+const { PIN_UPGRADE_JOURNAL_NAME, upgradeBuiltinProfilePin } = require('./pin-upgrade');
 const { trustedDirectory } = require('../../delivery/admin-store-private');
 const { withSourceDirectoryLock } = require('../../delivery/source-native-directory-lock');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../../lib/atomic-write');
@@ -22,7 +23,7 @@ const USERS_DIR_NAME = 'users', USER_LOCKS_DIR_NAME = '.dagu_record_locks';
 const INIT_JOURNAL_NAME = '.init-builtin.json', INIT_USERS_STAGING_NAME = '.init-users-staging';
 const MIGRATION_JOURNAL_NAME = '.migrate-builtin.json', MIGRATION_USERS_STAGING_NAME = '.migrate-users-staging';
 const SUBDIRS = ['dags', 'data', 'logs', 'proc', 'queue'];
-const BUILTIN_CHECKOUT_FILES = ['scripts/local-ci/queue/cli.js', 'scripts/local-ci/queue/profile.js', 'scripts/local-ci/queue/bcrypt.js'];
+const BUILTIN_CHECKOUT_FILES = ['scripts/local-ci/queue/cli.js', 'scripts/local-ci/queue/profile.js', 'scripts/local-ci/queue/bcrypt.js', 'scripts/local-ci/queue/pin-upgrade.js', 'scripts/local-ci/ae02/profile.js'];
 const USERNAME_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9_-]{24,72}\n?$/;
 const LEGACY_PASSWORD_PATTERN = /^[A-Za-z0-9_-]{24,128}\n?$/;
@@ -56,7 +57,7 @@ function validateLegacyBasicSchema(profile) {
   try {
     if (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
         Object.keys(profile).sort().join(',') !== 'binary,passwordFile,port,scratchParent,serviceCheckout,sha256,username' ||
-        profile.sha256 !== PIN || !validPort(profile.port) || typeof profile.username !== 'string' ||
+        ![PIN, PREVIOUS_PIN].includes(profile.sha256) || !validPort(profile.port) || typeof profile.username !== 'string' ||
         !USERNAME_PATTERN.test(profile.username)) throw new Error();
     for (const key of ['binary', 'passwordFile', 'scratchParent', 'serviceCheckout']) safeArgument(profile[key]);
   } catch (_) { throw new Error('GAIA_QUEUE_PROFILE_SCHEMA'); }
@@ -113,22 +114,24 @@ function checkoutIdentity(profile, store, resolveCommonDir, identities, { requir
     path.dirname(require('../ae02/store').createAdmissionStore({ cwd: profile.serviceCheckout }).directory);
   if (common !== (store.commonDir || path.dirname(store.directory))) throw new Error('GAIA_QUEUE_PROFILE_SCOPE');
   const files = requireBuiltin ? BUILTIN_CHECKOUT_FILES : ['scripts/local-ci/queue/cli.js'];
-  for (const part of ['scripts', 'scripts/local-ci', 'scripts/local-ci/queue', ...files]) {
+  for (const part of ['scripts', 'scripts/local-ci', 'scripts/local-ci/queue', ...(requireBuiltin ? ['scripts/local-ci/ae02'] : []), ...files]) {
     const st = checkEntry(path.join(profile.serviceCheckout, part), !part.endsWith('.js'), false);
     if (st.uid !== process.getuid()) throw new Error('GAIA_QUEUE_PROFILE_OWNER');
     identities.push([st.dev, st.ino, st.mode, st.uid]);
   }
+  if (requireBuiltin && readChecked(path.join(profile.serviceCheckout, 'scripts/local-ci/ae02/profile.js'), 256 * 1024, false) !==
+      crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../ae02/profile.js'))).digest('hex')) throw new Error('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
 }
 
 function serviceCheckoutSupportsBuiltin(serviceCheckout) {
   try {
-    for (const part of ['scripts', 'scripts/local-ci', 'scripts/local-ci/queue', ...BUILTIN_CHECKOUT_FILES]) {
+    for (const part of ['scripts', 'scripts/local-ci', 'scripts/local-ci/ae02', 'scripts/local-ci/queue', ...BUILTIN_CHECKOUT_FILES]) {
       const st = checkEntry(path.join(serviceCheckout, part), !part.endsWith('.js'), false);
       if (st.uid !== process.getuid()) return false;
     }
-    for (const name of ['profile.js', 'bcrypt.js']) {
-      const expectedDigest = crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, name))).digest('hex');
-      const actualDigest = readChecked(path.join(serviceCheckout, 'scripts/local-ci/queue', name), 256 * 1024, false);
+    for (const name of ['queue/profile.js', 'queue/bcrypt.js', 'queue/pin-upgrade.js', 'ae02/profile.js']) {
+      const expectedDigest = crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', name))).digest('hex');
+      const actualDigest = readChecked(path.join(serviceCheckout, 'scripts/local-ci', name), 256 * 1024, false);
       if (actualDigest !== expectedDigest) return false;
     }
     return true;
@@ -181,7 +184,7 @@ function loadProfile(store, { verifyBinary = validateBinary, resolveCommonDir, a
     throw new Error('GAIA_QUEUE_PROFILE_INIT_INCOMPLETE');
   }
   if (!allowMigrationJournal && (pathExists(path.join(dir, MIGRATION_JOURNAL_NAME)) ||
-      pathExists(path.join(dir, MIGRATION_USERS_STAGING_NAME)))) {
+      pathExists(path.join(dir, MIGRATION_USERS_STAGING_NAME)) || pathExists(path.join(dir, PIN_UPGRADE_JOURNAL_NAME)))) {
     throw new Error('GAIA_QUEUE_PROFILE_MIGRATION_INCOMPLETE');
   }
   const raw = readChecked(path.join(dir, 'profile.json'), 4096);
@@ -539,6 +542,7 @@ function readMigrationJournal(dir) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
         Object.keys(raw).sort().join(',') !== 'next,phase,version' ||
         raw.version !== 1 || !['prepared', 'committing'].includes(raw.phase)) throw new Error();
+    if (raw.next && typeof raw.next === 'object' && !Array.isArray(raw.next) && raw.next.sha256 === PREVIOUS_PIN) raw.next = { ...raw.next, sha256: PIN };
     validateProfileSchema(raw.next);
     if (raw.next.passwordFile !== path.join(dir, PASSWORD_FILE_NAME) ||
         raw.next.tokenSecretFile !== path.join(dir, TOKEN_SECRET_FILE_NAME)) throw new Error();
@@ -688,6 +692,12 @@ async function migrateProfile({ store, apply = false, verifyBinary = validateBin
   let raw;
   try { raw = JSON.parse(readChecked(profilePath, 4096)); } catch (_) { throw new Error('GAIA_QUEUE_PROFILE_SCHEMA'); }
   if (!hasJournal && raw && typeof raw === 'object' && !Array.isArray(raw) && Object.hasOwn(raw, 'authMode')) {
+    if (pathExists(path.join(dir, PIN_UPGRADE_JOURNAL_NAME)) || (raw.authMode === AUTH_MODE && raw.sha256 === PREVIOUS_PIN)) {
+      return upgradeBuiltinProfilePin(
+        { raw, store, dir, configPath, profilePath, apply, common, verifyBinary, resolveCommonDir, probe, guardPort, scanProcesses, onMigrationStep },
+        { validateProfileSchema, checkoutIdentity, serviceCheckoutSupportsBuiltin, checkDags, checkUsers, templates,
+          checkStoreIdle, scanProfileProcesses, withPortAndLock, loadProfile, SUBDIRS });
+    }
     return handleAlreadyMigrated({ store, dir, apply, common, verifyBinary, resolveCommonDir, probe, guardPort, scanProcesses });
   }
   const { password, passwordTooLong } = validateLegacyBasicProfile(store, dir, raw, { verifyBinary, resolveCommonDir });
@@ -707,7 +717,7 @@ async function migrateProfile({ store, apply = false, verifyBinary = validateBin
   if (usersExists) throw new Error('GAIA_QUEUE_MIGRATE_USERS_EXISTS');
   if (daemonReachable || !idleState.idle || !processesClear) throw new Error('GAIA_QUEUE_MIGRATE_REFUSED');
   const next = { authMode: AUTH_MODE, binary: raw.binary, passwordFile: path.join(dir, PASSWORD_FILE_NAME), port: raw.port,
-    scratchParent: raw.scratchParent, serviceCheckout: raw.serviceCheckout, sha256: raw.sha256,
+    scratchParent: raw.scratchParent, serviceCheckout: raw.serviceCheckout, sha256: PIN,
     tokenSecretFile: path.join(dir, TOKEN_SECRET_FILE_NAME), userId: crypto.randomUUID(), username: raw.username };
   const tokenSecret = crypto.randomBytes(32).toString('hex');
   validateProfileSchema(next);

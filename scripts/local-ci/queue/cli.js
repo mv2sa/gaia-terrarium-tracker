@@ -170,7 +170,7 @@ function createCli(deps = {}) {
       const allowed = ['ok', 'dryRun', 'alreadyMigrated', 'migrated', 'resumable', 'canMigrate',
         'cleanedLegacyPassword', 'legacyPasswordPresent', 'fromAuthMode', 'toAuthMode', 'profileDir',
         'config', 'port', 'identity', 'daemonReachable', 'processesClear', 'pendingRuns', 'activeRun',
-        'blocked', 'usersExists', 'serviceCheckoutReady', 'passwordTooLong'];
+        'blocked', 'usersExists', 'serviceCheckoutReady', 'passwordTooLong', 'pinUpgrade', 'fromSha256', 'toSha256'];
       const view = Object.fromEntries(allowed.filter(k => result[k] !== undefined).map(k => [k, result[k]]));
       write(view);
       return result.ok ? 0 : 1;

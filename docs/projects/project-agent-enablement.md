@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "AE-05 harness merged (#1183, cap-2 paused). Persistent cap-1 Dagu queue implemented and disposable-qualified off-slot; live capacity stays one."
-next: "Complete independent review and exact ci:all for the persistent cap-1 queue PR; activate host systemd/Tailscale service only on separate approval."
-updated: "2026-12-06"
+current: "Stock Dagu v2.28.1 pin bump, profile-migrate pin upgrade, and read-only Queues Chromium smoke qualified off-slot; live capacity stays one."
+next: "Complete full-gate validation and merge for the stock Dagu v2.28.1 bump; cut over host gaia-ci-queue.service binary only on separate Owner approval."
+updated: "2026-12-10"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -20,6 +20,30 @@ truthful developer commands, and concise authoritative guidance.
 
 AE-01 is delivered. The 2026-11-26 authorization covered **AE-02 source and disposable
 verification only**; it initially deferred live activation and AE-03–07. Later decisions follow.
+
+## Stock Dagu v2.28.1 pin bump (2026-12-10)
+
+Updated the pinned Linux x86-64 stock Dagu binary from v2.27.0 (`d8e319e1…`) to v2.28.1
+(`b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc`), verified against official
+release `checksums.txt` and GitHub build provenance attestation for `dagu_2.28.1_linux_amd64.tar.gz`.
+Stock v2.28.1 includes [Dagu PR #4242](https://github.com/dagucloud/dagu/pull/4242) fixing
+[Dagu #4241](https://github.com/dagucloud/dagu/issues/4241).
+
+- **Safe existing-profile cutover (`profile-migrate`):** Added `scripts/local-ci/queue/pin-upgrade.js`
+  so `profile-migrate` upgrades an existing `builtin` v2.27.0 profile's pinned `sha256` to v2.28.1
+  under the same idle-store, stopped-daemon, `/proc`-clear, port-guard, checkout-parity, and
+  `loadProfile` checks without modifying credentials or `users/`.
+- **Off-slot qualification:** Disposable Chromium smokes in `bwrap` passed Basic Auth read-only and
+  operator modes plus the persistent `auth.mode: builtin` viewer profile (`/login` → `/queues`:
+  running and queued `ci-all` items visible, zero selection or dequeue controls, authenticated
+  per-run dequeue HTTP 403) against stock v2.28.1. All three persistent queue `bwrap` modes
+  (`fifo` including v2.27.0-pinned Basic → Builtin migration, real-binary `profile-migrate` pin
+  upgrade with Dekker startup-inhibition race, and unmapped-UID-adjusted `bwrap` toolset preflight;
+  `cancel-stop`; `crash-reboot`) and all three AE-03 `bwrap` modes (`success`, `stop`, `cancel`)
+  passed against stock v2.28.1.
+- **Live hold preserved:** No live `gaia-ci-queue.service` binary replacement or service restart
+  ran during preparation; host binary cutover requires separate just-in-time Owner approval after
+  merge.
 
 ## Persistent capacity-1 Dagu queue (2026-12-06)
 

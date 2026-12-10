@@ -28,7 +28,8 @@ function fixture() {
     initProfile: jest.fn(() => ({ port: 8845, username: 'secret-user', password: 'secret-pass' })),
     migrateProfile: jest.fn(() => ({ ok: true, dryRun: true, alreadyMigrated: false, migrated: false, canMigrate: true,
       fromAuthMode: 'basic', toAuthMode: 'builtin', profileDir: '/profile', config: '/profile/config.yaml',
-      port: 8845, daemonReachable: false, activeRun: false, blocked: false, username: 'secret-user', password: 'secret-pass' })),
+      port: 8845, daemonReachable: false, activeRun: false, blocked: false, username: 'secret-user', password: 'secret-pass',
+      tokenSecret: 'secret-token', pinUpgrade: true, fromSha256: 'old', toSha256: 'new' })),
     probeDaemon: jest.fn(() => true), randomId: () => id,
     inspectCandidateForSubmit: jest.fn(() => ({ checkout: '/checkout', expectedBase: sha, toolset: null, sourcePin: {}, candidatePin: {} })),
     readRemoteMaster: jest.fn(() => ({ ok: true, sha })), reconcileQueue: jest.fn(() => ({ ok: true })),
@@ -155,10 +156,11 @@ test('profile output excludes credentials and profile-migrate defaults to dry ru
   await f.main(['profile-init', '--binary', 'a', '--service-checkout', 'b', '--scratch-parent', 'c']);
   await f.main(['profile-verify']);
   expect(await f.main(['profile-migrate'])).toBe(0);
+  expect(f.output()).toMatchObject({ pinUpgrade: true, fromSha256: 'old', toSha256: 'new' });
   expect(await f.main(['profile-migrate', '--apply'])).toBe(0);
   expect(f.deps.migrateProfile.mock.calls[0][0]).toMatchObject({ apply: false });
   expect(f.deps.migrateProfile.mock.calls[1][0]).toMatchObject({ apply: true });
-  expect(f.lines.join('')).not.toMatch(/secret-user|secret-pass|username|password/);
+  expect(f.lines.join('')).not.toMatch(/secret-user|secret-pass|secret-token|username|password|tokenSecret/);
   expect(() => parseArgs(['profile-migrate', id])).toThrow('GAIA_QUEUE_USAGE');
 });
 
