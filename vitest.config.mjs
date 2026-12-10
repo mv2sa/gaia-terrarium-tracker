@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   cacheDir: fileURLToPath(new URL('./.local-ci-tmp/vitest-cache', import.meta.url)),
   test: {
+    // Vitest's module cache is separate from Vite's cacheDir; keep dependencies immutable.
+    fsModuleCachePath: fileURLToPath(new URL('./.local-ci-tmp/vitest-module-cache', import.meta.url)),
     environment: 'jsdom',
     include: ['tests/frontend/**/*.vitest.js'],
     maxWorkers: 1,

@@ -83,7 +83,7 @@ describe('Gaia browser identity contract', () => {
     expect(Number(brandImg.getAttribute('width'))).toBeGreaterThan(48);
     expect(brandImg.getAttribute('height')).toBe(brandImg.getAttribute('width'));
     expect(brandImg.getAttribute('alt')).toBe('');
-    expect(brandImg.getAttribute('aria-hidden')).toBe('true');
+    expect(brandImg.getAttribute('aria-hidden')).toBeNull();
 
     // The native brand link is a direct header child before the logo container, not part of
     // the enclosure context or the picker. The context remains nested in the picker-bearing logo.

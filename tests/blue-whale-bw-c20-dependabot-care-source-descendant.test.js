@@ -23,6 +23,7 @@ const git = (args, input) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath
   stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
 });
 const baseline = () => git(['cat-file', 'blob', dependabot.sourceProvenance.baseline.gitBlob]);
+const descendant = () => git(['cat-file', 'blob', dependabot.sourceProvenance.descendant.gitBlob]);
 
 function expectFrozen(value) {
   if (!value || typeof value !== 'object') return;
@@ -55,7 +56,7 @@ test('static record is deeply frozen and binds exact baseline and live package.j
   expect(dependabot.sourceProvenance.baseline.commit).toBe('9a6518057d602535c26ea645daaea87e9ba66a54');
   expect(git(['cat-file', '-t', dependabot.sourceProvenance.baseline.gitBlob]).toString().trim()).toBe('blob');
   for (const [record, bytes] of [[dependabot.sourceProvenance.baseline, baseline()],
-    [dependabot.sourceProvenance.descendant, fs.readFileSync(manifestPath)]]) {
+    [dependabot.sourceProvenance.descendant, descendant()]]) {
     expect(record.file).toBe('package.json');
     expect(bytes.length).toBe(record.size);
     expect(sha256(bytes)).toBe(record.sourceSha256);
@@ -76,12 +77,12 @@ test.each(dependabot.unaffectedSelections)('live unaffected %s retains Babylon b
 });
 
 test.each(Object.keys(dependabot.affectedSelections))('live affected %s selects Dependabot descendant and historical bytes select Arcadia', key => {
-  expectBasis(auditWriterDispositions({ options: optionsFor(key) }), dependabot.reviewId);
+  expectBasis(auditWithBytes(key, descendant()), dependabot.reviewId);
   expectBasis(auditWithBytes(key, baseline()), arcadia.reviewId);
 });
 
 test('unapproved package.json byte is refused', () => {
-  const report = auditWithBytes('v7', Buffer.concat([fs.readFileSync(manifestPath), Buffer.from(' ')]));
+  const report = auditWithBytes('v7', Buffer.concat([descendant(), Buffer.from(' ')]));
   expect(report.valid).toBe(false);
   expect(report.selection.reviewed).toBe(false);
   expect(report.selection.matchedReviewBasis).toBeNull();
@@ -101,7 +102,7 @@ test.each([
     jest.isolateModules(() => {
       jest.doMock(modulePath, () => ({ DEPENDABOT_CARE_SOURCE_DESCENDANT: replacement }));
       audit = require(auditPath).auditWriterDispositions;
-      const report = audit({ options: optionsFor('v7') });
+      const report = auditWithBytes('v7', descendant(), audit);
       expect(report.valid).toBe(false);
       expect(report.selection.reviewed).toBe(false);
       expect(report.selection.matchedReviewBasis).toBeNull();

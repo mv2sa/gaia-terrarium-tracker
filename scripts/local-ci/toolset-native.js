@@ -30,21 +30,25 @@ const BARE_PAYLOADS = BARE_PACKAGES.flatMap(pkg => NONHOST_PREBUILDS.map(target 
 // Reviewed installed alternatives: glibc runtime must choose GNU siblings. No wildcard ABI
 // exclusion: a package version, file, lock identity or selector change requires review.
 const MUSL_PAYLOADS = [
-  ['@rolldown/binding-linux-x64-musl', '1.1.4', 'rolldown-binding', 'rolldown/dist/shared/binding-BmkJW3Wy.mjs', '9f2ec751f985378c1c4f89b830af91f3c184d8c8868d3cf78d0e85ef05156897', 'sha512-rT6yQcxUuXs4CnbofqwHRRV0iem349rLMYpTjkgQGLjrY4ado/eDzwPZPTCgTOlF6Nkp8NEv70yLMTn6qkWxsQ=='],
+  ['@rolldown/binding-linux-x64-musl', '1.4.0', 'rolldown-binding', 'rolldown/dist/shared/binding-jZXWiIwW.mjs', 'b23e32216dc930d3883add6bddf8b928be4523eec5d61d41e89ab9ee951a817b', 'sha512-7vfFdVAExGFf2Kh9RDJKtID/M/p/BDohXjWXHonANmFu+cPgYqpTFjsm7KgBkKnBo1LYcz4yTn1QISl+W9GGzw=='],
   ['lightningcss-linux-x64-musl', '1.33.0', 'lightningcss', 'lightningcss/node/index.js', '8b7f10ff14d65a382bd7041a747df4a0d4b7c4e22b2842bcaca2588cd86bb045', 'sha512-RYiYbkokw0trfKqqzfF55lginwEPrD3OJDfTuJzFs1MK6iFnDenaz1fqLLtX4ITG3OktJQXOeTaw1awrBAlZPw=='],
-  ['@unrs/resolver-binding-linux-x64-musl', '1.12.2', 'resolver', 'unrs-resolver/index.js', '27d182dbbaf5eefe65230cf8ab257037197376ca3da067adae26530401ccd19f', 'sha512-azrt6+5ydLd8Vt210AAFis/lZevSfPw93EJRIJG+xPu4WCJ8K0kppCTpMyLPcKT7H15M4Jnt2tMp5bOvCkRC6A=='],
+  ['@unrs/resolver-binding-linux-x64-musl', '1.13.0', 'resolver', 'unrs-resolver/index.js', '4a9eb35408b36618b83c2ce81429d6012789ae8977666bac05b7eb18f72c2708', 'sha512-TOh1fqOjyq1OPoht3BDLd7Y+HeMJRwd5g2VNmCQclknEbjp4py5GFRmT4L/rOybF5Af8q0LT9zHs2WGkwlqtrw=='],
+  ['@parcel/watcher-linux-x64-musl', '2.6.0', 'watcher.node', '@parcel/watcher/index.js', 'b341c2e73dbccb7ee08463534b7ebca32bb928ec5ea907b937e0d82501c03c73', 'sha512-tkBYKt7YQrjIJWYDnto2YgO8MRkjlMTSNoRHzsXinBqbLdeOM3L32wPZJvIZxqaLMfSlS/4sUjH/6STVP/XDLw==', '', 'linux-x64-glibc'],
   ['@oxc-parser/binding-linux-x64-musl', '0.152.0', 'parser', 'oxc-parser/src-js/bindings.js', '79b5a3bc982a2264fca8837ae7797135bfc9db80a989f58ce50f05062fdf076b', 'sha512-LcMp6BvrBnewSfdkLHoSqidhoAq4syKOTBV5TYHWd+2VnGkfD/nPRRVIzTBt/Lkbt7pfOFDGtkiTntFS0p6sQQ==', '@sentry/bundler-plugins/node_modules/'],
   ['@oxc-parser/binding-linux-x64-musl', '0.137.0', 'parser', 'oxc-parser/src-js/bindings.js', '07d4c71e66469df57c05a84ae0d6907fd2704fb27bc6bf538e0673b094cd2cf9', 'sha512-/Jqx6+N7A44n2BdvUr7pXhVr2vFjs6WGH3unZRczwrfiH0H1zY0QwKQMG/dtRiTlKGDKGukznPT8lx84/oEsZg=='],
   ['@oxc-resolver/binding-linux-x64-musl', '11.21.3', 'resolver', 'oxc-resolver/index.js', 'b45fb1afd0ec67fc190c09430fd48697423f7f3bda6eb416ed300d20dee9454a', 'sha512-QTBAb7JuHlZ7JUEyM8UiQi2f7m/L4swBhP2TNpYIDc9Wp/wRw1G/8sl6i13aIzQAXH7LKIm294LeOHd0lQR8zA=='],
   ['@resvg/resvg-js-linux-x64-musl', '2.6.2', 'resvgjs', '@resvg/resvg-js/js-binding.js', 'd5fbe3b7450d1e393ea9856e86e16465d25be8743cae7db03e2f3249aed61e56', 'sha512-UOf83vqTzoYQO9SZ0fPl2ZIFtNIz/Rr/y+7X8XRX1ZnBYsQ/tTb+cj9TE+KHOdmlTFBxhYzVkP2lRByCzqi4jQ==']
-].map(([name, version, binary, selector, selectorHash, integrity, prefix = '']) => ({
-  name, version, prefix,
-  relative: `${prefix}${name}/${binary}.linux-x64-musl.node`,
-  lockKey: `node_modules/${prefix}${name}`,
-  manifestRelative: `${prefix}${name}/package.json`,
-  selectorRelative: `${prefix}${selector}`,
-  binary: `${binary}.linux-x64-musl.node`, selector, selectorHash, integrity
-}));
+].map(([name, version, binary, selector, selectorHash, integrity, prefix = '', glibcSuffix = 'linux-x64-gnu']) => {
+  const main = binary.endsWith('.node') ? binary : `${binary}.linux-x64-musl.node`;
+  return {
+    name, version, prefix, glibcSuffix,
+    relative: `${prefix}${name}/${main}`,
+    lockKey: `node_modules/${prefix}${name}`,
+    manifestRelative: `${prefix}${name}/package.json`,
+    selectorRelative: `${prefix}${selector}`,
+    binary: main, selector, selectorHash, integrity
+  };
+});
 
 function muslOwnership(file, declaration, io, glibc) {
   if (!glibc) throw new Error('Musl alternative requires verified controlled glibc runtime');
@@ -60,7 +64,7 @@ function muslOwnership(file, declaration, io, glibc) {
       lock?.version !== declaration.version || lock?.integrity !== declaration.integrity ||
       lock?.resolved !== `https://registry.npmjs.org/${declaration.name}/-/${declaration.name.split('/').at(-1)}-${declaration.version}.tgz` ||
       selectorHash !== declaration.selectorHash) throw new Error('Musl payload package or reviewed selector mismatch');
-  const host = file.replaceAll('linux-x64-musl', 'linux-x64-gnu');
+  const host = file.replaceAll('linux-x64-musl', declaration.glibcSuffix);
   privateFile(host, io);
   return { ...declaration, classification: 'nonselected-musl-alternative', elfClass: 2, machine: 62, type: 3,
     path: file, mode: io.statSync(file).mode & 0o777, sha256: crypto.createHash('sha256').update(io.readFileSync(file)).digest('hex') };

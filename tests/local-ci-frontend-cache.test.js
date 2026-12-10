@@ -35,7 +35,8 @@ test('native config imports bind separate ignored caches to their own checkout, 
     expect(build.cacheDir).toBe(path.join(root, '.local-ci-tmp/vite-cache'));
     expect(test.cacheDir).toBe(path.join(root, '.local-ci-tmp/vitest-cache'));
     expect(build.build).toEqual({ outDir: 'dist/frontend', emptyOutDir: true, rollupOptions: { input: { app: 'public/app.js' } } });
-    expect(test.test).toEqual({ environment: 'jsdom', include: ['tests/frontend/**/*.vitest.js'], maxWorkers: 1, coverage: {
+    expect(test.test).toEqual({ fsModuleCachePath: path.join(root, '.local-ci-tmp/vitest-module-cache'),
+      environment: 'jsdom', include: ['tests/frontend/**/*.vitest.js'], maxWorkers: 1, coverage: {
       provider: 'v8', reportsDirectory: path.join(root, '.local-ci-tmp/frontend-coverage'),
       include: ['public/components.js', 'public/app/**/*.js'], exclude: ['public/app/module-entry.js'],
       thresholds: { lines: 94, statements: 94, branches: 85, functions: 94 }

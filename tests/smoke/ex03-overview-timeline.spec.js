@@ -642,7 +642,7 @@ test('EX03 Overview branded loading mark requests, decodes and paints at 1440, 3
     await expect(mark).toBeVisible();
     await expect(mark).toHaveAttribute('src', '/assets/brand/gaia-full.svg');
     await expect(mark).toHaveAttribute('alt', '');
-    await expect(mark).toHaveAttribute('aria-hidden', 'true');
+    await expect(mark).not.toHaveAttribute('aria-hidden');
     const decoded = await mark.evaluate(async image => {
       await image.decode();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
