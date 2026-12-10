@@ -4,6 +4,48 @@ const { expect, test } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 const { expectVisualComparison } = require('../visual-comparison-helper');
 
+const fontCssUrl = 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap';
+const fontCache = new Map();
+let fontCachePromise;
+
+async function fetchFontResource(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' },
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!response.ok) throw new Error('Font fetch failed');
+      const fallbackType = url.includes('fonts.googleapis.com') ? 'text/css; charset=utf-8' : 'font/woff2';
+      return {
+        body: Buffer.from(await response.arrayBuffer()),
+        contentType: response.headers.get('content-type') || fallbackType,
+        headers: { 'access-control-allow-origin': '*' }
+      };
+    } catch (_) {
+      // Leave unavailable resources uncached so the browser can attempt them normally.
+    }
+  }
+  return null;
+}
+
+function ensureStyleGuideFontsCached() {
+  if (!fontCachePromise) fontCachePromise = (async () => {
+    const css = await fetchFontResource(fontCssUrl);
+    if (!css) return;
+    fontCache.set(fontCssUrl, css);
+    const urls = [...new Set(css.body.toString('utf8').match(/https:\/\/fonts\.gstatic\.com\/[^)'"\\\s]+/g) || [])];
+    await Promise.all(urls.map(async url => {
+      const font = await fetchFontResource(url);
+      if (font) fontCache.set(url, font);
+    }));
+  })();
+  return fontCachePromise;
+}
+
+test.describe.configure({ timeout: 60_000 });
+test.beforeAll(async () => { await ensureStyleGuideFontsCached(); });
+
 // Reports' waiting and saved examples extend the complete guide.
 // Measured 1280/390/700px heights: 31,863 / 46,345 / 35,363px.
 // Desktop/mobile retained their existing finite bounds. Tablet exceeded 35,300px
@@ -34,6 +76,12 @@ const captureBounds = { desktop: 42_600, mobile: 58_500, tablet: 47_600 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
+  const serveFont = route => {
+    const resource = fontCache.get(route.request().url());
+    return resource ? route.fulfill(resource) : route.continue();
+  };
+  await page.route('https://fonts.googleapis.com/**', serveFont);
+  await page.route('https://fonts.gstatic.com/**', serveFont);
   // The visual server exposes /style-guide through a test-only auth bypass. Fulfill the three exact
   // brand assets from committed public files so that bypass does not need to widen production auth.
   await page.route('**/assets/brand/gaia-full.svg', route => route.fulfill({

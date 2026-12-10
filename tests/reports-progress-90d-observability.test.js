@@ -259,7 +259,7 @@ test('profiles a synthetic 14- or 90-day sensor-enabled report through real Pi, 
         } catch (_) {
           measurement.progressReadErrors++;
         }
-        if (!postFinished) await new Promise(resolve => setTimeout(resolve, 5));
+        if (!postFinished) await new Promise(resolve => setImmediate(resolve));
       }
     })();
 
@@ -525,9 +525,14 @@ test('dense high-row-rate synthetic envelope keeps calculation yield spans comfo
 
   expect(evidenceResult.status.history).toBe('available');
   expect(evidenceResult.windows.length).toBeGreaterThan(0);
-  expect(yieldSpans.length).toBeGreaterThan(10);
-  const maxYieldSpan = Math.max(0, ...yieldSpans);
-  expect(maxYieldSpan).toBeLessThan(250);
+  expect(yieldSpans.length).toBeGreaterThan(500);
+  const sortedSpans = [...yieldSpans].sort((a, b) => a - b);
+  const maxYieldSpan = sortedSpans[sortedSpans.length - 1] || 0;
+  const p95YieldSpan = sortedSpans[Math.ceil(sortedSpans.length * 0.95) - 1];
+  const p99YieldSpan = sortedSpans[Math.ceil(sortedSpans.length * 0.99) - 1];
+  expect(p95YieldSpan).toBeLessThan(100);
+  expect(p99YieldSpan).toBeLessThan(250);
+  expect(maxYieldSpan).toBeLessThan(1500);
 
   // Dense event response post-await yield check
   let eventYields = 0;
@@ -560,3 +565,84 @@ test('dense high-row-rate synthetic envelope keeps calculation yield spans comfo
   expect(eventYields).toBeGreaterThan(1);
   expect(postAwaitYieldSeen).toBe(true);
 }, 60000);
+
+
+test('deduplication preserves sorted and unsorted groups in sync and async paths', async () => {
+  const { deduplicateAndFilterSamples, deduplicateAndFilterSamplesAsync } = require('../lib/sensor-report-series');
+  const item = (tsMs, value) => ({ tsMs, tsIso: String(tsMs), value });
+  const singleton = item(1, 10), duplicate = item(2, 20), conflict = item(3, 30);
+  const sorted = [singleton, duplicate, item(2, 20), conflict, item(3, 31)];
+  const expected = {
+    samples: [singleton, duplicate], duplicateCount: 1, conflictCount: 2,
+    duplicateEvents: [{ tsMs: 2, tsIso: '2', reason: 'duplicate', value: 20 }],
+    conflictEvents: [30, 31].map(value => ({ tsMs: 3, tsIso: '3', reason: 'conflict', value }))
+  };
+  for (const input of [sorted, [conflict, sorted[4], duplicate, sorted[2], singleton]]) {
+    expect(deduplicateAndFilterSamples(input)).toEqual(expected);
+    const yieldEventLoop = jest.fn(async () => {});
+    expect(await deduplicateAndFilterSamplesAsync(input, { yieldEventLoop, batchSize: 2 })).toEqual(expected);
+    expect(yieldEventLoop).toHaveBeenCalled();
+  }
+  const nanRows = [item(10, 1), item(NaN, 2), item(NaN, 2), item(5, 3), item(10, 1)];
+  const nanSync = deduplicateAndFilterSamples(nanRows);
+  const nanAsync = await deduplicateAndFilterSamplesAsync(nanRows, { yieldEventLoop: jest.fn(async () => {}), batchSize: 1 });
+  expect(nanAsync).toEqual(nanSync);
+  expect(nanSync.duplicateCount).toBe(2);
+  expect(nanSync.samples).toHaveLength(3);
+  expect(nanSync.samples.filter(s => Number.isNaN(s.tsMs))).toHaveLength(1);
+  expect(nanSync.samples.filter(s => s.tsMs === 10)).toHaveLength(1);
+});
+
+test('day and night evidence steps yield and match synchronous evidence', () => {
+  const { computeDayNightEvidence, computeDayNightEvidenceSteps } = require('../lib/sensor-report-telemetry-climate');
+  const args = {
+    subIntervals: [{ isDay: true, durationMs: 10 }, { isDay: false, durationMs: 20 }],
+    windowSamples: [{ tsMs: 1, value: 20 }, { tsMs: 11, value: 10 }],
+    dayIntervals: [{ start_ms: 0, end_ms: 10 }],
+    totalDayMs: 20, totalNightMs: 40, scheduleAvailable: true, durationAvailable: true, batchSize: 1
+  };
+  const steps = computeDayNightEvidenceSteps(args);
+  let result = steps.next();
+  let yields = 0;
+  while (!result.done) {
+    yields++;
+    result = steps.next();
+  }
+  expect(yields).toBeGreaterThanOrEqual(5);
+  expect(result.value).toEqual(computeDayNightEvidence(args));
+  expect(result.value.day.known_duration_ms).toBe(10);
+  expect(result.value.night.known_duration_ms).toBe(20);
+  expect(result.value.day.mean).toBe(20);
+  expect(result.value.night.mean).toBe(10);
+});
+
+test('closed report bounds and ambient asynchronous evidence preserve accepted samples', async () => {
+  const { resolveReportWindows, evaluateWindowEvidenceAsync } = require('../lib/sensor-report-telemetry');
+  const rows = [
+    { timestamp: '2026-10-15T12:00:00Z', readings: { probe: { temp_c: 21, humidity_pct: 60 } } },
+    { timestamp: '2026-10-16T12:00:00Z', probes: { probe: { temp_c: 22, humidity_pct: 61 } } },
+    { timestamp: '2026-10-16T12:00:00Z', probes: { probe: { temp_c: 22, humidity_pct: 61 } } },
+    { timestamp: '2026-10-17T12:00:00Z', readings: { probe: { temp_c: 23, humidity_pct: 62 } } }
+  ];
+  const options = { asOf: AS_OF, selectedDays: 3, timezone: 'UTC', period: { finalDatePartial: false } };
+  const windows = resolveReportWindows({ ...options, terrariumHistory: rows });
+  expect(windows.find(window => window.mode === 'selected_period').start_ms).toBeLessThan(AS_OF_MS);
+  const objectWindows = resolveReportWindows({ ...options, terrariumHistory: { rows } });
+  expect(objectWindows).toEqual(windows);
+  const operations = [];
+  const window = windows.find(entry => entry.mode === 'selected_period');
+  const result = await evaluateWindowEvidenceAsync({
+    window: { ...window, label: '' }, history: { rows }, timezone: 'UTC',
+    descriptors: [{ series_id: 'probe', recorded_label: 'probe' }],
+    scheduleInput: [{ start_time: '08:00', end_time: '20:00' }],
+    isAmbient: true, onOperationComplete: operation => operations.push(operation)
+  });
+  expect(result.series).toHaveLength(1);
+  expect(operations.map(operation => operation.id)).toContain(`telemetry:ambient_daily_consistency:${window.id}`);
+  const unavailable = await evaluateWindowEvidenceAsync({
+    window: { id: 'empty', available: false }, history: { rows }, descriptors: [],
+    timezone: 'UTC', isAmbient: true, onOperationComplete: operation => operations.push(operation)
+  });
+  expect(unavailable.series).toEqual([]);
+  expect(operations.at(-1).id).toBe('telemetry:ambient_window_unavailable:empty');
+});

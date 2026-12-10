@@ -16,6 +16,10 @@ const KNOWN_COMMAND_IDS = new Set([
 const SAFE_SNAPSHOT_REGEX = /^[a-zA-Z0-9_.-]+\.png$/;
 const STRICT_HEX_TEST_ID_REGEX = /^[a-f0-9]{16}$|^[a-f0-9]{64}$/;
 const SAFE_PROJECT_REGEX = /^[a-zA-Z0-9_-]*$/;
+const ALLOWED_WRITE_ERRORS = new Set([
+  'ERR_UNSAFE_ROOT', 'ERR_UNSAFE_PARENT_DIR', 'ERR_UNSAFE_REPORT_DIR',
+  'ERR_UNSAFE_TARGET_FILE', 'ERR_REPORT_SIZE_EXCEEDED', 'ERR_PENDING_FILE_EXISTS'
+]);
 
 function flagValues(argv, names) {
   const values = [];
@@ -87,6 +91,8 @@ class VisualComparisonReporter {
     // 1. Shard, repeat, project
     if (argv.some(a => a.startsWith('--shard'))) return true;
     if (argv.some(a => a.startsWith('--repeat-each'))) return true;
+    if (argv.some(a => a === '--last-failed' || a === '--only-changed' || a.startsWith('--only-changed=') ||
+      a === '--test-list' || a.startsWith('--test-list='))) return true;
     if (argv.some(a => a === '--project' || a === '-p' || a.startsWith('--project='))) return true;
     if (flagValues(argv, ['--grep-invert', '-i']).length > 0) return true;
 
@@ -99,6 +105,7 @@ class VisualComparisonReporter {
       '-p', '--project',
       '-j', '--workers',
       '--timeout',
+      '--max-failures', '--global-timeout', '--trace', '--test-list', '--only-changed', '--tsconfig',
       '--repeat-each',
       '--retries',
       '--shard'
@@ -289,12 +296,14 @@ class VisualComparisonReporter {
     const runSucceeded = result && result.status === 'passed' && !this.hasGenuineFailure && !this.isInterrupted;
     let inventorySucceeded = validation.ok && this.malformedCount === 0 && this.unknownCount === 0 && !this.invalidConfig;
     const overallPassed = Boolean(runSucceeded && inventorySucceeded);
+    let reportWriteError = null;
 
     // Attempt safe report writing
     if (this.commandId && KNOWN_COMMAND_IDS.has(this.commandId)) {
       try {
         this._writeReportFile(validation, overallPassed);
-      } catch (_) {
+      } catch (err) {
+        reportWriteError = ALLOWED_WRITE_ERRORS.has(err?.message) ? err.message : 'ERR_REPORT_WRITE_FAILED';
         inventorySucceeded = false;
       }
     }
@@ -302,15 +311,20 @@ class VisualComparisonReporter {
     if (process.env.VISUAL_INVENTORY_QUIET !== '1') {
       if (this.mode === 'browser') {
         console.log(`[visual-inventory] Role 'browser': ${this.recorded.length} visual comparisons executed (required: 0).`);
+      } else if (this.mode === 'partial') {
+        console.log(`[visual-inventory] Command '${this.commandId}' (role: '${this.role}', partial): ${validation.summary.executedCases}/${validation.summary.registeredCases} cases executed (${validation.summary.totalExecutions} total comparisons, complete: ${validation.summary.completeInventory}).`);
       } else {
         console.log(`[visual-inventory] Command '${this.commandId}': ${validation.summary.executedCases}/${validation.summary.registeredCases} cases executed (${validation.summary.totalExecutions} total comparisons, complete: ${validation.summary.completeInventory}).`);
       }
     }
 
+    const details = `${reportWriteError ? `, reportWriteError: ${reportWriteError}` : ''}` +
+      `${validation.failedComparisons.length ? `, failedCaseIds: [${validation.failedComparisons.slice(0, 20).join(', ')}]` : ''}` +
+      `${validation.missing.length ? `, missingCaseIds: [${validation.missing.slice(0, 20).join(', ')}]` : ''}`;
     if (!runSucceeded) {
       if (!inventorySucceeded) {
         console.error(
-          `[visual-inventory] Inventory anomalies detected alongside test failure (unknown: ${this.unknownCount + validation.unknownCount}, duplicates: ${validation.duplicates.length}, missing: ${validation.missing.length}, failedComparisons: ${validation.summary.failedComparisons || 0}, malformed: ${this.malformedCount + validation.malformedCount}).`
+          `[visual-inventory] Inventory anomalies detected alongside test failure (unknown: ${this.unknownCount + validation.unknownCount}, duplicates: ${validation.duplicates.length}, missing: ${validation.missing.length}, failedComparisons: ${validation.summary.failedComparisons || 0}, malformed: ${this.malformedCount + validation.malformedCount}${details}).`
         );
       }
       return result?.status === 'passed' ? { status: 'failed' } : undefined;
@@ -318,7 +332,7 @@ class VisualComparisonReporter {
 
     if (!inventorySucceeded) {
       console.error(
-        `[visual-inventory] Inventory validation failed (unknown: ${this.unknownCount + validation.unknownCount}, duplicates: ${validation.duplicates.length}, missing: ${validation.missing.length}, failedComparisons: ${validation.summary.failedComparisons || 0}, malformed: ${this.malformedCount + validation.malformedCount}).`
+        `[visual-inventory] Inventory validation failed (unknown: ${this.unknownCount + validation.unknownCount}, duplicates: ${validation.duplicates.length}, missing: ${validation.missing.length}, failedComparisons: ${validation.summary.failedComparisons || 0}, malformed: ${this.malformedCount + validation.malformedCount}${details}).`
       );
       return { status: 'failed' };
     }
@@ -393,7 +407,13 @@ class VisualComparisonReporter {
 
     const tmpPath = path.join(reportDir, `${this.commandId}.pending`);
 
-    const fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    let fd;
+    try {
+      fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error('ERR_PENDING_FILE_EXISTS');
+      throw error;
+    }
     try {
       fs.writeFileSync(fd, jsonStr, 'utf8');
       fs.fsyncSync(fd);

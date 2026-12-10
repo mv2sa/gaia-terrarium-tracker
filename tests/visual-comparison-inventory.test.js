@@ -137,6 +137,48 @@ describe('Synthetic reporter and parser test suite', () => {
   }
   beforeEach(() => jest.spyOn(VisualComparisonReporter.prototype, '_writeReportFile').mockImplementation(() => {}));
   afterEach(() => jest.restoreAllMocks());
+  test('classifies positional and explicit scoped flags without weakening canonical runs', () => {
+    const originalArgv = process.argv;
+    try {
+      for (const args of [
+        ['tests/visual/style-guide.spec.js'], ['--last-failed'], ['--only-changed'],
+        ['--only-changed=master'], ['--test-list=selected.txt'], ['--test-list', 'selected.txt'],
+        ['--only-changed', 'tests/visual/style-guide.spec.js']
+      ]) {
+        process.argv = ['node', 'playwright', 'test', '--config=playwright.config.js', ...args];
+        const reporter = new VisualComparisonReporter({ commandId: 'test-visual' });
+        reporter.onBegin({}, {});
+        expect(reporter).toMatchObject({ mode: 'partial', role: 'visual-diagnostic', requireComplete: false });
+      }
+      process.argv = ['node', 'playwright', 'test', '--config=playwright.config.js', '--workers=1',
+        '--max-failures', '2', '--global-timeout', '30000', '--trace', 'off', '--tsconfig', 'tsconfig.json'];
+      const reporter = new VisualComparisonReporter({ commandId: 'test-visual' });
+      reporter.onBegin({}, {});
+      expect(reporter).toMatchObject({ mode: 'visual', role: 'visual-full', requireComplete: true });
+      process.argv = ['node', 'playwright', 'test', '--config=playwright.config.js', '--grep', '@visual'];
+      const arcadia = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+      arcadia.onBegin({}, {});
+      expect(arcadia).toMatchObject({ mode: 'visual', role: 'visual-full', requireComplete: true });
+    } finally { process.argv = originalArgv; }
+  });
+
+  test('logs registry case IDs for failed comparisons and missing canonical cases without titles', () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const reporter = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+    const caseId = 'visual:arcadia-browser:dashboard';
+    const record = { ...execution(caseId, 'dashboard.png'), status: 'failed' };
+    reporter.onTestEnd({
+      title: 'SECRET_TOKEN_SENTINEL',
+      location: { file: path.join(repoRoot, 'tests/arcadia-browser/arcadia-visual.spec.js') },
+      parent: { project: () => ({ name: 'chromium' }) }
+    }, { status: 'failed', annotations: [{ type: 'visual-comparison', description: JSON.stringify(record) }] });
+    reporter.onEnd({ status: 'failed' });
+    expect(errors.mock.calls.flat().join(' ')).toContain(`failedCaseIds: [${caseId}]`);
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('SECRET_TOKEN_SENTINEL');
+    const missing = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+    missing.onEnd({ status: 'passed' });
+    expect(errors.mock.calls.flat().join(' ')).toContain(`missingCaseIds: [${caseId}]`);
+  });
   describe('1. Moving comparisons into helper (AST detection & bypass rejection)', () => {
     test('detects expectVisualComparison and flags raw toHaveScreenshot bypasses', () => {
       const codeWithBypass = `
