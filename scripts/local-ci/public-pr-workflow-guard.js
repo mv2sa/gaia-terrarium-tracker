@@ -2,8 +2,8 @@
 
 const { PUBLIC_PR_FEEDBACK_COMMANDS } = require('./command-manifest');
 
-const PINNED_CHECKOUT_ACTION = 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262';
-const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020';
+const PINNED_CHECKOUT_ACTION = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
 const PINNED_GOVERNANCE_SHA = '19e3459598ef951adcfd0ec604ebe71ac4eb49a6';
 const PUBLIC_PR_WORKFLOW_NAME = 'public-pr.yml';
 const PR_INTAKE_WORKFLOW_NAME = 'pr-intake.yml';

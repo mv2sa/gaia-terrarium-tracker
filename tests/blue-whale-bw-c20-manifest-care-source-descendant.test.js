@@ -23,6 +23,7 @@ const git = (args, input) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath
   stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
 });
 const baseline = () => git(['cat-file', 'blob', manifest.sourceProvenance.baseline.gitBlob]);
+const descendant = () => git(['cat-file', 'blob', manifest.sourceProvenance.descendant.gitBlob]);
 const arcadiaBaseline = () => git(['cat-file', 'blob', 'a8ecf2956060b1e68fcc4d4bcb94ff7af8f23beb']);
 
 function expectFrozen(value) {
@@ -60,7 +61,7 @@ test('static record is deeply frozen and binds exact baseline and live manifest 
   expect(manifest.sourceProvenance.baseline.commit).toBe('e2fc54f2b962af5c6a9837be5bd2aa33a2473c25');
   expect(git(['cat-file', '-t', manifest.sourceProvenance.baseline.gitBlob]).toString().trim()).toBe('blob');
   for (const [record, bytes] of [[manifest.sourceProvenance.baseline, baseline()],
-    [manifest.sourceProvenance.descendant, fs.readFileSync(manifestPath)]]) {
+    [manifest.sourceProvenance.descendant, descendant()]]) {
     expect(record.file).toBe('package.json');
     expect(bytes.length).toBe(record.size);
     expect(sha256(bytes)).toBe(record.sourceSha256);
@@ -80,12 +81,12 @@ test.each(manifest.unaffectedSelections)('live unaffected %s retains Babylon bas
 });
 
 test.each(Object.keys(manifest.affectedSelections))('live affected %s selects manifest and historical bytes select Babylon', key => {
-  expectBasis(auditWithBytes(key, fs.readFileSync(manifestPath)), manifest.reviewId);
+  expectBasis(auditWithBytes(key, descendant()), manifest.reviewId);
   expectBasis(auditWithBytes(key, baseline()), babylon.reviewId);
 });
 
 test('unapproved manifest byte is refused', () => {
-  const report = auditWithBytes('v7', Buffer.concat([fs.readFileSync(manifestPath), Buffer.from(' ')]));
+  const report = auditWithBytes('v7', Buffer.concat([descendant(), Buffer.from(' ')]));
   expect(report.valid).toBe(false);
   expect(report.selection.reviewed).toBe(false);
   expect(report.selection.matchedReviewBasis).toBeNull();
@@ -105,7 +106,7 @@ test.each([
     jest.isolateModules(() => {
       jest.doMock(modulePath, () => ({ MANIFEST_CARE_SOURCE_DESCENDANT: replacement }));
       audit = require(auditPath).auditWriterDispositions;
-      const report = auditWithBytes('v7', fs.readFileSync(manifestPath), audit);
+      const report = auditWithBytes('v7', descendant(), audit);
       expect(report.valid).toBe(false);
       expect(report.selection.reviewed).toBe(false);
       expect(report.selection.matchedReviewBasis).toBeNull();

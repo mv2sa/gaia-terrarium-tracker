@@ -12,10 +12,10 @@ describe('Project Arcadia local chart runtime', () => {
     const indexHtml = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
     const bundle = fs.readFileSync(path.join(root, 'public', 'vendor', 'chart.umd.min.js'), 'utf8');
 
-    expect(pkg.dependencies['chart.js']).toBe('4.5.1');
+    expect(pkg.dependencies['chart.js']).toBe('4.6.3');
     expect(indexHtml).toContain('<script src="/vendor/chart.umd.min.js"></script>');
     expect(indexHtml).not.toMatch(/cdn\.jsdelivr\.net\/npm\/chart\.js/);
-    expect(bundle).toContain('Chart.js v4.5.1');
+    expect(bundle).toContain('Chart.js v4.6.3');
     expect(bundle).toContain('Released under the MIT License');
   });
 
@@ -24,7 +24,7 @@ describe('Project Arcadia local chart runtime', () => {
     // implementation `npm run check:vendor-chart` runs, so a manually-edited vendor copy or an
     // unpinned/upgraded chart.js dependency fails here instead of silently drifting.
     const result = verifyVendoredChart();
-    expect(result).toMatchObject({ ok: true, version: '4.5.1' });
+    expect(result).toMatchObject({ ok: true, version: '4.6.3' });
 
     const pkg = require('../../package.json');
     expect(pkg.scripts['check:vendor-chart']).toBe('node scripts/verify-vendor-chart.js');

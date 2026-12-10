@@ -3,7 +3,7 @@ const { expect } = require('@playwright/test');
 async function expectMeasurementChart(page, dimension, expected) {
   const evidence = await page.locator(`#${dimension}-chart`).evaluate(canvas => {
     const chart = window.Chart.getChart(canvas), dataset = chart.data.datasets[0], meta = chart.getDatasetMeta(0);
-    // Chart.js 4.5.1 is pinned locally. Its line element and segment indices let us
+    // Chart.js 4.6.3 is pinned locally. Its line element and segment indices let us
     // isolate the actual stroke from grid/target pixels without changing records.
     const line = meta.dataset, width = line.options.borderWidth;
     chart.draw();
