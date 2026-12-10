@@ -12,6 +12,7 @@ const { ARCADIA_CARE_SOURCE_DESCENDANT: arcadia } = require('../tools/blue-whale
 
 const root = path.resolve(__dirname, '..');
 const contractPath = path.resolve(root, 'lib/arcadia-contract.json');
+const manifestPath = path.resolve(root, 'package.json');
 const modulePath = '../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-arcadia-source-descendant';
 const auditPath = '../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions';
 const optionsFor = key => Object.fromEntries(REVIEWED_SELECTION_FLAGS[key].map(flag => [flag, true]));
@@ -23,6 +24,7 @@ const git = (args, input) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath
   stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
 });
 const baseline = () => git(['cat-file', 'blob', arcadia.sourceProvenance.baseline.gitBlob]);
+const manifestDescendant = () => git(['cat-file', 'blob', manifest.sourceProvenance.descendant.gitBlob]);
 
 function expectFrozen(value) {
   if (!value || typeof value !== 'object') return;
@@ -31,11 +33,15 @@ function expectFrozen(value) {
 }
 
 function auditWithBytes(key, bytes, audit = auditWriterDispositions) {
+  const historicalManifest = manifestDescendant();
   const originalRead = fs.readFileSync.bind(fs);
   const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) => {
-    if (typeof target !== 'string' || path.resolve(target) !== contractPath) return originalRead(target, ...args);
+    if (typeof target !== 'string') return originalRead(target, ...args);
+    const resolved = path.resolve(target);
+    const override = resolved === contractPath ? bytes : resolved === manifestPath ? historicalManifest : null;
+    if (!override) return originalRead(target, ...args);
     const encoding = typeof args[0] === 'string' ? args[0] : args[0]?.encoding;
-    return encoding ? bytes.toString(encoding) : Buffer.from(bytes);
+    return encoding ? override.toString(encoding) : Buffer.from(override);
   });
   try { return audit({ options: optionsFor(key) }); }
   finally { spy.mockRestore(); }
@@ -76,7 +82,7 @@ test.each(arcadia.unaffectedSelections)('live unaffected %s retains Babylon basi
 });
 
 test.each(Object.keys(arcadia.affectedSelections))('live affected %s selects Arcadia descendant and historical bytes select Manifest', key => {
-  expectBasis(auditWriterDispositions({ options: optionsFor(key) }), arcadia.reviewId);
+  expectBasis(auditWithBytes(key, fs.readFileSync(contractPath)), arcadia.reviewId);
   expectBasis(auditWithBytes(key, baseline()), manifest.reviewId);
 });
 
@@ -101,7 +107,7 @@ test.each([
     jest.isolateModules(() => {
       jest.doMock(modulePath, () => ({ ARCADIA_CARE_SOURCE_DESCENDANT: replacement }));
       audit = require(auditPath).auditWriterDispositions;
-      const report = audit({ options: optionsFor('v7') });
+      const report = auditWithBytes('v7', fs.readFileSync(contractPath), audit);
       expect(report.valid).toBe(false);
       expect(report.selection.reviewed).toBe(false);
       expect(report.selection.matchedReviewBasis).toBeNull();

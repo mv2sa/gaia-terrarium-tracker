@@ -6,15 +6,27 @@ updates:
       interval: monthly
     groups:
       actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # Exact-pinned to 2.23.0 per Blue Whale encrypted backup qualification (docs/features/blue-whale-bw-c06a-encrypted-export.md).
+      - dependency-name: "@zip.js/zip.js"
     groups:
       dependencies:
+        applies-to: version-updates
+        patterns: ["*"]
         update-types: [minor, patch]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: pip
     directory: /sensors
@@ -22,12 +34,27 @@ updates:
       interval: monthly
     groups:
       python-sensors:
+        applies-to: version-updates
+        patterns: ["*"]
+      python-sensors-security:
+        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: pip
     directory: /vision
     schedule:
       interval: monthly
+    ignore:
+      # Dockerfile uses node:22-bookworm-slim (Python 3.11); NumPy >=2.5 requires Python >=3.12.
+      - dependency-name: "numpy"
+        versions: [">= 2.5.0"]
+      # OpenCV 5.x alters warpAffine/warpPerspective numerics; requires fresh stabilization qualification.
+      - dependency-name: "opencv-python-headless"
+        update-types: ["version-update:semver-major"]
     groups:
       python-vision:
+        applies-to: version-updates
+        patterns: ["*"]
+      python-vision-security:
+        applies-to: security-updates
         patterns: ["*"]

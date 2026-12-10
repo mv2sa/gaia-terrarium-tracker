@@ -36,13 +36,13 @@ tags.
 | @sentry/core | 11.24.0 | `public/vendor/sentry-browser.esm.min.js` (bundled) | MIT |
 | @sentry/browser-utils | 11.24.0 | `public/vendor/sentry-browser.esm.min.js` (bundled) | MIT |
 | @sentry/conventions | 0.37.0 | `public/vendor/sentry-browser.esm.min.js` (bundled) | MIT |
-| Chart.js | 4.5.1 | `public/vendor/chart.umd.min.js` | MIT |
+| Chart.js | 4.6.3 | `public/vendor/chart.umd.min.js` | MIT |
 | SimpleWebAuthn browser | 13.3.0 | `public/vendor/simplewebauthn-browser/**` | MIT |
 | Phosphor Icons (web) | 2.1.2 | `public/assets/fonts/Phosphor.woff2` | MIT |
 
-### Chart.js 4.5.1
+### Chart.js 4.6.3
 
-Source: <https://github.com/chartjs/Chart.js/blob/v4.5.1/LICENSE.md>
+Source: <https://github.com/chartjs/Chart.js/blob/v4.6.3/LICENSE.md>
 
 ```text
 The MIT License (MIT)

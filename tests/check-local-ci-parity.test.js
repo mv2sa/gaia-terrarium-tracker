@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { checkParity, main, CI_WORKFLOW_PATH } = require('../scripts/check-local-ci-parity');
 const { manifestCommandLines, commandsForStage } = require('../scripts/local-ci/command-manifest');
+const { PINNED_CHECKOUT_ACTION } = require('../scripts/local-ci/public-pr-workflow-guard');
 
 describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', () => {
   describe('against the real .github/workflows/ci.yml on disk', () => {
@@ -112,7 +113,7 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['docker/login-action', 'uses: docker/login-action@v3'],
       ['upload-artifact', 'uses: actions/upload-artifact@v4']
     ])('rejects forbidden hosted action %s', (_name, actionYaml) => {
-      const modified = validWorkflow().replace('uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262', `uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n      - ${actionYaml}`);
+      const modified = validWorkflow().replace(`uses: ${PINNED_CHECKOUT_ACTION}`, `uses: ${PINNED_CHECKOUT_ACTION}\n      - ${actionYaml}`);
       const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
       expect(result.errors.some(e => e.includes('forbidden'))).toBe(true);
@@ -204,7 +205,7 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
 
     it('rejects floating checkout in the receipt verifier', () => {
       const text = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8').replace(
-        'actions/checkout@11d5960a326750d5838078e36cf38b85af677262', 'actions/checkout@v4');
+        PINNED_CHECKOUT_ACTION, 'actions/checkout@v4');
       expect(checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => text }).ok).toBe(false);
     });
   });

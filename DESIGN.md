@@ -322,7 +322,7 @@ See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation
 
 `npm run test:visual` targets `/style-guide` at desktop `1280x900` and mobile `390x844` and is blocking locally. Screenshot tolerances are `0.005` for style-guide suites and `0.02` for application suites.
 
-`npm run test:smoke` runs functional dashboard journeys with Local Auth disabled and isolated per-worker data, failing on browser console/page errors. Screenshot comparisons run separately under single-worker visual configurations. Chart.js 4.5.1 is exact-pinned and served from `/vendor/chart.umd.min.js`; smoke uses that real runtime and stubs only external fonts. `npm run check:vendor-chart` verifies its bytes. Missing Chromium fails explicitly; prepare the controlled toolset rather than silently skipping coverage.
+`npm run test:smoke` runs functional dashboard journeys with Local Auth disabled and isolated per-worker data, failing on browser console/page errors. Screenshot comparisons run separately under single-worker visual configurations. Chart.js 4.6.3 is exact-pinned and served from `/vendor/chart.umd.min.js`; smoke uses that real runtime and stubs only external fonts. `npm run check:vendor-chart` verifies its bytes. Missing Chromium fails explicitly; prepare the controlled toolset rather than silently skipping coverage.
 
 `npm run test:arcadia:browser` runs the authenticated populated-dashboard critical journey in a separate empty-mount server. It provisions Arcadia through the public lifecycle API, exercises Reports, Timeline, Uploads, Trends, Residents & Care, a sandbox mutation, and confirmed reset, while blocking non-local browser requests.
 
