@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { git, observeCommittedCandidate, sourceIdentity, digest } = require('../candidate-inputs');
-const { defaultToolRoot } = require('../toolset-profile');
+const { defaultToolRoot, systemTool } = require('../toolset-profile');
 const { resolveGateToolset } = require('../toolchain-inputs');
 const { bootId, validateOwner, processAlive, readPrivateJson } = require('../gate-receipt');
 const { inspectHeavyRunAdmission, scanHeavyProcesses, defaultLeasePath } = require('../resource-readiness');
@@ -182,6 +182,22 @@ function verifyReadyManifest(root, toolset, deps) {
   return { spec, identity: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${JSON.stringify(manifest)}` };
 }
 
+function preflightToolsetPrerequisites(toolset, deps) {
+  const lookup = deps.systemTool || systemTool, io = deps.fsImpl || fs;
+  const missing = name => Object.assign(new Error('GAIA_QUEUE_TOOLSET_PREREQUISITE_MISSING'),
+    { code: 'GAIA_QUEUE_TOOLSET_PREREQUISITE_MISSING', missingTools: [name] });
+  for (const name of ['sh', 'bash', 'git', 'python3', 'tar', 'readelf', 'docker']) {
+    try { lookup(name, io); } catch (_) { throw missing(name); }
+  }
+  for (const name of ['shellcheck', 'hadolint']) {
+    let available = false;
+    try { lookup(name, io); available = true; }
+    catch (error) { if (!toolset?.[name] || error?.code !== 'TOOL_UNAVAILABLE') throw missing(name); }
+    if (available && toolset?.[name]) throw Object.assign(new Error('GAIA_QUEUE_TOOLSET_EXPLICIT_CONFLICT'),
+      { code: 'GAIA_QUEUE_TOOLSET_EXPLICIT_CONFLICT', tool: name });
+  }
+}
+
 function toolsetForSubmit(cwd, kind, toolset, deps) {
   const root = (deps.defaultToolRoot || defaultToolRoot)(cwd);
   const ready = fs.existsSync(path.join(root, 'ready.json'));
@@ -193,7 +209,9 @@ function toolsetForSubmit(cwd, kind, toolset, deps) {
     if (kind === 'toolset-prepare') throw new Error('GAIA_QUEUE_TOOLSET_ALREADY_READY');
   }
   if (ready && !toolset?.nodeDistribution && !toolset?.shellcheck && !toolset?.hadolint) return null;
-  return hashToolsetInput(toolset, deps);
+  const spec = hashToolsetInput(toolset, deps);
+  preflightToolsetPrerequisites(toolset, deps);
+  return spec;
 }
 
 async function inspectCandidateForSubmit({ checkout, kind = 'validate', baseMode = 'live-master', expectedBase = null,
@@ -325,13 +343,15 @@ function readProcField(fn, pid, start, idFn) {
   try { return { ok: true, value: fn() }; }
   catch (error) {
     if (isProcGone(error) && processExited(pid, start, idFn)) return { ok: true, exited: true, value: '' };
-    return { ok: false, value: '' };
+    return { ok: false, code: error?.code || null, value: '' };
   }
 }
 
 function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
   const procRoot = deps.procRoot || '/proc', uid = deps.uid ?? process.getuid();
   const idFn = deps.identity || identity, roots = [toolRoot, checkout].filter(Boolean);
+  const workerStartTicks = deps.workerStartTicks, TICK_RE = /^(?:0|[1-9]\d{0,19})$/;
+  const validWorkerStart = typeof workerStartTicks === 'string' && TICK_RE.test(workerStartTicks);
   const ignored = ancestorPids(deps.currentPid ?? process.pid, idFn);
   const matchedPids = [];
   let entries;
@@ -348,6 +368,8 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
     try { info = idFn(pid); }
     catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
     if (['Z', 'X'].includes(info.state)) continue;
+    const predatesWorker = Boolean(validWorkerStart && typeof info.start === 'string' &&
+      TICK_RE.test(info.start) && BigInt(info.start) < BigInt(workerStartTicks));
     const fields = [
       () => fs.readlinkSync(path.join(procRoot, entry, 'cwd')),
       () => fs.readlinkSync(path.join(procRoot, entry, 'exe')),
@@ -356,7 +378,16 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
     ];
     for (const reader of fields) {
       const read = readProcField(reader, pid, info.start, idFn);
-      if (!read.ok) return { status: 'unknown', matchedPids };
+      if (!read.ok) {
+        if (read.code === 'EACCES' && predatesWorker) {
+          let current;
+          try { current = idFn(pid); }
+          catch (error) { if (isProcGone(error)) break; return { status: 'unknown', matchedPids }; }
+          if (current.start === info.start) continue;
+          if (['Z', 'X'].includes(current.state)) break;
+        }
+        return { status: 'unknown', matchedPids };
+      }
       if (read.exited) break;
       if (referencesRoot(read.value, roots)) { matchedPids.push(pid); break; }
     }
@@ -377,7 +408,8 @@ function safetyChecks(req, leasePath, deps) {
   if (uncertainPrepDescendants) {
     try {
       const toolRoot = (deps.defaultToolRoot || defaultToolRoot)(req.checkout);
-      prepProcesses = (deps.scanWorktreeProcesses || scanWorktreeProcesses)(toolRoot, req.checkout, deps);
+      const workerStartTicks = req.worker?.bootId === currentBoot ? req.worker.startTicks : null;
+      prepProcesses = (deps.scanWorktreeProcesses || scanWorktreeProcesses)(toolRoot, req.checkout, { ...deps, workerStartTicks });
     } catch (_) { prepProcesses = { status: 'unknown', matchedPids: [] }; }
   }
   return { workerDead, worktreeLock, heavyProcessesClear, heavyLease: inspectLease(req, leasePath, deps),

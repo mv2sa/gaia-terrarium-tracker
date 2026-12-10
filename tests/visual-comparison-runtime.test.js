@@ -507,10 +507,28 @@ describe('Report file security, budget, and atomic replacement', () => {
     reporter.recorded = [{ version: 1, caseId: 'visual:arcadia-browser:dashboard', snapshotName: 'dashboard.png',
       project: 'chromium', testId: '0123456789abcdef', status: 'passed', soft: false }];
     const spy = jest.spyOn(reporter, '_writeReportFile').mockImplementation(() => { throw new Error('PRIVATE_REPORT_ERROR'); });
-    try { expect(reporter.onEnd({ status: 'passed' })).toEqual({ status: 'failed' }); }
-    finally { spy.mockRestore(); }
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(reporter.onEnd({ status: 'passed' })).toEqual({ status: 'failed' });
+      expect(errors.mock.calls.flat().join(' ')).toContain('reportWriteError: ERR_REPORT_WRITE_FAILED');
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('PRIVATE_REPORT_ERROR');
+    } finally { spy.mockRestore(); errors.mockRestore(); }
   });
 
+  test('reports unsafe roots and existing pending files using safe codes', () => {
+    const reporter = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const write = jest.spyOn(reporter, '_writeReportFile').mockImplementationOnce(() => { throw new Error('ERR_UNSAFE_ROOT'); });
+    try {
+      reporter.onEnd({ status: 'passed' });
+      expect(errors.mock.calls.flat().join(' ')).toContain('reportWriteError: ERR_UNSAFE_ROOT');
+      write.mockRestore();
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(dir, 'test-arcadia-visual.pending'), 'pending', { mode: 0o600 });
+      reporter.onEnd({ status: 'passed' });
+      expect(errors.mock.calls.flat().join(' ')).toContain('reportWriteError: ERR_PENDING_FILE_EXISTS');
+    } finally { write.mockRestore(); errors.mockRestore(); }
+  });
   test('a previously failed attempt cannot be reported as a successful completed run', () => {
     const reporter = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
     reporter.hasGenuineFailure = true;

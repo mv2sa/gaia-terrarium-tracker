@@ -114,3 +114,21 @@ follow-ons remain owed. Production login/promotion seams, pristine-native schema
 raw-media tooling and integrated I retain their authorization boundaries. No production trust,
 deployment, archival activation, engine adoption, physical power-loss or administrator-rollback
 guarantee follows from fixture-only evidence.
+
+## Arcadia contract coupling and refresh policy
+
+`tools/blue-whale/bw-c20-durable-admission/pilot-care-executable-source-suffix.js` intentionally
+hashes `lib/arcadia-contract.json` into `careContractDigest` (`v7`–`v11`) because
+`lib/authorization.js` eagerly requires `lib/arcadia-contract.json` to load demo-scope route
+policies (`global_surface_policies` and `visible_surface_policies`), and BW-C20's eager-closure
+invariant binds every unconditional transitive dependency of the care roots.
+
+That entry sits inside the frozen 104-entry historical prefix verified against
+`tests/fixtures/bw-c20-source-contract-e590.json`. Removing or splitting it out of
+`lib/arcadia-contract.json` would require a full BW-C20 structural-inventory migration and
+`lib/authorization.js` digest rollover across all care selections, which is intentionally deferred
+while Arcadia contract edits remain infrequent. When an authorized Arcadia contract metadata change
+modifies `lib/arcadia-contract.json`, update the source-only descendant record following the
+`BW-C20-ARCADIA-CARE-SOURCE-01` pattern in
+`tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-arcadia-source-descendant.js`
+and verify with the focused BW-C20 source-binding and closure tests.

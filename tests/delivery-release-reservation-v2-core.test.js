@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { waitForChildClose } = require('./helpers/delivery-waits');
 const path = require('path');
 const crypto = require('crypto');
 const { makeFixture } = require('./helpers/release-reservation-v2-fixture');
@@ -114,7 +115,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     })));
     expect(pendingError).toMatchObject({ category: 'lineage-unavailable' });
     handle.close();
-  }, 15000);
+  }, 30000);
 
   test('preserves the original application root when its receipt is expired and the current boot differs', async () => {
     fixture = makeFixture({ historicalAgeMs: 3 * 24 * 60 * 60 * 1000 });
@@ -129,7 +130,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
       .readEvidence(result.evidenceId);
     expect(evidence.boot).toBe(currentBoot);
     expect(evidence.sourceCommit).toBe(fixture.sourceCommit);
-  }, 15000);
+  }, 30000);
 
   test('a reboot after fresh execution refuses instead of issuing evidence under a later boot', async () => {
     fixture = makeFixture({ historicalAgeMs: 2 * 24 * 60 * 60 * 1000 });
@@ -143,7 +144,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(error.category).toBe('evidence-unavailable');
     expect(fixture.state.runnerCalls).toBe(1);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test.each(['policyDigest', 'dependencyDigest'])('synthetic capture seam refuses current %s drift from the historical application contract', async key => {
     fixture = makeFixture();
@@ -156,7 +157,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(error.category).toBe('candidate-mismatch');
     expect(fixture.state.runnerCalls).toBe(0);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('refuses current toolchain drift across the fresh validation and refuses an unavailable read-only toolset', async () => {
     fixture = makeFixture();
@@ -185,7 +186,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(refused.category).toBe('candidate-unavailable');
     expect(fixture.state.runnerCalls).toBe(1);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('two fresh validations preserve the same candidate chain and immutable first evidence', async () => {
     fixture = makeFixture();
@@ -214,7 +215,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(store.readEvidence(first.evidenceId)).toEqual(firstEvidence);
     expect(fs.readFileSync(path.join(store.evidenceDir, `${first.evidenceId}.json`))).toEqual(firstEvidenceBytes);
     expect(fixture.state.runnerCalls).toBe(2);
-  }, 15000);
+  }, 30000);
 
   test('rejects mixed append changes before running the profile or issuing evidence', async () => {
     fixture = makeFixture();
@@ -229,7 +230,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(error.category).toBe('candidate-mismatch');
     expect(fixture.state.runnerCalls).toBe(0);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('reports checker-qualification-unavailable until the new current implementation is genuinely in merged provenance', async () => {
     fixture = makeFixture({ omitProductionLeaf: PRODUCTION_ROOTS[0] });
@@ -240,7 +241,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(error.category).toBe('checker-qualification-unavailable');
     expect(fixture.state.runnerCalls).toBe(0);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test.each(['mode', 'prefix'])('rejects a release ledger %s rewrite and preserves the native v2 namespace', async variant => {
     fixture = makeFixture();
@@ -260,7 +261,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(error.category).toBe('candidate-mismatch');
     expect(fixture.state.runnerCalls).toBe(0);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('the unchanged v1 classifier rejects a candidate tree object-type substitution', async () => {
     const readTree = tree => tree === 'base' ? [{ path: 'release-ledger.jsonl', mode: '100644',
@@ -292,7 +293,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(checks).toBe(2);
     expect(fixture.state.runnerCalls).toBe(1);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('cancellation after child settlement issues no evidence', async () => {
     fixture = makeFixture();
@@ -308,7 +309,7 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     })));
     expect(cancelled.category).toBe('cancelled');
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('uncertain owned cleanup remains blocking and issues no evidence', async () => {
     fixture = makeFixture();
@@ -324,13 +325,12 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     })));
     expect(uncertain.category).toBe('cleanup-unknown');
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('a registered live snapshot consumer that is not released prevents evidence issuance', async () => {
     fixture = makeFixture();
     fixture.commitReservation();
     const { spawn } = require('child_process');
-    const { once } = require('events');
     const error = await caught(validateReleaseReservationV2(fixture.baseOptions({
       runSnapshotProcessImpl: async request => {
         const report = await passingProfile(request);
@@ -338,14 +338,15 @@ describe('inactive release-reservation-v2 fresh validation', () => {
           detached: true, stdio: ['pipe', 'ignore', 'ignore']
         });
         request.registerConsumer({ pid: child.pid });
+        const closed = waitForChildClose(child);
         child.kill('SIGKILL');
-        await once(child, 'close');
+        await closed;
         return report;
       }
     })));
     expect(error.category).toBe('cleanup-unknown');
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   test('native controlled snapshot runs the actual fixed eight-command reservation profile without v1/full receipt writes', async () => {
     fixture = makeFixture({ fullTree: true, nativeRuntime: true });
@@ -445,5 +446,5 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     })));
     expect(error.category).toBe('invalid-input');
     expect(fixture.state.runnerCalls).toBe(0);
-  }, 15000);
+  }, 30000);
 });

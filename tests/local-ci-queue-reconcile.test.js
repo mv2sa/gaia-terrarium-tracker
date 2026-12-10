@@ -17,7 +17,10 @@ function submissionDeps() {
     readLocalBase: () => sha, readRemoteMaster: async () => ({ ok: true, sha }),
     observeCommittedCandidate: () => Object.fromEntries(CANDIDATE_PIN_KEYS.map(key => [key, key])),
     readSourcePin: () => ({ source: true }), defaultToolRoot: () => path.join(dir, 'tools'),
-    hashFile: file => `hash:${file}` };
+    hashFile: file => `hash:${file}`, systemTool: name => {
+      if (name === 'shellcheck') throw Object.assign(new Error('unavailable'), { code: 'TOOL_UNAVAILABLE' });
+      return `/usr/bin/${name}`;
+    } };
 }
 function fixture(worker = null) {
   const store = { status: () => ({ blocked: { requestId: 'target' }, queueHealth: 'blocked' }),
@@ -176,6 +179,31 @@ test('toolset preparation rejects partial and ready states and hashes inputs', a
   expect(Object.keys(ready.candidatePin)).toEqual(CANDIDATE_PIN_KEYS);
 });
 
+test.each(['hadolint', 'shellcheck', 'docker'])('submission rejects missing system %s', async name => {
+  const deps = submissionDeps(), options = { checkout: dir, commonDir: '/common', kind: 'toolset-prepare',
+    toolset: { nodeDistribution: '/node.tar' } };
+  deps.systemTool = tool => {
+    if (tool === name) throw Object.assign(new Error('missing'), { code: 'TOOL_UNAVAILABLE' });
+    return `/usr/bin/${tool}`;
+  };
+  await expect(q.inspectCandidateForSubmit(options, deps)).rejects.toMatchObject({
+    message: 'GAIA_QUEUE_TOOLSET_PREREQUISITE_MISSING', code: 'GAIA_QUEUE_TOOLSET_PREREQUISITE_MISSING', missingTools: [name] });
+});
+
+test('explicit tool submission checks trusted system availability', async () => {
+  const deps = submissionDeps(), options = { checkout: dir, commonDir: '/common', kind: 'toolset-prepare',
+    toolset: { nodeDistribution: '/node.tar', shellcheck: '/shellcheck' } };
+  await expect(q.inspectCandidateForSubmit(options, deps)).resolves.toMatchObject({ toolset: { shellcheck: { path: '/shellcheck' } } });
+  await expect(q.inspectCandidateForSubmit(options, { ...deps, systemTool: name => `/usr/bin/${name}` }))
+    .rejects.toMatchObject({ message: 'GAIA_QUEUE_TOOLSET_EXPLICIT_CONFLICT', code: 'GAIA_QUEUE_TOOLSET_EXPLICIT_CONFLICT', tool: 'shellcheck' });
+  await expect(q.inspectCandidateForSubmit(options, { ...deps, systemTool: name => {
+    if (name === 'shellcheck') throw Object.assign(new Error('untrusted'), { code: 'UNTRUSTED' });
+    return `/usr/bin/${name}`;
+  } })).rejects.toMatchObject({ message: 'GAIA_QUEUE_TOOLSET_PREREQUISITE_MISSING', missingTools: ['shellcheck'] });
+  await expect(q.inspectCandidateForSubmit({ ...options, toolset: null }, deps))
+    .rejects.toThrow('GAIA_QUEUE_TOOLSET_DISTRIBUTION_REQUIRED');
+});
+
 test('reconcile checks safety, refuses live worker, and applies dead worker result', () => {
   const worker = { pid: 42, pgid: 43, startTicks: '1', bootId: 'boot' };
   const { store, deps } = fixture(worker);
@@ -329,4 +357,82 @@ test('proc inspection errors fail closed to unknown and block reconcile even wit
     expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps))
       .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
   } finally { fs.chmodSync(envFile, 0o600); }
+});
+
+describe('pre-worker inaccessible process fields', () => {
+  let procDir, pidDir, req, store, deps, failures;
+  beforeEach(() => {
+    procDir = path.join(dir, 'proc'); pidDir = path.join(procDir, '555');
+    fs.mkdirSync(pidDir, { recursive: true });
+    fs.symlinkSync('/elsewhere', path.join(pidDir, 'cwd'));
+    fs.symlinkSync('/usr/bin/node', path.join(pidDir, 'exe'));
+    fs.writeFileSync(path.join(pidDir, 'cmdline'), 'daemon\0');
+    fs.writeFileSync(path.join(pidDir, 'environ'), 'PATH=/usr/bin');
+    req = { checkout: dir, worker: { pid: 42, pgid: 43, startTicks: '1000', bootId: 'boot' },
+      boot: 'boot', kind: 'prepare-and-validate', phase: 'preparing-toolset' };
+    store = { status: () => ({ blocked: { requestId: 'target' } }), getRequest: () => req,
+      applyReconcile: (_, { beforeCommit }) => { beforeCommit({ request: req }); return 'updated'; } };
+    deps = { ...fixture().deps, defaultToolRoot: () => path.join(dir, 'tools'), procRoot: procDir,
+      currentPid: 99999, identity: pid => ({ pid, parent: 1, start: '10', state: 'S' }) };
+    failures = {};
+    for (const method of ['readlinkSync', 'readFileSync']) {
+      const original = fs[method].bind(fs);
+      jest.spyOn(fs, method).mockImplementation((file, ...args) => {
+        if (failures[file]) throw Object.assign(new Error('denied'), { code: failures[file] });
+        return original(file, ...args);
+      });
+    }
+  });
+  afterEach(() => jest.restoreAllMocks());
+  function scan(workerStartTicks = '1000') {
+    return q.scanWorktreeProcesses(path.join(dir, 'tools'), dir, { ...deps, workerStartTicks });
+  }
+  function blocked() {
+    expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps))
+      .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  }
+  test('skips EACCES but reads remaining fields and requires confirmation', () => {
+    for (const field of ['cwd', 'exe', 'environ']) failures[path.join(pidDir, field)] = 'EACCES';
+    expect(scan()).toEqual({ status: 'clear', matchedPids: [] });
+    expect(() => q.reconcileQueue({ store, apply: true }, deps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+    expect(q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps)).toMatchObject({ reconciled: true });
+  });
+  test.each(['checkout', 'toolRoot'])('detects %s in readable cmdline despite EACCES', root => {
+    failures[path.join(pidDir, 'cwd')] = 'EACCES';
+    failures[path.join(pidDir, 'environ')] = 'EACCES';
+    fs.writeFileSync(path.join(pidDir, 'cmdline'), `daemon\0${root === 'checkout' ? dir : path.join(dir, 'tools')}\0`);
+    expect(scan()).toEqual({ status: 'active', matchedPids: [555] });
+    blocked();
+  });
+  test.each(['1000', '1001', '010', 'invalid'])('fails closed for process start %s', start => {
+    failures[path.join(pidDir, 'cwd')] = 'EACCES';
+    deps.identity = pid => ({ pid, parent: 1, start, state: 'S' });
+    expect(scan()).toMatchObject({ status: 'unknown' });
+    blocked();
+  });
+  test.each([null, '', '010', '100000000000000000000'])('fails closed for invalid worker ticks %s', ticks => {
+    failures[path.join(pidDir, 'cwd')] = 'EACCES';
+    expect(scan(ticks)).toMatchObject({ status: 'unknown' });
+  });
+  test('fails closed when worker belongs to another boot', () => {
+    failures[path.join(pidDir, 'cwd')] = 'EACCES';
+    req.worker.bootId = 'other';
+    expect(q.reconcileQueue({ store }, deps).checks.prepProcesses.status).toBe('unknown');
+    blocked();
+  });
+  test.each(['EPERM', 'EIO'])('fails closed for %s even before worker', code => {
+    failures[path.join(pidDir, 'cwd')] = code;
+    expect(scan()).toMatchObject({ status: 'unknown' });
+    blocked();
+  });
+  test('fails closed if PID is recycled by a newer process before EACCES', () => {
+    let calls = 0;
+    failures[path.join(pidDir, 'cwd')] = 'EACCES';
+    deps.identity = pid => ({ pid, parent: 1, start: pid === 555 && ++calls > 1 ? '1500' : '10', state: 'S' });
+    expect(scan()).toMatchObject({ status: 'unknown' });
+    expect(calls).toBe(2);
+    calls = 0;
+    blocked();
+    expect(calls).toBe(2);
+  });
 });

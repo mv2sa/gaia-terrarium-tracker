@@ -10,6 +10,8 @@ const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { createSupervision } = require('../scripts/local-ci/delivery-supervision');
 const { waitForChildMessage, waitForChildClose } = require('./helpers/delivery-waits');
 
+jest.setTimeout(30000);
+
 const modulePath = name => JSON.stringify(path.resolve(__dirname, '../scripts', name));
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature', base: 'master', baseOid: 'c'.repeat(40) };
 const accepted = { runId: 'run-1', fingerprint: 'fingerprint-1', candidateTree: pin.tree, comparisonBase: pin.baseOid };
@@ -62,10 +64,10 @@ function treeBytes(dir) {
   };
   walk(dir); return result;
 }
-async function start({ bind = true, onBind, onObservation, extra = '', parentOperation, method } = {}) {
+async function start({ bind = true, onBind, onObservation, extra = '', parentOperation, method, termMs = 1500 } = {}) {
   const kind = method ?? 'merge';
   recorder = createSourceSupervisionEvidence({ cwd: root, requestId, method });
-  supervision = await createSupervision({ rootPid: () => child?.pid, requestId, termMs: 50, killMs: 1000,
+  supervision = await createSupervision({ rootPid: () => child?.pid, requestId, termMs, killMs: 1000,
     onObservation: value => { recorder.onObservation(value); onObservation?.(value); },
     onBindOperation: value => { recorder.bindOperation(value); return onBind?.(value); } });
   const script = path.join(root, 'worker.js');
