@@ -77,13 +77,15 @@ function fillScopes(select, registry, selected) {
   select.value = selected || '';
 }
 
-export function bindWeeklyHistory(ctx, request, options) {
+export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   const doc = ctx.deps.document;
   const node = key => doc.getElementById('reports-weekly-' + key);
   const panel = node('history');
   if (!panel || !request) return;
   const scope = node('scope'), weeks = node('revision'), result = node('result'), status = node('status');
   const download = node('download'), refresh = node('refresh'), failure = node('failure');
+  const weeklyAi = weeklyPorts?.weeklyAi || null;
+  const onScopeChange = typeof weeklyPorts?.onScopeChange === 'function' ? weeklyPorts.onScopeChange : null;
   let controller, shown;
   const revisions = new Map();
   function clear() {
@@ -92,6 +94,7 @@ export function bindWeeklyHistory(ctx, request, options) {
     download.hidden = true;
     result.replaceChildren();
     status.textContent = '';
+    weeklyAi?.clearEnrichment?.();
   }
   function resetWeeks() {
     revisions.clear();
@@ -104,14 +107,23 @@ export function bindWeeklyHistory(ctx, request, options) {
     resetWeeks();
     scope.replaceChildren();
     panel.open = false;
+    weeklyAi?.reset?.();
+    onScopeChange?.(null);
   }
   async function load(list) {
     clear();
     if (list) resetWeeks();
     const scopeId = scope.value;
     const selected = ctx.state.terrariumsRegistry.find(item => item.id === scopeId);
-    if (!panel.open || !selected || ctx.state.reportsView.scopeBlocked) return;
+    if (!panel.open || !selected || ctx.state.reportsView.scopeBlocked) {
+      if (list) { weeklyAi?.reset?.(); onScopeChange?.(null); }
+      return;
+    }
     const workspace = workspaceKey(ctx);
+    if (list) {
+      onScopeChange?.(scopeId);
+      void weeklyAi?.loadScope?.({ scopeId, scopeName: selected.name || selected.id, workspace });
+    }
     const { signal } = controller = new AbortController();
     const active = () => !signal.aborted && panel.open && scope.value === scopeId &&
       workspace === workspaceKey(ctx) && ctx.state.reportsView.ports.getActiveTabId() === 'tab-reports';
@@ -150,12 +162,13 @@ export function bindWeeklyHistory(ctx, request, options) {
       shown = { scope: report.scope, period: report.period, markdown: report.markdown };
       download.hidden = false;
       status.textContent = 'Weekly report ready.';
+      void weeklyAi?.loadWeekEnrichment?.({ scopeId, revisionId: revision, workspace });
     } catch {
       if (active()) { clear(); status.textContent = 'Weekly reports could not be loaded. Refresh history to try again.'; }
     }
   }
   panel.addEventListener('toggle', () => {
-    if (!panel.open) { clear(); return; }
+    if (!panel.open) { clear(); weeklyAi?.reset?.(); onScopeChange?.(null); return; }
     fillScopes(scope, ctx.state.terrariumsRegistry, ctx.state.activeTerrarium);
     void load(true);
   }, options);

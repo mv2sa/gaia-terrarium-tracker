@@ -488,8 +488,16 @@ Returns the allowlisted, typed evidence record from the pinned projection:
      durable count.
    - Strictly 1 outbound provider request globally install-wide; concurrent calls are rejected, not queued or
      retried automatically. A 30-second account cooldown applies after dispatch, including failed requests.
-   - Explicit AI Save and saved history are deferred in this slice; retains 12-week roadmap contract without activation.
-   - Demo mode uses synthetic fixtures only: zero key reads, zero outbound calls.
+   - Explicit per-answer Save (`POST /api/keeper-ai/reviews/:id/save`) persists one selected completed
+     server-held validated answer, its redacted question, provenance, manifest, and frozen cited
+     evidence under `<scopeId>/.keeper-reports/ai-review-<generatedMs>-<uuid>.json` (excluded from
+     backups, atomic publication with strict ENOSPC isolation). Each scope allows up to 12 unexpired
+     saved answers; a 13th save is refused with `409 SAVED_REVIEW_LIMIT_REACHED` and the earliest
+     eligible expiry timestamp. Expiry is measured 12 weeks from answer generation time with no
+     manual early deletion. Saved reviews and weekly syntheses remain readable via
+     `GET /api/keeper-ai/saved-reviews` and `GET /api/keeper-ai/weekly/*` even after provider key
+     deletion, AI disablement, `keeper_ai` off, or replacement of `latest.json`.
+   - Demo mode uses synthetic fixtures only: zero key reads, zero outbound calls, and no saved reviews.
 
 ---
 

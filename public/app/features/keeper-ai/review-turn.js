@@ -7,7 +7,8 @@ export function publishKeeperTurn(ctx, data, question, followup, lease) {
   const v = ctx.state.keeperReview, field = node(ctx, 'keeper-followup');
   const anchored = stillAtAction(ctx, lease);
   const composerTop = node(ctx, 'keeper-followup-form').getBoundingClientRect().top;
-  node(ctx, 'keeper-transcript').insertAdjacentHTML('beforeend', turnHtml(data, question, v.turns));
+  const canSave = !v.local && typeof v.ports?.api?.saveReviewTurn === 'function';
+  node(ctx, 'keeper-transcript').insertAdjacentHTML('beforeend', turnHtml(data, question, v.turns, { canSave, isDemo: Boolean(v.local) }));
   node(ctx, 'keeper-conversation').hidden = false;
   node(ctx, 'keeper-manifest').hidden = true;
   node(ctx, 'keeper-followup-form').insertBefore(node(ctx, 'keeper-action-feedback'), node(ctx, 'keeper-followup-form').querySelector('.keeper-actions'));

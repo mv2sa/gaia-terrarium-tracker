@@ -67,6 +67,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
     if (url.pathname.startsWith('/api/keeper-ai')) {
       const body = request.postDataJSON();
       requests.push({ path: url.pathname, scope: url.searchParams.get('terrarium'), method: request.method(), body });
+      if (url.pathname === '/api/keeper-ai/weekly/summary') return json({ scopes: {} });
       if (url.pathname.endsWith('/settings') && request.method() === 'PUT') {
         if (body.model && config.model !== body.model) { config.enabled = false; config.validated = false; }
         Object.assign(config, body);

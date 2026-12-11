@@ -11,6 +11,7 @@ export function routeKeeperReviewApi(real, demo, isDemo) {
     },
     turn: options => (local.has(options.reviewId) ? demo : real).turn(options),
     evidence: options => (local.has(options.reviewId) ? demo : real).evidence(options),
+    saveReviewTurn: options => (local.has(options.reviewId) || isDemo() ? demo : real).saveReviewTurn(options),
     async end(options) {
       const adapter = local.has(options.reviewId) ? demo : real;
       try { return await adapter.end(options); } finally { local.delete(options.reviewId); }
@@ -56,6 +57,7 @@ export function createDemoKeeperApi(getReportContext) {
         usage: { calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, remaining_followups: null };
     },
     async evidence({ reviewId, evidenceId }) { return contextFor(reviewId).facts.find(f => f.id === evidenceId); },
+    async saveReviewTurn() { throw Object.assign(new Error('Synthetic demo reviews are not saved.'), { code: 'DEMO_SAVE_UNAVAILABLE' }); },
     async end({ reviewId }) { reviews.delete(reviewId); return { deleted: true }; }
   });
 }

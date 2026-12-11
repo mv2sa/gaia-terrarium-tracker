@@ -85,3 +85,46 @@ Supplying `revision=<id>` opens that exact saved report through the supervised r
 Both responses are private and require a canonical registered scope. For legacy real IDs beginning
 with `demo-`, the real fleet selector adds `workspace=registered`. An active Demo session always
 uses its synthetic history. Browsing and downloading read the saved artifact.
+
+## Optional weekly AI synthesis (KA-03)
+
+Deterministic weekly generation remains completely independent of AI configuration, provider keys,
+and experimental flags. Optional weekly AI enrichment runs as a separate phase on an already
+published deterministic weekly revision and stores an immutable AI sidecar
+(`ai-weekly-<revisionId>.json`) alongside that revision inside `<scopeId>/.keeper-reports/`.
+Deterministic weekly JSON, Markdown downloads, primary observation logs, and the manual
+`latest.json` slot are never mutated.
+
+- **Per-scope Owner opt-in (default off):** All existing and newly created scopes (enclosures and
+  reference zones) start disabled. Standing consent is stored privately under
+  `NOTES_DIR/auth/keeper-ai-weekly-consent.json` (excluded from backups and refused by restore) and
+  bound per scope with a local `.consent-binding.json` token so deleting and recreating a scope
+  with the same identifier cannot inherit consent.
+- **Provider-bound standing consent:** Enabling a scope requires explicit Owner confirmation naming
+  the active provider (and Azure connection when applicable), shared daily call cap, notes policy,
+  and immediate eligibility for the latest due week. Changing providers pauses scheduled sends and
+  requires explicit Owner reconfirmation per scope (switching back does not bypass reconfirmation).
+  Same-provider key or model updates retain the scope preference while existing model testing and
+  explicit global enablement remain mandatory.
+- **Separate scheduled notes confirmation:** Scheduled keeper notes remain off by default and
+  require separate per-scope Owner confirmation covering eligible caretaker notes, saved care
+  sheets, general instructions, and similar note fields. Deterministic weekly artifacts keep the
+  caretaker-log section off; when opted in, the supervised worker loads eligible `caretaker_note`
+  entries in memory using the saved report's exact local dates and exclusive cutoff before freezing
+  the redacted projection.
+- **Shared pipeline, quota waiting, and manual retry:** Scheduled runs use the shared report
+  projection (extended with canonical typed four-window comparison facts), shared provider
+  admission/allowance coordinator, and whole-response five-part validation. Local pre-dispatch
+  deferrals (`DAILY_LIMIT_EXCEEDED`, `PROVIDER_BUSY`, `COOLDOWN_ACTIVE`, `REPORT_GENERATION_BUSY`)
+  wait automatically for capacity or the next allowance day. For counted providers (`google`,
+  `openai`), a completed `countTokens` result is durably checkpointed against the frozen request
+  digest so `daily_limit = 1` resumes generation on the next day without recounting. Remote
+  provider errors (including HTTP 429), validation rejections, storage errors, and interrupted
+  in-flight dispatches transition to `failed_manual_retry` and never auto-retry; either an Owner or
+  a Keeper may trigger an explicit confirmed retry under the Owner's unchanged standing consent.
+- **Retention, ENOSPC isolation, and quiet badges:** Weekly AI sidecars expire 12 weeks after their
+  parent weekly revision's generation time and remain readable if the provider key is deleted, AI
+  is disabled, or `keeper_ai` is turned off. Successful runs complete silently; failures, waiting
+  allowance, and paused consent appear as quiet scoped text badges in Overview and Reports
+  (`Weekly AI needs review.`, `Weekly AI waiting for allowance.`, `Weekly AI paused.`). Outbound
+  notifications remain out of scope.

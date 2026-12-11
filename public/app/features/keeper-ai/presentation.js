@@ -53,6 +53,21 @@ export function keeperError(error, provider) {
   const code = String(error?.code || '');
   if (code === 'STATE_OFFLINE_LOCKED') return 'Keeper AI is paused for offline maintenance. Do not reset keys or usage to bypass it. Manual care remains available.';
   if (code === 'STATE_MIGRATION_PENDING') return 'Keeper AI needs an Owner-reviewed state migration before this action can continue. Do not remove saved keys or reset usage to bypass it. Manual care remains available.';
+  if (code === 'SAVED_REVIEW_LIMIT_REACHED') {
+    const earliest = typeof error?.earliest_expiry_at === 'string' && error.earliest_expiry_at ? error.earliest_expiry_at : '';
+    return `This scope already has 12 saved AI reviews.${earliest ? ` Earliest automatic expiry: ${earliest}.` : ''} Earlier saves cannot be deleted early.`;
+  }
+  if (code === 'ARTIFACT_DISK_FULL') return 'This installation does not have enough free storage to save this AI review right now. Manual reports and care records are unchanged.';
+  if (code === 'ARTIFACT_SAVE_UNCERTAIN') return 'Gaia could not confirm whether this AI review finished saving. Refresh Saved AI reviews before trying again.';
+  if (code === 'DEMO_SAVE_UNAVAILABLE') return 'Synthetic demo reviews are not saved.';
+  if (code === 'WEEKLY_RECONFIRM_REQUIRED' || code === 'NEEDS_RECONFIRM') return 'The active AI provider changed. An Owner must reconfirm weekly AI synthesis for this scope before sends resume.';
+  if (code === 'CONSENT_STALE') return 'Weekly AI provider or consent settings changed while confirming. Refresh and review the updated details before trying again.';
+  if (code === 'RETRY_NOT_ALLOWED') return 'This weekly AI revision is no longer waiting for a manual retry. Refresh weekly reports to inspect the latest state.';
+  if (code === 'WEEKLY_AUTHORITY_CHANGED_IN_FLIGHT') return 'Weekly AI settings changed while a synthesis request was in flight. Review the status before retrying.';
+  if (code === 'WEEKLY_NOT_ENABLED' || code === 'WEEKLY_AI_OPT_IN_REQUIRED') return 'Weekly AI synthesis is off for this scope.';
+  if (code === 'NOTES_CONSENT_REQUIRED') return 'Confirm the keeper notes consent prompt before including notes in weekly AI synthesis.';
+  if (code === 'INTERRUPTED_IN_FLIGHT') return 'The previous weekly AI synthesis was interrupted before finishing. Retry when ready.';
+  if (code === 'WEEKLY_ENRICHMENT_FAILED') return 'The latest weekly AI synthesis could not be completed. Review the status and retry when ready.';
   if (code === 'MODEL_NOT_VALIDATED') return 'Keeper AI could not be enabled. Test the saved model first.';
   if (/^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED)$/.test(code) || /SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
   if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
@@ -153,14 +168,18 @@ export function validatePrepared(data) {
   return data;
 }
 
+function validSynthesisResponse(response) {
+  return Boolean(text(response?.answer) && response.answer.trim()
+    && Array.isArray(response.evidence_backed_findings) && response.evidence_backed_findings.length <= 30
+    && response.evidence_backed_findings.every(finding => text(finding.title) && text(finding.detail) && strings(finding.evidence_ids)
+      && ['Review first', 'Review next', 'Context'].includes(finding.review_order) && ['High', 'Medium', 'Low'].includes(finding.confidence))
+    && ['missing_limited_evidence', 'manual_questions_checks', 'approved_source_views'].every(key => strings(response[key])));
+}
+
 export function validateTurn(data, prepared) {
   const response = data?.response;
   if (data?.review_id !== prepared.review_id || data.snapshot_id !== prepared.manifest.snapshot_id
-    || !text(response?.answer) || !response.answer.trim()
-    || !Array.isArray(response.evidence_backed_findings) || response.evidence_backed_findings.length > 30
-    || !response.evidence_backed_findings.every(finding => text(finding.title) && text(finding.detail) && strings(finding.evidence_ids)
-      && ['Review first', 'Review next', 'Context'].includes(finding.review_order) && ['High', 'Medium', 'Low'].includes(finding.confidence))
-    || !['missing_limited_evidence', 'manual_questions_checks', 'approved_source_views'].every(key => strings(response[key]))
+    || !validSynthesisResponse(response)
     || data.provenance?.provider !== manifestProviderName(prepared.manifest) || data.provenance?.model !== prepared.manifest.model.id
     || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
     || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
@@ -168,6 +187,19 @@ export function validateTurn(data, prepared) {
     throw clientContractError('Invalid review response');
   }
   return data;
+}
+
+export function validateSavedAnalysis(record) {
+  const response = record?.response;
+  const p = record?.provenance;
+  if (!validSynthesisResponse(response)
+    || !text(p?.provider) || !p.provider || !text(p?.model) || !p.model
+    || ![undefined, 'provider', 'local_boundary'].includes(p.execution)
+    || !Number.isFinite(Date.parse(p.generated_at))
+    || (record.question !== undefined && record.question !== null && !text(record.question))) {
+    throw clientContractError('Invalid saved analysis');
+  }
+  return record;
 }
 
 function findingsHtml(findings, local) {
@@ -178,18 +210,57 @@ function findingsHtml(findings, local) {
 function provenanceHtml(p, local) {
   const summary = local ? 'Handled locally · No provider request' : `${p.model === 'local-synthetic' ? 'Local synthetic demo' : escapeText(p.provider)} · ${escapeText(p.model)}`;
   const metadata = local ? [['Configured model (not used for this response)', p.model]] : [['Model version', p.model_version || 'Not supplied']];
-  return `<details class="keeper-disclosure keeper-provenance"><summary>${summary} · ${escapeText(p.generated_at)}</summary>${facts([...metadata, ['Prompt version', p.prompt_version], ['Response format', p.schema_version]])}</details>`;
+  return `<details class="keeper-disclosure keeper-provenance"><summary>${summary} · ${escapeText(p.generated_at)}</summary>${facts([...metadata, ['Prompt version', p.prompt_version || 'Not supplied'], ['Response format', p.schema_version || 'Not supplied']])}</details>`;
 }
 
-export function turnHtml(data, question, index) {
-  const r = data.response;
-  const p = data.provenance;
-  const local = p.execution === 'local_boundary';
-  return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No provider request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
-    <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3><p class="keeper-answer">${escapeText(r.answer)}</p>
+function analysisBodyHtml(r, p, local) {
+  return `<p class="keeper-answer">${escapeText(r.answer)}</p>
     ${findingsHtml(r.evidence_backed_findings, local)}
     <section class="keeper-response-section"><h4>Missing or limited evidence</h4>${r.missing_limited_evidence.length ? list(r.missing_limited_evidence) : `<p>${local ? 'No additional evidence limits were listed for this local response.' : 'No additional limitations were listed by the model.'} Check the report’s coverage and omissions.</p>`}</section>
     <section class="keeper-response-section"><h4>Questions and manual checks</h4>${r.manual_questions_checks.length ? list(r.manual_questions_checks) : '<p>No additional checks were proposed.</p>'}</section>
     <details class="keeper-disclosure" data-keeper-approved-sources><summary>Approved source views</summary>${r.approved_source_views.length ? evidenceViews(r.approved_source_views) : `<p>${local ? 'No report facts were cited for this local response.' : 'No additional source view was listed.'}</p>`}</details>
-    ${provenanceHtml(p, local)}</article>`;
+    ${provenanceHtml(p, local)}`;
+}
+
+function turnSaveFooterHtml(index, { canSave = false, savedId = null, isDemo = false } = {}) {
+  if (isDemo) return '<div class="keeper-turn-actions"><p class="evidence-meta">Synthetic demo responses are not saved.</p></div>';
+  if (savedId) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${index}" disabled>Saved</button><span class="evidence-meta" data-keeper-save-status="${index}" role="status" aria-live="polite">Saved for 12 weeks from generation. Excluded from backups.</span></div>`;
+  if (canSave) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${index}">Save answer</button><span class="evidence-meta" data-keeper-save-status="${index}" role="status" aria-live="polite"></span></div>`;
+  return '';
+}
+
+export function turnHtml(data, question, index, options = {}) {
+  const r = data.response;
+  const p = data.provenance;
+  const local = p.execution === 'local_boundary';
+  return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No provider request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
+    <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3>${analysisBodyHtml(r, p, local)}${turnSaveFooterHtml(index, options)}</article>`;
+}
+
+function formatSavedPeriod(record) {
+  const period = record.period || record.manifest?.period;
+  if (typeof period === 'string' && period) return period;
+  const start = period?.startDate || period?.start_date || record.week_start || record.startDate;
+  const end = period?.endDate || period?.end_date || record.week_end || record.endDate;
+  if (start && end) return `${start} to ${end}${period?.timezone ? ` · ${period.timezone}` : ''}`;
+  return '';
+}
+
+export function savedAnalysisHtml(record, { kind = 'saved-review', headingId = 'keeper-saved-analysis-heading' } = {}) {
+  const r = record.response;
+  const p = record.provenance;
+  const local = p.execution === 'local_boundary';
+  const eyebrow = `${kind === 'weekly' ? 'Weekly AI synthesis' : 'Saved AI review'}${local ? ' · Handled locally · No provider request' : ''}`;
+  const metaPairs = [];
+  const periodText = formatSavedPeriod(record);
+  if (periodText) metaPairs.push(['Report period', periodText]);
+  if (record.saved_at) metaPairs.push(['Saved', record.saved_at]);
+  if (record.expires_at) metaPairs.push(['Eligible for automatic expiry', record.expires_at]);
+  if (typeof record.notes_included === 'boolean') {
+    metaPairs.push(['Notes, care sheets, and instructions', record.notes_included ? 'Included if present and within review limits' : 'Not included']);
+  }
+  const retentionLine = record.expires_at
+    ? `Saved for 12 weeks from generation (eligible for expiry ${escapeText(record.expires_at)}). Excluded from backups.`
+    : 'Saved for 12 weeks from generation. Excluded from backups.';
+  return `<article class="keeper-turn keeper-saved-analysis" aria-labelledby="${escapeText(headingId)}"><p class="evidence-eyebrow">${eyebrow}</p>${record.question ? `<p class="keeper-question-copy">${escapeText(record.question)}</p>` : ''}${metaPairs.length ? facts(metaPairs) : ''}<h3 id="${escapeText(headingId)}" tabindex="-1">${kind === 'weekly' ? 'Weekly AI synthesis' : 'Saved answer'}</h3>${analysisBodyHtml(r, p, local)}<footer class="keeper-safety keeper-saved-footer"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">${retentionLine}</p></footer></article>`;
 }

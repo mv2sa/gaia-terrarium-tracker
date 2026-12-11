@@ -1,5 +1,6 @@
 import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
+import { showConfirmDialog as defaultConfirmDialog } from '../../../components.js';
 import { keeperError, manifestHtml, manifestProviderName, reportSendDisclosure, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
 import { evidenceHtml } from './evidence.js';
 import { clientContractError } from './api.js';
@@ -69,7 +70,10 @@ export function initKeeperReview(ctx, ports) {
   if (!ctx.state.keeperReview) ctx.state.keeperReview = { generation: 0, turns: 0, busy: false, status: null };
   if (ports) view(ctx).ports = Object.freeze({ ...requirePorts('Keeper review', ports, ['getReportContext', 'getActiveTabId', 'canUseProvider', 'getIdentityKey']),
     ...(typeof ports.reloadSavedReport === 'function' ? { reloadSavedReport: ports.reloadSavedReport } : {}),
-    api: requirePorts('Keeper API', ports.api, ['status', 'prepare', 'turn', 'evidence', 'end']) });
+    ...(typeof ports.showConfirmDialog === 'function' ? { showConfirmDialog: ports.showConfirmDialog } : {}),
+    ...(typeof ports.onSavedReviewsChanged === 'function' ? { onSavedReviewsChanged: ports.onSavedReviewsChanged } : {}),
+    api: Object.freeze({ ...requirePorts('Keeper API', ports.api, ['status', 'prepare', 'turn', 'evidence', 'end']),
+      ...(typeof ports.api.saveReviewTurn === 'function' ? { saveReviewTurn: ports.api.saveReviewTurn } : {}) }) });
   return ctx;
 }
 
@@ -134,6 +138,9 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
   }
   v.evidenceRequests?.forEach(controller => controller.abort());
   v.evidenceRequests?.clear();
+  v.saveRequests?.forEach(controller => controller.abort());
+  v.saveRequests?.clear();
+  v.savedTurns?.clear();
   v.controller?.abort();
   if (!preserveDraft) { v.preparationReload?.controller.abort(); v.preparationReload = null; }
   clearTimeout(v.expiryTimer);
@@ -411,6 +418,69 @@ async function inspectEvidence(ctx, button) {
   }
 }
 
+async function saveReviewTurnAction(ctx, button) {
+  if (!ensureAccess(ctx)) return;
+  const v = view(ctx);
+  if (!v.prepared || v.local || button.disabled || typeof v.ports.api.saveReviewTurn !== 'function') return;
+  const turnIndex = Number(button.dataset.keeperSaveTurn);
+  if (!Number.isSafeInteger(turnIndex) || turnIndex < 0) return;
+  v.savedTurns ||= new Map();
+  if (v.savedTurns.has(turnIndex)) return;
+  const prepared = v.prepared, scopeId = v.scopeId, generation = v.generation;
+  const key = identity(context(ctx)), snapshot = context(ctx).snapshot, session = v.ports.getIdentityKey();
+  const current = () => prepared === v.prepared && generation === v.generation && key === identity(context(ctx))
+    && snapshot === context(ctx).snapshot && allowed(ctx) && session === v.ports.getIdentityKey();
+  const statusEl = button.parentElement?.querySelector(`[data-keeper-save-status="${turnIndex}"]`);
+  const confirm = v.ports.showConfirmDialog || ctx.deps.showConfirmDialog || defaultConfirmDialog;
+  let confirmed = false;
+  try {
+    confirmed = await confirm({
+      title: 'Save this AI answer?',
+      icon: 'ℹ️',
+      confirmLabel: 'Save answer',
+      cancelLabel: 'Cancel',
+      scrollable: true,
+      reviewLabel: 'Save AI answer details',
+      sections: [
+        { heading: 'What is saved', body: 'Saves only this selected answer and its cited facts for this scope. The rest of the conversation is not saved.' },
+        { heading: 'Access and retention', body: 'Readable by Owners and Keepers with access to this scope. Kept for 12 weeks from generation with no early deletion. Excluded from application backups.' }
+      ]
+    });
+  } catch { confirmed = false; }
+  if (!confirmed || !current() || !button.isConnected || v.savedTurns.has(turnIndex)) return;
+  const controller = new AbortController();
+  v.saveRequests ||= new Set();
+  v.saveRequests.add(controller);
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  if (statusEl) statusEl.textContent = 'Saving answer…';
+  try {
+    const saved = await v.ports.api.saveReviewTurn({ scopeId, reviewId: prepared.review_id, turnIndex, signal: controller.signal });
+    if (!current()) return;
+    v.savedTurns.set(turnIndex, saved?.id || saved?.save_id || true);
+    if (button.isConnected) {
+      button.textContent = 'Saved';
+      button.disabled = true;
+      button.removeAttribute('aria-busy');
+    }
+    if (statusEl) statusEl.textContent = 'Saved for 12 weeks from generation. Excluded from backups.';
+    v.ports.onSavedReviewsChanged?.({ scopeId });
+  } catch (error) {
+    if (!current()) return;
+    if (invalidateRejectedContext(ctx, error)) return;
+    if (button.isConnected) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+    if (statusEl) statusEl.textContent = keeperError(error, manifestProviderName(prepared.manifest));
+  } finally {
+    v.saveRequests.delete(controller);
+    if (prepared === v.prepared && v.identityKey === session && (!allowed(ctx) || session !== v.ports.getIdentityKey())) {
+      invalidateKeeperReview(ctx, { reason: 'auth' });
+    }
+  }
+}
+
 export function bindKeeperReview(ctx, ports, { signal } = {}) {
   initKeeperReview(ctx, ports);
   const root = node(ctx, 'keeper-review');
@@ -435,6 +505,8 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
       if (target) { target.focus({ preventScroll: true }); revealReviewFeedback(ctx, target, actionViewport(ctx, 'read')); }
     }
     if (event.target.closest('[data-keeper-restart]')) invalidateKeeperReview(ctx, { reason: 'restart', focus: true });
+    const saveButton = event.target.closest('[data-keeper-save-turn]');
+    if (saveButton) void saveReviewTurnAction(ctx, saveButton);
     const button = event.target.closest('[data-keeper-evidence]');
     if (button) void inspectEvidence(ctx, button);
   }, options);
