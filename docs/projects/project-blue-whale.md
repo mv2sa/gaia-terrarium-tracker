@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C10, C12-C14, C20 (F+I) merged (C10 default-off); C17 unified restore UX reviewed & visually approved. C11/C15/C16 and live holds stay."
-current: "BW-C17 (C17-a/C17-b/C17-c) first-run onboarding & unified restore UX reviewed and Owner visually approved after BW-C10 (#1198) & BW-C20:I (#1196)."
-next: "Complete BW-C17 43/43 full-gate merge via cap-1 Dagu CI queue, unlocking BW-C18 alongside BW-C11; keep live/deploy/C10-activation/C15/C16 holds."
-updated: "2026-12-08"
+availability_note: "C02-C10, C12-C14, C17, C20 (F+I) merged (C10 default-off); C11 health & storage UX reviewed & Owner visually approved. C15/C16 and live holds stay."
+current: "BW-C11 Backup health & storage UX independently reviewed and Owner visually approved after BW-C17 (#1202, 726139f); running 43/43 full CI."
+next: "Complete BW-C11 43/43 full-gate merge via cap-1 Dagu CI queue; keep C10-activation, C15/C16 retention/pruning, live camera, and deploy holds."
+updated: "2026-12-10"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -6229,6 +6229,8 @@ dependency- and evidence-driven, matching the Amora 2.0 program tracker conventi
 | BW-08 | Planned | Raw-media restic integration | restic dependency spike, subprocess wrapper, job/status UI, docs, `lib/source-ownership.js` classification entry | BW-05 filesystem/NAS destination and secret-storage contract; independent of BW-07 | Independent scratch recovery and checksum evidence passes; restic credential is separate from the portable-backup key and its own rotation is proven recoverable |
 | BW-09 | Planned | First-run and unified restore UX | onboarding and data-protection feature modules, `/style-guide`, `DESIGN.md` | BW-02 through BW-08 | Keeper can start from a backup during first run; one primary CTA per view; accessible preview/confirm/error states per [UX/accessibility](#ux-and-accessibility) |
 | BW-10 | Planned | Disaster-recovery drills and close | recovery runbook, real-shaped sanitized fixtures, tracker evidence | BW-09 | Amora 2.0 Stage 3 (migrator beta) exit gate passes; high-need deferrals are recorded and linked from this tracker |
+| BW-C17 | Merged - PR #1202 (`726139f`) | First-run onboarding restore, unified restore UX, offline C14 media-merge review, and read-only restored Reports | `lib/backup-key-owner-confirmation.js`, `lib/services/backup-keys.js`, `lib/restore-job-routes.js`, `lib/server-wiring/restored-installation-group.js`, `public/app/features/backup-restore/*`, `public/app/features/reports/*` | BW-C04, BW-C07, BW-C14, BW-C20:I | Merged via PR #1202 (`726139f`) after independent review, Owner visual approval, and full 43/43 local CI gate; unlocks `BW-C18` while preserving all live/deploy/C10-activation/C15/C16 holds. |
+| BW-C11 | Implemented - reviewed & Owner visually approved; full CI pending | Owner-only Backup health & storage dashboard with read-only scheduler inspection, bounded source storage, non-summed per-pool headroom, and explicit C13 camera status | `lib/backup-health-{schedule-readonly,camera,storage}.js`, `lib/services/{backup-scheduler,backup-health}.js`, `lib/middleware/terrarium-scoping.js`, `lib/route-wiring/backup-diagnostics-routes.js`, `routes/backup/export-options.js`, `public/app/features/backup-restore/{health-contract,health-view,health-dashboard,owner-workflow,index}.js`, `public/css/31-backup-health.css`, `public/style-guide.html`, `docs/features/blue-whale-bw-c11-health-storage.md` | BW-C08, BW-C10 (#1198) | Strictly read-only Owner-only `blue_whale`-gated dashboard above `#backup-selective` with zero writes/locks/SQLite opens, ancestor-pinned no-follow storage scans & headroom, honest informational recovery-point age (`freshness_policy: informational_only_c01_undecided`), explicit standalone C13 `status` refresh (`counts_as_complete_recovery_point: false`), Picasso tokens, desktop/tablet/390/320/200% responsive reflow, `/style-guide` showcase, and registered visual comparisons; independent `@reviewer` and `@observer` approved and Owner visually signed off; live activation, C15/C16 pruning, and deployment remain held. |
 
 ### Dependencies and cross-project notes
 
@@ -12102,3 +12104,76 @@ decisions, `BW-C17` (`C17-a`, `C17-b`, `C17-c`) is implemented in one integrated
 - **Preserved holds:** All operational holds (zero live data/camera mutation, zero live camera
   merges, zero SSH/`authorized_keys` edits, zero `BW-C10` scheduling activation, zero
   `BW-C15`/`C16` retention, zero deployment) remain strictly in force.
+- **Merge reconciliation (2026-12-10):** `BW-C17` merged to `master` in PR `#1202` (`726139f`).
+
+## BW-C11 Backup health and storage UX (2026-12-10)
+
+Following merged delivery of `BW-C08`, `BW-C10` (`#1198`), `BW-C13`/`BW-C14` (`#1182`/`#1189`),
+`BW-C20` (`F+I`, `#1196`), and `BW-C17` (`#1202`, `726139f`), `BW-C11` is implemented on branch
+`feat/bw-c11-health-storage-ux` under the Owner-approved scope decisions:
+
+- **Owner-approved scope and design decisions:**
+  1. **Informational freshness (`BW-C01` Section 8.2):** `freshness_policy` is
+     `informational_only_c01_undecided`. Displays actual recovery-point age, cutoff, completion
+     time, due/next civil schedule day, and C10 states without inventing numeric healthy/stale
+     thresholds.
+  2. **Standalone read-only `BW-C13` camera observer:** Explicit, non-polled, single-flight
+     `raw_camera_backup status` refresh for an optional strict `BACKUP_CAMERA_STATUS_JSON` target
+     (or active `BW-C10` schedule camera destination), reusing `lib/backup-schedule-runner.js`
+     verified Python execution (`30s` timeout, `512 KiB` cap), accepting C12 legacy `mode: null`
+     points, re-validating path disjointness at refresh time, retaining failed-check outcomes with
+     `previous_observed`, and asserting `counts_as_complete_recovery_point: false`.
+  3. **Zero new HTTP routes and frozen pins untouched:** Extends Owner-only
+     `GET /api/backup/export/options` via strict `?include_health=1` and
+     `?include_camera_status=1`, enforcing fail-closed server-side authenticated non-Demo Owner plus
+     authoritative `blue_whale` gating while keeping plain `GET /api/backup/export/options`
+     byte-compatible. All 32 `BW-C20-BABYLON-SOURCE-01` pinned files, `lib/authorization.js`,
+     `lib/application-authorization.js`, `server.js`, `package.json`, and `raw_camera_backup/*`
+     remain untouched.
+  4. **Side-effect-free reads & filesystem admission:** `backupScheduler.inspectStatus()` uses
+     `lib/backup-health-schedule-readonly.js` (`create = false`, `O_NONBLOCK` leaf opens, zero
+     locks/writes/reconciliation, live `journal.memoryStatus().blocked` check, and
+     `in_process: false` crash-stranded records surfaced as `reconciliation-required`).
+     `lib/backup-health-storage.js` pins every ancestor directory with `O_DIRECTORY | O_NOFOLLOW`,
+     reads `terrariums.json` through the pinned root with `O_NONBLOCK` and a 1 MiB cap, guards
+     overlapping source roots against double-counting, measures SQLite + WAL/SHM via `lstat` only,
+     and reports non-summed per-pool headroom via `assessFutureAllocations`.
+- **Deliverables:**
+  - Backend: `lib/backup-health-{schedule-readonly,camera,storage}.js`,
+    `lib/services/{backup-scheduler,backup-health}.js`, `lib/backup-schedule-{journal,runner}.js`,
+    `lib/route-wiring/backup-diagnostics-routes.js`, `routes/backup/export-options.js`,
+    `routes/backup.js`.
+  - Frontend: `public/app/features/backup-restore/{health-contract,health-view,health-dashboard,owner-workflow,index}.js`,
+    `public/css/31-backup-health.css`,
+    `public/html/14-tab-settings-data-protection-support-manage.html`, regenerated
+    `public/index.html` and `public/index.css`, `public/style-guide.html`, `DESIGN.md`.
+  - Contracts & tests: [`docs/features/blue-whale-bw-c11-health-storage.md`](../features/blue-whale-bw-c11-health-storage.md),
+    updated `docs/features/experimental-features.md`, Jest suites
+    `tests/backup-health-{schedule-readonly,camera,storage}.test.js`,
+    `tests/services-backup-health.test.js`, `tests/routes-backup-health.test.js`, Vitest suites
+    `tests/frontend/backup-{health-view,owner-health-visibility,health-backend-contract}.vitest.js`,
+    real-server Playwright smoke in `tests/smoke/backup-selective.spec.js`, and registered
+    Playwright visual baselines in `tests/visual/backup-health.spec.js`
+    (`visual:style-guide:backup-health`, updating registry count to 53).
+- **Review & verification before full CI:**
+  - Independent code/security review (`@reviewer`): **APPROVE** (zero remaining material findings)
+    after closing server-side Owner + `blue_whale` gating, full-stack `terrarium-scoping` bypass
+    with non-touching `isActiveDemoSession` denial, descriptor-pinned headroom & provisional
+    ancestor-only probing, opt-in staging capacity derivation, before/after publication-journal
+    checks, C12 `mode: null` & before/after camera placement checks, and zero-probe disabled/invalid
+    scheduler inspection.
+  - Independent visual review (`@observer`): **APPROVE** across all 8 captures (1280/768/390/320
+    `/style-guide`, 200% text reflow at 1280/390, and live real-server desktop/mobile).
+  - Explicit Owner visual sign-off: **Approved** to proceed to full CI and merge.
+  - Focused checks: 161/161 BW-C11/scheduler/scoping Jest tests (>=95% S/B/F/L on all 7 backend
+    modules, 100% on `terrarium-scoping.js`, `backup-health-schedule-readonly.js`, and
+    `services/backup-health.js`), 114/114 Babylon/source-ownership/wiring tests, 95/95 visual
+    inventory tests, 31/31 frontend Vitest tests (including real backend-to-browser wire contract),
+    13/13 `tests/smoke/backup-selective.spec.js`, 6/6 `tests/visual/backup-health.spec.js`,
+    `check:bundle` (`957,318 / 1,006,592` B JS, `238,835 / 263,168` B CSS), `check:design`,
+    `check:docs-size`, `check:project-docs`, `check:deadcode` (`0/0`), `check:size`,
+    `check:complexity`, `check:architecture`, `check:evergreen-rename`, and `lint:js/css/html/md`.
+  - Exact-candidate 43/43 Dagu full CI remains owed before push/merge.
+- **Preserved holds:** Zero live `BW-C10` scheduling activation, zero `BW-C15`/`C16` retention or
+  pruning, zero live camera merges or SSH/`authorized_keys` edits, zero sensor-authority activation,
+  and zero deployment or container restarts.

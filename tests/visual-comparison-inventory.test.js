@@ -77,16 +77,22 @@ describe('Visual comparison inventory and declared registry contracts', () => {
   const registry = loadRegistry();
   const inventory = getVisualComparisonInventory({ registry });
 
-  test('canonical registry contains exactly 52 declared visual comparison cases', () => {
-    expect(registry).toHaveLength(52);
-    expect(inventory.totalCases).toBe(52);
+  test('canonical registry contains exactly 53 declared visual comparison cases', () => {
+    expect(registry).toHaveLength(53);
+    expect(inventory.totalCases).toBe(53);
 
     const ids = registry.map(c => c.caseId);
     const uniqueIds = new Set(ids);
-    expect(uniqueIds.size).toBe(52);
+    expect(uniqueIds.size).toBe(53);
     expect(registry).toContainEqual({
       caseId: 'visual:style-guide:keeper-care',
       specFile: 'tests/visual/keeper-ai-care-profiles.spec.js',
+      commandId: 'test-visual',
+      surface: 'style-guide'
+    });
+    expect(registry).toContainEqual({
+      caseId: 'visual:style-guide:backup-health',
+      specFile: 'tests/visual/backup-health.spec.js',
       commandId: 'test-visual',
       surface: 'style-guide'
     });
@@ -94,8 +100,8 @@ describe('Visual comparison inventory and declared registry contracts', () => {
       .toEqual([expect.objectContaining({ caseId: 'visual:style-guide:keeper-care' })]);
   });
 
-  test('inventory surface breakdown matches policy: 32 style-guide and 20 application', () => {
-    expect(inventory.bySurface['style-guide']).toHaveLength(32);
+  test('inventory surface breakdown matches policy: 33 style-guide and 20 application', () => {
+    expect(inventory.bySurface['style-guide']).toHaveLength(33);
     expect(inventory.bySurface['application']).toHaveLength(20);
   });
 
@@ -109,18 +115,18 @@ describe('Visual comparison inventory and declared registry contracts', () => {
 
   test('inventory command breakdown matches visual command manifest ownership', () => {
     // 4 visual command IDs
-    expect(inventory.byCommand['test-visual']).toHaveLength(32);
+    expect(inventory.byCommand['test-visual']).toHaveLength(33);
     expect(inventory.byCommand['test-arcadia-visual']).toHaveLength(1);
     expect(inventory.byCommand['test-evergreen-visual']).toHaveLength(6);
     expect(inventory.byCommand['test-settings-visual']).toHaveLength(13);
 
-    // Sum equals 52
+    // Sum equals 53
     const sum =
       inventory.byCommand['test-visual'].length +
       inventory.byCommand['test-arcadia-visual'].length +
       inventory.byCommand['test-evergreen-visual'].length +
       inventory.byCommand['test-settings-visual'].length;
-    expect(sum).toBe(52);
+    expect(sum).toBe(53);
   });
 
   test('browser stage commands contain zero visual comparison registrations', () => {

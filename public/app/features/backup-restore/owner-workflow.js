@@ -726,8 +726,15 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     return dispose;
   }
 
+  function getStatusSnapshot() {
+    if (!allowed() || scopeIdentity !== access.identity()) {
+      return Object.freeze({ freshness: 'idle', status: null, notice: '' });
+    }
+    return Object.freeze({ freshness, status: freshness === 'fresh' ? status : null, notice });
+  }
+
   return Object.freeze({ bind, refresh, reset, sync, getManagedSelection,
-    getManagedSelectionSummary, getManagedRestoreSelections, confirmRestoreMaterial,
+    getManagedSelectionSummary, getManagedRestoreSelections, getStatusSnapshot, confirmRestoreMaterial,
     cancelRestoreMaterial,
     get active() { return busy || Boolean(pending); },
     get status() { return allowed() && scopeIdentity === access.identity() && freshness === 'fresh' ? status : null; } });

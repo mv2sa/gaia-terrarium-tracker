@@ -1849,6 +1849,20 @@
                <div id="data-protection-live-controls">
                 <div id="experimental-backup-regular-controls">
                 <div class="setup-check-list">
+                  <section id="backup-health" class="backup-health" data-draft-policy="ignore" aria-labelledby="backup-health-title" aria-busy="false" hidden>
+                    <div class="backup-health-heading">
+                      <div>
+                        <p class="backup-health-eyebrow">Installation-wide · Owner only</p>
+                        <h4 id="backup-health-title"><span class="icon ph ph-stack" aria-hidden="true"></span> Backup health &amp; storage <span class="experimental-badge">Experimental</span></h4>
+                      </div>
+                      <button type="button" id="backup-health-refresh" class="btn secondary small" disabled>Refresh health &amp; storage</button>
+                    </div>
+                    <div class="backup-health-status-row">
+                      <p id="backup-health-status" class="backup-health-status" role="status" aria-live="polite" aria-atomic="true">Backup health and storage are available to an authenticated Owner when Data &amp; Support is open.</p>
+                      <button type="button" id="backup-health-retry" class="btn secondary small" hidden>Retry</button>
+                    </div>
+                    <div id="backup-health-content" class="backup-health-content"></div>
+                  </section>
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
                      <div class="backup-selection-heading"><h4>Choose your backup <span class="experimental-badge">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
                     <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>

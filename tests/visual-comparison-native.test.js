@@ -78,7 +78,7 @@ describe('Playwright CLI native runtime evidence and parent isolation (visual-co
       expect(result.status).toBe(1);
       const report = JSON.parse(fs.readFileSync(path.join(fixture.fixtureDir, '.local-ci-tmp/visual-comparisons', `${commandId}.json`), 'utf8'));
       expect(report.role).toBe('visual-full');
-      expect(report.summary.registeredCases).toBe(commandId === 'test-visual' ? 32 : 13);
+      expect(report.summary.registeredCases).toBe(commandId === 'test-visual' ? 33 : 13);
       expect(report.ok).toBe(false);
     } finally { fixture.cleanup(); }
   });

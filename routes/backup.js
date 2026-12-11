@@ -6,7 +6,7 @@ const { careSnapshots, isCareRestoreValidationError } = require('../lib/resident
 const express = require('express');
 const { createBackupArchiveToFile } = require('../lib/backup-export');
 const { parseSelectionRequest } = require('../lib/backup-v2-selection');
-const { getBackupExportOptions } = require('./backup/export-options');
+const { createBackupExportOptionsHandler } = require('./backup/export-options');
 const {
   initializeRestoreJobsInfrastructure,
   attachRestoreJobRoutes,
@@ -397,14 +397,11 @@ function createBackupRouter(deps) {
     return res.status(202).json(serializeBackupExportJob(job));
   });
 
-  operation('get', '/api/backup/export/options', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return res.json(getBackupExportOptions(loadRegistry(), {
-      sensor_authority_available: sensorAuthorityAvailable,
-      exportStagingDir, fs, clock: () => dateFactory().toISOString(),
-      ...(deps.effectiveUid ? { effectiveUid: deps.effectiveUid } : {})
-    }));
-  });
+  operation('get', '/api/backup/export/options', createBackupExportOptionsHandler({
+    loadRegistry, sensorAuthorityAvailable, exportStagingDir, fs, dateFactory,
+    effectiveUid: deps.effectiveUid, backupHealth: deps.backupHealth,
+    authorizeBackupHealth: deps.authorizeBackupHealth
+  }));
 
   operation('post', '/api/backup/export/jobs/protected-resident-profile', (req, res) => {
     const body = req.body;
