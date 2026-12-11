@@ -10,6 +10,7 @@ const {
   AUTHORIZATION_REQUIRED_PAYLOAD,
   FORBIDDEN_PAYLOAD,
   KEEPER_AI_ROUTE_POLICY_TABLE,
+  KEEPER_AI_WEEKLY_ROUTE_POLICY_TABLE,
   COMPOSED_ROUTE_POLICY_TABLE,
   KEEPER_AI_POLICY_ENTRIES,
   isKeeperAiPath,
@@ -452,6 +453,40 @@ describe('Keeper AI authorization policy composition', () => {
       });
       expect(decision.allowed).toBe(true);
       expect(decision.role).toBe(ROLES.KEEPER);
+    });
+  });
+
+  describe('KA-03 weekly enrichment and saved review routes', () => {
+    const weeklyKeeperRoutes = [
+      { method: 'GET', path: '/api/keeper-ai/weekly/summary' },
+      { method: 'GET', path: '/api/keeper-ai/weekly/scope' },
+      { method: 'GET', path: '/api/keeper-ai/weekly/enrichments/weekly-enclosure-2026-12-05-1796475600000' },
+      { method: 'GET', path: '/api/keeper-ai/weekly/enrichments/weekly-enclosure-2026-12-05-1796475600000/evidence/ev_1' },
+      { method: 'POST', path: '/api/keeper-ai/weekly/retry' },
+      { method: 'POST', path: '/api/keeper-ai/reviews/rev-1/save' },
+      { method: 'GET', path: '/api/keeper-ai/saved-reviews' },
+      { method: 'GET', path: '/api/keeper-ai/saved-reviews/ai-review-1' },
+      { method: 'GET', path: '/api/keeper-ai/saved-reviews/ai-review-1/evidence/ev_1' }
+    ];
+
+    test('exports KA-03 weekly route table with Owner-only policy update and Keeper workflow routes', () => {
+      expect(KEEPER_AI_WEEKLY_ROUTE_POLICY_TABLE.flatMap(g => g.routes)).toHaveLength(10);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'PUT', path: '/api/keeper-ai/weekly/scope' }).allowed).toBe(true);
+      expect(decideWithKeeperAiPolicies({ role: 'keeper', method: 'PUT', path: '/api/keeper-ai/weekly/scope' }).allowed).toBe(false);
+      expect(decideWithKeeperAiPolicies({ role: 'demo', isDemoScope: true, method: 'PUT', path: '/api/keeper-ai/weekly/scope' }).allowed).toBe(false);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', localAuthEnabled: false, method: 'PUT', path: '/api/keeper-ai/weekly/scope' }).allowed).toBe(false);
+    });
+
+    test.each(weeklyKeeperRoutes)('allows Owner and Keeper, denies Demo and localAuthDisabled on $method $path', ({ method, path }) => {
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method, path }).allowed).toBe(true);
+      expect(decideWithKeeperAiPolicies({ role: 'keeper', method, path }).allowed).toBe(true);
+      expect(decideWithKeeperAiPolicies({ role: 'demo', isDemoScope: true, method, path }).allowed).toBe(false);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', localAuthEnabled: false, method, path }).allowed).toBe(false);
+    });
+
+    test('denies early deletion routes on saved reviews and weekly enrichments', () => {
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'DELETE', path: '/api/keeper-ai/saved-reviews/ai-review-1' }).allowed).toBe(false);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'DELETE', path: '/api/keeper-ai/weekly/enrichments/rev-1' }).allowed).toBe(false);
     });
   });
 });

@@ -23,6 +23,7 @@
           </section>
           <div id="overview-grid" class="overview-grid"></div>
           <div class="evidence-pagination"><button type="button" class="btn secondary" data-overview-more hidden>Load more enclosures</button></div>
+          <section id="overview-weekly-reference-badges" class="glass-card overview-weekly-reference-badges" aria-label="Reference zone weekly AI status" hidden></section>
           <div class="glass-card onboarding-checklist-card" id="onboarding-checklist-card" hidden>
             <div class="onboarding-checklist-header"><h3>First-run checklist</h3><span id="onboarding-checklist-summary" class="setup-check-badge info">Loading</span></div>
             <p class="evidence-meta" id="onboarding-checklist-context">Setup tasks across enclosures</p>
@@ -67,7 +68,7 @@
             </div>
           </section>
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
-            <summary>Weekly reports</summary>
+            <summary><span class="reports-sections-summary"><span>Weekly reports</span><span id="reports-weekly-badge" class="weekly-ai-badge" hidden></span></span></summary>
             <div class="reports-form reports-weekly-body">
               <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for an enclosure or reference zone.</p>
               <div class="reports-control-grid">
@@ -78,7 +79,41 @@
               <p id="reports-weekly-failure" class="reports-error" role="status" hidden></p>
               <div class="keeper-actions"><button type="button" id="reports-weekly-refresh" class="btn secondary">Refresh history</button>
                 <button type="button" id="reports-weekly-download" class="btn secondary" hidden>Download weekly report (.md)</button></div>
+              <section id="reports-weekly-ai-panel" class="reports-weekly-ai-panel" aria-labelledby="reports-weekly-ai-heading" hidden>
+                <div class="reports-weekly-ai-header">
+                  <h3 id="reports-weekly-ai-heading">Weekly AI synthesis <span class="experimental-badge">Experimental</span></h3>
+                  <span id="reports-weekly-ai-state-badge" class="weekly-ai-badge" hidden></span>
+                </div>
+                <p id="reports-weekly-ai-note" class="evidence-meta"></p>
+                <div id="reports-weekly-ai-controls" class="reports-weekly-ai-controls" hidden>
+                  <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-enabled" data-dirty-ignore="true" aria-describedby="reports-weekly-ai-enabled-help"><span class="keeper-check-label">Weekly AI synthesis for this scope</span><span class="switch-state" aria-hidden="true"></span></label>
+                  <p id="reports-weekly-ai-enabled-help" class="evidence-meta">Off by default. Uses the shared daily provider request cap and saved weekly reports for this scope.</p>
+                  <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-notes" data-dirty-ignore="true" disabled aria-describedby="reports-weekly-ai-notes-help"><span class="keeper-check-label">Include keeper notes, care sheets, and instructions</span><span class="switch-state" aria-hidden="true"></span></label>
+                  <p id="reports-weekly-ai-notes-help" class="evidence-meta">Off by default. Eligible notes, care sheets, and instructions from the week are sent with limited redaction as untrusted context.</p>
+                </div>
+                <p id="reports-weekly-ai-status" class="reports-weekly-ai-status evidence-meta" role="status" aria-live="polite" hidden></p>
+                <p id="reports-weekly-ai-error" class="reports-error" role="alert" hidden></p>
+                <div class="keeper-actions reports-weekly-ai-actions">
+                  <button type="button" id="reports-weekly-ai-reconfirm" class="btn secondary" hidden>Reconfirm weekly AI</button>
+                  <button type="button" id="reports-weekly-ai-retry" class="btn secondary" hidden>Retry weekly AI synthesis</button>
+                </div>
+              </section>
               <div id="reports-weekly-result" class="reports-summary"></div>
+              <section id="reports-weekly-ai-result" class="reports-weekly-ai-result" aria-label="Saved weekly AI synthesis" hidden></section>
+            </div>
+          </details>
+          <details id="reports-saved-reviews" class="reports-sections-disclosure" data-draft-policy="ignore">
+            <summary><span class="reports-sections-summary"><span>Saved AI reviews</span><span id="reports-saved-reviews-count" class="reports-sections-count" aria-live="polite" aria-atomic="true"></span></span></summary>
+            <div class="reports-form reports-saved-reviews-body">
+              <p class="evidence-meta">Up to 12 saved answers per scope. Eligible for automatic expiry 12 weeks after generation. No early deletion. Excluded from backups.</p>
+              <div class="reports-control-grid">
+                <div class="form-group"><label for="reports-saved-reviews-scope">Saved reviews scope</label><select id="reports-saved-reviews-scope" class="custom-select" data-dirty-ignore="true"></select></div>
+                <div class="keeper-actions reports-saved-reviews-actions"><button type="button" id="reports-saved-reviews-refresh" class="btn secondary">Refresh saved reviews</button></div>
+              </div>
+              <p id="reports-saved-reviews-status" class="evidence-meta" role="status" aria-live="polite"></p>
+              <p id="reports-saved-reviews-error" class="reports-error" role="alert" hidden></p>
+              <div id="reports-saved-reviews-list" class="saved-review-list" hidden></div>
+              <section id="reports-saved-reviews-detail" class="reports-saved-reviews-detail" aria-label="Selected saved AI review" hidden></section>
             </div>
           </details>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate data-draft-policy="ignore">
@@ -163,6 +198,6 @@
                <form id="keeper-followup-form" class="keeper-followup keeper-stack" novalidate><h3>Look a little closer</h3><p id="keeper-followup-context" class="evidence-meta"></p><details class="keeper-disclosure"><summary>Conversation limits</summary><p id="keeper-conversation-limits" class="evidence-meta"></p></details><div class="form-group"><label for="keeper-followup">Ask about this review</label><textarea id="keeper-followup" class="form-control" rows="3" maxlength="1500" data-dirty-ignore="true" aria-describedby="keeper-followup-help"></textarea><small id="keeper-followup-help" class="evidence-meta"></small></div><div class="keeper-actions"><button type="submit" class="btn primary" id="keeper-send-followup">Send follow-up</button><button type="button" class="btn secondary" data-keeper-restart>End review &amp; start over</button></div></form>
             </div>
             <p id="keeper-usage" class="evidence-meta" hidden></p>
-             <footer class="keeper-safety"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">This conversation ends here when you leave Reports, refresh, or close the page. Gaia does not save AI history.</p></footer>
+             <footer class="keeper-safety"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">This conversation ends when you leave Reports, refresh, or close the page. Only answers you explicitly save are kept (up to 12 per scope, 12-week expiry, excluded from backups).</p></footer>
           </section>
         </div>

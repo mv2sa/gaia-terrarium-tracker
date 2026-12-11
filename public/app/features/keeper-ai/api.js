@@ -58,10 +58,15 @@ function statusResponse(data) {
   return data;
 }
 
+const REGISTERED_DEMO_SCOPE_PATH = /^\/(?:weekly\/(?:scope|retry|enrichments\/[^/]+(?:\/evidence\/[^/]+)?)|saved-reviews(?:\/[^/]+(?:\/evidence\/[^/]+)?)?|reviews\/[^/]+\/save)$/;
+
 // Setup is installation-wide; review acquisition always pins an explicit enclosure.
-export function createKeeperApi({ fetch, apiPathForTerrarium }) {
+export function createKeeperApi({ fetch, apiPathForTerrarium, isDemoMode = () => false }) {
   async function request(path, { scopeId, method = 'GET', body, signal, keepalive = false } = {}) {
-    const url = scopeId ? apiPathForTerrarium(`${PREFIX}${path}`, scopeId) : `${PREFIX}${path}`;
+    let url = scopeId ? apiPathForTerrarium(`${PREFIX}${path}`, scopeId) : `${PREFIX}${path}`;
+    if (scopeId && /^demo-/i.test(scopeId) && !isDemoMode() && REGISTERED_DEMO_SCOPE_PATH.test(path)) {
+      url += `${url.includes('?') ? '&' : '?'}workspace=registered`;
+    }
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -80,10 +85,13 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
       const rejection = sanitizeServerRejection(data?.rejection);
       const preparation = path === '/reviews/prepare' && response.status === 409 && data?.code === 'SNAPSHOT_MISMATCH'
         ? sanitizeServerPreparation(data.preparation) : undefined;
+      const earliestExpiry = typeof data?.earliest_expiry_at === 'string' && data.earliest_expiry_at.length <= 64
+        && Number.isFinite(Date.parse(data.earliest_expiry_at)) ? data.earliest_expiry_at : undefined;
       if (!response.ok) throw Object.assign(new Error('Keeper request failed'), {
         code: typeof data?.code === 'string' ? data.code.slice(0, 100) : 'REQUEST_FAILED', status: response.status,
         ...(rejection ? { rejection } : {}),
         ...(preparation ? { preparation } : {}),
+        ...(earliestExpiry ? { earliest_expiry_at: earliestExpiry } : {}),
         retryAfter: retryAfterValue(data?.retry_after) ?? retryAfterValue(response.headers?.get?.('Retry-After'))
       });
       return data;
@@ -108,6 +116,16 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
       scopeId, method: 'POST', body: { question, consent: true }, signal
     }),
     evidence: ({ scopeId, reviewId, evidenceId, signal }) => request(`/reviews/${encodeURIComponent(reviewId)}/evidence/${encodeURIComponent(evidenceId)}`, { scopeId, signal }),
-    end: ({ scopeId, reviewId }) => request(`/reviews/${encodeURIComponent(reviewId)}`, { scopeId, method: 'DELETE', keepalive: true })
+    end: ({ scopeId, reviewId }) => request(`/reviews/${encodeURIComponent(reviewId)}`, { scopeId, method: 'DELETE', keepalive: true }),
+    weeklySummary: ({ signal } = {}) => request('/weekly/summary', { signal }),
+    weeklyScope: ({ scopeId, signal }) => request('/weekly/scope', { scopeId, signal }),
+    updateWeeklyScope: ({ scopeId, body, signal }) => request('/weekly/scope', { scopeId, method: 'PUT', body, signal }),
+    weeklyEnrichment: ({ scopeId, revisionId, signal }) => request(`/weekly/enrichments/${encodeURIComponent(revisionId)}`, { scopeId, signal }),
+    weeklyEnrichmentEvidence: ({ scopeId, revisionId, evidenceId, signal }) => request(`/weekly/enrichments/${encodeURIComponent(revisionId)}/evidence/${encodeURIComponent(evidenceId)}`, { scopeId, signal }),
+    retryWeeklyEnrichment: ({ scopeId, body, signal }) => request('/weekly/retry', { scopeId, method: 'POST', body, signal }),
+    saveReviewTurn: ({ scopeId, reviewId, turnIndex, signal }) => request(`/reviews/${encodeURIComponent(reviewId)}/save`, { scopeId, method: 'POST', body: { turn_index: turnIndex }, signal }),
+    listSavedReviews: ({ scopeId, signal }) => request('/saved-reviews', { scopeId, signal }),
+    readSavedReview: ({ scopeId, saveId, signal }) => request(`/saved-reviews/${encodeURIComponent(saveId)}`, { scopeId, signal }),
+    savedReviewEvidence: ({ scopeId, saveId, evidenceId, signal }) => request(`/saved-reviews/${encodeURIComponent(saveId)}/evidence/${encodeURIComponent(evidenceId)}`, { scopeId, signal })
   });
 }

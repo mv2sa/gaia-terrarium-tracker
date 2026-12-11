@@ -73,7 +73,11 @@ function createExperimentalFeaturesRouter(deps = {}) {
         }
         return res.json(await deps.withBuzzFlagMutation(req.body.enabled, save));
       }
-      if (req.body?.feature !== 'smart_plug_sync') return res.json(save());
+      if (req.body?.feature !== 'smart_plug_sync') {
+        const saved = save();
+        if (req.body?.feature === 'keeper_ai') deps.onKeeperAiFlagChanged?.(req.body.enabled === true);
+        return res.json(saved);
+      }
       if (!deps.authorizeSmartPlugOwner?.(req) || !deps.withSmartPlugFlagMutation) {
         return res.status(403).json({ error: 'Forbidden.', code: 'SMART_PLUG_SYNC_FORBIDDEN' });
       }

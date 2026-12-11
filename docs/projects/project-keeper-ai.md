@@ -4,12 +4,42 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: active
 availability: "partial"
 availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "KA-03 weekly reports compare the prior week and one and three months ago. Scheduled runs wait for active reports and use retained readings after sensors stop."
-next: "Qualify deterministic weekly reports on the target installation. Scheduled AI enrichment remains separately planned. Keep #1049 open for Owner acceptance."
-updated: "2026-12-03"
+current: "KA-03 weekly AI enrichment opt-in, scheduled notes consent, 12-slot saved on-demand reviews, and quiet failure badges implemented in source."
+next: "Complete visual review, exact full-gate merge for KA-03 enrichment, and later live provider qualification on target install. Keep #1049 open."
+updated: "2026-12-10"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Weekly AI enrichment, saved on-demand reviews, and quiet badges (2026-12-10)
+
+Remaining KA-03 source scope is implemented on top of the merged deterministic weekly baseline
+(`2cc9d9d`, PR #1172) without altering deterministic report calculation, `lib/authorization.js`,
+`lib/create-app.js`, or primary observation/sensor records. No live provider calls or deployment
+are performed during source delivery.
+
+- **Per-scope Owner opt-in and provider-bound standing consent:** Stored privately under
+  `NOTES_DIR/auth/keeper-ai-weekly-consent.json` (backup-excluded, restore-refused) with per-scope
+  `.consent-binding.json` tokens so deleted/recreated scopes cannot inherit consent. Default off for
+  all enclosures and reference zones; enabling authorizes the latest due week and future Saturdays.
+  Recipient changes pause scheduled sends until reconfirmed (including switch-back round trips).
+  Scheduled notes require separate per-scope Owner confirmation and are loaded in memory inside the
+  supervised projection worker using the saved week's exact exclusive cutoff.
+- **Shared turn engine, quota waiting, and manual retry:** Weekly enrichment shares the report
+  projection (extended with canonical typed four-window comparison facts), provider admission and
+  allowance coordinator, and five-part safety validation. Local pre-dispatch deferrals wait
+  automatically for capacity or next allowance day (including durable `countTokens` checkpoints for
+  `daily_limit = 1` on counted providers). Remote provider errors (including HTTP 429), rejections,
+  storage errors, and interrupted in-flight dispatches require explicit Owner or Keeper manual retry
+  under unchanged Owner standing consent.
+- **Saved on-demand reviews and quiet badges:** Explicit per-answer Save persists one validated
+  answer, its redacted question, provenance, and frozen cited evidence under
+  `<scopeId>/.keeper-reports/ai-review-*.json` (max 12 unexpired saves per scope, 12-week expiry
+  from generation, no early deletion, backup-excluded, atomic ENOSPC-isolated publication). Saved
+  reviews and weekly AI sidecars remain readable when AI is disabled, the provider key is deleted,
+  or `keeper_ai` is off. Successful runs complete silently; failures, allowance waits, and paused
+  consent appear as quiet text badges in Overview and Reports. Live provider usefulness remains a
+  separate Owner qualification step.
 
 ## Weekly report history and calendar comparisons (2026-12-02)
 

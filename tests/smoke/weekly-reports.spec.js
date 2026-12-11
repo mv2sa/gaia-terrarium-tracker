@@ -146,3 +146,223 @@ for (const width of [1280, 320]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [1280, 320]) {
+  test(`KA-03 weekly AI opt-in, notes confirmation, saved synthesis, saved reviews, and quiet badges at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+
+    const data = report(enclosure);
+    data.period = { ...data.period, startDate: periods[0].startDate, endDate: periods[0].endDate, instantIso: savedAt, finalDatePartial: false };
+    data.weekly = { saturday, periods };
+    data.markdown = '# Weekly enclosure report\n';
+    const encRevId = 'weekly-enclosure-' + saturday + '-' + Date.parse(savedAt);
+
+    let experimentOn = true;
+    let weeklyEnabled = false;
+    let weeklyNotes = false;
+    let weeklyRetried = false;
+    const savedReviewsList = [];
+    const policyUpdates = [];
+    const retryBodies = [];
+    const synthesisRecord = {
+      contract_version: 'keeper-weekly-enrichment-v1',
+      scope: { id: enclosure.id, kind: 'enclosure', name: enclosure.name },
+      revision_id: encRevId,
+      saturday,
+      report_saved_at: savedAt,
+      generated_at: '2026-07-11T05:05:00.000Z',
+      expires_at: '2026-10-03T05:00:00.000Z',
+      snapshot_id: 'snap-weekly-1',
+      question: 'Synthesize longitudinal patterns across the four weekly windows.',
+      notes_included: false,
+      manifest: { provider: 'google', scope_name: enclosure.name, period: data.period, model: { id: 'gemini-4-argon', name: 'Gemini 4 Argon' }, sections: ['Weekly Comparisons'], evidence_count: 1, record_count: 4, notes_included: false, snapshot_id: 'snap-weekly-1' },
+      response: {
+        answer: 'Canopy temperatures stayed higher than one month ago while three-month history remained unavailable.',
+        evidence_backed_findings: [{
+          title: 'Sustained warm shift vs one-month window',
+          detail: 'The recorded current mean exceeded the one-month comparison; physical probe continuity across windows is unverified.',
+          evidence_ids: ['ev_weekly_current_1_temp_c'],
+          review_order: 'Review first',
+          confidence: 'Medium'
+        }],
+        missing_limited_evidence: ['Three-month window history was unavailable.'],
+        manual_questions_checks: ['Inspect probe placement and hourly trend curves.'],
+        approved_source_views: ['ev_weekly_current_1_temp_c']
+      },
+      provenance: { provider: 'Google', model: 'gemini-4-argon', model_version: 'gemini-4-argon', execution: 'provider', generated_at: '2026-07-11T05:05:00.000Z', prompt_version: 'keeper-ai-turn-v6', schema_version: 'keeper-ai-response-v2', snapshot_id: 'snap-weekly-1' },
+      usage: { prompt_tokens: 310, output_tokens: 95, thinking_tokens: 15, total_tokens: 420 }
+    };
+
+    const savedReviewDetail = {
+      contract_version: 'keeper-saved-review-v1',
+      save_id: 'ai-review-1783746300000-11111111-1111-4111-8111-111111111111',
+      scope: { id: enclosure.id, kind: 'enclosure', name: enclosure.name },
+      question: 'Find meaningful patterns in this report.',
+      generated_at: '2026-07-11T05:05:00.000Z',
+      saved_at: '2026-07-11T05:06:00.000Z',
+      expires_at: '2026-10-03T05:05:00.000Z',
+      notes_included: false,
+      source: { kind: 'latest', saved_at: savedAt, snapshot_id: 'snap-1', review_id: 'rev-1', turn_index: 0 },
+      manifest: synthesisRecord.manifest,
+      provenance: synthesisRecord.provenance,
+      usage: synthesisRecord.usage,
+      response: synthesisRecord.response
+    };
+
+    await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort());
+    await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+    await page.route('**/api/**', async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (url.pathname === '/api/experimental-features') return json({ features: { keeper_ai: experimentOn, blue_whale: false } });
+      if (url.pathname === '/api/auth/status') return json({ enabled: true, authenticated: true, user: { id: 'owner-1', role: 'owner', username: 'owner-1', display_name: 'Owner' } });
+      if (url.pathname === '/api/demo/status') return json({ provisioned: false, terrariumId: enclosure.id });
+      if (url.pathname === '/api/terrariums') return json({ scope: 'real', default_terrarium: enclosure.id, terrariums: [enclosure, reference] });
+      if (url.pathname === '/api/config') return json({ temperatureUnit: 'c' });
+      if (url.pathname === '/api/onboarding-checklist') return json({ summary: { status: 'complete' }, items: [] });
+      if (url.pathname === '/api/overview') {
+        return json({ timezone: 'Etc/UTC', next_cursor: null, items: [{ terrarium: enclosure, sensors: { status: 'ok', source: 'live', checked_at: savedAt, probes: [] }, camera: { status: 'unavailable', freshness: 'unavailable', media: null }, targets: { status: 'ok', source: 'manual', values: {} } }] });
+      }
+      if (url.pathname === '/api/reports/latest') return json({ ...snapshot(data, 'latest-1'), saved_at: savedAt });
+      if (url.pathname === '/api/reports' && url.searchParams.get('archive') === 'weekly') {
+        const sc = url.searchParams.get('terrarium');
+        if (url.searchParams.has('revision')) return json({ ...snapshot(data, encRevId), saved_at: savedAt });
+        return json({ scope: { id: sc, kind: sc === reference.id ? 'reference' : 'enclosure' }, revisions: sc === enclosure.id ? [{ id: encRevId, saturday, saved_at: savedAt, startDate: periods[0].startDate, endDate: periods[0].endDate }] : [], failed_week: null });
+      }
+      if (url.pathname === '/api/keeper-ai/status') {
+        return json({ configured: true, enabled: true, validated: true, provider: 'google', model: 'gemini-4-argon', model_name: 'Gemini 4 Argon', daily_limit: 20, usage: { day: '2026-07-11', calls: 1, prompt_tokens: 100, output_tokens: 50, thinking_tokens: 10 }, limits: { input_tokens: 32000, output_tokens: 2000, followups: null, idle_minutes: 30, lifetime_minutes: 120 } });
+      }
+      if (url.pathname === '/api/keeper-ai/weekly/summary') {
+        return json({
+          scopes: {
+            [enclosure.id]: { scope_kind: 'enclosure', scope_name: enclosure.name, badge: 'waiting_allowance', status: 'waiting_daily_cap', saturday, revision_id: encRevId, code: null, rejection: null },
+            [reference.id]: { scope_kind: 'reference', scope_name: reference.name, badge: 'needs_review', status: 'failed_manual_retry', saturday, revision_id: id, code: 'GOOGLE_API_ERROR', rejection: null }
+          }
+        });
+      }
+      if (url.pathname === '/api/keeper-ai/weekly/scope') {
+        const sc = url.searchParams.get('terrarium');
+        if (req.method() === 'PUT') {
+          const body = req.postDataJSON();
+          policyUpdates.push(body);
+          if (typeof body.enabled === 'boolean') weeklyEnabled = body.enabled;
+          if (typeof body.include_notes === 'boolean') weeklyNotes = body.include_notes;
+        }
+        return json({
+          scope: { id: sc, kind: sc === reference.id ? 'reference' : 'enclosure', name: sc === reference.id ? reference.name : enclosure.name },
+          experimental_enabled: experimentOn,
+          active_provider: 'google',
+          active_provider_name: 'Google',
+          active_connection: null,
+          provider_config_epoch: 2,
+          provider_ready: true,
+          policy: { enabled: weeklyEnabled, effective_enabled: weeklyEnabled, needs_reconfirm: false, include_notes: weeklyNotes, effective_include_notes: weeklyEnabled && weeklyNotes, notes_needs_reconfirm: false, consented_provider: weeklyEnabled ? 'google' : null, consented_provider_name: weeklyEnabled ? 'Google' : null, consent_revision: 1, granted_at: savedAt, notes_consented_at: weeklyNotes ? savedAt : null, updated_at: savedAt, state: 'ok' },
+          job: weeklyEnabled ? (weeklyRetried
+            ? { status: 'completed', badge: null, revision_id: encRevId, saturday, notes_included: weeklyNotes, provider: 'google', model: 'gemini-4-argon', error_code: null, rejection: null, updated_at: savedAt }
+            : { status: 'failed_manual_retry', badge: 'needs_review', revision_id: encRevId, saturday, notes_included: weeklyNotes, provider: 'google', model: 'gemini-4-argon', error_code: 'GOOGLE_API_ERROR', rejection: null, updated_at: savedAt }) : null,
+          badge: weeklyEnabled && !weeklyRetried ? 'needs_review' : null,
+          enrichments: weeklyEnabled ? [{ revision_id: encRevId, saturday, report_saved_at: savedAt, generated_at: synthesisRecord.generated_at, expires_at: synthesisRecord.expires_at, provider: 'Google', model: 'gemini-4-argon', notes_included: weeklyNotes }] : []
+        });
+      }
+      if (url.pathname === '/api/keeper-ai/weekly/retry' && req.method() === 'POST') {
+        const body = req.postDataJSON();
+        retryBodies.push(body);
+        if (body?.consent !== true || !body?.revision_id || !Number.isSafeInteger(body?.expected_consent_revision)) {
+          return json({ code: 'CONSENT_REQUIRED' }, 400);
+        }
+        weeklyRetried = true;
+        return json({ status: 'completed', badge: null, job: { status: 'completed', badge: null, revision_id: encRevId, saturday, notes_included: weeklyNotes, provider: 'google', model: 'gemini-4-argon', error_code: null, rejection: null, updated_at: savedAt }, enrichment: synthesisRecord });
+      }
+      if (url.pathname.startsWith('/api/keeper-ai/weekly/enrichments/') && url.pathname.includes('/evidence/')) {
+        return json({ id: 'ev_weekly_current_1_temp_c', label: 'Current week Canopy temp_c', value: { mean: 23, sample_count: 24, coverage_pct: 80 }, section: 'Weekly Comparisons' });
+      }
+      if (url.pathname.startsWith('/api/keeper-ai/weekly/enrichments/')) return json(synthesisRecord);
+      if (url.pathname === '/api/keeper-ai/reviews/prepare') {
+        return json({ review_id: 'rev-1', manifest: synthesisRecord.manifest, expires_at: new Date(Date.now() + 1800000).toISOString(), limits: { input_tokens: 32000, output_tokens: 2000, followups: null, idle_minutes: 30, lifetime_minutes: 120 } });
+      }
+      if (url.pathname === '/api/keeper-ai/reviews/rev-1/turn') {
+        return json({ review_id: 'rev-1', snapshot_id: 'snap-weekly-1', turn_index: 0, response: synthesisRecord.response, provenance: synthesisRecord.provenance, usage: synthesisRecord.usage, remaining_followups: null });
+      }
+      if (url.pathname === '/api/keeper-ai/reviews/rev-1/save') {
+        if (!savedReviewsList.length) savedReviewsList.push({ save_id: savedReviewDetail.save_id, question: savedReviewDetail.question, answer_preview: savedReviewDetail.response.answer, generated_at: savedReviewDetail.generated_at, saved_at: savedReviewDetail.saved_at, expires_at: savedReviewDetail.expires_at, notes_included: false, provider: 'Google', model: 'gemini-4-argon', execution: 'provider', source: savedReviewDetail.source });
+        return json({ saved: true, already_saved: false, save_id: savedReviewDetail.save_id, saved_at: savedReviewDetail.saved_at, generated_at: savedReviewDetail.generated_at, expires_at: savedReviewDetail.expires_at, count: 1, max_saved: 12 });
+      }
+      if (url.pathname === '/api/keeper-ai/saved-reviews') {
+        return json({ scope: { id: enclosure.id, kind: 'enclosure', name: enclosure.name }, max_saved: 12, count: savedReviewsList.length, earliest_expiry_at: savedReviewsList.length ? savedReviewDetail.expires_at : null, reviews: savedReviewsList });
+      }
+      if (url.pathname.startsWith('/api/keeper-ai/saved-reviews/') && url.pathname.includes('/evidence/')) {
+        return json({ id: 'ev_weekly_current_1_temp_c', label: 'Current week Canopy temp_c', value: { mean: 23, sample_count: 24, coverage_pct: 80 }, section: 'Weekly Comparisons' });
+      }
+      if (url.pathname.startsWith('/api/keeper-ai/saved-reviews/')) return json(savedReviewDetail);
+      return json({});
+    });
+
+    // 1. Overview shows quiet enclosure and reference-zone weekly badges with zero overflow.
+    await page.goto('/?tab=tab-overview&terrarium=' + enclosure.id);
+    if (width === 320) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await expect(page.locator('#overview-grid .weekly-ai-badge')).toContainText('Weekly AI waiting for allowance.');
+    await expect(page.locator('#overview-weekly-reference-badges')).toBeVisible();
+    await expect(page.locator('#overview-weekly-reference-badges')).toContainText('Weekly AI needs review.');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // 2. Reports -> Weekly reports: Owner confirms weekly AI opt-in, confirms separate notes, views synthesis + inspects fact.
+    await page.goto('/?tab=tab-reports&terrarium=' + enclosure.id);
+    if (width === 320) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await expect(page.locator('#reports-weekly-badge')).toBeVisible();
+    await page.locator('#reports-weekly-history > summary').click();
+    await expect(page.locator('#reports-weekly-ai-panel')).toBeVisible();
+    await page.locator('#reports-weekly-ai-enabled').click();
+    await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#reports-weekly-ai-enabled')).toBeChecked();
+    expect(policyUpdates[0]).toEqual({
+      enabled: true, confirm_enrichment: true,
+      expected_provider: 'google', expected_connection: null, expected_consent_revision: 1,
+      expected_scope_kind: 'enclosure', expected_provider_config_epoch: 2
+    });
+    await page.locator('#reports-weekly-ai-notes').click();
+    await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#reports-weekly-ai-notes')).toBeChecked();
+    expect(policyUpdates[1]).toEqual({
+      include_notes: true, confirm_notes: true,
+      expected_provider: 'google', expected_connection: null, expected_consent_revision: 1,
+      expected_scope_kind: 'enclosure', expected_provider_config_epoch: 2
+    });
+    // Manual retry from browser sends exact { consent: true, revision_id, expected_consent_revision } payload.
+    await expect(page.locator('#reports-weekly-ai-retry')).toBeVisible();
+    await page.locator('#reports-weekly-ai-retry').click();
+    await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#reports-weekly-ai-retry')).toBeHidden();
+    expect(retryBodies[0]).toEqual({ consent: true, revision_id: encRevId, expected_consent_revision: 1 });
+    await expect(page.locator('#reports-weekly-ai-result')).toContainText('Sustained warm shift vs one-month window');
+    await page.locator('#reports-weekly-ai-result summary').first().click();
+    await page.locator('#reports-weekly-ai-result [data-keeper-evidence]').first().click();
+    await expect(page.locator('#reports-weekly-ai-result .keeper-fact').first()).toContainText('Current week Canopy temp_c');
+
+    // 3. Explicit Save answer on live review keeps conversation open and populates Saved AI reviews (no delete button).
+    await expect(page.locator('#keeper-prepare-form')).toBeVisible();
+    await page.locator('#keeper-prepare').click();
+    await expect(page.locator('#keeper-manifest')).toBeVisible();
+    await page.locator('#keeper-send-consent').check();
+    await page.locator('#keeper-generate').click();
+    await expect(page.locator('[data-keeper-save-turn="0"]')).toBeVisible();
+    await page.locator('[data-keeper-save-turn="0"]').click();
+    await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('[data-keeper-save-turn="0"]')).toHaveText('Saved');
+    await expect(page.locator('#keeper-conversation')).toBeVisible();
+
+    await page.locator('#reports-saved-reviews > summary').click();
+    await expect(page.locator('#reports-saved-reviews-list')).toContainText('Find meaningful patterns in this report.');
+    await expect(page.locator('#reports-saved-reviews-detail')).toContainText('Sustained warm shift vs one-month window');
+    await expect(page.locator('#reports-saved-reviews [data-delete], #reports-saved-reviews button:has-text("Delete")')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}

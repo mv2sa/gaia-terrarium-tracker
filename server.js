@@ -526,6 +526,7 @@ if (require.main === module) {
       routeWiring.startSmartPlugSync();
       routeWiring.startBuzz();
       routeWiring.weeklyReports.startSchedule(cron, runtimeLifecycle);
+      routeWiring.keeperAiService?.startWeeklySchedule?.(runtimeLifecycle);
       routeWiring.backupScheduler?.startSchedule(cron, runtimeLifecycle);
     }
     const listener = runtimeProcess.listen(app, listenTarget, () =>

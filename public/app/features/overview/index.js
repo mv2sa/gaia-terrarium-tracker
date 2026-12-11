@@ -113,6 +113,15 @@ export function bindOverview(ctx) {
     if (summaryRetry) retryOverviewSummary(ctx, summaryRetry);
     if (event.target.closest('[data-overview-refresh], [data-overview-source-retry]')) loadOverview(ctx);
     if (event.target.closest('[data-overview-more]')) loadOverview(ctx, { append: true });
+    const weeklyLink = event.target.closest('[data-overview-weekly-reports]');
+    if (weeklyLink && !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      if (await ctx.actions.openReports?.(ctx.state.activeTerrarium) === true) {
+        const weeklyPanel = ctx.deps.document.getElementById('reports-weekly-history');
+        if (weeklyPanel) { weeklyPanel.open = true; weeklyPanel.querySelector('summary')?.focus(); }
+      }
+      return;
+    }
     const link = event.target.closest('[data-scoped-view]');
     if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -219,6 +228,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     // refresh cannot leave a detached <img> polling or flash the saved snapshot over a live frame.
     syncLiveCameraCards(ctx);
     restoreOverviewCards(root, retained);
+    ctx.deps.applyOverviewWeeklyBadges?.(root);
     // Monitor mode: start any newly rendered eligible tiles (e.g. after Load more).
     scheduleMonitorFromGrid(ctx);
     view.cursor = data.next_cursor || null;

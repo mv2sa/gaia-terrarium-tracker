@@ -11,7 +11,15 @@ const SAFE_CODES = new Set([...Object.values(ERROR_CODES), ...Object.values(CARE
   'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
   'STATE_WRITE_FAILED', 'STATE_MIGRATION_PENDING', 'STATE_OFFLINE_LOCKED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
   'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'HOSTED_PROVIDER_API_ERROR', 'RESPONSE_TOO_LARGE',
-  'RESIDENT_NOT_FOUND', 'CARE_PROFILE_NOT_FOUND', 'CARE_PROFILE_EXISTS', 'CARE_TARGET_SELECTION_REQUIRED']);
+  'RESIDENT_NOT_FOUND', 'CARE_PROFILE_NOT_FOUND', 'CARE_PROFILE_EXISTS', 'CARE_TARGET_SELECTION_REQUIRED',
+  'CONSENT_INVALID', 'CONSENT_STALE', 'NOTES_CONSENT_REQUIRED', 'WEEKLY_AI_OPT_IN_REQUIRED', 'RETRY_NOT_ALLOWED',
+  'WEEKLY_AUTHORITY_CHANGED_IN_FLIGHT', 'TURN_NOT_FOUND',
+  'SAVED_REVIEW_LIMIT_REACHED', 'SAVED_REVIEW_INVALID', 'SAVED_REVIEW_NOT_FOUND', 'SAVED_REVIEW_CORRUPT',
+  'WEEKLY_ENRICHMENT_NOT_FOUND', 'WEEKLY_ENRICHMENT_CORRUPT', 'WEEKLY_JOB_CORRUPT', 'WEEKLY_ENRICHMENT_FAILED',
+  'ARTIFACT_SCOPE_INVALID', 'ARTIFACT_LOCK_BUSY', 'ARTIFACT_PATH_UNSAFE', 'ARTIFACT_TOO_LARGE',
+  'ARTIFACT_CORRUPT', 'ARTIFACT_EXISTS', 'ARTIFACT_CONFLICT', 'ARTIFACT_DISK_FULL', 'ARTIFACT_SAVE_FAILED',
+  'ARTIFACT_SAVE_UNCERTAIN', 'REPORT_WEEKLY_INVALID', 'REPORT_WEEKLY_ABSENT', 'REPORT_SCOPE_UNAVAILABLE',
+  'REPORT_RESTORE_BLOCKED', 'REPORT_LATEST_UNAVAILABLE', 'REPORT_GENERATION_BUSY', 'REPORT_GENERATION_IN_PROGRESS']);
 
 function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   const router = createRouter();
@@ -33,9 +41,12 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
         const auth = isAuthError(code, status);
         const rejection = !auth ? serializeRejection(error) : null;
         const preparation = serializePreparation(error, status, code);
+        const earliestExpiry = typeof error.earliest_expiry_at === 'string' && Number.isFinite(Date.parse(error.earliest_expiry_at))
+          ? error.earliest_expiry_at : null;
         if (!res.destroyed) return res.status(status).json({ code, message: 'Keeper AI could not complete this request. Review the displayed status before trying again.',
           ...(rejection ? { rejection } : {}),
           ...(preparation ? { preparation } : {}),
+          ...(earliestExpiry ? { earliest_expiry_at: earliestExpiry } : {}),
           ...(Number.isSafeInteger(error.retryAfter) && error.retryAfter >= 0 ? { retry_after: error.retryAfter } : {}) });
       } finally { res.removeListener('close', close); }
     };
@@ -53,8 +64,18 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   router.post('/api/keeper-ai/care/compare', handler('compareCare'));
   router.post('/api/keeper-ai/reviews/prepare', handler('prepareReview', req => ({ query: req.query })));
   router.post('/api/keeper-ai/reviews/:id/turn', handler('turnReview', req => ({ reviewId: req.params.id })));
+  router.post('/api/keeper-ai/reviews/:id/save', handler('saveReviewTurn', req => ({ reviewId: req.params.id })));
   router.get('/api/keeper-ai/reviews/:id/evidence/:evidenceId', handler('getEvidence', req => ({ reviewId: req.params.id, evidenceId: req.params.evidenceId })));
   router.delete('/api/keeper-ai/reviews/:id', handler('deleteReview', req => ({ reviewId: req.params.id })));
+  router.get('/api/keeper-ai/weekly/summary', handler('getWeeklySummary'));
+  router.get('/api/keeper-ai/weekly/scope', handler('getWeeklyScope'));
+  router.put('/api/keeper-ai/weekly/scope', handler('updateWeeklyScope'));
+  router.get('/api/keeper-ai/weekly/enrichments/:revisionId', handler('readWeeklyEnrichment', req => ({ revisionId: req.params.revisionId })));
+  router.get('/api/keeper-ai/weekly/enrichments/:revisionId/evidence/:evidenceId', handler('readWeeklyEnrichmentEvidence', req => ({ revisionId: req.params.revisionId, evidenceId: req.params.evidenceId })));
+  router.post('/api/keeper-ai/weekly/retry', handler('retryWeeklyEnrichment'));
+  router.get('/api/keeper-ai/saved-reviews', handler('listSavedReviews'));
+  router.get('/api/keeper-ai/saved-reviews/:saveId', handler('readSavedReview', req => ({ saveId: req.params.saveId })));
+  router.get('/api/keeper-ai/saved-reviews/:saveId/evidence/:evidenceId', handler('readSavedReviewEvidence', req => ({ saveId: req.params.saveId, evidenceId: req.params.evidenceId })));
   return router;
 }
 
