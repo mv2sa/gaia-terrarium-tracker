@@ -25,6 +25,8 @@ let protectedRestoreFeaturePromise;
 let protectedRestoreFeature;
 let mediaMergeFeaturePromise;
 let mediaMergeView;
+let backupHealthFeaturePromise;
+let backupHealth;
 function loadProtectedRestoreFeature() {
   protectedRestoreFeaturePromise ||= import('./protected-restore.js').then(feature => {
     protectedRestoreFeature = feature;
@@ -35,6 +37,10 @@ function loadProtectedRestoreFeature() {
 function loadMediaMergeFeature() {
   mediaMergeFeaturePromise ||= import('./media-merge-view.js');
   return mediaMergeFeaturePromise;
+}
+function loadBackupHealthFeature() {
+  backupHealthFeaturePromise ||= import('./health-dashboard.js');
+  return backupHealthFeaturePromise;
 }
 
 function retryProtectedRestoreRecovery(current, signal, context = activeCtx) {
@@ -132,6 +138,7 @@ export function syncExperimentalBackupAvailability(enabled = experimentalAllowed
   }
   backupKeyWorkflow?.sync();
   backupDestinations?.sync();
+  backupHealth?.sync();
   selectiveExport?.sync();
   stagedRestore?.sync();
 }
@@ -209,11 +216,13 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   stagedRestore?.reset();
   backupKeyWorkflow?.reset();
   backupDestinations?.reset();
+  backupHealth?.reset();
   mediaMergeView?.reset();
   selectiveExport?.sync();
   stagedRestore?.sync();
   backupKeyWorkflow?.sync();
   backupDestinations?.sync();
+  backupHealth?.sync();
   if (!active && availabilityKnown) void stagedRestore?.recover();
   // Owner-only change-review validation (issue #388) must never fetch or display live replay
   // state in Demo Mode. Entering Demo: its own availability check hides/resets the card, stops
@@ -733,6 +742,7 @@ export async function applyRestoreArchive() {
 async function refreshAfterStagedRestore(data) {
   showRestoreAuditActions(data.restore_audit);
   selectiveExport?.reset();
+  backupHealth?.reset();
   await fetchTerrariums();
   setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
   applyTerrariumSettings();
@@ -742,6 +752,7 @@ async function refreshAfterStagedRestore(data) {
   if (getActiveTabId() === 'tab-trends') loadTrends();
   await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
   selectiveExport?.sync();
+  backupHealth?.sync();
 }
 
 function setupSelectiveBackupControls(signal) {
@@ -752,7 +763,7 @@ function setupSelectiveBackupControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
+      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
     });
     backupKeyWorkflow?.bind({ signal });
   } else {
@@ -815,6 +826,24 @@ function setupSelectiveBackupControls(signal) {
     stagedRestore.sync();
   }
   selectiveExport.bind({ signal });
+  const healthRoot = doc()?.getElementById('backup-health');
+  if (healthRoot) {
+    void loadBackupHealthFeature().then(feature => {
+      if (signal?.aborted || activeCtx !== ctx) return;
+      const controller = feature.createBackupHealthController(ctx, {
+        document: doc(),
+        window: ctx.deps.window || window,
+        fetch: (...args) => fetch(...args),
+        currentRole: experimentalRole,
+        isExperimentalEnabled: () => experimentalAllowed(),
+        getKeyStatusSnapshot: () => backupKeyWorkflow?.getStatusSnapshot?.() || null
+      });
+      if (!controller) return;
+      backupHealth = controller;
+      controller.bind({ signal });
+      signal?.addEventListener('abort', () => { if (backupHealth === controller) backupHealth = null; }, { once: true });
+    });
+  }
   const mediaMergeRoot = doc()?.getElementById('backup-media-merge');
   if (mediaMergeRoot) {
     void loadMediaMergeFeature().then(feature => {
@@ -852,7 +881,7 @@ function setupStagedRestoreRecoveryControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); }
+      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
     });
     backupKeyWorkflow?.bind({ signal });
   }

@@ -424,6 +424,139 @@
         </div>
       </details>
     </section>
+    <section class="style-guide-section glass-card backup-health-guide" aria-label="Backup health and storage" data-style-guide-backup-health="showcase">
+      <h2>Backup health &amp; storage</h2>
+      <p class="section-desc">Synthetic example only. Owner-only telemetry keeping source logical bytes, archive bytes, and hardlink-deduplicated camera repository size clearly separate.</p>
+      <div class="backup-health" data-style-guide-backup-health-panel="ready">
+        <div class="backup-health-heading">
+          <div>
+            <p class="backup-health-eyebrow">Installation-wide · Owner only</p>
+            <h4><span class="icon ph ph-stack" aria-hidden="true"></span> Backup health &amp; storage <span class="experimental-badge">Experimental</span></h4>
+          </div>
+          <button type="button" class="btn secondary small">Refresh health &amp; storage</button>
+        </div>
+        <div class="backup-health-status-row">
+          <p class="backup-health-status" data-tone="info" role="status">Snapshot updated 2026-12-10 06:45:00 UTC.</p>
+        </div>
+        <div class="backup-health-content">
+          <div class="backup-health-summary-grid">
+            <article class="backup-health-card">
+              <div class="backup-health-card-head"><h5>Last verified scheduled cycle</h5><span class="setup-check-badge ok">Verified</span></div>
+              <p class="backup-health-hero-metric">3h 15m ago</p>
+              <p class="backup-health-submetric">Cutoff: 2026-12-10 03:30:00 UTC · Day 2026-12-10</p>
+              <p class="backup-health-submetric">Completed: 2026-12-10 03:33:10 UTC</p>
+              <div class="backup-health-chip-row">
+                <span class="backup-health-chip">Plain archive · unencrypted</span>
+                <span class="backup-health-chip">Independence unverified</span>
+                <span class="backup-health-chip">App archive: 42.6 MiB</span>
+                <span class="backup-health-chip">Camera point: 3.4 GiB</span>
+              </div>
+              <p class="backup-health-note">Actual cycle age shown for information only. Recorded publication checks do not prove a full historical-media readback scrub.</p>
+              <details class="backup-health-details" data-health-disclosure="cycle-details">
+                <summary>Cycle details &amp; coverage disclosures</summary>
+                <dl class="backup-health-facts">
+                  <div><dt>Completed</dt><dd>2026-12-10 03:33:10 UTC</dd></div>
+                  <div><dt>App &amp; sensor cutoff</dt><dd>2026-12-10 03:30:00 UTC</dd></div>
+                  <div><dt>Camera media cutoff</dt><dd>2026-12-10 03:32:14 UTC</dd></div>
+                  <div><dt>Track skew</dt><dd>134s</dd></div>
+                  <div><dt>Destination</dt><dd><code>canopy-reserve</code></dd></div>
+                  <div><dt>Encryption</dt><dd>Plain archive · unencrypted</dd></div>
+                  <div><dt>Fault-domain independence</dt><dd>Unverified · readback receipts do not prove independent hardware or site.</dd></div>
+                  <div><dt>Excluded specialized authorities</dt><dd>Protected archived-resident profiles, Keeper continuity remain separate export scopes outside scheduled backups.</dd></div>
+                </dl>
+              </details>
+            </article>
+            <article class="backup-health-card">
+              <div class="backup-health-card-head"><h5>Daily schedule</h5><span class="setup-check-badge ok">Ready</span></div>
+              <p class="backup-health-hero-metric">Daily at 03:30 (UTC)</p>
+              <p class="backup-health-submetric">Next civil run day: 2026-12-11</p>
+              <ul class="backup-health-meta-list">
+                <li>Encryption mode: Plain archive (unencrypted). Protected archived-resident profiles, Keeper continuity remain separate export scopes outside scheduled backups.</li>
+              </ul>
+            </article>
+          </div>
+          <section class="backup-health-panel" aria-label="Source storage breakdown">
+            <div class="backup-health-panel-head">
+              <div class="backup-health-panel-title"><h5>Source storage breakdown</h5><span class="backup-health-unit-chip">Source logical bytes</span></div>
+              <div class="backup-health-badge-group"><span class="setup-check-badge ok">Complete</span></div>
+            </div>
+            <p class="backup-health-submetric">Measured source logical total: 3.8 GiB · 2 enclosures · Measured 2026-12-10 06:45:00 UTC</p>
+            <p class="backup-health-note">Source logical bytes count uncompressed live files. They differ from compressed archive bytes and hardlink-deduplicated camera repository allocated bytes.</p>
+            <div class="backup-health-storage-list">
+              <div class="backup-health-storage-row">
+                <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Raw camera media</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">3.4 GiB</span><span class="backup-health-count">4,210 files</span></div></div>
+                <progress class="backup-health-bar" max="100" value="89" aria-label="Raw camera media share of measured source logical bytes"></progress>
+              </div>
+              <div class="backup-health-storage-row">
+                <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Keeper uploads</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">312 MiB</span><span class="backup-health-count">186 files</span></div></div>
+                <progress class="backup-health-bar" max="100" value="8" aria-label="Keeper uploads share of measured source logical bytes"></progress>
+              </div>
+              <div class="backup-health-storage-row">
+                <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Sensor history cache</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">64.2 MiB</span><span class="backup-health-count">28 files</span></div></div>
+                <progress class="backup-health-bar" max="100" value="2" aria-label="Sensor history cache share of measured source logical bytes"></progress>
+              </div>
+              <div class="backup-health-storage-row">
+                <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Database files</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">24.8 MiB</span><span class="backup-health-count">4 files</span></div></div>
+                <progress class="backup-health-bar" max="100" value="1" aria-label="Database files share of measured source logical bytes"></progress>
+                <details class="backup-health-subdetails"><summary>Database files breakdown (2)</summary><ul class="backup-health-sub-list"><li class="backup-health-sub-item"><span>Primary database</span><span class="backup-health-bytes">21.4 MiB · 1 file</span></li><li class="backup-health-sub-item"><span>Write-ahead log</span><span class="backup-health-bytes">3.4 MiB · 3 files</span></li></ul></details>
+              </div>
+              <div class="backup-health-storage-row">
+                <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Care notes &amp; records</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">12.4 MiB</span><span class="backup-health-count">42 files</span></div></div>
+                <progress class="backup-health-bar" max="100" value="1" aria-label="Care notes and records share of measured source logical bytes"></progress>
+                <details class="backup-health-subdetails"><summary>Care notes &amp; records breakdown (2)</summary><ul class="backup-health-sub-list"><li class="backup-health-sub-item"><span>Observations</span><span class="backup-health-bytes">10.8 MiB · 36 files</span></li><li class="backup-health-sub-item"><span>Resident notes</span><span class="backup-health-bytes">1.6 MiB · 6 files</span></li></ul></details>
+              </div>
+            </div>
+          </section>
+          <section class="backup-health-panel" aria-label="Filesystem headroom">
+            <div class="backup-health-panel-head">
+              <div class="backup-health-panel-title"><h5>Filesystem headroom</h5><span class="backup-health-unit-chip">Point-in-time check</span></div>
+            </div>
+            <p class="backup-health-note">Free space is reported per filesystem pool and never summed across separate pools. Available space is a point-in-time check.</p>
+            <div class="backup-health-pool-grid">
+              <article class="backup-health-pool-card">
+                <div class="backup-health-pool-head"><strong>Primary data pool</strong><div class="backup-health-badge-group"><span class="setup-check-badge ok">Verified device</span><span class="setup-check-badge ok">Available</span></div></div>
+                <p class="backup-health-pool-available">48.2 GiB available</p>
+                <div class="backup-health-chip-row"><span class="backup-health-chip">App data</span><span class="backup-health-chip">Camera media</span></div>
+              </article>
+              <article class="backup-health-pool-card">
+                <div class="backup-health-pool-head"><strong>Backup reserve pool</strong><div class="backup-health-badge-group"><span class="setup-check-badge ok">Verified device</span><span class="setup-check-badge ok">Available</span></div></div>
+                <p class="backup-health-pool-available">412.6 GiB available</p>
+                <div class="backup-health-chip-row"><span class="backup-health-chip">Backup destination</span><span class="backup-health-chip">Camera repository</span></div>
+              </article>
+            </div>
+          </section>
+          <section class="backup-health-panel" aria-label="Raw camera repository">
+            <div class="backup-health-panel-head">
+              <div class="backup-health-panel-title"><h5>Raw camera repository</h5><span class="setup-check-badge ok">Verified points</span></div>
+              <button type="button" class="btn secondary small">Check camera repository</button>
+            </div>
+            <p class="backup-health-note">Counts as camera media only, not a complete application, sensor, and media recovery point. Hardlink-deduplicated allocated bytes differ from per-point logical bytes and source logical bytes.</p>
+            <div class="backup-health-camera-observed">
+              <dl class="backup-health-facts">
+                <div><dt>Verified camera points</dt><dd>14 points</dd></div>
+                <div><dt>Latest point age</dt><dd>3h 12m ago</dd></div>
+                <div><dt>Last checked</dt><dd>2026-12-10 06:45:00 UTC</dd></div>
+                <div><dt>Latest point logical size</dt><dd>3.4 GiB</dd></div>
+                <div><dt>Hardlink-deduplicated allocated size</dt><dd>11.8 GiB</dd></div>
+                <div><dt>Unique stored files (inodes)</dt><dd>18,420</dd></div>
+                <div><dt>Repository findings</dt><dd>0 corrupt · 0 incomplete · 0 pending</dd></div>
+              </dl>
+              <p class="backup-health-row-note">Recorded publication metadata is checked here; this does not prove a full historical-media readback scrub.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+      <details class="backup-health-state-guide" data-style-guide-backup-health="states">
+        <summary>See degraded, disabled, and alert states</summary>
+        <div class="backup-health-state-grid" role="list">
+          <div class="setup-check-row" role="listitem"><div><strong>Disabled schedule</strong><p>Scheduled backup history is not inspected while scheduling is disabled. Manual backup and restore remain available.</p></div><span class="setup-check-badge info">Disabled</span></div>
+          <div class="setup-check-row" role="listitem"><div><strong>Missed or failed run retaining prior point</strong><p>The latest scheduled attempt failed; the earlier verified cycle stays recorded while catch-up or retry is pending.</p></div><span class="setup-check-badge error">Failed</span></div>
+          <div class="setup-check-row" role="listitem"><div><strong>Partial storage &amp; unavailable headroom</strong><p>Directory scanning omitted entries or a pool returned unavailable headroom; pools are never summed.</p></div><span class="setup-check-badge warning">Partial</span></div>
+          <div class="setup-check-row" role="listitem"><div><strong>Managed key recovery required</strong><p>A durable managed key operation needs review below; this dashboard cannot clear holds.</p></div><span class="setup-check-badge error">Action needed</span></div>
+          <div class="setup-check-row" role="listitem"><div><strong>Camera attention &amp; older evidence</strong><p>Corrupt or incomplete points surface clearly, and a failed recheck preserves the previous check labeled as older evidence.</p></div><span class="setup-check-badge warning">Older evidence</span></div>
+        </div>
+      </details>
+    </section>
     <section class="style-guide-section glass-card" aria-label="Account Management and Passkeys"><h2>Account Management and Passkeys</h2><p class="section-desc">Owner-only account controls use a focused review. Owner changes require fresh authentication and preserve at least one active Owner. Passkeys remain unavailable until explicitly enabled by the installation.</p><div class="settings-actions settings-actions-wrap"><button type="button" class="btn secondary">Manage account</button><button type="button" class="btn secondary" disabled>Enroll passkey</button></div><div class="sensor-fault-banner"><strong>Could not load accounts</strong><span>No account changes were made.</span><button type="button" class="btn secondary small">Retry</button></div></section>
     <section class="style-guide-section glass-card" aria-label="Demo Mode launcher and ribbon"><h2>Demo Mode launcher and ribbon</h2><p class="section-desc">An isolated synthetic workspace. Never mix real and demo records.</p><div class="demo-mode-ribbon"><span><span class="icon ph ph-flask" aria-hidden="true"></span> Arcadia Demo — synthetic data. Edits persist until reset.</span><div class="demo-mode-ribbon-actions"><button type="button" class="btn secondary small">Reset Demo</button><button type="button" class="btn secondary small">Exit Demo</button></div></div><button type="button" class="btn secondary"><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button></section>
     <section class="style-guide-section glass-card" aria-label="First-run checklist"><h2>First-run checklist</h2><div class="onboarding-checklist-item warning"><div><strong>Configure a sensor source</strong><p>Sensors are enabled but no source is configured.</p></div><span class="setup-check-badge warning">Needs review</span></div></section>

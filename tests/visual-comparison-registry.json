@@ -186,6 +186,12 @@
     "surface": "style-guide"
   },
   {
+    "caseId": "visual:style-guide:backup-health",
+    "specFile": "tests/visual/backup-health.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
     "caseId": "visual:style-guide:keeper-care",
     "specFile": "tests/visual/keeper-ai-care-profiles.spec.js",
     "commandId": "test-visual",

@@ -30,7 +30,8 @@ const CATEGORY_LABELS = Object.freeze({
 // `sensor_authority` category as selectable on this specific deployment. An unset/false value
 // keeps the previous v2-pr-a behavior exactly.
 function getBackupExportOptions(registry = {}, options = {}) {
-  const registeredTerrariums = Array.isArray(registry.terrariums) ? registry.terrariums : [];
+  const safeRegistry = registry && typeof registry === 'object' ? registry : {};
+  const registeredTerrariums = Array.isArray(safeRegistry.terrariums) ? safeRegistry.terrariums : [];
   const terrariums = registeredTerrariums
     .filter(t => t && typeof t.id === 'string' && t.id.trim())
     .map(t => ({
@@ -59,7 +60,9 @@ function getBackupExportOptions(registry = {}, options = {}) {
   });
 
   let capacity;
-  if (typeof options.exportStagingDir === 'string' && options.exportStagingDir.trim()) {
+  if (options.admittedCapacity) {
+    capacity = options.admittedCapacity;
+  } else if (typeof options.exportStagingDir === 'string' && options.exportStagingDir.trim()) {
     const probe = probePathCapacity(options.exportStagingDir, {
       fs: options.fs,
       clock: options.clock,
@@ -105,7 +108,119 @@ function getBackupExportOptions(registry = {}, options = {}) {
   };
 }
 
+function parseBackupExportOptionsQuery(query = {}) {
+  const health = query.include_health;
+  const camera = query.include_camera_status;
+  if ((health !== undefined && health !== '1') ||
+      (camera !== undefined && camera !== '1') ||
+      (camera === '1' && health !== '1')) {
+    return { ok: false, status: 400, code: 'BACKUP_HEALTH_QUERY_INVALID', error: 'Invalid backup health query parameter.' };
+  }
+  return { ok: true, includeHealth: health === '1', includeCameraStatus: camera === '1' };
+}
+
+function deriveOptInStagingCapacity(storage, clock, effectiveUid) {
+  const checkedAt = storage?.measured_at || clock();
+  const pool = Array.isArray(storage?.pools)
+    ? storage.pools.find(item => Array.isArray(item.roles) && item.roles.includes('export_staging'))
+    : null;
+  if (!pool || pool.available_bytes === null || pool.status === 'unavailable' || pool.status === 'divergent') {
+    return {
+      status: 'unknown',
+      available_bytes: null,
+      identity: pool?.process_identity || resolveProcessIdentity(effectiveUid),
+      target_state: 'unsupported',
+      provisional: false,
+      destination_ready: false,
+      checked_at: checkedAt,
+      demand: estimateSelectionDemand(null),
+      reason: pool?.reason || 'Export staging headroom is unavailable'
+    };
+  }
+  return {
+    status: 'advisory',
+    available_bytes: pool.available_bytes,
+    identity: pool.process_identity || resolveProcessIdentity(effectiveUid),
+    target_state: pool.provisional ? 'missing_target' : 'ready',
+    provisional: Boolean(pool.provisional),
+    destination_ready: !pool.provisional,
+    checked_at: checkedAt,
+    demand: estimateSelectionDemand(null),
+    ...(pool.reason ? { reason: pool.reason } : {})
+  };
+}
+
+function createBackupExportOptionsHandler({
+  loadRegistry,
+  sensorAuthorityAvailable,
+  exportStagingDir,
+  fs,
+  dateFactory,
+  effectiveUid,
+  backupHealth,
+  authorizeBackupHealth
+}) {
+  return async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      const parsed = parseBackupExportOptionsQuery(req.query);
+      if (!parsed.ok) {
+        return res.status(parsed.status).json({ error: parsed.error, code: parsed.code });
+      }
+      if (parsed.includeHealth) {
+        if (typeof authorizeBackupHealth !== 'function') {
+          return res.status(403).json({ error: 'Owner authorization is required.', code: 'OWNER_AUTHORITY_REQUIRED' });
+        }
+        const decision = await authorizeBackupHealth(req);
+        if (!decision || decision.ok !== true) {
+          return res.status(decision?.status || 403).json({
+            error: decision?.error || 'Owner authorization is required.', code: decision?.code || 'OWNER_AUTHORITY_REQUIRED'
+          });
+        }
+        if (!backupHealth || (typeof backupHealth.getHealth !== 'function' &&
+            typeof backupHealth.getHealthWithRegistry !== 'function')) {
+          return res.status(503).json({ error: 'Backup health inspection is unavailable.', code: 'BACKUP_HEALTH_UNAVAILABLE' });
+        }
+      }
+      const exportOptions = {
+        sensor_authority_available: sensorAuthorityAvailable,
+        exportStagingDir,
+        fs,
+        clock: () => dateFactory().toISOString(),
+        ...(effectiveUid ? { effectiveUid } : {})
+      };
+      if (!parsed.includeHealth) {
+        return res.json(getBackupExportOptions(loadRegistry(), exportOptions));
+      }
+      const controller = new AbortController();
+      const onClose = () => { if (!res.writableEnded) controller.abort(); };
+      res.on?.('close', onClose);
+      try {
+        const request = {
+          includeCameraStatus: parsed.includeCameraStatus,
+          signal: controller.signal
+        };
+        const result = typeof backupHealth.getHealthWithRegistry === 'function'
+          ? await backupHealth.getHealthWithRegistry(request)
+          : { health: await backupHealth.getHealth(request), registry: null };
+        if (res.headersSent) return undefined;
+        const admittedCapacity = deriveOptInStagingCapacity(result.health?.storage, exportOptions.clock, effectiveUid);
+        return res.json({
+          ...getBackupExportOptions(result.registry || {}, { ...exportOptions, admittedCapacity }),
+          health: result.health
+        });
+      } finally {
+        res.off?.('close', onClose);
+      }
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
 module.exports = {
   CATEGORY_LABELS,
-  getBackupExportOptions
+  getBackupExportOptions,
+  parseBackupExportOptionsQuery,
+  createBackupExportOptionsHandler
 };

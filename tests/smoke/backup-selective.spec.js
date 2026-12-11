@@ -604,3 +604,127 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     } finally { await cleanup(); }
   });
 }
+
+test('real server backup health and storage dashboard renders live storage, pools, and explicit C13 camera status', async ({ page: _unused }, info) => {
+  const tmpRoot = fs.mkdtempSync(path.join('/tmp', 'bw-c11-smoke-'));
+  fs.chmodSync(tmpRoot, 0o700);
+  let server = null;
+  let browser = null;
+  try {
+    const data = path.join(tmpRoot, 'data');
+    fs.mkdirSync(data, { mode: 0o700 });
+    const nativeEnv = Object.fromEntries(Object.entries({
+      NOTES_DIR: 'notes', RESIDENT_PROFILE_AUTHORITY_DIR: 'resident-profile-authority', DEMO_NOTES_DIR: 'demo-notes',
+      TIMELAPSE_DIR: 'timelapse', SENSOR_AUTHORITY_DIR: 'sensor-authority', EVERGREEN_INSTALLATION_STATE_DIR: 'evergreen-installation-state',
+      MEDIA_QUALITY_CACHE_DIR: 'media-quality-cache', BACKUP_EXPORT_STAGING_DIR: 'backup-export-staging',
+      BACKUP_RESTORE_STAGING_DIR: 'backup-restore-staging', UPLOAD_STAGING_DIR: 'upload-staging', TMPDIR: 'tmp'
+    }).map(([key, name]) => [key, path.join(data, name)]));
+    const cameraDestDir = path.join(tmpRoot, 'c13-dest');
+    for (const dir of [...Object.values(nativeEnv), cameraDestDir]) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.chmodSync(dir, 0o700);
+    }
+    initializeMarker({ argv: ['--native', '--apply'], environment: nativeEnv });
+    const notesDir = nativeEnv.NOTES_DIR;
+    const timelapseDir = nativeEnv.TIMELAPSE_DIR;
+    fs.mkdirSync(path.join(notesDir, 'auth'), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(notesDir, 'auth', 'experimental-features.json'), '{"features":{"keeper_ai":false,"blue_whale":true}}\n', { mode: 0o600 });
+    fs.mkdirSync(path.join(notesDir, 'fern-habitat', 'observations'), { recursive: true });
+    fs.mkdirSync(path.join(notesDir, 'fern-habitat', 'photos'), { recursive: true });
+    fs.mkdirSync(path.join(notesDir, 'fern-habitat', 'sensors'), { recursive: true });
+    fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
+      default_terrarium: 'fern-habitat',
+      terrariums: [{ id: 'fern-habitat', name: 'Fern Habitat', theme: 'tropical', has_camera: false, has_sensors: false, role: 'animal' }]
+    }));
+    const resident = { id: 'synthetic-resident', name: 'Fern', species: 'Synthetic species', gender: 'unknown_unsexed', gender_confirmed: false, active: true };
+    const baseline = migrateLegacyOccupancy({ baseline: { resident, residents: [resident], primary_resident_id: resident.id, care_profiles: [], care_sheet: '', general_instructions: '', enclosure: {}, soil: {}, environment_targets: {}, schedules: {}, cleanup_crew: {}, plants: {} }, installationTimezone: 'Etc/UTC', migrationInstant: '2020-01-01T00:00:00.000Z' });
+    fs.writeFileSync(path.join(notesDir, 'fern-habitat', 'enclosure_baseline.json'), JSON.stringify(baseline));
+    fs.writeFileSync(path.join(notesDir, 'fern-habitat', 'config.json'), JSON.stringify({ temperatureUnit: 'c' }));
+    fs.writeFileSync(path.join(notesDir, 'fern-habitat', 'observations', '2026-12-09-observations.jsonl'), '{"timestamp":"2026-12-09T12:00:00Z","resident_sighted":true}\n');
+    fs.writeFileSync(path.join(notesDir, 'fern-habitat', 'photos', 'canopy.jpg'), Buffer.alloc(1024, 1));
+    fs.writeFileSync(path.join(notesDir, 'fern-habitat', 'sensors', '2026-12-09-sensors.jsonl'), '{"timestamp":"2026-12-09T12:00:00Z","temperature":24.5}\n');
+    fs.writeFileSync(path.join(timelapseDir, 'frame-001.jpg'), Buffer.alloc(2048, 2));
+
+    server = await spawnWorkerServer({
+      notesDir,
+      timelapseDir,
+      workspaceDir: tmpRoot,
+      env: {
+        ...nativeEnv,
+        LOCAL_AUTH_ENABLED: '1',
+        BIND_HOST: '127.0.0.1',
+        BACKUP_CAMERA_STATUS_JSON: JSON.stringify({
+          version: 1, dest: cameraDestDir, scriptMode: 'module', pythonBin: '/usr/bin/python3'
+        })
+      }
+    });
+
+    const ownerPassword = 'synthetic-c11-owner-password!';
+    browser = await createSmokePage(test, info, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+    const { page } = browser;
+    const { consoleErrors, pageErrors } = errorCapture(page);
+    await setupOwner(page, server.baseURL, notesDir, ownerPassword);
+
+    for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const healthRequests = [];
+      const onReq = req => {
+        const u = new URL(req.url());
+        if (u.pathname === '/api/backup/export/options') healthRequests.push(`${u.pathname}${u.search}`);
+      };
+      page.on('request', onReq);
+
+      await page.goto(`${server.baseURL}/?tab=tab-settings&settings=data-support&section=data-protection-section`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      const health = page.locator('#backup-health');
+      await expect(health).toBeVisible();
+      await expect(health).toContainText('Backup health & storage');
+      await expect(health).toContainText('Disabled');
+      await expect(health).toContainText('Scheduled backup history is not inspected while scheduling is disabled.');
+      await expect(health).toContainText('Source storage breakdown');
+      await expect(health.locator('.backup-health-storage-row')).toHaveCount(5);
+      await expect(health).toContainText('2 KiB');
+      await expect(health).toContainText('1 KiB');
+      await expect(health).toContainText('Filesystem headroom');
+      await expect(health.locator('.backup-health-pool-card')).not.toHaveCount(0);
+      await expect(health).toContainText('Raw camera repository');
+      await expect(health.locator('.btn.primary')).toHaveCount(0);
+      await expect(page.locator('#backup-health + #backup-selective')).toHaveCount(1);
+      await expect(page.locator('#btn-download-backup')).toBeVisible();
+
+      // Explicit read-only C13 check via Check camera repository button
+      const checkCamBtn = health.getByRole('button', { name: 'Check camera repository' });
+      await expect(checkCamBtn).toBeEnabled();
+      await checkCamBtn.click();
+      await expect(health).toContainText('Verified points');
+      await expect(health).toContainText('0 points');
+      await expect(health).toContainText('Counts as camera media only');
+      expect(healthRequests).toEqual(expect.arrayContaining([
+        '/api/backup/export/options?include_health=1',
+        '/api/backup/export/options?include_health=1&include_camera_status=1'
+      ]));
+
+      // Focus-safe manual refresh
+      const refreshBtn = page.locator('#backup-health-refresh');
+      await refreshBtn.focus();
+      await refreshBtn.press('Enter');
+      await expect(page.locator('#backup-health-status')).toContainText('Snapshot updated');
+      await expect(refreshBtn).toBeFocused();
+      await page.evaluate(() => document.activeElement?.blur());
+
+      expect(await health.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await health.scrollIntoViewIfNeeded();
+      await health.screenshot({ path: info.outputPath(`backup-health-live-${name}.png`), animations: 'disabled' });
+      page.off('request', onReq);
+    }
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    await browser.cleanup();
+    browser = null;
+  } finally {
+    if (browser) await browser.cleanup();
+    if (server) await stopWorkerServer(server);
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

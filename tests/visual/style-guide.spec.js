@@ -72,7 +72,10 @@ test.beforeAll(async () => { await ensureStyleGuideFontsCached(); });
 // brings the same prepared measurement to 38,657 / 55,891 / 43,266px at desktop/mobile/tablet widths.
 // Desktop and tablet exceed their bounds by 257px and 266px; mobile remains within 58,500px.
 // ceil(38,657 * 1.10 / 100) * 100 = 42,600px; ceil(43,266 * 1.10 / 100) * 100 = 47,600px restore ~10% headroom.
-const captureBounds = { desktop: 42_600, mobile: 58_500, tablet: 47_600 };
+// Adding the BW-C11 Backup health and storage showcase (verified dashboard plus closed state disclosure)
+// brings mobile to 61,141px, exceeding 58,500px by 2,641px while desktop and tablet remain within
+// 42,600px and 47,600px. ceil(61,141 * 1.10 / 100) * 100 = 67,300px restores ~10% finite headroom.
+const captureBounds = { desktop: 42_600, mobile: 67_300, tablet: 47_600 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
