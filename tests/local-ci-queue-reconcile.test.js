@@ -560,6 +560,24 @@ describe('root-owned proc entries', () => {
     failures[path.join(pidDir, 'status')] = 'ENOENT';
     expect(scan().status).toBe('unknown');
   });
+  test.each(['ENOENT', 'ESRCH'])('missing status (%s) with PID recycling to a live process fails closed', code => {
+    failures[path.join(pidDir, 'status')] = code;
+    let calls = 0;
+    identity.mockImplementation(pid => ({ pid, parent: 1, start: pid === 555 && ++calls > 1 ? '1500' : '100', state: 'S' }));
+    expect(scan().status).toBe('unknown');
+    calls = 0;
+    expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps))
+      .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  });
+  test('missing status followed by unexpected identity error fails closed', () => {
+    failures[path.join(pidDir, 'status')] = 'ENOENT';
+    let calls = 0;
+    identity.mockImplementation(pid => {
+      if (pid === 555 && ++calls > 1) throw Object.assign(new Error('io'), { code: 'EIO' });
+      return { pid, parent: 1, start: '100', state: 'S' };
+    });
+    expect(scan().status).toBe('unknown');
+  });
   test('PID recycling after status fails closed', () => {
     let calls = 0;
     identity.mockImplementation(pid => ({ pid, parent: 1, start: pid === 555 && ++calls > 1 ? '101' : '100', state: 'S' }));

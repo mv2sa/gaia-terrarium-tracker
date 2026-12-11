@@ -335,15 +335,15 @@ function referencesRoot(text, roots) {
 
 const isProcGone = error => error?.code === 'ENOENT' || error?.code === 'ESRCH';
 const TICK_RE = /^(?:0|[1-9]\d{0,19})$/;
-function processExited(pid, start, idFn) {
-  try { const current = idFn(pid); return current.start !== start || ['Z', 'X'].includes(current.state); }
+function processExited(pid, idFn) {
+  try { return ['Z', 'X'].includes(idFn(pid).state); }
   catch (error) { return isProcGone(error); }
 }
 
-function readProcField(fn, pid, start, idFn) {
+function readProcField(fn, pid, idFn) {
   try { return { ok: true, value: fn() }; }
   catch (error) {
-    if (isProcGone(error) && processExited(pid, start, idFn)) return { ok: true, exited: true, value: '' };
+    if (isProcGone(error) && processExited(pid, idFn)) return { ok: true, exited: true, value: '' };
     return { ok: false, code: error?.code || null, value: '' };
   }
 }
@@ -358,7 +358,7 @@ function parseStatusUids(text) {
 
 function rootOwnedCallerProcess(procRoot, entry, pid, info, uid, idFn) {
   if (typeof info.start !== 'string' || !TICK_RE.test(info.start)) return 'unknown';
-  const read = readProcField(() => fs.readFileSync(path.join(procRoot, entry, 'status'), 'utf8'), pid, info.start, idFn);
+  const read = readProcField(() => fs.readFileSync(path.join(procRoot, entry, 'status'), 'utf8'), pid, idFn);
   if (!read.ok) return 'unknown';
   if (read.exited) return 'skip';
   let after;
@@ -405,7 +405,7 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
       ['environ', () => fs.readFileSync(path.join(procRoot, entry, 'environ'), 'utf8')]
     ];
     for (const [name, reader] of fields) {
-      const read = readProcField(reader, pid, info.start, idFn);
+      const read = readProcField(reader, pid, idFn);
       if (!read.ok) {
         if (read.code === 'EACCES' && predatesWorker && name !== 'cmdline') {
           let current;
