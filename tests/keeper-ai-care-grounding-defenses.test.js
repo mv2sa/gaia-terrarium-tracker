@@ -110,6 +110,13 @@ describe('Keeper AI Care Grounding Defenses', () => {
       expect(extracted.sources.length).toBe(1);
     });
 
+    test('handles consecutive lone low surrogates without crashing parse5 v8', () => {
+      const metadata = makeValidMetadata();
+      metadata.searchEntryPoint.renderedContent = '<div>\uDC00\uDC00<a href="https://example.com/care" target="_blank">Link</a></div>';
+      const extracted = validateAndExtractGrounding(metadata, visibleContent);
+      expect(extracted.sources.length).toBe(1);
+    });
+
     test('handles dependency parser failure gracefully without leaking DTO', () => {
       const spy = jest.spyOn(parse5, 'parseFragment').mockImplementationOnce(() => {
         throw new Error('synthetic parser failure');

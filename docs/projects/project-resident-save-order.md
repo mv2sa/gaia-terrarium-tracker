@@ -1,12 +1,12 @@
 ---
 project: "Resident Save Order"
 description: "Restore resident-detail saves without changing canonical roster topology or historical records."
-status: active
-availability: "partial"
-availability_note: "The correction passes the full local gate and independent review but is not merged or deployed; live production remains unchanged."
-current: "Latest master, including supported interrupted-push recovery, is integrated; exact-candidate verification and delivery have resumed."
-next: "Verify the integrated candidate, recover the retained push through supported tooling, then complete reviewed source and app-only delivery."
-updated: "2026-11-05"
+status: complete
+availability: "current"
+availability_note: "Fix merged in PR #1041 (79058a74); 3.16.19 reserved in PR #1042 (9bf19039). Live rollout not freshly verified here."
+current: "PR #1041 (79058a74) merged the resident-detail save fix to master; PR #1042 (9bf19039) reserved release 3.16.19."
+next: "Source delivery and release reservation are complete; physical acceptance and live deployment verification remain separate."
+updated: "2026-12-10"
 ---
 
 # Resident Save Order
@@ -177,3 +177,9 @@ Independent single-mode fingerprint comparison identifies that metadata change e
 content change or dependency corruption is inferred. Supported retirement and fresh preparation must
 bind the corrected manifest state while preserving the retired payload separately. Ordinary diagnostics
 must use their own mutable dependency copy rather than a direct link to qualified prepared inputs.
+
+## Source merge and release reservation reconciled (2026-12-10)
+
+PR #1041 (`79058a74`) merged the resident-detail save fix to master on 2026-11-05. PR #1042
+(`9bf19039`) reserved release `3.16.19` on the same date. Live rollout was not freshly verified here;
+physical acceptance remains separate.

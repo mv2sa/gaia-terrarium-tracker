@@ -4,8 +4,8 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "Stock Dagu v2.28.1 pin bump, profile-migrate pin upgrade, and read-only Queues Chromium smoke qualified off-slot; live capacity stays one."
-next: "Complete full-gate validation and merge for the stock Dagu v2.28.1 bump; cut over host gaia-ci-queue.service binary only on separate Owner approval."
+current: "PR #33 (57a8c61) merged the stock Dagu v2.28.1 pin bump and profile-migrate pin upgrade to master; live capacity stays one."
+next: "Host gaia-ci-queue.service binary cutover from v2.27.0 to v2.28.1 and restart remain held pending separate just-in-time Owner approval."
 updated: "2026-12-10"
 ---
 
@@ -44,6 +44,9 @@ Stock v2.28.1 includes [Dagu PR #4242](https://github.com/dagucloud/dagu/pull/42
 - **Live hold preserved:** No live `gaia-ci-queue.service` binary replacement or service restart
   ran during preparation; host binary cutover requires separate just-in-time Owner approval after
   merge.
+- **2026-12-10 source merge:** PR #33 (`57a8c61`) merged to master; full-gate run `ea3b299e`,
+  native run `6dc08adf-9326-41d0-b0bb-b10cc04806c9`, passed all 44 commands. Live host cutover
+  and restart remain held for separate just-in-time Owner approval; capacity stays one.
 
 ## Persistent capacity-1 Dagu queue (2026-12-06)
 

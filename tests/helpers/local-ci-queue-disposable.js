@@ -53,8 +53,17 @@ const fs = require('fs');
 exports.createReadonlyRemote = () => async () => ({ref:'refs/heads/master',
   object:{type:'commit',sha:fs.readFileSync(${JSON.stringify(path.join(scratch, 'remote-master.txt'))},'utf8').trim()}});
 `,
-    'scripts/local-ci/toolset-profile.js': fs.readFileSync(path.join(repo, 'scripts/local-ci/toolset-profile.js'), 'utf8')
-      .replace('stat.uid !== 0 ||', '(stat.uid !== 0 && stat.uid !== 65534) ||'),
+    'scripts/local-ci/toolset-profile-real.js': fs.readFileSync(path.join(repo, 'scripts/local-ci/toolset-profile.js'), 'utf8'),
+    'scripts/local-ci/toolset-profile.js': `'use strict';
+const real = require('./toolset-profile-real');
+module.exports = { ...real, systemTool(name) {
+  if (real.REQUIRED_SYSTEM_TOOLS.includes(name)) return '/usr/bin/' + name;
+  if (real.EXPLICIT_OPTIONAL_TOOLS.includes(name)) {
+    throw Object.assign(new Error('Disposable fixture optional tool unavailable: ' + name), { code: 'TOOL_UNAVAILABLE' });
+  }
+  throw new Error('Unexpected tool in disposable fixture: ' + name);
+} };
+`,
     'scripts/local-ci/toolchain-inputs.js': `'use strict';
 const fs = require('fs'), path = require('path');
 const { defaultToolRoot } = require('./toolset-profile');

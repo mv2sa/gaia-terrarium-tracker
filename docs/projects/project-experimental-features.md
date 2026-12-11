@@ -3,10 +3,10 @@ project: "Experimental Features"
 description: "Default-off, install-wide visibility for unproven features."
 status: active
 availability: "current"
-availability_note: "Independent Keeper AI and Backup & Restore switches and the initial archive action alignment are source-merged in PR #1119."
-current: "Timelapse playback buffer (#1135) graduated to default saved-video playback; Experimental switch retired with rollback-safe disk ignore."
-next: "Qualify the graduated timelapse playback buffer candidate through exact full gate and independent review; keep #1135 open for mobile device checks."
-updated: "2026-12-05"
+availability_note: "Independent Keeper AI and Backup & Restore switches and default timelapse playback buffering are source-merged on master."
+current: "Timelapse buffer graduation (#1135) merged in PR #1186 (631780b0), retiring its switch with rollback-safe disk ignore."
+next: "Physical mobile-device timing acceptance for #1135 remains pending; no deployment or live-flag change is claimed here."
+updated: "2026-12-10"
 ---
 
 # Project Experimental Features
@@ -832,3 +832,5 @@ default saved-video player implementation with four explicit boundaries:
   `timelapse_buffer` boolean/null response key without affecting unrelated switches while still
   rejecting invalid types or unknown keys. `lib/authorization.js` is unchanged.
 - **Scope boundary:** Physical mobile-device timing acceptance remains separate; keep #1135 open.
+- **2026-12-06 source merge:** PR #1186 (`631780b0`) merged the graduation to master; physical
+  mobile-device timing acceptance remains separate and #1135 stays open.

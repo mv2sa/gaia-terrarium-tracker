@@ -1,6 +1,6 @@
 'use strict';
 
-const { openSecureAuthDatabase, AUTH_DIR_MODE, AUTH_DB_FILE_MODE } = require('../lib/auth-v2/secure-auth-db');
+const { openSecureAuthDatabase, AUTH_DIR_MODE, AUTH_DB_FILE_MODE, AUTH_DB_BUSY_TIMEOUT_MS } = require('../lib/auth-v2/secure-auth-db');
 
 const AUTH_DIR = '/notes/auth';
 const AUTH_DB = '/notes/auth/auth.db';
@@ -42,8 +42,9 @@ describe('openSecureAuthDatabase', () => {
     const fs = makeFs({ [AUTH_DIR]: dirStat(0o700), [AUTH_DB]: fileStat(0o600) });
     const database = open(fs);
     expect(database).toBeInstanceOf(FakeDatabase);
+    expect(AUTH_DB_BUSY_TIMEOUT_MS).toBe(5000);
     expect(database.pragma).toHaveBeenCalledWith('foreign_keys = ON');
-    expect(database.pragma).toHaveBeenCalledWith('busy_timeout = 5000');
+    expect(database.pragma).toHaveBeenCalledWith(`busy_timeout = ${AUTH_DB_BUSY_TIMEOUT_MS}`);
     expect(fs.chmodSync).toHaveBeenCalledWith(AUTH_DIR, AUTH_DIR_MODE);
     expect(fs.chmodSync).toHaveBeenCalledWith(AUTH_DB, AUTH_DB_FILE_MODE);
     expect(fs.mkdirSync).not.toHaveBeenCalled();

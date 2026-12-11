@@ -334,23 +334,46 @@ function referencesRoot(text, roots) {
 }
 
 const isProcGone = error => error?.code === 'ENOENT' || error?.code === 'ESRCH';
-function processExited(pid, start, idFn) {
-  try { const current = idFn(pid); return current.start !== start || ['Z', 'X'].includes(current.state); }
+const TICK_RE = /^(?:0|[1-9]\d{0,19})$/;
+function processExited(pid, idFn) {
+  try { return ['Z', 'X'].includes(idFn(pid).state); }
   catch (error) { return isProcGone(error); }
 }
 
-function readProcField(fn, pid, start, idFn) {
+function readProcField(fn, pid, idFn) {
   try { return { ok: true, value: fn() }; }
   catch (error) {
-    if (isProcGone(error) && processExited(pid, start, idFn)) return { ok: true, exited: true, value: '' };
+    if (isProcGone(error) && processExited(pid, idFn)) return { ok: true, exited: true, value: '' };
     return { ok: false, code: error?.code || null, value: '' };
   }
+}
+
+function parseStatusUids(text) {
+  const lines = text.split(/\r?\n/).filter(line => /^Uid:/.test(line));
+  if (lines.length !== 1 || !/^Uid:\s+\S+(?:\s+\S+){3}\s*$/.test(lines[0])) return null;
+  const parts = lines[0].slice(4).trim().split(/\s+/);
+  if (!parts.every(part => /^(?:0|[1-9]\d{0,9})$/.test(part) && Number(part) <= 0xffffffff)) return null;
+  return parts.map(Number);
+}
+
+function rootOwnedCallerProcess(procRoot, entry, pid, info, uid, idFn) {
+  if (typeof info.start !== 'string' || !TICK_RE.test(info.start)) return 'unknown';
+  const read = readProcField(() => fs.readFileSync(path.join(procRoot, entry, 'status'), 'utf8'), pid, idFn);
+  if (!read.ok) return 'unknown';
+  if (read.exited) return 'skip';
+  let after;
+  try { after = idFn(pid); }
+  catch (error) { return isProcGone(error) ? 'skip' : 'unknown'; }
+  if (['Z', 'X'].includes(after.state)) return 'skip';
+  if (after.start !== info.start) return 'unknown';
+  const uids = parseStatusUids(read.value);
+  return !uids ? 'unknown' : uids.includes(uid) ? 'inspect' : 'skip';
 }
 
 function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
   const procRoot = deps.procRoot || '/proc', uid = deps.uid ?? process.getuid();
   const idFn = deps.identity || identity, roots = [toolRoot, checkout].filter(Boolean);
-  const workerStartTicks = deps.workerStartTicks, TICK_RE = /^(?:0|[1-9]\d{0,19})$/;
+  const workerStartTicks = deps.workerStartTicks;
   const validWorkerStart = typeof workerStartTicks === 'string' && TICK_RE.test(workerStartTicks);
   const ignored = ancestorPids(deps.currentPid ?? process.pid, idFn);
   const matchedPids = [];
@@ -363,28 +386,33 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
     let stat;
     try { stat = fs.lstatSync(path.join(procRoot, entry)); }
     catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
-    if (stat.uid !== uid) continue;
+    if (stat.uid !== uid && stat.uid !== 0) continue;
     let info;
     try { info = idFn(pid); }
     catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
     if (['Z', 'X'].includes(info.state)) continue;
+    if (stat.uid === 0 && uid !== 0) {
+      const classification = rootOwnedCallerProcess(procRoot, entry, pid, info, uid, idFn);
+      if (classification === 'skip') continue;
+      if (classification === 'unknown') return { status: 'unknown', matchedPids };
+    }
     const predatesWorker = Boolean(validWorkerStart && typeof info.start === 'string' &&
       TICK_RE.test(info.start) && BigInt(info.start) < BigInt(workerStartTicks));
     const fields = [
+      ['cmdline', () => fs.readFileSync(path.join(procRoot, entry, 'cmdline'), 'utf8')],
       ['cwd', () => fs.readlinkSync(path.join(procRoot, entry, 'cwd'))],
       ['exe', () => fs.readlinkSync(path.join(procRoot, entry, 'exe'))],
-      ['cmdline', () => fs.readFileSync(path.join(procRoot, entry, 'cmdline'), 'utf8')],
       ['environ', () => fs.readFileSync(path.join(procRoot, entry, 'environ'), 'utf8')]
     ];
     for (const [name, reader] of fields) {
-      const read = readProcField(reader, pid, info.start, idFn);
+      const read = readProcField(reader, pid, idFn);
       if (!read.ok) {
         if (read.code === 'EACCES' && predatesWorker && name !== 'cmdline') {
           let current;
           try { current = idFn(pid); }
           catch (error) { if (isProcGone(error)) break; return { status: 'unknown', matchedPids }; }
-          if (current.start === info.start) continue;
           if (['Z', 'X'].includes(current.state)) break;
+          if (current.start === info.start) continue;
         }
         return { status: 'unknown', matchedPids };
       }

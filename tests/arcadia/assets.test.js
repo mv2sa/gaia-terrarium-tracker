@@ -72,7 +72,7 @@ function readMp4TopLevelBoxes(buffer) {
   return readIsoBmffBoxes(buffer, 0, buffer.length);
 }
 
-// Parses MP4 moov -> mvhd & tkhd headers to read actual container dimensions, duration, and
+// Parses MP4 moov -> mvhd, tkhd, and mdhd headers to read actual container dimensions, duration, and
 // creation/modification timestamps without requiring external ffprobe.
 function inspectMp4Moov(buffer, moovBox) {
   const children = readIsoBmffBoxes(buffer, moovBox.payloadStart, moovBox.end);
@@ -113,6 +113,17 @@ function inspectMp4Moov(buffer, moovBox) {
             const w = buffer.readUInt32BE(tc.end - 8) >>> 16;
             const h = buffer.readUInt32BE(tc.end - 4) >>> 16;
             if (w > 0 && h > 0) { width = w; height = h; }
+          }
+        } else if (tc.type === 'mdia') {
+          const mediaChildren = readIsoBmffBoxes(buffer, tc.payloadStart, tc.end) || [];
+          for (const mdhd of mediaChildren.filter(box => box.type === 'mdhd')) {
+            const version = buffer[mdhd.payloadStart];
+            const base = mdhd.payloadStart + 4;
+            if (version === 0 && base + 8 <= mdhd.end) {
+              timestamps.push(buffer.readUInt32BE(base), buffer.readUInt32BE(base + 4));
+            } else if (version === 1 && base + 16 <= mdhd.end) {
+              timestamps.push(Number(buffer.readBigUInt64BE(base)), Number(buffer.readBigUInt64BE(base + 8)));
+            }
           }
         }
       }
@@ -298,8 +309,40 @@ describe('Project Arcadia owner-authorized Cloud Forest media pack', () => {
     expect(moov.height).toBe(480);
     expect(moov.durationSeconds).toBeGreaterThan(0);
     expect(Math.abs(moov.durationSeconds - entry.durationSeconds)).toBeLessThan(0.25);
+    expect(moov.timestamps.length).toBeGreaterThanOrEqual(6);
     expect(moov.timestamps.every(ts => ts === 0)).toBe(true);
     expect(moov.udtaPayloadBytes).toBe(0);
+  });
+
+  test('timelapse inspection detects nonzero media header timestamps', () => {
+    const entry = getManifestEntry('arcadia-timelapse-clip');
+    const buffer = Buffer.from(fs.readFileSync(path.resolve(REPO_ROOT, entry.servedPath)));
+    const moovBox = readMp4TopLevelBoxes(buffer).find(box => box.type === 'moov');
+    const trak = readIsoBmffBoxes(buffer, moovBox.payloadStart, moovBox.end).find(box => box.type === 'trak');
+    const mdia = readIsoBmffBoxes(buffer, trak.payloadStart, trak.end).find(box => box.type === 'mdia');
+    const mdhd = readIsoBmffBoxes(buffer, mdia.payloadStart, mdia.end).find(box => box.type === 'mdhd');
+    expect(buffer[mdhd.payloadStart]).toBe(0);
+    buffer.writeUInt32BE(12345, mdhd.payloadStart + 4);
+    const moov = inspectMp4Moov(buffer, moovBox);
+    expect(moov.timestamps).toContain(12345);
+    expect(moov.timestamps.every(ts => ts === 0)).toBe(false);
+  });
+
+  test('timelapse inspection reads version 1 media header timestamps', () => {
+    const box = (type, payload) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(payload.length + 8);
+      header.write(type, 4, 'ascii');
+      return Buffer.concat([header, payload]);
+    };
+    const payload = Buffer.alloc(20);
+    payload[0] = 1;
+    payload.writeBigUInt64BE(123n, 4);
+    payload.writeBigUInt64BE(456n, 12);
+    const buffer = box('moov', box('trak', box('mdia', box('mdhd', payload))));
+    const moov = inspectMp4Moov(buffer, readIsoBmffBoxes(buffer)[0]);
+    expect(moov.timestamps).toEqual([123, 456]);
+    expect(moov.timestamps.every(ts => ts === 0)).toBe(false);
   });
 
   test('docs/assets/product WebPs have zero EXIF/XMP/ICC chunks and match docs/assets/product/README.md SHA-256 table', () => {

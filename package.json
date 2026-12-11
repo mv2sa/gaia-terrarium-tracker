@@ -107,7 +107,7 @@
     "multer": "^2.5.0",
     "node-cron": "^4.6.0",
     "nodemailer": "10.6.6",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "yauzl": "^3.4.0"
   },
   "overrides": {
@@ -121,7 +121,7 @@
   "author": "Marcos",
   "license": "GPL-3.0-or-later",
   "devDependencies": {
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "^1.65.2",
     "@resvg/resvg-js": "2.6.2",
     "@vitest/coverage-v8": "^5.1.2",
     "acorn": "^8.19.0",
@@ -132,7 +132,7 @@
     "istanbul-lib-coverage": "3.2.2",
     "jest": "^30.5.2",
     "jsdom": "^26.1.0",
-    "knip": "^6.25.0",
+    "knip": "^6.53.0",
     "lightningcss": "1.33.0",
     "markdownlint-cli2": "^0.24.2",
     "stylelint": "^17.16.0",
@@ -149,7 +149,7 @@
       "routes/**/*.js"
     ],
     "coverageDirectory": "coverage",
-    "testEnvironment": "node",
+    "testEnvironment": "<rootDir>/tests/helpers/jest-node-environment.js",
     "sandboxInjectedGlobals": [
       "Object",
       "Array",
@@ -159,6 +159,9 @@
     "setupFiles": [
       "<rootDir>/tests/jest-setup.js"
     ],
+    "moduleNameMapper": {
+      "^parse5$": "<rootDir>/tests/helpers/parse5-cjs-bridge.js"
+    },
     "testPathIgnorePatterns": [
       "<rootDir>/[.]local-ci-tmp/",
       "/node_modules/",
