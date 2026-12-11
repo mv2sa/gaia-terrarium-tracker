@@ -619,4 +619,98 @@ describe('BW-C11 health-view rendering and safety copy', () => {
     expect(fencedText).not.toContain('until restore completes or clears');
     expect(fencedText).not.toContain('\u2014');
   });
+
+  it('rejects every malformed sub-object in validateBackupHealthPayload and covers byte rollover and degraded views', () => {
+    // Byte rollover (1023.99 KiB rounds up to 1 MiB) + invalid byte input
+    expect(formatDecimalBytes(String(1024 * 1024 - 1))).toBe('1 MiB');
+    expect(formatDecimalBytes('bad')).toBe('Unavailable');
+    expect(formatDecimalBytes(1024)).toBe('1 KiB');
+
+    const badPayloads = [
+      p => { p.health.schedule.cadence = { kind: 'weekly' }; },
+      p => { p.health.schedule.active_run = { cycle_id: '' }; },
+      p => { p.health.schedule.latest_verified_cycle.track1 = { destination_id: 123 }; },
+      p => { p.health.schedule.latest_verified_cycle.track2 = { run_id: 123 }; },
+      p => { p.health.schedule.latest_verified_cycle.track2.transferred_files = -1; },
+      p => { p.health.schedule.latest_verified_cycle.cycle_id = ''; },
+      p => { p.health.schedule.latest_verified_cycle.specialized_authorities_excluded = [123]; },
+      p => { p.health.schedule.latest_verified_cycle.specialized_authorities_excluded = 'nope'; },
+      p => { p.health.schedule.retry_state = { attempts_for_day: -1 }; },
+      p => { p.health.schedule.reconciliation_latched = { schedule_day: 123 }; },
+      p => { p.health.schedule.last_attempt = { cycle_id: 123 }; },
+      p => { p.health.camera_repository.observed = { verified_point_count: -1 }; },
+      p => { p.health.camera_repository.previous_observed = { verified_point_count: 0, latest_point: null, rpo_age_seconds: null, corrupt_point_count: 0, incomplete_publication_count: 0, pending_dir_count: 0, allocated_bytes: '0', unique_inodes: 0, bitrot_scrub_note: null, checked_at: 999 }; },
+      p => { p.health.storage.categories[0].sub_breakdown = 'bad'; },
+      p => { p.health.storage.categories[0].sub_breakdown = [{ id: '', logical_bytes: '0', file_count: 0 }]; },
+      p => { p.health.storage.categories[0].status = 'unknown'; },
+      p => { p.health.storage.categories[0].logical_bytes = 'not-digits'; },
+      p => { p.health.storage.pools = [{ pool_id: '', filesystem_identity: null, status: 'ok', available_bytes: '0', process_identity: null, capacity_readings: [], provisional: false, provisional_members_excluded: false, roles: [], reason: null }]; },
+      p => { p.health.storage.pools[0].provisional_members_excluded = 'bad'; },
+      p => { p.health.storage.pools[0].capacity_readings = 42; }
+    ];
+    for (const mutate of badPayloads) {
+      const p = makeHealthPayload();
+      mutate(p);
+      expect(() => validateBackupHealthPayload(p)).toThrow();
+    }
+
+    // Exercise valid null track1/track2, reconciliation_latched, retry_state, last_attempt, and object filesystem_identity
+    const rich = makeHealthPayload({
+      schedule: {
+        state: 'failed',
+        due_day: '2026-12-10',
+        missed_run_pending: true,
+        reconciliation_latched: { schedule_day: '2026-12-10', code: 'CAMERA_UNKNOWN', latched_at: '2026-12-10T04:00:00.000Z' },
+        retry_state: { schedule_day: '2026-12-10', attempts_for_day: 3, next_retry_at: null, terminal_for_day: true, last_error_code: 'DISK_FULL', updated_at: '2026-12-10T04:05:00.000Z' },
+        last_attempt: { cycle_id: 'c1', schedule_day: '2026-12-10', trigger: 'scheduled', status: 'failed', started_at: '2026-12-10T03:30:00.000Z', ended_at: '2026-12-10T03:35:00.000Z', error_code: 'DISK_FULL', track1_status: 'failed', track1_error_code: 'DISK_FULL', track2_status: 'pending', track2_error_code: null }
+      }
+    });
+    rich.health.schedule.latest_verified_cycle.track1.risk_condition = 'same-filesystem';
+    rich.health.storage.truncated = true;
+    rich.health.storage.status = 'partial';
+    rich.health.storage.categories[0].omitted_entries = 2;
+    rich.health.storage.categories[0].status = 'partial';
+    rich.health.storage.categories[0].reason = 'omitted_non_regular_entries';
+    rich.health.storage.categories[1].status = 'missing';
+    rich.health.storage.categories[1].logical_bytes = '0';
+    rich.health.storage.categories[1].file_count = 0;
+    rich.health.storage.categories[2].status = 'unavailable';
+    rich.health.storage.categories[2].logical_bytes = null;
+    rich.health.storage.categories[2].file_count = null;
+    rich.health.storage.pools = [{
+      pool_id: 'pool-div',
+      filesystem_identity: { dev: '1' },
+      status: 'divergent',
+      available_bytes: null,
+      process_identity: 'root',
+      capacity_readings: 'divergent',
+      provisional: false,
+      provisional_members_excluded: true,
+      roles: ['notes'],
+      reason: 'divergent_readings'
+    }];
+
+    const container = document.createElement('div');
+    renderBackupHealthDashboard(document, container, null);
+    expect(container.children).toHaveLength(0);
+
+    const validatedRich = validateBackupHealthPayload(rich);
+    renderBackupHealthDashboard(document, container, validatedRich);
+    const richText = container.textContent;
+    expect(richText).toContain('Scheduled backup failed');
+    expect(richText).toContain('Same filesystem as source');
+    expect(richText).toContain('Truncated');
+    expect(richText).toContain('2 omitted');
+
+    // Empty pools + invalid-configuration / journal-unavailable / unprotected schedule alerts
+    for (const st of ['invalid-configuration', 'journal-unavailable', 'unprotected']) {
+      const p = makeHealthPayload({
+        schedule: { state: st, latest_verified_cycle: null, rpo_age_seconds: null, cadence: null, timezone: null, next_due_day: null, due_day: null },
+        storage: { pools: [] }
+      });
+      p.health.schedule.latest_verified_cycle = null;
+      renderBackupHealthDashboard(document, container, validateBackupHealthPayload(p));
+      expect(container.textContent).toContain('No filesystem headroom pools were reported');
+    }
+  });
 });

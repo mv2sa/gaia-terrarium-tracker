@@ -432,4 +432,74 @@ describe('BW-C11 Owner-only visibility, gating, and lifecycle', () => {
     expect(document.getElementById('backup-health-status').textContent).toContain('2026-12-10 09:00:00 UTC');
     h.dispose();
   });
+
+  it('handles 403/experimental-disabled/network errors, missing root, pre-aborted bind, and subpage departure reset', async () => {
+    // Missing root returns null cleanly
+    const origRoot = document.getElementById('backup-health');
+    document.body.innerHTML = '';
+    const { createBackupHealthController } = await import('../../public/app/features/backup-restore/health-dashboard.js');
+    expect(createBackupHealthController({ state: {} }, { fetch: vi.fn(), currentRole: () => 'owner', isExperimentalEnabled: () => true, document })).toBeNull();
+    if (origRoot) document.body.appendChild(origRoot);
+
+    // 403 session change error + EXPERIMENTAL_FEATURE_DISABLED + non-JSON error body
+    const fetchErr = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: 'OWNER_AUTHORITY_REQUIRED' }) })
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: 'EXPERIMENTAL_FEATURE_DISABLED' }) })
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new Error('not json'); } })
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(healthResponse({ generated_at: 'not-a-date' }));
+    const h = await mount({ fetch: fetchErr });
+    await waitForText('backup-health-status', 'Your Owner session or permission changed');
+
+    await h.controller.refresh();
+    expect(document.getElementById('backup-health-status').textContent).toContain('Your Owner session or permission changed');
+
+    await h.controller.refresh();
+    expect(document.getElementById('backup-health-status').textContent).toContain('could not be loaded');
+
+    await h.controller.refresh();
+    expect(document.getElementById('backup-health-status').textContent).toContain('could not be loaded');
+
+    await h.controller.refresh();
+    expect(document.getElementById('backup-health-status').textContent).toBe('Backup health and storage loaded.');
+
+    // Camera check returning unavailable without observed preserves prior evidence + notice
+    fetchErr.mockResolvedValueOnce(healthResponse({
+      camera_repository: {
+        configured: true, source: 'standalone_config', state: 'ok', code: null,
+        checked_at: '2026-12-10T06:40:00.000Z',
+        inspection_scope: 'metadata_and_hardlink_usage_not_full_readback_scrub',
+        counts_as_complete_recovery_point: false,
+        observed: {
+          verified_point_count: 1, latest_point: null, rpo_age_seconds: null,
+          corrupt_point_count: 0, incomplete_publication_count: 0, pending_dir_count: 0,
+          allocated_bytes: '0', unique_inodes: 0, bitrot_scrub_note: 'metadata_only'
+        },
+        previous_observed: null
+      }
+    })).mockResolvedValueOnce(healthResponse({
+      camera_repository: {
+        configured: true, source: 'standalone_config', state: 'unavailable', code: 'BACKUP_CAMERA_STATUS_UNAVAILABLE',
+        checked_at: '2026-12-10T06:50:00.000Z',
+        inspection_scope: 'metadata_and_hardlink_usage_not_full_readback_scrub',
+        counts_as_complete_recovery_point: false,
+        observed: null,
+        previous_observed: null
+      }
+    }));
+    await h.controller.refreshCameraRepository();
+    await h.controller.refreshCameraRepository();
+    expect(document.getElementById('backup-health-status').textContent).toContain('Showing older recorded evidence');
+
+    // Leaving Data & Support subpage resets content
+    h.ctx.state.activeSettingsSubPage = 'setup-hardware';
+    h.controller.sync();
+    expect(document.getElementById('backup-health-content').children).toHaveLength(0);
+
+    // Pre-aborted bind returns clean no-op dispose
+    const preAborted = new AbortController();
+    preAborted.abort();
+    expect(typeof h.controller.bind({ signal: preAborted.signal })).toBe('function');
+    h.dispose();
+  });
 });
