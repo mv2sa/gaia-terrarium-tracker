@@ -90,7 +90,7 @@ test('standalone static routes retain Express file and shell defaults', async ()
     expect((await request(app).get('/missing')).text).toBe('shell');
     const res = { sendFile: jest.fn() }, headers = jest.fn();
     sendAppShellFile(res, '/shell', headers);
-    expect(res.sendFile).toHaveBeenCalledWith('/shell'); expect(headers).toHaveBeenCalledWith(res, '/shell');
+    expect(res.sendFile).toHaveBeenCalledWith('shell', { root: '/' }); expect(headers).toHaveBeenCalledWith(res, '/shell');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

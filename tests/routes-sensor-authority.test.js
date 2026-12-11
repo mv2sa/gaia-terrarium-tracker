@@ -116,6 +116,19 @@ test('staging rejects object revision payloads before calling the service', asyn
   expect(response.status).toBe(400); expect(response.body.code).toBe('SENSOR_REVISION_INVALID'); expect(service.stageGeneration).not.toHaveBeenCalled();
 });
 
+test('assignment registration handles unparsed undefined body under Express 5 cleanly', async () => {
+  const registerProducer = jest.fn(() => { throw Object.assign(new Error('invalid'), { code: 'SENSOR_PRODUCER_INVALID' }); });
+  const app = express();
+  app.use((req, _res, next) => { req.auth = { user: { role: 'owner', id: 'owner' } }; next(); });
+  app.use(createSensorAuthorityRouter({ service: { registerProducer }, localAuthEnabled: () => true }));
+  const response = await request(app).post('/api/sensor-authority/assignments');
+  expect(response.status).toBe(400);
+  expect(response.body).toEqual({ code: 'SENSOR_PRODUCER_INVALID' });
+  expect(registerProducer).toHaveBeenCalledWith({
+    producerId: undefined, nodeId: undefined, terrariumId: undefined, label: undefined, generationId: undefined, fence: undefined
+  });
+});
+
 test('staging rejects a missing body without calling the service', async () => {
   const { service } = appFor('owner'); const app = express();
   app.use((req, _res, next) => { req.auth = { user: { role: 'owner' } }; req.body = null; next(); });

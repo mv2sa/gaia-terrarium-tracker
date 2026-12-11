@@ -211,8 +211,12 @@ describe('retained timelapse HTTP contract', () => {
       expect(JSON.stringify(post.body)).not.toMatch(/\/|Error:|stack/);
       const query = new URLSearchParams({ mode });
       for (const [key, value] of Object.entries(range)) {
-        (Array.isArray(value) ? value : [typeof value === 'object' ? JSON.stringify(value) : String(value)])
-          .forEach(item => query.append(Array.isArray(value) ? `${key}[]` : key, item));
+        if (Array.isArray(value)) {
+          const items = value.length >= 2 ? value : [...value, ...value];
+          items.forEach(item => query.append(key, item));
+        } else {
+          query.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+        }
       }
       const get = await client.get(`/api/timelapse-candidates/ffmpeg-list?${query}`);
       expect(get.status).toBe(400);

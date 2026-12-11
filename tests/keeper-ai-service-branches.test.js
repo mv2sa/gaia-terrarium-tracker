@@ -344,10 +344,6 @@ describe('Keeper AI Service Branch Coverage', () => {
       clock: fixtureRoutes.getClockTime
     });
 
-    app.use((req, res, next) => {
-      req.query = req.query || {};
-      next();
-    });
     app.use(createKeeperAiRouter({ service: svc }));
 
     // Non-owner DELETE /api/keeper-ai/key -> 403

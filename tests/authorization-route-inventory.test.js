@@ -38,14 +38,19 @@ function collectExpressRoutes(stack, prefix = '') {
         routes.push(...collectExpressRoutes(layer.route.stack, prefix + layer.route.path));
       }
     } else if (['router', 'runtimeRouter'].includes(layer.name) && layer.handle && layer.handle.stack) {
-      const routerPath = extractRouterPath(layer.regexp);
+      const routerPath = extractRouterPath(layer);
       routes.push(...collectExpressRoutes(layer.handle.stack, prefix + routerPath));
     }
   }
   return routes;
 }
 
-function extractRouterPath(regexp) {
+function extractRouterPath(layer) {
+  if (layer && typeof layer.rawPath === 'string') {
+    const normalized = layer.rawPath.replace(/\/+$/, '');
+    return normalized || '';
+  }
+  const regexp = layer?.regexp;
   if (!regexp || !regexp.source) return '';
   const source = regexp.source;
   // Root-mounted routers use /^\/?(?=\/|$)/i; they contribute no prefix.
@@ -88,7 +93,7 @@ describe('authorization route inventory contract', () => {
     process.env.LOCAL_AUTH_ENABLED = '1';
 
     const app = require('../server');
-    const routes = collectExpressRoutes(app._router.stack);
+    const routes = collectExpressRoutes(app.router.stack);
     const unclassified = [];
     for (const { method, path: routePath } of routes) {
       if (!isRegisteredApiRoute(method, routePath)) continue;

@@ -139,8 +139,13 @@ describe('images router retained assertions', () => {
     const image = await client.get('/api/images/timelapse/2026/camera-a_20260618120000.jpg?terrarium=primary');
     expect(image.status).toBe(200);
     expect(image.body.subarray(0, 3)).toEqual(Buffer.from([255, 216, 255]));
+    const emptyWildcard = await client.get('/api/images/timelapse/?terrarium=primary');
+    expect(emptyWildcard.status).toBe(400);
+    expect(emptyWildcard.body.code).toBe('INVALID_CAMERA_MEDIA_PATH');
     const spa = await client.get('/dashboard');
     expect(spa.status).toBe(200); expect(spa.text).toContain('SPA shell');
+    const spaRoot = await client.get('/');
+    expect(spaRoot.status).toBe(200); expect(spaRoot.text).toContain('SPA shell');
   });
   test('serves uploads and rejects missing, traversal, and out-of-directory filenames', async () => {
     const filename = 'uploaded_2026-06-18T20-00-00-000Z.jpg';
