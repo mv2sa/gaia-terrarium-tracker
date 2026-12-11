@@ -441,3 +441,144 @@ describe('pre-worker inaccessible process fields', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('root-owned proc entries', () => {
+  const uid = 12345;
+  let procDir, pidDir, deps, req, store, failures, identity, reads;
+  beforeEach(() => {
+    procDir = path.join(dir, 'proc'); pidDir = path.join(procDir, '555');
+    fs.mkdirSync(pidDir, { recursive: true });
+    fs.writeFileSync(path.join(pidDir, 'status'), `Uid:\t${uid}\t${uid}\t${uid}\t${uid}\n`);
+    fs.writeFileSync(path.join(pidDir, 'cmdline'), 'daemon\0');
+    fs.writeFileSync(path.join(pidDir, 'environ'), 'PATH=/usr/bin');
+    fs.symlinkSync('/elsewhere', path.join(pidDir, 'cwd'));
+    fs.symlinkSync('/usr/bin/node', path.join(pidDir, 'exe'));
+    req = { checkout: dir, worker: { pid: 42, pgid: 43, startTicks: '100', bootId: 'boot' },
+      boot: 'boot', kind: 'prepare-and-validate', phase: 'preparing-toolset' };
+    store = { status: () => ({ blocked: { requestId: 'target' } }), getRequest: () => req,
+      applyReconcile: (_, { beforeCommit }) => { beforeCommit({ request: req }); return 'updated'; } };
+    identity = jest.fn(pid => ({ pid, parent: 1, start: '100', state: 'S' }));
+    deps = { ...fixture().deps, defaultToolRoot: () => path.join(dir, 'tools'), procRoot: procDir,
+      uid, currentPid: 99999, identity: (...args) => identity(...args) };
+    failures = {}; reads = [];
+    const lstat = fs.lstatSync.bind(fs);
+    jest.spyOn(fs, 'lstatSync').mockImplementation((file, ...args) => {
+      if (file === pidDir) return { uid: 0 };
+      return lstat(file, ...args);
+    });
+    for (const method of ['readlinkSync', 'readFileSync']) {
+      const original = fs[method].bind(fs);
+      jest.spyOn(fs, method).mockImplementation((file, ...args) => {
+        if (typeof file === 'string' && file.startsWith(pidDir + path.sep)) reads.push(path.basename(file));
+        if (failures[file]) throw Object.assign(new Error('proc error'), { code: failures[file] });
+        return original(file, ...args);
+      });
+    }
+  });
+  afterEach(() => jest.restoreAllMocks());
+  function scan(workerStartTicks = '100') {
+    return q.scanWorktreeProcesses(path.join(dir, 'tools'), dir, { ...deps, workerStartTicks });
+  }
+  function denyFields() {
+    for (const field of ['cwd', 'exe', 'environ']) failures[path.join(pidDir, field)] = 'EACCES';
+  }
+  function blocked() {
+    expect(() => q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps))
+      .toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+  }
+  test.each(['100', null, '010'])('skips genuine root without inspecting fields, worker ticks %s', ticks => {
+    fs.writeFileSync(path.join(pidDir, 'status'), 'Uid:\t0\t0\t0\t0\n');
+    expect(scan(ticks)).toEqual({ status: 'clear', matchedPids: [] });
+    expect(reads).toEqual(['status']);
+  });
+  test.each([`Uid:\t${uid}\t${uid}\t${uid}\t${uid}`, `Uid:\t${uid}\t0\t0\t0`])(
+    'inspects caller-associated credentials %s', status => {
+      fs.writeFileSync(path.join(pidDir, 'status'), status);
+      fs.writeFileSync(path.join(pidDir, 'cmdline'), `daemon\0${dir}\0`);
+      expect(scan()).toEqual({ status: 'active', matchedPids: [555] });
+      blocked();
+      fs.writeFileSync(path.join(pidDir, 'cmdline'), 'daemon\0');
+      denyFields();
+      expect(scan()).toEqual({ status: 'unknown', matchedPids: [] });
+      blocked();
+    });
+  test('pre-worker inaccessible fields are skipped only with confirmation', () => {
+    req.worker.startTicks = '200';
+    denyFields();
+    expect(scan('200')).toEqual({ status: 'clear', matchedPids: [] });
+    expect(() => q.reconcileQueue({ store, apply: true }, deps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+    expect(q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps).reconciled).toBe(true);
+    fs.writeFileSync(path.join(pidDir, 'cmdline'), `daemon\0${dir}\0`);
+    expect(scan('200')).toEqual({ status: 'active', matchedPids: [555] });
+    blocked();
+  });
+  test.each([null, '', '010'])('invalid worker ticks %s fail closed', ticks => {
+    denyFields();
+    expect(scan(ticks).status).toBe('unknown');
+  });
+  test('cross-boot worker cannot justify skipping inaccessible fields', () => {
+    req.worker.bootId = 'other';
+    denyFields();
+    expect(q.reconcileQueue({ store }, deps).checks.prepProcesses.status).toBe('unknown');
+    blocked();
+  });
+  test.each(['EACCES', 'EPERM'])('unreadable status %s fails closed', code => {
+    failures[path.join(pidDir, 'status')] = code;
+    expect(scan().status).toBe('unknown');
+  });
+  test.each(['Name:\tx', 'Uid:\t0\t0\t0\t0\nUid:\t0\t0\t0\t0', 'Uid:\t010\t0\t0\t0',
+    'Uid:\t4294967296\t0\t0\t0', 'Uid:\t0\t0\t0', 'Uid:0 0 0 0'])('rejects malformed status %s', status => {
+    fs.writeFileSync(path.join(pidDir, 'status'), status);
+    expect(scan().status).toBe('unknown');
+  });
+  test.each([null, '010'])('rejects invalid process start %s', start => {
+    identity.mockImplementation(pid => ({ pid, parent: 1, start, state: 'S' }));
+    expect(scan().status).toBe('unknown');
+    expect(reads).toEqual([]);
+  });
+  test.each(['ENOENT', 'ESRCH'])('status disappearance %s skips exited process', code => {
+    failures[path.join(pidDir, 'status')] = code;
+    let calls = 0;
+    identity.mockImplementation(pid => {
+      if (pid === 555 && ++calls > 1) throw Object.assign(new Error('gone'), { code });
+      return { pid, parent: 1, start: '100', state: 'S' };
+    });
+    expect(scan()).toEqual({ status: 'clear', matchedPids: [] });
+  });
+  test.each(['Z', 'X'])('terminal state %s after status skips process', state => {
+    let calls = 0;
+    identity.mockImplementation(pid => ({ pid, parent: 1, start: '100', state: pid === 555 && ++calls > 1 ? state : 'S' }));
+    expect(scan()).toEqual({ status: 'clear', matchedPids: [] });
+  });
+  test.each(['Z', 'X'])('terminal state %s during missing status skips process', state => {
+    failures[path.join(pidDir, 'status')] = 'ENOENT';
+    let calls = 0;
+    identity.mockImplementation(pid => ({ pid, parent: 1, start: '100', state: pid === 555 && ++calls > 1 ? state : 'S' }));
+    expect(scan()).toEqual({ status: 'clear', matchedPids: [] });
+  });
+  test('missing status without evidence of exit fails closed', () => {
+    failures[path.join(pidDir, 'status')] = 'ENOENT';
+    expect(scan().status).toBe('unknown');
+  });
+  test('PID recycling after status fails closed', () => {
+    let calls = 0;
+    identity.mockImplementation(pid => ({ pid, parent: 1, start: pid === 555 && ++calls > 1 ? '101' : '100', state: 'S' }));
+    expect(scan().status).toBe('unknown');
+  });
+  test('post-status identity errors distinguish disappearance from uncertainty', () => {
+    for (const code of ['ENOENT', 'EIO']) {
+      let calls = 0;
+      identity.mockImplementation(pid => {
+        if (pid === 555 && ++calls > 1) throw Object.assign(new Error('identity'), { code });
+        return { pid, parent: 1, start: '100', state: 'S' };
+      });
+      expect(scan().status).toBe(code === 'ENOENT' ? 'clear' : 'unknown');
+    }
+  });
+  test('foreign non-root entries are skipped before identity and status', () => {
+    fs.lstatSync.mockImplementation(file => file === pidDir ? { uid: uid + 1 } : fs.statSync(file));
+    expect(scan()).toEqual({ status: 'clear', matchedPids: [] });
+    expect(identity).not.toHaveBeenCalledWith(555);
+    expect(reads).toEqual([]);
+  });
+});

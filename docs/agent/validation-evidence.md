@@ -175,9 +175,9 @@ Android x64 is not treated as Linux merely because its ELF machine is x86-64. Un
 changed selectors and required runtime edges to payloads fail closed; no architecture-wide
 exemption or hardware/emulation assurance is implied.
 
-The glibc profile also retains six unselected musl alternatives as fingerprinted payloads:
-rolldown binding 1.1.4, Lightning CSS 1.33.0, UnRS resolver 1.12.2, Oxc parser 0.137.0,
-Oxc resolver 11.21.3 and resvg-js 2.6.2. Exact package paths/lock identities, reviewed selector
+The glibc profile also retains eight unselected musl alternatives as fingerprinted payloads:
+rolldown binding 1.4.0, Lightning CSS 1.33.0, UnRS resolver 1.13.0, Parcel watcher 2.6.0, Oxc
+parser 0.152.0 and 0.161.0, Oxc resolver 11.25.0 and resvg-js 2.6.2. Exact package paths/lock identities, reviewed selector
 hashes, available GNU siblings, controlled Node glibc reporting and the inspected system ldd
 selector bytes are checked. No musl loader or native dependency failure is waived; a required
 edge to a payload fails, while GNU/native libraries retain strict closure validation.

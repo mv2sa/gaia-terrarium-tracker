@@ -8,7 +8,7 @@ fi
 
 RELEASE_VERSION="$1"
 node -e 'require("./scripts/release-ci/quarantined-releases").assertReleasePublishable(process.argv[1])' "${RELEASE_VERSION}"
-if ! BUILDER_INSPECT="$(docker buildx inspect 2>&1)"; then
+if ! BUILDER_INSPECT="$(docker buildx inspect --bootstrap 2>&1)"; then
   echo "Failed to inspect active docker buildx builder; verify Docker Buildx is available before publishing." >&2
   exit 1
 fi

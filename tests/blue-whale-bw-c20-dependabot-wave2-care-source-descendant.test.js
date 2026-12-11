@@ -23,6 +23,7 @@ const git = (args, input) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath
   stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
 });
 const baseline = () => git(['cat-file', 'blob', wave2.sourceProvenance.baseline.gitBlob]);
+const descendant = () => git(['cat-file', 'blob', wave2.sourceProvenance.descendant.gitBlob]);
 
 function expectFrozen(value) {
   if (!value || typeof value !== 'object') return;
@@ -55,7 +56,7 @@ test('static record is deeply frozen and binds exact baseline and live package.j
   expect(wave2.sourceProvenance.baseline.commit).toBe('cf98f12532f7ea9fae54efdbd12395219f127775');
   expect(git(['cat-file', '-t', wave2.sourceProvenance.baseline.gitBlob]).toString().trim()).toBe('blob');
   for (const [record, bytes] of [[wave2.sourceProvenance.baseline, baseline()],
-    [wave2.sourceProvenance.descendant, fs.readFileSync(manifestPath)]]) {
+    [wave2.sourceProvenance.descendant, descendant()]]) {
     expect(record.file).toBe('package.json');
     expect(bytes.length).toBe(record.size);
     expect(sha256(bytes)).toBe(record.sourceSha256);
@@ -76,12 +77,12 @@ test.each(wave2.unaffectedSelections)('live unaffected %s retains Babylon basis'
 });
 
 test.each(Object.keys(wave2.affectedSelections))('live affected %s selects Dependabot wave2 descendant and historical bytes select wave1', key => {
-  expectBasis(auditWriterDispositions({ options: optionsFor(key) }), wave2.reviewId);
+  expectBasis(auditWithBytes(key, descendant()), wave2.reviewId);
   expectBasis(auditWithBytes(key, baseline()), dependabot.reviewId);
 });
 
 test('unapproved package.json byte is refused', () => {
-  const report = auditWithBytes('v7', Buffer.concat([fs.readFileSync(manifestPath), Buffer.from(' ')]));
+  const report = auditWithBytes('v7', Buffer.concat([descendant(), Buffer.from(' ')]));
   expect(report.valid).toBe(false);
   expect(report.selection.reviewed).toBe(false);
   expect(report.selection.matchedReviewBasis).toBeNull();
@@ -101,7 +102,7 @@ test.each([
     jest.isolateModules(() => {
       jest.doMock(modulePath, () => ({ DEPENDABOT_WAVE2_CARE_SOURCE_DESCENDANT: replacement }));
       audit = require(auditPath).auditWriterDispositions;
-      const report = audit({ options: optionsFor('v7') });
+      const report = auditWithBytes('v7', descendant(), audit);
       expect(report.valid).toBe(false);
       expect(report.selection.reviewed).toBe(false);
       expect(report.selection.matchedReviewBasis).toBeNull();
