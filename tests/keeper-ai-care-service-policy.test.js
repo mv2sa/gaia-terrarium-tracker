@@ -46,8 +46,9 @@ describe('Keeper AI Care Policy, Safety & Route Integration', () => {
     app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      if (!req.query) req.query = {};
-      if (!req.query.terrarium) req.query.terrarium = 'primary';
+      const query = { ...req.query };
+      if (!query.terrarium) query.terrarium = 'primary';
+      Object.defineProperty(req, 'query', { value: query, enumerable: true, configurable: true, writable: true });
       req.tPaths = {
         terrarium: { id: 'primary' },
         terrariumId: 'primary',

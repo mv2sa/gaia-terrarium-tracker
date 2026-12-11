@@ -44,7 +44,7 @@ function createImagesRouter(deps) {
     });
   });
 
-  router.get('/api/images/timelapse/*', (req, res) => {
+  router.get('/api/images/timelapse/{*relativePath}', (req, res) => {
     const explicitTerrarium = typeof req.query.terrarium === 'string'
       ? req.query.terrarium.trim()
       : '';
@@ -55,7 +55,9 @@ function createImagesRouter(deps) {
       });
     }
 
-    const relativePath = req.params[0];
+    const relativePath = Array.isArray(req.params.relativePath)
+      ? req.params.relativePath.join('/')
+      : '';
     const candidatePath = path.resolve(timelapseDir, relativePath);
     if (!relativePath || /[\0\\]/.test(relativePath) || path.isAbsolute(relativePath) ||
         relativePath.split('/').some(segment => !segment || segment === '.' || segment === '..') ||

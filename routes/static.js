@@ -6,7 +6,11 @@ const { createStaticService } = require('../lib/services/static');
 const { demoTimelapseClipReference } = require('../lib/arcadia/demo-timelapse');
 const { resolveDemoAsset } = require('../lib/arcadia/asset-resolver');
 
-function sendAppShellFile(res, filePath, setAppShellNoCacheHeaders, sendFile = (res, file) => res.sendFile(file)) {
+function sendFileByBasename(res, filePath) {
+  return res.sendFile(path.basename(filePath), { root: path.dirname(filePath) });
+}
+
+function sendAppShellFile(res, filePath, setAppShellNoCacheHeaders, sendFile = sendFileByBasename) {
   setAppShellNoCacheHeaders(res, filePath);
   return sendFile(res, filePath);
 }
@@ -19,7 +23,7 @@ function createStaticRouter(deps) {
     service = createStaticService(deps)
   } = deps;
   const router = (deps.createRouter || express.Router)();
-  const sendFile = deps.sendFile || ((res, file) => res.sendFile(file));
+  const sendFile = deps.sendFile || sendFileByBasename;
 
   router.get('/timelapse.mp4', (req, res) => {
     if (isDemoTerrariumId && isDemoTerrariumId(req.tPaths?.terrariumId)) {
@@ -42,7 +46,7 @@ function createStaticRouter(deps) {
     return sendAppShellFile(res, path.join(publicDir, 'style-guide.html'), setAppShellNoCacheHeaders, sendFile);
   });
 
-  router.get('*', (req, res) => {
+  router.get('/{*splat}', (req, res) => {
     return sendAppShellFile(res, path.join(publicDir, 'index.html'), setAppShellNoCacheHeaders, sendFile);
   });
 

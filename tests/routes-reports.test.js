@@ -778,7 +778,7 @@ describe('Report endpoints cache-control and writeHead response handling', () =>
     const runtime = makeReportRuntime();
     const app = createApp(runtime);
 
-    const reportMiddlewareLayer = app._router.stack.find(layer => (
+    const reportMiddlewareLayer = app.router.stack.find(layer => (
       layer.handle?.toString().includes('reportPath')
     ));
     expect(reportMiddlewareLayer).toBeDefined();
@@ -803,7 +803,7 @@ describe('Report endpoints cache-control and writeHead response handling', () =>
     const runtime = makeReportRuntime();
     const app = createApp(runtime);
 
-    const reportMiddleware = app._router.stack.find(layer => (
+    const reportMiddleware = app.router.stack.find(layer => (
       layer.handle?.toString().includes('reportPath')
     )).handle;
 

@@ -116,7 +116,7 @@ function mounted(router, { tPaths = defaultTPaths, gate = false, publicDir = nul
   app.use(router);
   if (publicDir) app.use(express.static(publicDir));
   if (fallback) {
-    app.get('*', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+    app.get('/{*splat}', (req, res) => res.sendFile('index.html', { root: publicDir }));
   }
   return request(app);
 }

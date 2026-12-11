@@ -125,6 +125,7 @@ function selectionFrom(options, issues, basis) {
     const { DEPENDABOT_CARE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-dependabot-source-descendant');
     const { DEPENDABOT_WAVE2_CARE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-dependabot-wave2-source-descendant');
     const { DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-dependabot-wave3a-source-descendant');
+    const { DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-dependabot-wave3b-source-descendant');
     const bindings = computeSourceContractBindings(Object.freeze(options));
     const digests = Object.fromEntries(Object.entries(bindings).filter(([key]) => key.endsWith('ContractDigest')));
     const trueFlags = Object.keys(options).filter(key => options[key]).sort();
@@ -143,7 +144,8 @@ function selectionFrom(options, issues, basis) {
       [ARCADIA_CARE_SOURCE_DESCENDANT.reviewId, ARCADIA_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]],
       [DEPENDABOT_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]],
       [DEPENDABOT_WAVE2_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE2_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]],
-      [DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]]
+      [DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]],
+      [DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]]
     ].find(([, tuple]) => matchesTuple(tuple));
     const matchedReviewBasis = basis === 'babylon'
       ? babylonCandidate ? { label: 'source-only-descendant', reviewId: babylonCandidate[0] } : null

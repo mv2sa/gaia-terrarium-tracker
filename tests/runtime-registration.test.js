@@ -250,6 +250,105 @@ test('single diagnostic emitted across repeated failure calls', async () => {
   expect(shutdown.failures).toEqual(['http-listen']);
 });
 
+test('Express 5 listen callback forwards bind errors to initialization failure without invoking ready', async () => {
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  target.exit = jest.fn();
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const server = new EventEmitter();
+  server.closeIdleConnections = jest.fn();
+  server.close = cb => cb();
+  const ready = jest.fn();
+  let listenCb;
+  owner.listen({ listen: (_port, cb) => { listenCb = cb; return server; } }, 0, ready);
+  listenCb(Object.assign(new Error('port busy /secret/bind'), { code: 'EADDRINUSE' }));
+
+  expect(ready).not.toHaveBeenCalled();
+  expect(logger.log).toHaveBeenCalledWith(
+    '[runtime] initialization-failure {"phase":"http-listen","category":"address-in-use","code":"EADDRINUSE"}'
+  );
+  const shutdown = await owner.stop('test');
+  expect(shutdown.status).toBe('failed');
+  expect(target.exitCode).toBe(1);
+});
+
+test('Express 5 listen callback invokes ready on clean bind and tolerates omitted ready callback', () => {
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const server = new EventEmitter();
+  server.closeIdleConnections = jest.fn();
+  server.close = cb => cb();
+  const ready = jest.fn();
+  let listenCb;
+  owner.listen({ listen: (_port, cb) => { listenCb = cb; return server; } }, 0, ready);
+  listenCb();
+  expect(ready).toHaveBeenCalledTimes(1);
+
+  const ownerNoReady = createRuntimeProcess({ runtimeLifecycle: createRuntimeLifecycle(), processTarget: new EventEmitter(), logger });
+  let noReadyCb;
+  ownerNoReady.listen({ listen: (_port, cb) => { noReadyCb = cb; return server; } }, 0);
+  expect(() => noReadyCb()).not.toThrow();
+});
+
+test('real Express 5 EADDRINUSE listen failure emits one diagnostic and skips ready', async () => {
+  const express = require('express');
+  const net = require('node:net');
+  const blocker = net.createServer();
+  await new Promise(resolve => blocker.listen(0, '127.0.0.1', resolve));
+  const { port } = blocker.address();
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  target.exit = jest.fn();
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const ready = jest.fn();
+  try {
+    const app = express();
+    owner.listen(app, { port, host: '127.0.0.1' }, ready);
+    await new Promise(resolve => {
+      const check = () => {
+        if (logger.log.mock.calls.some(c => typeof c[0] === 'string' && c[0].includes('EADDRINUSE'))) return resolve();
+        setImmediate(check);
+      };
+      check();
+    });
+    expect(ready).not.toHaveBeenCalled();
+    const diagCalls = logger.log.mock.calls.filter(c => typeof c[0] === 'string' && c[0].startsWith('[runtime] initialization-failure'));
+    expect(diagCalls).toHaveLength(1);
+    expect(diagCalls[0][0]).toBe('[runtime] initialization-failure {"phase":"http-listen","category":"address-in-use","code":"EADDRINUSE"}');
+    const shutdown = await owner.stop('test');
+    expect(shutdown.status).toBe('failed');
+    expect(target.exitCode).toBe(1);
+  } finally {
+    await new Promise(resolve => blocker.close(resolve));
+  }
+});
+
+test('real Express 5 sendRuntimeFile serves files under dot-prefixed ancestor directories while denying dotfiles', async () => {
+  const express = require('express');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const request = require('supertest');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'send-runtime-file-'));
+  const dotParent = path.join(base, '.dot-ancestor');
+  fs.mkdirSync(dotParent, { recursive: true });
+  const allowedFile = path.join(dotParent, 'clip.txt');
+  const hiddenFile = path.join(dotParent, '.secret');
+  fs.writeFileSync(allowedFile, 'ok-body', 'utf8');
+  fs.writeFileSync(hiddenFile, 'hidden-secret', 'utf8');
+  try {
+    const app = express();
+    app.get('/ok', (_req, res) => sendRuntimeFile(res, allowedFile));
+    app.get('/hidden', (_req, res) => sendRuntimeFile(res, hiddenFile));
+    const okRes = await request(app).get('/ok');
+    expect(okRes.status).toBe(200);
+    expect(okRes.text).toBe('ok-body');
+    const hiddenRes = await request(app).get('/hidden');
+    expect(hiddenRes.status).toBe(404);
+    expect(hiddenRes.text).not.toContain('hidden-secret');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('source ownership survives disconnect and pipe errors until actual close', async () => {
   for (const scenario of ['normal', 'error', 'throw', 'disconnect']) {
     const source = new EventEmitter(), res = response(), onError = jest.fn();
@@ -263,10 +362,11 @@ test('source ownership survives disconnect and pipe errors until actual close', 
 });
 
 test.each([null, { statusCode: 404 }, {}, { headersSent: true }, { destroyed: true }])('sendFile waits for completion %j', async options => {
-  const res = response(); let callback;
-  res.sendFile = (file, cb) => { callback = cb; };
+  const res = response(); let callback; let receivedArgs;
+  res.sendFile = (file, opts, cb) => { receivedArgs = [file, opts]; callback = cb; };
   const done = jest.fn(), work = sendRuntimeFile(res, '/synthetic').then(done);
   await tick(); expect(done).not.toHaveBeenCalled();
+  expect(receivedArgs).toEqual(['synthetic', { root: '/' }]);
   Object.assign(res, options); callback(options); await work;
 });
 

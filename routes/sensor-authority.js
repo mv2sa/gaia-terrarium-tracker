@@ -42,7 +42,8 @@ function createSensorAuthorityRouter({ service, localAuthEnabled, appendAuditEve
   });
   router.post('/api/sensor-authority/assignments', owner, (req, res) => {
     try {
-      const result = service.registerProducer({ producerId: req.body.producer_id, nodeId: req.body.node_id, terrariumId: req.body.terrarium_id, label: req.body.label, generationId: req.body.generation_id, fence: req.body.fence });
+      const body = req.body || {};
+      const result = service.registerProducer({ producerId: body.producer_id, nodeId: body.node_id, terrariumId: body.terrarium_id, label: body.label, generationId: body.generation_id, fence: body.fence });
       audit({ event: 'sensor_authority_assignment', actorUserId: req.auth.user.id, outcome: 'success', eventId: randomUUID(), producerId: result.producerId, generationId: result.generationId, fence: result.fence });
       return res.status(201).json({ producer_id: result.producerId, generation_id: result.generationId, fence: result.fence });
     } catch (error) { return unavailable(res, error); }
