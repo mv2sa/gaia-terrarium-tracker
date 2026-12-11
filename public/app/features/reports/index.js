@@ -49,6 +49,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
     return;
   }
   view.weeklyHistory?.reset();
+  view.savedReviews?.reset?.();
   cancelReportCheck(view);
   view.generation++;
   view.cancel?.();
@@ -104,6 +105,8 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.legacyScopeId = blocked ? scopeId : null;
   view.workspace = workspaceKey(ctx);
   view.weeklyHistory?.setBlocked(blocked);
+  view.savedReviews?.setBlocked?.(blocked);
+  view.weeklyBadges?.applyReportsBadge?.();
   renderScopeContext(ctx);
   restoreSections(ctx);
   if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
@@ -151,7 +154,15 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   if (!form || signal?.aborted || view.bound) return ctx;
   view.bound = true;
   const options = signal ? { signal } : undefined;
-  view.weeklyHistory = bindWeeklyHistory(ctx, ports.requestWeeklyReport, options);
+  view.weeklyAi = ports.weeklyAi || null;
+  view.savedReviews = ports.savedReviews || null;
+  view.weeklyBadges = ports.weeklyBadges || null;
+  view.weeklyHistory = bindWeeklyHistory(ctx, ports.requestWeeklyReport, options, {
+    weeklyAi: view.weeklyAi,
+    onScopeChange: scopeId => view.weeklyBadges?.applyReportsBadge?.(scopeId)
+  });
+  view.weeklyAi?.bind?.({ signal });
+  view.savedReviews?.bind?.({ signal });
   signal?.addEventListener('abort', () => { view.bound = false; invalidateReports(ctx, { reason: 'unbind' }); }, { once: true });
   const changed = event => {
     if (!event.target.matches('input, select')) return;

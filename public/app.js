@@ -69,6 +69,9 @@ import { isLatestReportLoading, loadLatestReport as loadLatestReportForKeeper } 
 import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-ai/identity.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
 import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged, keeperReviewHasWork, syncKeeperReviewAdmission, syncKeeperPreparationControls } from './app/features/keeper-ai/review.js';
+import { createWeeklyPanelController } from './app/features/keeper-ai/weekly-panel.js';
+import { createSavedReviewsController } from './app/features/keeper-ai/saved-reviews.js';
+import { createWeeklyBadgesController } from './app/features/keeper-ai/weekly-badges.js';
 import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature, keeperSettingsHasWork, syncKeeperSettingsAdmission } from './app/features/keeper-ai/setup.js';
 import { initKeeperCare, bindKeeperCare, enterKeeperCare, invalidateKeeperCare, refreshKeeperCare } from './app/features/residents/keeper-care.js';
 import { createKeeperCarePorts } from './app/features/residents/keeper-care-ports.js';
@@ -335,7 +338,10 @@ async function fetchData() {
   if (getActiveTabId() === 'tab-overview') return loadOverview();
 }
 
-function loadOverview() { return loadOverviewFeature(appContext); }
+function loadOverview() {
+  if (experimentalFeatureEnabled(appContext, 'keeper_ai')) void keeperWeeklyBadges.refreshBadges({ surface: 'overview' });
+  return loadOverviewFeature(appContext);
+}
 function startOverviewLivePoll() { return startOverviewLivePollFeature(appContext); }
 function stopOverviewLivePoll() { return stopOverviewLivePollFeature(); }
 function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
@@ -355,7 +361,11 @@ const getKeeperReportContext = () => ({ snapshot: appState.reportsView?.snapshot
   blocked: Boolean(appState.reportsView?.scopeBlocked), demo: appState.demoModeActive,
   latestLoading: isLatestReportLoading(appContext),
   epoch: [appState.evidenceEpoch, keeperIdentityKey(appState.auth)].join('|') });
-const keeperApi = createKeeperApi({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
+const keeperApi = createKeeperApi({
+  fetch: (...args) => window.fetch(...args),
+  apiPathForTerrarium,
+  isDemoMode: () => appState.demoModeActive === true
+});
 async function loadBaseline(...args) {
   const result = await loadBaselineFeature(...args);
   if (appState.currentBaseline) void enterKeeperCare(appContext);
@@ -366,10 +376,34 @@ const keeperCarePorts = createKeeperCarePorts({ ctx: appContext, getActiveTabId,
   stageDraft: (result, captured) => stageKeeperCareDraft(appContext, result, captured), showConfirmDialog,
   api: { status: options => keeperApi.status(options), draft: options => keeperApi.draftCare(options),
     compare: options => keeperApi.compareCare(options), test: options => keeperApi.testCare(options) } });
+const canUseKeeperProviderCurrent = () => !appState.experimentalFeatures?.scopeChanged && canUseKeeperProvider(appState.auth);
+const keeperWorkspaceKey = () => [appState.evidenceEpoch || 0, appState.demoModeActive,
+  appState.demoTerrariumId, appState.activeTerrarium, appState.auth?.userId, appState.auth?.role,
+  appState.auth?.authenticated].join('|');
+const keeperWeeklyBadges = createWeeklyBadgesController(appContext, {
+  api: keeperApi, canUseProvider: canUseKeeperProviderCurrent,
+  getIdentityKey: () => keeperIdentityKey(appState.auth), isDemo: () => appState.demoModeActive,
+  getWorkspaceKey: keeperWorkspaceKey
+});
+const keeperWeeklyPanel = createWeeklyPanelController(appContext, {
+  api: keeperApi, canUseProvider: canUseKeeperProviderCurrent,
+  isOwner: () => appState.auth?.role === 'owner', isDemo: () => appState.demoModeActive,
+  getIdentityKey: () => keeperIdentityKey(appState.auth), getActiveTabId,
+  showConfirmDialog: (...args) => showConfirmDialog(...args),
+  onStatusChanged: () => void keeperWeeklyBadges.refreshBadges()
+});
+const keeperSavedReviews = createSavedReviewsController(appContext, {
+  api: keeperApi, canUseProvider: canUseKeeperProviderCurrent,
+  isDemo: () => appState.demoModeActive,
+  getIdentityKey: () => keeperIdentityKey(appState.auth), getActiveTabId,
+  getWorkspaceKey: keeperWorkspaceKey
+});
 const keeperReviewApi = routeKeeperReviewApi(keeperApi, createDemoKeeperApi(getKeeperReportContext), () => appState.demoModeActive);
 const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperReportContext, getActiveTabId,
-  canUseProvider: () => !appState.experimentalFeatures?.scopeChanged && canUseKeeperProvider(appState.auth),
+  canUseProvider: canUseKeeperProviderCurrent,
   getIdentityKey: () => keeperIdentityKey(appState.auth),
+  showConfirmDialog: (...args) => showConfirmDialog(...args),
+  onSavedReviewsChanged: ({ scopeId } = {}) => keeperSavedReviews.refreshForScope(scopeId),
   reloadSavedReport: async ({ scopeId, signal }) => {
     const view = appState.reportsView;
     if (scopeId !== appState.activeTerrarium || scopeId !== view?.scopeId || view.pending) return false;
@@ -387,7 +421,10 @@ function syncReportsScopeToUrl(scopeId) {
 
 function enterReports(options) {
   const result = enterReportsFeature(appContext, options);
-  if (experimentalFeatureEnabled(appContext, 'keeper_ai')) void enterKeeperReview(appContext);
+  if (experimentalFeatureEnabled(appContext, 'keeper_ai')) {
+    void keeperWeeklyBadges.refreshBadges({ surface: 'reports' });
+    void enterKeeperReview(appContext);
+  }
   return result;
 }
 function invalidateReports(options = {}) { return invalidateReportsFeature(appContext, options); }
@@ -527,6 +564,7 @@ Object.assign(appContext.deps, {
     requestLatestReport,
     requestReportProgress,
     requestWeeklyReport,
+    applyOverviewWeeklyBadges: root => keeperWeeklyBadges.applyOverviewBadges(root),
     syncReportsScopeToUrl,
     startOverviewLivePoll,
     stopOverviewLivePoll,
@@ -623,10 +661,18 @@ Object.assign(appContext.actions, {
     syncExperimentalLegacyExport,
     syncExperimentalKeeperAvailability: enabled => {
       syncKeeperReviewAdmission(appContext);
+      keeperWeeklyPanel.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
       refreshKeeperCare(appContext);
-      if (!enabled) return;
-      if (getActiveTabId() === 'tab-reports' && !appState.keeperReview?.status) void enterKeeperReview(appContext);
+      if (!enabled) {
+        keeperWeeklyBadges.clearBadges();
+        return;
+      }
+      if (getActiveTabId() === 'tab-overview') void keeperWeeklyBadges.refreshBadges({ surface: 'overview' });
+      if (getActiveTabId() === 'tab-reports') {
+        void keeperWeeklyBadges.refreshBadges({ surface: 'reports' });
+        if (!appState.keeperReview?.status) void enterKeeperReview(appContext);
+      }
       if (!appState.keeperSettings?.data) void loadKeeperSettings();
     },
     syncExperimentalIdentity: () => syncExperimentalIdentity(appContext),
@@ -732,12 +778,18 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
 
     // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
     const reportPorts = { requestReport, requestLatestReport, requestReportProgress, requestWeeklyReport, syncReportsScopeToUrl, getActiveTabId,
+      weeklyAi: keeperWeeklyPanel,
+      savedReviews: keeperSavedReviews,
+      weeklyBadges: keeperWeeklyBadges,
       onReportSnapshot: () => keeperSnapshotChanged(ctx),
       onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx),
       onReportInvalidated: options => {
         invalidateKeeperReview(ctx, options);
-        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) invalidateKeeperCare(ctx);
-        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) invalidateKeeperSettings(ctx);
+        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) {
+          keeperWeeklyBadges.clearBadges();
+          invalidateKeeperCare(ctx);
+          invalidateKeeperSettings(ctx);
+        }
       },
       isReviewBusy: () => Boolean(ctx.state.keeperReview?.busy) };
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });

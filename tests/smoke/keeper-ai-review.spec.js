@@ -131,7 +131,8 @@ for (const [name, width, enlarged, reason] of [['desktop', 1280, false, 'saved_r
     await expect(page.locator('#keeper-manifest')).toBeVisible();
     expect(preparations).toEqual([first, { ...first, saved_at: replacementStamp }]);
     expect(generationRequests).toHaveLength(0);
-    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status', '/api/keeper-ai/reviews/prepare']);
+    expect(f.requests.filter(request => request.path !== '/api/keeper-ai/weekly/summary').map(request => request.path)).toEqual(['/api/keeper-ai/status', '/api/keeper-ai/reviews/prepare']);
+    for (const request of f.requests.filter(request => request.path === '/api/keeper-ai/weekly/summary')) expect(request.method).toBe('GET');
     expect(f.config.usage.calls).toBe(0);
     expect(f.errors).toHaveLength(1); expect(f.errors[0]).toMatch(/status of 409\b/);
   });
@@ -216,7 +217,8 @@ test('Keeper waits for the saved report reload before preparing the replacement'
     expect(preparations).toEqual([first, { ...first, body: { ...first.body, saved_at: replacement.saved_at } }]);
     expect(reads).toEqual(Array(2).fill({ method: 'GET', scope: scope.id }));
     expect(generations).toEqual([]);
-    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status']);
+    expect(f.requests.filter(request => request.path !== '/api/keeper-ai/weekly/summary').map(request => request.path)).toEqual(['/api/keeper-ai/status']);
+    for (const request of f.requests.filter(request => request.path === '/api/keeper-ai/weekly/summary')) expect(request.method).toBe('GET');
     expect(f.config.usage.calls).toBe(0);
     expect(f.errors).toHaveLength(1); expect(f.errors[0]).toMatch(/status of 409\b/);
   } finally {
@@ -232,7 +234,7 @@ test('Keeper can prepare the displayed snapshot during passive Reports hydration
   replacement.report.markdown = '# Synthetic replacement report\n';
   const reads = [], generations = [];
   const expectedRead = { method: 'GET', scope: scope.id };
-  const keeperOperations = () => f.requests.filter(request => request.path !== '/api/keeper-ai/status');
+  const keeperOperations = () => f.requests.filter(request => !['/api/keeper-ai/status', '/api/keeper-ai/weekly/summary'].includes(request.path));
   let returning = false, firstReturnRead, releaseLatest;
   const latestGate = new Promise(resolve => { releaseLatest = resolve; });
   page.on('request', request => {

@@ -10,7 +10,7 @@
 .keeper-review .form-group, #keeper-ai-settings-section .form-group { display: grid; gap: var(--space-2); margin: 0; min-width: 0; }
 .keeper-review textarea, #keeper-ai-settings-section input:not([type="checkbox"]), #keeper-ai-settings-section select { width: 100%; min-width: 0; }
 .keeper-review textarea { resize: vertical; }
-.keeper-review button, #keeper-ai-settings-section button { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
+.keeper-review button, #keeper-ai-settings-section button, .reports-weekly-ai-result button, .reports-saved-reviews-detail button { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
 /* Match the shared collapsed heading's line box, not the form buttons' 44px box.
    The transparent hit area stays 44px tall inside the card's existing padding;
    expanded headers and all setup actions retain their current dimensions. */
@@ -36,6 +36,11 @@
 .keeper-safety { border-top: 1px solid var(--card-border); margin-top: var(--space-6); padding-top: var(--space-4); display: grid; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
 #keeper-pinned { margin-bottom: var(--space-4); overflow-wrap: anywhere; }
 .keeper-turn { min-width: 0; padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
+.keeper-turn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); padding-top: var(--space-3); border-top: var(--space-hairline) solid var(--card-border); min-width: 0; }
+.keeper-turn-actions .evidence-meta { margin: 0; flex: 1 1 auto; min-width: 0; }
+.keeper-saved-analysis { padding-top: var(--space-4); }
+.keeper-saved-meta { margin: var(--space-3) 0; }
+.keeper-saved-footer { margin-top: var(--space-4); }
 .keeper-turn h3 { font-family: var(--font-logo); font-size: var(--text-xl); margin: var(--space-4) 0 var(--space-3); }
 .keeper-question-copy { color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
 .keeper-answer { font-size: var(--text-md); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }

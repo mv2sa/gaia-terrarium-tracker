@@ -1,9 +1,9 @@
 # Privacy and data flow
 
 Deterministic Reports run on your installation and need no AI provider or API key. Experimental
-Keeper AI is optional and off by default. When configured and enabled, it can send selected data to
-the active provider only on explicit user actions. It never switches providers or retries a send
-automatically.
+Keeper AI is optional and off by default. When configured and enabled, interactive sends run only on
+explicit user actions, and optional per-scope weekly AI synthesis runs only after explicit Owner
+confirmation for that scope. It never switches providers or retries a failed send automatically.
 
 ## Historical informational card
 
@@ -54,6 +54,8 @@ send only that provider's key in an HTTPS header, not as prompt content.
 | Test the saved report model | The selected model receives an app-generated test question and synthetic report evidence. Google and direct OpenAI first receive it for token counting. No saved records or native search are used. |
 | Prepare a saved Report | Nothing. Gaia prepares a bounded, redacted evidence selection from that saved Report and shows its scope and notes choice before sending. |
 | Send a review or follow-up | The initial consent checkbox and Send action let Gaia share selected evidence and the redacted question. Caretaker notes, saved care sheets, general instructions, and similar note fields are excluded unless you opt in before preparation. Other selected fields, such as resident origin, can still contain text that is sent. Redaction and evidence limits apply. The choice stays fixed for the review. Each deliberate follow-up send can share the same evidence and original question, earlier questions and replies, and the new redacted question. No native search is used. |
+| Save a completed review answer | Nothing leaves the installation. Saves only the selected validated answer, its redacted question, provenance, and cited frozen facts locally under `.keeper-reports/` (up to 12 unexpired answers per scope, 12-week expiry from generation, excluded from backups, readable by Owners and Keepers with access to that scope). |
+| Opt a scope into weekly AI synthesis | Requires explicit Owner confirmation per scope naming the active provider, shared daily call cap, immediate eligibility for the latest due week, and future Saturday 05:00 local runs. Changing providers pauses scheduled sends until reconfirmed. Eligible caretaker notes, saved care sheets, general instructions, and similar note fields stay excluded unless separately confirmed per scope by the Owner. No native search or photos are sent. |
 | Test native-search care research | The Owner confirms a separate test using a built-in synthetic species, not the installation's care records. It requests the selected provider's native search and does not save a care sheet. |
 | Research a care profile or compare a saved one | Each action asks for separate confirmation. Research sends one selected saved species; comparison also sends the text of its saved care sheet, not an unsaved edit. Text is redacted before dispatch. No report history, separate keeper notes, photos, or unrelated records are attached. Comparison is read-only; staging a research draft and saving it are separate keeper actions. |
 
@@ -79,12 +81,13 @@ describe retention, abuse monitoring and account-dependent exceptions. Current p
 regional treatment and account settings apply. A working key or model test does not prove billing
 status, zero retention, or live care readiness.
 
-Provider choice and care request paths are implemented, not a blanket claim of live qualification.
-Care actions require compatible committed state and their separate native-search qualification
-on top of explicitly enabled, report-tested Keeper AI. Live qualification remains pending in the
-[Keeper AI tracker](projects/project-keeper-ai.md). No scheduled AI, automatic care changes,
-animal-health determinations, or veterinary advice are supported. See the
+Provider choice, care request paths, and optional per-scope weekly AI synthesis are implemented, not
+a blanket claim of live qualification. Care actions require compatible committed state and their
+separate native-search qualification on top of explicitly enabled, report-tested Keeper AI. Live
+qualification remains pending in the [Keeper AI tracker](projects/project-keeper-ai.md). No
+automatic care changes, animal-health determinations, or veterinary advice are supported. See the
 [review contract](features/keeper-ai-review.md),
+[weekly reports contract](features/weekly-reports.md),
 [care contract](features/keeper-ai-provider-care-contract.md), and
 [safety guidance](safety-confidence.md).
 

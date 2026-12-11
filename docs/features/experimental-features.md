@@ -115,9 +115,12 @@ status and cancellation remain reachable, with one explanatory notice rather tha
 ## Keeper scope boundary
 
 The [provider/care contract](keeper-ai-provider-care-contract.md) defines separate provider
-enablement, validation and consent. The Keeper AI experimental switch changes visibility only.
-Saved manual care text and accepted research attribution remain readable while Off. Any future
-Keeper capability or server-side dispatch gate needs its own accepted contract and authorization.
+enablement, validation and consent. For interactive review and care surfaces, the Keeper AI
+experimental switch controls UI visibility and passive status reads. For the new scheduled weekly
+AI enrichment capability ([weekly reports](weekly-reports.md#optional-weekly-ai-synthesis-ka-03)),
+`keeper_ai` also acts as a narrow server-side admission gate on opting in, background dispatch, and
+manual retry. Saved manual care text, accepted research attribution, saved on-demand AI reviews,
+and saved weekly AI syntheses remain readable while Off or after provider key deletion.
 
 ## Verification
 
