@@ -365,4 +365,34 @@ describe('Keeper AI weekly enrichment panel', () => {
     expect(el('reports-weekly-ai-note').textContent).toContain('Demo Mode');
     expect(el('reports-weekly-ai-controls').hidden).toBe(true);
   });
+
+  it('suppresses stale waiting/paused badges when opted out and prioritizes reconfirmation over allowance waits', async () => {
+    // Opted out with a stale waiting_daily_cap job must stay quiet (no waiting badge or guidance).
+    scopeState = {
+      scope: { id: 'orchard', kind: 'enclosure', name: 'Example orchard' },
+      active_provider: 'google',
+      active_connection: null,
+      provider_config_epoch: 4,
+      provider_ready: true,
+      policy: { enabled: false, include_notes: false, needs_reconfirm: false, notes_needs_reconfirm: false, consented_provider: null, consent_revision: 2 },
+      job: { status: 'waiting_daily_cap', revision_id: 'weekly-orchard-2026-07-11' },
+      badge: 'waiting_allowance'
+    };
+    await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
+    expect(el('reports-weekly-ai-state-badge').hidden).toBe(true);
+    expect(el('reports-weekly-ai-status').hidden).toBe(true);
+
+    // Provider change while job was waiting_daily_cap must show paused/reconfirm rather than waiting_allowance.
+    scopeState = {
+      ...scopeState,
+      active_provider: 'openai',
+      policy: { enabled: true, include_notes: false, needs_reconfirm: true, notes_needs_reconfirm: false, consented_provider: 'google', consent_revision: 3 },
+      job: { status: 'waiting_daily_cap', revision_id: 'weekly-orchard-2026-07-11' },
+      badge: 'waiting_allowance'
+    };
+    await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
+    expect(el('reports-weekly-ai-state-badge').hidden).toBe(false);
+    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Weekly AI paused.');
+    expect(el('reports-weekly-ai-reconfirm').hidden).toBe(false);
+  });
 });

@@ -248,6 +248,13 @@ describe('KA-03 weekly AI enrichment runtime', () => {
     // Constant resolver falls back cleanly to 24h + 2s.
     expect(nextDayRolloverDelayMs(start, () => '2026-12-05')).toBe(24 * 3600000 + 2000);
     expect(badgeForState({ job: null, policy: null, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: '2026-12-05' })).toBe('needs_review');
+    // Stale waiting/paused job stays quiet when opted out, while terminal failures remain visible.
+    expect(badgeForState({ job: { status: 'waiting_daily_cap' }, policy: { enabled: false, needs_reconfirm: false }, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: null })).toBeNull();
+    expect(badgeForState({ job: { status: 'paused_reconfirm' }, policy: { enabled: false, needs_reconfirm: false }, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: null })).toBeNull();
+    expect(badgeForState({ job: { status: 'failed_manual_retry' }, policy: { enabled: false, needs_reconfirm: false }, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: null })).toBe('needs_review');
+    // Required reconfirmation takes priority over a stale waiting_daily_cap job.
+    expect(badgeForState({ job: { status: 'waiting_daily_cap' }, policy: { enabled: true, needs_reconfirm: true }, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: null })).toBe('paused');
+    expect(badgeForState({ job: { status: 'waiting_daily_cap' }, policy: { enabled: true, needs_reconfirm: false }, experimentalEnabled: true, providerReady: true, deterministicFailedWeek: null })).toBe('waiting_allowance');
   });
 
   test('enabling a scope enriches the latest due week, stays quiet on success, and survives key deletion', async () => {

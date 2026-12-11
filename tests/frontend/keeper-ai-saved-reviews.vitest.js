@@ -15,6 +15,7 @@ function turnFixture() {
   return {
     review_id: 'review-1',
     snapshot_id: 'snapshot-1',
+    turn_index: 0,
     response: {
       answer: 'Humidity held within target across most intervals with a short dry dip.',
       evidence_backed_findings: [{
@@ -314,5 +315,46 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     expect(document.activeElement).toBe(secondBtn);
     expect(secondBtn.getAttribute('aria-pressed')).toBe('true');
     expect(el('reports-saved-reviews-list').querySelector('[data-saved-review-id="save-1"]').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('uses the server turn_index for Save and completes Save even while a follow-up turn is sent in the same review', async () => {
+    turnResponse = { ...turnFixture(), turn_index: 2 };
+    await enterKeeperReview(ctx);
+    await settle();
+    submit('keeper-prepare-form');
+    await settle();
+    el('keeper-send-consent').checked = true;
+    el('keeper-send-consent').dispatchEvent(new Event('change'));
+    el('keeper-generate').click();
+    await settle();
+
+    // First displayed turn (v.turns === 0) must use server turn_index 2, never display counter 0.
+    expect(document.querySelector('[data-keeper-save-turn="0"]')).toBeNull();
+    const saveBtn = document.querySelector('[data-keeper-save-turn="2"]');
+    expect(saveBtn).toBeTruthy();
+
+    // Hold the Save request open while submitting an unrelated follow-up in the same review.
+    const saveGate = deferred();
+    pending = { path: '/save', ...saveGate };
+    saveBtn.click();
+    await settle();
+    expect(saveBtn.disabled).toBe(true);
+
+    // Send a follow-up turn (increments v.generation) while Save is still in flight.
+    pending = null;
+    turnResponse = { ...turnFixture(), turn_index: 3 };
+    el('keeper-followup').value = 'Follow-up question while saving';
+    submit('keeper-followup-form');
+    await settle();
+
+    // Now resolve the earlier Save request: it MUST settle cleanly instead of being discarded!
+    saveGate.resolve({ ok: true, status: 200, json: async () => ({ id: 'save-turn-2', expires_at: '2027-01-07T12:00:00Z' }) });
+    await settle();
+
+    const saveReq = requests.find(r => r.path.endsWith('/save'));
+    expect(saveReq.body).toEqual({ turn_index: 2 });
+    expect(saveBtn.textContent).toBe('Saved');
+    expect(saveBtn.hasAttribute('aria-busy')).toBe(false);
+    expect(onSavedReviewsChanged).toHaveBeenCalledWith({ scopeId: 'orchard' });
   });
 });

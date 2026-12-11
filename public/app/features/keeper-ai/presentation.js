@@ -183,6 +183,7 @@ export function validateTurn(data, prepared) {
     || data.provenance?.provider !== manifestProviderName(prepared.manifest) || data.provenance?.model !== prepared.manifest.model.id
     || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
     || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
+    || (Object.hasOwn(data, 'turn_index') && (!Number.isSafeInteger(data.turn_index) || data.turn_index < 0))
     || !Object.hasOwn(data, 'remaining_followups') || !validRemainingFollowups(data.remaining_followups)) {
     throw clientContractError('Invalid review response');
   }
@@ -222,10 +223,11 @@ function analysisBodyHtml(r, p, local) {
     ${provenanceHtml(p, local)}`;
 }
 
-function turnSaveFooterHtml(index, { canSave = false, savedId = null, isDemo = false } = {}) {
+function turnSaveFooterHtml({ canSave = false, saveTurnIndex = null, savedId = null, isDemo = false } = {}) {
   if (isDemo) return '<div class="keeper-turn-actions"><p class="evidence-meta">Synthetic demo responses are not saved.</p></div>';
-  if (savedId) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${index}" disabled>Saved</button><span class="evidence-meta" data-keeper-save-status="${index}" role="status" aria-live="polite">Saved for 12 weeks from generation. Excluded from backups.</span></div>`;
-  if (canSave) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${index}">Save answer</button><span class="evidence-meta" data-keeper-save-status="${index}" role="status" aria-live="polite"></span></div>`;
+  if (!Number.isSafeInteger(saveTurnIndex) || saveTurnIndex < 0) return '';
+  if (savedId) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${saveTurnIndex}" disabled>Saved</button><span class="evidence-meta" data-keeper-save-status="${saveTurnIndex}" role="status" aria-live="polite">Saved for 12 weeks from generation. Excluded from backups.</span></div>`;
+  if (canSave) return `<div class="keeper-turn-actions"><button type="button" class="btn secondary" data-keeper-save-turn="${saveTurnIndex}">Save answer</button><span class="evidence-meta" data-keeper-save-status="${saveTurnIndex}" role="status" aria-live="polite"></span></div>`;
   return '';
 }
 
@@ -234,7 +236,7 @@ export function turnHtml(data, question, index, options = {}) {
   const p = data.provenance;
   const local = p.execution === 'local_boundary';
   return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No provider request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
-    <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3>${analysisBodyHtml(r, p, local)}${turnSaveFooterHtml(index, options)}</article>`;
+    <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3>${analysisBodyHtml(r, p, local)}${turnSaveFooterHtml(options)}</article>`;
 }
 
 function formatSavedPeriod(record) {

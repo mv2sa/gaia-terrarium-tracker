@@ -63,19 +63,23 @@ function normalizeWeeklyScope(raw) {
   const status = typeof job.status === 'string' ? job.status
     : typeof data.status === 'string' ? data.status
       : typeof data.state === 'string' ? data.state : 'idle';
-  const needsReconfirm = policy.needs_reconfirm === true || data.needs_reconfirm === true
+  const rawNeedsReconfirm = policy.needs_reconfirm === true || data.needs_reconfirm === true
     || ['needs_reconfirm', 'paused_reconfirm', 'provider_changed'].includes(status)
     || (enabled && Boolean(confirmedProvider) && Boolean(activeProvider) && confirmedProvider !== activeProvider);
-  const waitingAllowance = data.badge === 'waiting_allowance'
-    || ['waiting_allowance', 'deferred_allowance', 'waiting_daily_cap', 'waiting_capacity'].includes(status);
+  const needsReconfirm = enabled && rawNeedsReconfirm;
   const saveUncertain = status === 'save_uncertain' || job.error_code === 'ARTIFACT_SAVE_UNCERTAIN' || data.error_code === 'ARTIFACT_SAVE_UNCERTAIN';
   const failed = data.badge === 'needs_review'
     || ['failed_manual_retry', 'failed', 'save_uncertain', 'needs_review'].includes(status);
+  const paused = enabled && (needsReconfirm || !providerReady);
+  const waitingAllowance = enabled && !paused
+    && (data.badge === 'waiting_allowance'
+      || ['waiting_allowance', 'deferred_allowance', 'waiting_daily_cap', 'waiting_capacity'].includes(status));
   let badge = null;
-  if (typeof data.badge === 'string' && Object.hasOwn(WEEKLY_BADGE_LABELS, data.badge)) badge = data.badge;
-  else if (needsReconfirm) badge = 'paused';
+  if (failed || saveUncertain) badge = 'needs_review';
+  else if (!enabled) badge = null;
+  else if (paused) badge = 'paused';
   else if (waitingAllowance) badge = 'waiting_allowance';
-  else if (failed) badge = 'needs_review';
+  else if (typeof data.badge === 'string' && Object.hasOwn(WEEKLY_BADGE_LABELS, data.badge)) badge = data.badge;
   const retryRevisionId = typeof job.revision_id === 'string' && job.revision_id
     ? job.revision_id
     : typeof data.retry_revision_id === 'string' && data.retry_revision_id

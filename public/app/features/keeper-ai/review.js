@@ -426,9 +426,11 @@ async function saveReviewTurnAction(ctx, button) {
   if (!Number.isSafeInteger(turnIndex) || turnIndex < 0) return;
   v.savedTurns ||= new Map();
   if (v.savedTurns.has(turnIndex)) return;
-  const prepared = v.prepared, scopeId = v.scopeId, generation = v.generation;
+  const prepared = v.prepared, scopeId = v.scopeId;
   const key = identity(context(ctx)), snapshot = context(ctx).snapshot, session = v.ports.getIdentityKey();
-  const current = () => prepared === v.prepared && generation === v.generation && key === identity(context(ctx))
+  // Fence Save by active review, snapshot, scope, and account identity rather than the shared
+  // send generation counter so follow-up turns in the same review do not discard a pending Save.
+  const current = () => prepared === v.prepared && key === identity(context(ctx))
     && snapshot === context(ctx).snapshot && allowed(ctx) && session === v.ports.getIdentityKey();
   const statusEl = button.parentElement?.querySelector(`[data-keeper-save-status="${turnIndex}"]`);
   const confirm = v.ports.showConfirmDialog || ctx.deps.showConfirmDialog || defaultConfirmDialog;
