@@ -376,4 +376,60 @@ describe('BW-C11 Owner-only visibility, gating, and lifecycle', () => {
     h.dispose();
     expect(document.getElementById('backup-health-content').children).toHaveLength(0);
   });
+
+  it('disables camera check during health refresh and ignores stale out-of-order responses', async () => {
+    const slowRefresh = deferred();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(healthResponse({ generated_at: '2026-12-10T06:00:00.000Z' }))
+      .mockImplementationOnce(() => slowRefresh.promise)
+      .mockResolvedValueOnce(healthResponse({
+        generated_at: '2026-12-10T07:00:00.000Z',
+        camera_repository: {
+          configured: true, source: 'standalone_config', state: 'ok', code: null,
+          checked_at: '2026-12-10T07:00:00.000Z',
+          inspection_scope: 'metadata_and_hardlink_usage_not_full_readback_scrub',
+          counts_as_complete_recovery_point: false,
+          observed: {
+            verified_point_count: 4,
+            latest_point: { run_id: 'cam-new', mode: 'incremental', files: 10, point_logical_bytes: '4096', inventory_iso: '2026-12-10T06:55:00.000Z', published_seq: 4 },
+            rpo_age_seconds: 300, corrupt_point_count: 0, incomplete_publication_count: 0, pending_dir_count: 0,
+            allocated_bytes: '8192', unique_inodes: 10, bitrot_scrub_note: 'metadata_only'
+          },
+          previous_observed: null
+        }
+      }));
+    const h = await mount({ fetch });
+    await waitForText('backup-health-status', '2026-12-10 06:00:00 UTC');
+
+    // Trigger Refresh health & storage: camera check button must disable while loading
+    const refreshPromise = h.controller.refresh();
+    expect(document.getElementById('backup-health-camera-refresh').disabled).toBe(true);
+    // Programmatic camera refresh while health refresh is loading is serialized (no concurrent fetch)
+    expect(await h.controller.refreshCameraRepository()).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Resolve health refresh, then trigger camera refresh and ensure a newer health refresh rejects stale camera
+    slowRefresh.resolve(healthResponse({ generated_at: '2026-12-10T06:30:00.000Z' }));
+    await refreshPromise;
+    expect(document.getElementById('backup-health-camera-refresh').disabled).toBe(false);
+
+    // Verify camera refresh completes cleanly once refresh finishes
+    await h.controller.refreshCameraRepository();
+    expect(document.getElementById('backup-health-content').textContent).toContain('4 points');
+
+    // Out-of-order: start slow camera check, supersede with health refresh, then resolve slow camera check
+    const staleCamera = deferred();
+    const newerHealth = deferred();
+    fetch
+      .mockImplementationOnce(() => staleCamera.promise)
+      .mockImplementationOnce(() => newerHealth.promise);
+    const camPromise = h.controller.refreshCameraRepository();
+    const newestPromise = h.controller.refresh();
+    newerHealth.resolve(healthResponse({ generated_at: '2026-12-10T09:00:00.000Z' }));
+    await newestPromise;
+    staleCamera.resolve(healthResponse({ generated_at: '2026-12-10T07:30:00.000Z' }));
+    await camPromise;
+    expect(document.getElementById('backup-health-status').textContent).toContain('2026-12-10 09:00:00 UTC');
+    h.dispose();
+  });
 });

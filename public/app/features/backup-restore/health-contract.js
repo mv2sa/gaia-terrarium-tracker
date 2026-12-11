@@ -1,3 +1,5 @@
+import { latestBackupKeyExport } from './owner-workflow-contract.js';
+
 const DECIMAL_BYTES = /^\d+$/;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_TOKEN = /^[a-z0-9_-]{1,64}$/i;
@@ -554,8 +556,8 @@ export function deriveKeyAlerts(keySnapshot) {
       detail: 'A managed key was reported lost; older archives encrypted with it still need their matching recovery file.'
     }));
   }
-  const exports = Array.isArray(status?.exports) ? status.exports : [];
-  if (exports.some(item => item?.status === 'published')) {
+  const pendingKey = keys.find(key => key?.role === 'pending' && typeof key.keyId === 'string');
+  if (pendingKey && latestBackupKeyExport(status, pendingKey.keyId)?.status === 'published') {
     alerts.push(Object.freeze({
       tone: 'info',
       title: 'Recovery file awaiting acknowledgement',

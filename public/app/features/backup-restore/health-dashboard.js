@@ -129,8 +129,7 @@ export function createBackupHealthController(ctx, capabilities = {}) {
   const access = createBackupOwnerAccess(ctx, ports, el.root);
   const model = {
     generation: 0,
-    healthRequestId: 0,
-    cameraRequestId: 0,
+    requestRevision: 0,
     freshness: 'idle',
     health: null,
     lastObservedCamera: null,
@@ -186,7 +185,8 @@ export function createBackupHealthController(ctx, capabilities = {}) {
     } else {
       renderBackupHealthDashboard(d, el.content, model.health, {
         keySnapshot: model.keySnapshot,
-        cameraChecking: model.cameraChecking
+        cameraChecking: model.cameraChecking,
+        refreshing: model.freshness === 'loading'
       });
     }
     const active = d.activeElement;
@@ -204,8 +204,7 @@ export function createBackupHealthController(ctx, capabilities = {}) {
 
   function reset() {
     model.generation += 1;
-    model.healthRequestId += 1;
-    model.cameraRequestId += 1;
+    model.requestRevision += 1;
     abortRequests();
     model.freshness = 'idle';
     model.health = null;
@@ -236,7 +235,7 @@ export function createBackupHealthController(ctx, capabilities = {}) {
     const controller = new AbortController();
     model.healthController = controller;
     const generation = model.generation;
-    const requestId = ++model.healthRequestId;
+    const revision = ++model.requestRevision;
     model.freshness = 'loading';
     model.notice = '';
     model.noticeTone = 'info';
@@ -247,10 +246,10 @@ export function createBackupHealthController(ctx, capabilities = {}) {
         signal: controller.signal
       });
       const data = await readJson(response);
-      if (!current(generation) || requestId !== model.healthRequestId) return null;
+      if (!current(generation) || revision !== model.requestRevision) return null;
       if (!response.ok) throw safeFetchError(response, data);
       const validated = validateBackupHealthPayload(data);
-      if (!current(generation) || requestId !== model.healthRequestId) return null;
+      if (!current(generation) || revision !== model.requestRevision) return null;
       model.health = validated;
       model.lastObservedCamera = captureObservedEvidence(validated, model.lastObservedCamera);
       model.freshness = 'fresh';
@@ -259,7 +258,7 @@ export function createBackupHealthController(ctx, capabilities = {}) {
       render({ restoreRefreshFocus: hadRefreshFocus });
       return validated;
     } catch (error) {
-      if (isAbortError(error) || !current(generation) || requestId !== model.healthRequestId) return null;
+      if (isAbortError(error) || !current(generation) || revision !== model.requestRevision) return null;
       model.health = null;
       model.freshness = 'unavailable';
       model.notice = error?.safeCopy === true
@@ -274,18 +273,20 @@ export function createBackupHealthController(ctx, capabilities = {}) {
   }
 
   async function refreshCameraRepository() {
-    if (!allowed() || !model.surfaceActive || !model.health || model.cameraChecking) return null;
+    if (!allowed() || !model.surfaceActive || !model.health || model.cameraChecking || model.freshness === 'loading') return null;
     const cam = model.health.camera_repository;
     if (!cam.configured || cam.state === 'disabled_restored_mode' || cam.state === 'invalid_configuration') {
       return null;
     }
     const hadCameraButtonFocus = d.activeElement?.id === 'backup-health-camera-refresh';
     const previousEvidence = captureObservedEvidence(model.health, model.lastObservedCamera);
+    model.healthController?.abort();
+    model.healthController = null;
     model.cameraController?.abort();
     const controller = new AbortController();
     model.cameraController = controller;
     const generation = model.generation;
-    const requestId = ++model.cameraRequestId;
+    const revision = ++model.requestRevision;
     model.cameraChecking = true;
     model.notice = '';
     model.noticeTone = 'info';
@@ -296,10 +297,10 @@ export function createBackupHealthController(ctx, capabilities = {}) {
         signal: controller.signal
       });
       const data = await readJson(response);
-      if (!current(generation) || requestId !== model.cameraRequestId) return null;
+      if (!current(generation) || revision !== model.requestRevision) return null;
       if (!response.ok) throw safeFetchError(response, data);
       let validated = validateBackupHealthPayload(data);
-      if (!current(generation) || requestId !== model.cameraRequestId) return null;
+      if (!current(generation) || revision !== model.requestRevision) return null;
       if (validated.camera_repository.observed) {
         model.lastObservedCamera = captureObservedEvidence(validated, model.lastObservedCamera);
       } else if (!validated.camera_repository.previous_observed && previousEvidence) {
@@ -317,7 +318,7 @@ export function createBackupHealthController(ctx, capabilities = {}) {
       render({ restoreCameraButtonFocus: hadCameraButtonFocus });
       return validated;
     } catch (error) {
-      if (isAbortError(error) || !current(generation) || requestId !== model.cameraRequestId) return null;
+      if (isAbortError(error) || !current(generation) || revision !== model.requestRevision) return null;
       model.cameraChecking = false;
       model.health = withPreservedCameraEvidence(model.health, previousEvidence);
       model.notice = previousEvidence

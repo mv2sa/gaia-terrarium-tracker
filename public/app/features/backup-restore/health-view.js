@@ -547,7 +547,7 @@ function renderObservedCameraFacts(doc, observed, { olderEvidence = false, check
   return wrap;
 }
 
-function renderCameraSection(doc, camera, { cameraChecking = false } = {}) {
+function renderCameraSection(doc, camera, { cameraChecking = false, refreshing = false } = {}) {
   const panel = el(doc, 'section', 'backup-health-panel');
   panel.setAttribute('aria-label', 'Raw camera repository');
   const head = el(doc, 'div', 'backup-health-panel-head');
@@ -560,7 +560,7 @@ function renderCameraSection(doc, camera, { cameraChecking = false } = {}) {
   const checkBtn = el(doc, 'button', 'btn secondary small', cameraChecking ? 'Checking camera repository…' : 'Check camera repository');
   checkBtn.type = 'button';
   checkBtn.id = 'backup-health-camera-refresh';
-  checkBtn.disabled = cameraChecking || !camera.configured
+  checkBtn.disabled = cameraChecking || refreshing || !camera.configured
     || camera.state === 'disabled_restored_mode' || camera.state === 'invalid_configuration';
   head.appendChild(checkBtn);
   panel.appendChild(head);
@@ -580,7 +580,7 @@ function renderCameraSection(doc, camera, { cameraChecking = false } = {}) {
   return panel;
 }
 
-export function renderBackupHealthDashboard(doc, container, health, { keySnapshot = null, cameraChecking = false } = {}) {
+export function renderBackupHealthDashboard(doc, container, health, { keySnapshot = null, cameraChecking = false, refreshing = false } = {}) {
   container.replaceChildren();
   if (!health) return;
   const alertsNode = renderAlertsSection(doc, deriveDashboardAlerts(health, keySnapshot));
@@ -591,5 +591,5 @@ export function renderBackupHealthDashboard(doc, container, health, { keySnapsho
   container.appendChild(summaryGrid);
   container.appendChild(renderStorageSection(doc, health.storage));
   container.appendChild(renderHeadroomSection(doc, health.storage));
-  container.appendChild(renderCameraSection(doc, health.camera_repository, { cameraChecking }));
+  container.appendChild(renderCameraSection(doc, health.camera_repository, { cameraChecking, refreshing }));
 }

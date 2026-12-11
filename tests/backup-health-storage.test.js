@@ -478,6 +478,26 @@ test('rechecks publication journal after reading terrariums.json and on ENOENT',
   expect(resFault.registry_status).toBe('unavailable');
 });
 
+test('marks later camera root partial after notes scan truncates on maxDepth', async () => {
+  put('orchid/photos/a/b/c/deep.jpg', 'img');
+  const camDir = fs.mkdtempSync(path.join('/tmp', 'bw-c11-depth-cam-'));
+  try {
+    fs.writeFileSync(path.join(camDir, 'frame-1.jpg'), 'aaaa');
+    fs.writeFileSync(path.join(camDir, 'frame-2.jpg'), 'bbbb');
+    const result = await measureBackupStorage(options({
+      timelapseDir: camDir,
+      limits: { maxDepth: 2 }
+    }));
+    expect(result.truncated).toBe(true);
+    expect(getCategory(result, 'media_raw_camera')).toMatchObject({
+      status: 'partial',
+      reason: 'scan_limit_reached'
+    });
+  } finally {
+    fs.rmSync(camDir, { recursive: true, force: true });
+  }
+});
+
 test('rejects symlink ancestors and overlapping roots', async () => {
   fs.mkdirSync(path.join(root, 'real'));
   fs.symlinkSync(path.join(root, 'real'), path.join(root, 'link'));

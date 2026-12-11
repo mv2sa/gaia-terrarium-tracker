@@ -306,8 +306,11 @@ describe('BW-C11 health-contract validation and formatting', () => {
       status: {
         state: 'recovery-required',
         recoveryRequired: true,
-        keys: [{ role: 'retired', reason: 'reported-lost' }],
-        exports: [{ status: 'published' }]
+        keys: [
+          { keyId: 'key-lost', role: 'retired', reason: 'reported-lost' },
+          { keyId: 'key-pending', role: 'pending', reason: null }
+        ],
+        exports: [{ keyId: 'key-pending', exportGeneration: 1, status: 'published' }]
       }
     });
     expect(multi.map(item => [item.tone, item.title])).toEqual([
@@ -315,6 +318,38 @@ describe('BW-C11 health-contract validation and formatting', () => {
       ['warning', 'Managed key reported lost'],
       ['info', 'Recovery file awaiting acknowledgement']
     ]);
+    // Publish-then-cancel leaves an export published for a retired cancelled-pending key;
+    // it must NOT surface an acknowledgement/activation notice even after a replacement key is active.
+    const cancelledCandidate = deriveKeyAlerts({
+      freshness: 'fresh',
+      status: {
+        state: 'ready',
+        recoveryRequired: false,
+        keys: [
+          { keyId: 'key-cancelled', role: 'retired', reason: 'cancelled-pending' },
+          { keyId: 'key-active', role: 'active', reason: null }
+        ],
+        exports: [
+          { keyId: 'key-cancelled', exportGeneration: 1, status: 'published' },
+          { keyId: 'key-active', exportGeneration: 2, status: 'acknowledged' }
+        ]
+      }
+    });
+    expect(cancelledCandidate).toEqual([]);
+    // Pending key whose latest export is already acknowledged does not show awaiting acknowledgement.
+    const acknowledgedPending = deriveKeyAlerts({
+      freshness: 'fresh',
+      status: {
+        state: 'ready',
+        recoveryRequired: false,
+        keys: [{ keyId: 'key-pending', role: 'pending', reason: null }],
+        exports: [
+          { keyId: 'key-pending', exportGeneration: 1, status: 'published' },
+          { keyId: 'key-pending', exportGeneration: 2, status: 'acknowledged' }
+        ]
+      }
+    });
+    expect(acknowledgedPending).toEqual([]);
     const notConfigured = deriveKeyAlerts({
       freshness: 'fresh',
       status: { state: 'not-configured', recoveryRequired: false, keys: [], exports: [] }
