@@ -38,7 +38,7 @@ function enrichmentFixture() {
   };
 }
 
-let ctx, controller, requests, scopeState, enrichmentData, factData, failPath, pending, confirmResult, confirmCalls, role, authenticated, demo, onStatusChanged, panel;
+let ctx, controller, requests, scopeState, enrichmentData, factData, failPath, pending, confirmResult, confirmCalls, role, authenticated, demo, onStatusChanged, panel, activeTab;
 
 function buildController() {
   const api = createKeeperApi({
@@ -110,7 +110,7 @@ function buildController() {
     isOwner: () => authenticated && !demo && role === 'owner',
     isDemo: () => demo,
     getIdentityKey: () => `${authenticated}|${role}|${demo}`,
-    getActiveTabId: () => 'tab-reports',
+    getActiveTabId: () => activeTab,
     showConfirmDialog: vi.fn(async opts => {
       confirmCalls.push(opts);
       return confirmResult;
@@ -130,6 +130,7 @@ beforeEach(() => {
   role = 'owner';
   authenticated = true;
   demo = false;
+  activeTab = 'tab-reports';
   failPath = null;
   pending = null;
   onStatusChanged = vi.fn();
@@ -161,6 +162,42 @@ afterEach(() => {
 });
 
 describe('Keeper AI weekly enrichment panel', () => {
+  it('does not poll stale in-flight status when running is explicitly false', async () => {
+    vi.useFakeTimers();
+    scopeState = { ...scopeState, running: false, job: { status: 'generation_in_flight' } };
+    await panel.loadScope({ scopeId: 'orchard', workspace: 'ws-1' });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(requests.filter(r => r.path.endsWith('/weekly/scope'))).toHaveLength(1);
+    expect(el('reports-weekly-ai-running').hidden).toBe(true);
+    vi.useRealTimers();
+  });
+  it('ignores a scope response after leaving Reports', async () => {
+    pending = { path: '/weekly/scope', ...deferred() };
+    const work = panel.loadScope({ scopeId: 'orchard', workspace: 'ws-1' });
+    activeTab = 'tab-overview';
+    pending.resolve({ ok: true, status: 200, json: async () => ({ ...scopeState, running: true }) });
+    await work;
+    expect(el('reports-weekly-ai-running').hidden).toBe(true);
+  });
+  it('polls running synthesis gently and reloads the selected saved synthesis on completion', async () => {
+    vi.useFakeTimers();
+    scopeState = { ...scopeState, running: true, running_week: '2026-07-11', stage: 'counting' };
+    enrichmentData = null;
+    await panel.loadScope({ scopeId: 'orchard', workspace: 'ws-1' });
+    await panel.loadWeekEnrichment({ scopeId: 'orchard', revisionId: 'weekly-orchard-2026-07-11', workspace: 'ws-1' });
+    expect(el('reports-weekly-ai-running').hidden).toBe(false);
+    expect(el('reports-weekly-ai-running-text').textContent).toBe('Running Keeper AI weekly synthesis for 2026-07-11…');
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(requests.filter(r => r.path.endsWith('/weekly/scope'))).toHaveLength(1);
+    enrichmentData = enrichmentFixture();
+    scopeState = { ...scopeState, running: false, job: { status: 'completed' } };
+    await vi.advanceTimersByTimeAsync(1);
+    await settle();
+    expect(el('reports-weekly-ai-running').hidden).toBe(true);
+    expect(el('reports-weekly-ai-result').textContent).toContain('Weekly air temperature stayed steady');
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
   it('defaults Owner switches off, confirms enabling and notes separately, reverts on cancel, and preserves saved synthesis when disabled', async () => {
     await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
     await panel.loadWeekEnrichment({ scopeId: 'orchard', revisionId: 'weekly-orchard-2026-07-11', workspace: 'ws-1' });
@@ -248,8 +285,8 @@ describe('Keeper AI weekly enrichment panel', () => {
     };
     await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
     expect(el('reports-weekly-ai-controls').hidden).toBe(true);
-    expect(el('reports-weekly-ai-note').textContent).toContain('Only an Owner can change weekly AI settings');
-    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Weekly AI needs review.');
+    expect(el('reports-weekly-ai-note').textContent).toContain('Only an Owner can change Keeper AI weekly synthesis settings');
+    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Keeper AI weekly needs review.');
     expect(el('reports-weekly-ai-status').textContent).toContain('provider is limiting requests');
     expect(el('reports-weekly-ai-status').textContent).not.toContain('PRIVATE_RAW_PROVIDER_TEXT');
     expect(el('reports-weekly-ai-retry').hidden).toBe(false);
@@ -288,7 +325,7 @@ describe('Keeper AI weekly enrichment panel', () => {
     };
     await panel.loadScope({ scopeId: 'demo-legacy', scopeName: 'Legacy', workspace: 'ws-1' });
     expect(requests.at(-1).url).toContain('workspace=registered');
-    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Weekly AI paused.');
+    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Keeper AI weekly paused.');
     expect(el('reports-weekly-ai-notes').disabled).toBe(true);
     expect(el('reports-weekly-ai-reconfirm').hidden).toBe(false);
     expect(el('reports-weekly-ai-reconfirm').textContent).toBe('Reconfirm for Azure AI Foundry');
@@ -321,8 +358,8 @@ describe('Keeper AI weekly enrichment panel', () => {
     };
     await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
     await panel.loadWeekEnrichment({ scopeId: 'orchard', revisionId: 'weekly-orchard-2026-07-11', workspace: 'ws-1' });
-    expect(el('reports-weekly-ai-enabled').disabled).toBe(true);
-    expect(el('reports-weekly-ai-note').textContent).toContain('Experimental features');
+    expect(el('reports-weekly-ai-panel').hidden).toBe(true);
+    expect(requests.filter(r => r.url.includes('/weekly/scope'))).toHaveLength(0);
     expect(el('reports-weekly-ai-result').hidden).toBe(false);
     expect(el('reports-weekly-ai-result').textContent).toContain('Weekly air temperature stayed steady');
 
@@ -392,7 +429,7 @@ describe('Keeper AI weekly enrichment panel', () => {
     };
     await panel.loadScope({ scopeId: 'orchard', scopeName: 'Example orchard', workspace: 'ws-1' });
     expect(el('reports-weekly-ai-state-badge').hidden).toBe(false);
-    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Weekly AI paused.');
+    expect(el('reports-weekly-ai-state-badge').textContent).toBe('Keeper AI weekly paused.');
     expect(el('reports-weekly-ai-reconfirm').hidden).toBe(false);
   });
 });

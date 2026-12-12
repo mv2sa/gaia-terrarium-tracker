@@ -125,7 +125,7 @@ export function finishSavedElsewhere(ctx, attempt, snapshot) {
     : snapshot.report_id ? 'the latest saved report is from another request.'
       : 'the latest saved report cannot be matched to it.';
   status.textContent = `This request was saved, but ${slot} Generate again if needed.`;
-  if (pinned) status.textContent += ' The AI review is still using its original report.';
+  if (pinned) status.textContent += ' The Keeper AI review is still using its original report.';
   if (snapshot.status === 'absent' && ctx.state.reportsView.result) status.textContent += ' The report shown can still be downloaded.';
   status.hidden = false;
   updateReportControls(ctx);

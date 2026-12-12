@@ -117,12 +117,12 @@ for (const width of [1280, 320]) {
     await page.goto('/?tab=tab-reports&terrarium=' + enclosure.id);
     await expect(page.locator('#reports-result')).toBeVisible();
     if (width === 320) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    expect(weeklyReads).toEqual([]);
+    await expect.poll(() => weeklyReads).toEqual([enclosure.id]);
     const panel = page.locator('#reports-weekly-history');
     await panel.locator('summary').focus();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('status').first()).toContainText('No weekly reports');
-    await panel.getByLabel('Weekly report scope').selectOption(reference.id);
+    await panel.locator('#reports-weekly-scope-reference').click();
     await expect(panel.getByRole('status').first()).toHaveText('Weekly report ready.');
     await expect(panel.getByLabel('Report week')).toHaveValue(id);
     const gaps = panel.getByRole('region', { name: 'Recorded instrumentation gaps' });
@@ -134,14 +134,14 @@ for (const width of [1280, 320]) {
     const quarter = panel.locator('section.reports-probe-card').filter({ has: page.getByRole('heading', { name: 'Three months ago' }) });
     await expect(quarter).toContainText('2026-04-04 – 2026-04-10');
     await expect(quarter).toContainText('Sensor history unavailable');
-    await expect(page.locator('#reports-enclosure-name')).toHaveText(enclosure.name);
+    await expect(page.locator('#terrarium-switcher')).toHaveValue(enclosure.id);
     await expect(page.locator('#reports-metadata')).toContainText(enclosure.name);
     expect(new URL(page.url()).searchParams.get('terrarium')).toBe(enclosure.id);
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const download = page.waitForEvent('download');
     await panel.getByRole('button', { name: 'Download weekly report (.md)' }).click();
     expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe(data.markdown);
-    expect(weeklyReads).toEqual([enclosure.id, reference.id, reference.id]);
+    expect(weeklyReads).toEqual([enclosure.id, enclosure.id, reference.id, reference.id]);
     expect(requests).toHaveLength(0);
     expect(errors).toEqual([]);
   });
@@ -304,9 +304,9 @@ for (const width of [1280, 320]) {
     // 1. Overview shows quiet enclosure and reference-zone weekly badges with zero overflow.
     await page.goto('/?tab=tab-overview&terrarium=' + enclosure.id);
     if (width === 320) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    await expect(page.locator('#overview-grid .weekly-ai-badge')).toContainText('Weekly AI waiting for allowance.');
+    await expect(page.locator('#overview-grid .weekly-ai-badge')).toContainText('Keeper AI weekly waiting for allowance.');
     await expect(page.locator('#overview-weekly-reference-badges')).toBeVisible();
-    await expect(page.locator('#overview-weekly-reference-badges')).toContainText('Weekly AI needs review.');
+    await expect(page.locator('#overview-weekly-reference-badges')).toContainText('Keeper AI weekly needs review.');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     // 2. Reports -> Weekly reports: Owner confirms weekly AI opt-in, confirms separate notes, views synthesis + inspects fact.
@@ -345,7 +345,7 @@ for (const width of [1280, 320]) {
     await page.locator('#reports-weekly-ai-result [data-keeper-evidence]').first().click();
     await expect(page.locator('#reports-weekly-ai-result .keeper-fact').first()).toContainText('Current week Canopy temp_c');
 
-    // 3. Explicit Save answer on live review keeps conversation open and populates Saved AI reviews (no delete button).
+    // 3. Explicit Save answer on live review keeps conversation open and populates Saved Keeper AI reviews (no delete button).
     await expect(page.locator('#keeper-prepare-form')).toBeVisible();
     await page.locator('#keeper-prepare').click();
     await expect(page.locator('#keeper-manifest')).toBeVisible();

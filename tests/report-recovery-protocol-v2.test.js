@@ -11,8 +11,31 @@ const {
   recordTerminalReceipt,
   getTerminalReceipt,
   getReportProgressV2,
+  getActiveScopeProgressV2,
   FAILURE_CODES
 } = require('../lib/report-progress');
+
+test('scope progress finds ID and anonymous work without exposing internal state', () => {
+  const scope = { id: 'canopy', kind: 'enclosure' };
+  const activeReportProgress = new Map();
+  const dateFactory = () => new Date(2000);
+  const read = () => getActiveScopeProgressV2({ activeReportProgress, dateFactory, scope });
+  expect(read()).toEqual({ status: 'idle', report_id: null });
+  activeReportProgress.set('canopy:abc', { scopeId: 'canopy', reportId: 'abc', started_at: 1000, pct: 110, ledger: '/private', generationId: 'secret' });
+  expect(read()).toMatchObject({ status: 'generating', report_id: 'abc', pct: 99, elapsed_ms: 1000 });
+  expect(JSON.stringify(read())).not.toMatch(/private|secret|ledger|generationId/);
+  activeReportProgress.set('canopy', { scopeId: 'canopy', reportId: null, started_at: 1000, pct: -5 });
+  expect(read()).toMatchObject({ status: 'generating', report_id: null, pct: 0 });
+});
+test('scope progress ignores untagged context dump entries', () => {
+  const activeReportProgress = new Map();
+  const read = () => getActiveScopeProgressV2({ activeReportProgress, scope: { id: 'canopy' } });
+  activeReportProgress.set('canopy', { reportId: 'dump', started_at: 1 });
+  activeReportProgress.set('canopy:dump', { reportId: 'dump', started_at: 1 });
+  expect(read()).toEqual({ status: 'idle', report_id: null });
+  activeReportProgress.set('canopy:report', { scopeId: 'canopy', reportId: 'report', started_at: 1 });
+  expect(read()).toMatchObject({ status: 'generating', report_id: 'report' });
+});
 const {
   createTelemetryProgressTracker
 } = require('../lib/diagnostic-telemetry-presentation');
@@ -33,6 +56,19 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
 
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test('scope progress service ignores untagged context dumps', async () => {
+    const activeReportProgress = new Map();
+    const { service } = createService(root, { activeReportProgress, resolveRegisteredReportScope: id => ({ id, kind: 'enclosure' }) });
+    const paths = makePaths(root);
+    const id = paths.terrarium.id;
+    for (const key of [id, `${id}:dump`]) {
+      activeReportProgress.set(key, { reportId: 'dump', started_at: 1 });
+      expect(await service.reportProgressV2(paths, id, null)).toEqual({ status: 'idle', report_id: null });
+    }
+    activeReportProgress.set(`${id}:report`, { scopeId: id, reportId: 'report', started_at: 1 });
+    expect(await service.reportProgressV2(paths, id, null)).toMatchObject({ status: 'generating', report_id: 'report' });
   });
 
   describe('1. validReportId contract', () => {
@@ -564,6 +600,37 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
   });
 
   describe('6. HTTP endpoint contracts & Demo isolation', () => {
+    test.each(['run-1', null])('GET progress without an ID observes active generation %s', async reportId => {
+      const paths = makePaths(root);
+      const activeReportProgress = new Map();
+      let finish;
+      let entered;
+      const started = new Promise(resolve => { entered = resolve; });
+      const reportExecutor = {
+        coordinateLatestGeneration: jest.fn(() => {
+          entered();
+          return new Promise(resolve => { finish = resolve; });
+        })
+      };
+      const { service } = createService(root, {
+        activeReportProgress, reportExecutor,
+        reportLatestStore: { withGeneration: async (_id, op) => op() },
+        resolveRegisteredReportScope: id => ({ id, kind: 'enclosure' })
+      });
+      const app = express();
+      app.use((req, _res, next) => { req.tPaths = paths; next(); });
+      app.use(createDiagnosticRouter({ routes: ['reports'], service }));
+      const generation = service.generateLatestReport(paths, reportId ? { reportId } : {}, 'custom-enclosure');
+      await started;
+      const res = await request(app).get('/api/reports/progress').query({ terrarium: 'custom-enclosure' });
+      expect(res.body).toMatchObject({ status: 'generating', report_id: reportId });
+      expect(JSON.stringify(res.body)).not.toMatch(/ledger|generationId|spool|private/);
+      finish({ body: {} });
+      await generation;
+      const idle = await request(app).get('/api/reports/progress').query({ terrarium: 'custom-enclosure' });
+      expect(idle.body).toEqual({ status: 'idle', report_id: null });
+    });
+
     test('GET /api/reports/progress returns private, no-store and v2 protocol', async () => {
       const app = express();
       const service = {
@@ -674,6 +741,13 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         report_id: 'r-fail',
         status: 'unknown'
       });
+
+      // When reportProgressV2 throws with no reportId, route falls back to idle safely
+      const failingNoId = await request(app).get('/api/reports/progress').query({
+        terrarium: 'cust-scope'
+      });
+      expect(failingNoId.status).toBe(200);
+      expect(failingNoId.body).toEqual({ status: 'idle', report_id: null });
     });
 
     test('POST /api/reports handles resident context unavailable and ambiguous status', async () => {

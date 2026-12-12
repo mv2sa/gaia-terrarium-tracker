@@ -291,7 +291,7 @@ async function expectSelectiveBackupGuide(page, name) {
 async function expectReportsGuide(page, name) {
   const reports = page.getByRole('region', { name: 'Deterministic Reports', exact: true });
   await expect(reports).toHaveAttribute('aria-labelledby', 'sg-reports-title');
-  await expect(reports.locator('.reports-enclosure-context h4')).toHaveText('Example enclosure');
+  await expect(reports.locator('.reports-enclosure-context')).toHaveCount(0);
   const timeframe = reports.getByLabel('Timeframe', { exact: true });
   await expect(timeframe).toHaveValue('custom');
   expect(await timeframe.locator('option').evaluateAll(options => options.map(option => option.value)))
@@ -301,14 +301,14 @@ async function expectReportsGuide(page, name) {
   await expect(rangeControls.locator('#reports-custom-range')).toBeVisible();
   await expect(rangeControls.getByLabel('Start date', { exact: true })).toHaveValue('2026-07-01');
   await expect(rangeControls.getByLabel('End date', { exact: true })).toHaveValue('2026-07-10');
-  const rangeBounds = await rangeControls.boundingBox(), contextBounds = await reports.locator('.reports-enclosure-context').boundingBox();
-  if (name === 'mobile') expect(contextBounds.y).toBeGreaterThanOrEqual(rangeBounds.y + rangeBounds.height);
-  else expect(rangeBounds.x).toBeLessThan(contextBounds.x);
+  await expect(rangeControls).toBeVisible();
   const switches = reports.locator('.reports-section-choices input[type="checkbox"].switch-input[role="switch"]');
   await expect(switches).toHaveCount(11);
   const weekly = reports.locator('#sg-weekly-history');
   await weekly.locator('summary').focus();
   await page.keyboard.press('Enter');
+  await expect(weekly.locator('.reports-ref-toggle')).toBeVisible();
+  await expect(weekly.locator('.reports-weekly-running')).toContainText('Generating weekly report for Example enclosure');
   await expect(weekly.getByRole('heading', { name: 'Three months ago' })).toBeVisible();
   const gaps = weekly.getByRole('region', { name: 'Recorded instrumentation gaps' });
   await expect(gaps.getByRole('listitem')).toContainText('One month ago · outbox_quota · 1 marker · 2026-11-03T13:00:00.000Z');

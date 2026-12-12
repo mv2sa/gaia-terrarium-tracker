@@ -1,7 +1,7 @@
 import { validateReport, validateSnapshot } from './view-model.js';
 import { renderProgress } from './progress.js';
 import { currentAttempt, finishAttempt, isRestoredModeUnknown, isRestoredReadOnly, publishSnapshot, scopeReady, updateReportControls, workspaceKey } from './state.js';
-import { failAttempt, observeAttempt } from './recovery.js';
+import { cancelActiveProgressProbe, failAttempt, observeAttempt } from './recovery.js';
 import { installationDate } from './estimates.js';
 import { reportFailure, showReportFailure } from './errors.js';
 
@@ -68,6 +68,7 @@ async function viewHistoricalReport(ctx, selection) {
 }
 
 export async function generateReport(ctx, selection, { acknowledged = false } = {}) {
+  cancelActiveProgressProbe(ctx.state.reportsView);
   if (isRestoredModeUnknown(ctx)) return;
   const view = ctx.state.reportsView;
   if (view.busy || view.checkCancel || view.pending?.postInFlight || !scopeReady(ctx) || selection.scopeId !== view.scopeId

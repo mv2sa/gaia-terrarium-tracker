@@ -26,7 +26,7 @@
           </section>
           <div id="overview-grid" class="overview-grid"></div>
           <div class="evidence-pagination"><button type="button" class="btn secondary" data-overview-more hidden>Load more enclosures</button></div>
-          <section id="overview-weekly-reference-badges" class="glass-card overview-weekly-reference-badges" aria-label="Reference zone weekly AI status" hidden></section>
+          <section id="overview-weekly-reference-badges" class="glass-card overview-weekly-reference-badges" aria-label="Reference zone Keeper AI weekly status" hidden></section>
           <div class="glass-card onboarding-checklist-card" id="onboarding-checklist-card" hidden>
             <div class="onboarding-checklist-header"><h3>First-run checklist</h3><span id="onboarding-checklist-summary" class="setup-check-badge info">Loading</span></div>
             <p class="evidence-meta" id="onboarding-checklist-context">Setup tasks across enclosures</p>
@@ -114,79 +114,92 @@
             </section>
           </section>
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
-            <summary><span class="reports-sections-summary"><span>Weekly reports</span><span id="reports-weekly-badge" class="weekly-ai-badge" hidden></span></span></summary>
+            <summary><span class="reports-sections-summary"><span>Weekly reports</span><span class="reports-weekly-summary-badges"><span id="reports-weekly-running-badge" class="weekly-ai-badge weekly-running-badge" role="status" aria-live="polite" hidden><span class="chart-state-spinner" aria-hidden="true"></span><span id="reports-weekly-running-badge-text"></span></span><span id="reports-weekly-badge" class="weekly-ai-badge" hidden></span></span></span></summary>
             <div class="reports-form reports-weekly-body">
-              <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for an enclosure or reference zone.</p>
-              <div class="reports-control-grid">
-                <div class="form-group"><label for="reports-weekly-scope">Weekly report scope</label><select id="reports-weekly-scope" class="custom-select" data-dirty-ignore="true"></select></div>
-                <div class="form-group"><label for="reports-weekly-revision">Report week</label><select id="reports-weekly-revision" class="custom-select" data-dirty-ignore="true" disabled></select></div>
+              <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for the selected enclosure.</p>
+              <div id="reports-weekly-scope-toggle" class="reports-ref-toggle" hidden>
+                <div class="reports-ref-segment" role="group" aria-label="Weekly report scope">
+                  <button type="button" id="reports-weekly-scope-enclosure" class="reports-ref-btn" data-scope-mode="enclosure" aria-pressed="true"></button>
+                  <button type="button" id="reports-weekly-scope-reference" class="reports-ref-btn" data-scope-mode="reference" aria-pressed="false"></button>
+                </div>
+                <select id="reports-weekly-ref-select" class="custom-select reports-ref-select" aria-label="Reference zone" data-dirty-ignore="true" hidden></select>
               </div>
+              <div class="form-group"><label for="reports-weekly-revision">Report week</label><select id="reports-weekly-revision" class="custom-select" data-dirty-ignore="true" disabled></select></div>
+              <div id="reports-weekly-running" class="reports-weekly-running" role="status" aria-live="polite" aria-atomic="true" hidden><span class="chart-state-spinner" aria-hidden="true"></span><span id="reports-weekly-running-text"></span></div>
               <p id="reports-weekly-status" class="evidence-meta" role="status"></p>
               <p id="reports-weekly-failure" class="reports-error" role="status" hidden></p>
               <div class="keeper-actions"><button type="button" id="reports-weekly-refresh" class="btn secondary">Refresh history</button>
                 <button type="button" id="reports-weekly-download" class="btn secondary" hidden>Download weekly report (.md)</button></div>
               <section id="reports-weekly-ai-panel" class="reports-weekly-ai-panel" aria-labelledby="reports-weekly-ai-heading" hidden>
                 <div class="reports-weekly-ai-header">
-                  <h3 id="reports-weekly-ai-heading">Weekly AI synthesis <span class="experimental-badge">Experimental</span></h3>
+                  <h3 id="reports-weekly-ai-heading">Keeper AI weekly synthesis <span class="experimental-badge">Experimental</span></h3>
                   <span id="reports-weekly-ai-state-badge" class="weekly-ai-badge" hidden></span>
                 </div>
                 <p id="reports-weekly-ai-note" class="evidence-meta"></p>
                 <div id="reports-weekly-ai-controls" class="reports-weekly-ai-controls" hidden>
-                  <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-enabled" data-dirty-ignore="true" aria-describedby="reports-weekly-ai-enabled-help"><span class="keeper-check-label">Weekly AI synthesis for this scope</span><span class="switch-state" aria-hidden="true"></span></label>
-                  <p id="reports-weekly-ai-enabled-help" class="evidence-meta">Off by default. Uses the shared daily provider request cap and saved weekly reports for this scope.</p>
-                  <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-notes" data-dirty-ignore="true" disabled aria-describedby="reports-weekly-ai-notes-help"><span class="keeper-check-label">Include keeper notes, care sheets, and instructions</span><span class="switch-state" aria-hidden="true"></span></label>
-                  <p id="reports-weekly-ai-notes-help" class="evidence-meta">Off by default. Eligible notes, care sheets, and instructions from the week are sent with limited redaction as untrusted context.</p>
+                  <div class="reports-weekly-ai-option">
+                    <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-enabled" data-dirty-ignore="true" aria-describedby="reports-weekly-ai-enabled-help"><span class="keeper-check-label">Keeper AI weekly synthesis for this scope</span><span class="switch-state" aria-hidden="true"></span></label>
+                    <p id="reports-weekly-ai-enabled-help" class="evidence-meta">Off by default. Uses the shared daily provider request cap and saved weekly reports for this scope.</p>
+                  </div>
+                  <div class="reports-weekly-ai-option">
+                    <label class="form-check reports-weekly-ai-switch"><input type="checkbox" class="switch-input" role="switch" id="reports-weekly-ai-notes" data-dirty-ignore="true" disabled aria-describedby="reports-weekly-ai-notes-help"><span class="keeper-check-label">Include keeper notes, care sheets, and instructions</span><span class="switch-state" aria-hidden="true"></span></label>
+                    <p id="reports-weekly-ai-notes-help" class="evidence-meta">Off by default. Eligible notes, care sheets, and instructions from the week are sent with limited redaction as untrusted context.</p>
+                  </div>
                 </div>
+                <div id="reports-weekly-ai-running" class="reports-weekly-running" role="status" aria-live="polite" aria-atomic="true" hidden><span class="chart-state-spinner" aria-hidden="true"></span><span id="reports-weekly-ai-running-text"></span></div>
                 <p id="reports-weekly-ai-status" class="reports-weekly-ai-status evidence-meta" role="status" aria-live="polite" hidden></p>
                 <p id="reports-weekly-ai-error" class="reports-error" role="alert" hidden></p>
                 <div class="keeper-actions reports-weekly-ai-actions">
-                  <button type="button" id="reports-weekly-ai-reconfirm" class="btn secondary" hidden>Reconfirm weekly AI</button>
-                  <button type="button" id="reports-weekly-ai-retry" class="btn secondary" hidden>Retry weekly AI synthesis</button>
+                  <button type="button" id="reports-weekly-ai-reconfirm" class="btn secondary" hidden>Reconfirm Keeper AI weekly synthesis</button>
+                  <button type="button" id="reports-weekly-ai-retry" class="btn secondary" hidden>Retry Keeper AI weekly synthesis</button>
                 </div>
               </section>
-              <div id="reports-weekly-result" class="reports-summary"></div>
-              <section id="reports-weekly-ai-result" class="reports-weekly-ai-result" aria-label="Saved weekly AI synthesis" hidden></section>
+              <div id="reports-weekly-result" class="reports-summary reports-weekly-result"></div>
+              <section id="reports-weekly-ai-result" class="reports-weekly-ai-result" aria-label="Saved Keeper AI weekly synthesis" hidden></section>
             </div>
           </details>
           <details id="reports-saved-reviews" class="reports-sections-disclosure" data-draft-policy="ignore">
-            <summary><span class="reports-sections-summary"><span>Saved AI reviews</span><span id="reports-saved-reviews-count" class="reports-sections-count" aria-live="polite" aria-atomic="true"></span></span></summary>
+            <summary><span class="reports-sections-summary"><span>Saved Keeper AI reviews</span><span id="reports-saved-reviews-count" class="reports-sections-count" aria-live="polite" aria-atomic="true"></span></span></summary>
             <div class="reports-form reports-saved-reviews-body">
               <p class="evidence-meta">Up to 12 saved answers per scope. Eligible for automatic expiry 12 weeks after generation. No early deletion. Excluded from backups.</p>
-              <div class="reports-control-grid">
-                <div class="form-group"><label for="reports-saved-reviews-scope">Saved reviews scope</label><select id="reports-saved-reviews-scope" class="custom-select" data-dirty-ignore="true"></select></div>
+              <div class="reports-saved-reviews-toolbar">
+                <div id="reports-saved-reviews-scope-toggle" class="reports-ref-toggle" hidden>
+                  <div class="reports-ref-segment" role="group" aria-label="Saved Keeper AI reviews scope">
+                    <button type="button" id="reports-saved-reviews-scope-enclosure" class="reports-ref-btn" data-scope-mode="enclosure" aria-pressed="true"></button>
+                    <button type="button" id="reports-saved-reviews-scope-reference" class="reports-ref-btn" data-scope-mode="reference" aria-pressed="false"></button>
+                  </div>
+                  <select id="reports-saved-reviews-ref-select" class="custom-select reports-ref-select" aria-label="Reference zone" data-dirty-ignore="true" hidden></select>
+                </div>
                 <div class="keeper-actions reports-saved-reviews-actions"><button type="button" id="reports-saved-reviews-refresh" class="btn secondary">Refresh saved reviews</button></div>
               </div>
               <p id="reports-saved-reviews-status" class="evidence-meta" role="status" aria-live="polite"></p>
               <p id="reports-saved-reviews-error" class="reports-error" role="alert" hidden></p>
               <div id="reports-saved-reviews-list" class="saved-review-list" hidden></div>
-              <section id="reports-saved-reviews-detail" class="reports-saved-reviews-detail" aria-label="Selected saved AI review" hidden></section>
+              <section id="reports-saved-reviews-detail" class="reports-saved-reviews-detail" aria-label="Selected saved Keeper AI review" hidden></section>
             </div>
           </details>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate data-draft-policy="ignore">
             <h3>Choose your report</h3>
             <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>
-            <div class="reports-control-grid">
-              <div class="reports-range-controls">
-                <div class="form-group">
-                  <label for="reports-timeframe">Timeframe</label>
-                  <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
-                    <option value="3">3 days</option>
-                    <option value="7">7 days</option>
-                    <option value="14">14 days</option>
-                    <option value="30" selected>30 days</option>
-                    <option value="90">90 days</option>
-                    <option value="365">1 year</option>
-                    <option value="custom">Custom date range</option>
-                  </select>
-                  <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
-                </div>
-                <div id="reports-custom-range" class="reports-control-grid" hidden>
-                  <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
-                  <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
-                  <p id="reports-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
-                </div>
+            <div class="reports-range-controls">
+              <div class="form-group">
+                <label for="reports-timeframe">Timeframe</label>
+                <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
+                  <option value="3">3 days</option>
+                  <option value="7">7 days</option>
+                  <option value="14">14 days</option>
+                  <option value="30" selected>30 days</option>
+                  <option value="90">90 days</option>
+                  <option value="365">1 year</option>
+                  <option value="custom">Custom date range</option>
+                </select>
+                <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
               </div>
-              <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
+              <div id="reports-custom-range" class="reports-control-grid" hidden>
+                <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+                <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+                <p id="reports-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
+              </div>
             </div>
             <div id="reports-scope-blocked" class="reports-scope-blocked" hidden><p id="reports-scope-message" role="alert"></p><button type="button" id="btn-resolve-report-scope" class="btn secondary" hidden>Use selected enclosure</button></div>
             <details id="reports-sections-disclosure" class="reports-sections-disclosure">
@@ -222,9 +235,9 @@
             <div id="reports-summary" class="reports-summary"></div>
           </section>
            <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading" data-draft-policy="ignore" data-experimental-surface="keeper-ai-reports" hidden>
-             <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI <span class="experimental-badge">Experimental</span></h2></div><span class="keeper-label">Optional AI review</span></header>
+             <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI <span class="experimental-badge">Experimental</span></h2></div><span class="keeper-label">Optional Keeper AI review</span></header>
             <p class="keeper-description">Find connections, question gaps, and decide what to check next.</p>
-            <p id="keeper-availability" class="keeper-notice" role="status" aria-live="polite">Open a saved report to prepare an AI review.</p>
+            <p id="keeper-availability" class="keeper-notice" role="status" aria-live="polite">Open a saved report to prepare a Keeper AI review.</p>
             <p id="keeper-pinned" class="evidence-meta" hidden></p>
             <form id="keeper-prepare-form" class="keeper-stack" novalidate hidden>
               <div class="form-group"><label for="keeper-preset">What would you like to understand?</label><select id="keeper-preset" class="custom-select" data-dirty-ignore="true" aria-describedby="keeper-preset-help"><option value="overview">Find meaningful patterns</option><option value="changed">Explain recorded changes</option><option value="review">Explain review priorities</option><option value="missing">Identify evidence gaps</option><option value="comparison">Compare supported periods</option><option value="veterinarian">Prepare a factual vet handoff</option><option value="custom">Ask my own question</option></select><small id="keeper-preset-help" class="evidence-meta">Look for connections across recorded trends, probes, targets and timing, with supporting facts and clear limits.</small></div>

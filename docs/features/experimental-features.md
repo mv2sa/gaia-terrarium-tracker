@@ -116,16 +116,16 @@ status and cancellation remain reachable, with one explanatory notice rather tha
 
 The [provider/care contract](keeper-ai-provider-care-contract.md) defines separate provider
 enablement, validation and consent. For interactive review and care surfaces, the Keeper AI
-experimental switch controls UI visibility and passive status reads. For the new scheduled weekly
-AI enrichment capability ([weekly reports](weekly-reports.md#optional-weekly-ai-synthesis-ka-03)),
-`keeper_ai` also acts as a narrow server-side admission gate on opting in, background dispatch, and
-manual retry. For optional AI fleet briefings
+experimental switch controls UI visibility and passive status reads. For [Keeper AI weekly
+synthesis](weekly-reports.md#keeper-ai-weekly-synthesis-ka-03), `keeper_ai` also acts as a narrow
+server-side admission gate on opting in, background dispatch, and manual retry. Off hides synthesis
+controls and empty Saved Keeper AI reviews; saved syntheses and reviews remain readable read-only,
+including after provider key deletion. For optional AI fleet briefings
 ([fleet review](keeper-ai-fleet-review.md#optional-ai-fleet-briefing-ka-04-pr-4b)), `keeper_ai`
 also acts as a narrow fail-closed server-side admission gate; an already-dispatched authorized
 briefing may settle and already-displayed briefings and cached evidence remain readable, while new
-sends and uncached evidence fetches are blocked. Saved manual care text, accepted research
-attribution, saved on-demand AI reviews, and saved weekly AI syntheses remain readable while Off or
-after provider key deletion.
+sends and uncached evidence fetches are blocked. Saved manual care text and accepted research
+attribution remain readable while Off or after key deletion.
 
 ## Verification
 

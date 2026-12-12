@@ -55,19 +55,19 @@ export function keeperError(error, provider) {
   if (code === 'STATE_MIGRATION_PENDING') return 'Keeper AI needs an Owner-reviewed state migration before this action can continue. Do not remove saved keys or reset usage to bypass it. Manual care remains available.';
   if (code === 'SAVED_REVIEW_LIMIT_REACHED') {
     const earliest = typeof error?.earliest_expiry_at === 'string' && error.earliest_expiry_at ? error.earliest_expiry_at : '';
-    return `This scope already has 12 saved AI reviews.${earliest ? ` Earliest automatic expiry: ${earliest}.` : ''} Earlier saves cannot be deleted early.`;
+    return `This scope already has 12 saved Keeper AI reviews.${earliest ? ` Earliest automatic expiry: ${earliest}.` : ''} Earlier saves cannot be deleted early.`;
   }
-  if (code === 'ARTIFACT_DISK_FULL') return 'This installation does not have enough free storage to save this AI review right now. Manual reports and care records are unchanged.';
-  if (code === 'ARTIFACT_SAVE_UNCERTAIN') return 'Gaia could not confirm whether this AI review finished saving. Refresh Saved AI reviews before trying again.';
+  if (code === 'ARTIFACT_DISK_FULL') return 'This installation does not have enough free storage to save this Keeper AI review right now. Manual reports and care records are unchanged.';
+  if (code === 'ARTIFACT_SAVE_UNCERTAIN') return 'Gaia could not confirm whether this Keeper AI review finished saving. Refresh Saved Keeper AI reviews before trying again.';
   if (code === 'DEMO_SAVE_UNAVAILABLE') return 'Synthetic demo reviews are not saved.';
-  if (code === 'WEEKLY_RECONFIRM_REQUIRED' || code === 'NEEDS_RECONFIRM') return 'The active AI provider changed. An Owner must reconfirm weekly AI synthesis for this scope before sends resume.';
-  if (code === 'CONSENT_STALE') return 'Weekly AI provider or consent settings changed while confirming. Refresh and review the updated details before trying again.';
-  if (code === 'RETRY_NOT_ALLOWED') return 'This weekly AI revision is no longer waiting for a manual retry. Refresh weekly reports to inspect the latest state.';
-  if (code === 'WEEKLY_AUTHORITY_CHANGED_IN_FLIGHT') return 'Weekly AI settings changed while a synthesis request was in flight. Review the status before retrying.';
-  if (code === 'WEEKLY_NOT_ENABLED' || code === 'WEEKLY_AI_OPT_IN_REQUIRED') return 'Weekly AI synthesis is off for this scope.';
-  if (code === 'NOTES_CONSENT_REQUIRED') return 'Confirm the keeper notes consent prompt before including notes in weekly AI synthesis.';
-  if (code === 'INTERRUPTED_IN_FLIGHT') return 'The previous weekly AI synthesis was interrupted before finishing. Retry when ready.';
-  if (code === 'WEEKLY_ENRICHMENT_FAILED') return 'The latest weekly AI synthesis could not be completed. Review the status and retry when ready.';
+  if (code === 'WEEKLY_RECONFIRM_REQUIRED' || code === 'NEEDS_RECONFIRM') return 'The active AI provider changed. An Owner must reconfirm Keeper AI weekly synthesis for this scope before sends resume.';
+  if (code === 'CONSENT_STALE') return 'Keeper AI weekly synthesis provider or consent settings changed while confirming. Refresh and review the updated details before trying again.';
+  if (code === 'RETRY_NOT_ALLOWED') return 'This Keeper AI weekly synthesis revision is no longer waiting for a manual retry. Refresh weekly reports to inspect the latest state.';
+  if (code === 'WEEKLY_AUTHORITY_CHANGED_IN_FLIGHT') return 'Keeper AI weekly synthesis settings changed while a synthesis request was in flight. Review the status before retrying.';
+  if (code === 'WEEKLY_NOT_ENABLED' || code === 'WEEKLY_AI_OPT_IN_REQUIRED') return 'Keeper AI weekly synthesis is off for this scope.';
+  if (code === 'NOTES_CONSENT_REQUIRED') return 'Confirm the keeper notes consent prompt before including notes in Keeper AI weekly synthesis.';
+  if (code === 'INTERRUPTED_IN_FLIGHT') return 'The previous Keeper AI weekly synthesis was interrupted before finishing. Retry when ready.';
+  if (code === 'WEEKLY_ENRICHMENT_FAILED') return 'The latest Keeper AI weekly synthesis could not be completed. Review the status and retry when ready.';
   if (code === 'MODEL_NOT_VALIDATED') return 'Keeper AI could not be enabled. Test the saved model first.';
   if (/^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED)$/.test(code) || /SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
   if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
@@ -252,7 +252,7 @@ export function savedAnalysisHtml(record, { kind = 'saved-review', headingId = '
   const r = record.response;
   const p = record.provenance;
   const local = p.execution === 'local_boundary';
-  const eyebrow = `${kind === 'weekly' ? 'Weekly AI synthesis' : 'Saved AI review'}${local ? ' · Handled locally · No provider request' : ''}`;
+  const eyebrow = `${kind === 'weekly' ? 'Keeper AI weekly synthesis' : 'Saved Keeper AI review'}${local ? ' · Handled locally · No provider request' : ''}`;
   const metaPairs = [];
   const periodText = formatSavedPeriod(record);
   if (periodText) metaPairs.push(['Report period', periodText]);
@@ -264,5 +264,5 @@ export function savedAnalysisHtml(record, { kind = 'saved-review', headingId = '
   const retentionLine = record.expires_at
     ? `Saved for 12 weeks from generation (eligible for expiry ${escapeText(record.expires_at)}). Excluded from backups.`
     : 'Saved for 12 weeks from generation. Excluded from backups.';
-  return `<article class="keeper-turn keeper-saved-analysis" aria-labelledby="${escapeText(headingId)}"><p class="evidence-eyebrow">${eyebrow}</p>${record.question ? `<p class="keeper-question-copy">${escapeText(record.question)}</p>` : ''}${metaPairs.length ? facts(metaPairs) : ''}<h3 id="${escapeText(headingId)}" tabindex="-1">${kind === 'weekly' ? 'Weekly AI synthesis' : 'Saved answer'}</h3>${analysisBodyHtml(r, p, local)}<footer class="keeper-safety keeper-saved-footer"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">${retentionLine}</p></footer></article>`;
+  return `<article class="keeper-turn keeper-saved-analysis" aria-labelledby="${escapeText(headingId)}"><p class="evidence-eyebrow">${eyebrow}</p>${record.question ? `<p class="keeper-question-copy">${escapeText(record.question)}</p>` : ''}${metaPairs.length ? facts(metaPairs) : ''}<h3 id="${escapeText(headingId)}" tabindex="-1">${kind === 'weekly' ? 'Keeper AI weekly synthesis' : 'Saved answer'}</h3>${analysisBodyHtml(r, p, local)}<footer class="keeper-safety keeper-saved-footer"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">${retentionLine}</p></footer></article>`;
 }

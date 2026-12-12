@@ -206,7 +206,12 @@ function createDiagnosticRouter(deps) {
         }
         const reportId = parsed.reportId;
         if (!reportId) {
-          return res.json({ status: 'idle', report_id: null });
+          try {
+            const progress = await service.reportProgressV2(req.tPaths, terrariumId, null);
+            return res.json(progress && ['idle', 'generating'].includes(progress.status) ? progress : { status: 'idle', report_id: null });
+          } catch (_) {
+            return res.json({ status: 'idle', report_id: null });
+          }
         }
         try {
           const progress = await service.reportProgressV2(req.tPaths, terrariumId, reportId);

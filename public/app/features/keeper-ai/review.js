@@ -151,7 +151,7 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
     v.statusContext = null;
     v.statusError = '';
   }
-  if (hadReview && reason === 'snapshot') v.snapshotNotice = 'The displayed report changed, so the previous AI review has ended. Prepare a new review of the saved snapshot now shown above.';
+  if (hadReview && reason === 'snapshot') v.snapshotNotice = 'The displayed report changed, so the previous Keeper AI review has ended. Prepare a new review of the saved snapshot now shown above.';
   if (!node(ctx, 'keeper-review')) return;
   node(ctx, 'keeper-review').setAttribute('aria-busy', 'false');
   if (!preserveDraft) node(ctx, 'keeper-review').append(node(ctx, 'keeper-action-feedback'));

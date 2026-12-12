@@ -1,4 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 import { escapeText } from './presentation.js';
 
 const defaultWorkspaceKey = ctx => [ctx.state?.evidenceEpoch || 0, ctx.state?.demoModeActive,
@@ -6,9 +7,9 @@ const defaultWorkspaceKey = ctx => [ctx.state?.evidenceEpoch || 0, ctx.state?.de
   ctx.state?.auth?.authenticated].join('|');
 
 const WEEKLY_BADGE_LABELS = Object.freeze({
-  needs_review: 'Weekly AI needs review.',
-  waiting_allowance: 'Weekly AI waiting for allowance.',
-  paused: 'Weekly AI paused.'
+  needs_review: 'Keeper AI weekly needs review.',
+  waiting_allowance: 'Keeper AI weekly waiting for allowance.',
+  paused: 'Keeper AI weekly paused.'
 });
 
 const BADGE_TONES = Object.freeze({
@@ -43,14 +44,15 @@ function parseSummaryScopes(raw, registry = []) {
     const id = typeof item?.scope_id === 'string' && item.scope_id ? item.scope_id
       : typeof item?.id === 'string' && item.id ? item.id : '';
     const badge = normalizeBadgeCode(item);
-    if (!id || !badge) continue;
+    if (!id || (!badge && item?.running !== true)) continue;
     const reg = regMap.get(id);
     const kind = item.scope_kind === 'reference' || item.kind === 'reference' || item.role === 'reference' || reg?.role === 'reference'
       ? 'reference' : 'enclosure';
     const name = typeof item.scope_name === 'string' && item.scope_name ? item.scope_name
       : typeof item.name === 'string' && item.name ? item.name
         : reg?.name || id;
-    result.set(id, Object.freeze({ id, name, kind, badge }));
+    const runningWeek = typeof item.running_week === 'string' && item.running_week ? item.running_week : null;
+    result.set(id, Object.freeze({ id, name, kind, badge, running: item.running === true, runningWeek }));
   }
   return result;
 }
@@ -86,7 +88,7 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
       for (const card of root.querySelectorAll('.overview-card[data-enclosure]')) {
         card.querySelectorAll('.overview-weekly-ai-row').forEach(el => el.remove());
         const entry = state.scopes.get(card.dataset.enclosure);
-        if (!entry) continue;
+        if (!entry?.badge) continue;
         const row = doc.createElement('div');
         row.className = 'overview-weekly-ai-row';
         const pill = doc.createElement('span');
@@ -101,7 +103,7 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
     }
     const refBox = doc?.getElementById('overview-weekly-reference-badges');
     if (!refBox) return;
-    const refs = [...state.scopes.values()].filter(entry => entry.kind === 'reference');
+    const refs = [...state.scopes.values()].filter(entry => entry.kind === 'reference' && entry.badge);
     if (!refs.length) {
       refBox.replaceChildren();
       refBox.hidden = true;
@@ -116,17 +118,21 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
     const doc = ctx.deps.document;
     const badgeEl = doc?.getElementById('reports-weekly-badge');
     if (!badgeEl) return;
-    const panel = doc.getElementById('reports-weekly-history');
-    const scopeSelect = doc.getElementById('reports-weekly-scope');
-    let entry = null;
-    if (explicitScopeId) {
-      entry = state.scopes.get(explicitScopeId) || null;
-    } else if (panel?.open && scopeSelect?.value) {
-      entry = state.scopes.get(scopeSelect.value) || null;
-    } else {
-      entry = state.scopes.get(ctx.state.activeTerrarium) || highestPriorityEntry(state.scopes.values());
+    const entries = [...state.scopes.values()];
+    const entry = state.scopes.get(explicitScopeId || ctx.state.activeTerrarium)
+      || (!explicitScopeId && (highestPriorityEntry(entries.filter(item => item.badge)) || entries.find(item => item.running)));
+    const running = doc.getElementById('reports-weekly-running-badge');
+    const runningText = doc.getElementById('reports-weekly-running-badge-text');
+    if (running) {
+      const aiRunning = Boolean(entry?.running && experimentalFeatureEnabled(ctx, 'keeper_ai'));
+      if (aiRunning) running.dataset.aiRunning = 'true';
+      else delete running.dataset.aiRunning;
+      if (running.dataset.deterministicRunning !== 'true') {
+        running.hidden = !aiRunning;
+        if (runningText) runningText.textContent = aiRunning ? 'Running Keeper AI synthesis…' : '';
+      }
     }
-    if (!entry) {
+    if (!entry?.badge) {
       badgeEl.hidden = true;
       badgeEl.textContent = '';
       badgeEl.removeAttribute('data-badge-tone');

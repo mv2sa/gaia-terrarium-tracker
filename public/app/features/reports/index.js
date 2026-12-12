@@ -7,7 +7,7 @@ import { downloadReportFile } from './download.js';
 import { bindWeeklyHistory } from './weekly.js';
 import { loadLatestReport } from './latest.js';
 import { scopeReady, updateReportControls } from './state.js';
-import { cancelReportCheck, checkPendingReport } from './recovery.js';
+import { cancelActiveProgressProbe, cancelReportCheck, checkPendingReport, probeActiveReportProgress } from './recovery.js';
 
 const REQUIRED_PORTS = ['requestReport', 'requestLatestReport', 'requestReportProgress', 'syncReportsScopeToUrl', 'getActiveTabId'];
 const controlId = key => `chk-report-${key.replace('_', '-')}`;
@@ -48,8 +48,10 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
     status.hidden = Boolean(view.pending && !view.busy);
     return;
   }
-  view.weeklyHistory?.reset();
-  view.savedReviews?.reset?.();
+  if (reason !== 'scope' || view.ports?.getActiveTabId() !== 'tab-reports') {
+    view.weeklyHistory?.reset();
+    view.savedReviews?.reset?.();
+  }
   cancelReportCheck(view);
   view.generation++;
   view.cancel?.();
@@ -83,7 +85,6 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
 function renderScopeContext(ctx) {
   const view = ctx.state.reportsView;
   const scope = ctx.state.terrariumsRegistry.find(scope => scope.id === view.scopeId && scope.role !== 'reference');
-  node(ctx, 'reports-enclosure-name').textContent = scope?.name || view.scopeId || 'No enclosure selected';
   const message = !scope ? 'The selected header enclosure is unavailable. Select a registered enclosure in the header before generating a report.'
     : view.scopeBlocked ? `This link requests a different or unavailable report scope (${view.legacyScopeId || 'empty scope'}). Reports only follows the selected header enclosure. No report has been generated.` : '';
   node(ctx, 'reports-scope-message').textContent = message;
@@ -105,13 +106,16 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.legacyScopeId = blocked ? scopeId : null;
   view.workspace = workspaceKey(ctx);
   view.weeklyHistory?.setBlocked(blocked);
-  view.savedReviews?.setBlocked?.(blocked);
+  view.savedReviews?.setBlocked?.(blocked, { sync: false });
+  view.weeklyHistory?.syncHeaderScope?.();
+  view.savedReviews?.syncScope?.();
+  if (!ctx.state.demoModeActive && !blocked && scopeReady(ctx)) view.weeklyHistory?.probeRunning?.();
   view.weeklyBadges?.applyReportsBadge?.();
   view.fleetReview?.refresh?.();
   renderScopeContext(ctx);
   restoreSections(ctx);
   if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
-  else loadLatestReport(ctx);
+  else { loadLatestReport(ctx); probeActiveReportProgress(ctx); }
   return ctx;
 }
 
@@ -189,6 +193,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
     const acknowledged = Boolean(view.pending?.checkedUnknown && node(ctx, 'reports-recovery-ack').checked);
     if (view.pending && !acknowledged) return;
     if (!dateIssues(ctx, true)) return;
+    cancelActiveProgressProbe(view);
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));
     generateReport(ctx, { scopeId: view.scopeId, range: range(ctx), sections: sections(ctx) }, { acknowledged });
   }, options);

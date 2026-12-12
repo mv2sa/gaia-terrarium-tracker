@@ -74,6 +74,26 @@ afterEach(() => {
 });
 
 describe('Keeper AI quiet weekly badges', () => {
+  it('shows AI running without overriding deterministic running', async () => {
+    ctx.state.auth = { enabled: true, authenticated: true, role: 'owner' };
+    ctx.state.experimentalFeatures = { features: { keeper_ai: true } };
+    summaryPayload = { scopes: [{ scope_id: 'orchard', running: true, running_week: '2026-07-11' }] };
+    await badges.refreshBadges();
+    const running = el('reports-weekly-running-badge');
+    const text = el('reports-weekly-running-badge-text');
+    expect(running.hidden).toBe(false);
+    expect(text.textContent).toBe('Running Keeper AI synthesis…');
+    expect(el('reports-weekly-badge').hidden).toBe(true);
+    running.dataset.deterministicRunning = 'true';
+    text.textContent = 'Deterministic running';
+    await badges.refreshBadges();
+    expect(running.dataset.aiRunning).toBe('true');
+    expect(text.textContent).toBe('Deterministic running');
+    badges.clearBadges();
+    expect(running.hidden).toBe(false);
+    expect(text.textContent).toBe('Deterministic running');
+    expect(running.dataset.aiRunning).toBeUndefined();
+  });
   it('stays completely silent when all scopes are healthy', async () => {
     summaryPayload = {
       scopes: [
@@ -101,22 +121,22 @@ describe('Keeper AI quiet weekly badges', () => {
 
     const orchardCard = document.querySelector('[data-enclosure="orchard"]');
     const orchardBadge = orchardCard.querySelector('.weekly-ai-badge');
-    expect(orchardBadge.textContent).toBe('Weekly AI needs review.');
+    expect(orchardBadge.textContent).toBe('Keeper AI weekly needs review.');
     expect(orchardBadge.dataset.badgeTone).toBe('warning');
     expect(orchardCard.querySelector('.overview-weekly-ai-row').nextElementSibling.className).toBe('overview-card-links');
 
     const savannahBadge = document.querySelector('[data-enclosure="savannah"] .weekly-ai-badge');
-    expect(savannahBadge.textContent).toBe('Weekly AI waiting for allowance.');
+    expect(savannahBadge.textContent).toBe('Keeper AI weekly waiting for allowance.');
     expect(savannahBadge.dataset.badgeTone).toBe('info');
 
     const refBox = el('overview-weekly-reference-badges');
     expect(refBox.hidden).toBe(false);
     expect(refBox.textContent).toContain('Room reference');
-    expect(refBox.textContent).toContain('Weekly AI paused.');
+    expect(refBox.textContent).toContain('Keeper AI weekly paused.');
     expect(refBox.querySelector('[data-overview-weekly-reports]')).not.toBeNull();
 
     expect(el('reports-weekly-badge').hidden).toBe(false);
-    expect(el('reports-weekly-badge').textContent).toBe('Weekly AI needs review.');
+    expect(el('reports-weekly-badge').textContent).toBe('Keeper AI weekly needs review.');
 
     // Resolve all issues -> everything goes silent again
     summaryPayload = { scopes: [] };

@@ -288,7 +288,11 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(appContext.state.activeTerrarium).toBe('chosen-enclosure');
     expect(new URLSearchParams(location.search).get('terrarium')).toBe('chosen-enclosure');
     expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
-    expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), location.origin).pathname === '/api/reports')).toBe(false);
+    const isReportGenerationCall = ([url, options]) => {
+      const parsed = new URL(String(url), location.origin);
+      return parsed.pathname === '/api/reports' && ((options?.method || 'GET') !== 'GET' || parsed.searchParams.get('archive') !== 'weekly');
+    };
+    expect(fetchMock.mock.calls.some(isReportGenerationCall)).toBe(false);
     // Tab entry and the existing URL reconciliation hook each hydrate, never generate.
     await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')).toHaveLength(2));
     const [latestUrl, latestOptions] = fetchMock.mock.calls.find(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest');
@@ -308,7 +312,7 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
     expect(appContext.state.reportsView.scopeId).toBe('chosen-enclosure');
     expect(appContext.state.activeTerrarium).toBe('chosen-enclosure');
-    expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), location.origin).pathname === '/api/reports')).toBe(false);
+    expect(fetchMock.mock.calls.some(isReportGenerationCall)).toBe(false);
     await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')).toHaveLength(3));
     for (const [url, options] of fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')) {
       expect(new URL(url, location.origin).searchParams.getAll('terrarium')).toEqual(['chosen-enclosure']);

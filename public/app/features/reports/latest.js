@@ -17,7 +17,7 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
   if (view.pending) return checkPendingReport(ctx);
   if (view.ports?.isReviewBusy?.()) {
     const status = ctx.deps.document.getElementById('reports-snapshot-status');
-    status.textContent = 'An AI review is in progress. Wait or end that review before reloading the saved report.';
+    status.textContent = 'A Keeper AI review is in progress. Wait or end that review before reloading the saved report.';
     status.hidden = false;
     return false;
   }
@@ -56,7 +56,7 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
     if (!current()) return false;
     if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
     if (view.ports.isReviewBusy?.()) {
-      status.textContent = 'An AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
+      status.textContent = 'A Keeper AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
       return false;
     }
     validateSnapshot(snapshot, scopeId, { latest: true });

@@ -695,6 +695,7 @@ Object.assign(appContext.actions, {
     syncExperimentalKeeperAvailability: enabled => {
       syncKeeperReviewAdmission(appContext);
       keeperWeeklyPanel.syncAdmission();
+      keeperSavedReviews.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
       syncFleetBriefingAdmission(appContext);
       refreshKeeperCare(appContext);

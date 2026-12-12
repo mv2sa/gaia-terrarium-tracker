@@ -9,9 +9,9 @@ import { hostedProvider, knownProvider, providerDisplayName, providerIdOf } from
 const WEEKLY_RETENTION_COPY = 'Submitted content may be retained under the applicable service terms and account settings. Zero retention is not assured. Charges may apply.';
 
 const WEEKLY_BADGE_LABELS = Object.freeze({
-  needs_review: 'Weekly AI needs review.',
-  waiting_allowance: 'Weekly AI waiting for allowance.',
-  paused: 'Weekly AI paused.'
+  needs_review: 'Keeper AI weekly needs review.',
+  waiting_allowance: 'Keeper AI weekly waiting for allowance.',
+  paused: 'Keeper AI weekly paused.'
 });
 
 const BADGE_TONES = Object.freeze({
@@ -96,7 +96,10 @@ function normalizeWeeklyScope(raw) {
   return Object.freeze({
     enabled, includeNotes, notesNeedsReconfirm, activeProvider, activeConnection, confirmedProvider,
     consentRevision, providerConfigEpoch, scopeKind, providerReady, status,
-    needsReconfirm, waitingAllowance, saveUncertain, failed, badge, retryRevisionId, errorCode, rejection, canRetry
+    needsReconfirm, waitingAllowance, saveUncertain, failed, badge, retryRevisionId, errorCode, rejection, canRetry,
+    running: typeof data.running === 'boolean' ? data.running : ['count_in_flight', 'generation_in_flight'].includes(status),
+    runningWeek: typeof data.running_week === 'string' && data.running_week ? data.running_week : (typeof job.saturday === 'string' && job.saturday ? job.saturday : null),
+    runningStage: typeof data.stage === 'string' && data.stage ? data.stage : (status === 'count_in_flight' ? 'counting' : null)
   });
 }
 
@@ -124,12 +127,12 @@ function buildEnableConfirm(scopeName, providerId, connection, reconfirm) {
   const providerName = providerId && knownProvider(providerId) ? providerDisplayName(providerId) : 'the active AI provider';
   const recipient = recipientLabel(providerId, connection);
   return {
-    title: reconfirm ? `Reconfirm weekly AI for ${providerName}?` : 'Enable weekly AI synthesis for this scope?',
+    title: reconfirm ? `Reconfirm Keeper AI weekly synthesis for ${providerName}?` : 'Enable Keeper AI weekly synthesis for this scope?',
     icon: 'ℹ️',
-    confirmLabel: reconfirm ? `Reconfirm for ${providerName}` : 'Enable weekly AI',
+    confirmLabel: reconfirm ? `Reconfirm for ${providerName}` : 'Enable Keeper AI weekly synthesis',
     cancelLabel: 'Cancel',
     scrollable: true,
-    reviewLabel: 'Weekly AI synthesis consent',
+    reviewLabel: 'Keeper AI weekly synthesis consent',
     sections: [
       {
         heading: 'Recipient and provider changes',
@@ -150,12 +153,12 @@ function buildEnableConfirm(scopeName, providerId, connection, reconfirm) {
 function buildNotesConfirm(scopeName, providerId, connection) {
   const recipient = recipientLabel(providerId, connection);
   return {
-    title: 'Include keeper notes in weekly AI synthesis?',
+    title: 'Include keeper notes in Keeper AI weekly synthesis?',
     icon: 'ℹ️',
     confirmLabel: 'Include keeper notes',
     cancelLabel: 'Cancel',
     scrollable: true,
-    reviewLabel: 'Weekly AI keeper notes consent',
+    reviewLabel: 'Keeper AI weekly synthesis keeper notes consent',
     sections: [
       {
         heading: 'What may be sent',
@@ -173,12 +176,12 @@ function buildRetryConfirm(scopeName, scopeState) {
   const recipient = recipientLabel(scopeState.activeProvider, scopeState.activeConnection);
   const notesCopy = scopeState.includeNotes ? 'including eligible keeper notes' : 'without keeper notes';
   return {
-    title: 'Retry weekly AI synthesis?',
+    title: 'Retry Keeper AI weekly synthesis?',
     icon: 'ℹ️',
     confirmLabel: 'Retry synthesis',
     cancelLabel: 'Cancel',
     scrollable: true,
-    reviewLabel: 'Retry weekly AI synthesis details',
+    reviewLabel: 'Retry Keeper AI weekly synthesis details',
     message: `Retry sending the saved weekly report for ${scopeName} to ${recipient} under the Owner's unchanged standing consent (${notesCopy})? This uses the shared daily provider request cap.`
   };
 }
@@ -186,11 +189,11 @@ function buildRetryConfirm(scopeName, scopeState) {
 function renderStatusGuidance(scopeState, isOwner) {
   if (scopeState.needsReconfirm) {
     return isOwner
-      ? 'The active AI provider changed. Reconfirm weekly AI synthesis for this scope to resume scheduled sends.'
+      ? 'The active AI provider changed. Reconfirm Keeper AI weekly synthesis for this scope to resume scheduled sends.'
       : 'The active AI provider changed. Scheduled sends are paused until an Owner reconfirms.';
   }
   if (scopeState.waitingAllowance) {
-    return 'The shared daily provider request cap was reached. Weekly synthesis is waiting for the next usage day.';
+    return 'The shared daily provider request cap was reached. Keeper AI weekly synthesis is waiting for the next usage day.';
   }
   if (scopeState.saveUncertain) {
     return keeperError({ code: 'ARTIFACT_SAVE_UNCERTAIN' });
@@ -199,7 +202,7 @@ function renderStatusGuidance(scopeState, isOwner) {
     if (scopeState.errorCode || scopeState.rejection) {
       return keeperError({ code: scopeState.errorCode, rejection: scopeState.rejection });
     }
-    return 'The latest weekly AI synthesis could not be saved. Review the status and retry when ready.';
+    return 'The latest Keeper AI weekly synthesis could not be saved. Review the status and retry when ready.';
   }
   return '';
 }
@@ -212,9 +215,9 @@ function renderPolicyNote(scopeState, isOwner, expOn) {
     return 'Standing per-scope schedule. Existing saved syntheses remain readable until 12-week expiry even if turned off.';
   }
   if (!scopeState.enabled) {
-    return 'Weekly AI synthesis is off for this scope. Only an Owner can change weekly AI settings.';
+    return 'Keeper AI weekly synthesis is off for this scope. Only an Owner can change Keeper AI weekly synthesis settings.';
   }
-  return `Weekly AI synthesis is on for this scope (${scopeState.includeNotes ? 'keeper notes included' : 'keeper notes off'}). Only an Owner can change weekly AI settings.`;
+  return `Keeper AI weekly synthesis is on for this scope (${scopeState.includeNotes ? 'keeper notes included' : 'keeper notes off'}). Only an Owner can change Keeper AI weekly synthesis settings.`;
 }
 
 export function createWeeklyPanelController(ctx, rawPorts) {
@@ -246,13 +249,61 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     scopeController: null,
     enrichmentController: null,
     actionController: null,
+    pollTimer: null,
+    pollController: null,
+    pollStarted: 0,
     evidenceControllers: new Set()
   };
 
   const confirmDialog = () => ports.showConfirmDialog || ctx.deps.showConfirmDialog || defaultConfirmDialog;
   const activeFence = (gen, scopeId, workspace, identity) => gen === state.scopeGen
     && state.scopeId === scopeId && state.workspace === workspace
-    && ports.getIdentityKey() === identity && !ports.isDemo() && ports.canUseProvider() === true;
+    && ports.getIdentityKey() === identity && !ports.isDemo() && ports.canUseProvider() === true
+    && ports.getActiveTabId() === 'tab-reports';
+
+  function stopPoll() {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = null;
+    state.pollController?.abort();
+    state.pollController = null;
+    state.pollStarted = 0;
+  }
+
+  function schedulePoll() {
+    if (state.pollTimer || state.pollController || !state.scopeState?.running || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
+    if (!state.pollStarted) state.pollStarted = Date.now();
+    if (Date.now() - state.pollStarted >= 20 * 60 * 1000) {
+      stopPoll();
+      state.scopeState = state.scopeState ? Object.freeze({ ...state.scopeState, running: false }) : null;
+      const running = node(ctx, 'reports-weekly-ai-running');
+      if (running) running.hidden = true;
+      return;
+    }
+    const { scopeId, workspace } = state, gen = state.scopeGen, identity = ports.getIdentityKey();
+    state.pollTimer = setTimeout(async () => {
+      state.pollTimer = null;
+      const controller = new AbortController();
+      state.pollController = controller;
+      const current = () => !controller.signal.aborted && activeFence(gen, scopeId, workspace, identity)
+        && experimentalFeatureEnabled(ctx, 'keeper_ai');
+      try {
+        const raw = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
+        if (!current()) return;
+        state.scopeState = normalizeWeeklyScope(raw);
+        renderPanel();
+        if (!state.scopeState.running) {
+          stopPoll();
+          ports.onStatusChanged?.();
+          if (state.revisionId) void loadWeekEnrichment({ scopeId, revisionId: state.revisionId, workspace });
+        }
+      } catch {
+        // Transient status errors do not interrupt the existing synthesis.
+      } finally {
+        if (state.pollController === controller) state.pollController = null;
+        if (current()) schedulePoll();
+      }
+    }, 3000);
+  }
 
   function abortEvidence() {
     state.evidenceControllers.forEach(controller => controller.abort());
@@ -272,10 +323,22 @@ export function createWeeklyPanelController(ctx, rawPorts) {
   function renderPanel() {
     const panel = node(ctx, 'reports-weekly-ai-panel');
     if (!panel) return;
+    const running = node(ctx, 'reports-weekly-ai-running');
+    const runningText = node(ctx, 'reports-weekly-ai-running-text');
+    const showRunning = experimentalFeatureEnabled(ctx, 'keeper_ai') && !ports.isDemo()
+      && ports.canUseProvider() === true && Boolean(state.scopeId && state.scopeState?.running);
+    if (running) running.hidden = !showRunning;
+    if (runningText) runningText.textContent = showRunning
+      ? (state.scopeState.runningWeek ? `Running Keeper AI weekly synthesis for ${state.scopeState.runningWeek}…` : 'Running Keeper AI weekly synthesis…') : '';
+    if (showRunning) schedulePoll();
+    if (!experimentalFeatureEnabled(ctx, 'keeper_ai')) {
+      panel.hidden = true;
+      return;
+    }
     if (ports.isDemo()) {
       panel.hidden = false;
       node(ctx, 'reports-weekly-ai-controls').hidden = true;
-      node(ctx, 'reports-weekly-ai-note').textContent = 'Weekly AI synthesis is unavailable in Demo Mode. Synthetic demo reports are not sent to an AI provider.';
+      node(ctx, 'reports-weekly-ai-note').textContent = 'Keeper AI weekly synthesis is unavailable in Demo Mode. Synthetic demo reports are not sent to an AI provider.';
       setBadge(node(ctx, 'reports-weekly-ai-state-badge'), null);
       node(ctx, 'reports-weekly-ai-status').hidden = true;
       node(ctx, 'reports-weekly-ai-error').hidden = true;
@@ -302,7 +365,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
 
     if (!s) {
       controls.hidden = true;
-      noteEl.textContent = state.errorText ? '' : 'Loading weekly AI settings…';
+      noteEl.textContent = state.errorText ? '' : 'Loading Keeper AI weekly synthesis settings…';
       setBadge(node(ctx, 'reports-weekly-ai-state-badge'), null);
       statusEl.hidden = true;
       errorEl.textContent = state.errorText;
@@ -331,7 +394,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     reconfirmBtn.disabled = state.busy;
     if (showReconfirm) {
       const providerLabel = s.activeProvider ? providerDisplayName(s.activeProvider) : '';
-      reconfirmBtn.textContent = providerLabel ? `Reconfirm for ${providerLabel}` : 'Reconfirm weekly AI';
+      reconfirmBtn.textContent = providerLabel ? `Reconfirm for ${providerLabel}` : 'Reconfirm Keeper AI weekly synthesis';
     }
     const showRetry = s.canRetry && expOn;
     retryBtn.hidden = !showRetry;
@@ -339,6 +402,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
   }
 
   function reset() {
+    stopPoll();
     state.scopeGen++;
     state.scopeController?.abort();
     state.actionController?.abort();
@@ -356,6 +420,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
   }
 
   async function loadScope({ scopeId, scopeName = '', workspace = '' }) {
+    stopPoll();
     state.scopeGen++;
     state.scopeController?.abort();
     state.actionController?.abort();
@@ -369,7 +434,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     state.actionStatus = '';
     state.errorText = '';
     renderPanel();
-    if (!scopeId || ports.isDemo() || ports.canUseProvider() !== true) return;
+    if (!scopeId || ports.isDemo() || ports.canUseProvider() !== true || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
     const gen = state.scopeGen, identity = ports.getIdentityKey();
     const controller = new AbortController();
     state.scopeController = controller;
@@ -425,7 +490,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     if (!scopeId || state.busy || !activeFence(gen, scopeId, workspace, identity)) return;
     state.busy = true;
     state.errorText = '';
-    state.actionStatus = 'Saving weekly AI setting…';
+    state.actionStatus = 'Saving Keeper AI weekly synthesis setting…';
     renderPanel();
     const controller = new AbortController();
     state.actionController = controller;
@@ -451,13 +516,13 @@ export function createWeeklyPanelController(ctx, rawPorts) {
   async function handleEnableChange(forceReconfirm = false) {
     const input = node(ctx, 'reports-weekly-ai-enabled');
     const s = state.scopeState;
-    if (!s || state.busy || ports.isOwner() !== true) { renderPanel(); return; }
+    if (!s || state.busy || ports.isOwner() !== true || !experimentalFeatureEnabled(ctx, 'keeper_ai')) { renderPanel(); return; }
     const wantEnable = forceReconfirm ? true : input.checked;
     input.checked = s.enabled;
     if (!wantEnable) {
       if (!s.enabled) return;
       await mutateScope({ enabled: false }, {
-        statusMessage: 'Weekly AI synthesis turned off for this scope. Existing saved syntheses remain readable until 12-week expiry.'
+        statusMessage: 'Keeper AI weekly synthesis turned off for this scope. Existing saved syntheses remain readable until 12-week expiry.'
       });
       return;
     }
@@ -487,7 +552,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
   async function handleNotesChange() {
     const input = node(ctx, 'reports-weekly-ai-notes');
     const s = state.scopeState;
-    if (!s || state.busy || ports.isOwner() !== true || !s.enabled || s.needsReconfirm) { renderPanel(); return; }
+    if (!s || state.busy || ports.isOwner() !== true || !s.enabled || s.needsReconfirm || !experimentalFeatureEnabled(ctx, 'keeper_ai')) { renderPanel(); return; }
     const wantNotes = input.checked;
     input.checked = s.includeNotes;
     if (!wantNotes) {
@@ -527,7 +592,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     if (!confirmed || !activeFence(gen, scopeId, workspace, identity) || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
     state.busy = true;
     state.errorText = '';
-    state.actionStatus = 'Retrying weekly AI synthesis…';
+    state.actionStatus = 'Retrying Keeper AI weekly synthesis…';
     renderPanel();
     const controller = new AbortController();
     state.actionController = controller;
@@ -614,6 +679,20 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     loadWeekEnrichment,
     clearEnrichment,
     reset,
-    syncAdmission: () => renderPanel()
+    syncAdmission: () => {
+      if (!experimentalFeatureEnabled(ctx, 'keeper_ai')) {
+        stopPoll();
+        state.scopeGen++;
+        state.scopeController?.abort();
+        state.actionController?.abort();
+        state.scopeController = null;
+        state.actionController = null;
+        state.scopeState = null;
+        state.busy = false;
+        renderPanel();
+      } else if (state.scopeId && !state.scopeState && !state.scopeController) {
+        void loadScope({ scopeId: state.scopeId, scopeName: state.scopeName, workspace: state.workspace });
+      } else renderPanel();
+    }
   });
 }

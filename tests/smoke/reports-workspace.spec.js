@@ -19,7 +19,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mob
     await expect(page.locator('#date-select')).toBeHidden();
     await expect(page.locator('#date-select')).toHaveValue('2026-07-10');
     expect(new URL(page.url()).searchParams.get('date')).toBe('2026-07-10');
-    await expect(page.locator('#reports-enclosure-name')).toHaveText(enclosure.name);
+    await expect(page.locator('#terrarium-switcher')).toHaveValue(enclosure.id);
     await expect(page.locator('#reports-scope')).toHaveCount(0);
     expect(requests).toHaveLength(0);
     await expect(page.locator('.sidebar-nav .nav-label')).toHaveText(['Overview', 'Timeline', 'Trends', 'Reports', 'Settings']);
@@ -74,7 +74,7 @@ test('Reports scoped Overview shortcut, recoverable failure and unknown deep lin
   await expect(page.locator('#tab-reports-heading')).toBeFocused();
   await expect(page.locator('#date-select')).toBeHidden();
   expect(requests).toHaveLength(0);
-  await expect(page.locator('#reports-enclosure-name')).toHaveText(secondEnclosure.name);
+  await expect(page.locator('#terrarium-switcher')).toHaveValue(secondEnclosure.id);
   expect(new URL(page.url()).searchParams.get('terrarium')).toBe(secondEnclosure.id);
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   await page.locator('#btn-generate-report').click();
@@ -157,15 +157,15 @@ test('Header switching cancels stale Reports and Back/Forward restores enclosure
   await expect(page.locator('#reports-progress')).toBeVisible();
   await page.locator('#terrarium-picker-trigger').click();
   await page.locator(`[data-terrarium-id="${secondEnclosure.id}"]`).click();
-  await expect(page.locator('#reports-enclosure-name')).toHaveText(secondEnclosure.name);
+  await expect(page.locator('#terrarium-switcher')).toHaveValue(secondEnclosure.id);
   await expect(page.locator('#reports-progress')).toBeHidden();
   release();
   await expect(page.locator('#reports-result')).toBeHidden();
   await expect(page.locator('#reports-error')).toBeHidden();
   await page.goBack();
-  await expect(page.locator('#reports-enclosure-name')).toHaveText(enclosure.name);
+  await expect(page.locator('#terrarium-switcher')).toHaveValue(enclosure.id);
   await page.goForward();
-  await expect(page.locator('#reports-enclosure-name')).toHaveText(secondEnclosure.name);
+  await expect(page.locator('#terrarium-switcher')).toHaveValue(secondEnclosure.id);
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   expect(requests).toHaveLength(1);
   expect(errors).toEqual([]);

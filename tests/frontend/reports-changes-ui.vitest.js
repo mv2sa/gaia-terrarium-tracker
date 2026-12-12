@@ -163,7 +163,6 @@ describe('Reports climate comparison cards', () => {
     await generateReport(ctx, selected('orchard'));
     expect(document.querySelector('.reports-changes').textContent).toContain('Configured room reference: <img>Room reference');
     expect(document.querySelector('.reports-changes img')).toBeNull();
-    expect(element('reports-enclosure-name').textContent).toBe('Example orchard');
     for (const card of document.querySelectorAll('.reports-change-card')) {
       expect(card.querySelectorAll('details')).toHaveLength(1);
       expect(card.querySelector('details').open).toBe(false);

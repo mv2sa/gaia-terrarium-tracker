@@ -110,32 +110,40 @@
       <h2 id="sg-reports-title">Deterministic Reports</h2>
       <p class="evidence-meta">Synthetic examples. Reports use retained records; download Markdown for the complete report.</p><p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
       <details class="reports-sections-disclosure" id="sg-weekly-history">
-        <summary>Weekly reports</summary>
+        <summary><span class="reports-sections-summary"><span>Weekly reports</span><span class="reports-weekly-summary-badges"><span class="weekly-ai-badge weekly-running-badge"><span class="chart-state-spinner" aria-hidden="true"></span><span>Running weekly report</span></span></span></span></summary>
         <div class="reports-form reports-weekly-body">
-          <div class="reports-control-grid">
-            <div class="form-group"><label for="sg-weekly-scope">Weekly report scope</label><select id="sg-weekly-scope" class="custom-select"><option>Example room reference</option></select></div>
-            <div class="form-group"><label for="sg-weekly-week">Report week</label><select id="sg-weekly-week" class="custom-select"><option>2026-11-28 – 2026-12-04</option></select></div>
+          <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for the selected enclosure.</p>
+          <div class="reports-ref-toggle">
+            <div class="reports-ref-segment" role="group" aria-label="Example weekly report scope">
+              <button type="button" class="reports-ref-btn" data-scope-mode="enclosure" aria-pressed="true">Example enclosure</button>
+              <button type="button" class="reports-ref-btn" data-scope-mode="reference" aria-pressed="false">Room Reference</button>
+            </div>
+            <select class="custom-select reports-ref-select" aria-label="Example reference zone" data-dirty-ignore="true"><option>Example room reference</option></select>
           </div>
-          <h3>Example room reference · Weekly climate comparisons</h3>
-          <p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in Etc/UTC.</p>
-          <section aria-labelledby="sg-weekly-gaps-title"><h4 id="sg-weekly-gaps-title">Recorded instrumentation gaps</h4><ul><li><strong>One month ago</strong> · outbox_quota · 1 marker · 2026-11-03T13:00:00.000Z</li></ul></section>
-          <div class="reports-probe-grid">
-            <section class="reports-probe-card" aria-labelledby="sg-weekly-current"><h5 id="sg-weekly-current">Report week</h5><p class="evidence-meta">2026-11-28 – 2026-12-04</p><dl class="reports-summary-values"><div><dt>Air temperature</dt><dd>22 °C <small class="evidence-meta">156 samples · 93% coverage</small></dd></div><div><dt>Relative humidity</dt><dd>No readings</dd></div></dl></section>
-            <section class="reports-probe-card" aria-labelledby="sg-weekly-three-months"><h5 id="sg-weekly-three-months">Three months ago</h5><p class="evidence-meta">2026-08-29 – 2026-09-04</p><p>Sensor history unavailable.</p></section>
+          <div class="form-group"><label for="sg-weekly-week">Report week</label><select id="sg-weekly-week" class="custom-select"><option>2026-11-28 – 2026-12-04</option></select></div>
+          <div class="reports-weekly-running" role="status" aria-live="polite"><span class="chart-state-spinner" aria-hidden="true"></span><span>Generating weekly report for Example enclosure…</span></div>
+          <div class="reports-summary reports-weekly-result">
+            <h3>Example room reference · Weekly climate comparisons</h3>
+            <p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in Etc/UTC.</p>
+            <section aria-labelledby="sg-weekly-gaps-title"><h4 id="sg-weekly-gaps-title">Recorded instrumentation gaps</h4><ul><li><strong>One month ago</strong> · outbox_quota · 1 marker · 2026-11-03T13:00:00.000Z</li></ul></section>
+            <section class="reports-weekly-probe-group" aria-labelledby="sg-weekly-probe-title">
+              <h4 id="sg-weekly-probe-title">Upper air</h4>
+              <div class="reports-probe-grid">
+                <section class="reports-probe-card" aria-labelledby="sg-weekly-current"><h5 id="sg-weekly-current">Report week</h5><p class="evidence-meta">2026-11-28 – 2026-12-04</p><dl class="reports-summary-values"><div><dt>Air temperature</dt><dd>22 °C <small class="evidence-meta">156 samples · 93% coverage</small></dd></div><div><dt>Relative humidity</dt><dd>No readings</dd></div></dl></section>
+                <section class="reports-probe-card" aria-labelledby="sg-weekly-three-months"><h5 id="sg-weekly-three-months">Three months ago</h5><p class="evidence-meta">2026-08-29 – 2026-09-04</p><p>Sensor history unavailable.</p></section>
+              </div>
+            </section>
           </div>
         </div>
       </details>
       <div class="glass-card reports-form" aria-busy="false" data-draft-policy="ignore">
-        <div class="reports-control-grid">
-          <div class="reports-range-controls">
-            <div class="form-group"><label for="sg-report-range">Timeframe</label><select id="sg-report-range" class="custom-select" aria-describedby="sg-report-timeframe-help" data-dirty-ignore="true"><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="custom" selected>Custom date range</option></select><small id="sg-report-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small></div>
-            <div id="reports-custom-range" class="reports-control-grid">
-              <div class="form-group"><label for="sg-report-start-date">Start date</label><input type="date" id="sg-report-start-date" class="custom-date-input" value="2026-07-01" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
-              <div class="form-group"><label for="sg-report-end-date">End date</label><input type="date" id="sg-report-end-date" class="custom-date-input" value="2026-07-10" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
-              <p id="sg-report-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
-            </div>
+        <div class="reports-range-controls">
+          <div class="form-group"><label for="sg-report-range">Timeframe</label><select id="sg-report-range" class="custom-select" aria-describedby="sg-report-timeframe-help" data-dirty-ignore="true"><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="custom" selected>Custom date range</option></select><small id="sg-report-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small></div>
+          <div id="reports-custom-range" class="reports-control-grid">
+            <div class="form-group"><label for="sg-report-start-date">Start date</label><input type="date" id="sg-report-start-date" class="custom-date-input" value="2026-07-01" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
+            <div class="form-group"><label for="sg-report-end-date">End date</label><input type="date" id="sg-report-end-date" class="custom-date-input" value="2026-07-10" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
+            <p id="sg-report-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
           </div>
-          <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4>Example enclosure</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
         </div>
         <details id="sg-reports-sections-disclosure" class="reports-sections-disclosure">
           <summary><span class="reports-sections-summary"><span>Include sections</span><span id="sg-reports-sections-count" class="reports-sections-count" aria-live="polite" aria-atomic="true">11/11 selected</span></span></summary>
@@ -177,7 +185,7 @@
       </div>
     </section>
     <section class="style-guide-section glass-card keeper-review" aria-labelledby="sg-keeper-title">
-      <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look · synthetic example</p><h2 id="sg-keeper-title"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h2></div><span class="keeper-label">Optional AI review</span></header>
+      <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look · synthetic example</p><h2 id="sg-keeper-title"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h2></div><span class="keeper-label">Optional Keeper AI review</span></header>
       <p class="keeper-description">Find connections, question gaps, and decide what to check next.</p>
       <p class="keeper-notice">Using Example enclosure · 1–7 October 2026 · saved snapshot. Staged report controls do not change this review.</p>
       <div class="keeper-stack"><div class="form-group"><label for="sg-keeper-preset">What would you like to understand?</label><select id="sg-keeper-preset" class="custom-select" aria-describedby="sg-keeper-preset-help"><option>Find meaningful patterns</option><option>Explain recorded changes</option><option>Identify evidence gaps</option><option>Compare supported periods</option><option>Prepare a factual vet handoff</option><option>Ask my own question</option></select><small id="sg-keeper-preset-help" class="evidence-meta">Look for connections across recorded trends, probes, targets and timing, with supporting facts and clear limits.</small></div><p class="evidence-eyebrow">Native consent controls · examples only</p><label class="form-check"><input type="checkbox"><span class="keeper-check-label">Include keeper notes in this conversation</span></label><label class="form-check"><input type="checkbox" checked><span class="keeper-check-label">Example send consent · no data is sent from this page</span></label><label class="form-check"><input type="checkbox" class="switch-input" role="switch" checked disabled><span class="keeper-check-label">Enable Keeper AI · disabled example</span><span class="switch-state" aria-hidden="true"></span></label><div class="keeper-actions"><button type="button" class="btn secondary">Prepare review</button><button type="button" class="btn secondary">Change question</button></div></div>
