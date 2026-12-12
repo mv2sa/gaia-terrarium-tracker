@@ -7,8 +7,19 @@ const COVERAGE_REASON_LABELS = Object.freeze({
   insufficient_coverage: 'Insufficient telemetry coverage in rolling 24h window',
   schedule_unavailable: 'Lighting schedule unavailable',
   selected_probe_is_basking: 'Overview selected probe is marked as a basking probe',
+  no_ambient_probes: 'No non-basking ambient probes available',
+  missing_probe: 'Selected sensor probe not found',
+  basking_probe_unavailable: 'Saved basking probe not found',
+  basking_probe_ambiguous: 'Multiple probes share this saved basking label',
+  ambiguous_probe: 'Multiple probes share this recorded label',
+  metadata_unavailable: 'Sensor metadata unavailable',
+  live_inventory_unavailable: 'Live sensor inventory unavailable',
+  reference: 'Reference zone probe excluded from enclosure checks',
   not_measured: 'Not measured',
-  timeout: 'Evaluation timed out for this enclosure'
+  timeout: 'Evaluation timed out for this enclosure',
+  unavailable: 'Sensor data unavailable',
+  deadline_exceeded: 'Some enclosures timed out before the fleet deadline',
+  review_state_unavailable: 'Review state storage unavailable; queue shown read-only'
 });
 
 function cleanCopy(value) {
@@ -96,7 +107,7 @@ function isSnapshotReadOnly(ctx, snapshot) {
   return Boolean(ctx?.state?.demoModeActive === true || snapshot?.scope === 'demo' || snapshot?.read_only === true);
 }
 
-function renderItemActions(item, { busy, readOnly, names }) {
+function renderItemActions(item, { busy, readOnly, names, isOwner }) {
   const actions = [];
   const terrariumId = itemTerrariumId(item);
   const isBuzz = item?.source === 'buzz';
@@ -105,11 +116,12 @@ function renderItemActions(item, { busy, readOnly, names }) {
   if (isBuzz) {
     const episodeId = String(item.buzz_episode_id || item.issue_key || '');
     const revision = Number.isFinite(Number(item.buzz_revision)) ? Number(item.buzz_revision) : 0;
+    const detailLabel = isOwner ? 'Mute repeats' : 'View incident';
     actions.push(
       `<button type="button" class="btn secondary small" data-fleet-review-action="review-buzz" data-episode-id="${escapeAttr(episodeId)}" data-revision="${escapeAttr(revision)}" aria-label="${escapeAttr(`Mark reviewed: ${titleText}`)}"${busy || readOnly ? ' disabled' : ''}>Mark reviewed</button>`
     );
     actions.push(
-      `<button type="button" class="btn tertiary small" data-fleet-review-action="mute-buzz" data-episode-id="${escapeAttr(episodeId)}" aria-label="${escapeAttr(`Mute repeats: ${titleText}`)}"${busy ? ' disabled' : ''}>Mute repeats</button>`
+      `<button type="button" class="btn tertiary small" data-fleet-review-action="mute-buzz" data-episode-id="${escapeAttr(episodeId)}" aria-label="${escapeAttr(`${detailLabel}: ${titleText}`)}"${busy ? ' disabled' : ''}>${detailLabel}</button>`
     );
   } else {
     const issueKey = String(item?.issue_key || '');
@@ -197,6 +209,9 @@ function coverageReasonList(enc) {
   if (Array.isArray(enc?.reasons)) raw.push(...enc.reasons);
   if (Array.isArray(enc?.flags)) raw.push(...enc.flags);
   if (Array.isArray(enc?.notes)) raw.push(...enc.notes);
+  if (typeof enc?.sensor_status === 'string' && COVERAGE_REASON_LABELS[enc.sensor_status]) {
+    raw.push(enc.sensor_status);
+  }
   if (typeof enc?.coverage_status === 'string' && COVERAGE_REASON_LABELS[enc.coverage_status]) {
     raw.push(enc.coverage_status);
   }
@@ -204,11 +219,31 @@ function coverageReasonList(enc) {
     raw.push(enc.status);
   }
   if (enc?.checks && typeof enc.checks === 'object') {
-    for (const check of Object.values(enc.checks)) {
-      if (typeof check?.status === 'string' && COVERAGE_REASON_LABELS[check.status]) {
+    for (const [key, check] of Object.entries(enc.checks)) {
+      if (key === 'basking_probes' && Array.isArray(check)) {
+        for (const entry of check) {
+          if (!entry || typeof entry !== 'object' || entry.status === 'available') continue;
+          const reasonText = (typeof entry.reason === 'string' && COVERAGE_REASON_LABELS[entry.reason])
+            || (entry.status !== 'unavailable' && typeof entry.status === 'string' && COVERAGE_REASON_LABELS[entry.status])
+            || 'Unavailable';
+          const label = cleanCopy(entry.label || '').trim();
+          raw.push(label ? `${label}: ${reasonText}` : reasonText);
+        }
+        continue;
+      }
+      if (!check || typeof check !== 'object' || Array.isArray(check)) continue;
+      if (check.status === 'unavailable') {
+        if (typeof check.reason === 'string' && COVERAGE_REASON_LABELS[check.reason]) {
+          raw.push(check.reason);
+        } else {
+          raw.push('Unavailable');
+        }
+        continue;
+      }
+      if (typeof check.status === 'string' && COVERAGE_REASON_LABELS[check.status]) {
         raw.push(check.status);
       }
-      if (typeof check?.reason === 'string' && COVERAGE_REASON_LABELS[check.reason]) {
+      if (typeof check.reason === 'string' && COVERAGE_REASON_LABELS[check.reason]) {
         raw.push(check.reason);
       }
     }
@@ -228,6 +263,18 @@ function coverageReasonList(enc) {
 
 function renderCoverageMarkup(snapshot, names) {
   const parts = [];
+  if (snapshot?.degraded === true && Array.isArray(snapshot.degraded_reasons)) {
+    const seenDegraded = new Set();
+    for (const reason of snapshot.degraded_reasons) {
+      const text = typeof reason === 'string'
+        ? (COVERAGE_REASON_LABELS[reason] || cleanCopy(reason))
+        : '';
+      if (!text || seenDegraded.has(text)) continue;
+      seenDegraded.add(text);
+      parts.push(`<p class="fleet-review-disclosure-note fleet-review-disclosure-note-warning">${escapeHtml(text)}</p>`);
+    }
+  }
+
   const enclosures = Array.isArray(snapshot?.enclosures) ? snapshot.enclosures : [];
   for (const enc of enclosures) {
     const reasons = coverageReasonList(enc);
@@ -238,6 +285,15 @@ function renderCoverageMarkup(snapshot, names) {
       <strong>${escapeHtml(encName)}</strong>
       <p class="evidence-meta">${escapeHtml(reasons.join(' · '))}</p>
     </div>`);
+  }
+
+  const mutedBuzzCount = Number(snapshot?.buzz?.muted_active_count);
+  if (Number.isFinite(mutedBuzzCount) && mutedBuzzCount > 0) {
+    const count = Math.trunc(mutedBuzzCount);
+    const mutedLabel = count === 1
+      ? '1 active monitoring incident muted in Buzz.'
+      : `${count} active monitoring incidents muted in Buzz.`;
+    parts.push(`<p class="fleet-review-disclosure-note">${escapeHtml(mutedLabel)}</p>`);
   }
 
   const probeSafety = cleanCopy(snapshot?.disclosures?.probe_safety || PROBE_SAFETY_DISCLOSURE);
@@ -260,6 +316,9 @@ function renderHeaderBadges(ctx, snapshot, tier1Count, tier2Count) {
   }
   if (snapshot?.restored_mode === true) {
     badges.push('<span class="fleet-review-pill fleet-review-pill-warning">Restored cache</span>');
+  }
+  if (snapshot?.degraded === true) {
+    badges.push('<span class="fleet-review-pill fleet-review-pill-warning">Partial</span>');
   }
   if (tier1Count > 0) {
     badges.push(`<span class="fleet-review-pill fleet-review-pill-danger">${tier1Count} source</span>`);
@@ -363,7 +422,10 @@ export function renderFleetReviewQueue(model) {
     if (statusEl) statusEl.textContent = loading ? 'Checking fleet review queue...' : '';
     if (activeEl) activeEl.innerHTML = '';
     if (reviewedDetails) reviewedDetails.hidden = true;
+    if (reviewedCount) reviewedCount.textContent = '';
+    if (reviewedList) reviewedList.innerHTML = '';
     if (coverageDetails) coverageDetails.hidden = true;
+    if (coverageBody) coverageBody.innerHTML = '';
     return;
   }
 
@@ -373,6 +435,7 @@ export function renderFleetReviewQueue(model) {
   const tier2 = items.filter(item => item?.tier !== 1);
   const names = enclosureNameMap(ctx, snapshot);
   const readOnly = isSnapshotReadOnly(ctx, snapshot);
+  const isOwner = ctx?.state?.auth?.role === 'owner';
 
   if (badgesEl) badgesEl.innerHTML = renderHeaderBadges(ctx, snapshot, tier1.length, tier2.length);
 
@@ -400,7 +463,7 @@ export function renderFleetReviewQueue(model) {
         <p class="evidence-meta">${escapeHtml(metaLine)}</p>
       </div>`;
     } else {
-      const opts = { busy, readOnly, names };
+      const opts = { busy, readOnly, names, isOwner };
       activeEl.innerHTML = [
         renderTierGroup('Source & probe checks', tier1, opts),
         renderTierGroup('Climate & basking deviations', tier2, opts)

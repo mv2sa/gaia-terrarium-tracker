@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   bindFleetReview,
+  invalidateFleetReview,
   refreshFleetReview,
   syncFleetReviewOverviewCue
 } from '../../public/app/features/fleet-review/index.js';
@@ -143,7 +144,7 @@ function setupFixture({ demo = false, role = 'owner', userId = 'keeper 1', ports
     ...ports
   }, { signal: lifecycle.signal });
 
-  return { ctx, fetchMock, openReports, openEnclosureReport, openEnclosureSettings, onBuzzReviewed };
+  return { ctx, fetchMock, openReports, openEnclosureReport, openEnclosureSettings, onBuzzReviewed, lifecycle };
 }
 
 describe('Fleet Review Queue and Overview inline cue', () => {
@@ -355,5 +356,266 @@ describe('Fleet Review Queue and Overview inline cue', () => {
       expect(cue.hidden).toBe(false);
       expect(cue.textContent).toContain('1 review item');
     });
+  });
+
+  it('clears all queue DOM on invalidateFleetReview and ignores stale in-flight GET across invalidation and workspace switch', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    expect(document.getElementById('fleet-review-reviewed-list').textContent).toContain('Keeper Ada');
+    expect(document.getElementById('fleet-review-coverage-body').textContent).toContain(PROBE_SAFETY_DISCLOSURE);
+
+    let resolveStaleGet;
+    let capturedSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      capturedSignal = options?.signal;
+      return new Promise(resolve => { resolveStaleGet = resolve; });
+    });
+
+    const pendingGet = refreshFleetReview(ctx);
+    invalidateFleetReview(ctx);
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-reviewed-list').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-coverage-body').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-reviewed-disclosure').hidden).toBe(true);
+    expect(document.getElementById('fleet-review-coverage-disclosure').hidden).toBe(true);
+    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(true);
+
+    resolveStaleGet(jsonReply(makeSnapshot()));
+    await pendingGet;
+    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-reviewed-list').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-coverage-body').innerHTML).toBe('');
+
+    // Workspace switch without explicit invalidation also blocks stale GET resolution & error
+    let rejectSwitchedGet;
+    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSwitchedGet = reject; }));
+    const switchedGet = refreshFleetReview(ctx);
+    ctx.state.demoModeActive = true;
+    rejectSwitchedGet(new Error('network error from old workspace'));
+    await switchedGet;
+
+    expect(document.getElementById('fleet-review-error').hidden).toBe(true);
+    expect(document.getElementById('fleet-review-error').textContent).toBe('');
+  });
+
+  it('ignores stale in-flight reviewKa04Item resolve and reject across invalidation and auth switch', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    let resolvePost;
+    let postSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      postSignal = options?.signal;
+      return new Promise(resolve => { resolvePost = resolve; });
+    });
+
+    document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
+    invalidateFleetReview(ctx);
+
+    expect(postSignal?.aborted).toBe(true);
+    resolvePost(jsonReply({ ok: true, snapshot: makeSnapshot() }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+
+    // Reload and reject POST after auth user switch
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    let rejectPost;
+    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectPost = reject; }));
+    document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
+    ctx.state.auth.userId = 'keeper 2';
+    rejectPost(new Error('old user failure'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expect(document.getElementById('fleet-review-feedback').textContent).toBe('');
+  });
+
+  it('ignores stale in-flight reviewBuzzItem resolve and reject across invalidation and demo switch', async () => {
+    const { ctx, fetchMock, onBuzzReviewed } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    let resolveBuzzPost;
+    let buzzSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      buzzSignal = options?.signal;
+      return new Promise(resolve => { resolveBuzzPost = resolve; });
+    });
+
+    document.querySelector('[data-fleet-review-action="review-buzz"]').click();
+    invalidateFleetReview(ctx);
+
+    expect(buzzSignal?.aborted).toBe(true);
+    resolveBuzzPost(jsonReply({ ok: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onBuzzReviewed).not.toHaveBeenCalled();
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Reload and reject Buzz POST after switching to Demo workspace
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    let rejectBuzzPost;
+    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectBuzzPost = reject; }));
+    document.querySelector('[data-fleet-review-action="review-buzz"]').click();
+    ctx.state.demoModeActive = true;
+    rejectBuzzPost(new Error('old workspace buzz error'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expect(document.getElementById('fleet-review-feedback').textContent).toBe('');
+  });
+
+  it('shows "Mute repeats" on Buzz items for Owner and "View incident" for Keeper', async () => {
+    const ownerFixture = setupFixture({ role: 'owner' });
+    ownerFixture.fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ownerFixture.ctx);
+
+    const ownerBtn = document.querySelector('[data-fleet-review-action="mute-buzz"]');
+    expect(ownerBtn.textContent).toBe('Mute repeats');
+    expect(ownerBtn.getAttribute('aria-label')).toContain('Mute repeats:');
+
+    ownerFixture.lifecycle.abort();
+    document.body.innerHTML = '';
+
+    const keeperFixture = setupFixture({ role: 'keeper' });
+    keeperFixture.fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(keeperFixture.ctx);
+
+    const keeperBtn = document.querySelector('[data-fleet-review-action="mute-buzz"]');
+    expect(keeperBtn.textContent).toBe('View incident');
+    expect(keeperBtn.getAttribute('aria-label')).toContain('View incident:');
+
+    const buzzOpenBtn = document.querySelector('#buzz-reports [data-buzz-action="open"]');
+    const buzzOpenSpy = vi.fn(() => {
+      document.getElementById('buzz-inbox').hidden = false;
+    });
+    buzzOpenBtn.addEventListener('click', buzzOpenSpy);
+    keeperBtn.click();
+    await vi.waitFor(() => expect(buzzOpenSpy).toHaveBeenCalledOnce());
+  });
+
+  it('renders full coverage disclosures, basking_probes status, muted Buzz note, and degraded notices', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
+      degraded: true,
+      degraded_reasons: ['deadline_exceeded', 'review_state_unavailable'],
+      buzz: { enabled: true, muted_active_count: 2 },
+      enclosures: [
+        {
+          terrarium_id: 'moss',
+          enclosure_name: 'Moss Box',
+          sensor_status: 'unavailable',
+          checks: {
+            ambient: { status: 'unavailable', reason: 'no_ambient_probes' },
+            selected: { status: 'unavailable', reason: 'missing_probe' },
+            metadata: { status: 'unavailable', reason: 'metadata_unavailable' },
+            label: { status: 'unavailable', reason: 'ambiguous_probe' },
+            future: { status: 'unavailable', reason: 'future_unmapped_reason' },
+            basking_probes: [
+              { label: 'Bask Good', status: 'available' },
+              { label: 'Bask Missing', status: 'unavailable', reason: 'basking_probe_unavailable' },
+              { label: 'Bask Dup', status: 'unavailable', reason: 'basking_probe_ambiguous' },
+              { label: 'Bask Other', status: 'unavailable', reason: 'unknown_basking_reason' }
+            ]
+          }
+        }
+      ]
+    })));
+
+    await refreshFleetReview(ctx);
+
+    expect(document.getElementById('fleet-review-badges').textContent).toContain('Partial');
+    const coverage = document.getElementById('fleet-review-coverage-body').textContent;
+    expect(coverage).toContain('Some enclosures timed out before the fleet deadline');
+    expect(coverage).toContain('Review state storage unavailable; queue shown read-only');
+    expect(coverage).toContain('Sensor data unavailable');
+    expect(coverage).toContain('No non-basking ambient probes available');
+    expect(coverage).toContain('Selected sensor probe not found');
+    expect(coverage).toContain('Sensor metadata unavailable');
+    expect(coverage).toContain('Multiple probes share this recorded label');
+    expect(coverage).toContain('Unavailable');
+    expect(coverage).toContain('Bask Missing: Saved basking probe not found');
+    expect(coverage).toContain('Bask Dup: Multiple probes share this saved basking label');
+    expect(coverage).toContain('Bask Other: Unavailable');
+    expect(coverage).not.toContain('Bask Good');
+    expect(coverage).toContain('2 active monitoring incidents muted in Buzz.');
+    expect(coverage).not.toContain('\u2014');
+
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
+      buzz: { enabled: true, muted_active_count: 1 }
+    })));
+    await refreshFleetReview(ctx);
+    expect(document.getElementById('fleet-review-coverage-body').textContent).toContain(
+      '1 active monitoring incident muted in Buzz.'
+    );
+  });
+
+  it('syncs Overview cue on #buzz-overview transitions, polls on bounded 60s cadence, and cleans up on abort', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, fetchMock, lifecycle } = setupFixture();
+      fetchMock.mockImplementation(async () => jsonReply(makeSnapshot()));
+
+      const buzzOverview = document.getElementById('buzz-overview');
+      const overviewTab = document.getElementById('tab-overview');
+      buzzOverview.hidden = true;
+
+      await syncFleetReviewOverviewCue(ctx, { refresh: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Transition #buzz-overview -> throttled refresh fires after 5s gap
+      buzzOverview.hidden = false;
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Bounded 60s Overview cadence refreshes while active and visible
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // Hidden document pauses Overview cadence
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // Restoring visibility resumes cadence; switching away from Overview stops it
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      overviewTab.classList.remove('active');
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // Re-activating Overview starts cadence; abort cleans up completely
+      overviewTab.classList.add('active');
+      await syncFleetReviewOverviewCue(ctx);
+      lifecycle.abort();
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      vi.useRealTimers();
+    }
   });
 });

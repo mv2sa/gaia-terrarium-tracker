@@ -25,7 +25,9 @@ history. A phase needs at least four valid samples and 50% supported coverage. A
 also need at least one supported hour. Invalid, faulted, incompatible or conflicting readings and
 instrumentation gaps are excluded. The configured current schedule is applied retrospectively; it
 may not describe past equipment behavior. Basking below-target evaluation omits the first 30 minutes
-after lights on, while above-target evaluation includes that period.
+after lights on. Above-maximum overheating evaluation has no grace period and runs throughout the
+day and night, including when the schedule is unavailable. Live basking inventory and historical
+probe inventory are evaluated separately.
 
 Ambient temperature uses a 0.5 C deadband, sustained evidence of 90 minutes and 15% of supported
 time, or an acute excursion of 3 C for 30 continuous minutes. Ambient humidity uses a 3 percentage
@@ -41,12 +43,24 @@ returns to the active queue after recurrence, escalation, changed target, condit
 or material worsening: at least 1 C, 5 humidity percentage points, or 20 percentage points of
 out-of-target supported time. Reviewed state is not an acknowledgment of animal health.
 
+Buzz suppresses fallback connectivity checks only for the hub and probes it covers. Partial or stale
+coverage falls back to telemetry freshness after ten minutes. Muted active Buzz episodes are counted.
+Conditions reconcile independently for each successfully evaluated enclosure, with a generation fence
+protecting reviews written during a scan. An occurrence generation is included in evidence
+fingerprints, so an earlier occurrence cannot acknowledge a recurrence.
+
 `GET /api/fleet-review` rejects query parameters and returns a no-store snapshot. Active Keepers and
 Owners may read; installations without Local Auth receive a read-only snapshot. Demo returns
 synthetic read-only data without reading real sources. `POST /api/fleet-review/review` accepts
 exactly `issue_key` and `evidence_fingerprint`, requires an authenticated active Keeper or Owner
 session outside Demo, and compares the fingerprint against current evidence. A mismatch returns
-409. Buzz reviews use `POST /api/buzz/review`.
+409. Reviews are blocked during restore with `FLEET_REVIEW_RESTORE_ACTIVE`. Buzz reviews use
+`POST /api/buzz/review`.
+
+When the total deadline expires, the response retains completed enclosure results and marks remaining
+work as timed out. An unreadable review-state file produces a degraded, read-only telemetry snapshot;
+review writes fail closed. Registered real enclosure IDs beginning with `demo-` remain real camera
+owners. Demo isolation uses trusted request scope, not the enclosure ID.
 
 Restored installations use historical evidence and do not check current camera or live sensor
 freshness. Review findings depend on available measurements and configured targets. A designated

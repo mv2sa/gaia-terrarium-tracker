@@ -5,6 +5,21 @@ const { THRESHOLDS, evaluateMetricExcursion } = require('../lib/fleet-review-rul
 const { buildDemoFleetReviewSnapshot } = require('../lib/fleet-review-demo');
 const M = 60000;
 
+test('fingerprints bucket shares and distinguish occurrences; long keys are bounded', () => {
+  const item = { issue_key: 'x', out_share_pct: 21 };
+  expect(rules.computeEvidenceFingerprint(item)).toBe(rules.computeEvidenceFingerprint({ ...item, out_share_pct: 22 }));
+  expect(rules.computeEvidenceFingerprint(item)).not.toBe(rules.computeEvidenceFingerprint(item, { occurrenceGeneration: 2 }));
+  expect(rules.stableIssueKey('ka04:t:', 'x'.repeat(200), ':above').length).toBeLessThanOrEqual(160);
+});
+
+test('Buzz requires recent complete coverage and counts muted active episodes', () => {
+  const snapshot = { monitoring: true, coverage: 'available', checkedAt: 1000, mutes: [{ rule: 'x' }],
+    episodes: [{ rule: 'x', recoveredAt: null, retiredAt: null }] };
+  expect(rules.isBuzzFullyCovering(snapshot, 1000)).toBe(true);
+  expect(rules.isBuzzFullyCovering(snapshot, 1000 + rules.BUZZ_STALE_MS + 1)).toBe(false);
+  expect(rules.projectBuzzEpisodes(snapshot).mutedActiveCount).toBe(1);
+});
+
 function evaluate(overrides = {}) {
   return evaluateMetricExcursion({ segments: [{ start_ms: 0, end_ms: 120 * M, value: 29 }],
     phaseIntervals: [{ start_ms: 0, end_ms: 120 * M }], targetMin: 18, targetMax: 26,
@@ -92,11 +107,34 @@ function fixture({ labels = ['ambient'], values = {}, baseline = {}, config = {}
     rows.push(row);
   }
   return { terrarium: { id: 't', name: 'Terrarium', has_camera: false }, nowMs: NOW, timezone: 'Etc/UTC',
-    latestSensors: { timestamp: new Date(NOW).toISOString(), probe_series: descriptors },
+    latestSensors: { timestamp: new Date(NOW).toISOString(), probe_series: descriptors, readings: rows[rows.length - 1].readings },
     sensorHistory: { probe_series: descriptors, rows }, config, baseline: {
       schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
       ...baseline } };
 }
+
+test('live inventory is independent from retained history and unknown during a hub outage', async () => {
+  const input = fixture({ labels: ['p'], baseline: { baskingProbes: [{ terrarium: 't', label: 'p' }] } });
+  input.latestSensors.probe_series = [descriptor('renamed')];
+  let result = await rules.evaluateEnclosureTriage(input);
+  expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({
+    issue_type: 'basking_probe_unavailable', evidence: { reason: 'basking_probe_unavailable' }
+  })]));
+  input.buzzActive = true;
+  input.buzzCoveredHub = true;
+  result = await rules.evaluateEnclosureTriage(input);
+  expect(result.conditionStates['ka04:t:basking_probe_unavailable:p']).toBe('unknown');
+  expect(result.items.some(item => item.issue_type === 'basking_probe_unavailable')).toBe(false);
+});
+
+test('basking above maximum is checked without schedule while below fails closed', async () => {
+  const input = fixture({ labels: ['p'], values: { p: { temp: 32 } }, baseline: { schedules: {},
+    baskingProbes: [{ terrarium: 't', label: 'p' }], environment_targets: { temperature_basking: { min_c: 24, max_c: 28 } } } });
+  const result = await rules.evaluateEnclosureTriage(input);
+  expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ issue_type: 'basking_temperature', direction: 'above', phase: 'all' })]));
+  expect(result.conditionStates['ka04:t:basking_temp:p:above']).toBe('active');
+  expect(result.conditionStates['ka04:t:basking_temp:p:below']).toBe('unknown');
+});
 
 test('basking probes are independent, keyed once, and ranked by direction', async () => {
   const input = fixture({ labels: ['ambient', 'warm', 'cool'], values: { warm: { temp: 32 }, cool: { temp: 25 } },
@@ -155,11 +193,11 @@ test('schedule unavailable fails closed and evaluates unphased humidity', async 
   const { items, checks } = await rules.evaluateEnclosureTriage(input);
   expect(checks.schedule).toMatchObject({ status: 'unavailable', reason: 'schedule_unavailable' });
   expect(checks.basking).toMatchObject({ status: 'unavailable', reason: 'schedule_unavailable' });
-  expect(checks.temperature_day).toBeUndefined();
+  expect(checks.temperature_day).toMatchObject({ status: 'unavailable', reason: 'schedule_unavailable' });
   expect(items.find(item => item.metric === 'humidity')).toMatchObject({ phase: 'all', rank_group: '2c' });
 });
 test('selected basking probe is not substituted as ambient', async () => {
-  const input = fixture({ labels: ['ambient', 'bask'], config: { overviewSensor: { selectedProbe: { terrarium: 't', label: 'bask' } } },
+  const input = fixture({ labels: ['ambient', 'bask'], config: { overviewSensor: { mode: 'named', selectedProbe: { terrarium: 't', label: 'bask' } } },
     baseline: { baskingProbes: [{ terrarium: 't', label: 'bask' }], environment_targets: { temperature_day: { max_c: 20 } } } });
   const { checks } = await rules.evaluateEnclosureTriage(input);
   expect(checks.temperature_day).toMatchObject({ status: 'unavailable', reason: 'selected_probe_is_basking' });
@@ -169,11 +207,13 @@ test('Buzz ownership suppresses telemetry fallback but not basking matching', as
   const input = fixture({ baseline: { baskingProbes: [{ terrarium: 't', label: 'absent' }] } });
   input.latestSensors = null;
   input.buzzActive = true;
+  input.buzzFullyCovering = true;
   const result = await rules.evaluateEnclosureTriage(input);
   expect(result.checks.sensor_source).toEqual({ status: 'available', basis: 'buzz' });
-  expect(result.items).toHaveLength(1);
-  expect(result.items[0]).toMatchObject({ issue_key: 'ka04:t:basking_probe_unavailable:absent', source: 'ka04', rank_group: '1b' });
+  expect(result.items).toHaveLength(0);
+  expect(result.checks.basking_probes[0]).toMatchObject({ status: 'unknown', reason: 'live_inventory_unavailable' });
   input.buzzActive = false;
+  input.buzzFullyCovering = false;
   expect((await rules.evaluateEnclosureTriage(input)).items.some(item => item.issue_type === 'sensor_source_unavailable')).toBe(true);
 });
 test('stale sensor, ambiguous probe and camera fault copy', async () => {
@@ -225,7 +265,7 @@ test('full demo envelope has coherent counts and source', () => {
 
 test('ambient mean keeps a supported probe during another probe gap and excludes basking', async () => {
   const input = fixture({ labels: ['a', 'b', 'bask'], values: { a: { temp: 30 }, b: { temp: 30 }, bask: { temp: 10 } },
-    config: { overviewSensor: { mode: 'mean', meanProbes: ['a', 'b', 'bask'].map(label => ({ terrarium: 't', label })) } },
+    config: { overviewSensor: { mode: 'mean', selectedProbe: null, meanProbes: ['a', 'b', 'bask'].map(label => ({ terrarium: 't', label })) } },
     baseline: { baskingProbes: [{ terrarium: 't', label: 'bask' }], environment_targets: { temperature_day: { max_c: 25 } } },
     mutate(row, index) { if (index > 55 && index < 65) row.readings.b.fault = true; } });
   const result = await rules.evaluateEnclosureTriage(input);
@@ -272,8 +312,8 @@ test.each([
   [{ humidity_day: { min_pct: 40 }, humidity_night: { min_pct: 40 } }, false, ['humidity']],
   [{ humidity_day: {}, humidity_night: {} }, true, []],
   [{ humidity_day: { min_pct: 40 }, humidity_night: { max_pct: 60 } }, true, ['humidity_day', 'humidity_night']],
-  [{ humidity_day: { min_pct: 40 }, humidity_night: { max_pct: 60 }, humidity: { max_pct: 70 } }, false, ['humidity']],
-  [{ humidity_day: { min_pct: 40 }, humidity: { max_pct: 70 } }, true, ['humidity']]
+  [{ humidity_day: { min_pct: 40 }, humidity_night: { max_pct: 60 }, humidity: { max_pct: 70 } }, false, ['humidity_day', 'humidity_night']],
+  [{ humidity_day: { min_pct: 40 }, humidity: { max_pct: 70 } }, true, ['humidity_day']]
 ])('humidity target selection %j schedule %s', async (targets, scheduled, expected) => {
   const input = fixture({ baseline: { environment_targets: targets, ...(scheduled ? {} : { schedules: {} }) } });
   const { checks } = await rules.evaluateEnclosureTriage(input);
@@ -322,9 +362,9 @@ test('empty and malformed segments do not become supported evidence', () => {
   expect(shortShare.above.severity).toBeNull();
 });
 
-test('resurfacing handles missing evidence, snapshots, and abbreviated metric names', () => {
+test('resurfacing handles missing evidence and snapshots', () => {
   expect(rules.reSurfaceDecision({ metric: 'temperature' }, { cleared_at: null })).toEqual({ resurface: false, reviewed: true, reason: null });
-  expect(rules.reSurfaceDecision({ metric: 'temp_c', evidence: { peak_exceedance: 1 } },
+  expect(rules.reSurfaceDecision({ metric: 'temperature', evidence: { peak_exceedance: 1 } },
     { cleared_at: null, snapshot: {} }).reason).toBe('material_worsening');
   expect(rules.reSurfaceDecision({ metric: 'humidity', evidence: { out_share_pct: 20 } },
     { cleared_at: null, snapshot: {} }).reason).toBe('material_worsening');
@@ -332,7 +372,7 @@ test('resurfacing handles missing evidence, snapshots, and abbreviated metric na
   expect(rules.rankFleetItems(missing)).toHaveLength(2);
 });
 
-test('sensor freshness uses reading, descriptor, observation and source timestamps', async () => {
+test('sensor freshness recomputes age from reading, descriptor, observation and source timestamps', async () => {
   const now = new Date(NOW).toISOString(), old = new Date(NOW - 31 * M).toISOString();
   const input = fixture();
   input.terrarium = { terrarium_id: 't', has_camera: true };
@@ -341,13 +381,19 @@ test('sensor freshness uses reading, descriptor, observation and source timestam
     { series_id: 'timestamp', label: 'Timestamp', timestamp: now },
     { series_id: 'observed', label: 'Observed', observed_at: now },
     { series_id: 'source', label: 'Source' },
-    { series_id: 'precomputed', freshness: 'fresh' },
+    { series_id: 'precomputed', label: 'Precomputed', freshness: 'fresh' },
     { series_id: 'reference', role: 'reference' }
-  ], readings: { reading: { timestamp: now } } };
+  ], readings: {
+    reading: { timestamp: now, temp_c: 22 },
+    timestamp: { temp_c: 22 },
+    observed: { temp_c: 22 },
+    source: { temp_c: 22 },
+    precomputed: { temp_c: 22 }
+  } };
   input.camera = { status: 'available', mtimeMs: NOW - 86400000 };
   const result = await rules.evaluateEnclosureTriage(input);
   expect(result.checks.camera.status).toBe('available');
-  expect(result.items.map(item => item.probe_label)).toEqual(['Source']);
+  expect(result.items.map(item => item.probe_label)).toEqual(['Source', 'Precomputed']);
   input.latestSensors = { status: 'unavailable' };
   input.camera = { status: 'stale' };
   const failed = await rules.evaluateEnclosureTriage(input);
@@ -407,7 +453,7 @@ test('fallback descriptors and source states do not invent target alarms', async
   expect(missing.items).toEqual([expect.objectContaining({ issue_type: 'sensor_source_unavailable', enclosure_name: 't' })]);
   const input = fixture({ baseline: { targets: { humidity: { min_pct: 60 } }, schedules: {} } });
   input.sensorHistory = { rows: input.sensorHistory.rows };
-  input.latestSensors = { probes: [{ series_id: 'ambient', recorded_label: 'ambient', freshness: 'fresh' }] };
+  input.latestSensors = { timestamp: new Date(NOW).toISOString(), probe_series: [{ series_id: 'ambient', recorded_label: 'ambient' }], readings: { ambient: { temp_c: 22, humidity_pct: 50 } } };
   const result = await rules.evaluateEnclosureTriage(input);
   expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ metric: 'humidity', direction: 'below' })]));
 });
@@ -449,7 +495,7 @@ test('reference enclosures are excluded before all live and target checks', asyn
     latestSensors: null, camera: { status: 'missing' },
     baseline: { baskingProbes: [{ terrarium: 'ref', label: 'missing' }] }
   });
-  expect(result).toEqual({ items: [], checks: { enclosure: { status: 'not_measured', reason: 'reference' } } });
+  expect(result).toEqual({ items: [], checks: { enclosure: { status: 'not_measured', reason: 'reference' } }, conditionStates: {} });
 });
 
 test.each([
@@ -477,4 +523,61 @@ test('floating-point out-share worsening boundary', () => {
   const result = rules.reSurfaceDecision({ metric: 'humidity', evidence: { out_share_pct: 20.1 } },
     { cleared_at: null, snapshot: { out_share_pct: 0.1 } });
   expect(result.reason).toBe('material_worsening');
+});
+
+test('stableIssueKey bounds very long prefixes, labels, and suffixes to 160 chars', () => {
+  const key = rules.stableIssueKey('ka04:' + 'x'.repeat(120) + ':', 'L'.repeat(200), ':above');
+  expect(key.length).toBeLessThanOrEqual(160);
+  expect(rules.stableIssueKey('ka04:t:', 'short')).toBe('ka04:t:short');
+});
+
+test('Buzz partial/stale coverage dedupes covered hub and probes while checking uncovered probes', async () => {
+  expect(rules.isBuzzFullyCovering({ monitoring: true, coverage: 'available', checkedAt: NOW - 5 * M }, NOW)).toBe(true);
+  expect(rules.isBuzzFullyCovering({ monitoring: true, coverage: 'available', checkedAt: NOW - 11 * M }, NOW)).toBe(false);
+  expect(rules.isBuzzFullyCovering({ monitoring: true, coverage: 'partial', checkedAt: NOW }, NOW)).toBe(false);
+  const old = new Date(NOW - 31 * M).toISOString();
+  const input = fixture({ labels: ['covered', 'uncovered'] });
+  input.latestSensors.timestamp = old;
+  input.latestSensors.readings.covered.timestamp = old;
+  input.latestSensors.readings.uncovered.timestamp = null;
+  input.buzzActive = true;
+  input.buzzFullyCovering = false;
+  input.buzzCoveredProbes = new Set(['t\0covered']);
+  const partial = await rules.evaluateEnclosureTriage(input);
+  expect(partial.items.map(i => i.probe_label)).toEqual(['uncovered']);
+  input.latestSensors = null;
+  input.buzzCoveredHub = true;
+  const hubOut = await rules.evaluateEnclosureTriage(input);
+  expect(hubOut.items.filter(i => i.issue_type === 'sensor_source_unavailable')).toHaveLength(0);
+});
+
+test('basking reference and metadata_unavailable emit tier-1 faults and restored mode uses history', async () => {
+  const input = fixture({ labels: ['ambient', 'refp', 'badm'],
+    baseline: { baskingProbes: [{ terrarium: 't', label: 'refp' }, { terrarium: 't', label: 'badm' }] } });
+  input.latestSensors.probe_series[1].role = 'reference';
+  input.latestSensors.probe_series[2].metadata_status = 'unmapped';
+  const live = await rules.evaluateEnclosureTriage(input);
+  expect(live.items.filter(i => i.issue_type === 'basking_probe_unavailable')).toHaveLength(2);
+  input.restoredMode = true;
+  input.latestSensors = null;
+  input.sensorHistory.probe_series[1].role = 'reference';
+  input.sensorHistory.probe_series[2].metadata_status = 'unmapped';
+  const restored = await rules.evaluateEnclosureTriage(input);
+  expect(restored.checks.sensor_source.status).toBe('historical');
+  expect(restored.checks.basking_probes).toHaveLength(2);
+});
+
+test('dense history O(N) cohort sweep and AbortSignal cancellation', async () => {
+  const controller = new AbortController();
+  const input = fixture({ labels: ['a', 'b'], values: { a: { temp: 30 }, b: { temp: 30 } },
+    config: { overviewSensor: { mode: 'mean', selectedProbe: null, meanProbes: ['a', 'b'].map(label => ({ terrarium: 't', label })) } },
+    baseline: { environment_targets: { temperature_day: { max_c: 25 } } } });
+  let yields = 0;
+  input.yieldEventLoop = async () => { yields += 1; };
+  input.signal = controller.signal;
+  const ok = await rules.evaluateEnclosureTriage(input);
+  expect(ok.items.some(i => i.issue_type === 'ambient_temperature')).toBe(true);
+  expect(yields).toBeGreaterThan(0);
+  controller.abort();
+  await expect(rules.evaluateEnclosureTriage(input)).rejects.toThrow();
 });

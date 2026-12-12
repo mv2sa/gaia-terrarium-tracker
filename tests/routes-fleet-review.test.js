@@ -8,6 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { createFleetReviewRouter } = require('../routes/fleet-review');
 const { createFleetReviewService } = require('../lib/services/fleet-review');
+const { createSensorsService } = require('../lib/services/sensors');
 const { decideApplicationAccess } = require('../lib/application-authorization');
 const { isAuthProtectedPath } = require('../lib/auth-data-protection');
 const { mountFleetReviewRoutes } = require('../lib/route-wiring/fleet-review-routes');
@@ -17,6 +18,8 @@ function fixture(overrides = {}) {
   let entries = {};
   const store = {
     readState: jest.fn(() => ({ entries })),
+    getGeneration: jest.fn(() => 0),
+    reconcileConditions: jest.fn(() => ({ applied: true, state: { entries } })),
     reconcileActiveKeys: jest.fn(() => ({ entries })),
     recordReview: jest.fn(({ issueKey, evidenceFingerprint, actor, snapshot, at }) => {
       const entry = { issue_key: issueKey, evidence_fingerprint: evidenceFingerprint, reviewed_by: actor,
@@ -83,6 +86,9 @@ test.each(['keeper', 'owner'])('%s authorization and demo restrictions', role =>
   expect(decideApplicationAccess({ ...base, user: null }).allowed).toBe(false);
   expect(decideApplicationAccess({ ...base, user: null, isDemoScope: true }).allowed).toBe(true);
   expect(decideApplicationAccess({ ...base, user: null, localAuthEnabled: false }).allowed).toBe(true);
+  expect(decideApplicationAccess({ ...base, method: 'HEAD' }).allowed).toBe(true);
+  expect(decideApplicationAccess({ ...base, method: 'HEAD', user: null }).allowed).toBe(false);
+  expect(decideApplicationAccess({ ...base, method: 'HEAD', user: null, localAuthEnabled: false }).allowed).toBe(true);
 });
 
 test('review state is auth protected', () => {
@@ -227,14 +233,50 @@ test('per-enclosure timeout aborts history and preserves other results', async (
   expect(store.reconcileActiveKeys).not.toHaveBeenCalled();
 });
 
-test('total deadline returns timeout and aborts pending history', async () => {
+test('total deadline returns a partial snapshot and aborts pending history', async () => {
   let signal;
   const { service } = fixture({ limits: { perEnclosureTimeoutMs: 500, totalDeadlineMs: 20 },
     readSensorHistory: (t, w, options) => { signal = options.signal; return new Promise(() => {}); } });
   const result = await request(appFor(service)).get('/api/fleet-review');
-  expect(result.status).toBe(503);
-  expect(result.body.code).toBe('FLEET_REVIEW_TIMEOUT');
+  expect(result.status).toBe(200);
+  expect(result.body).toMatchObject({ degraded: true, degraded_reasons: ['deadline_exceeded'],
+    enclosures: [{ sensor_status: 'timeout' }] });
   expect(signal.aborted).toBe(true);
+});
+
+test('unreadable review state degrades GET but fails review writes closed', async () => {
+  const { service, store } = fixture();
+  store.readState.mockImplementation(() => { throw new Error('corrupt'); });
+  store.reconcileConditions.mockImplementation(() => { throw new Error('corrupt'); });
+  const app = appFor(service);
+  const response = await request(app).get('/api/fleet-review');
+  expect(response.body).toMatchObject({ read_only: true, review_state_unavailable: true,
+    degraded: true, degraded_reasons: ['review_state_unavailable'] });
+  expect(response.body.items.length).toBeGreaterThan(0);
+  const item = response.body.items[0];
+  const post = await request(app).post('/api/fleet-review/review')
+    .send({ issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint });
+  expect(post.status).toBe(503);
+  expect(post.body.code).toBe('FLEET_REVIEW_UNAVAILABLE');
+});
+
+test('restore fence rejects review writes', async () => {
+  const { service } = fixture({ restoreBlocked: () => true });
+  const response = await request(appFor(service)).post('/api/fleet-review/review')
+    .send({ issue_key: 'x', evidence_fingerprint: 'a'.repeat(64) });
+  expect(response.status).toBe(409);
+  expect(response.body.code).toBe('FLEET_REVIEW_RESTORE_ACTIVE');
+});
+
+test('restored mode reads retained history for sensor-bearing enclosures only', async () => {
+  const readSensorHistory = jest.fn(async () => null), readSensors = jest.fn(), readCameras = jest.fn();
+  const { service } = fixture({ restoredMode: true, readSensorHistory, readSensors, readCameras,
+    listTerrariums: () => [{ id: 'with', has_sensors: true }, { id: 'without', has_sensors: false }] });
+  await service.getSnapshot();
+  expect(readSensorHistory).toHaveBeenCalledTimes(1);
+  expect(readSensorHistory.mock.calls[0][0].id).toBe('with');
+  expect(readSensors).not.toHaveBeenCalled();
+  expect(readCameras).not.toHaveBeenCalled();
 });
 
 test('sensor and camera failures degrade to explicit source faults', async () => {
@@ -352,6 +394,9 @@ test('camera ownership rejects ambiguous and missing owners, while preserving th
   registry = { terrariums: [{ id: 'legacy' }] };
   expect(await ports.readCameras(['legacy'])).toEqual({ legacy: { status: 'missing', mtimeMs: null } });
   expect(findLatestImage).toHaveBeenLastCalledWith(null, { strict: true });
+  registry = { terrariums: [{ id: 'demo-enclosure', camera_prefix: 'actual' }] };
+  expect(ports.listTerrariums()[0]).toMatchObject({ id: 'demo-enclosure', has_camera: true });
+  expect(await ports.readCameras(['demo-enclosure'])).toEqual({ 'demo-enclosure': { status: 'missing', mtimeMs: null } });
 });
 
 test('a cleared review resurfaces, while a reviewed fault remains suppressed', async () => {
@@ -361,7 +406,26 @@ test('a cleared review resurfaces, while a reviewed fault remains suppressed', a
   const entry = store.readState().entries[item.issue_key];
   entry.cleared_at = 1700000000000;
   service.invalidateCache();
-  expect((await service.getSnapshot()).items[0]).toMatchObject({ resurfaced: true, resurface_reason: 'recurrence' });
+  const recurring = (await service.getSnapshot()).items[0];
+  expect(recurring).toMatchObject({ resurfaced: true, resurface_reason: 'recurrence', occurrence_generation: 2 });
+  expect(recurring.evidence_fingerprint).not.toBe(item.evidence_fingerprint);
+  await expect(service.reviewItem({ issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint }, 'Keeper'))
+    .rejects.toMatchObject({ code: 'FLEET_REVIEW_CONFLICT' });
+});
+
+test('a timed-out enclosure does not prevent healthy condition reconciliation', async () => {
+  const { service, store } = fixture({
+    limits: { perEnclosureTimeoutMs: 10, totalDeadlineMs: 200 },
+    listTerrariums: () => [{ id: 'slow' }, { id: 'fast' }],
+    readSensorHistory: row => row.id === 'slow' ? new Promise(() => {}) : Promise.resolve(null)
+  });
+  const result = await service.getSnapshot();
+  expect(result.enclosures.map(row => row.sensor_status)).toEqual(['timeout', 'available']);
+  expect(store.reconcileConditions).toHaveBeenCalledWith(expect.objectContaining({}),
+    expect.objectContaining({ expectedGeneration: 0 }));
+  const states = store.reconcileConditions.mock.calls[0][0];
+  expect(Object.keys(states).some(key => key.includes('fast'))).toBe(true);
+  expect(Object.keys(states).some(key => key.includes('slow'))).toBe(false);
 });
 
 test('Buzz reader faults degrade, and a rejected baseline cannot clear existing reviews', async () => {
@@ -476,6 +540,37 @@ test('history adapter uses explicit windows, progress and cancellable yielding',
   await customized.yieldEventLoop();
 });
 
+test('real canonical history paginator receives the full carry-in window', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-history-'));
+  try {
+    const now = Date.parse('2026-06-19T12:00:00Z');
+    const predecessor = new Date(now - 25 * 3600000).toISOString();
+    const file = path.join(root, 'events.jsonl');
+    fs.writeFileSync(file, `${JSON.stringify({ rowid: 1, event_type: 'reading', observed_at_utc: predecessor,
+      producer_id: 's1', label: 'Canopy', calibrated_value: 24, calibrated_unit: 'C' })}\n`);
+    const pageReader = jest.fn(async ({ from, to }) => ({ rows: fs.readFileSync(file, 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(row => row.observed_at_utc >= from && row.observed_at_utc <= to),
+    nextCursor: null }));
+    const sensorService = createSensorsService({ fs, path, notesDir: root,
+      getLocalDateStr: date => date.toISOString().slice(0, 10),
+      terrariumIdPattern: /^[a-z0-9-]+$/, selectedSource: 'server', canonicalPageReader: pageReader,
+      logicalSeriesResolver: { resolveDescriptor: () => ({ series_id: 's1', name: 'Canopy' }) } });
+    const { deps } = wiringFixture();
+    deps.services.sensorsService = sensorService;
+    deps.registry.getTerrariumPaths = id => ({ terrarium: { id, has_sensors: true } });
+    let ports;
+    deps.createFleetReviewService = input => { ports = input; return {}; };
+    mountFleetReviewRoutes(deps, () => {});
+    const start = now - 48 * 3600000;
+    const loaded = await ports.readSensorHistory({ id: 'one' },
+      { start_ms: start, end_ms: now, duration_ms: now - start }, {});
+    expect(pageReader).toHaveBeenCalledWith(expect.objectContaining({
+      from: new Date(start).toISOString(), to: new Date(now + 1000).toISOString() }));
+    expect(loaded.terrariumHistory.rows).toHaveLength(1);
+    expect(loaded.terrariumHistory.rows[0].timestamp).toBe(predecessor);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('wired demo and review authorization fail closed across scope and session states', () => {
   const { deps, routerPorts } = wiringFixture();
   const req = { auth: { user: { id: 'keeper', role: 'keeper' }, session: { id: 'session' } } };
@@ -567,13 +662,13 @@ test.each([
   [{ monitoring: true, coverage: 'available', episodes: [], mutes: [] }, { active: true, monitoring: true, coverage: 'available', basis: 'buzz' }]
 ])('Buzz envelope represents source state %j', async (buzz, expected) => {
   const { service } = fixture({ readBuzzSnapshot: () => buzz });
-  expect((await service.getSnapshot()).buzz).toEqual(expected);
+  expect((await service.getSnapshot()).buzz).toMatchObject(expected);
 });
 
-test('unexpected state reader errors become service-unavailable responses', async () => {
+test('unexpected state reader errors degrade snapshots', async () => {
   const { service } = fixture({ store: { readState: () => { throw new Error('state'); },
     reconcileActiveKeys: () => { throw new Error('state'); }, recordReview: () => {} } });
-  await expect(service.getSnapshot()).rejects.toMatchObject({ code: 'FLEET_REVIEW_UNAVAILABLE', status: 503 });
+  await expect(service.getSnapshot()).resolves.toMatchObject({ review_state_unavailable: true, read_only: true });
 });
 
 test.each([
@@ -597,11 +692,12 @@ test('review persists absent optional evidence fields as empty defaults', async 
   });
   jest.dontMock('../lib/fleet-review-rules');
   const recordReview = jest.fn(input => ({ issue_key: input.issueKey }));
-  const store = { readState: () => ({ entries: {} }), reconcileActiveKeys: () => ({ entries: {} }), recordReview };
+  const store = { getGeneration: () => 0, readState: () => ({ entries: {} }), recordReview };
   const service = factory({ store, listTerrariums: () => [{ id: 'x' }], readBaseline: () => null,
     readConfig: () => null, readSensors: async () => null, readSensorHistory: async () => null,
     readCameras: async () => null });
-  await service.reviewItem({ issue_key: 'partial', evidence_fingerprint: 'a'.repeat(64) }, 'Keeper');
+  const item = (await service.getSnapshot()).items[0];
+  await service.reviewItem({ issue_key: 'partial', evidence_fingerprint: item.evidence_fingerprint }, 'Keeper');
   expect(recordReview).toHaveBeenCalledWith(expect.objectContaining({ snapshot: expect.objectContaining({
     probe_set: [], peak_exceedance: null, out_share_pct: null, metric: null, target_key: null
   }) }));

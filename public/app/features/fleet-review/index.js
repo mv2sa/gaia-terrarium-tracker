@@ -1,6 +1,104 @@
 import { renderFleetReviewQueue, renderOverviewCue } from './render.js';
 
 const bindings = new WeakMap();
+const OVERVIEW_REFRESH_MS = 60000;
+const BUZZ_SYNC_MIN_GAP_MS = 5000;
+
+function workspaceIdentity(ctx) {
+  return JSON.stringify([
+    Boolean(ctx?.state?.demoModeActive),
+    ctx?.state?.demoTerrariumId || '',
+    Boolean(ctx?.state?.auth?.enabled),
+    Boolean(ctx?.state?.auth?.authenticated),
+    ctx?.state?.auth?.role || '',
+    ctx?.state?.auth?.userId || ''
+  ]);
+}
+
+function isCurrent(model, snapEpoch, snapIdentity) {
+  return !model.disposed
+    && model.epoch === snapEpoch
+    && workspaceIdentity(model.ctx) === snapIdentity;
+}
+
+function isOverviewVisible(doc) {
+  const pane = doc?.getElementById?.('tab-overview');
+  return Boolean(pane && pane.classList.contains('active') && !pane.hidden);
+}
+
+function isDocVisible(doc) {
+  return doc?.visibilityState !== 'hidden' && doc?.hidden !== true;
+}
+
+function clearTimer(win, timerId) {
+  if (timerId == null) return;
+  if (typeof win?.clearTimeout === 'function') win.clearTimeout(timerId);
+  else clearTimeout(timerId);
+}
+
+function startTimer(win, fn, delay) {
+  if (typeof win?.setTimeout === 'function') return win.setTimeout(fn, delay);
+  return setTimeout(fn, delay);
+}
+
+function stopOverviewRefresh(model) {
+  clearTimer(model.win, model.overviewTimer);
+  model.overviewTimer = null;
+  clearTimer(model.win, model.buzzSyncTimer);
+  model.buzzSyncTimer = null;
+}
+
+function scheduleOverviewRefresh(model, { force = false } = {}) {
+  if (model.disposed || !isOverviewVisible(model.doc) || !isDocVisible(model.doc)) {
+    clearTimer(model.win, model.overviewTimer);
+    model.overviewTimer = null;
+    return;
+  }
+  if (!force && model.overviewTimer != null) return;
+  clearTimer(model.win, model.overviewTimer);
+  model.overviewTimer = null;
+
+  const snapEpoch = model.epoch;
+  const snapIdentity = workspaceIdentity(model.ctx);
+  model.overviewTimer = startTimer(model.win, async () => {
+    model.overviewTimer = null;
+    if (!isCurrent(model, snapEpoch, snapIdentity)) return;
+    if (!isOverviewVisible(model.doc) || !isDocVisible(model.doc)) return;
+    if (!model.loading && !model.busy) {
+      await fetchSnapshot(model);
+    }
+    if (isCurrent(model, snapEpoch, snapIdentity) && isOverviewVisible(model.doc) && isDocVisible(model.doc)) {
+      scheduleOverviewRefresh(model, { force: true });
+    }
+  }, OVERVIEW_REFRESH_MS);
+}
+
+function scheduleBuzzSyncRefresh(model) {
+  if (model.disposed || !isOverviewVisible(model.doc) || !isDocVisible(model.doc)) return;
+  const elapsed = model.lastFetchedAt > 0
+    ? Math.max(0, Date.now() - model.lastFetchedAt)
+    : BUZZ_SYNC_MIN_GAP_MS;
+  const delay = elapsed >= BUZZ_SYNC_MIN_GAP_MS ? 0 : BUZZ_SYNC_MIN_GAP_MS - elapsed;
+  if (delay === 0) {
+    clearTimer(model.win, model.buzzSyncTimer);
+    model.buzzSyncTimer = null;
+    if (!model.loading && !model.busy) {
+      void fetchSnapshot(model);
+    }
+    return;
+  }
+  if (model.buzzSyncTimer != null) return;
+  const snapEpoch = model.epoch;
+  const snapIdentity = workspaceIdentity(model.ctx);
+  model.buzzSyncTimer = startTimer(model.win, () => {
+    model.buzzSyncTimer = null;
+    if (!isCurrent(model, snapEpoch, snapIdentity)) return;
+    if (!isOverviewVisible(model.doc) || !isDocVisible(model.doc)) return;
+    if (!model.loading && !model.busy) {
+      void fetchSnapshot(model);
+    }
+  }, delay);
+}
 
 function getFetch(model) {
   return model.ctx?.deps?.fetch || model.win?.fetch?.bind(model.win) || globalThis.fetch;
@@ -33,12 +131,20 @@ function modelReducedMotion(doc) {
 }
 
 async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = false } = {}) {
+  if (model.disposed) return null;
   const fetchImpl = getFetch(model);
   if (typeof fetchImpl !== 'function') return null;
 
+  const snapEpoch = model.epoch;
+  const snapIdentity = workspaceIdentity(model.ctx);
+  clearTimer(model.win, model.buzzSyncTimer);
+  model.buzzSyncTimer = null;
+
   model.controller?.abort();
-  model.controller = new AbortController();
+  const controller = new AbortController();
+  model.controller = controller;
   const serial = ++model.serial;
+  model.lastFetchedAt = Date.now();
   model.loading = true;
   model.error = '';
   if (clearFeedback && !keepFeedback) {
@@ -50,24 +156,28 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
   try {
     const response = await fetchImpl('/api/fleet-review', {
       cache: 'no-store',
-      signal: model.controller.signal
+      signal: controller.signal
     });
-    if (serial !== model.serial) return null;
+    if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial) return null;
     if (!response?.ok) throw new Error('Fleet review queue is currently unavailable. Retry to check again.');
     const payload = await response.json();
-    if (serial !== model.serial) return null;
+    if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial) return null;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new Error('Fleet review queue response could not be read. Retry to check again.');
     }
     model.snapshot = payload;
     model.error = '';
+    model.lastFetchedAt = Date.now();
     return payload;
   } catch (err) {
-    if (serial !== model.serial || err?.name === 'AbortError') return null;
+    if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial || err?.name === 'AbortError') {
+      return null;
+    }
     model.error = err?.message || 'Fleet review queue is currently unavailable. Retry to check again.';
     return null;
   } finally {
-    if (serial === model.serial) {
+    if (isCurrent(model, snapEpoch, snapIdentity) && serial === model.serial) {
+      if (model.controller === controller) model.controller = null;
       model.loading = false;
       renderFleetReviewQueue(model);
     }
@@ -75,9 +185,15 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
 }
 
 async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
-  if (model.busy || isReadOnly(model) || !issueKey) return;
+  if (model.disposed || model.busy || isReadOnly(model) || !issueKey) return;
   const fetchImpl = getFetch(model);
   if (typeof fetchImpl !== 'function') return;
+
+  const snapEpoch = model.epoch;
+  const snapIdentity = workspaceIdentity(model.ctx);
+  model.postController?.abort();
+  const postController = new AbortController();
+  model.postController = postController;
 
   const doc = model.doc;
   const hadFocusInQueue = Boolean(doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement));
@@ -91,11 +207,13 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
     const response = await fetchImpl('/api/fleet-review/review', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: postController.signal,
       body: JSON.stringify({
         issue_key: issueKey,
         evidence_fingerprint: evidenceFingerprint || ''
       })
     });
+    if (!isCurrent(model, snapEpoch, snapIdentity)) return;
     if (response.status === 409) {
       model.feedback = 'Evidence changed since load. Queue refreshed.';
       model.feedbackTone = 'warning';
@@ -105,35 +223,49 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       model.feedbackTone = 'warning';
     } else {
       const data = await response.json().catch(() => null);
+      if (!isCurrent(model, snapEpoch, snapIdentity)) return;
       model.feedback = 'Item marked reviewed.';
       model.feedbackTone = '';
       if (data?.snapshot && typeof data.snapshot === 'object') {
         model.snapshot = data.snapshot;
         model.error = '';
+        model.lastFetchedAt = Date.now();
       } else {
         shouldRefresh = true;
       }
     }
-  } catch {
+  } catch (err) {
+    if (!isCurrent(model, snapEpoch, snapIdentity) || err?.name === 'AbortError') return;
     model.feedback = 'Could not save review state. Refresh and try again.';
     model.feedbackTone = 'warning';
   } finally {
-    model.busy = false;
-    renderFleetReviewQueue(model);
+    if (isCurrent(model, snapEpoch, snapIdentity)) {
+      if (model.postController === postController) model.postController = null;
+      model.busy = false;
+      renderFleetReviewQueue(model);
+    }
   }
 
+  if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (shouldRefresh) {
     await fetchSnapshot(model, { keepFeedback: true });
   }
+  if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (hadFocusInQueue && !doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement)) {
     doc?.getElementById?.('fleet-review-queue-heading')?.focus({ preventScroll: true });
   }
 }
 
 async function reviewBuzzItem(model, episodeId, revision) {
-  if (model.busy || isReadOnly(model) || !episodeId) return;
+  if (model.disposed || model.busy || isReadOnly(model) || !episodeId) return;
   const fetchImpl = getFetch(model);
   if (typeof fetchImpl !== 'function') return;
+
+  const snapEpoch = model.epoch;
+  const snapIdentity = workspaceIdentity(model.ctx);
+  model.postController?.abort();
+  const postController = new AbortController();
+  model.postController = postController;
 
   const doc = model.doc;
   const hadFocusInQueue = Boolean(doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement));
@@ -151,8 +283,10 @@ async function reviewBuzzItem(model, episodeId, revision) {
     const response = await fetchImpl('/api/buzz/review', {
       method: 'POST',
       headers,
+      signal: postController.signal,
       body: JSON.stringify({ id: episodeId, revision: Number(revision) })
     });
+    if (!isCurrent(model, snapEpoch, snapIdentity)) return;
     if (response.status === 409) {
       model.feedback = 'Evidence changed since load. Queue refreshed.';
       model.feedbackTone = 'warning';
@@ -166,17 +300,23 @@ async function reviewBuzzItem(model, episodeId, revision) {
       model.ports?.onBuzzReviewed?.();
       shouldRefresh = true;
     }
-  } catch {
+  } catch (err) {
+    if (!isCurrent(model, snapEpoch, snapIdentity) || err?.name === 'AbortError') return;
     model.feedback = 'Could not mark incident reviewed. Refresh and try again.';
     model.feedbackTone = 'warning';
   } finally {
-    model.busy = false;
-    renderFleetReviewQueue(model);
+    if (isCurrent(model, snapEpoch, snapIdentity)) {
+      if (model.postController === postController) model.postController = null;
+      model.busy = false;
+      renderFleetReviewQueue(model);
+    }
   }
 
+  if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (shouldRefresh) {
     await fetchSnapshot(model, { keepFeedback: true });
   }
+  if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (hadFocusInQueue && !doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement)) {
     doc?.getElementById?.('fleet-review-queue-heading')?.focus({ preventScroll: true });
   }
@@ -253,26 +393,51 @@ function handleDocumentClick(model, event) {
 
 export function refreshFleetReview(ctx, options = {}) {
   const model = bindings.get(ctx);
-  if (!model) return Promise.resolve(null);
+  if (!model || model.disposed) return Promise.resolve(null);
   return fetchSnapshot(model, options);
 }
 
-export function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) {
+export async function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) {
   const model = bindings.get(ctx);
-  if (!model) return Promise.resolve(null);
+  if (!model || model.disposed) return null;
+  const onOverview = isOverviewVisible(model.doc);
+  model.overviewActive = onOverview;
+  if (!onOverview) stopOverviewRefresh(model);
+
   if (refresh || (!model.snapshot && !model.loading)) {
-    return fetchSnapshot(model);
+    const snapEpoch = model.epoch;
+    const snapIdentity = workspaceIdentity(model.ctx);
+    const payload = await fetchSnapshot(model);
+    if (onOverview && isCurrent(model, snapEpoch, snapIdentity) && isOverviewVisible(model.doc)) {
+      scheduleOverviewRefresh(model, { force: true });
+    }
+    return payload;
   }
+
   renderOverviewCue(model);
-  return Promise.resolve(model.snapshot);
+  if (onOverview) scheduleOverviewRefresh(model);
+  return model.snapshot;
+}
+
+export function stopFleetReviewOverviewPoll(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  model.overviewActive = false;
+  stopOverviewRefresh(model);
 }
 
 export function invalidateFleetReview(ctx) {
   const model = bindings.get(ctx);
   if (!model) return;
+  model.epoch += 1;
   model.serial += 1;
   model.controller?.abort();
   model.controller = null;
+  model.postController?.abort();
+  model.postController = null;
+  model.overviewActive = false;
+  stopOverviewRefresh(model);
+  model.lastFetchedAt = 0;
   model.snapshot = null;
   model.loading = false;
   model.busy = false;
@@ -288,6 +453,8 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
   if (!doc || signal?.aborted || bindings.has(ctx)) return;
   if (!doc.getElementById('fleet-review-queue') && !doc.getElementById('fleet-review-overview-cue')) return;
 
+  const buzzOverview = doc.getElementById('buzz-overview');
+  const overviewPane = doc.getElementById('tab-overview');
   const model = {
     ctx,
     doc,
@@ -299,25 +466,72 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     error: '',
     feedback: '',
     feedbackTone: '',
+    epoch: 0,
+    disposed: false,
     serial: 0,
     controller: null,
-    observer: null
+    postController: null,
+    overviewTimer: null,
+    buzzSyncTimer: null,
+    overviewActive: false,
+    lastFetchedAt: 0,
+    lastBuzzOverviewHidden: Boolean(buzzOverview?.hidden),
+    observer: null,
+    tabObserver: null
   };
   bindings.set(ctx, model);
 
   const eventOptions = signal ? { signal } : undefined;
   doc.addEventListener('click', event => handleDocumentClick(model, event), eventOptions);
+  doc.addEventListener('visibilitychange', () => {
+    if (model.disposed) return;
+    if (!isDocVisible(doc)) {
+      stopOverviewRefresh(model);
+    } else if (model.overviewActive && isOverviewVisible(doc)) {
+      scheduleOverviewRefresh(model);
+    }
+  }, eventOptions);
 
-  const buzzOverview = doc.getElementById('buzz-overview');
   const Observer = win?.MutationObserver || globalThis.MutationObserver;
   if (buzzOverview && typeof Observer === 'function') {
-    model.observer = new Observer(() => renderOverviewCue(model));
+    model.observer = new Observer(() => {
+      if (model.disposed) return;
+      const nextHidden = Boolean(buzzOverview.hidden);
+      const transitioned = nextHidden !== model.lastBuzzOverviewHidden;
+      model.lastBuzzOverviewHidden = nextHidden;
+      renderOverviewCue(model);
+      if (transitioned) {
+        scheduleBuzzSyncRefresh(model);
+      }
+    });
     model.observer.observe(buzzOverview, { attributes: true, attributeFilter: ['hidden'] });
   }
 
+  if (overviewPane && typeof Observer === 'function') {
+    model.tabObserver = new Observer(() => {
+      if (model.disposed) return;
+      if (!isOverviewVisible(doc)) {
+        model.overviewActive = false;
+        stopOverviewRefresh(model);
+      }
+    });
+    model.tabObserver.observe(overviewPane, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  }
+
   signal?.addEventListener('abort', () => {
+    model.disposed = true;
+    model.epoch += 1;
+    model.serial += 1;
     model.controller?.abort();
+    model.controller = null;
+    model.postController?.abort();
+    model.postController = null;
+    model.overviewActive = false;
+    stopOverviewRefresh(model);
     model.observer?.disconnect();
+    model.observer = null;
+    model.tabObserver?.disconnect();
+    model.tabObserver = null;
     bindings.delete(ctx);
   }, { once: true });
 

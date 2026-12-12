@@ -239,6 +239,7 @@ export function bindBaskingProbes(ctx, { signal } = {}) {
     }
   }, options);
   signal?.addEventListener('abort', () => {
+    discoveryGeneration += 1;
     discoveryController?.abort();
     discoveryController = null;
   }, { once: true });
@@ -263,7 +264,8 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
 
   const fetchImpl = getFetch();
   if (!fetchImpl) return;
-  discoveryController = new AbortController();
+  const controller = new AbortController();
+  discoveryController = controller;
   discoveryState = 'loading';
   renderBaskingProbes();
 
@@ -273,7 +275,7 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
     : `/api/sensors/latest?format=v2&terrarium=${encodeURIComponent(terrariumId)}`;
 
   try {
-    const response = await fetchImpl(url, { signal: discoveryController.signal });
+    const response = await fetchImpl(url, { signal: controller.signal });
     if (gen !== discoveryGeneration) return;
     if (!response?.ok) throw new Error('Probe discovery unavailable');
     const payload = await response.json();
@@ -290,12 +292,23 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
     if (gen !== discoveryGeneration || err?.name === 'AbortError') return;
     discoveryState = 'error';
     renderBaskingProbes();
+  } finally {
+    if (discoveryController === controller) {
+      discoveryController = null;
+    }
   }
 }
 
 export function populateBaskingProbes(baselineData = {}, terrariumId = appState.activeTerrarium) {
   const scopeId = terrariumId || appState.activeTerrarium || '';
   const scopeChanged = scopeId !== activeScope;
+  if (scopeChanged) {
+    discoveryGeneration += 1;
+    discoveryController?.abort();
+    discoveryController = null;
+    discoveredProbes = [];
+    discoveryState = 'idle';
+  }
   activeScope = scopeId;
   hydrated = true;
 
@@ -303,11 +316,6 @@ export function populateBaskingProbes(baselineData = {}, terrariumId = appState.
   draftProbes = cloneProbes(saved);
   sessionSavedProbes = cloneProbes(saved);
   syncDraftInput(getDoc());
-
-  if (scopeChanged) {
-    discoveredProbes = [];
-    discoveryState = 'idle';
-  }
 
   renderBaskingProbes();
 }

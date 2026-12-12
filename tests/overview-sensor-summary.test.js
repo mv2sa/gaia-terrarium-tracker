@@ -106,7 +106,32 @@ describe('overview 24-hour saved-cohort summary', () => {
     expect(readSensorHistory).toHaveBeenCalledTimes(2);
     const failed = createOverviewService({ ...deps, readBaskingProbes: () => { throw new Error('unavailable'); } });
     expect((await failed.list(scope)).status).toBe(200);
-    expect((await failed.sensorSummary(scope, query)).status).toBe(200);
+    expect((await failed.sensorSummary(scope, query)).status).toBe(503);
+  });
+
+  test('basking configuration errors fail closed for cards and summaries', async () => {
+    const selected = selection(['probe']);
+    let failure = true;
+    const readSensorHistory = jest.fn(async () => ({ source: 'server_sensor_authority',
+      terrariumHistory: makeHistory([{ label: 'probe', startHour: 0, durationHours: 2, temperature: 25, humidity: 60 }]) }));
+    const service = createOverviewService({
+      listTerrariums: () => [{ id: 'terrarium-a', name: 'A', has_sensors: true, has_camera: false, has_live_camera: false }],
+      readSensors: () => ({ readings: {} }), readTargets: () => null, readCameras: () => ({}), resolveMedia: () => ({}),
+      readConfig: () => ({ overviewSensor: selected }),
+      readBaskingProbes: () => { if (failure) throw new SyntaxError('corrupt baseline'); return []; },
+      readSensorHistory, historySource: 'server_sensor_authority', now: () => window.end_ms, timezone: 'UTC'
+    });
+    const scope = { key: 'real', generation: 1, demo: false, id: 'terrarium-a' };
+    const query = { terrarium: 'terrarium-a', selection: overviewSensorSummaryKey(selected) };
+    const card = await service.list(scope);
+    expect(card.body.items[0].sensors.overview).toMatchObject({ status: 'unavailable', probe: null,
+      reason: 'basking_config_unavailable', error: { code: 'OVERVIEW_CONFIG_UNAVAILABLE' } });
+    expect(await service.sensorSummary(scope, query)).toMatchObject({ status: 503, body: { error: { code: 'OVERVIEW_CONFIG_UNAVAILABLE' } } });
+    expect(readSensorHistory).not.toHaveBeenCalled();
+    failure = false;
+    expect((await service.sensorSummary(scope, query)).status).toBe(200);
+    failure = true;
+    expect((await service.sensorSummary(scope, query)).status).toBe(503);
   });
   test('equally averages probe time means, not samples or pooled supported time', async () => {
     const dto = await summarize([

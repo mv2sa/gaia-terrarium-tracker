@@ -86,6 +86,7 @@ import {
   bindFleetReview,
   refreshFleetReview as refreshFleetReviewFeature,
   syncFleetReviewOverviewCue as syncFleetReviewOverviewCueFeature,
+  stopFleetReviewOverviewPoll as stopFleetReviewOverviewPollFeature,
   invalidateFleetReview as invalidateFleetReviewFeature
 } from './app/features/fleet-review/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
@@ -349,7 +350,10 @@ function loadOverview() {
   return loadOverviewFeature(appContext);
 }
 function startOverviewLivePoll() { return startOverviewLivePollFeature(appContext); }
-function stopOverviewLivePoll() { return stopOverviewLivePollFeature(); }
+function stopOverviewLivePoll() {
+  stopFleetReviewOverviewPollFeature(appContext);
+  return stopOverviewLivePollFeature();
+}
 function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
 function startLiveMonitorMode() { return startLiveMonitorModeFeature(appContext); }
 function syncLiveMonitorMode(...args) { return syncLiveMonitorModeFeature(...args); }
@@ -821,7 +825,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
           invalidateKeeperCare(ctx);
           invalidateKeeperSettings(ctx);
         }
-        if (['evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) {
+        if (['evidence-reset', 'registry-change', 'workspace', 'pagehide', 'unbind'].includes(options.reason)) {
           invalidateFleetReviewFeature(ctx);
         }
       },

@@ -195,4 +195,40 @@ describe('Settings basking zone probes', () => {
       'No probes found for this enclosure yet.'
     );
   });
+
+  it('immediately aborts and invalidates in-flight discovery when populateBaskingProbes switches enclosure scope', async () => {
+    let resolveFern;
+    let fernSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      fernSignal = options?.signal;
+      return new Promise(resolve => { resolveFern = resolve; });
+    });
+
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+    const pendingFern = refreshBaskingProbesDiscovery('fern');
+
+    expect(fernSignal?.aborted).toBe(false);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('Checking available probes...');
+
+    // Switch enclosure before fern discovery settles
+    appState.activeTerrarium = 'moss';
+    appState.baselineFormTerrarium = 'moss';
+    populateBaskingProbes({ baskingProbes: [{ terrarium: 'moss', label: 'Moss Rock' }] }, 'moss');
+
+    expect(fernSignal?.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+    expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Moss Rock');
+
+    // Late resolution from fern must never leak into moss
+    resolveFern(jsonReply({
+      has_sensors: true,
+      probe_series: [{ recorded_label: 'Fern Canopy', name: 'Fern Canopy', role: 'enclosure' }]
+    }));
+    await pendingFern;
+
+    const listText = document.getElementById('settings-basking-probes-list').textContent;
+    expect(listText).not.toContain('Fern Canopy');
+    expect(listText).toContain('Moss Rock');
+    expect(collectBaskingProbesDraft()).toEqual([{ terrarium: 'moss', label: 'Moss Rock' }]);
+  });
 });

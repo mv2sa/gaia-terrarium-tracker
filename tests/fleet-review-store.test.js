@@ -91,3 +91,13 @@ test('pruning orders mixed cleared and active entries, breaking ties by UTF-8 ke
   expect(remaining.b).toBeUndefined();
   expect(remaining.z).toBeDefined();
 });
+
+test('condition reconciliation fences stale snapshots and increments recurrence generations', () => {
+  const review = { issueKey: 'a', evidenceFingerprint: 'x', actor: 'keeper', snapshot: {} };
+  expect(store.recordReview(review).occurrence_generation).toBe(1);
+  const generation = store.getGeneration();
+  expect(store.reconcileConditions({ a: 'resolved' }, { expectedGeneration: generation - 1 }).applied).toBe(false);
+  expect(store.reconcileConditions({ a: 'unknown' }, { expectedGeneration: generation }).state.entries.a.cleared_at).toBeNull();
+  expect(store.reconcileConditions({ a: 'resolved' }, { expectedGeneration: generation, at: 20 }).state.entries.a.cleared_at).toBe(20);
+  expect(store.recordReview(review).occurrence_generation).toBe(2);
+});

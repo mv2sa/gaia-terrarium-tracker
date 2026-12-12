@@ -567,6 +567,11 @@
   line-height: 1.55;
 }
 
+.fleet-review-disclosure-note-warning {
+  border-inline-start-color: var(--accent-warning);
+  color: var(--text-primary);
+}
+
 #fleet-review-queue,
 #fleet-review-queue-heading,
 #settings-environment-targets,
