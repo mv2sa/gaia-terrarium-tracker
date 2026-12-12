@@ -67,6 +67,7 @@ function createSmartPlugSyncRouter({ service, authorizeOwner, pinGrantAuthority,
   router.post('/api/smart-plug-sync/plugs', owner, handle(req => service.register(req.body, issuer(req))));
   router.delete('/api/smart-plug-sync/plugs', owner, handle(req => service.remove(req.body, issuer(req))));
   router.put('/api/smart-plug-sync/binding', owner, scope, handle(req => service.bind(req.tPaths, req.body, issuer(req))));
+  router.patch('/api/smart-plug-sync/binding', owner, scope, handle(req => service.setSteadyOutput(req.tPaths, req.body, issuer(req))));
   router.delete('/api/smart-plug-sync/binding', owner, scope, handle(req => service.stop(req.tPaths, req.body)));
   return router;
 }

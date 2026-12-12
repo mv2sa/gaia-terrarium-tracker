@@ -26,28 +26,28 @@ function pctInRange(values, range, converter = v => v) {
 // activeTrendRange/convertTempC are passed in explicitly (module-level
 // state/unit-conversion in public/app.js) rather than read from shared
 // globals, so this stays pure and independently testable.
-function tempTargetSummary(buckets, targets, baseline = {}, { activeTrendRange = '30d', convertTempC = v => v } = {}) {
+function tempTargetSummary(buckets, targets, baseline = {}, { activeTrendRange = '30d', convertTempC = v => v, hardwareCardsEnabled = false } = {}) {
   if (!targets.tempDay && !targets.tempNight) return { pct: null, note: 'Temp target not configured' };
   const splitTemp = targets.tempDay && targets.tempNight && !rangesEqual(targets.tempDay, targets.tempNight);
   if (splitTemp && activeTrendRange !== '1d') {
     return { pct: null, note: 'Use 24h view for day/night temp target split' };
   }
   const pairs = (Array.isArray(buckets) ? buckets : [])
-    .map(bucket => ({ value: convertTempC(bucket.temp_c), range: tempRangeForLabel(bucket, targets, baseline, activeTrendRange) }))
+    .map(bucket => ({ value: convertTempC(bucket.temp_c), range: tempRangeForLabel(bucket, targets, baseline, activeTrendRange, { hardwareCardsEnabled }) }))
     .filter(pair => Number.isFinite(pair.value) && pair.range);
   if (!pairs.length) return { pct: null, note: 'No comparable temp buckets' };
   const ok = pairs.filter(pair => pair.value >= convertTempC(pair.range.min) && pair.value <= convertTempC(pair.range.max)).length;
   return { pct: Math.round((ok / pairs.length) * 100), note: null };
 }
 
-function humidityTargetSummary(buckets, targets, baseline = {}, { activeTrendRange = '30d' } = {}) {
+function humidityTargetSummary(buckets, targets, baseline = {}, { activeTrendRange = '30d', hardwareCardsEnabled = false } = {}) {
   if (!targets.humidityDay && !targets.humidityNight) return { pct: null, note: 'Humidity target not configured' };
   const splitHumidity = targets.humidityDay && targets.humidityNight && !rangesEqual(targets.humidityDay, targets.humidityNight);
   if (splitHumidity && activeTrendRange !== '1d') {
     return { pct: null, note: 'Use 24h view for day/night humidity target split' };
   }
   const pairs = (Array.isArray(buckets) ? buckets : [])
-    .map(bucket => ({ value: Number(bucket.humidity_pct), range: humidityRangeForLabel(bucket, targets, baseline, activeTrendRange) }))
+    .map(bucket => ({ value: Number(bucket.humidity_pct), range: humidityRangeForLabel(bucket, targets, baseline, activeTrendRange, { hardwareCardsEnabled }) }))
     .filter(pair => Number.isFinite(pair.value) && pair.range);
   if (!pairs.length) return { pct: null, note: 'No comparable humidity buckets' };
   const ok = pairs.filter(pair => pair.value >= pair.range.min && pair.value <= pair.range.max).length;

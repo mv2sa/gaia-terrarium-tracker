@@ -75,7 +75,11 @@ const CUSTOM_ICON_SVGS = Object.freeze({
   'cleanup-crew': '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M36 164c0-56 40-92 96-92s88 36 88 92Z"/><path d="M92 80l12 84M136 72v92M176 84l-12 80"/><path d="M40 144l-20-20"/><path d="M72 164l-8 24M112 164v24M152 164v24M188 164l8 24"/></svg>',
   substrate: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="36" y="44" width="184" height="168" rx="20"/><path d="M36 96c30-10 60 10 92 0s62-10 92 0"/><path d="M36 148h184"/><circle cx="76" cy="180" r="8" fill="currentColor" stroke="none"/><circle cx="128" cy="180" r="8" fill="currentColor" stroke="none"/><circle cx="180" cy="180" r="8" fill="currentColor" stroke="none"/></svg>',
   misting: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M40 48h64"/><path d="M72 48v28l24 16"/><path d="M116 104l68 24M104 120l44 44"/><path d="M88 184h128M64 216h128"/><circle cx="208" cy="144" r="9" fill="currentColor" stroke="none"/></svg>',
-  vivarium: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="40" y="36" width="176" height="184" rx="16"/><path d="M40 176h176"/><path d="M128 176v-56"/><path d="M128 136c0-26 22-44 48-44 0 26-22 44-48 44Z"/><path d="M128 148c0-20-18-34-38-34 0 20 18 34 38 34Z"/><path d="M96 64h64"/></svg>'
+  vivarium: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="40" y="36" width="176" height="184" rx="16"/><path d="M40 176h176"/><path d="M128 176v-56"/><path d="M128 136c0-26 22-44 48-44 0 26-22 44-48 44Z"/><path d="M128 148c0-20-18-34-38-34 0 20 18 34 38 34Z"/><path d="M96 64h64"/></svg>',
+  'uv-rays': '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M40 84h176"/><path d="M64 84a64 64 0 0 1 128 0"/><path d="M72 124v40M128 124v64M184 124v40"/><path d="M96 208c10-12 22-12 32 0s22 12 32 0"/></svg>',
+  'heat-lamp': '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M128 32v24"/><path d="M64 136a64 64 0 0 1 128 0Z"/><path d="M84 168c-8 14 8 24 0 38M128 168c-8 14 8 24 0 38M172 168c-8 14 8 24 0 38"/></svg>',
+  'water-pump': '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="52" y="108" width="136" height="96" rx="16"/><path d="M120 108V60h68"/><path d="M188 156h32"/><circle cx="120" cy="156" r="24"/><path d="M120 132v48M96 156h48"/></svg>',
+  drops: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M96 44C96 44 48 106 48 144a48 48 0 0 0 96 0c0-38-48-100-48-100Z"/><path d="M176 112c0 0-32 42-32 68a32 32 0 0 0 64 0c0-26-32-68-32-68Z"/></svg>'
 });
 
 const PHOSPHOR_ICON_ALIASES = Object.freeze({
@@ -152,7 +156,11 @@ const VALID_PHOSPHOR_NAMES = new Set([
   'trash', 'arrow-square-out', 'arrow-clockwise', 'film-slate', 'stop', 'calendar-blank',
   'file-text', 'flask', 'archive', 'database', 'lifebuoy', 'users', 'key', 'warning',
   'x-circle', 'check-circle', 'info', 'minus-circle', 'spinner-gap', 'x', 'caret-down',
-  'caret-right', 'play', 'pause', 'question'
+  'caret-right', 'play', 'pause', 'question',
+  'lightbulb-filament', 'sun-horizon', 'sun-dim', 'lamp', 'sparkle',
+  'flame', 'fire', 'thermometer-hot', 'snowflake',
+  'waves', 'shower', 'funnel', 'wind', 'spiral', 'gauge',
+  'plug', 'power', 'lightning', 'timer', 'leaf', 'speaker-high', 'wrench'
 ]);
 
 function renderIcon(token, { className = '' } = {}) {

@@ -75,7 +75,11 @@ test.beforeAll(async () => { await ensureStyleGuideFontsCached(); });
 // Adding the BW-C11 Backup health and storage showcase (verified dashboard plus closed state disclosure)
 // brings mobile to 61,141px, exceeding 58,500px by 2,641px while desktop and tablet remain within
 // 42,600px and 47,600px. ceil(61,141 * 1.10 / 100) * 100 = 67,300px restores ~10% finite headroom.
-const captureBounds = { desktop: 42_600, mobile: 67_300, tablet: 47_600 };
+// Adding the Project Switchboard Environmental Hardware Cards showcase (Light + Heat/steady relay
+// examples) brings the same prepared measurement to 42,482 / 62,254 / 47,894px at desktop/mobile/tablet
+// widths. Desktop and mobile fit within 42,600px and 67,300px; tablet exceeds 47,600px by 294px.
+// ceil(47,894 * 1.10 / 100) * 100 = 52,700px restores ~10% finite headroom for tablet.
+const captureBounds = { desktop: 42_600, mobile: 67_300, tablet: 52_700 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

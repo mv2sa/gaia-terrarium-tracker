@@ -10,6 +10,7 @@ import * as scheduleTime from './domain/schedule-time.js';
 import * as sensorAssignment from './domain/sensor-assignment.js';
 import * as chartOptions from './domain/chart-options.js';
 import * as targetBands from './domain/target-bands.js';
+import * as hardwareCardsDomain from './domain/hardware-cards.js';
 import * as dirtyTracking from './domain/dirty-tracking.js';
 import * as observationIdentity from './features/observation-identity.js';
 import * as dataProtection from './features/data-protection.js';
@@ -43,6 +44,7 @@ export {
   sensorAssignment,
   chartOptions,
   targetBands,
+  hardwareCardsDomain,
   dirtyTracking,
   observationIdentity,
   dataProtection,

@@ -5,15 +5,18 @@ import {
 } from '../core/experimental-access.js';
 import { syncBuzz } from './buzz/index.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
+import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
   keeper_ai: { id: 'experimental-keeper-ai', on: 'Shows Keeper AI setup, Reports review and care research where available.' },
   blue_whale: { id: 'experimental-blue-whale', on: 'Shows Backup & Restore, including protected export and recovery tools.' },
   monitoring_incidents: { id: 'experimental-monitoring-incidents', on: 'Shows the shared inbox and monitoring controls.' },
-  smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily schedule linking for dedicated test bulbs.' }
+  smart_plug_sync: { id: 'experimental-smart-plug-sync', on: 'Shows plug registration and daily schedule linking for dedicated test bulbs.' },
+  hardware_cards: { id: 'experimental-hardware-cards', on: 'Replaces legacy lighting, water, and fan tables with Dynamic Environmental Hardware Cards.' }
 };
 const LOCAL_OWNER_FLAGS = ['smart_plug_sync', 'monitoring_incidents'];
+const OPTIONAL_FLAGS = ['smart_plug_sync', 'monitoring_incidents', 'hardware_cards'];
 const RETIRED_FLAGS = new Set(['timelapse_buffer']);
 const UNKNOWN = { keeper_ai: null, blue_whale: null };
 const READ_ERROR = 'Couldn’t verify the saved setting. Reload to check.';
@@ -69,6 +72,7 @@ function renderSurfaces(ctx, work) {
   const backup = experimentalFeatureEnabled(ctx, 'blue_whale');
   const card = node(ctx, 'experimental-features-section');
   if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
+  syncHardwareCardsSurface(ctx);
   syncSmartPlugSync(ctx);
   syncBuzz(ctx);
   const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
@@ -91,7 +95,7 @@ function renderSurfaces(ctx, work) {
 }
 
 function valueFor(s, feature) {
-  if (LOCAL_OWNER_FLAGS.includes(feature) && !Object.hasOwn(s.features, feature)) return s.features === UNKNOWN ? null : false;
+  if (OPTIONAL_FLAGS.includes(feature) && !Object.hasOwn(s.features, feature)) return s.features === UNKNOWN ? null : false;
   return s.features[feature];
 }
 
@@ -111,7 +115,7 @@ function renderControls(ctx) {
     const input = node(ctx, `${row.id}-enabled`);
     if (!input) continue;
     const value = valueFor(s, feature);
-    const error = s.errors[feature] || (LOCAL_OWNER_FLAGS.includes(feature) && s.features === UNKNOWN ? s.errors.keeper_ai : null);
+    const error = s.errors[feature] || (OPTIONAL_FLAGS.includes(feature) && s.features === UNKNOWN ? s.errors.keeper_ai : null);
     const saving = s.request?.feature === feature;
     const checking = s.needsRefresh || (value === null && s.request && !s.request.feature);
     const status = node(ctx, `${row.id}-status`);
@@ -150,7 +154,7 @@ async function decode(response) {
       || Object.keys(payload).length !== 1
       || Object.keys(features).some(key => !Object.hasOwn(ROWS, key) && !RETIRED_FLAGS.has(key))
       || typeof features.keeper_ai !== 'boolean' || typeof features.blue_whale !== 'boolean'
-      || [...LOCAL_OWNER_FLAGS, ...RETIRED_FLAGS].some(key => Object.hasOwn(features, key) && features[key] !== null && typeof features[key] !== 'boolean')) {
+      || [...OPTIONAL_FLAGS, ...RETIRED_FLAGS].some(key => Object.hasOwn(features, key) && features[key] !== null && typeof features[key] !== 'boolean')) {
     throw new Error('Invalid experimental settings');
   }
   return Object.fromEntries(Object.entries(features).filter(([key]) => !RETIRED_FLAGS.has(key)));
@@ -233,11 +237,14 @@ async function requestDecision(ctx, feature, enabled) {
     errorCopy = READ_ERROR;
     if (feature) Object.assign(options, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feature, enabled }) });
     const response = await fetchImpl(SETTINGS_URL, options);
-    if (feature === 'smart_plug_sync' && !enabled && response?.status === 409) {
+    if ((feature === 'smart_plug_sync' || feature === 'hardware_cards') && !enabled && response?.status === 409) {
       const { code } = (await response.json().catch(() => null)) || {};
       if (current() && !s.needsRefresh) {
+        const activeMessage = feature === 'hardware_cards'
+          ? 'Stop Smart Plug Sync on all linked hardware cards first. This setting stays on until each plug confirms the stop.'
+          : 'Stop all linked schedules first. This setting stays on until each plug confirms the stop.';
         s.errors[feature] = { kind: 'blocked', message: code === 'SMART_PLUG_SYNC_ACTIVE'
-          ? 'Stop all linked schedules first. This setting stays on until each plug confirms the stop.'
+          ? activeMessage
           : 'Smart Plug Sync is busy. Check the plug status and try again.' };
       }
       return;
@@ -246,7 +253,7 @@ async function requestDecision(ctx, feature, enabled) {
     if (!current() || s.needsRefresh) return;
     if (feature && valueFor({ features }, feature) !== enabled) throw new Error('Save not confirmed');
     s.features = features;
-    s.errors = Object.fromEntries(LOCAL_OWNER_FLAGS.filter(key => features[key] === null)
+    s.errors = Object.fromEntries(OPTIONAL_FLAGS.filter(key => features[key] === null)
       .map(key => [key, { message: READ_ERROR, kind: 'error' }]));
   } catch {
     if (!current() || s.needsRefresh) return;

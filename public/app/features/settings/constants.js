@@ -45,6 +45,7 @@ export const SETTINGS_SUBPAGES = [
       'settings-hardware-section',
       'settings-camera-setup-section',
       'settings-environment-targets',
+      'settings-environmental-hardware-section',
       'settings-lighting-section',
       'settings-water-cycles-section',
       'settings-fans-section'

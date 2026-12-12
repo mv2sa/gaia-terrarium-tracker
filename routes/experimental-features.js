@@ -33,6 +33,10 @@ const ERRORS = Object.freeze({
   SMART_PLUG_SYNC_BUSY: Object.freeze({
     status: 409,
     body: { error: 'Smart Plug Sync is busy. Check the current setting before trying again.', code: 'SMART_PLUG_SYNC_BUSY' }
+  }),
+  SMART_PLUG_SYNC_UNAVAILABLE: Object.freeze({
+    status: 503,
+    body: { error: 'Smart Plug Sync state could not be verified.', code: 'SMART_PLUG_SYNC_UNAVAILABLE' }
   })
 });
 const GET_FALLBACK = ERRORS[STATE_UNREADABLE];
@@ -72,6 +76,15 @@ function createExperimentalFeaturesRouter(deps = {}) {
           return res.status(400).json(ERRORS[INPUT_INVALID].body);
         }
         return res.json(await deps.withBuzzFlagMutation(req.body.enabled, save));
+      }
+      if (req.body?.feature === 'hardware_cards') {
+        if (typeof req.body.enabled !== 'boolean' || Object.keys(req.body).length !== 2) {
+          return res.status(400).json(ERRORS[INPUT_INVALID].body);
+        }
+        if (typeof deps.withHardwareCardsFlagMutation === 'function') {
+          return res.json(await deps.withHardwareCardsFlagMutation(req.body.enabled, save));
+        }
+        return res.json(save());
       }
       if (req.body?.feature !== 'smart_plug_sync') {
         const saved = save();

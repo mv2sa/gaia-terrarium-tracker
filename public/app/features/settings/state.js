@@ -209,7 +209,7 @@ export function settingsSubPageById(id) {
   return visibleSettingsSubPageIds(currentRole())[0] || SETTINGS_SUBPAGES[0];
 }
 
-function updateSettingsDirtyIndicator() {
+export function updateSettingsDirtyIndicator() {
   const status = document.getElementById('settings-dirty-status');
   if (!status) return;
   const labels = dirtySettingsLabels();

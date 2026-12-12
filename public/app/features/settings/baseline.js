@@ -32,6 +32,7 @@ import {
   focusBaselineField
 } from './baseline-validation.js';
 import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js';
+import { populateHardwareCards, collectHardwareCardsDraft, isHardwareCardsModeActive } from './hardware-cards.js';
 
 let activeCtx = null;
 let scheduleAddBound = false;
@@ -349,6 +350,7 @@ export function populateBaselineForm(data) {
   populateInventoryField('plant-bg', pl.background, true);
   populateInventoryField('plant-cork', pl.cork_mounted, true);
   populateInventoryField('plant-ground', pl.ground, true);
+  populateHardwareCards(data);
   reapplyBaselinePanelControlState();
   syncSmartPlugSync(activeCtx);
 }
@@ -526,6 +528,22 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
   const residentRoster = collectResidentsForBaseline(previousBaseline);
   const careProfiles = collectCareProfilesForBaseline();
   const primaryCareProfile = careProfiles.find(profile => profile.id === residentRoster.resident?.care_profile_id) || careProfiles[0] || {};
+  const hardwareCardsActive = isHardwareCardsModeActive(activeCtx);
+  const legacySchedules = {
+    main_lights: getLightsData('table-main-lights'),
+    uvb_lights: {
+      bulb: fieldValue('uvb-bulb').trim(),
+      last_changed_date: fieldValue('uvb-last-changed'),
+      timer: getLightsData('table-uvb-lights')
+    },
+    fogger: getDescData('table-fogger'),
+    mist_king: getMistData('table-mist-king'),
+    ventilation: {
+      fans: fieldValue('fan-desc').trim(),
+      airflow: fieldValue('fan-airflow').trim(),
+      timer: getDescData('table-ventilation')
+    }
+  };
   return {
     bioactive: document.getElementById('baseline-bioactive')?.checked ?? previousBaseline?.bioactive ?? true,
     resident: residentRoster.resident,
@@ -571,21 +589,8 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
       },
       source: persistedEnvironmentTargetSource()
     },
-    schedules: {
-      main_lights: getLightsData('table-main-lights'),
-      uvb_lights: {
-        bulb: fieldValue('uvb-bulb').trim(),
-        last_changed_date: fieldValue('uvb-last-changed'),
-        timer: getLightsData('table-uvb-lights')
-      },
-      fogger: getDescData('table-fogger'),
-      mist_king: getMistData('table-mist-king'),
-      ventilation: {
-        fans: fieldValue('fan-desc').trim(),
-        airflow: fieldValue('fan-airflow').trim(),
-        timer: getDescData('table-ventilation')
-      }
-    },
+    schedules: hardwareCardsActive && previousBaseline?.schedules ? previousBaseline.schedules : legacySchedules,
+    ...(hardwareCardsActive ? { hardware: collectHardwareCardsDraft() } : {}),
     cleanup_crew: inventoryDraft(previousBaseline?.cleanup_crew, { springtails: 'cc-springtails', isopods: 'cc-isopods', other: 'cc-other' }, parseLines),
     plants: inventoryDraft(previousBaseline?.plants, { background: 'plant-bg', cork_mounted: 'plant-cork', ground: 'plant-ground' }, parseLines)
   };

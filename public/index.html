@@ -975,6 +975,10 @@
                 <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-smart-plug-sync-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-smart-plug-sync-label" aria-describedby="experimental-smart-plug-sync-status" disabled><span id="experimental-smart-plug-sync-label" class="keeper-check-label">Smart Plug Sync</span><span class="switch-state" aria-hidden="true"></span></label>
                 <p id="experimental-smart-plug-sync-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
               </div>
+              <div id="experimental-hardware-cards-row" class="experimental-features-control">
+                <label class="form-check experimental-features-switch"><input type="checkbox" id="experimental-hardware-cards-enabled" class="switch-input" role="switch" data-draft-policy="ignore" aria-labelledby="experimental-hardware-cards-label" aria-describedby="experimental-hardware-cards-status" disabled><span id="experimental-hardware-cards-label" class="keeper-check-label">Environmental Hardware Cards</span><span class="switch-state" aria-hidden="true"></span></label>
+                <p id="experimental-hardware-cards-status" class="experimental-features-status" data-state="unknown" role="status">Checking saved setting…</p>
+              </div>
             </section>
             <section class="settings-section glass-card" id="buzz-monitoring-controls" aria-labelledby="buzz-monitoring-title" data-collapsible="false" hidden>
               <h3 id="buzz-monitoring-title">Incident monitoring controls <span class="experimental-badge">Experimental</span></h3>
@@ -1786,6 +1790,20 @@
                     </div>
                   </section>
                 </div>
+              </div>
+              <!-- Section: Environmental Hardware Cards (Experimental: Project Switchboard) -->
+              <div class="settings-section glass-card env-hardware-section" id="settings-environmental-hardware-section" hidden>
+                <h3><span class="icon ph ph-plug" aria-hidden="true"></span> Environmental Hardware <span class="experimental-badge">Experimental</span></h3>
+                <p class="section-desc section-desc-spaced">Configure each light, UVB fixture, fan, mister, fogger, pump, heater, or custom device separately. Only controls Gaia can actuate are shown; document external dimmers, speed dials, wattage, and mounting details in each card’s notes.</p>
+                <p id="hardware-cards-projection-notice" class="env-hardware-notice" role="status" hidden></p>
+                <div class="env-hardware-toolbar">
+                  <button type="button" id="btn-add-hardware-card" class="btn secondary small" data-hw-action="toggle-add-picker" aria-expanded="false" aria-controls="hardware-card-type-picker"><span class="icon ph ph-plus" aria-hidden="true"></span> Add hardware</button>
+                  <span id="hardware-cards-count" class="env-hardware-count"></span>
+                </div>
+                <div id="hardware-card-type-picker" class="env-hardware-type-picker" role="region" aria-label="Choose hardware type to add" hidden></div>
+                <div id="hardware-cards-empty" hidden></div>
+                <div id="hardware-cards-list" class="env-hardware-list"></div>
+                <p id="hardware-cards-live-status" class="visually-hidden" role="status" aria-live="polite"></p>
               </div>
               <!-- Section: Clean Up Crew -->
               <div class="settings-section glass-card" id="settings-cleanup-crew-section" data-bioactive-inventory>

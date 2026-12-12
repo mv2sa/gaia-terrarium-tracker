@@ -16,6 +16,7 @@ import {
 } from './system.js';
 import { init as initSensors, loadSensorAssignment, setupSensorAssignment } from './sensors.js';
 import { saveBaseline, init as initBaseline } from './baseline.js';
+import { initHardwareCards, bindHardwareCards } from './hardware-cards.js';
 import { setupPasskeysControls, init as initPasskeys } from './passkeys.js';
 import { setupCameraLiveControls, init as initCameraLive } from './camera-live.js';
 import { setupLiveMonitorModeControls, init as initLiveMonitorMode } from './live-monitor-mode.js';
@@ -26,6 +27,7 @@ export function init(ctx) {
   initSystem(ctx);
   initSensors(ctx);
   initBaseline(ctx);
+  initHardwareCards(ctx);
   initPasskeys(ctx);
   initCameraLive(ctx);
   initLiveMonitorMode(ctx);
@@ -68,6 +70,7 @@ export function bindSettingsControls(ctx, ports, { signal } = {}) {
   }
 
   setupSensorAssignment();
+  bindHardwareCards(effectiveCtx, { signal });
   setupSystemSettingsControls();
   setupCameraLiveControls();
   setupLiveMonitorModeControls();

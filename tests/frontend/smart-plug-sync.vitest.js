@@ -168,7 +168,7 @@ describe('Smart Plug Sync admission and installation settings', () => {
     [400, 'SMART_PLUG_SYNC_AUTH_FAILED', 'The plug rejected the device password. Re-enter the password and try again.'],
     [403, 'SMART_PLUG_SYNC_HOST_NOT_ALLOWED', 'This address isn’t allowed by the server’s bench-host setting.'],
     [409, 'SMART_PLUG_SYNC_CONFLICT', 'A plug with this name, IP address, or device identity is already registered.'],
-    [409, 'SMART_PLUG_SYNC_PLUG_LIMIT', 'Up to 5 plugs can be registered. Remove an unused plug before adding another.'],
+    [409, 'SMART_PLUG_SYNC_PLUG_LIMIT', 'Up to 20 plugs can be registered. Remove an unused plug before adding another.'],
     [409, 'SMART_PLUG_SYNC_BUSY', 'Smart Plug Sync is busy. Wait a moment, re-enter the password, and try again.'],
     [502, 'SMART_PLUG_SYNC_DEVICE_UNREACHABLE', 'Couldn’t reach a Shelly plug at that address. Check power, Wi-Fi, and the local IPv4 address.']
   ])('keeps registration unlocked for retry after deterministic refusal %s %s', async (status, code, expected) => {
@@ -194,7 +194,7 @@ describe('Smart Plug Sync admission and installation settings', () => {
     submit();
     await vi.waitFor(() => expect(byId('smart-plug-list').textContent).toContain('Bench bulb'));
     expect(callsFor(api, 'POST')).toHaveLength(2);
-    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 5)');
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 20)');
   });
 
   it('latches stale on 403 SMART_PLUG_SYNC_FORBIDDEN, 503, and 15s registration timeout', async () => {
@@ -257,7 +257,7 @@ describe('Smart Plug Sync admission and installation settings', () => {
     await load();
     await featureReady();
     expect(byId('smart-plug-setup-status').textContent).toBe('Ready to add a local bench plug.');
-    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (3 of 5)');
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (3 of 20)');
     const items = document.querySelectorAll('#smart-plug-list li');
     expect(items[0].textContent).toContain('S4PL-00116US · Reserved (Ventilation) · Stop sync to remove');
     expect(items[0].querySelector('[data-plug-remove]')).toBeNull();
@@ -287,12 +287,12 @@ describe('Smart Plug Sync admission and installation settings', () => {
     expect(byId('smart-plug-inventory-status').textContent).toBe('Removing plug…');
     removing.release(snapshot(link, [plug, third]));
     await vi.waitFor(() => expect(byId('smart-plug-inventory-status').textContent).toBe('Plug removed.'));
-    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 5)');
+    expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 20)');
     expect(document.activeElement).toBe(query('[data-plug-remove="plug-3"]'));
 
     api.mockResolvedValueOnce(snapshot(link, [plug]));
     query('[data-plug-remove="plug-3"]').click();
-    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 5)'));
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (1 of 20)'));
     expect(document.activeElement).toBe(byId('smart-plug-name'));
 
     // When setup is unavailable (register form hidden), focus falls back to Refresh plug status.
@@ -386,7 +386,7 @@ describe('Smart Plug Sync admission and installation settings', () => {
     await vi.waitFor(() => expect(callsFor(api, 'DELETE')).toHaveLength(1));
     query('[data-plug-remove="plug-2"]').focus();
     removing.release(snapshot(null, [spare, third]));
-    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 5)'));
+    await vi.waitFor(() => expect(byId('smart-plug-inventory-heading').textContent).toBe('Registered plugs (2 of 20)'));
     expect(document.activeElement).toBe(query('[data-plug-remove="plug-2"]'));
 
     // External refresh reserves focused plug-2 (removing its Remove button) -> focus moves cleanly to neighbor plug-3.

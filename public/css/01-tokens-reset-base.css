@@ -196,6 +196,8 @@
   --chart-event-fog: rgba(0, 243, 255, 0.38);
   --chart-event-mist: rgba(79, 195, 247, 0.38);
   --chart-event-fan: rgba(255, 255, 255, 0.34);
+  --chart-event-heat: rgba(255, 167, 38, 0.44);
+  --chart-event-custom: rgba(167, 139, 250, 0.4);
   --chart-legend-min-height: 44px;
   --chart-yaxis-width: 52px;
 }
@@ -470,3 +472,25 @@ input.switch-input:checked ~ .switch-state::after {
 .ph.ph-play::before { content: "\e3d0"; }
 .ph.ph-pause::before { content: "\e39e"; }
 .ph.ph-question::before { content: "\e3e8"; }
+.ph.ph-lightbulb-filament::before { content: "\e63c"; }
+.ph.ph-sun-horizon::before { content: "\e5b6"; }
+.ph.ph-sun-dim::before { content: "\e474"; }
+.ph.ph-lamp::before { content: "\e638"; }
+.ph.ph-sparkle::before { content: "\e6a2"; }
+.ph.ph-flame::before { content: "\e624"; }
+.ph.ph-fire::before { content: "\e242"; }
+.ph.ph-thermometer-hot::before { content: "\e5ca"; }
+.ph.ph-snowflake::before { content: "\e5aa"; }
+.ph.ph-waves::before { content: "\e6de"; }
+.ph.ph-shower::before { content: "\e776"; }
+.ph.ph-funnel::before { content: "\e266"; }
+.ph.ph-wind::before { content: "\e5d2"; }
+.ph.ph-spiral::before { content: "\e9fa"; }
+.ph.ph-gauge::before { content: "\e628"; }
+.ph.ph-plug::before { content: "\e946"; }
+.ph.ph-power::before { content: "\e3da"; }
+.ph.ph-lightning::before { content: "\e2de"; }
+.ph.ph-timer::before { content: "\e492"; }
+.ph.ph-leaf::before { content: "\e2da"; }
+.ph.ph-speaker-high::before { content: "\e44a"; }
+.ph.ph-wrench::before { content: "\e5d4"; }
