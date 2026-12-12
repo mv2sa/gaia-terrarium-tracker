@@ -26,7 +26,8 @@ also need at least one supported hour. Invalid, faulted, incompatible or conflic
 instrumentation gaps are excluded. The configured current schedule is applied retrospectively; it
 may not describe past equipment behavior. Basking below-target evaluation omits the first 30 minutes
 after lights on. Above-maximum overheating evaluation has no grace period and runs throughout the
-day and night, including when the schedule is unavailable. Live basking inventory and historical
+day and night, with separate day and night evidence when the schedule is available. It uses the
+full window when the schedule is unavailable. Live basking inventory and historical
 probe inventory are evaluated separately.
 
 Ambient temperature uses a 0.5 C deadband, sustained evidence of 90 minutes and 15% of supported
@@ -45,8 +46,8 @@ out-of-target supported time. Reviewed state is not an acknowledgment of animal 
 
 Buzz suppresses fallback connectivity checks only for the hub and probes it covers. Partial or stale
 coverage falls back to telemetry freshness after ten minutes. Muted active Buzz episodes are counted.
-Conditions reconcile independently for each successfully evaluated enclosure, with a generation fence
-protecting reviews written during a scan. An occurrence generation is included in evidence
+Conditions reconcile independently per evaluated domain, including conditions that disappear.
+Generation and epoch fences protect reviews and invalidations during a scan. An occurrence generation is included in evidence
 fingerprints, so an earlier occurrence cannot acknowledge a recurrence.
 
 `GET /api/fleet-review` rejects query parameters and returns a no-store snapshot. Active Keepers and
@@ -60,9 +61,11 @@ session outside Demo, and compares the fingerprint against current evidence. A m
 When the total deadline expires, the response retains completed enclosure results and marks remaining
 work as timed out. An unreadable review-state file produces a degraded, read-only telemetry snapshot;
 review writes fail closed. Registered real enclosure IDs beginning with `demo-` remain real camera
-owners. Demo isolation uses trusted request scope, not the enclosure ID.
+owners. Frame lookup uses the current real registry ownership, and enclosure paths are checked against
+the current registry before reading. A changed scope discards reconciliation and cache publication.
+Demo isolation uses trusted request scope, not the enclosure ID.
 
-Restored installations use historical evidence and do not check current camera or live sensor
-freshness. Review findings depend on available measurements and configured targets. A designated
+Restored installations are read-only and use retained historical evidence, including cache-only
+enclosures, without checking current camera or live sensor freshness. Review findings depend on available measurements and configured targets. A designated
 probe does not measure the animal, and historical schedule assumptions may differ from actual
 operation.

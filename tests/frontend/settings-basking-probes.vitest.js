@@ -6,6 +6,7 @@ import {
   bindBaskingProbes,
   collectBaskingProbesDraft,
   initBaskingProbes,
+  invalidateBaskingProbesDiscovery,
   populateBaskingProbes,
   refreshBaskingProbesDiscovery,
   resetBaskingProbes
@@ -13,10 +14,12 @@ import {
 import {
   collectBaselineDraftForSave,
   init as initBaseline,
+  loadBaseline,
   populateBaselineForm
 } from '../../public/app/features/settings/baseline.js';
 import {
   init as initSettingsState,
+  invalidateSettingsForms,
   isSettingsFormDirty,
   markSettingsFormClean
 } from '../../public/app/features/settings/state.js';
@@ -52,6 +55,9 @@ describe('Settings basking zone probes', () => {
         document,
         fetch: fetchMock,
         apiPathForTerrarium: (path, id) => `${path}${path.includes('?') ? '&' : '?'}terrarium=${encodeURIComponent(id)}`,
+        captureRequestContext: () => ({ terrarium: appState.activeTerrarium }),
+        requestContextIsCurrent: reqCtx => reqCtx?.terrarium === appState.activeTerrarium,
+        renderErrorState: ({ title, message }) => `<div class="error-state">${title}: ${message}</div>`,
         escapeAttr: value => String(value ?? ''),
         escapeHtml: value => String(value ?? ''),
         temperatureUnit: () => 'c',
@@ -230,5 +236,106 @@ describe('Settings basking zone probes', () => {
     expect(listText).not.toContain('Fern Canopy');
     expect(listText).toContain('Moss Rock');
     expect(collectBaskingProbesDraft()).toEqual([{ terrarium: 'moss', label: 'Moss Rock' }]);
+  });
+
+  it('invalidateBaskingProbesDiscovery aborts in-flight discovery and rejects stale awaited JSON', async () => {
+    let resolveJson;
+    let capturedSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      capturedSignal = options?.signal;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => new Promise(resolve => { resolveJson = resolve; })
+      });
+    });
+
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+    const pending = refreshBaskingProbesDiscovery('fern');
+    await vi.waitFor(() => expect(typeof resolveJson).toBe('function'));
+
+    invalidateBaskingProbesDiscovery();
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+
+    resolveJson({
+      has_sensors: true,
+      probe_series: [{ recorded_label: 'Stale Fern', name: 'Stale Fern', role: 'enclosure' }]
+    });
+    await pending;
+
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Stale Fern');
+  });
+
+  it('rejects stale awaited discovery JSON when activeTerrarium switches mid-flight without explicit invalidation', async () => {
+    let resolveJson;
+    fetchMock.mockImplementationOnce(() => Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => new Promise(resolve => { resolveJson = resolve; })
+    }));
+
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+    const pending = refreshBaskingProbesDiscovery('fern');
+    await vi.waitFor(() => expect(typeof resolveJson).toBe('function'));
+
+    appState.activeTerrarium = 'moss';
+    resolveJson({
+      has_sensors: true,
+      probe_series: [{ recorded_label: 'Leaked Fern', name: 'Leaked Fern', role: 'enclosure' }]
+    });
+    await pending;
+
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Leaked Fern');
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+  });
+
+  it('loadBaseline and invalidateSettingsForms immediately abort in-flight basking discovery even when the next baseline load fails', async () => {
+    let resolveFern;
+    let fernSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      fernSignal = options?.signal;
+      return new Promise(resolve => { resolveFern = resolve; });
+    });
+
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+    const pendingFern = refreshBaskingProbesDiscovery('fern');
+    expect(fernSignal?.aborted).toBe(false);
+
+    // Switch enclosure and fail the next baseline load: old discovery must still be aborted immediately
+    appState.activeTerrarium = 'moss';
+    const globalFetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('network down'));
+    await loadBaseline();
+
+    expect(globalFetchSpy).toHaveBeenCalledWith('/api/baseline?terrarium=moss');
+    expect(fernSignal?.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+
+    resolveFern(jsonReply({
+      has_sensors: true,
+      probe_series: [{ recorded_label: 'Ghost Fern', name: 'Ghost Fern', role: 'enclosure' }]
+    }));
+    await pendingFern;
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Ghost Fern');
+
+    // invalidateSettingsForms also immediately cancels in-flight basking discovery on scope reset
+    appState.activeTerrarium = 'fern';
+    let secondSignal;
+    let resolveSecond;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      secondSignal = options?.signal;
+      return new Promise(resolve => { resolveSecond = resolve; });
+    });
+    const pendingSecond = refreshBaskingProbesDiscovery('fern');
+    expect(secondSignal?.aborted).toBe(false);
+
+    invalidateSettingsForms();
+    expect(secondSignal?.aborted).toBe(true);
+    resolveSecond(jsonReply({
+      has_sensors: true,
+      probe_series: [{ recorded_label: 'After Reset Fern', name: 'After Reset Fern', role: 'enclosure' }]
+    }));
+    await pendingSecond;
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('After Reset Fern');
   });
 });

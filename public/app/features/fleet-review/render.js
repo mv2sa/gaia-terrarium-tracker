@@ -14,6 +14,10 @@ const COVERAGE_REASON_LABELS = Object.freeze({
   ambiguous_probe: 'Multiple probes share this recorded label',
   metadata_unavailable: 'Sensor metadata unavailable',
   live_inventory_unavailable: 'Live sensor inventory unavailable',
+  history_unavailable: 'Sensor history unavailable',
+  invalid_overview_sensor: 'Overview sensor setting is invalid',
+  basking_config_unavailable: 'Basking probe configuration could not be verified',
+  scope_changed: 'Enclosure registry changed during scan',
   reference: 'Reference zone probe excluded from enclosure checks',
   not_measured: 'Not measured',
   timeout: 'Evaluation timed out for this enclosure',
@@ -233,7 +237,9 @@ function coverageReasonList(enc) {
       }
       if (!check || typeof check !== 'object' || Array.isArray(check)) continue;
       if (check.status === 'unavailable') {
-        if (typeof check.reason === 'string' && COVERAGE_REASON_LABELS[check.reason]) {
+        if (key === 'basking' && check.reason === 'schedule_unavailable') {
+          raw.push('Lighting schedule unavailable (basking above-max overheating checks still active)');
+        } else if (typeof check.reason === 'string' && COVERAGE_REASON_LABELS[check.reason]) {
           raw.push(check.reason);
         } else {
           raw.push('Unavailable');

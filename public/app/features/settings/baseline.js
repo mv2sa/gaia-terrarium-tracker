@@ -35,6 +35,7 @@ import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js'
 import { populateHardwareCards, collectHardwareCardsDraft, isHardwareCardsModeActive } from './hardware-cards.js';
 import {
   initBaskingProbes,
+  invalidateBaskingProbesDiscovery,
   populateBaskingProbes,
   collectBaskingProbesDraft,
   refreshBaskingProbesDiscovery
@@ -99,6 +100,7 @@ export async function loadBaseline() {
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
   if (settingsContextIsCurrent(ctx)) {
+    invalidateBaskingProbesDiscovery();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
     clearBaselineValidationError();

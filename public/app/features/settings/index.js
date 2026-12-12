@@ -3,6 +3,7 @@ import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { appState } from '../../app-state.js';
 import {
   anySettingsFormDirty,
+  registerSettingsInvalidationHook,
   settingsBlockDetails,
   setupSettingsSubPages,
   setupSettingsCollapsibles,
@@ -16,7 +17,12 @@ import {
 } from './system.js';
 import { init as initSensors, loadSensorAssignment, setupSensorAssignment } from './sensors.js';
 import { saveBaseline, init as initBaseline } from './baseline.js';
-import { initBaskingProbes, bindBaskingProbes, refreshBaskingProbesDiscovery } from './basking-probes.js';
+import {
+  initBaskingProbes,
+  invalidateBaskingProbesDiscovery,
+  bindBaskingProbes,
+  refreshBaskingProbesDiscovery
+} from './basking-probes.js';
 import { initHardwareCards, bindHardwareCards } from './hardware-cards.js';
 import { setupPasskeysControls, init as initPasskeys } from './passkeys.js';
 import { setupCameraLiveControls, init as initCameraLive } from './camera-live.js';
@@ -25,6 +31,7 @@ import { setupArchiveControls, init as initArchive } from './archive.js';
 
 export function init(ctx) {
   initState(ctx);
+  registerSettingsInvalidationHook(invalidateBaskingProbesDiscovery);
   initSystem(ctx);
   initSensors(ctx);
   initBaseline(ctx);

@@ -33,6 +33,12 @@ export function registerDirtySnapshotProvider(key, providerFn) {
   dirtySnapshotProviders[key] = typeof providerFn === 'function' ? providerFn : null;
 }
 
+const settingsInvalidationHooks = new Set();
+
+export function registerSettingsInvalidationHook(hookFn) {
+  if (typeof hookFn === 'function') settingsInvalidationHooks.add(hookFn);
+}
+
 function dep(name) {
   return activeCtx?.deps?.[name];
 }
@@ -280,6 +286,7 @@ export function invalidateSettingsForms(options = {}) {
   call('resetArchive');
   call('resetOverviewReading', { scopeChanged: resetOverviewReading });
   call('resetCameraLiveConfig');
+  settingsInvalidationHooks.forEach(hook => hook());
   appState.settingsFormGeneration += 1;
   appState.currentConfigTerrarium = null;
   appState.currentConfig = null;

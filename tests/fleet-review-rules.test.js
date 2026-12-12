@@ -20,6 +20,28 @@ test('Buzz requires recent complete coverage and counts muted active episodes', 
   expect(rules.projectBuzzEpisodes(snapshot).mutedActiveCount).toBe(1);
 });
 
+test('muted and grouped partial Buzz episodes retain incident ownership', () => {
+  const snapshot = { monitoring: true, coverage: 'partial', mutes: [{ rule: 'mute' }], episodes: [
+    { kind: 'hub', rule: 'mute', recoveredAt: null, retiredAt: null },
+    { kind: 'probe', grouped: true, affected: [{ terrarium: 't', label: 'p' }], recoveredAt: null, retiredAt: null }
+  ] };
+  expect(rules.projectBuzzEpisodes(snapshot)).toMatchObject({ coveredHub: true, mutedActiveCount: 1, items: [] });
+  expect(rules.projectBuzzEpisodes(snapshot).coveredProbes.has('t\0p')).toBe(true);
+});
+
+test('compressed issue keys hash the entire canonical key', () => {
+  const prefix = 'x'.repeat(200);
+  expect(rules.stableIssueKey(prefix, 'a')).not.toBe(rules.stableIssueKey(prefix, 'b'));
+  expect(rules.stableIssueKey(prefix, 'a').length).toBe(121);
+});
+
+test('invalid basking configuration fails climate closed', async () => {
+  const result = await rules.evaluateEnclosureTriage({ terrarium: { id: 't' }, baseline: { baskingProbes: 'bad' }, nowMs: 0 });
+  expect(result.checks.basking).toEqual({ status: 'unavailable', reason: 'basking_config_unavailable' });
+  expect(result.checks.ambient_cohort.reason).toBe('basking_config_unavailable');
+  expect(result.evaluatedDomains).not.toContain('climate');
+});
+
 function evaluate(overrides = {}) {
   return evaluateMetricExcursion({ segments: [{ start_ms: 0, end_ms: 120 * M, value: 29 }],
     phaseIntervals: [{ start_ms: 0, end_ms: 120 * M }], targetMin: 18, targetMax: 26,
@@ -132,20 +154,22 @@ test('basking above maximum is checked without schedule while below fails closed
     baskingProbes: [{ terrarium: 't', label: 'p' }], environment_targets: { temperature_basking: { min_c: 24, max_c: 28 } } } });
   const result = await rules.evaluateEnclosureTriage(input);
   expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ issue_type: 'basking_temperature', direction: 'above', phase: 'all' })]));
-  expect(result.conditionStates['ka04:t:basking_temp:p:above']).toBe('active');
+  expect(result.conditionStates['ka04:t:basking_temp:p:all:above']).toBe('active');
   expect(result.conditionStates['ka04:t:basking_temp:p:below']).toBe('unknown');
 });
 
-test('basking probes are independent, keyed once, and ranked by direction', async () => {
+test('basking probes are independent, split day/night above-max, and ranked by direction', async () => {
   const input = fixture({ labels: ['ambient', 'warm', 'cool'], values: { warm: { temp: 32 }, cool: { temp: 25 } },
     baseline: { baskingProbes: [{ terrarium: 't', label: 'warm' }, { terrarium: 't', label: 'cool' }],
       environment_targets: { temperature_basking: { min_c: 24, max_c: 28 } } } });
   const { items, checks } = await rules.evaluateEnclosureTriage(input);
   const alarms = items.filter(item => item.tier === 2);
-  expect(alarms).toHaveLength(1);
-  expect(alarms[0]).toMatchObject({ issue_key: 'ka04:t:basking_temp:warm:above', source: 'ka04', rank_group: '2a',
+  expect(alarms).toHaveLength(2);
+  expect(alarms.map(a => a.issue_key)).toEqual(['ka04:t:basking_temp:warm:day:above', 'ka04:t:basking_temp:warm:night:above']);
+  expect(alarms[0]).toMatchObject({ issue_key: 'ka04:t:basking_temp:warm:day:above', source: 'ka04', rank_group: '2a', phase: 'day',
     evidence: { warmup_grace_applied: false, schedule_source: 'legacy_main_lights' } });
-  expect(checks['basking_temp:warm:above']).toBeDefined();
+  expect(checks['basking_temp:warm:day:above']).toBeDefined();
+  expect(checks['basking_temp:warm:night:above']).toBeDefined();
   expect(checks['basking_temp:warm:below']).toBeDefined();
   expect(checks.basking_probes).toHaveLength(2);
   expect(checks.schedule.status).toBe('available');
@@ -313,7 +337,8 @@ test.each([
   [{ humidity_day: {}, humidity_night: {} }, true, []],
   [{ humidity_day: { min_pct: 40 }, humidity_night: { max_pct: 60 } }, true, ['humidity_day', 'humidity_night']],
   [{ humidity_day: { min_pct: 40 }, humidity_night: { max_pct: 60 }, humidity: { max_pct: 70 } }, false, ['humidity_day', 'humidity_night']],
-  [{ humidity_day: { min_pct: 40 }, humidity: { max_pct: 70 } }, true, ['humidity_day']]
+  [{ humidity_day: { min_pct: 40 }, humidity: { max_pct: 70 } }, true, ['humidity_day', 'humidity_night']],
+  [{ humidity_day: { min_pct: 40 }, humidity_night: { min_pct: null, max_pct: null }, humidity: { min_pct: 40 } }, true, ['humidity_day']]
 ])('humidity target selection %j schedule %s', async (targets, scheduled, expected) => {
   const input = fixture({ baseline: { environment_targets: targets, ...(scheduled ? {} : { schedules: {} }) } });
   const { checks } = await rules.evaluateEnclosureTriage(input);
@@ -495,7 +520,7 @@ test('reference enclosures are excluded before all live and target checks', asyn
     latestSensors: null, camera: { status: 'missing' },
     baseline: { baskingProbes: [{ terrarium: 'ref', label: 'missing' }] }
   });
-  expect(result).toEqual({ items: [], checks: { enclosure: { status: 'not_measured', reason: 'reference' } }, conditionStates: {} });
+  expect(result).toEqual({ items: [], checks: { enclosure: { status: 'not_measured', reason: 'reference' } }, conditionStates: {}, evaluatedDomains: [], terrariumId: 'ref' });
 });
 
 test.each([

@@ -64,7 +64,13 @@ test('selects valid primary hardware schedules or legacy, never fabricated defau
   expect(hardware.schedule.entries).toEqual([{ startMinutes: 0, endMinutes: 180, durationMinutes: null, timingMode: 'wall_clock_end' }, { startMinutes: 1320, endMinutes: 0, durationMinutes: null, timingMode: 'wall_clock_end' }]);
   expect(resolveEffectivePhotoperiod({ hardware: [card('bad', '10:00'), card('06:00', '10:00')] }, { hardwareCardsEnabled: true }).available).toBe(false);
   expect(resolveEffectivePhotoperiod({ hardware: [card('bad', '10:00', true), card('06:00', '10:00')] }, { hardwareCardsEnabled: true }).available).toBe(false);
-  expect(resolveEffectivePhotoperiod({ hardware: [], schedules: baseline.schedules }, { hardwareCardsEnabled: true }).source).toBe(null);
+  for (const hardware of [[], [{ type: 'fan' }]]) {
+    expect(resolveEffectivePhotoperiod({ hardware, schedules: baseline.schedules }, { hardwareCardsEnabled: true }).source).toBe('legacy_main_lights');
+    expect(resolveEffectivePhotoperiod({ hardware }, { hardwareCardsEnabled: true }))
+      .toMatchObject({ available: false, reason: 'schedule_unavailable', source: null, schedule: null });
+  }
+  expect(resolveEffectivePhotoperiod({ hardware: [card('bad', '10:00', true), card('22:00', '02:00')], schedules: baseline.schedules }, { hardwareCardsEnabled: true }))
+    .toMatchObject({ available: false, reason: 'schedule_unavailable', source: null, schedule: null });
   expect(resolveEffectivePhotoperiod(baseline).source).toBe('legacy_main_lights');
   expect(resolveEffectivePhotoperiod({ hardware: [card('09:00', '09:00')] }, { hardwareCardsEnabled: true })).toMatchObject({ available: false, reason: 'schedule_unavailable', schedule: null });
   expect(resolveEffectivePhotoperiod({ hardware: [card('bad', '09:00')], schedules: baseline.schedules }, { hardwareCardsEnabled: true }))
@@ -93,6 +99,15 @@ test('ambient cohorts exclude basking in named, mean and automatic modes', () =>
   expect(get({ mode: 'named', selectedProbe: { terrarium: 'b', label: 'cool' } }).reason).toBe('invalid_overview_sensor');
   expect(resolveAmbientCohort({ descriptors: [descriptor('cool'), descriptor('cool')] }))
     .toMatchObject({ status: 'available', reason: null, probes: [{ recorded_label: 'cool' }] });
+  const duplicated = [{ ...descriptor('cool'), terrarium: 'a' }, descriptor('other'), { ...descriptor('cool'), terrarium: 'b' }];
+  expect(resolveAmbientCohort({ descriptors: duplicated, rejectUnnamedDuplicateLabels: true })).toMatchObject({
+    status: 'available', probes: [duplicated[1]], excluded: [
+      { terrarium: 'a', label: 'cool', reason: 'ambiguous_probe' },
+      { terrarium: 'b', label: 'cool', reason: 'ambiguous_probe' }
+    ]
+  });
+  expect(resolveAmbientCohort({ descriptors: [duplicated[0], duplicated[2]], rejectUnnamedDuplicateLabels: true }))
+    .toMatchObject({ status: 'unavailable', reason: 'ambiguous_probe', probes: [] });
   for (const [descs, reason] of [
     [[], 'missing_probe'], [[descriptor('cool'), descriptor('cool')], 'ambiguous_probe'],
     [[{ ...descriptor('cool'), role: 'reference' }], 'reference'],
@@ -127,7 +142,10 @@ test('overview excludes basking from temperature and humidity', async () => {
 });
 
 test('basking probes never receive ambient drift or lighting target comparisons', () => {
-  expect(climateDrift({}, 'temp_c', Array(30).fill({}), { available: true }, {}, { isBasking: true })).toEqual([]);
+  const dates = Array.from({ length: 30 }, (_, i) => ({ date: String(i), start: i, end: i + 1 }));
+  const series = { samples: [], subIntervals: [], cadence: {} };
+  expect(climateDrift(series, 'temp_c', dates, { available: true, intervals: [] },
+    { temperature_day: { min_c: 26 } }, { isBasking: true })).toMatchObject([{ target: null }, { target: null }]);
   const result = analyzeBundleForProbe({
     bundle: { signature: 'lights', primary_signature: 'lights', anchor_ms: 0, end_ms: 0,
       occurrences: [{ system: 'lights', action: 'ON', start_ms: 0, end_ms: 0 }] },

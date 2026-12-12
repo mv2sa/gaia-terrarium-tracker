@@ -9,6 +9,9 @@ const crypto = require('crypto');
 const { createFleetReviewRouter } = require('../routes/fleet-review');
 const { createFleetReviewService } = require('../lib/services/fleet-review');
 const { createSensorsService } = require('../lib/services/sensors');
+const { createTimelapseService } = require('../lib/services/timelapse');
+const { cameraFreshness } = require('../lib/camera-freshness');
+const { createFleetReviewStore } = require('../lib/fleet-review-store');
 const { decideApplicationAccess } = require('../lib/application-authorization');
 const { isAuthProtectedPath } = require('../lib/auth-data-protection');
 const { mountFleetReviewRoutes } = require('../lib/route-wiring/fleet-review-routes');
@@ -268,13 +271,15 @@ test('restore fence rejects review writes', async () => {
   expect(response.body.code).toBe('FLEET_REVIEW_RESTORE_ACTIVE');
 });
 
-test('restored mode reads retained history for sensor-bearing enclosures only', async () => {
+test('restored mode reads retained history for cache-only enclosures', async () => {
   const readSensorHistory = jest.fn(async () => null), readSensors = jest.fn(), readCameras = jest.fn();
   const { service } = fixture({ restoredMode: true, readSensorHistory, readSensors, readCameras,
     listTerrariums: () => [{ id: 'with', has_sensors: true }, { id: 'without', has_sensors: false }] });
-  await service.getSnapshot();
-  expect(readSensorHistory).toHaveBeenCalledTimes(1);
+  expect(await service.getSnapshot()).toMatchObject({ read_only: true });
+  expect(readSensorHistory).toHaveBeenCalledTimes(2);
   expect(readSensorHistory.mock.calls[0][0].id).toBe('with');
+  await expect(service.reviewItem({ issue_key: 'x', evidence_fingerprint: 'a'.repeat(64) }, 'Keeper'))
+    .rejects.toMatchObject({ code: 'FLEET_REVIEW_FORBIDDEN' });
   expect(readSensors).not.toHaveBeenCalled();
   expect(readCameras).not.toHaveBeenCalled();
 });
@@ -393,9 +398,10 @@ test('camera ownership rejects ambiguous and missing owners, while preserving th
   expect(findLatestImage).toHaveBeenCalledTimes(1);
   registry = { terrariums: [{ id: 'legacy' }] };
   expect(await ports.readCameras(['legacy'])).toEqual({ legacy: { status: 'missing', mtimeMs: null } });
-  expect(findLatestImage).toHaveBeenLastCalledWith(null, { strict: true });
+  expect(findLatestImage).toHaveBeenLastCalledWith(null, { strict: true, cameraOwners: [{ id: 'legacy', cameraPrefix: null }] });
   registry = { terrariums: [{ id: 'demo-enclosure', camera_prefix: 'actual' }] };
   expect(ports.listTerrariums()[0]).toMatchObject({ id: 'demo-enclosure', has_camera: true });
+  expect(ports.registryVersion()).toContain('demo-enclosure');
   expect(await ports.readCameras(['demo-enclosure'])).toEqual({ 'demo-enclosure': { status: 'missing', mtimeMs: null } });
 });
 
@@ -557,7 +563,7 @@ test('real canonical history paginator receives the full carry-in window', async
       logicalSeriesResolver: { resolveDescriptor: () => ({ series_id: 's1', name: 'Canopy' }) } });
     const { deps } = wiringFixture();
     deps.services.sensorsService = sensorService;
-    deps.registry.getTerrariumPaths = id => ({ terrarium: { id, has_sensors: true } });
+    deps.registry.getTerrariumPaths = id => ({ terrariumId: id, terrarium: { id, has_sensors: true } });
     let ports;
     deps.createFleetReviewService = input => { ports = input; return {}; };
     mountFleetReviewRoutes(deps, () => {});
@@ -568,6 +574,129 @@ test('real canonical history paginator receives the full carry-in window', async
       from: new Date(start).toISOString(), to: new Date(now + 1000).toISOString() }));
     expect(loaded.terrariumHistory.rows).toHaveLength(1);
     expect(loaded.terrariumHistory.rows[0].timestamp).toBe(predecessor);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('production frame lookup honors a real demo-prefixed camera owner', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-camera-'));
+  try {
+    const dir = path.join(root, '2026', '06', '19');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'demo-forest_20260619113000.jpg'), 'frame');
+    const service = createTimelapseService({ fs, path, timelapseDir: root });
+    const result = cameraFreshness({ findLatestImage: service.findLatestImage, fs,
+      cameraPrefix: 'demo-forest', cameraOwners: [{ id: 'demo-forest', cameraPrefix: 'demo-forest' }],
+      now: Date.now(), freshMs: 60000 });
+    expect(result.status).toBe('fresh');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('strict path adapters reject removed and mismatched registry scopes', async () => {
+  const { deps, ports, sensors } = wiringFixture();
+  deps.registry.getTerrariumPaths = () => ({ terrariumId: 'manual' });
+  expect(() => ports.readBaseline('one')).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_SCOPE_CHANGED' }));
+  expect(() => ports.readConfig('one')).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_SCOPE_CHANGED' }));
+  sensors.loadSensorHistoryWindow = jest.fn();
+  await expect(ports.readSensorHistory({ id: 'one' }, { start_ms: 0, end_ms: 1 }, {}))
+    .rejects.toMatchObject({ code: 'FLEET_REVIEW_SCOPE_CHANGED' });
+  deps.registry.loadRegistry.mockReturnValue({ terrariums: [] });
+  expect(() => ports.readConfig('one')).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_SCOPE_CHANGED' }));
+  expect(sensors.loadSensorHistoryWindow).not.toHaveBeenCalled();
+});
+
+test('changed registry scope discards reconciliation and cache publication', async () => {
+  let version = 'before', release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const readSensorHistory = jest.fn(() => new Promise(resolve => { release = resolve; entered(); }));
+  const { service, store } = fixture({ registryVersion: () => version, readSensorHistory });
+  const pending = service.getSnapshot();
+  await started;
+  version = 'after';
+  release(null);
+  const result = await pending;
+  expect(result).toMatchObject({ degraded: true, read_only: true, degraded_reasons: ['scope_changed'] });
+  expect(store.reconcileConditions).not.toHaveBeenCalled();
+  readSensorHistory.mockResolvedValue(null);
+  await service.getSnapshot();
+  expect(readSensorHistory).toHaveBeenCalledTimes(2);
+});
+
+test('scope change from a reader cannot attribute fallback enclosure data', async () => {
+  const { service, store } = fixture({ readBaseline: () => {
+    throw Object.assign(new Error('changed'), { code: 'FLEET_REVIEW_SCOPE_CHANGED' });
+  } });
+  const result = await service.getSnapshot();
+  expect(result.items).toEqual([]);
+  expect(result.degraded_reasons).toContain('scope_changed');
+  expect(store.reconcileConditions).not.toHaveBeenCalled();
+});
+
+test('restored cache-only history contributes climate evaluation', async () => {
+  const now = Date.parse('2026-01-02T20:00:00Z');
+  const probe_series = [{ series_id: 'ambient', recorded_label: 'ambient' }];
+  const rows = Array.from({ length: 97 }, (_, i) => ({
+    timestamp: new Date(now - (96 - i) * 900000).toISOString(),
+    readings: { ambient: { temp_c: 30, humidity_pct: 50 } }
+  }));
+  const { service } = fixture({ restoredMode: true, now: () => now,
+    listTerrariums: () => [{ id: 'one', has_sensors: false }],
+    readBaseline: () => ({ schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
+      environment_targets: { temperature_day: { max_c: 20 } } }),
+    readSensorHistory: async () => ({ probe_series, rows }) });
+  const snapshot = await service.getSnapshot();
+  expect(snapshot.read_only).toBe(true);
+  expect(snapshot.items.some(item => item.tier === 2)).toBe(true);
+});
+
+test('camera recovery reconciles independently of degraded sensor history and tracks recurrence', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-conditions-'));
+  try {
+    let status = 'stale', now = 1700000000000;
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: root, now: () => now });
+    const { service } = fixture({ store, now: () => now,
+      listTerrariums: () => [{ id: 'one', has_camera: true }],
+      readSensorHistory: async () => { throw new Error('offline'); },
+      readCameras: async () => ({ one: { status } }) });
+    const first = (await service.getSnapshot({ fresh: true })).items.find(item => item.issue_type === 'camera_stale');
+    expect(first).toBeDefined();
+    status = 'fresh'; now++;
+    await service.getSnapshot({ fresh: true });
+    expect(store.readState().occurrences[first.issue_key].active).toBe(false);
+    status = 'stale'; now++;
+    const next = (await service.getSnapshot({ fresh: true })).items.find(item => item.issue_type === 'camera_stale');
+    expect(next.occurrence_generation).toBe(2);
+    expect(next.evidence_fingerprint).not.toBe(first.evidence_fingerprint);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('invalidation while a scan is running passes an epoch fence to reconciliation', async () => {
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const { service, store } = fixture({ readSensorHistory: () => new Promise(resolve => { release = resolve; entered(); }) });
+  const pending = service.getSnapshot();
+  await started;
+  service.invalidateCache();
+  release(null);
+  await pending;
+  const options = store.reconcileConditions.mock.calls[0][1];
+  expect(options.currentEpoch()).not.toBe(options.expectedEpoch);
+  expect(options.expectedGeneration).toBe(0);
+});
+
+test('clean domain disappearance clears a review but stale epoch or generation does not', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-fence-'));
+  try {
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: root });
+    store.recordReview({ issueKey: 'missing', evidenceFingerprint: 'a'.repeat(64), actor: 'Keeper',
+      snapshot: {}, occurrenceGeneration: 1, terrariumId: 'one', domain: 'camera', at: 1 });
+    const options = { evaluatedDomainsByTerrarium: { one: ['camera'] }, at: 2,
+      expectedGeneration: store.getGeneration(), expectedEpoch: 0, currentEpoch: () => 1 };
+    expect(store.reconcileConditions({}, options).applied).toBe(false);
+    expect(store.readState().entries.missing.cleared_at).toBeNull();
+    expect(store.reconcileConditions({}, { ...options, expectedEpoch: 1, expectedGeneration: -1 }).applied).toBe(false);
+    expect(store.readState().entries.missing.cleared_at).toBeNull();
+    expect(store.reconcileConditions({}, { ...options, expectedEpoch: 1 }).applied).toBe(true);
+    expect(store.readState().entries.missing.cleared_at).toBe(2);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -692,7 +821,8 @@ test('review persists absent optional evidence fields as empty defaults', async 
   });
   jest.dontMock('../lib/fleet-review-rules');
   const recordReview = jest.fn(input => ({ issue_key: input.issueKey }));
-  const store = { getGeneration: () => 0, readState: () => ({ entries: {} }), recordReview };
+  const store = { getGeneration: () => 0, readState: () => ({ entries: {}, occurrences: {} }),
+    reconcileConditions: () => ({ applied: true, state: { entries: {}, occurrences: {} } }), recordReview };
   const service = factory({ store, listTerrariums: () => [{ id: 'x' }], readBaseline: () => null,
     readConfig: () => null, readSensors: async () => null, readSensorHistory: async () => null,
     readCameras: async () => null });
@@ -745,7 +875,9 @@ test.each([
   const result = await service.getSnapshot();
   expect(result.enclosures[0].sensor_status).toBe('unavailable');
   expect(store.reconcileActiveKeys).not.toHaveBeenCalled();
-  expect(store.readState).toHaveBeenCalled();
+  expect(store.reconcileConditions).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+    evaluatedDomainsByTerrarium: expect.objectContaining({ one: expect.not.arrayContaining(['climate']) })
+  }));
 });
 
 test('cache evicts oldest entries above 32 and expires entries before storing new results', async () => {

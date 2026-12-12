@@ -618,4 +618,164 @@ describe('Fleet Review Queue and Overview inline cue', () => {
       vi.useRealTimers();
     }
   });
+
+  it('aborts in-flight GET and advances serial on review POST and snapshot commit so a late GET never overwrites', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    const initial = makeSnapshot();
+    const afterKa04 = makeSnapshot({
+      counts: { total_active: 2, tier1_active: 2, tier2_active: 0, non_buzz_active: 1 },
+      items: initial.items.slice(0, 2)
+    });
+    const afterSecondKa04 = makeSnapshot({
+      counts: { total_active: 1, tier1_active: 1, tier2_active: 0, non_buzz_active: 0 },
+      items: [initial.items[0]]
+    });
+    const afterBuzz = makeSnapshot({
+      counts: { total_active: 0, tier1_active: 0, tier2_active: 0, non_buzz_active: 0 },
+      items: []
+    });
+
+    fetchMock.mockResolvedValueOnce(jsonReply(initial));
+    await refreshFleetReview(ctx);
+
+    // 1. In-flight GET aborted and superseded by KA-04 review POST
+    let resolveStaleGet;
+    let staleGetSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      staleGetSignal = options?.signal;
+      return new Promise(resolve => { resolveStaleGet = resolve; });
+    });
+    const pendingGet = refreshFleetReview(ctx);
+
+    fetchMock.mockResolvedValueOnce(jsonReply({ ok: true, reviewed: true, snapshot: afterKa04 }));
+    document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
+    expect(staleGetSignal?.aborted).toBe(true);
+
+    await vi.waitFor(() => expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]')).toBeNull());
+    resolveStaleGet(jsonReply(initial));
+    await pendingGet;
+    expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]')).toBeNull();
+
+    // 2. GET started mid-POST is aborted and superseded when KA-04 commits data.snapshot
+    let resolveMidPost;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveMidPost = resolve; }));
+    document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]').click();
+
+    let resolveMidGet;
+    let midGetSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      midGetSignal = options?.signal;
+      return new Promise(resolve => { resolveMidGet = resolve; });
+    });
+    const midGet = refreshFleetReview(ctx);
+
+    resolveMidPost(jsonReply({ ok: true, reviewed: true, snapshot: afterSecondKa04 }));
+    await vi.waitFor(() => expect(document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]')).toBeNull());
+    expect(midGetSignal?.aborted).toBe(true);
+
+    resolveMidGet(jsonReply(initial));
+    await midGet;
+    expect(document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]')).toBeNull();
+
+    // 3. In-flight GET aborted and superseded when Buzz review POST starts
+    let resolveBuzzStaleGet;
+    let buzzStaleSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      buzzStaleSignal = options?.signal;
+      return new Promise(resolve => { resolveBuzzStaleGet = resolve; });
+    });
+    const buzzPendingGet = refreshFleetReview(ctx);
+
+    fetchMock
+      .mockResolvedValueOnce(jsonReply({ ok: true }))
+      .mockResolvedValueOnce(jsonReply(afterBuzz));
+    document.querySelector('[data-fleet-review-action="review-buzz"]').click();
+    expect(buzzStaleSignal?.aborted).toBe(true);
+
+    await vi.waitFor(() => expect(document.getElementById('fleet-review-active').textContent).toContain('No active review items'));
+    resolveBuzzStaleGet(jsonReply(initial));
+    await buzzPendingGet;
+    expect(document.getElementById('fleet-review-active').textContent).toContain('No active review items');
+  });
+
+  it('resets loading and busy on workspace identity mismatch without invalidateFleetReview so controls never wedge', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    const refreshBtn = document.getElementById('btn-fleet-review-refresh');
+
+    // GET workspace mismatch resets loading
+    let resolveGet;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveGet = resolve; }));
+    const pendingGet = refreshFleetReview(ctx);
+    expect(refreshBtn.disabled).toBe(true);
+    ctx.state.auth.userId = 'keeper 2';
+    resolveGet(jsonReply(makeSnapshot()));
+    await pendingGet;
+    expect(refreshBtn.disabled).toBe(false);
+    expect(document.getElementById('fleet-review-error').hidden).toBe(true);
+
+    // KA-04 POST workspace mismatch resets busy
+    let resolveKa04Post;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveKa04Post = resolve; }));
+    document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
+    expect(refreshBtn.disabled).toBe(true);
+    expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').disabled).toBe(true);
+
+    ctx.state.auth.userId = 'keeper 3';
+    resolveKa04Post(jsonReply({ ok: true, snapshot: makeSnapshot() }));
+    await vi.waitFor(() => expect(refreshBtn.disabled).toBe(false));
+    expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').disabled).toBe(false);
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+
+    // Buzz POST workspace mismatch into Demo resets busy while Demo keeps review buttons read-only
+    let resolveBuzzPost;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveBuzzPost = resolve; }));
+    document.querySelector('[data-fleet-review-action="review-buzz"]').click();
+    expect(refreshBtn.disabled).toBe(true);
+    expect(document.querySelector('[data-fleet-review-action="mute-buzz"]').disabled).toBe(true);
+
+    ctx.state.demoModeActive = true;
+    resolveBuzzPost(jsonReply({ ok: true }));
+    await vi.waitFor(() => expect(refreshBtn.disabled).toBe(false));
+    expect(document.querySelector('[data-fleet-review-action="mute-buzz"]').disabled).toBe(false);
+    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+  });
+
+  it('renders history_unavailable, invalid_overview_sensor, basking_config_unavailable, scope_changed, and basking schedule_unavailable overheating note', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
+      degraded: true,
+      degraded_reasons: ['scope_changed'],
+      enclosures: [
+        {
+          terrarium_id: 'moss',
+          enclosure_name: 'Moss Box',
+          checks: {
+            history: { status: 'unavailable', reason: 'history_unavailable' },
+            overview_probe: { status: 'unavailable', reason: 'invalid_overview_sensor' },
+            basking_config: { status: 'unavailable', reason: 'basking_config_unavailable' },
+            photoperiod: { status: 'unavailable', reason: 'schedule_unavailable' },
+            basking: { status: 'unavailable', reason: 'schedule_unavailable' }
+          }
+        }
+      ]
+    })));
+
+    await refreshFleetReview(ctx);
+
+    const coverage = document.getElementById('fleet-review-coverage-body');
+    const text = coverage.textContent;
+    expect(text).toContain('Enclosure registry changed during scan');
+    expect(text).toContain('Sensor history unavailable');
+    expect(text).toContain('Overview sensor setting is invalid');
+    expect(text).toContain('Basking probe configuration could not be verified');
+    expect(text).toContain('Lighting schedule unavailable (basking above-max overheating checks still active)');
+    expect(text).not.toContain('\u2014');
+
+    const parts = coverage.querySelector('.fleet-review-coverage-row .evidence-meta').textContent.split(' · ');
+    expect(parts).toContain('Lighting schedule unavailable');
+    expect(parts).toContain('Lighting schedule unavailable (basking above-max overheating checks still active)');
+  });
 });

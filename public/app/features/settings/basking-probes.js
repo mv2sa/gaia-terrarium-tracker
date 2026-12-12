@@ -1,6 +1,6 @@
 import { appState } from '../../app-state.js';
 import { escapeAttr, escapeHtml } from '../../domain/html-escape.js';
-import { updateSettingsDirtyIndicator } from './state.js';
+import { registerSettingsInvalidationHook, updateSettingsDirtyIndicator } from './state.js';
 
 export const MAX_BASKING_PROBES = 16;
 
@@ -206,9 +206,27 @@ function handleProbeToggle(event) {
   updateSettingsDirtyIndicator();
 }
 
+function currentActiveTerrarium() {
+  return activeCtx?.state?.activeTerrarium || appState.activeTerrarium;
+}
+
+function isDiscoveryCurrent(gen, targetTerrarium) {
+  return gen === discoveryGeneration && targetTerrarium === currentActiveTerrarium();
+}
+
 export function initBaskingProbes(ctx) {
   activeCtx = ctx || activeCtx;
+  registerSettingsInvalidationHook(invalidateBaskingProbesDiscovery);
   return ctx;
+}
+
+export function invalidateBaskingProbesDiscovery() {
+  discoveryGeneration += 1;
+  discoveryController?.abort();
+  discoveryController = null;
+  discoveredProbes = [];
+  discoveryState = 'idle';
+  renderBaskingProbes();
 }
 
 export function resetBaskingProbes() {
@@ -235,7 +253,7 @@ export function bindBaskingProbes(ctx, { signal } = {}) {
   fieldset.addEventListener('change', handleProbeToggle, options);
   fieldset.addEventListener('click', event => {
     if (event.target?.closest?.('[data-basking-probes-retry]')) {
-      void refreshBaskingProbesDiscovery(activeScope || activeCtx?.state?.activeTerrarium || appState.activeTerrarium);
+      void refreshBaskingProbesDiscovery(activeScope || currentActiveTerrarium());
     }
   }, options);
   signal?.addEventListener('abort', () => {
@@ -245,17 +263,25 @@ export function bindBaskingProbes(ctx, { signal } = {}) {
   }, { once: true });
 }
 
-export async function refreshBaskingProbesDiscovery(terrariumId = activeScope || appState.activeTerrarium) {
+export async function refreshBaskingProbesDiscovery(terrariumId = activeScope || currentActiveTerrarium()) {
   const doc = getDoc();
   const fieldset = doc?.getElementById('settings-basking-probes');
-  if (!fieldset || !terrariumId) return;
+  const targetTerrarium = terrariumId;
+  if (!fieldset || !targetTerrarium) return;
 
   discoveryGeneration += 1;
   const gen = discoveryGeneration;
   discoveryController?.abort();
   discoveryController = null;
 
-  if (!enclosureHasSensors(terrariumId)) {
+  if (targetTerrarium !== currentActiveTerrarium()) {
+    discoveredProbes = [];
+    discoveryState = 'idle';
+    renderBaskingProbes();
+    return;
+  }
+
+  if (!enclosureHasSensors(targetTerrarium)) {
     discoveredProbes = [];
     discoveryState = 'no-sensors';
     renderBaskingProbes();
@@ -271,30 +297,35 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
 
   const apiPathForTerrarium = activeCtx?.deps?.apiPathForTerrarium;
   const url = typeof apiPathForTerrarium === 'function'
-    ? apiPathForTerrarium('/api/sensors/latest?format=v2', terrariumId)
-    : `/api/sensors/latest?format=v2&terrarium=${encodeURIComponent(terrariumId)}`;
+    ? apiPathForTerrarium('/api/sensors/latest?format=v2', targetTerrarium)
+    : `/api/sensors/latest?format=v2&terrarium=${encodeURIComponent(targetTerrarium)}`;
 
   try {
     const response = await fetchImpl(url, { signal: controller.signal });
-    if (gen !== discoveryGeneration) return;
+    if (!isDiscoveryCurrent(gen, targetTerrarium)) return;
     if (!response?.ok) throw new Error('Probe discovery unavailable');
     const payload = await response.json();
-    if (gen !== discoveryGeneration) return;
+    if (!isDiscoveryCurrent(gen, targetTerrarium)) return;
     if (payload?.has_sensors === false) {
       discoveredProbes = [];
       discoveryState = 'no-sensors';
     } else {
-      discoveredProbes = extractDiscoveredProbes(payload, terrariumId);
+      discoveredProbes = extractDiscoveredProbes(payload, targetTerrarium);
       discoveryState = 'ready';
     }
     renderBaskingProbes();
   } catch (err) {
-    if (gen !== discoveryGeneration || err?.name === 'AbortError') return;
+    if (!isDiscoveryCurrent(gen, targetTerrarium) || err?.name === 'AbortError') return;
     discoveryState = 'error';
     renderBaskingProbes();
   } finally {
     if (discoveryController === controller) {
       discoveryController = null;
+    }
+    if (gen === discoveryGeneration && targetTerrarium !== currentActiveTerrarium()) {
+      discoveredProbes = [];
+      discoveryState = 'idle';
+      renderBaskingProbes();
     }
   }
 }
@@ -303,11 +334,7 @@ export function populateBaskingProbes(baselineData = {}, terrariumId = appState.
   const scopeId = terrariumId || appState.activeTerrarium || '';
   const scopeChanged = scopeId !== activeScope;
   if (scopeChanged) {
-    discoveryGeneration += 1;
-    discoveryController?.abort();
-    discoveryController = null;
-    discoveredProbes = [];
-    discoveryState = 'idle';
+    invalidateBaskingProbesDiscovery();
   }
   activeScope = scopeId;
   hydrated = true;

@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 test('atomic private state and reconciliation', () => {
-  expect(store.readState()).toEqual({ version: 1, entries: {} });
+  expect(store.readState()).toEqual({ version: 1, entries: {}, occurrences: {} });
   store.recordReview({ issueKey: 'a', evidenceFingerprint: 'abc', actor: 'keeper', snapshot: {} });
   expect(fs.statSync(path.join(dir, 'auth', STATE_FILENAME)).mode & 0o777).toBe(0o600);
   store.reconcileActiveKeys(new Set(), 20);
@@ -99,5 +99,38 @@ test('condition reconciliation fences stale snapshots and increments recurrence 
   expect(store.reconcileConditions({ a: 'resolved' }, { expectedGeneration: generation - 1 }).applied).toBe(false);
   expect(store.reconcileConditions({ a: 'unknown' }, { expectedGeneration: generation }).state.entries.a.cleared_at).toBeNull();
   expect(store.reconcileConditions({ a: 'resolved' }, { expectedGeneration: generation, at: 20 }).state.entries.a.cleared_at).toBe(20);
+  store.reconcileConditions({ a: 'active' });
   expect(store.recordReview(review).occurrence_generation).toBe(2);
+});
+
+test('unreviewed occurrences recur and disappeared reviewed conditions clear only in evaluated domains', () => {
+  const metadata = { terrarium_id: 't', domain: 'climate' };
+  store.reconcileConditions({ a: 'active' }, { metaByKey: { a: metadata }, at: 1 });
+  store.reconcileConditions({}, { evaluatedDomainsByTerrarium: { t: ['camera'] }, at: 2 });
+  expect(store.readState().occurrences.a.active).toBe(true);
+  store.reconcileConditions({}, { evaluatedDomainsByTerrarium: { t: ['climate'] }, at: 3 });
+  store.reconcileConditions({ a: 'active' }, { at: 4 });
+  expect(store.recordReview({ issueKey: 'a', evidenceFingerprint: 'x', actor: 'k', snapshot: {}, ...metadata }).occurrence_generation).toBe(2);
+  store.reconcileConditions({}, { evaluatedDomainsByTerrarium: { t: ['climate'] }, at: 5 });
+  expect(store.readState().entries.a.cleared_at).toBe(5);
+});
+
+test('epoch and generation fences reject stale writes', () => {
+  expect(store.reconcileConditions({ a: 'active' }, { expectedEpoch: 1, currentEpoch: () => 2 }).applied).toBe(false);
+  expect(store.reconcileConditions({ a: 'active' }, { expectedGeneration: 1 }).applied).toBe(false);
+  expect(store.readState().occurrences).toEqual({});
+});
+
+test('occurrences prune above 1000, reject malformed state, and update metadata', () => {
+  store.reconcileConditions({ a: 'active' }, { at: 1 });
+  store.reconcileConditions({ a: 'active' }, { metaByKey: { a: { terrarium_id: 't1', domain: 'camera' } }, at: 2 });
+  expect(store.readState().occurrences.a).toMatchObject({ terrarium_id: 't1', domain: 'camera' });
+  const filename = path.join(dir, 'auth', STATE_FILENAME);
+  const occurrences = {};
+  for (let i = 0; i < 1002; i++) occurrences[`k${i}`] = { active: i > 1, generation: 1, updated_at: i, terrarium_id: 't', domain: 'climate' };
+  fs.writeFileSync(filename, JSON.stringify({ version: 1, entries: {}, occurrences }));
+  store.reconcileConditions({ a: 'active' }, { at: 10 });
+  expect(Object.keys(store.readState().occurrences)).toHaveLength(1000);
+  fs.writeFileSync(filename, JSON.stringify({ version: 1, entries: {}, occurrences: [] }));
+  expect(() => store.readState()).toThrow(/unavailable/i);
 });

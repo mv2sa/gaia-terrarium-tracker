@@ -21,6 +21,19 @@ function isCurrent(model, snapEpoch, snapIdentity) {
     && workspaceIdentity(model.ctx) === snapIdentity;
 }
 
+function isWorkspaceMismatch(model, snapEpoch, snapIdentity) {
+  return !model.disposed
+    && model.epoch === snapEpoch
+    && workspaceIdentity(model.ctx) !== snapIdentity;
+}
+
+function cancelInFlightGet(model) {
+  model.serial += 1;
+  model.controller?.abort();
+  model.controller = null;
+  model.loading = false;
+}
+
 function isOverviewVisible(doc) {
   const pane = doc?.getElementById?.('tab-overview');
   return Boolean(pane && pane.classList.contains('active') && !pane.hidden);
@@ -180,6 +193,11 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
       if (model.controller === controller) model.controller = null;
       model.loading = false;
       renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && serial === model.serial) {
+      if (model.controller === controller) model.controller = null;
+      model.loading = false;
+      if (!model.postController) model.busy = false;
+      renderFleetReviewQueue(model);
     }
   }
 }
@@ -191,6 +209,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
 
   const snapEpoch = model.epoch;
   const snapIdentity = workspaceIdentity(model.ctx);
+  cancelInFlightGet(model);
   model.postController?.abort();
   const postController = new AbortController();
   model.postController = postController;
@@ -227,6 +246,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       model.feedback = 'Item marked reviewed.';
       model.feedbackTone = '';
       if (data?.snapshot && typeof data.snapshot === 'object') {
+        cancelInFlightGet(model);
         model.snapshot = data.snapshot;
         model.error = '';
         model.lastFetchedAt = Date.now();
@@ -242,6 +262,11 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
     if (isCurrent(model, snapEpoch, snapIdentity)) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
+      renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && model.postController === postController) {
+      model.postController = null;
+      model.busy = false;
+      if (!model.controller) model.loading = false;
       renderFleetReviewQueue(model);
     }
   }
@@ -263,6 +288,7 @@ async function reviewBuzzItem(model, episodeId, revision) {
 
   const snapEpoch = model.epoch;
   const snapIdentity = workspaceIdentity(model.ctx);
+  cancelInFlightGet(model);
   model.postController?.abort();
   const postController = new AbortController();
   model.postController = postController;
@@ -308,6 +334,11 @@ async function reviewBuzzItem(model, episodeId, revision) {
     if (isCurrent(model, snapEpoch, snapIdentity)) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
+      renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && model.postController === postController) {
+      model.postController = null;
+      model.busy = false;
+      if (!model.controller) model.loading = false;
       renderFleetReviewQueue(model);
     }
   }
