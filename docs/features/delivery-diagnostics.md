@@ -83,9 +83,11 @@ evidence, full snapshot creation or stages. This preserves normal hook reuse wit
 bypass, a new receipt field or permission to run heavy tests on tmpfs or unqualified storage.
 
 An interrupted verification grants no acceptance but preserves the previous receipt bytes. The next
-caller must perform full fresh verification. Detected drift revokes acceptance. Forced replacement or
-a reuse miss durably enters revocation before deleting acceptance or preparing a new execution;
-failure/interruption cannot restore an old receipt after that transition.
+caller must perform full fresh verification. On receipt drift, revocation occurs when a new execution
+is prepared, after admission and scratch readiness succeed and before snapshot creation or stage
+execution. Refusal before that transition preserves the prior receipt bytes, which match only their
+own exact candidate identity. Drift during a run, `--force`, and `CANDIDATE_SOURCE_DRIFT` still
+revoke immediately. Failure or interruption cannot restore an old receipt after revocation.
 
 Versioned lock role, phase, owner identity and admitted consumer evidence distinguish verification
 from execution. Known verification-only owners may be reclaimed only after confirmed termination.

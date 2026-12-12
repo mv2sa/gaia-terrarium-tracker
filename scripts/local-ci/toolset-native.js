@@ -27,28 +27,71 @@ const NONHOST_PREBUILDS = Object.freeze([
 const BARE_PAYLOADS = BARE_PACKAGES.flatMap(pkg => NONHOST_PREBUILDS.map(target => ({
   ...pkg, ...target, type: 3, relative: `${pkg.name}/prebuilds/${target.platform}/${pkg.name}.bare`
 })));
-// Reviewed installed alternatives: glibc runtime must choose GNU siblings. No wildcard ABI
-// exclusion: a package version, file, lock identity or selector change requires review.
-const MUSL_PAYLOADS = [
-  ['@rolldown/binding-linux-x64-musl', '1.4.0', 'rolldown-binding', 'rolldown/dist/shared/binding-jZXWiIwW.mjs', 'b23e32216dc930d3883add6bddf8b928be4523eec5d61d41e89ab9ee951a817b', 'sha512-7vfFdVAExGFf2Kh9RDJKtID/M/p/BDohXjWXHonANmFu+cPgYqpTFjsm7KgBkKnBo1LYcz4yTn1QISl+W9GGzw=='],
-  ['lightningcss-linux-x64-musl', '1.33.0', 'lightningcss', 'lightningcss/node/index.js', '8b7f10ff14d65a382bd7041a747df4a0d4b7c4e22b2842bcaca2588cd86bb045', 'sha512-RYiYbkokw0trfKqqzfF55lginwEPrD3OJDfTuJzFs1MK6iFnDenaz1fqLLtX4ITG3OktJQXOeTaw1awrBAlZPw=='],
-  ['@unrs/resolver-binding-linux-x64-musl', '1.13.0', 'resolver', 'unrs-resolver/index.js', '4a9eb35408b36618b83c2ce81429d6012789ae8977666bac05b7eb18f72c2708', 'sha512-TOh1fqOjyq1OPoht3BDLd7Y+HeMJRwd5g2VNmCQclknEbjp4py5GFRmT4L/rOybF5Af8q0LT9zHs2WGkwlqtrw=='],
-  ['@parcel/watcher-linux-x64-musl', '2.6.0', 'watcher.node', '@parcel/watcher/index.js', 'b341c2e73dbccb7ee08463534b7ebca32bb928ec5ea907b937e0d82501c03c73', 'sha512-tkBYKt7YQrjIJWYDnto2YgO8MRkjlMTSNoRHzsXinBqbLdeOM3L32wPZJvIZxqaLMfSlS/4sUjH/6STVP/XDLw==', '', 'linux-x64-glibc'],
-  ['@oxc-parser/binding-linux-x64-musl', '0.152.0', 'parser', 'oxc-parser/src-js/bindings.js', '79b5a3bc982a2264fca8837ae7797135bfc9db80a989f58ce50f05062fdf076b', 'sha512-LcMp6BvrBnewSfdkLHoSqidhoAq4syKOTBV5TYHWd+2VnGkfD/nPRRVIzTBt/Lkbt7pfOFDGtkiTntFS0p6sQQ==', '@sentry/bundler-plugins/node_modules/'],
-  ['@oxc-parser/binding-linux-x64-musl', '0.161.0', 'parser', 'oxc-parser/src-js/bindings.js', 'b040e17b12fc6fca70e798976c4f47aa45d11afc3dce29d58f8c6034d58cc7f3', 'sha512-dD+mCEBAeD9CledlhuO1Sbrh7l/0CAt/qH+ZMZY7ASTV/K7wkuUm+U5bRmiZcV3VqRD51uDkDvI7BVdims7EqQ=='],
-  ['@oxc-resolver/binding-linux-x64-musl', '11.25.0', 'resolver', 'oxc-resolver/index.js', '26521615efaa295ff1b62875786f237ba4318e8a4d9c6e4ba9be5ad781d211a2', 'sha512-Ha2tO9HomMSUiq/aJtbnrJt+9hpaT3fP7J33wrCkmqGQBYWLv+2TdT5Z6M29uAmfndaH7QDkZ4pJprVBxr+vng=='],
-  ['@resvg/resvg-js-linux-x64-musl', '2.6.2', 'resvgjs', '@resvg/resvg-js/js-binding.js', 'd5fbe3b7450d1e393ea9856e86e16465d25be8743cae7db03e2f3249aed61e56', 'sha512-UOf83vqTzoYQO9SZ0fPl2ZIFtNIz/Rr/y+7X8XRX1ZnBYsQ/tTb+cj9TE+KHOdmlTFBxhYzVkP2lRByCzqi4jQ==']
-].map(([name, version, binary, selector, selectorHash, integrity, prefix = '', glibcSuffix = 'linux-x64-gnu']) => {
+const MUSL_PINS_REL = 'scripts/local-ci/toolset-native-musl-pins.json';
+const PIN_KEYS = ['name', 'version', 'binary', 'selector', 'selectorHash', 'integrity', 'prefix', 'glibcSuffix'];
+
+function safeRelative(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9@._/-]+$/.test(value) &&
+    !value.startsWith('/') && !value.includes('..');
+}
+
+function normalizeMuslPin(entry) {
+  const invalid = () => { throw new Error('Invalid musl pin entry'); };
+  if (!entry || Object.getPrototypeOf(entry) !== Object.prototype ||
+      Object.keys(entry).some(key => !PIN_KEYS.includes(key)) ||
+      PIN_KEYS.slice(0, 6).some(key => !Object.hasOwn(entry, key))) invalid();
+  const { name, version, binary, selector, selectorHash, integrity, prefix = '', glibcSuffix = 'linux-x64-gnu' } = entry;
+  if (typeof name !== 'string' || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+linux-x64-musl$/.test(name) || name.includes('..') ||
+      typeof version !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version) ||
+      typeof binary !== 'string' || !/^[A-Za-z0-9._-]+$/.test(binary) || binary.includes('..') ||
+      !safeRelative(selector) || typeof selectorHash !== 'string' || !/^[a-f0-9]{64}$/.test(selectorHash) ||
+      typeof integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]+=*$/.test(integrity) ||
+      !(prefix === '' || (safeRelative(prefix) && prefix.endsWith('/node_modules/'))) ||
+      !['linux-x64-gnu', 'linux-x64-glibc'].includes(glibcSuffix)) invalid();
   const main = binary.endsWith('.node') ? binary : `${binary}.linux-x64-musl.node`;
-  return {
-    name, version, prefix, glibcSuffix,
-    relative: `${prefix}${name}/${main}`,
-    lockKey: `node_modules/${prefix}${name}`,
-    manifestRelative: `${prefix}${name}/package.json`,
-    selectorRelative: `${prefix}${selector}`,
-    binary: main, selector, selectorHash, integrity
-  };
-});
+  return { name, version, prefix, glibcSuffix, relative: `${prefix}${name}/${main}`,
+    lockKey: `node_modules/${prefix}${name}`, manifestRelative: `${prefix}${name}/package.json`,
+    selectorRelative: `${prefix}${selector}`, binary: main, selector, selectorHash, integrity };
+}
+
+function parseMuslPinsFile(file, io = fs) {
+  if (!path.isAbsolute(file) || io.realpathSync(file) !== file) throw new Error('Unsafe musl pins path');
+  const before = io.lstatSync(file);
+  if (!before.isFile() || before.isSymbolicLink() || before.uid !== process.getuid() || (before.mode & 0o022) ||
+      before.size <= 0 || before.size > 65536) {
+    throw new Error('Unsafe musl pins file');
+  }
+  const matches = stat => stat.isFile() && stat.dev === before.dev && stat.ino === before.ino &&
+    stat.uid === before.uid && stat.mode === before.mode && stat.size === before.size &&
+    stat.mtimeMs === before.mtimeMs && stat.ctimeMs === before.ctimeMs && stat.size > 0 && stat.size <= 65536;
+  const fd = io.openSync(file, io.constants.O_RDONLY | io.constants.O_NOFOLLOW);
+  let raw;
+  try {
+    const opened = io.fstatSync(fd);
+    if (!matches(opened)) throw new Error('Unsafe musl pins file');
+    const buffer = Buffer.alloc(opened.size + 1);
+    let length = 0, count;
+    while (length < buffer.length && (count = io.readSync(fd, buffer, length, buffer.length - length, null))) length += count;
+    if (length !== opened.size || !matches(io.fstatSync(fd))) throw new Error('Unsafe musl pins file');
+    raw = buffer.subarray(0, length);
+  } finally { io.closeSync(fd); }
+  const data = JSON.parse(raw.toString('utf8'));
+  if (!data || Object.getPrototypeOf(data) !== Object.prototype || Object.keys(data).sort().join(',') !== 'payloads,version' ||
+      data.version !== 1 || !Array.isArray(data.payloads) || !data.payloads.length || data.payloads.length > 64) {
+    throw new Error('Invalid musl pins schema');
+  }
+  const payloads = data.payloads.map(normalizeMuslPin);
+  if (new Set(payloads.map(item => item.relative)).size !== payloads.length) throw new Error('Duplicate musl pin');
+  return { payloads, sha256: crypto.createHash('sha256').update(raw).digest('hex') };
+}
+
+function loadMuslPins({ cwd, io = fs } = {}) {
+  const fallback = path.join(__dirname, 'toolset-native-musl-pins.json');
+  if (!cwd) return parseMuslPinsFile(fallback, io);
+  const candidate = path.join(cwd, MUSL_PINS_REL);
+  return parseMuslPinsFile(io.existsSync(candidate) || io.existsSync(path.join(cwd, 'scripts/local-ci/toolset-native.js'))
+    ? candidate : fallback, io);
+}
 
 function muslOwnership(file, declaration, io, glibc) {
   if (!glibc) throw new Error('Musl alternative requires verified controlled glibc runtime');
@@ -103,12 +146,13 @@ function elfIdentity(file, io = fs) {
   } finally { io.closeSync(fd); }
 }
 
-function classifyNativeSeeds(seeds, { fsImpl: io = fs, platform = process.platform, arch = process.arch, glibc = false } = {}) {
+function classifyNativeSeeds(seeds, { fsImpl: io = fs, platform = process.platform, arch = process.arch, glibc = false, muslPayloads, cwd } = {}) {
   if (platform !== 'linux' || arch !== 'x64') throw new Error('Native classification requires controlled Linux x64');
+  const activeMuslPayloads = Array.isArray(muslPayloads) ? muslPayloads : loadMuslPins({ cwd, io }).payloads;
   const runtimeSeeds = [], payloads = [];
   for (const file of seeds) {
     const identity = elfIdentity(file, io);
-    const musl = MUSL_PAYLOADS.find(item => file.endsWith(`/node_modules/${item.relative}`));
+    const musl = activeMuslPayloads.find(item => file.endsWith(`/node_modules/${item.relative}`));
     if (musl) {
       if (identity.elfClass !== 2 || identity.machine !== 62 || identity.type !== 3) throw new Error('Musl payload ELF declaration mismatch');
       payloads.push(muslOwnership(file, musl, io, glibc));
@@ -279,4 +323,4 @@ function nativeClosure({ seeds, payloads = [], allowedRoots, fsImpl: io = fs, ru
   return [...files].sort().map((file, index) => ({ id: `native-${index}`, kind: 'file', path: file }));
 }
 
-module.exports = { nativeSeeds, nativeClosure, parseDynamic, classifyNativeSeeds };
+module.exports = { nativeSeeds, nativeClosure, parseDynamic, classifyNativeSeeds, loadMuslPins, parseMuslPinsFile, MUSL_PINS_REL };

@@ -85,6 +85,43 @@ test('coordinator parity compares all files and reports missing or changed files
     'scripts/local-ci/input-fingerprint.js', '.github/local-merge-policy.json']) expect(q.COORDINATOR_FILES).toContain(rel);
 });
 
+test('coordinator parity validates independent musl data without requiring matching pins', () => {
+  const a = path.join(dir, 'a'), b = path.join(dir, 'b');
+  const native = 'scripts/local-ci/toolset-native.js', pins = 'scripts/local-ci/toolset-native-musl-pins.json';
+  const roots = ['scripts/local-ci/full-gate.js', 'scripts/local-ci/snapshot-runner.js',
+    'scripts/local-ci/toolset-prepare.js', 'scripts/local-ci/gate-status.js', native, '.github/local-merge-policy.json'];
+  const original = fs.readFileSync(path.resolve(__dirname, '..', pins), 'utf8');
+  for (const root of [a, b]) {
+    for (const rel of roots) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), rel.endsWith('full-gate.js') ? "require('./toolset-native')" : 'same');
+    }
+    fs.writeFileSync(path.join(root, pins), original, { mode: 0o644 });
+    fs.chmodSync(path.join(root, pins), 0o644);
+  }
+  expect(q.COORDINATOR_FILES).toContain(native);
+  expect(q.COORDINATOR_FILES).not.toContain(pins);
+  const check = () => q.checkCoordinatorParity({ serviceCheckout: a, checkout: b });
+  const target = path.join(b, pins), changed = JSON.parse(original);
+  changed.payloads[0].version = '9.9.9';
+  fs.writeFileSync(target, JSON.stringify(changed));
+  expect(check()).toEqual({ ok: true, mismatched: [] });
+  fs.unlinkSync(target);
+  expect(check()).toEqual({ ok: false, mismatched: [pins] });
+  fs.symlinkSync(path.join(a, pins), target);
+  expect(check()).toEqual({ ok: false, mismatched: [pins] });
+  fs.unlinkSync(target);
+  for (const invalid of ['{', '{}']) {
+    fs.writeFileSync(target, invalid, { mode: 0o644 }); fs.chmodSync(target, 0o644);
+    expect(check()).toEqual({ ok: false, mismatched: [pins] });
+  }
+  fs.writeFileSync(target, original); fs.chmodSync(target, 0o664);
+  expect(check()).toEqual({ ok: false, mismatched: [pins] });
+  fs.chmodSync(target, 0o644);
+  fs.writeFileSync(path.join(b, native), 'different');
+  expect(check()).toEqual({ ok: false, mismatched: [native] });
+});
+
 test('checkout validates permissions and common scope', () => {
   fs.chmodSync(dir, 0o755);
   expect(q.checkCheckout({ checkout: dir, commonDir: '/common', resolveCommonDir: () => '/common' })).toBe(dir);

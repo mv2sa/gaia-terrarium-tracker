@@ -1,10 +1,47 @@
 'use strict';
 
 const path = require('path');
+const fs = require('fs');
 const { spawnSync } = require('child_process');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 
 const repositoryRoot = path.resolve(__dirname, '..');
+
+test('snapshot runner places lane temporary directories under external private TMPDIR', () => {
+  const fixture = snapshotFixtureDirectory();
+  const root = fixture.directory, cwd = path.join(root, 'checkout'), scripts = path.join(cwd, 'scripts/local-ci');
+  const external = path.join(root, 'runtime/tmp'), output = path.join(root, 'lanes.json');
+  try {
+    fs.mkdirSync(scripts, { recursive: true });
+    fs.mkdirSync(external, { recursive: true, mode: 0o700 });
+    fs.copyFileSync(require.resolve('../scripts/local-ci/snapshot-runner'), path.join(scripts, 'snapshot-runner.js'));
+    const modules = {
+      'command-manifest': "exports.STAGE_ORDER=[];exports.ALL_STAGE_COMMANDS=[{id:'one'}];exports.commandIdentity=c=>c.id;",
+      'lane-runner': `const fs=require('fs'),path=require('path');
+        exports.laneTmpDir=(root,lane)=>path.join(root,lane);
+        exports.runLanes=async ({envFor})=>{const dirs=['a','b'].map(lane=>envFor({id:'one'},'node',lane).TMPDIR);
+        fs.writeFileSync(${JSON.stringify(output)},JSON.stringify(dirs));return {results:[],wallTimeMs:0};};`,
+      'scratch-env': `exports.prepareScratch=()=>{};exports.cleanVisionBasetemp=()=>{};
+        exports.buildCommandEnv=()=>({});exports.tmpScratchDir=({root})=>require('path').join(root,'.local-ci-tmp/tmp');`,
+      preflight: 'exports.runTier1Checks=()=>({ok:true});',
+      'gate-evidence': 'exports.browserEvidenceCapture=()=>()=>{};'
+    };
+    for (const [name, source] of Object.entries(modules)) fs.writeFileSync(path.join(scripts, `${name}.js`), source);
+    const binding = path.join(root, 'python-source.json');
+    fs.writeFileSync(binding, JSON.stringify({ version: 1, root: cwd }));
+    const child = spawnSync(process.execPath, ['-e', "require('./scripts/local-ci/snapshot-runner').execute('run').catch(()=>process.exit(1))"], {
+      cwd, env: { PATH: '/usr/bin:/bin', HOME: root, TMPDIR: external, EX02_PYTHON_SNAPSHOT: binding }, encoding: 'utf8'
+    });
+    expect(child.status).toBe(0);
+    const dirs = JSON.parse(fs.readFileSync(output, 'utf8'));
+    expect(dirs).toEqual([path.join(external, 'a'), path.join(external, 'b')]);
+    for (const dir of dirs) {
+      expect(dir.startsWith(cwd + path.sep)).toBe(false);
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+    }
+    expect(fs.existsSync(path.join(cwd, '.local-ci-tmp/tmp'))).toBe(false);
+  } finally { fixture.cleanup(); }
+});
 const fixtureScript = String.raw`
 'use strict';
 const fs = require('fs');

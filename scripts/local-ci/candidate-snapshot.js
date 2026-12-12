@@ -14,8 +14,12 @@ function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), cand
   // npm prepends ancestor .bin directories. Never nest beneath the origin or
   // any installed dependencies, even when that nested directory is ignored.
   if (!path.isAbsolute(parent) || io.realpathSync(parent) !== parent || !io.lstatSync(parent).isDirectory() ||
-      parent.split(path.sep).includes('.slim') || parent === cwd || parent.startsWith(cwd + path.sep)) {
+      parent.split(path.sep).includes('.slim')) {
     throw new Error('Unsafe candidate scratch root.');
+  }
+  if (parent === cwd || parent.startsWith(cwd + path.sep)) {
+    throw new Error('Unsafe candidate scratch root: scratch parent must be outside the checkout' +
+      (parent === os.tmpdir() ? ' (inherited TMPDIR is checkout-local; pass --scratch-parent with an external directory).' : '.'));
   }
   if (candidate?.dependencyRoot) {
     const toolRoot = path.dirname(path.dirname(candidate.dependencyRoot));
@@ -24,10 +28,13 @@ function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), cand
   let ancestor = parent;
   while (true) {
     const stat = io.lstatSync(ancestor);
-    if ((stat.mode & 0o022) && !(stat.mode & 0o1000)) throw new Error('Snapshot parent ancestry must not be writable by other users without the sticky bit.');
+    if ((stat.mode & 0o022) && !(stat.mode & 0o1000)) {
+      const octalMode = (stat.mode & 0o7777).toString(8).padStart(4, '0');
+      throw new Error(`Snapshot parent ancestry must not be writable by other users without the sticky bit (offending ancestor: ${ancestor}, mode ${octalMode}).`);
+    }
     try {
       io.lstatSync(path.join(ancestor, 'node_modules'));
-      throw new Error('Snapshot ancestor contains installed dependencies.');
+      throw new Error(`Snapshot ancestor contains installed dependencies (${path.join(ancestor, 'node_modules')}).`);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const next = path.dirname(ancestor); if (next === ancestor) break; ancestor = next;
   }

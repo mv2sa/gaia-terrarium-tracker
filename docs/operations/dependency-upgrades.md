@@ -40,7 +40,7 @@ or capacity-one CI queue contracts.
    New `knip` versions can flag previously undetected unused exports; resolve them cleanly in code
    or tests (avoiding unnecessary edits to BW-C20 frozen auth sources) and never add baseline entries.
 
-## 3. Audit native payloads (`scripts/local-ci/toolset-native.js`)
+## 3. Audit native payloads
 
 When `package-lock.json` changes any optional native binding (`linux-x64-musl` alternatives for
 `rolldown`, `lightningcss`, `unrs-resolver`, `@parcel/watcher`, `oxc-parser`, `oxc-resolver`,
@@ -50,7 +50,9 @@ When `package-lock.json` changes any optional native binding (`linux-x64-musl` a
    resolves the GNU sibling rather than the musl binary.
 2. Update the exact `(name, version, binary, selector, selectorHash, integrity)` entry (plus
    optional `prefix` for nested installs and `glibcSuffix` for `linux-x64-glibc` siblings) in
-   `scripts/local-ci/toolset-native.js` and keep `docs/agent/validation-evidence.md` in sync.
+   `scripts/local-ci/toolset-native-musl-pins.json` and keep `docs/agent/validation-evidence.md`
+   in sync. `toolset-native.js` validates and hashes this data-only manifest. Bare prebuild
+   declarations remain in the JavaScript coordinator code.
 3. Verify every ELF seed in `node_modules/` classifies cleanly and run the focused toolset tests:
 
    ```sh
@@ -111,9 +113,9 @@ Any edit to `package.json` changes `careContractDigest` for selections `v7`, `v8
 
    Supply `--shellcheck` and `--hadolint` only when those trusted system binaries are absent.
 3. **Coordinator parity check (`scripts/local-ci/toolset-native.js`):**
-   - `toolset-native.js` is inside `COORDINATOR_FILES`. A branch that updates musl pins will fail
-     fast on live queue `submit` with `GAIA_QUEUE_COORDINATOR_SKEW` because the dedicated
-     `serviceCheckout` still holds pre-merge `master`.
+   - Musl-pin-only changes to `toolset-native-musl-pins.json` do not trigger
+     `GAIA_QUEUE_COORDINATOR_SKEW`; both manifests must independently validate. Coordinator
+     JavaScript, including `toolset-native.js`, still requires byte parity.
    - For branches that change coordinator files, confirm the live queue is completely idle
      (`active: null`, zero queued items, `admission.status === 'clear'`) and run direct native
      validation against a private disk-backed scratch directory (which acquires the same host-wide

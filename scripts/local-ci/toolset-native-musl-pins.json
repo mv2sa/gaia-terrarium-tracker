@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "payloads": [
+    {
+      "name": "@rolldown/binding-linux-x64-musl",
+      "version": "1.4.0",
+      "binary": "rolldown-binding",
+      "selector": "rolldown/dist/shared/binding-jZXWiIwW.mjs",
+      "selectorHash": "b23e32216dc930d3883add6bddf8b928be4523eec5d61d41e89ab9ee951a817b",
+      "integrity": "sha512-7vfFdVAExGFf2Kh9RDJKtID/M/p/BDohXjWXHonANmFu+cPgYqpTFjsm7KgBkKnBo1LYcz4yTn1QISl+W9GGzw=="
+    },
+    {
+      "name": "lightningcss-linux-x64-musl",
+      "version": "1.33.0",
+      "binary": "lightningcss",
+      "selector": "lightningcss/node/index.js",
+      "selectorHash": "8b7f10ff14d65a382bd7041a747df4a0d4b7c4e22b2842bcaca2588cd86bb045",
+      "integrity": "sha512-RYiYbkokw0trfKqqzfF55lginwEPrD3OJDfTuJzFs1MK6iFnDenaz1fqLLtX4ITG3OktJQXOeTaw1awrBAlZPw=="
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-x64-musl",
+      "version": "1.13.0",
+      "binary": "resolver",
+      "selector": "unrs-resolver/index.js",
+      "selectorHash": "4a9eb35408b36618b83c2ce81429d6012789ae8977666bac05b7eb18f72c2708",
+      "integrity": "sha512-TOh1fqOjyq1OPoht3BDLd7Y+HeMJRwd5g2VNmCQclknEbjp4py5GFRmT4L/rOybF5Af8q0LT9zHs2WGkwlqtrw=="
+    },
+    {
+      "name": "@parcel/watcher-linux-x64-musl",
+      "version": "2.6.0",
+      "binary": "watcher.node",
+      "selector": "@parcel/watcher/index.js",
+      "selectorHash": "b341c2e73dbccb7ee08463534b7ebca32bb928ec5ea907b937e0d82501c03c73",
+      "integrity": "sha512-tkBYKt7YQrjIJWYDnto2YgO8MRkjlMTSNoRHzsXinBqbLdeOM3L32wPZJvIZxqaLMfSlS/4sUjH/6STVP/XDLw==",
+      "glibcSuffix": "linux-x64-glibc"
+    },
+    {
+      "name": "@oxc-parser/binding-linux-x64-musl",
+      "version": "0.152.0",
+      "binary": "parser",
+      "selector": "oxc-parser/src-js/bindings.js",
+      "selectorHash": "79b5a3bc982a2264fca8837ae7797135bfc9db80a989f58ce50f05062fdf076b",
+      "integrity": "sha512-LcMp6BvrBnewSfdkLHoSqidhoAq4syKOTBV5TYHWd+2VnGkfD/nPRRVIzTBt/Lkbt7pfOFDGtkiTntFS0p6sQQ==",
+      "prefix": "@sentry/bundler-plugins/node_modules/"
+    },
+    {
+      "name": "@oxc-parser/binding-linux-x64-musl",
+      "version": "0.161.0",
+      "binary": "parser",
+      "selector": "oxc-parser/src-js/bindings.js",
+      "selectorHash": "b040e17b12fc6fca70e798976c4f47aa45d11afc3dce29d58f8c6034d58cc7f3",
+      "integrity": "sha512-dD+mCEBAeD9CledlhuO1Sbrh7l/0CAt/qH+ZMZY7ASTV/K7wkuUm+U5bRmiZcV3VqRD51uDkDvI7BVdims7EqQ=="
+    },
+    {
+      "name": "@oxc-resolver/binding-linux-x64-musl",
+      "version": "11.25.0",
+      "binary": "resolver",
+      "selector": "oxc-resolver/index.js",
+      "selectorHash": "26521615efaa295ff1b62875786f237ba4318e8a4d9c6e4ba9be5ad781d211a2",
+      "integrity": "sha512-Ha2tO9HomMSUiq/aJtbnrJt+9hpaT3fP7J33wrCkmqGQBYWLv+2TdT5Z6M29uAmfndaH7QDkZ4pJprVBxr+vng=="
+    },
+    {
+      "name": "@resvg/resvg-js-linux-x64-musl",
+      "version": "2.6.2",
+      "binary": "resvgjs",
+      "selector": "@resvg/resvg-js/js-binding.js",
+      "selectorHash": "d5fbe3b7450d1e393ea9856e86e16465d25be8743cae7db03e2f3249aed61e56",
+      "integrity": "sha512-UOf83vqTzoYQO9SZ0fPl2ZIFtNIz/Rr/y+7X8XRX1ZnBYsQ/tTb+cj9TE+KHOdmlTFBxhYzVkP2lRByCzqi4jQ=="
+    }
+  ]
+}

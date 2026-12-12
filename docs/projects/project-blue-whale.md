@@ -3,13 +3,19 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C10, C12-C14, C17, C20 (F+I) merged (C10 default-off); C11 health & storage UX reviewed & Owner visually approved. C15/C16 and live holds stay."
-current: "BW-C11 Backup health & storage UX independently reviewed and Owner visually approved after BW-C17 (#1202, 726139f); running 43/43 full CI."
-next: "Complete BW-C11 43/43 full-gate merge via cap-1 Dagu CI queue; keep C10-activation, C15/C16 retention/pruning, live camera, and deploy holds."
-updated: "2026-12-10"
+availability_note: "C02-C14, C17, C20 (F+I) merged (C10 default-off); C15/C16, C10-activation, live camera, and deploy holds remain."
+current: "BW-C11 (#35, 75561fb) merged on master (ddc5e79)."
+next: "C18 clean-host DR drills and C15-a read-only retention preview; preserve C10-activation, C15-b/C16 apply, live camera, and deploy holds."
+updated: "2026-12-11"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Post-3.22.0 reconciliation (2026-12-11)
+
+BW-C11 (#35, `75561fb`) merged on master (included in 3.22.0 at `ddc5e79`). Next are C18 clean-host DR drills and
+C15-a read-only retention preview. C10-activation, C15-b/C16 apply, live camera, and deploy holds
+remain in force.
 
 ## Babylon source-only static audit (2026-11-30)
 

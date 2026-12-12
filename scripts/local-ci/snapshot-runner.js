@@ -9,6 +9,17 @@ const { execFileSync, spawnSync } = require('child_process');
 const SNAPSHOT_CHILD_UMASK = 0o022;
 const PROJECT_CLOSEOUT_V2_MODE = 'admin-project-closeout-v2';
 
+function resolveLaneTmpRoot(cwd, baseEnv, fallbackTmpRoot) {
+  const dir = baseEnv.TMPDIR;
+  if (typeof dir !== 'string' || !path.isAbsolute(dir) || dir === cwd || dir.startsWith(cwd + path.sep)) return fallbackTmpRoot;
+  try {
+    const stat = fs.lstatSync(dir);
+    if (stat.isDirectory() && !stat.isSymbolicLink() && fs.realpathSync(dir) === dir &&
+        stat.uid === process.getuid() && (stat.mode & 0o077) === 0) return dir;
+  } catch (_) { /* Fall back to the existing scratch policy. */ }
+  return fallbackTmpRoot;
+}
+
 async function execute(mode) {
   const callerUmask = process.umask();
   process.umask(SNAPSHOT_CHILD_UMASK);
@@ -121,7 +132,7 @@ async function executeWithMode(mode) {
     }
   };
   const cleanup = command => { if (command.id === 'test-vision-pytest') cleanVisionBasetemp({ root: cwd }); };
-  const tmpRoot = tmpScratchDir(scratchOpts);
+  const tmpRoot = resolveLaneTmpRoot(cwd, baseEnv, tmpScratchDir(scratchOpts));
   const envFor = (command, stage, lane) => {
     try {
       // Python imports deliberately resolve candidate modules, never the origin or

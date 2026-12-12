@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 const { resolveGateToolset, captureToolset, browserInputs, pythonInputs, runtimeInputs } = require('../scripts/local-ci/toolchain-inputs');
-const { nativeClosure, nativeSeeds, parseDynamic, classifyNativeSeeds } = require('../scripts/local-ci/toolset-native');
+const { nativeClosure, nativeSeeds, parseDynamic, classifyNativeSeeds, parseMuslPinsFile, loadMuslPins, MUSL_PINS_REL } = require('../scripts/local-ci/toolset-native');
 const { sourceInputs, MANIFESTS, NODE_VERSION, controlledEnvironment } = require('../scripts/local-ci/toolset-profile');
 
 function runtimeElf() {
@@ -339,6 +339,50 @@ describe('private controlled gate toolset inputs', () => {
     expect(() => resolveGateToolset(options)).toThrow(/manifests changed/);
     fs.mkdirSync(path.join(root, 'prepare.lock'));
     expect(() => resolveGateToolset(options)).toThrow(/preparation/);
+  });
+  it.each([false, true])('diagnoses writable lockfile with snapshot %s', snapshot => {
+    const file = path.join(cwd, 'package-lock.json'), ready = path.join(root, 'ready.json');
+    fs.chmodSync(file, 0o644);
+    const status = JSON.parse(fs.readFileSync(ready));
+    status.sourceDigest = fingerprintInputs({ inputs: sourceInputs(cwd), allowedRoots: [cwd] }).digest;
+    if (snapshot) status.sourceManifests = { 'package-lock.json': {
+      mode: 0o644, sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') } };
+    fs.writeFileSync(ready, JSON.stringify(status));
+    fs.chmodSync(file, 0o664);
+    expect(() => resolveGateToolset(options)).toThrow(/manifests changed.*package-lock\.json.*0664 vs 0644.*umask 002.*prepare explicitly/);
+  });
+  it('diagnoses manifest content drift against the legacy dependency copy', () => {
+    write(path.join(root, 'dependencies/package.json'), fs.readFileSync(path.join(cwd, 'package.json')));
+    write(path.join(cwd, 'package.json'), 'changed');
+    expect(() => resolveGateToolset(options)).toThrow(/package\.json.*content changed/);
+  });
+  it('validates musl pin files and binds their bytes to toolchain capture', () => {
+    const file = path.join(cwd, MUSL_PINS_REL);
+    write(file, fs.readFileSync(path.resolve(__dirname, '..', MUSL_PINS_REL)));
+    fs.chmodSync(file, 0o644);
+    const original = fs.readFileSync(file, 'utf8'), valid = JSON.parse(original);
+    expect(loadMuslPins({ cwd }).payloads).toHaveLength(8);
+    const before = resolveGateToolset(options).toolchainDigest;
+    fs.writeFileSync(file, `${original} `);
+    expect(resolveGateToolset(options).toolchainDigest).not.toBe(before);
+    for (const mutate of [
+      data => { data.extra = 1; },
+      data => { data.payloads[0].extra = 1; },
+      data => { data.payloads[0].selector = '../escape'; },
+      data => { data.payloads[0].selectorHash = 'bad'; },
+      data => { data.payloads.push(data.payloads[0]); }
+    ]) {
+      const data = JSON.parse(JSON.stringify(valid)); mutate(data);
+      fs.writeFileSync(file, JSON.stringify(data));
+      expect(() => parseMuslPinsFile(file)).toThrow();
+    }
+    fs.writeFileSync(file, original); fs.chmodSync(file, 0o664);
+    expect(() => loadMuslPins({ cwd })).toThrow(/Unsafe/);
+    fs.unlinkSync(file); fs.symlinkSync(path.resolve(__dirname, '..', MUSL_PINS_REL), file);
+    expect(() => loadMuslPins({ cwd })).toThrow(/Unsafe/);
+    fs.unlinkSync(file);
+    write(path.join(cwd, 'scripts/local-ci/toolset-native.js'), '');
+    expect(() => loadMuslPins({ cwd })).toThrow();
   });
   it('fails for missing required runtime tools and unsupported platform', () => {
     expect(() => resolveGateToolset({ ...options, discover: () => { throw new Error('Required system tool unavailable'); } })).toThrow(/tool unavailable/);
