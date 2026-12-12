@@ -8,7 +8,7 @@ import {
 const markup = readFileSync('public/html/06-tab-report.html', 'utf8');
 const base = '/api/keeper-ai/fleet-briefing/';
 const hash = 'a'.repeat(64);
-const projection = 'p'.repeat(64);
+const projection = 'b'.repeat(64);
 const safety = 'AI can make mistakes. Check important findings against the evidence. This briefing is an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a qualified veterinarian for health or behavior concerns.';
 const el = id => document.getElementById(id);
 const action = name => document.querySelector(`[data-fleet-briefing-action="${name}"]`);
@@ -35,7 +35,7 @@ const generated = () => ({
   provenance: { provider: 'openai', model: 'model-1', generated_at: '2026-12-12T15:00:00Z',
     fleet_snapshot_hash: hash, prepared_projection_hash: projection }
 });
-const fact = () => ({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: hash, label: 'Private evidence', value: 42 });
+const fact = () => ({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: hash, prepared_projection_hash: projection, label: 'Private evidence', value: 42 });
 const deferred = () => {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
@@ -149,7 +149,10 @@ describe('briefing consent and snapshot contracts', () => {
     ['top-level mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), false],
     ['manifest omitted', 'fleet_snapshot_hash', undefined, true],
     ['manifest mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), true],
-    ['projection mismatch', 'prepared_projection_hash', 'other', true],
+    ['projection omitted', 'prepared_projection_hash', undefined, false],
+    ['manifest projection omitted', 'prepared_projection_hash', undefined, true],
+    ['projection malformed', 'prepared_projection_hash', 'p'.repeat(64), false],
+    ['projection mismatch', 'prepared_projection_hash', 'c'.repeat(64), true],
     ['projection empty', 'prepared_projection_hash', '', false]
   ])('rejects prepared binding: %s', async (_, key, value, manifest) => {
     const f = fixture();
@@ -160,22 +163,16 @@ describe('briefing consent and snapshot contracts', () => {
     expect(el('fleet-briefing-consent')).toBeNull();
   });
 
-  it('accepts a projection hash supplied only in the manifest', async () => {
-    const f = fixture();
-    delete f.data.prepared.prepared_projection_hash;
-    await prepare(f);
-    send();
-    await flush();
-    expect(el('fleet-briefing-body').textContent).toContain('Private summary');
-  });
-
   it.each([
     ['provenance omitted', 'fleet_snapshot_hash', undefined, true],
     ['provenance mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), true],
     ['snapshot omitted', 'fleet_snapshot_hash', undefined, false],
     ['snapshot mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), false],
-    ['projection mismatch', 'prepared_projection_hash', 'other', false],
-    ['provenance projection mismatch', 'prepared_projection_hash', 'other', true]
+    ['projection omitted', 'prepared_projection_hash', undefined, false],
+    ['provenance projection omitted', 'prepared_projection_hash', undefined, true],
+    ['projection malformed', 'prepared_projection_hash', 'z'.repeat(64), false],
+    ['projection mismatch', 'prepared_projection_hash', 'c'.repeat(64), false],
+    ['provenance projection mismatch', 'prepared_projection_hash', 'c'.repeat(64), true]
   ])('rejects generated binding: %s', async (_, key, value, provenance) => {
     const f = fixture();
     const target = provenance ? f.data.generated.provenance : f.data.generated;
@@ -191,7 +188,7 @@ describe('briefing consent and snapshot contracts', () => {
     const f = fixture();
     intercept(f, 'prepare', reply({ code: 'SNAPSHOT_MISMATCH' }, 409));
     await prepare(f);
-    expect(el('fleet-briefing-error').textContent).toContain('queue has been refreshed');
+    expect(el('fleet-briefing-error').textContent).toBe('The queue snapshot is no longer current. Refreshing now.');
     expect(f.fetch.mock.calls.filter(([url]) => url === '/api/fleet-review')).toHaveLength(2);
   });
 
@@ -206,7 +203,9 @@ describe('briefing consent and snapshot contracts', () => {
   });
 
   it.each([['id', 'F-01'], ['briefing_id', 'other'], ['briefing_id', undefined],
-    ['fleet_snapshot_hash', 'b'.repeat(64)], ['fleet_snapshot_hash', undefined]])(
+    ['fleet_snapshot_hash', 'b'.repeat(64)], ['fleet_snapshot_hash', undefined],
+    ['prepared_projection_hash', undefined], ['prepared_projection_hash', 'p'.repeat(64)],
+    ['prepared_projection_hash', 'c'.repeat(64)]])(
     'rejects evidence with invalid %s', async (key, value) => {
       const f = fixture();
       if (value === undefined) delete f.data.fact[key]; else f.data.fact[key] = value;
@@ -332,20 +331,24 @@ describe('briefing authority and expiry', () => {
     expect(calls(f, 'close')).toHaveLength(1);
   });
 
-  it('refreshes idle expiry after an evidence fetch', async () => {
+  it('uses refreshed idle deadlines from generation and evidence', async () => {
     vi.useFakeTimers();
     const f = fixture({ expiry: new Date(Date.now() + 60000).toISOString() });
     f.data.prepared.idle_expires_at = new Date(Date.now() + 10000).toISOString();
+    f.data.generated.idle_expires_at = new Date(Date.now() + 25000).toISOString();
+    intercept(f, 'evidence', reply({ evidence: f.data.fact, idle_expires_at: new Date(Date.now() + 40000).toISOString() }));
     await ready(f);
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(el('fleet-briefing-body').textContent).toContain('Private summary');
     chip('F-02').click();
     await flush();
     expect(el('fleet-briefing-inspector').textContent).toContain('Private evidence');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20000);
     expect(el('fleet-briefing-body').textContent).toContain('Private summary');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(5001);
     expect(el('fleet-briefing-body').textContent).toBe('');
     expect(el('fleet-briefing-notice').textContent).toContain('expired and was cleared');
+    expect(calls(f, 'close')).toHaveLength(1);
   });
 
   it('uses the idle deadline returned with evidence', async () => {

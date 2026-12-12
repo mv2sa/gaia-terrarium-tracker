@@ -17,7 +17,8 @@ const NOW = Date.parse('2026-12-10T12:00:00Z');
 const req = {};
 const params = body => ({ req, body });
 const response = { briefing_summary: 'The queue is available.', cross_enclosure_patterns: [],
-  missing_limited_evidence: [], manual_checks: [], approved_source_views: ['F-01'] };
+  missing_limited_evidence: [], manual_checks: ['compare_enclosure_vs_room_trend'], approved_source_views: ['F-01'] };
+const expandedChecks = ['Compare the enclosure climate trend against Room Reference history in Reports.'];
 const topKeys = ['briefing_summary', 'cross_enclosure_patterns', 'missing_limited_evidence', 'manual_checks', 'approved_source_views'];
 const patternKeys = ['category', 'title', 'detail', 'evidence_ids', 'scope_ids', 'confidence', 'uncertainty'];
 const referenceContext = { status: 'available', zone_id: 'room-ref', zone_name: 'Room Reference',
@@ -27,7 +28,7 @@ const snapshot = () => ({ items: [], reviewed_items: [], enclosures: [
   { id: 'terra-b', name: 'Tank B', checks: {} }
 ] });
 
-function runtimeFor(provider, client, inputs, reader = async () => inputs) {
+function runtimeFor(provider, client, inputs, reader = async () => inputs, clock = () => NOW) {
   const model = provider === 'google' ? 'gemini-2.5-flash' :
     provider === 'openrouter' ? 'openai/gpt-5.4-mini' : 'gpt-5.4-mini';
   const state = { key: 'test-key', key_revision: 'rev', model, model_name: model, config_epoch: 1, enabled: true,
@@ -38,7 +39,7 @@ function runtimeFor(provider, client, inputs, reader = async () => inputs) {
     operations: { epoch: () => 1, assertActor: () => {}, run: async (_req, _options, callback) =>
       callback({ live: () => {}, beforeRequest: () => {}, record: () => {} }) },
     selectedInputLimit: () => 100000, thinking: () => undefined, isExperimentalEnabled: () => true,
-    readFleetBriefingInputs: reader, clock: () => NOW });
+    readFleetBriefingInputs: reader, clock });
 }
 
 function providerReply(provider) {
@@ -78,9 +79,11 @@ describe('fleet briefing provider wire contracts', () => {
   test.each(['google', 'openai', 'azure_foundry', 'opencode_zen', 'openrouter'])
   ('%s serializes retained schema and neutralized labels without retries', async provider => {
     const value = snapshot();
-    value.enclosures[0].name = 'Tank 7 35C＠1 \\\\corp-nas\\share\\secret.txt ./local/creds.json';
+    value.enclosures[0].name = 'Tank 7 35C＠1 \\\\corp-nas\\share\\secret.txt ./local/creds.json ~/private/keeper-records.json';
+    value.enclosures[1].name = 'private/keeper-records.json';
     value.enclosures.push({ id: 'omitted-enclosure-id', name: 'x'.repeat(40000), checks: {} });
-    const inputs = { snapshot: value, referenceContext };
+    const inputs = { snapshot: value, referenceContext: { ...referenceContext,
+      probe_labels: ['~/private/keeper-records.json', 'private/keeper-records.json'] } };
     const projection = buildFleetBriefingProjection(inputs);
     expect(projection.manifest.compacted).toBe(true);
     expect([...projection.validScopeIds]).toEqual(['room-ref', 'terra-a', 'terra-b']);
@@ -94,7 +97,7 @@ describe('fleet briefing provider wire contracts', () => {
     const result = await runtime.generateFleetBriefing(params({ briefing_id: prepared.briefing_id, consent: true }));
     const expectedProvider = { google: 'Google', openai: 'OpenAI', azure_foundry: 'Azure AI Foundry',
       opencode_zen: 'OpenCode Zen', openrouter: 'OpenRouter' }[provider];
-    expect(result).toMatchObject({ provenance: { provider: expectedProvider }, response,
+    expect(result).toMatchObject({ provenance: { provider: expectedProvider }, response: { ...response, manual_checks: expandedChecks },
       source_views: { 'F-01': { kind: 'fleet_queue' } } });
     expect(fetch).toHaveBeenCalledTimes(['google', 'openai'].includes(provider) ? 2 : 1);
     const serialized = fetch.mock.calls[fetch.mock.calls.length - 1][1].body;
@@ -104,11 +107,20 @@ describe('fleet briefing provider wire contracts', () => {
     const schema = provider === 'google' ? body.generationConfig.responseFormat.text.schema : format.schema;
     expect(format?.strict ?? true).toBe(true);
     assertSchema(schema, projection, provider);
+    if (['google', 'openai'].includes(provider)) {
+      const count = JSON.parse(fetch.mock.calls[0][1].body);
+      const counted = provider === 'google' ? count.generateContentRequest : count;
+      assertSchema(provider === 'google' ? counted.generationConfig.responseFormat.text.schema : counted.text.format.schema,
+        projection, provider);
+      expect(provider === 'google' ? counted.contents : counted.input).toEqual(provider === 'google' ? body.contents : body.input);
+    } else {
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
     expect(serialized).toContain('untrusted display labels');
     for (const [, options] of fetch.mock.calls) {
       expect(options.body).toContain('Tank 7 35C at 1');
       expect(options.body).toContain('[redacted-path]');
-      expect(options.body).not.toMatch(/corp-nas|creds\.json|omitted-enclosure-id|35C＠1/);
+      expect(options.body).not.toMatch(/corp-nas|creds\.json|omitted-enclosure-id|35C＠1|private\/keeper-records\.json/);
     }
   });
 });
@@ -173,6 +185,38 @@ describe('fleet snapshot hash and experimental boundary', () => {
     const oldest = await get();
     for (let i = 0; i < 16; i++) { time += 1; await get(); }
     await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: oldest.fleet_snapshot_hash })))
+      .rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
+  });
+
+  test('cache serving refreshes hash TTL and all briefing accesses refresh idle expiry', async () => {
+    let time = NOW;
+    const fleet = createFleetReviewService({ listTerrariums: () => [], readBaseline: () => ({}),
+      readConfig: () => ({}), readSensors: async () => null, readSensorHistory: async () => null,
+      readCameras: async () => ({}), now: () => time,
+      store: { getGeneration: () => 0, readState: () => ({ entries: {} }),
+        reconcileConditions: () => ({ state: { entries: {} } }) } });
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: fleet,
+      registry: { loadRegistry: () => ({}), getRegistryTerrariums: () => [] }, now: () => time });
+    const client = { countTokens: async () => ({ totalTokens: 50 }), generateContent: async () => ({
+      parsedJson: response, usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20, totalTokenCount: 70 }
+    }) };
+    const runtime = runtimeFor('google', client, null, reader, () => time);
+    const first = await fleet.getSnapshot({ readOnly: false });
+    time += 30000;
+    expect((await fleet.getSnapshot({ readOnly: false })).fleet_snapshot_hash).toBe(first.fleet_snapshot_hash);
+    time += 9 * 60000;
+    expect(fleet.readSnapshotByHash(first.fleet_snapshot_hash)).toBeTruthy();
+    const prepared = await runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: first.fleet_snapshot_hash }));
+    expect(prepared.idle_expires_at).toEqual(expect.any(String));
+    time += 1000;
+    const generated = await runtime.generateFleetBriefing(params({ briefing_id: prepared.briefing_id, consent: true }));
+    expect(Date.parse(generated.idle_expires_at)).toBeGreaterThan(Date.parse(prepared.idle_expires_at));
+    time += 1000;
+    const evidence = runtime.getFleetBriefingEvidence(params({ briefing_id: prepared.briefing_id, evidence_id: 'F-01' }));
+    expect(Date.parse(evidence.idle_expires_at)).toBeGreaterThan(Date.parse(generated.idle_expires_at));
+    time = NOW + 30000 + 600000;
+    expect(fleet.readSnapshotByHash(first.fleet_snapshot_hash)).toBeNull();
+    await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: first.fleet_snapshot_hash })))
       .rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
   });
 });

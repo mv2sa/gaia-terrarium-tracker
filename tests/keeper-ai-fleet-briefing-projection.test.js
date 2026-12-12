@@ -204,6 +204,29 @@ describe('fleet briefing projection', () => {
     expect([...result.knownDisplayNames].some(name => name.includes('Tank 7'))).toBe(true);
   });
 
+  test.each(['~/private/keeper-records.json', 'private/keeper-records.json', 'dir/sub/file.txt'])
+  ('redacts path labels and dynamic check keys: %s', label => {
+    const value = snapshot();
+    value.timezone = 'America/Sao_Paulo';
+    Object.assign(value.items[0], { enclosure_name: label, probe_label: label });
+    value.enclosures[1].name = label;
+    value.enclosures[1].checks = { [label]: { status: 'not_measured' } };
+    const result = project({ snapshot: value, referenceContext: { status: 'available', zone_id: 'room',
+      zone_name: label, probe_labels: [label], probes: [{ label }] } });
+    expect(result.evidenceMap.get('F-02').value).toMatchObject({ enclosure_name: '[redacted-path]', probe_label: '[redacted-path]' });
+    const reference = [...result.evidenceMap.values()].find(entry => entry.is_reference).value;
+    expect(reference).toMatchObject({ zone_name: '[redacted-path]', probe_labels: ['[redacted-path]'],
+      probes: [{ label: '[redacted-path]' }] });
+    const gap = [...result.evidenceMap.values()].find(entry => entry.section === 'coverage_limitations').value;
+    expect(gap).toMatchObject({ enclosure_name: '[redacted-path]', gaps: [{ check: '[redacted-path]' }] });
+    expect(result.projectionText).not.toContain(label);
+    expect(result.projectionText).toContain('America/Sao_Paulo');
+    value.items[0].enclosure_name = 'Tank 7';
+    value.items[0].probe_label = "Gaia's Cloud Forest";
+    expect(project({ snapshot: value }).evidenceMap.get('F-02').value)
+      .toMatchObject({ enclosure_name: 'Tank 7', probe_label: "Gaia's Cloud Forest" });
+  });
+
   test.each([['above', 'above_target_by'], ['below', 'below_target_by']])('frames %s exceedance', (direction, expected) => {
     const value = snapshot(); value.items[0].direction = direction;
     expect(project({ snapshot: value }).evidenceMap.get('F-02').value.exceedance_direction).toBe(expected);

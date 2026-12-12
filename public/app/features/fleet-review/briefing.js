@@ -41,7 +41,7 @@ const PAUSED_NOTICE = 'Keeper AI is currently off. This briefing remains readabl
 const PAUSED_EVIDENCE_TITLE = 'Keeper AI is off; uncached evidence cannot be fetched';
 const UNAVAILABLE_NOTICE = 'AI fleet briefings require a signed-in Keeper or Owner in a real workspace with a configured, validated provider.';
 const STALE_QUEUE_NOTICE = 'The fleet review queue has changed since this briefing snapshot. Close or prepare a new briefing to use the latest queue.';
-const SNAPSHOT_MISMATCH_COPY = 'The fleet review queue changed since it loaded. The queue has been refreshed; review it and prepare the briefing again.';
+const SNAPSHOT_MISMATCH_COPY = 'The queue snapshot is no longer current. Refreshing now.';
 const REFRESH_QUEUE_NOTICE = 'Refresh the fleet review queue before preparing an AI fleet briefing.';
 const EXPIRY_NOTICE = 'This AI fleet briefing expired and was cleared.';
 const SAFETY_FOOTER_COPY = 'AI can make mistakes. Check important findings against the evidence. This briefing is an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a qualified veterinarian for health or behavior concerns.';
@@ -87,6 +87,8 @@ const isBriefingExpired = b => { const ms = effectiveExpiryMs(b); return Number.
 function syncIdleExpiry(b, idleExpiresAt, limits, { isPrepare = false } = {}) {
   if (idleExpiresAt) {
     b.idleExpiresAt = idleExpiresAt;
+    if (b.prepared) b.prepared.idle_expires_at = idleExpiresAt;
+    if (b.briefing) b.briefing.idle_expires_at = idleExpiresAt;
     if (isPrepare || !b.idleDurationMs) {
       b.idleDurationMs = Number.isFinite(Number(limits?.idle_minutes)) && Number(limits.idle_minutes) > 0
         ? Number(limits.idle_minutes) * 60000 : Math.max(0, Date.parse(idleExpiresAt) - Date.now());
@@ -218,11 +220,9 @@ function postBriefingJson(model, url, body, { signal, keepalive = false } = {}) 
 
 function validatePreparedBriefing(data, submittedHash) {
   const manifest = data?.manifest;
-  const projectionHash = data?.prepared_projection_hash ?? manifest?.prepared_projection_hash;
-  const badProjection = (data?.prepared_projection_hash !== undefined && !isNonEmptyText(data.prepared_projection_hash))
-    || (manifest?.prepared_projection_hash !== undefined && !isNonEmptyText(manifest.prepared_projection_hash))
-    || (data?.prepared_projection_hash !== undefined && manifest?.prepared_projection_hash !== undefined
-      && data.prepared_projection_hash !== manifest.prepared_projection_hash);
+  const badProjection = !validSnapshotHash(data?.prepared_projection_hash)
+    || !validSnapshotHash(manifest?.prepared_projection_hash)
+    || data.prepared_projection_hash !== manifest.prepared_projection_hash;
   if (!isPlainObject(data) || !isNonEmptyText(data.briefing_id) || !isPlainObject(manifest)
     || !validSnapshotHash(submittedHash) || data.fleet_snapshot_hash !== submittedHash
     || manifest.fleet_snapshot_hash !== submittedHash || canonicalProviderName(manifest.provider) === 'Unknown provider'
@@ -232,8 +232,7 @@ function validatePreparedBriefing(data, submittedHash) {
     || (data.idle_expires_at !== undefined && !isIsoDate(data.idle_expires_at))) {
     throw clientContractError('Invalid prepared fleet briefing');
   }
-  return projectionHash && data.prepared_projection_hash === undefined
-    ? { ...data, prepared_projection_hash: projectionHash } : data;
+  return data;
 }
 
 function isValidPattern(pattern) {
@@ -248,8 +247,9 @@ function validateGeneratedBriefing(data, prepared) {
   const provenance = data?.provenance;
   const preparedHash = prepared?.fleet_snapshot_hash;
   const projectionHash = prepared?.prepared_projection_hash;
-  const badProjection = Boolean(projectionHash && (data?.prepared_projection_hash !== projectionHash
-    || (provenance?.prepared_projection_hash && provenance.prepared_projection_hash !== projectionHash)));
+  const badProjection = !validSnapshotHash(projectionHash)
+    || data?.prepared_projection_hash !== projectionHash
+    || provenance?.prepared_projection_hash !== projectionHash;
   const badDates = (data?.expires_at !== undefined && !isIsoDate(data.expires_at))
     || (data?.idle_expires_at !== undefined && !isIsoDate(data.idle_expires_at));
   if (!isPlainObject(data) || !isNonEmptyText(prepared?.briefing_id) || data.briefing_id !== prepared.briefing_id
@@ -267,16 +267,22 @@ function validateGeneratedBriefing(data, prepared) {
   return data;
 }
 
-function validateEvidenceFact(data, expectedEvidenceId, expectedBriefingId, expectedHash) {
+function validateEvidenceFact(data, expectedEvidenceId, expectedBriefingId, expectedHash, expectedProjectionHash) {
   const fact = isPlainObject(data?.evidence) ? data.evidence : data;
   const briefingId = fact?.briefing_id ?? data?.briefing_id;
   const snapshotHash = fact?.fleet_snapshot_hash ?? data?.fleet_snapshot_hash;
+  const projectionHash = fact?.prepared_projection_hash ?? data?.prepared_projection_hash;
   const idleExpiresAt = data?.idle_expires_at ?? fact?.idle_expires_at;
+  const badProjection = !validSnapshotHash(expectedProjectionHash) || projectionHash !== expectedProjectionHash
+    || (fact?.prepared_projection_hash !== undefined && fact.prepared_projection_hash !== expectedProjectionHash)
+    || (data?.prepared_projection_hash !== undefined && data.prepared_projection_hash !== expectedProjectionHash);
+  const badIdle = (data?.idle_expires_at !== undefined && !isIsoDate(data.idle_expires_at))
+    || (fact?.idle_expires_at !== undefined && !isIsoDate(fact.idle_expires_at));
   if (!isPlainObject(fact) || !isNonEmptyText(fact.id) || !isNonEmptyText(fact.label)
     || !isNonEmptyText(expectedEvidenceId) || fact.id !== expectedEvidenceId
     || !isNonEmptyText(briefingId) || briefingId !== expectedBriefingId
-    || !isNonEmptyText(snapshotHash) || snapshotHash !== expectedHash
-    || (idleExpiresAt !== undefined && !isIsoDate(idleExpiresAt))) {
+    || !validSnapshotHash(expectedHash) || snapshotHash !== expectedHash
+    || badProjection || badIdle) {
     throw clientContractError('Invalid fleet briefing evidence');
   }
   return { fact, idleExpiresAt };
@@ -713,6 +719,7 @@ async function inspectEvidence(model, evidenceId) {
   if (cached?.data || cached?.loading) { renderFleetBriefing(model); focusInspector(model.doc); return; }
   const serial = b.serial;
   const expectedHash = pinnedSnapshotHash(b);
+  const expectedProjectionHash = b.briefing?.prepared_projection_hash || b.prepared?.prepared_projection_hash || '';
   const controller = new AbortController();
   b.evidenceControllers.add(controller);
   b.evidenceCache.set(evidenceId, { loading: true, data: null, error: '' });
@@ -721,7 +728,7 @@ async function inspectEvidence(model, evidenceId) {
 
   try {
     const res = await postBriefingJson(model, ENDPOINTS.evidence, { briefing_id: briefingId, evidence_id: evidenceId }, { signal: controller.signal });
-    const { fact, idleExpiresAt } = validateEvidenceFact(res, evidenceId, briefingId, expectedHash);
+    const { fact, idleExpiresAt } = validateEvidenceFact(res, evidenceId, briefingId, expectedHash, expectedProjectionHash);
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial) return;
     syncIdleExpiry(b, idleExpiresAt);
     scheduleExpiryTimer(model);

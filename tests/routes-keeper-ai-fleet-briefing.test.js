@@ -22,7 +22,9 @@ const synthetic = () => ({ answer: 'Temperature targets are configured between 2
     evidence_ids: ['ev_targets_1'], review_order: 'Context', confidence: 'High' }],
   missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: ['ev_targets_1'] });
 const fleetResponse = () => ({ briefing_summary: 'The queue is available.', cross_enclosure_patterns: [],
-  missing_limited_evidence: [], manual_checks: [], approved_source_views: ['F-01'] });
+  missing_limited_evidence: [], manual_checks: ['compare_enclosure_vs_room_trend'], approved_source_views: ['F-01'] });
+const expandedFleetResponse = () => ({ ...fleetResponse(),
+  manual_checks: ['Compare the enclosure climate trend against Room Reference history in Reports.'] });
 
 function makeRuntime(overrides = {}) {
   let time = NOW;
@@ -98,18 +100,24 @@ describe('fleet briefing HTTP integration', () => {
       expires_at: expect.any(String), limits: expect.any(Object) }));
     expect(fetchMock).not.toHaveBeenCalled();
     const id = prepared.body.briefing_id;
+    clock += 1000;
     fetchMock.mockResolvedValueOnce(reply({ totalTokens: 100 })).mockResolvedValueOnce(reply(modelOutput(fleetResponse())));
     const generated = await post('generate', { briefing_id: id, consent: true });
     expect(generated.status).toBe(200);
-    expect(generated.body).toEqual(expect.objectContaining({ response: fleetResponse(),
+    expect(generated.body).toEqual(expect.objectContaining({ response: expandedFleetResponse(),
       fleet_snapshot_hash: prepared.body.fleet_snapshot_hash, prepared_projection_hash: prepared.body.prepared_projection_hash,
+      idle_expires_at: expect.any(String),
       source_views: expect.objectContaining({ 'F-01': expect.objectContaining({ kind: 'fleet_queue' }) }),
       provenance: expect.objectContaining({ provider: 'Google' }), usage: expect.any(Object) }));
     expect((await post('generate', { briefing_id: id, consent: true })).body.code).toBe('CONTEXT_INVALIDATED');
-    expect((await post('evidence', { briefing_id: id, evidence_id: 'F-01' })).body)
+    expect(Date.parse(generated.body.idle_expires_at)).toBeGreaterThan(Date.parse(prepared.body.idle_expires_at));
+    clock += 1000;
+    const evidence = await post('evidence', { briefing_id: id, evidence_id: 'F-01' });
+    expect(evidence.body)
       .toEqual(expect.objectContaining({ id: 'F-01', source_view: expect.any(Object),
         briefing_id: id, fleet_snapshot_hash: prepared.body.fleet_snapshot_hash,
-        prepared_projection_hash: prepared.body.prepared_projection_hash }));
+        prepared_projection_hash: prepared.body.prepared_projection_hash, idle_expires_at: expect.any(String) }));
+    expect(Date.parse(evidence.body.idle_expires_at)).toBeGreaterThan(Date.parse(generated.body.idle_expires_at));
     expect((await post('evidence', { briefing_id: id, evidence_id: 'F-99' })).body.code).toBe('EVIDENCE_NOT_FOUND');
     expect((await post('close', { briefing_id: id })).body.success).toBe(true);
     expect((await post('close', { briefing_id: id })).body.success).toBe(true);
@@ -499,7 +507,7 @@ describe('fleet briefing runtime boundaries', () => {
     const id = (await harness.runtime.prepareFleetBriefing(runtimeParams({ fleet_snapshot_hash: computeFleetSnapshotHash(snapshot()) }))).briefing_id;
     const result = await harness.runtime.generateFleetBriefing(runtimeParams({ briefing_id: id, consent: true }));
     expect(result.provenance.provider).toBe('OpenAI');
-    expect(result.response).toEqual(fleetResponse());
+    expect(result.response).toEqual(expandedFleetResponse());
     expect(harness.client.countTokens).toHaveBeenCalledTimes(1);
     expect(harness.client.generateContent).toHaveBeenCalledTimes(1);
     harness.runtime.revokeAll();
