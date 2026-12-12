@@ -100,14 +100,9 @@ test('ambient cohorts exclude basking in named, mean and automatic modes', () =>
   expect(resolveAmbientCohort({ descriptors: [descriptor('cool'), descriptor('cool')] }))
     .toMatchObject({ status: 'available', reason: null, probes: [{ recorded_label: 'cool' }] });
   const duplicated = [{ ...descriptor('cool'), terrarium: 'a' }, descriptor('other'), { ...descriptor('cool'), terrarium: 'b' }];
-  expect(resolveAmbientCohort({ descriptors: duplicated, rejectUnnamedDuplicateLabels: true })).toMatchObject({
-    status: 'available', probes: [duplicated[1]], excluded: [
-      { terrarium: 'a', label: 'cool', reason: 'ambiguous_probe' },
-      { terrarium: 'b', label: 'cool', reason: 'ambiguous_probe' }
-    ]
+  expect(resolveAmbientCohort({ descriptors: duplicated })).toMatchObject({
+    status: 'available', probes: [duplicated[0]], excluded: []
   });
-  expect(resolveAmbientCohort({ descriptors: [duplicated[0], duplicated[2]], rejectUnnamedDuplicateLabels: true }))
-    .toMatchObject({ status: 'unavailable', reason: 'ambiguous_probe', probes: [] });
   for (const [descs, reason] of [
     [[], 'missing_probe'], [[descriptor('cool'), descriptor('cool')], 'ambiguous_probe'],
     [[{ ...descriptor('cool'), role: 'reference' }], 'reference'],

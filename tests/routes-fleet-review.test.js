@@ -638,14 +638,86 @@ test('restored cache-only history contributes climate evaluation', async () => {
     timestamp: new Date(now - (96 - i) * 900000).toISOString(),
     readings: { ambient: { temp_c: 30, humidity_pct: 50 } }
   }));
-  const { service } = fixture({ restoredMode: true, now: () => now,
-    listTerrariums: () => [{ id: 'one', has_sensors: false }],
+  const { deps, sensors } = wiringFixture();
+  sensors.loadSensorHistoryWindow = jest.fn(async () => ({ source: 'restored_sensor_cache', metadata: { available: true },
+    terrariumHistory: { contract_version: 'sensor-telemetry-v2', probe_series, rows } }));
+  deps.restoredInstallationContext.enabled = true;
+  let ports;
+  deps.createFleetReviewService = input => { ports = input; return {}; };
+  mountFleetReviewRoutes(deps, () => {});
+  const readSensors = jest.fn(), readCameras = jest.fn(), readBuzzSnapshot = jest.fn();
+  const { service } = fixture({ restoredMode: true, now: () => now, readSensors, readCameras, readBuzzSnapshot,
+    listTerrariums: () => [{ id: 'manual', has_sensors: false, has_camera: true }],
     readBaseline: () => ({ schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
       environment_targets: { temperature_day: { max_c: 20 } } }),
-    readSensorHistory: async () => ({ probe_series, rows }) });
+    readSensorHistory: ports.readSensorHistory });
   const snapshot = await service.getSnapshot();
   expect(snapshot.read_only).toBe(true);
   expect(snapshot.items.some(item => item.tier === 2)).toBe(true);
+  expect(sensors.loadSensorHistoryWindow).toHaveBeenCalledTimes(1);
+  expect(readSensors).not.toHaveBeenCalled();
+  expect(readCameras).not.toHaveBeenCalled();
+  expect(readBuzzSnapshot).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('review retries rejected reconciliation; eventual success: %s', async succeeds => {
+  const { service, store } = fixture();
+  const item = (await service.getSnapshot()).items[0];
+  store.reconcileConditions.mockImplementationOnce(() => ({ applied: false, state: store.readState() }));
+  if (!succeeds) store.reconcileConditions.mockImplementationOnce(() => ({ applied: false, state: store.readState() }));
+  const input = { issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint };
+  if (succeeds) {
+    await expect(service.reviewItem(input, 'Keeper')).resolves.toMatchObject({ ok: true });
+    expect(store.recordReview).toHaveBeenCalledTimes(1);
+  } else {
+    await expect(service.reviewItem(input, 'Keeper')).rejects.toMatchObject({ code: 'FLEET_REVIEW_CONFLICT', status: 409 });
+    expect(store.recordReview).not.toHaveBeenCalled();
+  }
+});
+
+test('Buzz-covered telemetry remains unknown instead of clearing its reviewed occurrence', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-unknown-'));
+  try {
+    let buzz = null;
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: root });
+    const reconcile = jest.spyOn(store, 'reconcileConditions');
+    const { service } = fixture({ store, readBuzzSnapshot: () => buzz });
+    const item = (await service.getSnapshot()).items.find(row => row.issue_type === 'sensor_source_unavailable');
+    await service.reviewItem({ issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint }, 'Keeper');
+    buzz = { monitoring: true, coverage: 'available', checkedAt: 1700000000000, episodes: [{ id: 'hub', kind: 'hub',
+      source: 'hub', grouped: false, affected: [], recoveredAt: null, retiredAt: null, reviewedAt: null }], mutes: [] };
+    await service.getSnapshot({ fresh: true });
+    expect(reconcile).toHaveBeenLastCalledWith(expect.objectContaining({ [item.issue_key]: 'unknown' }), expect.any(Object));
+    expect(store.readState().entries[item.issue_key].cleared_at).toBeNull();
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('removing an all-day humidity target clears a review despite missing lighting, then recurs', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-humidity-'));
+  try {
+    const now = Date.parse('2026-01-02T20:00:00Z');
+    let targeted = true;
+    const probes = [{ series_id: 'ambient', recorded_label: 'ambient' }];
+    const rows = Array.from({ length: 97 }, (_, i) => ({
+      timestamp: new Date(now - (96 - i) * 900000).toISOString(),
+      readings: { ambient: { temp_c: 25, humidity_pct: 90 } }
+    }));
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: root, now: () => now });
+    const { service } = fixture({ store, now: () => now,
+      readBaseline: () => ({ environment_targets: targeted ? { humidity: { max_pct: 60 } } : {} }),
+      readSensors: async () => ({ timestamp: new Date(now).toISOString(), probe_series: probes }),
+      readSensorHistory: async () => ({ probe_series: probes, rows }) });
+    const first = (await service.getSnapshot()).items.find(item => item.metric === 'humidity');
+    expect(first).toBeDefined();
+    await service.reviewItem({ issue_key: first.issue_key, evidence_fingerprint: first.evidence_fingerprint }, 'Keeper');
+    targeted = false;
+    await service.getSnapshot({ fresh: true });
+    expect(store.readState().entries[first.issue_key].cleared_at).not.toBeNull();
+    targeted = true;
+    const recurring = (await service.getSnapshot({ fresh: true })).items.find(item => item.issue_key === first.issue_key);
+    expect(recurring).toMatchObject({ resurfaced: true, resurface_reason: 'recurrence',
+      occurrence_generation: first.occurrence_generation + 1 });
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('camera recovery reconciles independently of degraded sensor history and tracks recurrence', async () => {

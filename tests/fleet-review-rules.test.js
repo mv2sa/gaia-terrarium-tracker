@@ -153,7 +153,8 @@ test('basking above maximum is checked without schedule while below fails closed
   const input = fixture({ labels: ['p'], values: { p: { temp: 32 } }, baseline: { schedules: {},
     baskingProbes: [{ terrarium: 't', label: 'p' }], environment_targets: { temperature_basking: { min_c: 24, max_c: 28 } } } });
   const result = await rules.evaluateEnclosureTriage(input);
-  expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ issue_type: 'basking_temperature', direction: 'above', phase: 'all' })]));
+  expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ issue_type: 'basking_temperature', direction: 'above', phase: 'all',
+    title: 'Basking temperature above target (24h)' })]));
   expect(result.conditionStates['ka04:t:basking_temp:p:all:above']).toBe('active');
   expect(result.conditionStates['ka04:t:basking_temp:p:below']).toBe('unknown');
 });
@@ -166,6 +167,7 @@ test('basking probes are independent, split day/night above-max, and ranked by d
   const alarms = items.filter(item => item.tier === 2);
   expect(alarms).toHaveLength(2);
   expect(alarms.map(a => a.issue_key)).toEqual(['ka04:t:basking_temp:warm:day:above', 'ka04:t:basking_temp:warm:night:above']);
+  expect(alarms.map(a => a.title)).toEqual(['Basking temperature above target (lights on)', 'Basking temperature above target (lights off)']);
   expect(alarms[0]).toMatchObject({ issue_key: 'ka04:t:basking_temp:warm:day:above', source: 'ka04', rank_group: '2a', phase: 'day',
     evidence: { warmup_grace_applied: false, schedule_source: 'legacy_main_lights' } });
   expect(checks['basking_temp:warm:day:above']).toBeDefined();
@@ -605,4 +607,87 @@ test('dense history O(N) cohort sweep and AbortSignal cancellation', async () =>
   expect(yields).toBeGreaterThan(0);
   controller.abort();
   await expect(rules.evaluateEnclosureTriage(input)).rejects.toThrow();
+});
+
+test('parent telemetry metadata and cycling pre-heater readings affect freshness', async () => {
+  const input = fixture();
+  const state = async () => (await rules.evaluateEnclosureTriage(input)).conditionStates['ka04:t:sensor_stale:ambient'];
+  for (const metadata of [{ fault: true }, { fault_code: 1 }, { units: { temp_c: 'F', humidity_pct: 'F' } },
+    { role: 'reference' }, { metadata_status: 'unmapped' }, { heater_active: true }]) {
+    const original = input.latestSensors;
+    input.latestSensors = { ...original, ...metadata };
+    expect(await state()).toBe('active');
+    input.latestSensors = original;
+  }
+  input.latestSensors.mode = 'cycling';
+  input.latestSensors.heater_active = true;
+  expect(await state()).toBe('resolved');
+  input.latestSensors.readings.ambient.fault = true;
+  expect(await state()).toBe('active');
+});
+
+test('automatic selection fails closed for duplicates and missing live inventory', async () => {
+  const input = fixture({ labels: ['a', 'b'] });
+  input.latestSensors.probe_series = [descriptor('a'), descriptor('a'), descriptor('b')];
+  expect((await rules.evaluateEnclosureTriage(input)).checks.ambient_cohort).toMatchObject({
+    status: 'unavailable', reason: 'ambiguous_probe', excluded: [{ terrarium: 't', label: 'a', reason: 'ambiguous_probe' }]
+  });
+  input.latestSensors = null;
+  expect((await rules.evaluateEnclosureTriage(input)).checks.ambient_cohort.reason).toBe('live_inventory_unavailable');
+  input.config.overviewSensor = { mode: 'named', selectedProbe: { terrarium: 't', label: 'a' } };
+  expect((await rules.evaluateEnclosureTriage(input)).checks.ambient_cohort.probes).toEqual([descriptor('a')]);
+  input.latestSensors = { probe_series: [descriptor('a'), descriptor('b')] };
+  input.sensorHistory.probe_series = [descriptor('a'), descriptor('a'), descriptor('b')];
+  expect((await rules.evaluateEnclosureTriage(input)).checks.ambient_cohort.reason).toBe('ambiguous_probe');
+});
+
+test('missing basking history marks all emitted keys unknown', async () => {
+  const input = fixture({ labels: ['ambient'], baseline: { baskingProbes: [{ terrarium: 't', label: 'missing' }],
+    environment_targets: { temperature_basking: { min_c: 20, max_c: 30 } } } });
+  const { conditionStates } = await rules.evaluateEnclosureTriage(input);
+  for (const suffix of ['day:above', 'night:above', 'all:above', 'below']) {
+    expect(conditionStates[`ka04:t:basking_temp:missing:${suffix}`]).toBe('unknown');
+  }
+});
+
+test('unphased humidity disappearance clears and recurs without a schedule', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-domain-'));
+  try {
+    const store = require('../lib/fleet-review-store').createFleetReviewStore({ fs, path, crypto, notesDir: dir });
+    const input = fixture({ values: { ambient: { humidity: 90 } }, baseline: { schedules: {},
+      environment_targets: { humidity: { max_pct: 70 } } } });
+    const first = await rules.evaluateEnclosureTriage(input), item = first.items.find(value => value.metric === 'humidity');
+    expect(item.domain).toBe('climate_unphased');
+    const metadata = { terrarium_id: 't', domain: item.domain };
+    store.reconcileConditions(first.conditionStates, { metaByKey: { [item.issue_key]: metadata }, at: 1 });
+    store.recordReview({ issueKey: item.issue_key, evidenceFingerprint: item.evidence_fingerprint, actor: 'k', snapshot: {}, ...metadata, at: 2 });
+    delete input.baseline.environment_targets.humidity;
+    const removed = await rules.evaluateEnclosureTriage(input);
+    expect(removed.evaluatedDomains).toContain('climate_unphased');
+    const cleared = store.reconcileConditions(removed.conditionStates, { evaluatedDomainsByTerrarium: { t: removed.evaluatedDomains }, at: 3 }).state;
+    expect(cleared.entries[item.issue_key].cleared_at).toBe(3);
+    input.baseline.environment_targets.humidity = { max_pct: 70 };
+    const recurring = await rules.evaluateEnclosureTriage(input);
+    store.reconcileConditions(recurring.conditionStates, { at: 4 });
+    expect(store.readState().occurrences[item.issue_key].generation).toBe(2);
+    expect(rules.reSurfaceDecision(item, store.readState().entries[item.issue_key]).reason).toBe('recurrence');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('dense 2500-row multi-probe evaluation aborts on its second yield', async () => {
+  const controller = new AbortController();
+  const input = fixture({ labels: ['a', 'b'], config: { overviewSensor: { mode: 'mean', selectedProbe: null,
+    meanProbes: ['a', 'b'].map(label => ({ terrarium: 't', label })) } },
+  baseline: { environment_targets: { temperature_day: { max_c: 20 } } } });
+  input.sensorHistory.rows = Array.from({ length: 2500 }, (_, index) => ({
+    timestamp: new Date(NOW - (2499 - index) * M).toISOString(),
+    readings: { a: { temp_c: 22 }, b: { temp_c: 23 } }
+  }));
+  let yields = 0;
+  input.signal = controller.signal;
+  input.yieldEventLoop = async () => { if (++yields === 2) controller.abort(); };
+  await expect(rules.evaluateEnclosureTriage(input)).rejects.toMatchObject({ code: 'FLEET_REVIEW_CANCELLED' });
+  expect(yields).toBeGreaterThanOrEqual(2);
+  expect(yields).toBeLessThan(10);
 });

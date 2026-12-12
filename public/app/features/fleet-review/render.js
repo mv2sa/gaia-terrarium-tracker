@@ -107,6 +107,19 @@ function evidenceText(item) {
   return '';
 }
 
+function itemDisplayTitle(item, fallback = 'Review item') {
+  if (item?.issue_type === 'basking_temperature' && item?.direction === 'above') {
+    const rawTitle = cleanCopy(item?.title || '');
+    if (rawTitle.includes('(lights on)') || rawTitle.includes('(lights off)') || rawTitle.includes('(24h)')) {
+      return rawTitle;
+    }
+    if (item.phase === 'day') return 'Basking temperature above target (lights on)';
+    if (item.phase === 'night') return 'Basking temperature above target (lights off)';
+    if (item.phase === 'all') return 'Basking temperature above target (24h)';
+  }
+  return cleanCopy(item?.title || item?.summary || item?.headline || fallback);
+}
+
 function isSnapshotReadOnly(ctx, snapshot) {
   return Boolean(ctx?.state?.demoModeActive === true || snapshot?.scope === 'demo' || snapshot?.read_only === true);
 }
@@ -115,7 +128,7 @@ function renderItemActions(item, { busy, readOnly, names, isOwner }) {
   const actions = [];
   const terrariumId = itemTerrariumId(item);
   const isBuzz = item?.source === 'buzz';
-  const titleText = cleanCopy(item?.title || item?.summary || itemEnclosureLabel(item, names));
+  const titleText = itemDisplayTitle(item, itemEnclosureLabel(item, names));
 
   if (isBuzz) {
     const episodeId = String(item.buzz_episode_id || item.issue_key || '');
@@ -155,7 +168,7 @@ function renderItemRow(item, opts) {
   const sev = severityMeta(item);
   const encName = itemEnclosureLabel(item, opts.names);
   const probe = cleanCopy(item?.probe_label || item?.label || '');
-  const title = cleanCopy(item?.title || item?.summary || item?.headline || 'Review item');
+  const title = itemDisplayTitle(item);
   const evidence = evidenceText(item);
   const buzzPill = item?.source === 'buzz'
     ? '<span class="fleet-review-pill fleet-review-pill-buzz">Buzz</span>'
@@ -194,7 +207,7 @@ function renderTierGroup(heading, items, opts) {
 function renderReviewedMarkup(reviewedItems, names, timezone) {
   return reviewedItems.map(item => {
     const encName = itemEnclosureLabel(item, names);
-    const title = cleanCopy(item?.title || item?.summary || item?.issue_key || 'Reviewed item');
+    const title = itemDisplayTitle(item, item?.issue_key || 'Reviewed item');
     const actor = cleanCopy(item?.reviewed_by || item?.actor || '');
     const when = formatTimestamp(item?.reviewed_at, timezone);
     const metaParts = [];

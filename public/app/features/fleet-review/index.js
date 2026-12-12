@@ -27,6 +27,19 @@ function isWorkspaceMismatch(model, snapEpoch, snapIdentity) {
     && workspaceIdentity(model.ctx) !== snapIdentity;
 }
 
+function clearStaleWorkspaceSnapshot(model) {
+  const currentWorkspace = workspaceIdentity(model.ctx);
+  if (model.snapshotWorkspace !== null && model.snapshotWorkspace !== currentWorkspace) {
+    model.snapshot = null;
+    model.snapshotWorkspace = null;
+    model.error = '';
+    model.feedback = '';
+    model.feedbackTone = '';
+    return true;
+  }
+  return false;
+}
+
 function cancelInFlightGet(model) {
   model.serial += 1;
   model.controller?.abort();
@@ -153,6 +166,7 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
   clearTimer(model.win, model.buzzSyncTimer);
   model.buzzSyncTimer = null;
 
+  clearStaleWorkspaceSnapshot(model);
   model.controller?.abort();
   const controller = new AbortController();
   model.controller = controller;
@@ -179,6 +193,7 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
       throw new Error('Fleet review queue response could not be read. Retry to check again.');
     }
     model.snapshot = payload;
+    model.snapshotWorkspace = snapIdentity;
     model.error = '';
     model.lastFetchedAt = Date.now();
     return payload;
@@ -193,11 +208,16 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
       if (model.controller === controller) model.controller = null;
       model.loading = false;
       renderFleetReviewQueue(model);
-    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && serial === model.serial) {
-      if (model.controller === controller) model.controller = null;
-      model.loading = false;
-      if (!model.postController) model.busy = false;
-      renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
+      if (serial === model.serial) {
+        if (model.controller === controller) model.controller = null;
+        model.loading = false;
+        if (!model.postController) model.busy = false;
+        clearStaleWorkspaceSnapshot(model);
+        renderFleetReviewQueue(model);
+      } else if (clearStaleWorkspaceSnapshot(model)) {
+        renderFleetReviewQueue(model);
+      }
     }
   }
 }
@@ -248,6 +268,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       if (data?.snapshot && typeof data.snapshot === 'object') {
         cancelInFlightGet(model);
         model.snapshot = data.snapshot;
+        model.snapshotWorkspace = snapIdentity;
         model.error = '';
         model.lastFetchedAt = Date.now();
       } else {
@@ -263,11 +284,16 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
       renderFleetReviewQueue(model);
-    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && model.postController === postController) {
-      model.postController = null;
-      model.busy = false;
-      if (!model.controller) model.loading = false;
-      renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
+      if (model.postController === postController) {
+        model.postController = null;
+        model.busy = false;
+        if (!model.controller) model.loading = false;
+        clearStaleWorkspaceSnapshot(model);
+        renderFleetReviewQueue(model);
+      } else if (clearStaleWorkspaceSnapshot(model)) {
+        renderFleetReviewQueue(model);
+      }
     }
   }
 
@@ -335,11 +361,16 @@ async function reviewBuzzItem(model, episodeId, revision) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
       renderFleetReviewQueue(model);
-    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity) && model.postController === postController) {
-      model.postController = null;
-      model.busy = false;
-      if (!model.controller) model.loading = false;
-      renderFleetReviewQueue(model);
+    } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
+      if (model.postController === postController) {
+        model.postController = null;
+        model.busy = false;
+        if (!model.controller) model.loading = false;
+        clearStaleWorkspaceSnapshot(model);
+        renderFleetReviewQueue(model);
+      } else if (clearStaleWorkspaceSnapshot(model)) {
+        renderFleetReviewQueue(model);
+      }
     }
   }
 
@@ -435,6 +466,8 @@ export async function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) 
   model.overviewActive = onOverview;
   if (!onOverview) stopOverviewRefresh(model);
 
+  const cleared = clearStaleWorkspaceSnapshot(model);
+
   if (refresh || (!model.snapshot && !model.loading)) {
     const snapEpoch = model.epoch;
     const snapIdentity = workspaceIdentity(model.ctx);
@@ -445,7 +478,8 @@ export async function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) 
     return payload;
   }
 
-  renderOverviewCue(model);
+  if (cleared) renderFleetReviewQueue(model);
+  else renderOverviewCue(model);
   if (onOverview) scheduleOverviewRefresh(model);
   return model.snapshot;
 }
@@ -470,6 +504,7 @@ export function invalidateFleetReview(ctx) {
   stopOverviewRefresh(model);
   model.lastFetchedAt = 0;
   model.snapshot = null;
+  model.snapshotWorkspace = null;
   model.loading = false;
   model.busy = false;
   model.error = '';
@@ -492,6 +527,7 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     win,
     ports,
     snapshot: null,
+    snapshotWorkspace: null,
     loading: false,
     busy: false,
     error: '',
@@ -530,7 +566,8 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
       const nextHidden = Boolean(buzzOverview.hidden);
       const transitioned = nextHidden !== model.lastBuzzOverviewHidden;
       model.lastBuzzOverviewHidden = nextHidden;
-      renderOverviewCue(model);
+      if (clearStaleWorkspaceSnapshot(model)) renderFleetReviewQueue(model);
+      else renderOverviewCue(model);
       if (transitioned) {
         scheduleBuzzSyncRefresh(model);
       }

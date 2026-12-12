@@ -103,6 +103,16 @@ test('condition reconciliation fences stale snapshots and increments recurrence 
   expect(store.recordReview(review).occurrence_generation).toBe(2);
 });
 
+test('explicit unknown preserves Buzz-covered telemetry even in an evaluated domain', () => {
+  const key = 'ka04:t:sensor_stale:p';
+  const metadata = { terrarium_id: 't', domain: 'sensor_source' };
+  store.reconcileConditions({ [key]: 'active' }, { metaByKey: { [key]: metadata } });
+  store.recordReview({ issueKey: key, evidenceFingerprint: 'x', actor: 'k', snapshot: {}, ...metadata });
+  const state = store.reconcileConditions({ [key]: 'unknown' }, { evaluatedDomainsByTerrarium: { t: ['sensor_source'] } }).state;
+  expect(state.entries[key].cleared_at).toBeNull();
+  expect(state.occurrences[key].active).toBe(true);
+});
+
 test('unreviewed occurrences recur and disappeared reviewed conditions clear only in evaluated domains', () => {
   const metadata = { terrarium_id: 't', domain: 'climate' };
   store.reconcileConditions({ a: 'active' }, { metaByKey: { a: metadata }, at: 1 });

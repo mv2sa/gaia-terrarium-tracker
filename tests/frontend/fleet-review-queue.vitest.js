@@ -1,11 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  bindFleetReview,
-  invalidateFleetReview,
-  refreshFleetReview,
-  syncFleetReviewOverviewCue
-} from '../../public/app/features/fleet-review/index.js';
+import { bindFleetReview, invalidateFleetReview, refreshFleetReview, syncFleetReviewOverviewCue } from '../../public/app/features/fleet-review/index.js';
 import { PROBE_SAFETY_DISCLOSURE } from '../../public/app/features/fleet-review/render.js';
 
 const reportMarkup = readFileSync('public/html/06-tab-report.html', 'utf8');
@@ -14,61 +9,39 @@ function jsonReply(body, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
+function queueFetch(fetchMock) {
+  const req = { signal: null, resolve: null, reject: null };
+  fetchMock.mockImplementationOnce((_url, options) => {
+    req.signal = options?.signal;
+    return new Promise((resolve, reject) => { req.resolve = resolve; req.reject = reject; });
+  });
+  return req;
+}
+
 function makeSnapshot(overrides = {}) {
   return {
-    contract_version: 'fleet-review-v1',
-    calibration_version: 'ka04-cal-1',
-    scope: 'real',
-    read_only: false,
-    generated_at: '2026-12-12T15:00:00Z',
-    timezone: 'America/Chicago',
-    window: { label: 'Rolling 24h', hours: 24 },
-    buzz: { enabled: true },
-    restored_mode: false,
-    empty_label: 'No active review items',
-    counts: {
-      total_active: 3,
-      tier1_active: 2,
-      tier2_active: 1,
-      non_buzz_active: 2
-    },
+    contract_version: 'fleet-review-v1', calibration_version: 'ka04-cal-1',
+    scope: 'real', read_only: false, generated_at: '2026-12-12T15:00:00Z',
+    timezone: 'America/Chicago', window: { label: 'Rolling 24h', hours: 24 },
+    buzz: { enabled: true }, restored_mode: false, empty_label: 'No active review items',
+    counts: { total_active: 3, tier1_active: 2, tier2_active: 1, non_buzz_active: 2 },
     items: [
       {
-        issue_key: 'buzz:ep-1',
-        evidence_fingerprint: 'fp-buzz-1',
-        source: 'buzz',
-        tier: 1,
-        severity: 'source_fault',
-        terrarium: 'fern',
-        terrarium_name: 'Fern House',
-        probe_label: 'Canopy',
-        title: 'Probe readings overdue',
-        evidence_summary: 'Last reading 42 minutes ago.',
-        buzz_episode_id: 'ep-1',
-        buzz_revision: 4
+        issue_key: 'buzz:ep-1', evidence_fingerprint: 'fp-buzz-1', source: 'buzz',
+        tier: 1, severity: 'source_fault', terrarium: 'fern', terrarium_name: 'Fern House',
+        probe_label: 'Canopy', title: 'Probe readings overdue',
+        evidence_summary: 'Last reading 42 minutes ago.', buzz_episode_id: 'ep-1', buzz_revision: 4
       },
       {
-        issue_key: 'ka04:fern:basking_probe_unavailable:Old Rock',
-        evidence_fingerprint: 'fp-bask-1',
-        source: 'ka04',
-        tier: 1,
-        category: 'basking_probe_unavailable',
-        severity: 'source_fault',
-        terrarium: 'fern',
-        terrarium_name: 'Fern House',
-        probe_label: 'Old Rock',
-        title: 'Saved basking probe unavailable',
-        evidence_summary: 'No readings from Old Rock in rolling 24h.'
+        issue_key: 'ka04:fern:basking_probe_unavailable:Old Rock', evidence_fingerprint: 'fp-bask-1',
+        source: 'ka04', tier: 1, category: 'basking_probe_unavailable', severity: 'source_fault',
+        terrarium: 'fern', terrarium_name: 'Fern House', probe_label: 'Old Rock',
+        title: 'Saved basking probe unavailable', evidence_summary: 'No readings from Old Rock in rolling 24h.'
       },
       {
-        issue_key: 'ka04:terra:thermal_above_max',
-        evidence_fingerprint: 'fp-therm-1',
-        source: 'ka04',
-        tier: 2,
-        issue_type: 'ambient_temperature',
-        severity: 'material_acute',
-        terrarium_id: 'terra',
-        enclosure_name: 'Terra Ridge',
+        issue_key: 'ka04:terra:thermal_above_max', evidence_fingerprint: 'fp-therm-1',
+        source: 'ka04', tier: 2, issue_type: 'ambient_temperature', severity: 'material_acute',
+        terrarium_id: 'terra', enclosure_name: 'Terra Ridge',
         title: 'Ambient temperature above day target',
         summary: 'Peak exceedance 3.2 °C; 260 minutes, 40.0% of supported time.',
         evidence: { peak_exceedance: 3.2, out_share_pct: 40 }
@@ -76,18 +49,13 @@ function makeSnapshot(overrides = {}) {
     ],
     reviewed_items: [
       {
-        issue_key: 'ka04:terra:humidity_low',
-        terrarium: 'terra',
-        terrarium_name: 'Terra Ridge',
-        title: 'Humidity below target',
-        reviewed_by: 'Keeper Ada',
-        reviewed_at: '2026-12-12T12:00:00Z'
+        issue_key: 'ka04:terra:humidity_low', terrarium: 'terra', terrarium_name: 'Terra Ridge',
+        title: 'Humidity below target', reviewed_by: 'Keeper Ada', reviewed_at: '2026-12-12T12:00:00Z'
       }
     ],
     enclosures: [
       {
-        terrarium_id: 'moss',
-        enclosure_name: 'Moss Box',
+        terrarium_id: 'moss', enclosure_name: 'Moss Box',
         checks: {
           temperature_day: { status: 'insufficient_coverage' },
           photoperiod: { status: 'schedule_unavailable' },
@@ -101,6 +69,18 @@ function makeSnapshot(overrides = {}) {
     },
     ...overrides
   };
+}
+
+function expectQueueCleared() {
+  for (const id of ['fleet-review-active', 'fleet-review-reviewed-list', 'fleet-review-coverage-body']) {
+    expect(document.getElementById(id).innerHTML).toBe('');
+  }
+  for (const id of [
+    'fleet-review-reviewed-disclosure', 'fleet-review-coverage-disclosure',
+    'fleet-review-overview-cue', 'fleet-review-error', 'fleet-review-feedback'
+  ]) {
+    expect(document.getElementById(id).hidden).toBe(true);
+  }
 }
 
 let cleanups = [];
@@ -118,32 +98,18 @@ function setupFixture({ demo = false, role = 'owner', userId = 'keeper 1', ports
   const openEnclosureReport = vi.fn(async () => true);
   const openEnclosureSettings = vi.fn(async () => true);
   const onBuzzReviewed = vi.fn();
-
   const ctx = {
     state: {
       demoModeActive: demo,
       auth: { enabled: true, authenticated: true, role, userId },
-      terrariumsRegistry: [
-        { id: 'fern', name: 'Fern House' },
-        { id: 'terra', name: 'Terra Ridge' },
-        { id: 'moss', name: 'Moss Box' }
-      ]
+      terrariumsRegistry: [{ id: 'fern', name: 'Fern House' }, { id: 'terra', name: 'Terra Ridge' }, { id: 'moss', name: 'Moss Box' }]
     },
     deps: { document, window, fetch: fetchMock },
     actions: { openReports }
   };
-
   const lifecycle = new AbortController();
   cleanups.push(() => lifecycle.abort());
-
-  bindFleetReview(ctx, {
-    openReports,
-    openEnclosureReport,
-    openEnclosureSettings,
-    onBuzzReviewed,
-    ...ports
-  }, { signal: lifecycle.signal });
-
+  bindFleetReview(ctx, { openReports, openEnclosureReport, openEnclosureSettings, onBuzzReviewed, ...ports }, { signal: lifecycle.signal });
   return { ctx, fetchMock, openReports, openEnclosureReport, openEnclosureSettings, onBuzzReviewed, lifecycle };
 }
 
@@ -183,24 +149,14 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     const { ctx, fetchMock, openEnclosureSettings } = setupFixture();
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
       counts: { total_active: 1, tier1_active: 1, tier2_active: 0, non_buzz_active: 1 },
-      items: [
-        {
-          issue_key: 'ka04:fern:basking_probe_ambiguous:Canopy',
-          evidence_fingerprint: 'fp-ambig-1',
-          source: 'ka04',
-          tier: 1,
-          issue_type: 'basking_probe_ambiguous',
-          severity: 'source_fault',
-          terrarium_id: 'fern',
-          enclosure_name: 'Fern House',
-          probe_label: 'Canopy',
-          title: 'Basking probe ambiguous',
-          summary: 'Configured basking probe Canopy matches multiple descriptors.'
-        }
-      ],
+      items: [{
+        issue_key: 'ka04:fern:basking_probe_ambiguous:Canopy', evidence_fingerprint: 'fp-ambig-1',
+        source: 'ka04', tier: 1, issue_type: 'basking_probe_ambiguous', severity: 'source_fault',
+        terrarium_id: 'fern', enclosure_name: 'Fern House', probe_label: 'Canopy',
+        title: 'Basking probe ambiguous', summary: 'Configured basking probe Canopy matches multiple descriptors.'
+      }],
       reviewed_items: []
     })));
-
     await refreshFleetReview(ctx);
 
     const openSettingsBtn = document.querySelector('[data-fleet-review-action="open-settings"]');
@@ -214,12 +170,9 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     const { ctx, fetchMock } = setupFixture();
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
       counts: { total_active: 0, tier1_active: 0, tier2_active: 0, non_buzz_active: 0 },
-      items: [],
-      reviewed_items: []
+      items: [], reviewed_items: []
     })));
-
     await refreshFleetReview(ctx);
-
     expect(document.getElementById('fleet-review-active').textContent).toContain('No active review items');
     expect(document.getElementById('fleet-review-reviewed-disclosure').hidden).toBe(true);
     expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(true);
@@ -366,36 +319,22 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     expect(document.getElementById('fleet-review-reviewed-list').textContent).toContain('Keeper Ada');
     expect(document.getElementById('fleet-review-coverage-body').textContent).toContain(PROBE_SAFETY_DISCLOSURE);
 
-    let resolveStaleGet;
-    let capturedSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      capturedSignal = options?.signal;
-      return new Promise(resolve => { resolveStaleGet = resolve; });
-    });
-
+    const staleGet = queueFetch(fetchMock);
     const pendingGet = refreshFleetReview(ctx);
     invalidateFleetReview(ctx);
 
-    expect(capturedSignal?.aborted).toBe(true);
-    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-reviewed-list').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-coverage-body').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-reviewed-disclosure').hidden).toBe(true);
-    expect(document.getElementById('fleet-review-coverage-disclosure').hidden).toBe(true);
-    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(true);
+    expect(staleGet.signal?.aborted).toBe(true);
+    expectQueueCleared();
 
-    resolveStaleGet(jsonReply(makeSnapshot()));
+    staleGet.resolve(jsonReply(makeSnapshot()));
     await pendingGet;
-    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-reviewed-list').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-coverage-body').innerHTML).toBe('');
+    expectQueueCleared();
 
     // Workspace switch without explicit invalidation also blocks stale GET resolution & error
-    let rejectSwitchedGet;
-    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSwitchedGet = reject; }));
+    const switchedReq = queueFetch(fetchMock);
     const switchedGet = refreshFleetReview(ctx);
     ctx.state.demoModeActive = true;
-    rejectSwitchedGet(new Error('network error from old workspace'));
+    switchedReq.reject(new Error('network error from old workspace'));
     await switchedGet;
 
     expect(document.getElementById('fleet-review-error').hidden).toBe(true);
@@ -407,38 +346,27 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
     await refreshFleetReview(ctx);
 
-    let resolvePost;
-    let postSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      postSignal = options?.signal;
-      return new Promise(resolve => { resolvePost = resolve; });
-    });
-
+    const postReq = queueFetch(fetchMock);
     document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
     invalidateFleetReview(ctx);
 
-    expect(postSignal?.aborted).toBe(true);
-    resolvePost(jsonReply({ ok: true, snapshot: makeSnapshot() }));
+    expect(postReq.signal?.aborted).toBe(true);
+    postReq.resolve(jsonReply({ ok: true, snapshot: makeSnapshot() }));
     await Promise.resolve();
     await Promise.resolve();
-
-    expect(document.getElementById('fleet-review-active').innerHTML).toBe('');
-    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expectQueueCleared();
 
     // Reload and reject POST after auth user switch
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
     await refreshFleetReview(ctx);
 
-    let rejectPost;
-    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectPost = reject; }));
+    const rejPost = queueFetch(fetchMock);
     document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
     ctx.state.auth.userId = 'keeper 2';
-    rejectPost(new Error('old user failure'));
+    rejPost.reject(new Error('old user failure'));
     await Promise.resolve();
     await Promise.resolve();
-
-    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
-    expect(document.getElementById('fleet-review-feedback').textContent).toBe('');
+    expectQueueCleared();
   });
 
   it('ignores stale in-flight reviewBuzzItem resolve and reject across invalidation and demo switch', async () => {
@@ -446,18 +374,12 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
     await refreshFleetReview(ctx);
 
-    let resolveBuzzPost;
-    let buzzSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      buzzSignal = options?.signal;
-      return new Promise(resolve => { resolveBuzzPost = resolve; });
-    });
-
+    const buzzReq = queueFetch(fetchMock);
     document.querySelector('[data-fleet-review-action="review-buzz"]').click();
     invalidateFleetReview(ctx);
 
-    expect(buzzSignal?.aborted).toBe(true);
-    resolveBuzzPost(jsonReply({ ok: true }));
+    expect(buzzReq.signal?.aborted).toBe(true);
+    buzzReq.resolve(jsonReply({ ok: true }));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -469,16 +391,13 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
     await refreshFleetReview(ctx);
 
-    let rejectBuzzPost;
-    fetchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectBuzzPost = reject; }));
+    const rejBuzz = queueFetch(fetchMock);
     document.querySelector('[data-fleet-review-action="review-buzz"]').click();
     ctx.state.demoModeActive = true;
-    rejectBuzzPost(new Error('old workspace buzz error'));
+    rejBuzz.reject(new Error('old workspace buzz error'));
     await Promise.resolve();
     await Promise.resolve();
-
-    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
-    expect(document.getElementById('fleet-review-feedback').textContent).toBe('');
+    expectQueueCleared();
   });
 
   it('shows "Mute repeats" on Buzz items for Owner and "View incident" for Keeper', async () => {
@@ -516,54 +435,49 @@ describe('Fleet Review Queue and Overview inline cue', () => {
       degraded: true,
       degraded_reasons: ['deadline_exceeded', 'review_state_unavailable'],
       buzz: { enabled: true, muted_active_count: 2 },
-      enclosures: [
-        {
-          terrarium_id: 'moss',
-          enclosure_name: 'Moss Box',
-          sensor_status: 'unavailable',
-          checks: {
-            ambient: { status: 'unavailable', reason: 'no_ambient_probes' },
-            selected: { status: 'unavailable', reason: 'missing_probe' },
-            metadata: { status: 'unavailable', reason: 'metadata_unavailable' },
-            label: { status: 'unavailable', reason: 'ambiguous_probe' },
-            future: { status: 'unavailable', reason: 'future_unmapped_reason' },
-            basking_probes: [
-              { label: 'Bask Good', status: 'available' },
-              { label: 'Bask Missing', status: 'unavailable', reason: 'basking_probe_unavailable' },
-              { label: 'Bask Dup', status: 'unavailable', reason: 'basking_probe_ambiguous' },
-              { label: 'Bask Other', status: 'unavailable', reason: 'unknown_basking_reason' }
-            ]
-          }
+      enclosures: [{
+        terrarium_id: 'moss', enclosure_name: 'Moss Box', sensor_status: 'unavailable',
+        checks: {
+          ambient: { status: 'unavailable', reason: 'no_ambient_probes' },
+          selected: { status: 'unavailable', reason: 'missing_probe' },
+          metadata: { status: 'unavailable', reason: 'metadata_unavailable' },
+          label: { status: 'unavailable', reason: 'ambiguous_probe' },
+          future: { status: 'unavailable', reason: 'future_unmapped_reason' },
+          basking_probes: [
+            { label: 'Bask Good', status: 'available' },
+            { label: 'Bask Missing', status: 'unavailable', reason: 'basking_probe_unavailable' },
+            { label: 'Bask Dup', status: 'unavailable', reason: 'basking_probe_ambiguous' },
+            { label: 'Bask Other', status: 'unavailable', reason: 'unknown_basking_reason' }
+          ]
         }
-      ]
+      }]
     })));
-
     await refreshFleetReview(ctx);
 
     expect(document.getElementById('fleet-review-badges').textContent).toContain('Partial');
     const coverage = document.getElementById('fleet-review-coverage-body').textContent;
-    expect(coverage).toContain('Some enclosures timed out before the fleet deadline');
-    expect(coverage).toContain('Review state storage unavailable; queue shown read-only');
-    expect(coverage).toContain('Sensor data unavailable');
-    expect(coverage).toContain('No non-basking ambient probes available');
-    expect(coverage).toContain('Selected sensor probe not found');
-    expect(coverage).toContain('Sensor metadata unavailable');
-    expect(coverage).toContain('Multiple probes share this recorded label');
-    expect(coverage).toContain('Unavailable');
-    expect(coverage).toContain('Bask Missing: Saved basking probe not found');
-    expect(coverage).toContain('Bask Dup: Multiple probes share this saved basking label');
-    expect(coverage).toContain('Bask Other: Unavailable');
+    for (const phrase of [
+      'Some enclosures timed out before the fleet deadline',
+      'Review state storage unavailable; queue shown read-only',
+      'Sensor data unavailable',
+      'No non-basking ambient probes available',
+      'Selected sensor probe not found',
+      'Sensor metadata unavailable',
+      'Multiple probes share this recorded label',
+      'Unavailable',
+      'Bask Missing: Saved basking probe not found',
+      'Bask Dup: Multiple probes share this saved basking label',
+      'Bask Other: Unavailable',
+      '2 active monitoring incidents muted in Buzz.'
+    ]) {
+      expect(coverage).toContain(phrase);
+    }
     expect(coverage).not.toContain('Bask Good');
-    expect(coverage).toContain('2 active monitoring incidents muted in Buzz.');
     expect(coverage).not.toContain('\u2014');
 
-    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
-      buzz: { enabled: true, muted_active_count: 1 }
-    })));
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({ buzz: { enabled: true, muted_active_count: 1 } })));
     await refreshFleetReview(ctx);
-    expect(document.getElementById('fleet-review-coverage-body').textContent).toContain(
-      '1 active monitoring incident muted in Buzz.'
-    );
+    expect(document.getElementById('fleet-review-coverage-body').textContent).toContain('1 active monitoring incident muted in Buzz.');
   });
 
   it('syncs Overview cue on #buzz-overview transitions, polls on bounded 60s cadence, and cleans up on abort', async () => {
@@ -639,139 +553,240 @@ describe('Fleet Review Queue and Overview inline cue', () => {
     await refreshFleetReview(ctx);
 
     // 1. In-flight GET aborted and superseded by KA-04 review POST
-    let resolveStaleGet;
-    let staleGetSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      staleGetSignal = options?.signal;
-      return new Promise(resolve => { resolveStaleGet = resolve; });
-    });
+    const staleGet = queueFetch(fetchMock);
     const pendingGet = refreshFleetReview(ctx);
 
     fetchMock.mockResolvedValueOnce(jsonReply({ ok: true, reviewed: true, snapshot: afterKa04 }));
     document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
-    expect(staleGetSignal?.aborted).toBe(true);
+    expect(staleGet.signal?.aborted).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]')).toBeNull());
-    resolveStaleGet(jsonReply(initial));
+    staleGet.resolve(jsonReply(initial));
     await pendingGet;
     expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]')).toBeNull();
 
     // 2. GET started mid-POST is aborted and superseded when KA-04 commits data.snapshot
-    let resolveMidPost;
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveMidPost = resolve; }));
+    const midPost = queueFetch(fetchMock);
     document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]').click();
 
-    let resolveMidGet;
-    let midGetSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      midGetSignal = options?.signal;
-      return new Promise(resolve => { resolveMidGet = resolve; });
-    });
+    const midGetReq = queueFetch(fetchMock);
     const midGet = refreshFleetReview(ctx);
 
-    resolveMidPost(jsonReply({ ok: true, reviewed: true, snapshot: afterSecondKa04 }));
+    midPost.resolve(jsonReply({ ok: true, reviewed: true, snapshot: afterSecondKa04 }));
     await vi.waitFor(() => expect(document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]')).toBeNull());
-    expect(midGetSignal?.aborted).toBe(true);
+    expect(midGetReq.signal?.aborted).toBe(true);
 
-    resolveMidGet(jsonReply(initial));
+    midGetReq.resolve(jsonReply(initial));
     await midGet;
     expect(document.querySelector('[data-issue-key="ka04:fern:basking_probe_unavailable:Old Rock"]')).toBeNull();
 
     // 3. In-flight GET aborted and superseded when Buzz review POST starts
-    let resolveBuzzStaleGet;
-    let buzzStaleSignal;
-    fetchMock.mockImplementationOnce((_url, options) => {
-      buzzStaleSignal = options?.signal;
-      return new Promise(resolve => { resolveBuzzStaleGet = resolve; });
-    });
+    const buzzStale = queueFetch(fetchMock);
     const buzzPendingGet = refreshFleetReview(ctx);
 
     fetchMock
       .mockResolvedValueOnce(jsonReply({ ok: true }))
       .mockResolvedValueOnce(jsonReply(afterBuzz));
     document.querySelector('[data-fleet-review-action="review-buzz"]').click();
-    expect(buzzStaleSignal?.aborted).toBe(true);
+    expect(buzzStale.signal?.aborted).toBe(true);
 
     await vi.waitFor(() => expect(document.getElementById('fleet-review-active').textContent).toContain('No active review items'));
-    resolveBuzzStaleGet(jsonReply(initial));
+    buzzStale.resolve(jsonReply(initial));
     await buzzPendingGet;
     expect(document.getElementById('fleet-review-active').textContent).toContain('No active review items');
   });
 
-  it('resets loading and busy on workspace identity mismatch without invalidateFleetReview so controls never wedge', async () => {
+  it('clears old-workspace snapshot, disclosures, and overview cue on workspace mismatch without invalidateFleetReview', async () => {
     const { ctx, fetchMock } = setupFixture();
+    document.getElementById('buzz-overview').hidden = true;
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
     await refreshFleetReview(ctx);
 
     const refreshBtn = document.getElementById('btn-fleet-review-refresh');
+    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(false);
 
-    // GET workspace mismatch resets loading
-    let resolveGet;
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveGet = resolve; }));
+    // 1. GET resolve mismatch resets loading and clears previous-workspace DOM + cue
+    const getReq = queueFetch(fetchMock);
     const pendingGet = refreshFleetReview(ctx);
     expect(refreshBtn.disabled).toBe(true);
     ctx.state.auth.userId = 'keeper 2';
-    resolveGet(jsonReply(makeSnapshot()));
+    getReq.resolve(jsonReply(makeSnapshot()));
     await pendingGet;
     expect(refreshBtn.disabled).toBe(false);
-    expect(document.getElementById('fleet-review-error').hidden).toBe(true);
+    expectQueueCleared();
 
-    // KA-04 POST workspace mismatch resets busy
-    let resolveKa04Post;
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveKa04Post = resolve; }));
+    // 2. GET reject mismatch after Demo switch clears previous-workspace DOM + cue
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+    const failGetReq = queueFetch(fetchMock);
+    const failingGet = refreshFleetReview(ctx);
+    ctx.state.demoModeActive = true;
+    failGetReq.reject(new Error('old workspace failure'));
+    await failingGet;
+    expect(refreshBtn.disabled).toBe(false);
+    expectQueueCleared();
+
+    // 3. KA-04 POST resolve mismatch resets busy and clears previous-workspace DOM + cue
+    ctx.state.demoModeActive = false;
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+    const ka04Post = queueFetch(fetchMock);
     document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
     expect(refreshBtn.disabled).toBe(true);
-    expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').disabled).toBe(true);
-
     ctx.state.auth.userId = 'keeper 3';
-    resolveKa04Post(jsonReply({ ok: true, snapshot: makeSnapshot() }));
+    ka04Post.resolve(jsonReply({ ok: true, snapshot: makeSnapshot() }));
     await vi.waitFor(() => expect(refreshBtn.disabled).toBe(false));
-    expect(document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').disabled).toBe(false);
-    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expectQueueCleared();
 
-    // Buzz POST workspace mismatch into Demo resets busy while Demo keeps review buttons read-only
-    let resolveBuzzPost;
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveBuzzPost = resolve; }));
+    // 4. Buzz POST resolve mismatch into Demo clears real enclosure data and overview cue
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+    const buzzPost = queueFetch(fetchMock);
     document.querySelector('[data-fleet-review-action="review-buzz"]').click();
     expect(refreshBtn.disabled).toBe(true);
-    expect(document.querySelector('[data-fleet-review-action="mute-buzz"]').disabled).toBe(true);
-
     ctx.state.demoModeActive = true;
-    resolveBuzzPost(jsonReply({ ok: true }));
+    buzzPost.resolve(jsonReply({ ok: true }));
     await vi.waitFor(() => expect(refreshBtn.disabled).toBe(false));
-    expect(document.querySelector('[data-fleet-review-action="mute-buzz"]').disabled).toBe(false);
-    expect(document.getElementById('fleet-review-feedback').hidden).toBe(true);
+    expectQueueCleared();
+
+    // 5. Cached overview cue clears immediately on workspace switch without showing real cue in Demo
+    ctx.state.demoModeActive = false;
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(false);
+    const holdReq = queueFetch(fetchMock);
+    const holdGet = refreshFleetReview(ctx);
+    ctx.state.demoModeActive = true;
+    await syncFleetReviewOverviewCue(ctx);
+    expectQueueCleared();
+    holdReq.resolve(jsonReply(makeSnapshot()));
+    await holdGet;
+    expectQueueCleared();
   });
 
-  it('renders history_unavailable, invalid_overview_sensor, basking_config_unavailable, scope_changed, and basking schedule_unavailable overheating note', async () => {
+  it('preserves a newer committed workspace snapshot when a late old-workspace GET or POST settles', async () => {
     const { ctx, fetchMock } = setupFixture();
+    document.getElementById('buzz-overview').hidden = true;
+    const demoSnap = makeSnapshot({
+      scope: 'demo', read_only: true,
+      counts: { total_active: 1, tier1_active: 0, tier2_active: 1, non_buzz_active: 1 },
+      items: [{
+        issue_key: 'demo:basking:above', evidence_fingerprint: 'fp-demo-1', source: 'ka04',
+        tier: 2, issue_type: 'basking_temperature', direction: 'above', phase: 'day',
+        severity: 'material_acute', terrarium_id: 'demo-1', enclosure_name: 'Demo Canopy',
+        title: 'Basking temperature above target (lights on)', evidence_summary: 'Demo reading.'
+      }],
+      reviewed_items: []
+    });
+
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+
+    // Late old-workspace GET must not wipe newly committed Demo snapshot
+    const oldGetReq = queueFetch(fetchMock);
+    const oldGet = refreshFleetReview(ctx);
+    ctx.state.demoModeActive = true;
+    fetchMock.mockResolvedValueOnce(jsonReply(demoSnap));
+    await refreshFleetReview(ctx);
+    expect(document.getElementById('fleet-review-active').textContent).toContain('Demo Canopy');
+
+    oldGetReq.resolve(jsonReply(makeSnapshot()));
+    await oldGet;
+    expect(document.getElementById('fleet-review-active').textContent).toContain('Demo Canopy');
+    expect(document.getElementById('fleet-review-active').textContent).not.toContain('Fern House');
+    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(false);
+
+    // Late old-workspace POST must not wipe newly committed Demo snapshot
+    ctx.state.demoModeActive = false;
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot()));
+    await refreshFleetReview(ctx);
+    const oldPostReq = queueFetch(fetchMock);
+    document.querySelector('[data-issue-key="ka04:terra:thermal_above_max"]').click();
+    ctx.state.demoModeActive = true;
+    fetchMock.mockResolvedValueOnce(jsonReply(demoSnap));
+    await refreshFleetReview(ctx);
+
+    oldPostReq.resolve(jsonReply({ ok: true, snapshot: makeSnapshot() }));
+    await vi.waitFor(() => expect(document.getElementById('btn-fleet-review-refresh').disabled).toBe(false));
+    expect(document.getElementById('fleet-review-active').textContent).toContain('Demo Canopy');
+    expect(document.getElementById('fleet-review-active').textContent).not.toContain('Fern House');
+    expect(document.getElementById('fleet-review-badges').textContent).toContain('Demo · Read-only');
+    expect(document.getElementById('fleet-review-overview-cue').hidden).toBe(false);
+  });
+
+  it('distinguishes day, night, and 24h basking overheating across titles, aria-labels, and reviewed history', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    const makeBask = (phase, key, title = 'Basking temperature above target', terr = 'fern', name = 'Fern House') => ({
+      issue_key: key, evidence_fingerprint: `fp-${phase}`, source: 'ka04', tier: 2,
+      issue_type: 'basking_temperature', direction: 'above', phase, severity: 'material_acute',
+      terrarium_id: terr, enclosure_name: name, probe_label: 'Rock', title,
+      evidence_summary: `Exceedance during ${phase}.`
+    });
     fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
-      degraded: true,
-      degraded_reasons: ['scope_changed'],
-      enclosures: [
-        {
-          terrarium_id: 'moss',
-          enclosure_name: 'Moss Box',
-          checks: {
-            history: { status: 'unavailable', reason: 'history_unavailable' },
-            overview_probe: { status: 'unavailable', reason: 'invalid_overview_sensor' },
-            basking_config: { status: 'unavailable', reason: 'basking_config_unavailable' },
-            photoperiod: { status: 'unavailable', reason: 'schedule_unavailable' },
-            basking: { status: 'unavailable', reason: 'schedule_unavailable' }
-          }
-        }
+      counts: { total_active: 3, tier1_active: 0, tier2_active: 3, non_buzz_active: 3 },
+      items: [
+        makeBask('day', 'ka04:fern:basking_temp:Rock:day:above'),
+        makeBask('night', 'ka04:fern:basking_temp:Rock:night:above'),
+        makeBask('all', 'ka04:fern:basking_temp:Rock:all:above', 'Basking temperature above target (24h)')
+      ],
+      reviewed_items: [
+        { ...makeBask('day', 'ka04:terra:basking_temp:Slate:day:above', 'Basking temperature above target', 'terra', 'Terra Ridge'), reviewed_by: 'Keeper Ada', reviewed_at: '2026-12-12T10:00:00Z' },
+        { ...makeBask('night', 'ka04:terra:basking_temp:Slate:night:above', 'Basking temperature above target', 'terra', 'Terra Ridge'), reviewed_by: 'Keeper Ada', reviewed_at: '2026-12-12T11:00:00Z' },
+        { ...makeBask('all', 'ka04:terra:basking_temp:Slate:all:above', 'Basking temperature above target', 'terra', 'Terra Ridge'), reviewed_by: 'Keeper Ada', reviewed_at: '2026-12-12T12:00:00Z' }
       ]
     })));
 
     await refreshFleetReview(ctx);
 
+    const titles = [...document.querySelectorAll('.fleet-review-item-title')].map(el => el.textContent);
+    expect(titles).toEqual([
+      'Basking temperature above target (lights on)',
+      'Basking temperature above target (lights off)',
+      'Basking temperature above target (24h)'
+    ]);
+
+    const ariaLabels = [...document.querySelectorAll('[data-fleet-review-action="review-ka04"]')]
+      .map(el => el.getAttribute('aria-label'));
+    expect(ariaLabels).toEqual([
+      'Mark reviewed: Basking temperature above target (lights on)',
+      'Mark reviewed: Basking temperature above target (lights off)',
+      'Mark reviewed: Basking temperature above target (24h)'
+    ]);
+
+    const reviewedTitles = [...document.querySelectorAll('#fleet-review-reviewed-list .fleet-review-reviewed-row strong')]
+      .map(el => el.textContent);
+    expect(reviewedTitles).toEqual([
+      'Terra Ridge · Basking temperature above target (lights on)',
+      'Terra Ridge · Basking temperature above target (lights off)',
+      'Terra Ridge · Basking temperature above target (24h)'
+    ]);
+    expect(document.getElementById('fleet-review-queue').textContent).not.toContain('\u2014');
+  });
+
+  it('renders history_unavailable, invalid_overview_sensor, basking_config_unavailable, scope_changed, and basking schedule_unavailable overheating note', async () => {
+    const { ctx, fetchMock } = setupFixture();
+    fetchMock.mockResolvedValueOnce(jsonReply(makeSnapshot({
+      degraded: true, degraded_reasons: ['scope_changed'],
+      enclosures: [{
+        terrarium_id: 'moss', enclosure_name: 'Moss Box',
+        checks: {
+          history: { status: 'unavailable', reason: 'history_unavailable' },
+          overview_probe: { status: 'unavailable', reason: 'invalid_overview_sensor' },
+          basking_config: { status: 'unavailable', reason: 'basking_config_unavailable' },
+          photoperiod: { status: 'unavailable', reason: 'schedule_unavailable' },
+          basking: { status: 'unavailable', reason: 'schedule_unavailable' }
+        }
+      }]
+    })));
+    await refreshFleetReview(ctx);
+
     const coverage = document.getElementById('fleet-review-coverage-body');
     const text = coverage.textContent;
-    expect(text).toContain('Enclosure registry changed during scan');
-    expect(text).toContain('Sensor history unavailable');
-    expect(text).toContain('Overview sensor setting is invalid');
-    expect(text).toContain('Basking probe configuration could not be verified');
-    expect(text).toContain('Lighting schedule unavailable (basking above-max overheating checks still active)');
+    for (const phrase of [
+      'Enclosure registry changed during scan', 'Sensor history unavailable',
+      'Overview sensor setting is invalid', 'Basking probe configuration could not be verified',
+      'Lighting schedule unavailable (basking above-max overheating checks still active)'
+    ]) expect(text).toContain(phrase);
     expect(text).not.toContain('\u2014');
 
     const parts = coverage.querySelector('.fleet-review-coverage-row .evidence-meta').textContent.split(' · ');
