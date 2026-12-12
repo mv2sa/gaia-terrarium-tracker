@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "PR #33 (57a8c61) merged the stock Dagu v2.28.1 pin bump and profile-migrate pin upgrade to master; live capacity stays one."
-next: "Host gaia-ci-queue.service binary cutover from v2.27.0 to v2.28.1 and restart remain held pending separate just-in-time Owner approval."
-updated: "2026-12-10"
+current: "Live gaia-ci-queue.service runs stock Dagu v2.28.1 (v2.27.0 rollback kept); serviceCheckout synced to febec17 with zero parity skew; capacity stays one."
+next: "Maintain capacity-one queue operation and evaluate future capacity-two trials only after primary CI host RAM upgrade and secondary runner review."
+updated: "2026-12-11"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -47,6 +47,14 @@ Stock v2.28.1 includes [Dagu PR #4242](https://github.com/dagucloud/dagu/pull/42
 - **2026-12-10 source merge:** PR #33 (`57a8c61`) merged to master; full-gate run `ea3b299e`,
   native run `6dc08adf-9326-41d0-b0bb-b10cc04806c9`, passed all 44 commands. Live host cutover
   and restart remain held for separate just-in-time Owner approval; capacity stays one.
+- **2026-12-11 live host verification and service checkout sync:** Verified `gaia-ci-queue.service`
+  is active on stock Dagu v2.28.1 (`b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc`,
+  started 2026-12-10 with `dagu.v2.27.0.bak` rollback retained, `profile-verify` green, and
+  `profile-migrate` reporting `alreadyMigrated: true`). With the queue idle and admission clear,
+  advanced the dedicated `serviceCheckout` from `57a8c61` to `febec17` (activating PR #37's
+  `reconcile.js` hardening and updated Oxc musl pins in `toolset-native.js`) without restarting
+  `gaia-ci-queue.service`; `profile-verify` and `checkCoordinatorParity` both passed (`ok: true`).
+  Live capacity remains strictly one.
 
 ## Persistent capacity-1 Dagu queue (2026-12-06)
 

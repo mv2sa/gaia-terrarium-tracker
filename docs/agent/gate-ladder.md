@@ -20,7 +20,9 @@ practical; `--force` reruns, while identical-tree commits alone do not invalidat
 ## Before reserving full CI
 
 For markup documentation, run pinned stock `npm run lint:md`; for retained-name edits, run
-`npm run check:evergreen-rename`. Record each command and result against the exact candidate tree,
+`npm run check:evergreen-rename`. For npm, Playwright, or runtime framework waves touching
+`package.json`, native musl pins, or BW-C20 provenance, follow
+[dependency upgrade playbook](../operations/dependency-upgrades.md). Record each command and result against the exact candidate tree,
 verified comparison base and toolset; rerun after drift. Missing tools or failures are not readiness.
 These checks are preflight, not acceptance, and do not weaken the full gate. Track first-attempt
 success as a future measurement, not an achieved metric.
