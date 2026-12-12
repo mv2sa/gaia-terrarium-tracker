@@ -1026,6 +1026,37 @@ Keep uncertain or conflicting evidence visible.</div>
         </div>
       </div>
     </section>
+    <section class="style-guide-section glass-card env-hardware-section" aria-labelledby="sg-env-hardware-title">
+      <h2 id="sg-env-hardware-title"><span class="icon ph ph-plug" aria-hidden="true"></span> Environmental Hardware Cards <span class="experimental-badge">Experimental</span></h2>
+      <p class="section-desc">Synthetic examples. Only controls Gaia can actuate appear on a card; external dimmers, speed dials, wattage, and mounting details belong in Hardware details &amp; notes.</p>
+      <div class="env-hardware-list">
+        <article class="env-hardware-card">
+          <div class="env-hardware-card-header">
+            <div class="env-hardware-card-identity">
+              <button type="button" class="env-hardware-icon-trigger" aria-expanded="false" aria-label="Change icon (current: Lightbulb)" disabled><span class="icon ph ph-lightbulb" aria-hidden="true"></span><span class="env-hardware-icon-caret icon ph ph-caret-down" aria-hidden="true"></span></button>
+              <div class="env-hardware-name-wrap"><label for="sg-hw-light-name">Hardware name</label><input type="text" id="sg-hw-light-name" class="form-control" value="Left Canopy LED" disabled></div>
+            </div>
+            <div class="env-hardware-card-meta-actions"><span class="env-hardware-type-badge">Light</span><button type="button" class="btn tertiary small" disabled>Remove</button></div>
+          </div>
+          <div class="env-hardware-fields">
+            <div class="env-hardware-mode-static"><span class="form-label-sm">Operating mode</span><span class="env-hardware-mode-value">Timer</span></div>
+            <div class="form-field-sm"><label class="form-check"><input type="checkbox" id="sg-hw-photo" class="switch-input" role="switch" checked disabled><span>Primary photoperiod light</span><span class="switch-state" aria-hidden="true"></span></label></div>
+          </div>
+          <div class="env-hardware-description-group"><label for="sg-hw-light-desc" class="form-label-sm">Hardware details &amp; notes</label><textarea id="sg-hw-light-desc" class="form-control" rows="2" disabled>Arcadia Jungle Dawn 22W LED bar, full output, front-left canopy.</textarea></div>
+        </article>
+        <article class="env-hardware-card">
+          <div class="env-hardware-card-header">
+            <div class="env-hardware-card-identity">
+              <button type="button" class="env-hardware-icon-trigger" aria-expanded="false" aria-label="Change icon (current: Heat lamp)" disabled><span class="icon icon-custom icon-heat-lamp" data-icon="heat-lamp" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M128 32v24"/><path d="M64 136a64 64 0 0 1 128 0Z"/><path d="M84 168c-8 14 8 24 0 38M128 168c-8 14 8 24 0 38M172 168c-8 14 8 24 0 38"/></svg></span><span class="env-hardware-icon-caret icon ph ph-caret-down" aria-hidden="true"></span></button>
+              <div class="env-hardware-name-wrap"><label for="sg-hw-heat-name">Hardware name</label><input type="text" id="sg-hw-heat-name" class="form-control" value="Basking Halogen" disabled></div>
+            </div>
+            <div class="env-hardware-card-meta-actions"><span class="env-hardware-type-badge">Heat / Basking</span><button type="button" class="btn tertiary small" disabled>Remove</button></div>
+          </div>
+          <p class="env-hardware-safety-callout" role="note"><strong>Safety notice:</strong> External thermostat required: Gaia only controls daily on/off timer windows and never dims or software-triggers heat sources.</p>
+          <div class="env-hardware-steady-power"><div class="env-hardware-steady-copy"><strong>Permanent relay state (Always On + linked plug)</strong><span>Verified Off on the plug (0 schedule jobs).</span></div><label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" disabled><span>Power</span><span class="switch-state" aria-hidden="true"></span></label></div>
+        </article>
+      </div>
+    </section>
   </div>
   <script type="module">
     const reportSections = document.getElementById('sg-reports-sections-disclosure');

@@ -256,6 +256,20 @@
                   </section>
                 </div>
               </div>
+              <!-- Section: Environmental Hardware Cards (Experimental: Project Switchboard) -->
+              <div class="settings-section glass-card env-hardware-section" id="settings-environmental-hardware-section" hidden>
+                <h3><span class="icon ph ph-plug" aria-hidden="true"></span> Environmental Hardware <span class="experimental-badge">Experimental</span></h3>
+                <p class="section-desc section-desc-spaced">Configure each light, UVB fixture, fan, mister, fogger, pump, heater, or custom device separately. Only controls Gaia can actuate are shown; document external dimmers, speed dials, wattage, and mounting details in each card’s notes.</p>
+                <p id="hardware-cards-projection-notice" class="env-hardware-notice" role="status" hidden></p>
+                <div class="env-hardware-toolbar">
+                  <button type="button" id="btn-add-hardware-card" class="btn secondary small" data-hw-action="toggle-add-picker" aria-expanded="false" aria-controls="hardware-card-type-picker"><span class="icon ph ph-plus" aria-hidden="true"></span> Add hardware</button>
+                  <span id="hardware-cards-count" class="env-hardware-count"></span>
+                </div>
+                <div id="hardware-card-type-picker" class="env-hardware-type-picker" role="region" aria-label="Choose hardware type to add" hidden></div>
+                <div id="hardware-cards-empty" hidden></div>
+                <div id="hardware-cards-list" class="env-hardware-list"></div>
+                <p id="hardware-cards-live-status" class="visually-hidden" role="status" aria-live="polite"></p>
+              </div>
               <!-- Section: Clean Up Crew -->
               <div class="settings-section glass-card" id="settings-cleanup-crew-section" data-bioactive-inventory>
                 <h3><span class="icon icon-custom icon-cleanup-crew" data-icon="cleanup-crew" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M36 164c0-56 40-92 96-92s88 36 88 92Z"/><path d="M92 80l12 84M136 72v92M176 84l-12 80"/><path d="M40 144l-20-20"/><path d="M72 164l-8 24M112 164v24M152 164v24M188 164l8 24"/></svg></span> Clean Up Crew</h3>

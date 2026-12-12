@@ -11,8 +11,15 @@
 // Reuses domain/schedule-time.js's clock parsing (single source of truth
 // for "HH:MM am/pm" parsing) instead of re-implementing it here.
 import { parseClockMinutes } from './schedule-time.js';
+import { resolvePhotoperiodIntervals } from './hardware-cards.js';
 
-function lightingWindowMinutes(baseline = {}) {
+function lightingWindowMinutes(baseline = {}, { hardwareCardsEnabled = false } = {}) {
+  if (hardwareCardsEnabled === true) {
+    const hwIntervals = resolvePhotoperiodIntervals(baseline);
+    if (hwIntervals && hwIntervals.length) {
+      return { start: hwIntervals[0].start_min, end: hwIntervals[hwIntervals.length - 1].end_min };
+    }
+  }
   const rows = baseline.schedules?.main_lights || [];
   let on = null;
   let off = null;
@@ -59,24 +66,30 @@ function minuteFromBucketOrLabel(bucketOrMinuteOrLabel) {
   return null;
 }
 
-function isDayBucket(bucketOrMinuteOrLabel, baseline = {}) {
+function isDayBucket(bucketOrMinuteOrLabel, baseline = {}, { hardwareCardsEnabled = false } = {}) {
   const minute = minuteFromBucketOrLabel(bucketOrMinuteOrLabel);
   if (minute === null) return true;
-  const win = lightingWindowMinutes(baseline);
+  if (hardwareCardsEnabled === true) {
+    const hwIntervals = resolvePhotoperiodIntervals(baseline);
+    if (hwIntervals && hwIntervals.length) {
+      return hwIntervals.some(iv => minute >= iv.start_min && minute < iv.end_min);
+    }
+  }
+  const win = lightingWindowMinutes(baseline, { hardwareCardsEnabled });
   return win.start <= win.end
     ? minute >= win.start && minute < win.end
     : minute >= win.start || minute < win.end;
 }
 
-function isDayLabel(label, baseline = {}) {
-  return isDayBucket(label, baseline);
+function isDayLabel(label, baseline = {}, opts = {}) {
+  return isDayBucket(label, baseline, opts);
 }
 
 // activeTrendRange is passed in explicitly (module-level state in
 // public/app.js) rather than read from a shared global, so this stays pure.
-function tempRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTrendRange = '30d') {
+function tempRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTrendRange = '30d', opts = {}) {
   if (targets.tempDay && targets.tempNight && activeTrendRange === '1d') {
-    return isDayBucket(bucketOrLabel, baseline) ? targets.tempDay : targets.tempNight;
+    return isDayBucket(bucketOrLabel, baseline, opts) ? targets.tempDay : targets.tempNight;
   }
   if (targets.tempDay && !targets.tempNight) return targets.tempDay;
   if (!targets.tempDay && targets.tempNight) return targets.tempNight;
@@ -84,18 +97,18 @@ function tempRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTrendRa
   return null;
 }
 
-function tempRangeForLabel(label, targets, baseline = {}, activeTrendRange = '30d') {
-  return tempRangeForBucket(label, targets, baseline, activeTrendRange);
+function tempRangeForLabel(label, targets, baseline = {}, activeTrendRange = '30d', opts = {}) {
+  return tempRangeForBucket(label, targets, baseline, activeTrendRange, opts);
 }
 
 function rangesEqual(a, b) {
   return !!a && !!b && a.min === b.min && a.max === b.max;
 }
 
-function humidityRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTrendRange = '30d') {
+function humidityRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTrendRange = '30d', opts = {}) {
   const splitHumidity = targets.humidityDay && targets.humidityNight && !rangesEqual(targets.humidityDay, targets.humidityNight);
   if (splitHumidity && activeTrendRange === '1d') {
-    return isDayBucket(bucketOrLabel, baseline) ? targets.humidityDay : targets.humidityNight;
+    return isDayBucket(bucketOrLabel, baseline, opts) ? targets.humidityDay : targets.humidityNight;
   }
   if (targets.humidityDay && !targets.humidityNight) return targets.humidityDay;
   if (!targets.humidityDay && targets.humidityNight) return targets.humidityNight;
@@ -103,8 +116,8 @@ function humidityRangeForBucket(bucketOrLabel, targets, baseline = {}, activeTre
   return null;
 }
 
-function humidityRangeForLabel(label, targets, baseline = {}, activeTrendRange = '30d') {
-  return humidityRangeForBucket(label, targets, baseline, activeTrendRange);
+function humidityRangeForLabel(label, targets, baseline = {}, activeTrendRange = '30d', opts = {}) {
+  return humidityRangeForBucket(label, targets, baseline, activeTrendRange, opts);
 }
 
 export {

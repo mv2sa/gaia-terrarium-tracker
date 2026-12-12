@@ -1,16 +1,23 @@
 import { experimentalFeatureEnabled, experimentalIdentityKey } from '../../core/experimental-access.js';
 import { bindLiveValidityClearing, clearFieldValidity, validateFieldGroup } from '../../core/form-validation.js';
-import { SUPPORTED_MODEL, STOP_NOW, TARGETS, conflictKey, clearPlugSyncView, scheduleInfo, localBindings, paintPlugSync, plugDisplayLabel, restoreInventoryFocus } from './smart-plug-sync-view.js';
+import { isHardwareTargetKey, cardIdFromHardwareTarget } from '../../domain/hardware-cards.js';
+import {
+  SUPPORTED_MODEL, MAX_REGISTERED_PLUGS, STOP_NOW, TARGETS, conflictKey,
+  clearPlugSyncView, scheduleInfo, hardwareCardInfo, localBindings,
+  paintPlugSync, plugDisplayLabel, restoreInventoryFocus
+} from './smart-plug-sync-view.js';
 
 const API = '/api/smart-plug-sync';
 const POLL_INTERVAL = 8000;
 const REQUEST_TIMEOUT = 15000;
 const BINDING_STATUSES = new Set(['pending', 'synced', 'attention', 'stop_pending']);
+const BINDING_KINDS = new Set(['schedule', 'steady', 'trigger', 'timer_and_trigger']);
 const controllers = new WeakMap();
 const READ_FAILURE = 'Couldn’t load plug status. Refresh to check before making changes.';
 const ARM_FAILURE = 'Couldn’t confirm the link. Refresh plug status before trying again.';
 const ARM_INELIGIBLE = 'This schedule can’t be linked. Update and save the daily cycles, then confirm again.';
 const STOP_FAILURE = `Couldn’t confirm the stop. Refresh plug status before trying again. ${STOP_NOW}`;
+const STEADY_FAILURE = 'Couldn’t confirm the relay change. Refresh plug status before trying again.';
 const REGISTER_REFUSALS = {
   '400:SMART_PLUG_SYNC_INVALID': 'Check the plug name, private IPv4 address, and device password.',
   '400:SMART_PLUG_SYNC_AUTH_REQUIRED': 'Turn on local device authentication in the Shelly web interface first, then try again.',
@@ -18,7 +25,7 @@ const REGISTER_REFUSALS = {
   '400:SMART_PLUG_SYNC_AUTH_FAILED': 'The plug rejected the device password. Re-enter the password and try again.',
   '403:SMART_PLUG_SYNC_HOST_NOT_ALLOWED': 'This address isn’t allowed by the server’s bench-host setting.',
   '409:SMART_PLUG_SYNC_CONFLICT': 'A plug with this name, IP address, or device identity is already registered.',
-  '409:SMART_PLUG_SYNC_PLUG_LIMIT': 'Up to 5 plugs can be registered. Remove an unused plug before adding another.',
+  '409:SMART_PLUG_SYNC_PLUG_LIMIT': `Up to ${MAX_REGISTERED_PLUGS} plugs can be registered. Remove an unused plug before adding another.`,
   '409:SMART_PLUG_SYNC_BUSY': 'Smart Plug Sync is busy. Wait a moment, re-enter the password, and try again.',
   '502:SMART_PLUG_SYNC_DEVICE_UNREACHABLE': 'Couldn’t reach a Shelly plug at that address. Check power, Wi-Fi, and the local IPv4 address.'
 };
@@ -30,6 +37,7 @@ const REMOVE_NOT_FOUND = 'This plug is no longer registered. Refresh plug status
 const REMOVE_FAILURE = 'Couldn’t confirm plug removal. Refresh plug status to check.';
 const ERROR_CODE_STATUSES = {
   arm: new Set([400, 409]),
+  steady: new Set([400, 404, 409]),
   register: new Set([400, 403, 409, 502]),
   remove: new Set([404, 409])
 };
@@ -38,7 +46,6 @@ function verifiedTimezone(value) {
   if (typeof value !== 'string' || !/^[a-z][a-z0-9_+./-]*$/i.test(value)) return null;
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
-    // Keep the configured name verbatim; browsers may resolve IANA aliases differently.
     return value;
   } catch { return null; }
 }
@@ -58,13 +65,23 @@ function verifiedSnapshot(source) {
   const bindings = source.bindings.map(binding => {
     const { id, terrariumId, target, plugId, status } = binding || {};
     const key = conflictKey(terrariumId, target);
-    if (typeof id !== 'string' || !id.trim() || usedIds.has(id) || typeof terrariumId !== 'string' || !terrariumId.trim() || !TARGETS.some(item => item.key === target)
-      || !plugs.some(plug => plug.id === plugId) || !BINDING_STATUSES.has(status) || usedPlugs.has(plugId) || usedTargets.has(key)) throw new Error('Plug binding unavailable');
+    const targetOk = TARGETS.some(item => item.key === target) || isHardwareTargetKey(target);
+    const kind = binding?.kind || 'schedule';
+    if (typeof id !== 'string' || !id.trim() || usedIds.has(id) || typeof terrariumId !== 'string' || !terrariumId.trim() || !targetOk
+      || !plugs.some(plug => plug.id === plugId) || !BINDING_STATUSES.has(status) || !BINDING_KINDS.has(kind)
+      || usedPlugs.has(plugId) || usedTargets.has(key)) throw new Error('Plug binding unavailable');
     usedPlugs.add(plugId); usedTargets.add(key); usedIds.add(id);
-    return { id, terrariumId, target, plugId, status, hostPolicyBlocked: status === 'attention' && binding.reason === 'host-policy', legacyBinding: status === 'attention' && binding.reason === 'legacy-binding' };
+    return {
+      id, terrariumId, target, plugId, status, kind,
+      ...(typeof binding.output === 'boolean' ? { output: binding.output } : {}),
+      ...(typeof binding.desiredOutput === 'boolean' ? { desiredOutput: binding.desiredOutput } : {}),
+      ...(binding.triggerState && typeof binding.triggerState === 'object' ? { triggerState: binding.triggerState } : {}),
+      hostPolicyBlocked: status === 'attention' && binding.reason === 'host-policy',
+      legacyBinding: status === 'attention' && binding.reason === 'legacy-binding',
+      featureDisabled: status === 'attention' && binding.reason === 'feature-disabled'
+    };
   });
   return { available: source.available, timezone, plugs, bindings };
-
 }
 
 function hasAdmission(model) {
@@ -77,10 +94,13 @@ function visibleScope(model, admitted = hasAdmission(model)) {
   const terrarium = ctx.state.activeTerrarium;
   if (!admitted || !el.pane.classList.contains('active') || el.pane.hidden || !terrarium) return null;
   const visible = element => element && !element.closest('[hidden]');
-  const surface = visible(el.setup) ? 'setup' : TARGETS.some(target => {
+  const hwSection = model.doc.getElementById('settings-environmental-hardware-section');
+  const hwVisible = visible(hwSection) && !hwSection.classList.contains('collapsed');
+  const legacyVisible = TARGETS.some(target => {
     const parent = model.doc.getElementById(target.parentId);
     return visible(parent) && !parent.classList.contains('collapsed');
-  }) ? 'schedules' : null;
+  });
+  const surface = visible(el.setup) ? 'setup' : (hwVisible || legacyVisible) ? 'schedules' : null;
   if (!surface) return null;
   return { surface, terrarium, key: JSON.stringify([surface, terrarium, ctx.state.evidenceEpoch, experimentalIdentityKey(ctx)]) };
 }
@@ -129,7 +149,6 @@ function fail(model, kind, status, code, scope, meta) {
   if (kind === 'arm') {
     if (status === 400 && code === 'SMART_PLUG_SYNC_TIMING_INELIGIBLE') { model.armNotices.set(meta?.target, ARM_INELIGIBLE); return; }
     if (status === 409 && code === 'SMART_PLUG_SYNC_TIMING_CHANGED') {
-      // A status read or view change cannot prove that the saved baseline is fresh.
       model.armConflicts.add(conflictKey(scope.terrarium, meta?.target));
       return;
     }
@@ -151,7 +170,7 @@ function fail(model, kind, status, code, scope, meta) {
     return;
   }
   model.stale = true;
-  model.error = { read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE }[kind];
+  model.error = { read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE, steady: STEADY_FAILURE }[kind];
 }
 
 function finish(model, slot) {
@@ -332,14 +351,31 @@ function stop(model, target, bindingId) {
   void request(model, 'stop', bindingPath(scope), 'DELETE', { target, bindingId: binding.id }, { target, bindingId: binding.id });
 }
 
+function setSteadyOutput(model, target, output) {
+  const scope = model.scope;
+  const binding = localBindings(model).find(item => item.target === target && item.kind === 'steady');
+  if (!current(model, scope) || model.busy || model.stale || !binding || binding.status === 'stop_pending' || binding.status === 'attention') return;
+  void request(model, 'steady', bindingPath(scope), 'PATCH', { target, bindingId: binding.id, output: Boolean(output) }, { target, bindingId: binding.id });
+}
+
 function armCandidate(model, key, plugId) {
-  const target = TARGETS.find(item => item.key === key);
-  if (!target || model.stale || !model.snapshot?.available || !model.snapshot.timezone
+  const cardId = cardIdFromHardwareTarget(key);
+  const legacyTarget = cardId ? null : TARGETS.find(item => item.key === key);
+  if ((!legacyTarget && !cardId) || model.stale || !model.snapshot?.available
     || model.snapshot.bindings.some(binding => binding.plugId === plugId || (binding.terrariumId === model.scope.terrarium && binding.target === key))
     || model.armConflicts.has(conflictKey(model.scope.terrarium, key)) || model.ctx.deps?.hasPendingSettingsWrite?.(model.scope.terrarium)) return null;
   const plug = model.snapshot.plugs.find(item => item.id === plugId);
-  const info = scheduleInfo(model, target);
-  return plug && info.armable && info.clean ? { target: target.key, label: target.label, hours: info.hours, plug, expectedSchedule: info.expectedSchedule } : null;
+  if (!plug) return null;
+  const info = cardId ? hardwareCardInfo(model, cardId) : scheduleInfo(model, legacyTarget);
+  if (!info.armable || !info.clean) return null;
+  if (info.kind !== 'steady' && !model.snapshot.timezone) return null;
+  const label = cardId ? info.label : legacyTarget.label;
+  return {
+    target: key, label, kind: info.kind, hours: info.hours, plug,
+    expectedSchedule: info.expectedSchedule,
+    expectedSteady: info.expectedSteady,
+    expectedTrigger: info.expectedTrigger
+  };
 }
 
 async function arm(model, target, plugId) {
@@ -351,16 +387,25 @@ async function arm(model, target, plugId) {
   const dialog = {};
   model.dialog = dialog; model.busy = true;
   paintPlugSync(model);
+  const plugLabel = plugDisplayLabel(candidate.plug, model.snapshot?.plugs);
+  const message = candidate.kind === 'steady'
+    ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). It starts Off until you switch Power On, and Stop sync confirms the relay Off before releasing the plug.`
+    : candidate.kind === 'trigger' || candidate.kind === 'timer_and_trigger'
+      ? `${plugLabel} will link to ${candidate.label} (${candidate.hours}, ${candidate.expectedTrigger.timezone}) with bounded sensor-trigger actuation and hardware countdown auto-off.`
+      : `${plugLabel} will follow ${candidate.label} (${candidate.hours}, ${candidate.expectedSchedule.timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`;
   const approved = await confirm({
-    title: 'Link a dedicated test bulb?', confirmLabel: 'Link bench plug',
-    message: `${plugDisplayLabel(candidate.plug, model.snapshot?.plugs)} will follow ${candidate.label} (${candidate.hours}, ${candidate.expectedSchedule.timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`,
+    title: 'Link a dedicated test bulb?', confirmLabel: 'Link bench plug', message,
     acknowledge: { label: 'Only a dedicated test bulb is connected, physically separate from any enclosure.' }
   }).catch(() => false);
   if (model.dialog !== dialog || !current(model, scope)) return;
   model.dialog = null; model.busy = false;
   const stillEligible = armCandidate(model, target, plugId);
   if (approved && stillEligible && JSON.stringify(stillEligible) === JSON.stringify(candidate)) {
-    void request(model, 'arm', bindingPath(scope), 'PUT', { target, plugId, bulbOnly: true, expectedSchedule: candidate.expectedSchedule }, { target });
+    const payload = { target, plugId, bulbOnly: true };
+    if (candidate.kind === 'steady') payload.expectedSteady = candidate.expectedSteady;
+    else if (candidate.kind === 'trigger' || candidate.kind === 'timer_and_trigger') payload.expectedTrigger = candidate.expectedTrigger;
+    else payload.expectedSchedule = candidate.expectedSchedule;
+    void request(model, 'arm', bindingPath(scope), 'PUT', payload, { target });
   } else { paintPlugSync(model); poll(model); }
 }
 
@@ -376,12 +421,23 @@ function toggleTiming(model, control) {
   else void arm(model, target, select.value);
 }
 
+function toggleSteady(model, control) {
+  const panel = control.closest('section[data-plug-target]');
+  const target = panel.dataset.plugTarget;
+  const nextOutput = control.checked;
+  const binding = localBindings(model).find(item => item.target === target && item.kind === 'steady');
+  control.checked = Boolean(binding?.desiredOutput);
+  if (control.getAttribute('aria-disabled') === 'true' || !binding || nextOutput === control.checked || !current(model, model.scope)) return;
+  setSteadyOutput(model, target, nextOutput);
+}
+
 export function syncSmartPlugSync(ctx) {
   const model = controllers.get(ctx);
   if (!model) return;
   const admitted = hasAdmission(model);
   model.el.setup.hidden = !admitted;
   TARGETS.forEach(target => { const panel = model.doc.getElementById(target.sectionId); if (panel) panel.hidden = !admitted; });
+  model.doc.querySelectorAll('section[data-hw-plug-panel]').forEach(panel => { panel.hidden = !admitted; });
   const scope = visibleScope(model, admitted);
   if (model.scope?.key !== scope?.key) {
     resetScope(model, scope);
@@ -416,7 +472,6 @@ function elements(doc) {
     register: id('smart-plug-register'), registerName: id('smart-plug-name'),
     registerFields: id('smart-plug-register-fields'), registerStatus: id('smart-plug-register-status'), assignment: id('smart-plug-setup-assignment'),
     assignmentList: id('smart-plug-assignment-list'), registerButton: id('smart-plug-register').querySelector('[type="submit"]') };
-
 }
 
 export function initializeSmartPlugSync(ctx, { signal } = {}) {
@@ -431,7 +486,7 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   const on = (target, type, listener) => target?.addEventListener(type, listener, { signal });
   const refresh = () => { void readStatus(model); };
   const observer = new win.MutationObserver(records => {
-    if (records.some(({ target }) => target === el.pane || target.matches('#baseline-form, .settings-subpage-panel, .settings-section-content, #settings-lighting-section, #settings-water-cycles-section, #settings-fans-section, .schedule-table > tbody'))) sync();
+    if (records.some(({ target }) => target === el.pane || target.matches('#baseline-form, .settings-subpage-panel, .settings-section-content, #settings-environmental-hardware-section, #hardware-cards-list, #settings-lighting-section, #settings-water-cycles-section, #settings-fans-section, .schedule-table > tbody'))) sync();
   });
   observer.observe(el.pane, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
   on(win, 'pagehide', () => { model.pageHidden = true; sync(); });
@@ -445,6 +500,24 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
     on(panel?.querySelector('[data-plug-open-setup]'), 'click', event => { void openSetupFromFans(model, event.currentTarget); });
     on(panel, 'click', event => { if (event.target.matches('[data-plug-toggle][aria-disabled="true"]')) event.preventDefault(); });
     on(panel, 'change', event => { if (event.target.matches('[data-plug-toggle]')) toggleTiming(model, event.target); });
+  });
+  const hwSection = doc.getElementById('settings-environmental-hardware-section');
+  on(hwSection, 'input', event => {
+    if (!event.target.closest('section[data-hw-plug-panel]')) paintPlugSync(model);
+  });
+  on(hwSection, 'change', event => {
+    if (event.target.matches('[data-plug-toggle]')) { toggleTiming(model, event.target); return; }
+    if (event.target.matches('[data-plug-steady-toggle]')) { toggleSteady(model, event.target); return; }
+    if (!event.target.closest('section[data-hw-plug-panel]')) paintPlugSync(model);
+  });
+  on(hwSection, 'click', event => {
+    const retry = event.target.closest('[data-plug-retry]');
+    if (retry) { refresh(); return; }
+    const openSetup = event.target.closest('[data-plug-open-setup]');
+    if (openSetup) { void openSetupFromFans(model, openSetup); return; }
+    if (event.target.matches('[data-plug-toggle][aria-disabled="true"], [data-plug-steady-toggle][aria-disabled="true"]')) {
+      event.preventDefault();
+    }
   });
   on(el.setupRetry, 'click', refresh);
   on(el.assignmentList, 'click', event => {

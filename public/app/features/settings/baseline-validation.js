@@ -11,6 +11,7 @@ import {
   settingsSubPageIdForSection
 } from './state.js';
 import { appState } from '../../app-state.js';
+import { isHardwareCardsModeActive, validateHardwareCardsDom } from './hardware-cards.js';
 
 const BASELINE_SCHEDULE_VALIDATION = [
   {
@@ -65,6 +66,9 @@ function disabledForBaseline(field) {
 }
 
 function canValidateBaselineField(field) {
+  if (field?.dataset?.dirtyIgnore === 'true') return false;
+  if (field?.closest?.('[data-hw-timers-section][hidden], [data-hw-triggers-section][hidden], #settings-environmental-hardware-section[hidden]')) return false;
+  if (isHardwareCardsModeActive() && field?.closest?.('#settings-lighting-section, #settings-water-cycles-section, #settings-fans-section')) return false;
   return !disabledForBaseline(field) || field.dataset?.hydraPanelDisabled === 'true';
 }
 
@@ -181,8 +185,11 @@ function baselineScheduleFieldMessage(field) {
   return null;
 }
 
-// Ordered list of empty schedule-row cells across every schedule table.
+// Ordered list of empty schedule-row cells across every schedule table (or Hardware Cards when active).
 export function baselineScheduleIssues() {
+  if (isHardwareCardsModeActive()) {
+    return validateHardwareCardsDom();
+  }
   const issues = [];
   for (const spec of BASELINE_SCHEDULE_VALIDATION) {
     for (const row of document.querySelectorAll(`#${spec.tableId} tbody tr`)) {

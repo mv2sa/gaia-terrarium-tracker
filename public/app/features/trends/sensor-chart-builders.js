@@ -2,6 +2,7 @@
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as targetBands from '../../domain/target-bands.js';
 import * as sensorTrendInsights from '../sensor-trend-insights.js';
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 import * as trendComparison from '../trend-comparison.js';
 import {
   buildScheduleOverlayEventsFromPayload,
@@ -59,12 +60,20 @@ function comparisonSeriesForBuckets(currentBuckets = [], comparison, label, gett
   return trendComparison.comparisonSeriesForBuckets(currentBuckets, comparison, label, getter, color, options);
 }
 
+function hardwareCardsActiveForTrends(ctx) {
+  return experimentalFeatureEnabled(ctx, 'hardware_cards');
+}
+
 function tempRangeForLabel(ctx, bucketOrLabel, targets, baseline = {}, range = ctx.state.activeTrendRange) {
-  return targetBands.tempRangeForLabel(bucketOrLabel, targets, baseline, range);
+  return targetBands.tempRangeForLabel(bucketOrLabel, targets, baseline, range, {
+    hardwareCardsEnabled: hardwareCardsActiveForTrends(ctx)
+  });
 }
 
 function humidityRangeForLabel(ctx, bucketOrLabel, targets, baseline = {}, range = ctx.state.activeTrendRange) {
-  return targetBands.humidityRangeForLabel(bucketOrLabel, targets, baseline, range);
+  return targetBands.humidityRangeForLabel(bucketOrLabel, targets, baseline, range, {
+    hardwareCardsEnabled: hardwareCardsActiveForTrends(ctx)
+  });
 }
 
 function buildSensorTargetBands(ctx, buckets, labels, targets, baseline, overlayPrefs, tempUnit, token = null) {
@@ -222,8 +231,16 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
     probeSeries = []
   } = options;
   const metadata = data?.metadata || {};
-  const tempTarget = sensorTrendInsights.tempTargetSummary(buckets, targets, baseline, { activeTrendRange: ctx.state.activeTrendRange, convertTempC: value => convertTempC(ctx, value, token) });
-  const humidityTarget = sensorTrendInsights.humidityTargetSummary(buckets, targets, baseline, { activeTrendRange: ctx.state.activeTrendRange });
+  const hardwareCardsEnabled = hardwareCardsActiveForTrends(ctx);
+  const tempTarget = sensorTrendInsights.tempTargetSummary(buckets, targets, baseline, {
+    activeTrendRange: ctx.state.activeTrendRange,
+    convertTempC: value => convertTempC(ctx, value, token),
+    hardwareCardsEnabled
+  });
+  const humidityTarget = sensorTrendInsights.humidityTargetSummary(buckets, targets, baseline, {
+    activeTrendRange: ctx.state.activeTrendRange,
+    hardwareCardsEnabled
+  });
   const tempUnitLabel = temperatureUnitLabel(ctx, token);
   const baskingText = targets.tempBasking
     ? ` · basking ${formatTargetInputValue(ctx, convertTempC(ctx, targets.tempBasking.min, token))}-${formatTargetInputValue(ctx, convertTempC(ctx, targets.tempBasking.max, token))} ${tempUnitLabel}`

@@ -22,7 +22,9 @@ const ENV_EVENT_COLOR_TOKENS = {
   uvb: '--chart-event-uvb',
   fog: '--chart-event-fog',
   mist: '--chart-event-mist',
-  fan: '--chart-event-fan'
+  fan: '--chart-event-fan',
+  heat: '--chart-event-heat',
+  custom: '--chart-event-custom'
 };
 
 // resolveColor(token, fallback) resolves a CSS custom-property token to a

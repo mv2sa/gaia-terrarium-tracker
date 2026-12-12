@@ -172,7 +172,7 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await password.fill('synthetic bench password');
   await setup(page).getByRole('button', { name: 'Register plug' }).click();
   await expect(password).toHaveValue('');
-  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (2 of 5)');
+  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (2 of 20)');
   await expect(setup(page).getByRole('list')).toContainText('Bench bulb');
   const registered = calls.filter(call => call.method === 'POST')[1];
   expect(registered).toMatchObject({ path: `${API}/plugs`, query: '', payload: { name: plug.name, address: '192.168.254.21', password: 'synthetic bench password' } });
@@ -239,7 +239,7 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   await expect(removeDialog).toContainText(`Remove “${backupPlug.name}” from Gaia?`);
   await removeDialog.getByRole('button', { name: 'Remove plug' }).click();
   await expect(setup(page).locator('#smart-plug-inventory-status')).toHaveText('Plug removed.');
-  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (1 of 5)');
+  await expect(setup(page).locator('#smart-plug-inventory-heading')).toHaveText('Registered plugs (1 of 20)');
   expect(calls.find(call => call.method === 'DELETE' && call.path === `${API}/plugs`)).toMatchObject({ query: '', payload: { plugId: backupPlug.id } });
   await expect(setup(page).locator('#smart-plug-name')).toBeFocused();
 

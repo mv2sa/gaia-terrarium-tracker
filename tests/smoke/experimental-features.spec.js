@@ -181,7 +181,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#experimental-timelapse-buffer-enabled')).toHaveCount(0);
       expect((await page.request.put(FLAGS, { data: { feature: 'timelapse_buffer', enabled: true } })).status()).toBe(400);
       await expectFit(page);
-      await expectCompactOffRows(page, 2);
+      await expectCompactOffRows(page, 3);
       const bothOffFile = `experimental-${name}-both-off.png`;
       const bothOffPath = await capture(page, info, bothOffFile, '#experimental-features-section');
       await info.attach(bothOffFile, { path: bothOffPath, contentType: 'image/png' });
@@ -197,7 +197,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#settings-dirty-status')).toBeHidden();
       await open(page, SETTINGS);
       await expectPair(page, true, false);
-      await expectCompactOffRows(page, 1);
+      await expectCompactOffRows(page, 2);
       await capture(page, info, `experimental-${name}-keeper-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: true, backup: false });
       if (width === 390) await capture(page, info, 'experimental-390-reports-keeper-only.png');
@@ -215,7 +215,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expectPair(page, false, true);
       await open(page, SETTINGS);
       await expectPair(page, false, true);
-      await expectCompactOffRows(page, 1);
+      await expectCompactOffRows(page, 2);
       await capture(page, info, `experimental-${name}-backup-only.png`, '#experimental-features-section');
       await expectSurfaces(page, requests, { keeper: false, backup: true });
 
@@ -312,7 +312,7 @@ test('Experimental features fits 390px at 200% text and keeps its enabled badge 
     await expectPair(page, false, false);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await expectFit(page);
-    await expectCompactOffRows(page, 2);
+    await expectCompactOffRows(page, 3);
     await capture(page, info, 'experimental-390-200pct-off.png', '#experimental-features-section');
     expect(serverErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
