@@ -3,13 +3,23 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C14, C17, C20 (F+I) merged (C10 default-off); C15/C16, C10-activation, live camera, and deploy holds remain."
-current: "BW-C11 (#35, 75561fb) merged on master (ddc5e79)."
-next: "C18 clean-host DR drills and C15-a read-only retention preview; preserve C10-activation, C15-b/C16 apply, live camera, and deploy holds."
-updated: "2026-12-11"
+availability_note: "C02-C14, C17, C18, C20 (F+I) merged (C10 default-off); C15/C16, C10-activation, live camera, and deploy holds remain."
+current: "BW-C18 plain (C18-a) and encrypted (C18-b) clean-host whole-application DR drills implemented and verified."
+next: "Complete BW-C15-a read-only retention preview and BW-C19 failure matrix; keep C10-activation, C15-b/C16 apply, live camera, and deploy holds."
+updated: "2026-12-12"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C18 clean-host disaster recovery drills (2026-12-12)
+
+Automated clean-host whole-application disaster recovery drills (`C18-a` plain and `C18-b`
+encrypted with 4 fail-closed negative cases) are implemented under
+`tools/blue-whale/bw-c18-clean-host-drills/` and `tests/blue-whale-bw-c18-clean-host-drills.test.js`,
+documented in [`docs/features/blue-whale-bw-c18-clean-host-drills.md`](../features/blue-whale-bw-c18-clean-host-drills.md).
+Drills reuse the real `server.js` HTTP restore-job and C07 key-lifecycle routes across all 6
+portable categories with zero original host or Pi dependency and full auth/secret non-transfer
+verification. C10-activation, C15-b/C16 apply, live camera, and deploy holds remain in force.
 
 ## Post-3.22.0 reconciliation (2026-12-11)
 
