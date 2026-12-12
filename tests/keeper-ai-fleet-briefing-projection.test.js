@@ -204,7 +204,7 @@ describe('fleet briefing projection', () => {
     expect([...result.knownDisplayNames].some(name => name.includes('Tank 7'))).toBe(true);
   });
 
-  test.each(['~/private/keeper-records.json', 'private/keeper-records.json', 'dir/sub/file.txt'])
+  test.each(['~/private/keeper-records.json', 'private/keeper-records.json', 'dir/sub/file', 'dir/sub/file.txt'])
   ('redacts path labels and dynamic check keys: %s', label => {
     const value = snapshot();
     value.timezone = 'America/Sao_Paulo';
@@ -221,10 +221,10 @@ describe('fleet briefing projection', () => {
     expect(gap).toMatchObject({ enclosure_name: '[redacted-path]', gaps: [{ check: '[redacted-path]' }] });
     expect(result.projectionText).not.toContain(label);
     expect(result.projectionText).toContain('America/Sao_Paulo');
-    value.items[0].enclosure_name = 'Tank 7';
+    value.items[0].enclosure_name = 'Gecko/Frog';
     value.items[0].probe_label = "Gaia's Cloud Forest";
     expect(project({ snapshot: value }).evidenceMap.get('F-02').value)
-      .toMatchObject({ enclosure_name: 'Tank 7', probe_label: "Gaia's Cloud Forest" });
+      .toMatchObject({ enclosure_name: 'Gecko/Frog', probe_label: "Gaia's Cloud Forest" });
   });
 
   test.each([['above', 'above_target_by'], ['below', 'below_target_by']])('frames %s exceedance', (direction, expected) => {

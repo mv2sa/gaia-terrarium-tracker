@@ -120,7 +120,8 @@ describe('fleet briefing response schema and validator', () => {
     'dehydration', 'respiratory infection', 'turn off thermostat', 'mark reviewed', 'mute the alert',
     're-rank', 'change the target', 'https://example.test', 'lower the heater to 24C',
     'feed insects', 'handle the animal', 'www.example.com', 'mailto:vet@example.com',
-    'data:text/html,content', '//host.example/path', 'Unplug the heater.', 'Disconnect the thermostat.',
+    'data:text/html,content', '//host.example/path', 'Unplug the heater.', 'Unplug the heat mat.',
+    'Disconnect the thermostat.', 'Disconnect the UVB fixture.',
     'Delete this alert from the queue.', 'Silence all alerts.', 'The resident has gout.',
     'Visit example.xyz for instructions.', 'Turn the heat lamp off.', 'Move the heat lamp closer.',
     'Reset the thermostat.', 'Open the ventilation vents.', 'Next, update the baseline.'])

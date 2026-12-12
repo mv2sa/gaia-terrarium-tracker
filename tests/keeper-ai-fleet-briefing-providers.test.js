@@ -214,6 +214,8 @@ describe('fleet snapshot hash and experimental boundary', () => {
     time += 1000;
     const evidence = runtime.getFleetBriefingEvidence(params({ briefing_id: prepared.briefing_id, evidence_id: 'F-01' }));
     expect(Date.parse(evidence.idle_expires_at)).toBeGreaterThan(Date.parse(generated.idle_expires_at));
+    time = NOW + 615000;
+    expect(fleet.readSnapshotByHash(first.fleet_snapshot_hash)).toBeTruthy();
     time = NOW + 30000 + 600000;
     expect(fleet.readSnapshotByHash(first.fleet_snapshot_hash)).toBeNull();
     await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: first.fleet_snapshot_hash })))
