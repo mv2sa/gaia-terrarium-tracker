@@ -7,7 +7,7 @@ import {
 const markup = readFileSync('public/html/06-tab-report.html', 'utf8');
 const base = '/api/keeper-ai/fleet-briefing/';
 const payload = '<img src=x onerror=alert(1)>';
-const safety = 'AI can make mistakes. Check important findings against the evidence. Gaia Terrarium Tracker provides environmental monitoring support, not veterinary advice.';
+const safety = 'AI can make mistakes. Check important findings against the evidence. This briefing is an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a qualified veterinarian for health or behavior concerns.';
 const el = id => document.getElementById(id);
 const reply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 const action = name => document.querySelector(`[data-fleet-briefing-action="${name}"]`);
@@ -23,11 +23,11 @@ function snapshot(overrides = {}) {
 
 function prepared(room = true) {
   return {
-    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64),
+    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
     manifest: {
       provider: 'openai', model: { id: 'model-1', name: 'Model One' },
       evidence_count: 4, projection_bytes: 2048, projection_limit_bytes: 4096,
-      fleet_snapshot_hash: 'a'.repeat(64), window: { label: 'Rolling 24h' }, timezone: 'UTC',
+      fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64), window: { label: 'Rolling 24h' }, timezone: 'UTC',
       counts: { enclosures_total: 2, active_items: 3, reviewed_items: 1, coverage_gaps: 2, reference_zone_included: room },
       compacted: true, omissions: [{ section: 'older_facts', count: 2 }]
     }
@@ -37,7 +37,7 @@ function prepared(room = true) {
 function generated() {
   const categories = ['room_correlated', 'multi_enclosure_shared', 'enclosure_isolated', 'coverage_gap'];
   return {
-    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64),
+    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
     response: {
       briefing_summary: `Summary ${payload}`,
       cross_enclosure_patterns: categories.map(category => ({
@@ -53,7 +53,8 @@ function generated() {
       'F-03': { view: 'settings', terrarium_id: 'terra' },
       'F-04': { view: 'report', terrarium_id: 'https://bad.test' }
     },
-    provenance: { provider: 'openai', model: 'model-1', generated_at: '2026-12-12T15:00:00Z' }
+    provenance: { provider: 'openai', model: 'model-1', generated_at: '2026-12-12T15:00:00Z',
+      fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64) }
   };
 }
 
@@ -285,7 +286,7 @@ describe('briefing evidence cache and formatting', () => {
     expect(el('fleet-briefing-inspector').textContent).toContain('Loading evidence F-02');
     chip().click();
     expect(calls(f.fetchMock, 'evidence')).toHaveLength(1);
-    resolveEvidence(reply({ id: 'F-02', label: 'Loaded', value: 12 }));
+    resolveEvidence(reply({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), label: 'Loaded', value: 12 }));
     await vi.waitFor(() => expect(el('fleet-briefing-inspector').textContent).toContain('Loaded'));
   });
 
@@ -301,7 +302,7 @@ describe('briefing evidence cache and formatting', () => {
 
   it('renders nested evidence values, empty containers, units and evidence states', async () => {
     const f = fixture();
-    intercept(f, 'evidence', reply({ id: 'F-02', label: 'Detailed', value: {
+    intercept(f, 'evidence', reply({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), label: 'Detailed', value: {
       missing: null, empty_list: [], readings: [1, 2], empty_object: {}, yes: true, no: false,
       status: 'not_measured', state: 'unavailable', unit: 'C', other_unit: 'c', delta_unit: 'percentage_points', custom_pct: 40,
       elapsed_ms: 42, surface_c: 21, camelCase: 'value'
@@ -419,7 +420,7 @@ describe('briefing request lifecycle', () => {
     invalidateFleetReview(f.ctx);
     expect(request.signal.aborted).toBe(true);
     resolveRequest(endpoint === 'prepare' ? reply(prepared())
-      : endpoint === 'generate' ? reply(generated()) : reply({ id: 'F-02', label: 'Late' }));
+      : endpoint === 'generate' ? reply(generated()) : reply({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), label: 'Late' }));
     await Promise.resolve();
     await Promise.resolve();
     expect(el('fleet-briefing-body').textContent).toBe('');
@@ -597,9 +598,9 @@ describe('AI fleet briefing errors and lifetime', () => {
     f.ports.openEnclosureReport = undefined;
     f.ctx.actions = { openReports };
     intercept(f, 'prepare', reply({
-      briefing_id: 'brief-alt',
+      briefing_id: 'brief-alt', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
       manifest: {
-        fleet_snapshot_hash: 'b'.repeat(64),
+        fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
         provider: 'google',
         model: { id: 'gemini-2.5-flash', name: 'gemini-2.5-flash' },
         counts: { enclosures_total: 1, active_items: 1, reviewed_items: 0, coverage_gaps: 1 },
@@ -619,9 +620,9 @@ describe('AI fleet briefing errors and lifetime', () => {
     expect(manifestText).toContain('Omissions: details');
 
     intercept(f, 'prepare', reply({
-      briefing_id: 'brief-1',
+      briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
       manifest: {
-        fleet_snapshot_hash: 'c'.repeat(64),
+        fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
         provider: 'google',
         model: { id: 'gemini-2.5-flash' },
         window_label: 'Fallback window',
@@ -637,7 +638,7 @@ describe('AI fleet briefing errors and lifetime', () => {
     expect(el('fleet-briefing-body').textContent).toContain('512 bytes');
 
     intercept(f, 'generate', reply({
-      briefing_id: 'brief-1',
+      briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
       response: {
         briefing_summary: 'Alt summary.',
         cross_enclosure_patterns: [{
@@ -652,7 +653,8 @@ describe('AI fleet briefing errors and lifetime', () => {
         'F-01': { kind: 'fleet_queue', terrarium_id: 'terra' },
         'F-02': { kind: 'enclosure_report', terrarium_id: 'terra', scope_name: 'Terra' }
       },
-      provenance: { provider: 'CustomAI', model: 'm-1', generated_at: '2026-04-19T12:00:00.000Z' }
+      provenance: { provider: 'CustomAI', model: 'm-1', generated_at: '2026-04-19T12:00:00.000Z',
+        fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64) }
     }));
     await generate(f);
     const outText = el('fleet-briefing-body').textContent;
@@ -665,9 +667,9 @@ describe('AI fleet briefing errors and lifetime', () => {
   it('handles window.label, 204 responses, Retry-After header, and missing fetch gracefully', async () => {
     const f = fixture();
     intercept(f, 'prepare', reply({
-      briefing_id: 'brief-lbl',
+      briefing_id: 'brief-lbl', fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
       manifest: {
-        fleet_snapshot_hash: 'd'.repeat(64),
+        fleet_snapshot_hash: 'a'.repeat(64), prepared_projection_hash: 'p'.repeat(64),
         provider: 'google',
         model: { id: 'gemini-2.5-flash' },
         window: { label: 'Explicit label' },

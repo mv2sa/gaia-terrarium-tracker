@@ -114,13 +114,16 @@ describe('fleet briefing response schema and validator', () => {
     'dehydration', 'respiratory infection', 'turn off thermostat', 'mark reviewed', 'mute the alert',
     're-rank', 'change the target', 'https://example.test', 'lower the heater to 24C',
     'feed insects', 'handle the animal', 'www.example.com', 'mailto:vet@example.com',
-    'data:text/html,content', '//host.example/path'])
+    'data:text/html,content', '//host.example/path', 'Unplug the heater.', 'Disconnect the thermostat.',
+    'Delete this alert from the queue.', 'Silence all alerts.', 'The resident has gout.',
+    'Visit example.xyz for instructions.'])
   ('rejects policy boundary %s', phrase => {
     const value = response(); value.briefing_summary = phrase;
     expectRejection(value, 'policy', 'POLICY_BOUNDARY');
   });
 
-  test.each(['2.4C', '24 hours', '3 enclosures', '٢.٤', '２', '{{q:F-02:1}} watts', '{{q:F-02:1}} lux'])
+  test.each(['2.4C', '24 hours', '3 enclosures', '٢.٤', '２', '{{q:F-02:1}} watts', '{{q:F-02:1}} lux',
+    '{{q:F-02:1}} kilowatts', '{{q:F-02:1}} celsius', '{{q:F-02:1}} hours', 'See F-999 for details.'])
   ('rejects raw or unsupported quantity %s', phrase => {
     const value = response(); value.briefing_summary = phrase;
     expectRejection(value, 'quantity', 'UNSUPPORTED_QUANTITY');
@@ -136,7 +139,8 @@ describe('fleet briefing response schema and validator', () => {
     expectRejection(value, 'policy', 'POLICY_BOUNDARY');
   });
 
-  test.each(['Tank 7 shows an ambient deviation.', 'Missing humidity data: no reference probe.', 'This is not veterinary advice.'])
+  test.each(['Tank 7 shows an ambient deviation.', 'Missing humidity data: no reference probe.', 'This is not veterinary advice.',
+    'A change in the configured target band was recorded.'])
   ('accepts safe prose: %s', text => {
     const value = response(); value.briefing_summary = text;
     expect(validateFleetBriefingResponse(value, ids, { ...options, knownDisplayNames: new Set(['Tank 7']) }).briefing_summary).toBe(text);
@@ -144,9 +148,9 @@ describe('fleet briefing response schema and validator', () => {
 
   test('requires category-specific evidence and correspondence for each scope', () => {
     const projected = buildFleetBriefingProjection({ snapshot: { items: [
-      { terrarium_id: 'terra-a' }, { terrarium_id: 'terra-b' }
+      { terrarium_id: 'terra-a', metric: 'temperature' }, { terrarium_id: 'terra-b' }
     ], enclosures: [{ id: 'terra-a' }, { id: 'terra-b', checks: { humidity: { status: 'insufficient_coverage' } } }],
-    reviewed_items: [] }, referenceContext: { zone_id: 'room-ref', status: 'available' } });
+    reviewed_items: [] }, referenceContext: { zone_id: 'room-ref', status: 'available', supported_metrics: ['temperature'] } });
     const entries = [...projected.evidenceMap.values()];
     const id = (section, scope) => entries.find(entry => entry.section === section && entry.scope_id === scope).id;
     const a = id('active_items', 'terra-a'), b = id('active_items', 'terra-b');
@@ -170,5 +174,83 @@ describe('fleet briefing response schema and validator', () => {
       ['enclosure_isolated', [a, b], ['terra-a']], ['enclosure_isolated', [a, room], ['terra-a']],
       ['coverage_gap', [a], ['terra-a']], ['coverage_gap', [gap], ['terra-a']]
     ]) expect(check(category, evidence, scopes)).toThrow(expect.objectContaining({ rejection: { stage: 'citation', reason: 'UNKNOWN_CITATION' } }));
+  });
+
+  test.each(['Replace the UVB lamp.', 'Soak the gecko.'])('rejects manual action %s', text => {
+    expectRejection({ ...response(), manual_checks: [text] }, 'policy', 'POLICY_BOUNDARY');
+  });
+
+  test('retains scope identifiers but not unit-like display names as numeric exemptions', () => {
+    const value = { ...response(), briefing_summary: 'Check tank-7 ambient history.', cross_enclosure_patterns: [] };
+    expect(validateFleetBriefingResponse(value, ids, { ...options, validScopeIdsSet: new Set(['tank-7']) }))
+      .toMatchObject({ briefing_summary: value.briefing_summary });
+    value.briefing_summary = 'Ambient reached 35C.';
+    expect(() => validateFleetBriefingResponse(value, ids, { ...options, knownDisplayNames: new Set(['35C']) }))
+      .toThrow(expect.objectContaining({ rejection: { stage: 'quantity', reason: 'UNSUPPORTED_QUANTITY' } }));
+  });
+
+  test('rechecks derived citations and coverage scopes', () => {
+    const projected = buildFleetBriefingProjection({ snapshot: { items: [
+      { terrarium_id: 'terra-a', metric: 'temperature' }, { terrarium_id: 'terra-b', metric: 'temperature' }
+    ], enclosures: [], reviewed_items: [] }, referenceContext: { status: 'available', zone_id: 'room',
+      supported_metrics: ['temperature'], temperature: { sample_count: 2 } } });
+    const check = changes => {
+      const value = response();
+      Object.assign(value.cross_enclosure_patterns[0], { detail: 'Evidence is noted.', evidence_ids: ['F-02'],
+        scope_ids: ['terra-a'], ...changes });
+      value.approved_source_views = [];
+      return () => validateFleetBriefingResponse(value, new Set(projected.evidenceMap.keys()),
+        { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds });
+    };
+    for (const changes of [
+      { detail: 'Evidence {{q:F-03:1}}.' }, { detail: 'Evidence {{q:F-04:1}}.' },
+      { category: 'coverage_gap', scope_ids: [] }, { category: 'coverage_gap' }
+    ]) expect(check(changes)).toThrow(expect.objectContaining({ rejection: { stage: 'citation', reason: 'UNKNOWN_CITATION' } }));
+  });
+
+  test.each([
+    ['available', ['humidity'], false], ['limited', [], false], ['available', ['temperature'], true]
+  ])('room correlation requires supported matching metrics: %s %p', (status, metrics, allowed) => {
+    const projected = buildFleetBriefingProjection({ snapshot: { items: [
+      { terrarium_id: 'terra-a', metric: 'temperature' }
+    ], enclosures: [], reviewed_items: [] }, referenceContext: { status, zone_id: 'room',
+      supported_metrics: metrics, temperature: { supported: metrics.includes('temperature'), sample_count: status === 'limited' ? 1 : 2,
+        supported_ms: status === 'limited' ? 0 : 60000 } } });
+    const value = response();
+    Object.assign(value.cross_enclosure_patterns[0], { category: 'room_correlated', detail: 'Evidence is noted.',
+      evidence_ids: ['F-02', 'F-03'], scope_ids: ['terra-a', 'room'] });
+    value.approved_source_views = [];
+    const check = () => validateFleetBriefingResponse(value, new Set(projected.evidenceMap.keys()),
+      { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds });
+    if (allowed) expect(check()).toBeDefined();
+    else expect(check).toThrow(expect.objectContaining({ rejection: { stage: 'citation', reason: 'UNKNOWN_CITATION' } }));
+  });
+
+  test('room correlation covers humidity matching, non-metric rejection, and fallback refSupports', () => {
+    const projected = buildFleetBriefingProjection({ snapshot: { items: [
+      { terrarium_id: 'terra-a', metric: 'humidity' },
+      { terrarium_id: 'terra-b', issue_type: 'sensor_stale', severity: 'source_fault', tier: 1 }
+    ], enclosures: [], reviewed_items: [] }, referenceContext: { status: 'available', zone_id: 'room',
+      supported_metrics: ['humidity'], humidity: { supported: true, sample_count: 5, supported_ms: 60000 } } });
+    const value = response();
+    Object.assign(value.cross_enclosure_patterns[0], { category: 'room_correlated', detail: 'Evidence is noted.',
+      evidence_ids: ['F-02', 'F-04'], scope_ids: ['terra-a', 'room'] });
+    value.approved_source_views = [];
+    expect(validateFleetBriefingResponse(value, new Set(projected.evidenceMap.keys()),
+      { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds })).toBeDefined();
+
+    // Non-climate source_fault cannot claim room_correlated
+    const faultVal = response();
+    Object.assign(faultVal.cross_enclosure_patterns[0], { category: 'room_correlated', detail: 'Evidence is noted.',
+      evidence_ids: ['F-03', 'F-04'], scope_ids: ['terra-b', 'room'] });
+    faultVal.approved_source_views = [];
+    expect(() => validateFleetBriefingResponse(faultVal, new Set(projected.evidenceMap.keys()),
+      { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds }))
+      .toThrow(expect.objectContaining({ rejection: { stage: 'citation', reason: 'UNKNOWN_CITATION' } }));
+
+    // Legacy reference entry without supported_metrics array falls back to metric object fields
+    delete projected.evidenceMap.get('F-04').value.supported_metrics;
+    expect(validateFleetBriefingResponse(value, new Set(projected.evidenceMap.keys()),
+      { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds })).toBeDefined();
   });
 });

@@ -371,8 +371,10 @@ async function reviewBuzzItem(model, episodeId, revision) {
         if (!model.controller) model.loading = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -483,8 +485,10 @@ export async function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) 
     return payload;
   }
 
-  if (cleared) renderFleetReviewQueue(model);
-  else renderOverviewCue(model);
+  if (cleared) {
+    renderFleetReviewQueue(model);
+    renderFleetBriefing(model);
+  } else renderOverviewCue(model);
   if (onOverview) scheduleOverviewRefresh(model);
   return model.snapshot;
 }
@@ -594,8 +598,10 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
       const nextHidden = Boolean(buzzOverview.hidden);
       const transitioned = nextHidden !== model.lastBuzzOverviewHidden;
       model.lastBuzzOverviewHidden = nextHidden;
-      if (clearStaleWorkspaceSnapshot(model)) renderFleetReviewQueue(model);
-      else renderOverviewCue(model);
+      if (clearStaleWorkspaceSnapshot(model)) {
+        renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
+      } else renderOverviewCue(model);
       if (transitioned) {
         scheduleBuzzSyncRefresh(model);
       }

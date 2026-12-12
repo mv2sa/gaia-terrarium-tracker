@@ -8,21 +8,23 @@ import {
 const markup = readFileSync('public/html/06-tab-report.html', 'utf8');
 const base = '/api/keeper-ai/fleet-briefing/';
 const hash = 'a'.repeat(64);
+const projection = 'p'.repeat(64);
+const safety = 'AI can make mistakes. Check important findings against the evidence. This briefing is an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a qualified veterinarian for health or behavior concerns.';
 const el = id => document.getElementById(id);
 const action = name => document.querySelector(`[data-fleet-briefing-action="${name}"]`);
 const chip = id => document.querySelector(`[data-fleet-briefing-evidence="${id}"]`);
 const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
 const calls = (f, name) => f.fetch.mock.calls.filter(([url]) => url === base + name);
-const snapshot = value => ({
+const snapshot = (value = hash) => ({
   contract_version: 'fleet-review-v1', scope: 'real', read_only: false, timezone: 'UTC',
   counts: {}, items: [], reviewed_items: [], enclosures: [], fleet_snapshot_hash: value
 });
 const prepared = (provider = 'openai', extra = {}) => ({
-  briefing_id: 'brief-1', fleet_snapshot_hash: hash, ...extra,
-  manifest: { provider, model: { id: 'model-1' }, evidence_count: 2, fleet_snapshot_hash: hash }
+  briefing_id: 'brief-1', fleet_snapshot_hash: hash, prepared_projection_hash: projection, ...extra,
+  manifest: { provider, model: { id: 'model-1' }, evidence_count: 2, fleet_snapshot_hash: hash, prepared_projection_hash: projection }
 });
 const generated = () => ({
-  briefing_id: 'brief-1', fleet_snapshot_hash: hash,
+  briefing_id: 'brief-1', fleet_snapshot_hash: hash, prepared_projection_hash: projection,
   response: {
     briefing_summary: 'Private summary', cross_enclosure_patterns: [{
       category: 'coverage_gap', title: 'Coverage', detail: 'Details', scope_ids: ['fern'],
@@ -30,7 +32,8 @@ const generated = () => ({
     }], missing_limited_evidence: [], manual_checks: [], approved_source_views: ['F-02']
   },
   source_views: { 'F-02': { kind: 'enclosure_report', terrarium_id: 'fern' } },
-  provenance: { provider: 'openai', model: 'model-1', generated_at: '2026-12-12T15:00:00Z' }
+  provenance: { provider: 'openai', model: 'model-1', generated_at: '2026-12-12T15:00:00Z',
+    fleet_snapshot_hash: hash, prepared_projection_hash: projection }
 });
 const fact = () => ({ id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: hash, label: 'Private evidence', value: 42 });
 const deferred = () => {
@@ -111,7 +114,7 @@ describe('briefing consent and snapshot contracts', () => {
   });
 
   it.each([
-    ['available', 'Room reference included'], ['insufficient_coverage', 'Room reference coverage limited'],
+    ['available', 'Room reference included'], ['limited', 'Room reference limited'], ['insufficient_coverage', 'Room reference coverage limited'],
     ['unavailable', 'Room reference unavailable'], ['omitted', 'Room reference omitted to fit size limit'],
     ['not_configured', 'Room reference not configured']
   ])('renders reference status %s', async (status, label) => {
@@ -121,11 +124,67 @@ describe('briefing consent and snapshot contracts', () => {
     expect(el('fleet-briefing-body').textContent).toContain(label);
   });
 
-  it.each([hash, undefined])('pins the snapshot hash %s in prepare', async snapHash => {
-    const f = fixture({ snapHash });
-    if (!snapHash) delete f.data.snapshot.fleet_snapshot_hash;
+  it('pins the snapshot hash in prepare', async () => {
+    const f = fixture();
     await prepare(f);
-    expect(JSON.parse(calls(f, 'prepare')[0][1].body)).toEqual(snapHash ? { fleet_snapshot_hash: snapHash } : {});
+    expect(JSON.parse(calls(f, 'prepare')[0][1].body)).toEqual({ fleet_snapshot_hash: hash });
+  });
+
+  it.each([undefined, 'bad-hash', 'g'.repeat(64)])('blocks prepare for invalid snapshot hash %s', async value => {
+    const f = fixture();
+    if (value === undefined) delete f.data.snapshot.fleet_snapshot_hash;
+    else f.data.snapshot.fleet_snapshot_hash = value;
+    await refreshFleetReview(f.ctx);
+    expect(action('prepare').disabled).toBe(true);
+    action('prepare').disabled = false;
+    action('prepare').click();
+    await flush();
+    expect(calls(f, 'prepare')).toHaveLength(0);
+    expect(f.fetch.mock.calls.filter(([url]) => url === '/api/fleet-review')).toHaveLength(2);
+    expect(el('fleet-briefing-notice').textContent).toContain('Refresh the fleet review queue before preparing an AI fleet briefing.');
+  });
+
+  it.each([
+    ['top-level omitted', 'fleet_snapshot_hash', undefined, false],
+    ['top-level mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), false],
+    ['manifest omitted', 'fleet_snapshot_hash', undefined, true],
+    ['manifest mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), true],
+    ['projection mismatch', 'prepared_projection_hash', 'other', true],
+    ['projection empty', 'prepared_projection_hash', '', false]
+  ])('rejects prepared binding: %s', async (_, key, value, manifest) => {
+    const f = fixture();
+    const target = manifest ? f.data.prepared.manifest : f.data.prepared;
+    if (value === undefined) delete target[key]; else target[key] = value;
+    await prepare(f);
+    expect(el('fleet-briefing-error').textContent).toContain('CLIENT_CONTRACT');
+    expect(el('fleet-briefing-consent')).toBeNull();
+  });
+
+  it('accepts a projection hash supplied only in the manifest', async () => {
+    const f = fixture();
+    delete f.data.prepared.prepared_projection_hash;
+    await prepare(f);
+    send();
+    await flush();
+    expect(el('fleet-briefing-body').textContent).toContain('Private summary');
+  });
+
+  it.each([
+    ['provenance omitted', 'fleet_snapshot_hash', undefined, true],
+    ['provenance mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), true],
+    ['snapshot omitted', 'fleet_snapshot_hash', undefined, false],
+    ['snapshot mismatch', 'fleet_snapshot_hash', 'b'.repeat(64), false],
+    ['projection mismatch', 'prepared_projection_hash', 'other', false],
+    ['provenance projection mismatch', 'prepared_projection_hash', 'other', true]
+  ])('rejects generated binding: %s', async (_, key, value, provenance) => {
+    const f = fixture();
+    const target = provenance ? f.data.generated.provenance : f.data.generated;
+    if (value === undefined) delete target[key]; else target[key] = value;
+    await prepare(f);
+    send();
+    await flush();
+    expect(el('fleet-briefing-error').textContent).toContain('CLIENT_CONTRACT');
+    expect(document.querySelector('.fleet-briefing-output')).toBeNull();
   });
 
   it('refreshes the queue after a snapshot mismatch', async () => {
@@ -146,10 +205,11 @@ describe('briefing consent and snapshot contracts', () => {
     expect(document.querySelector('.fleet-briefing-output')).toBeNull();
   });
 
-  it.each([['id', 'F-01'], ['briefing_id', 'other'], ['fleet_snapshot_hash', 'b'.repeat(64)]])(
-    'rejects evidence with mismatched %s', async (key, value) => {
+  it.each([['id', 'F-01'], ['briefing_id', 'other'], ['briefing_id', undefined],
+    ['fleet_snapshot_hash', 'b'.repeat(64)], ['fleet_snapshot_hash', undefined]])(
+    'rejects evidence with invalid %s', async (key, value) => {
       const f = fixture();
-      f.data.fact[key] = value;
+      if (value === undefined) delete f.data.fact[key]; else f.data.fact[key] = value;
       await ready(f);
       chip('F-02').click();
       await flush();
@@ -163,6 +223,7 @@ describe('briefing lifecycle and focus', () => {
   it('keeps output through queue refresh and its own report navigation', async () => {
     const f = fixture();
     await ready(f);
+    expect(document.querySelector('.fleet-briefing-safety').textContent).toBe(safety);
     f.data.snapshot = snapshot('b'.repeat(64));
     el('btn-fleet-review-refresh').click();
     await flush();
@@ -260,6 +321,61 @@ describe('briefing lifecycle and focus', () => {
 });
 
 describe('briefing authority and expiry', () => {
+  it('expires at the earlier idle deadline', async () => {
+    vi.useFakeTimers();
+    const f = fixture({ expiry: new Date(Date.now() + 60000).toISOString() });
+    f.data.prepared.idle_expires_at = new Date(Date.now() + 10000).toISOString();
+    await prepare(f);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(el('fleet-briefing-body').textContent).toBe('');
+    expect(el('fleet-briefing-notice').textContent).toContain('This AI fleet briefing expired and was cleared.');
+    expect(calls(f, 'close')).toHaveLength(1);
+  });
+
+  it('refreshes idle expiry after an evidence fetch', async () => {
+    vi.useFakeTimers();
+    const f = fixture({ expiry: new Date(Date.now() + 60000).toISOString() });
+    f.data.prepared.idle_expires_at = new Date(Date.now() + 10000).toISOString();
+    await ready(f);
+    await vi.advanceTimersByTimeAsync(5000);
+    chip('F-02').click();
+    await flush();
+    expect(el('fleet-briefing-inspector').textContent).toContain('Private evidence');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(el('fleet-briefing-body').textContent).toContain('Private summary');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(el('fleet-briefing-body').textContent).toBe('');
+    expect(el('fleet-briefing-notice').textContent).toContain('expired and was cleared');
+  });
+
+  it('uses the idle deadline returned with evidence', async () => {
+    vi.useFakeTimers();
+    const f = fixture({ expiry: new Date(Date.now() + 60000).toISOString() });
+    f.data.prepared.idle_expires_at = new Date(Date.now() + 10000).toISOString();
+    intercept(f, 'evidence', reply({ evidence: f.data.fact, idle_expires_at: new Date(Date.now() + 20000).toISOString() }));
+    await ready(f);
+    chip('F-02').click();
+    await flush();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(el('fleet-briefing-body').textContent).toContain('Private summary');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(el('fleet-briefing-notice').textContent).toContain('expired and was cleared');
+  });
+
+  it.each([[404, 'CONTEXT_NOT_FOUND'], [410, 'OTHER'], [400, 'CONTEXT_EXPIRED'], [400, 'CONTEXT_INVALIDATED']])(
+    'terminally clears evidence context on %s %s', async (status, code) => {
+      const f = fixture();
+      intercept(f, 'evidence', reply({ code }, status));
+      await ready(f);
+      chip('F-02').click();
+      await flush();
+      expect(el('fleet-briefing-body').textContent).toBe('');
+      expect(el('fleet-briefing-error').textContent).not.toBe('');
+      expect(action('prepare').disabled).toBe(false);
+      expect(calls(f, 'close')).toHaveLength(0);
+    }
+  );
+
   it.each(['prepare', 'generate', 'evidence'])('discards late %s after account change', async endpoint => {
     const f = fixture();
     await refreshFleetReview(f.ctx);

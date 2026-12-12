@@ -25,6 +25,7 @@ describe('fleet briefing projection', () => {
       expect(computeFleetSnapshotHash({ ...value, [key]: [] }, { status: 'available', zone_id: 'room' })).not.toBe(hash);
     }
     expect(computeFleetSnapshotHash({ ...value, timezone: 'America/New_York' })).not.toBe(hash);
+    expect(computeFleetSnapshotHash({ ...value, degraded: true })).not.toBe(hash);
   });
 
   test.each([null, [], { scope: 'demo', items: [], enclosures: [] }, {}, { items: [] }, { enclosures: [] }])
@@ -110,10 +111,8 @@ describe('fleet briefing projection', () => {
     expect(entries.find(entry => entry.section === 'reference_context').value)
       .toEqual(expect.objectContaining({ temperature: expect.objectContaining({ min_c: 20, max_c: 22 }),
         humidity: expect.objectContaining({ min_pct: 45, max_pct: 55 }) }));
-    expect(entries.find(entry => entry.section === 'reviewed_items'))
-      .toEqual(expect.objectContaining({ source_view: expect.objectContaining({ kind: 'fleet_queue' }),
-        value: expect.objectContaining({ reviewed_at: '2026-01-01T12:00:00Z' }) }));
-    expect(result.projectionText).toMatch(/reviewed_at.*@/);
+    expect(entries.some(entry => entry.value.type === 'fleet_reviewed_item')).toBe(false);
+    expect(result.projectionText).not.toMatch(/reviewed_at|fleet_reviewed_item/);
     expect(result.manifest.model.id).toBe('unknown');
     expect(result.manifest.timezone).toBe('Etc/UTC');
   });
@@ -131,7 +130,7 @@ describe('fleet briefing projection', () => {
   });
 
   test.each([
-    ['available', { temperature: { status: 'available' } }, false, [], 'sufficient'],
+    ['available', { temperature: { status: 'available' } }, false, [], 'evaluated_no_active_items'],
     ['timeout', { temperature: { status: 'available' } }, false, [], 'unavailable'],
     ['unavailable', { temperature: { status: 'available' } }, false, [], 'unavailable'],
     ['available', { temperature: { status: 'not_measured' } }, false, [], 'not_measured'],
@@ -141,10 +140,47 @@ describe('fleet briefing projection', () => {
   ])('classifies %s with evidence state %#', (sensor_status, checks, degraded, reviewed_items, state) => {
     const result = project({ snapshot: { items: [], enclosures: [{ id: 'tank', sensor_status, checks }], degraded, reviewed_items } });
     const entry = [...result.evidenceMap.values()].find(item => item.section === 'enclosure_summaries').value;
-    expect(entry).toMatchObject({ type: state === 'sufficient' ? 'enclosure_within_target_summary' : 'enclosure_no_active_items',
+    expect(entry).toMatchObject({ type: 'enclosure_no_active_items',
       evidence_state: state });
     expect(entry.coverage_gap_checks?.includes('humidity') || false).toBe(Boolean(checks.humidity));
     expect(entry.reviewed_item_count?.count || 0).toBe(reviewed_items.length);
+  });
+
+  test('below-threshold excursions remain neutral and reviewed details remain private', () => {
+    const value = { items: [], reviewed_items: [], enclosures: [{ id: 'tank', sensor_status: 'available',
+      checks: { temperature_day: { status: 'available', above: { out_ms: 1800000, severity: null } } } }] };
+    const result = project({ snapshot: value });
+    expect(result.evidenceMap.get('F-02').value).toMatchObject({ type: 'enclosure_no_active_items',
+      evidence_state: 'evaluated_no_active_items' });
+    expect(result.projectionText).not.toMatch(/within.target/i);
+    value.reviewed_items.push({ terrarium_id: 'tank', title: 'PRIVATE_REVIEW' });
+    const reviewed = project({ snapshot: value });
+    expect(reviewed.evidenceMap.get('F-01').value.counts.reviewed_items.count).toBe(1);
+    expect(reviewed.evidenceMap.get('F-02').value.reviewed_item_count.count).toBe(1);
+    expect(reviewed.projectionText).not.toMatch(/PRIVATE_REVIEW|fleet_reviewed_item/);
+  });
+
+  test('projection hash binds limited reference context independently of fleet hash', () => {
+    const value = snapshot();
+    const first = project({ snapshot: value, referenceContext: { status: 'limited', zone_id: 'room',
+      supported_metrics: [], temperature: { sample_count: 1, supported_ms: 0 } } });
+    const second = project({ snapshot: value, referenceContext: { status: 'limited', zone_id: 'other',
+      supported_metrics: [] } });
+    expect(first.manifest.prepared_projection_hash).toBe(first.preparedProjectionHash);
+    expect(first.fleetSnapshotHash).toBe(second.fleetSnapshotHash);
+    expect(first.preparedProjectionHash).not.toBe(second.preparedProjectionHash);
+    expect(first.manifest.reference_status).toBe('limited');
+    expect([...first.evidenceMap.values()].find(entry => entry.is_reference).value.supported_metrics).toEqual([]);
+  });
+
+  test.each(['Tank 7 35C＠1', 'Tank 7 35C@1'])('neutralizes unicode annotations and paths in %s', label => {
+    const value = snapshot();
+    value.items[0].enclosure_name = label;
+    value.items[0].title = 'Paths \\\\server\\share\\notes.txt ./secrets/key.txt ../auth/file';
+    const result = project({ snapshot: value });
+    expect(result.evidenceMap.get('F-02').value.enclosure_name).toBe('Tank 7 35C at 1');
+    expect(result.projectionText).not.toMatch(/server|secrets\/key|auth\/file/);
+    expect(result.projectionText).toContain('[redacted-path]');
   });
 
   test('compaction retains only evidenced scope IDs and reports omitted reference', () => {

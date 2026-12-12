@@ -15,7 +15,6 @@ const MAX_TEXT_LENGTH = 16000;
 const MAX_LIST_ITEMS = 100;
 const MAX_PATTERNS = 30;
 const CONFIDENCE_LEVELS = new Set(['High', 'Medium', 'Low']);
-
 const PATTERN_CATEGORIES = Object.freeze({
   room_correlated: Object.freeze({ label: 'Room correlated', tone: 'cyan' }),
   multi_enclosure_shared: Object.freeze({ label: 'Shared across enclosures', tone: 'warning' }),
@@ -23,7 +22,8 @@ const PATTERN_CATEGORIES = Object.freeze({
   coverage_gap: Object.freeze({ label: 'Coverage gap', tone: 'muted' })
 });
 const REFERENCE_STATUS_LABELS = Object.freeze({
-  available: 'Room reference included', insufficient_coverage: 'Room reference coverage limited',
+  available: 'Room reference included', limited: 'Room reference limited',
+  insufficient_coverage: 'Room reference coverage limited',
   unavailable: 'Room reference unavailable', omitted: 'Room reference omitted to fit size limit',
   not_configured: 'Room reference not configured'
 });
@@ -37,14 +37,14 @@ const EVIDENCE_STATES = Object.freeze({
   not_measured: 'Not measured', not_configured: 'Not configured', not_applicable: 'Not applicable',
   no_records: 'No records', unavailable: 'Unavailable', partial: 'Partial evidence', empty: 'No records'
 });
-
 const PAUSED_NOTICE = 'Keeper AI is currently off. This briefing remains readable here, and new requests are paused.';
 const PAUSED_EVIDENCE_TITLE = 'Keeper AI is off; uncached evidence cannot be fetched';
 const UNAVAILABLE_NOTICE = 'AI fleet briefings require a signed-in Keeper or Owner in a real workspace with a configured, validated provider.';
 const STALE_QUEUE_NOTICE = 'The fleet review queue has changed since this briefing snapshot. Close or prepare a new briefing to use the latest queue.';
 const SNAPSHOT_MISMATCH_COPY = 'The fleet review queue changed since it loaded. The queue has been refreshed; review it and prepare the briefing again.';
+const REFRESH_QUEUE_NOTICE = 'Refresh the fleet review queue before preparing an AI fleet briefing.';
 const EXPIRY_NOTICE = 'This AI fleet briefing expired and was cleared.';
-const SAFETY_FOOTER_COPY = 'AI can make mistakes. Check important findings against the evidence. Gaia Terrarium Tracker provides environmental monitoring support, not veterinary advice.';
+const SAFETY_FOOTER_COPY = 'AI can make mistakes. Check important findings against the evidence. This briefing is an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a qualified veterinarian for health or behavior concerns.';
 const NOT_SENT_COPY = 'Not sent: keeper notes, care sheets, raw sensor logs, raw history arrays, photos, filesystem paths, and credentials are excluded.';
 
 const cleanCopy = value => String(value ?? '').replace(/\u2014/g, ' · ');
@@ -53,15 +53,21 @@ const getFetch = model => model.ctx?.deps?.fetch || model.win?.fetch?.bind(model
 const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const isText = value => typeof value === 'string' && value.length <= MAX_TEXT_LENGTH;
 const isNonEmptyText = value => isText(value) && value.trim().length > 0;
+const validSnapshotHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const isIsoDate = value => isNonEmptyText(value) && Number.isFinite(Date.parse(value));
 const isStringList = value => Array.isArray(value) && value.length <= MAX_LIST_ITEMS && value.every(isText);
+const isTerminalContextError = err => Boolean((err?.status === 404 && err?.code === 'CONTEXT_NOT_FOUND')
+  || err?.status === 410 || /^(CONTEXT_NOT_FOUND|CONTEXT_EXPIRED|CONTEXT_INVALIDATED)$/.test(String(err?.code || '')));
 const warningBanner = text => (text ? `<p class="fleet-briefing-notice" data-tone="warning" role="status">${escapeHtml(text)}</p>` : '');
+const pinnedSnapshotHash = b => b?.briefing?.fleet_snapshot_hash || b?.briefing?.provenance?.fleet_snapshot_hash
+  || b?.prepared?.fleet_snapshot_hash || b?.prepared?.manifest?.fleet_snapshot_hash || '';
+const isBriefingUnavailable = (ctx, snapshot) => Boolean(ctx?.state?.demoModeActive === true || snapshot?.scope === 'demo'
+  || snapshot?.read_only === true || !canUseKeeperProvider(ctx?.state?.auth));
 
 export function workspaceIdentity(ctx) {
   const s = ctx?.state;
-  return JSON.stringify([
-    Boolean(s?.demoModeActive), s?.demoTerrariumId || '', Boolean(s?.auth?.enabled),
-    Boolean(s?.auth?.authenticated), s?.auth?.role || '', s?.auth?.userId || ''
-  ]);
+  return JSON.stringify([Boolean(s?.demoModeActive), s?.demoTerrariumId || '', Boolean(s?.auth?.enabled),
+    Boolean(s?.auth?.authenticated), s?.auth?.role || '', s?.auth?.userId || '']);
 }
 
 function identityMatches(model, expected) {
@@ -70,15 +76,25 @@ function identityMatches(model, expected) {
   return false;
 }
 
-function pinnedSnapshotHash(b) {
-  return b?.briefing?.fleet_snapshot_hash || b?.briefing?.provenance?.fleet_snapshot_hash
-    || b?.prepared?.fleet_snapshot_hash || b?.prepared?.manifest?.fleet_snapshot_hash || '';
+function effectiveExpiryMs(b) {
+  const times = [b?.briefing?.expires_at, b?.prepared?.expires_at, b?.idleExpiresAt]
+    .map(value => (value ? Date.parse(value) : NaN)).filter(Number.isFinite);
+  return times.length ? Math.min(...times) : NaN;
 }
 
-function isBriefingExpired(b) {
-  const expiresAt = b?.briefing?.expires_at || b?.prepared?.expires_at;
-  const targetMs = expiresAt ? Date.parse(expiresAt) : NaN;
-  return Number.isFinite(targetMs) && targetMs <= Date.now();
+const isBriefingExpired = b => { const ms = effectiveExpiryMs(b); return Number.isFinite(ms) && ms <= Date.now(); };
+
+function syncIdleExpiry(b, idleExpiresAt, limits, { isPrepare = false } = {}) {
+  if (idleExpiresAt) {
+    b.idleExpiresAt = idleExpiresAt;
+    if (isPrepare || !b.idleDurationMs) {
+      b.idleDurationMs = Number.isFinite(Number(limits?.idle_minutes)) && Number(limits.idle_minutes) > 0
+        ? Number(limits.idle_minutes) * 60000 : Math.max(0, Date.parse(idleExpiresAt) - Date.now());
+    }
+    return;
+  }
+  if (isPrepare) { b.idleExpiresAt = ''; b.idleDurationMs = 0; }
+  else if (b.idleExpiresAt && b.idleDurationMs > 0) b.idleExpiresAt = new Date(Date.now() + b.idleDurationMs).toISOString();
 }
 
 function clearExpiryTimer(model) {
@@ -89,28 +105,25 @@ function clearExpiryTimer(model) {
 }
 
 function expireBriefing(model) {
-  const b = model?.briefing;
-  if (!b || (!b.prepared && !b.briefing)) return;
-  closeFleetBriefing(model, { render: false });
-  b.expiredNotice = EXPIRY_NOTICE;
+  if (!model?.briefing?.prepared && !model?.briefing?.briefing) return;
+  resetBriefingContext(model, { sendClose: true, notice: EXPIRY_NOTICE });
   renderFleetBriefing(model);
 }
 
-function scheduleExpiryTimer(model, expiresAt) {
+function scheduleExpiryTimer(model) {
   clearExpiryTimer(model);
-  const targetMs = expiresAt ? Date.parse(expiresAt) : NaN;
-  if (!model?.briefing || !Number.isFinite(targetMs)) return;
+  const b = model?.briefing;
+  const targetMs = effectiveExpiryMs(b);
+  if (!b || !Number.isFinite(targetMs)) return;
   const delay = targetMs - Date.now();
   if (delay <= 0) { expireBriefing(model); return; }
   const setTimer = typeof model.win?.setTimeout === 'function' ? model.win.setTimeout.bind(model.win) : setTimeout;
-  const expectedId = model.briefing.briefing?.briefing_id || model.briefing.prepared?.briefing_id || '';
-  model.briefing.expiryTimer = setTimer(() => {
-    const b = model.briefing;
-    if (!b) return;
+  const expectedId = b.briefing?.briefing_id || b.prepared?.briefing_id || '';
+  b.expiryTimer = setTimer(() => {
     b.expiryTimer = null;
     const activeId = b.briefing?.briefing_id || b.prepared?.briefing_id || '';
     if (!activeId || (expectedId && activeId !== expectedId)) return;
-    if (Date.now() < targetMs) scheduleExpiryTimer(model, expiresAt);
+    if (Date.now() < effectiveExpiryMs(b)) scheduleExpiryTimer(model);
     else expireBriefing(model);
   }, Math.min(delay, MAX_TIMEOUT_MS));
 }
@@ -131,9 +144,7 @@ function formatTimestamp(value, timezone) {
     return new Intl.DateTimeFormat('en-US', {
       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', ...(timezone ? { timeZone: timezone } : {})
     }).format(date);
-  } catch {
-    return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-  }
+  } catch { return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`; }
 }
 
 function enclosureNameMap(ctx, snapshot) {
@@ -150,39 +161,29 @@ function friendlyScopeName(scopeId, names) {
   const raw = String(scopeId || '').trim();
   if (!raw || /^(fleet|all)$/i.test(raw)) return 'All enclosures';
   if (names.has(raw)) return cleanCopy(names.get(raw));
-  if (/^room([_-]?ref(erence)?)?$/i.test(raw) || raw === 'ambient') return 'Room reference';
-  return cleanCopy(raw);
-}
-
-function isBriefingUnavailable(ctx, snapshot) {
-  return Boolean(ctx?.state?.demoModeActive === true || snapshot?.scope === 'demo'
-    || snapshot?.read_only === true || !canUseKeeperProvider(ctx?.state?.auth));
+  return /^room([_-]?ref(erence)?)?$/i.test(raw) || raw === 'ambient' ? 'Room reference' : cleanCopy(raw);
 }
 
 function cachedReadinessHint(ctx) {
-  const status = ctx?.state?.keeperReview?.status;
-  if (!isPlainObject(status)) return '';
-  if (status.provider_selection_required === true) return 'No AI provider is active. The Owner can choose one in Keeper AI Settings.';
-  if (status.configured === false) return 'Keeper AI is not configured yet. The Owner can connect a provider in Keeper AI Settings.';
-  if (status.validated === false) return 'The saved model needs a successful test in Keeper AI Settings before preparing a briefing.';
-  if (status.enabled === false) return 'Keeper AI is currently turned off in Keeper AI Settings.';
-  if (Number.isInteger(status.daily_limit) && Number.isInteger(status.usage?.calls) && status.usage.calls >= status.daily_limit) {
-    return 'The daily provider request limit has been reached. Briefings can resume on the next usage day.';
-  }
-  return '';
+  const s = ctx?.state?.keeperReview?.status;
+  if (!isPlainObject(s)) return '';
+  if (s.provider_selection_required === true) return 'No AI provider is active. The Owner can choose one in Keeper AI Settings.';
+  if (s.configured === false) return 'Keeper AI is not configured yet. The Owner can connect a provider in Keeper AI Settings.';
+  if (s.validated === false) return 'The saved model needs a successful test in Keeper AI Settings before preparing a briefing.';
+  if (s.enabled === false) return 'Keeper AI is currently turned off in Keeper AI Settings.';
+  return Number.isInteger(s.daily_limit) && Number.isInteger(s.usage?.calls) && s.usage.calls >= s.daily_limit
+    ? 'The daily provider request limit has been reached. Briefings can resume on the next usage day.' : '';
 }
 
 function remainingDailyAllowanceNote(ctx, providerName, hosted) {
-  const status = !hosted ? ctx?.state?.keeperReview?.status : null;
-  if (!isPlainObject(status) || !Number.isInteger(status.daily_limit) || !Number.isInteger(status.usage?.calls)) return '';
-  if (status.daily_limit - status.usage.calls !== 1) return '';
+  const s = !hosted ? ctx?.state?.keeperReview?.status : null;
+  if (!isPlainObject(s) || !Number.isInteger(s.daily_limit) || !Number.isInteger(s.usage?.calls) || s.daily_limit - s.usage.calls !== 1) return '';
   return `Only 1 shared daily request remains. ${providerName} may need up to 2 requests (token check and generation), so this briefing may not complete until the next usage day.`;
 }
 
 function retryAfterValue(value) {
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : undefined;
-  if (typeof value === 'string' && value.length <= 32 && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value))) return value;
-  return undefined;
+  return typeof value === 'string' && value.length <= 32 && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)) ? value : undefined;
 }
 
 function postBriefingJson(model, url, body, { signal, keepalive = false } = {}) {
@@ -192,7 +193,6 @@ function postBriefingJson(model, url, body, { signal, keepalive = false } = {}) 
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) controller.abort();
-
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => { controller.abort(); reject(Object.assign(new Error('Request deadline'), { code: 'TIMEOUT' })); }, REQUEST_TIMEOUT_MS);
@@ -209,29 +209,31 @@ function postBriefingJson(model, url, body, { signal, keepalive = false } = {}) 
     if (response.ok) return data;
     const rejection = sanitizeServerRejection(data?.rejection);
     throw Object.assign(new Error('Fleet briefing request failed'), {
-      code: typeof data?.code === 'string' ? data.code.slice(0, 100) : 'REQUEST_FAILED',
-      status: response.status, ...(rejection ? { rejection } : {}),
-      retryAfter: retryAfterValue(data?.retry_after) ?? retryAfterValue(response.headers?.get?.('Retry-After'))
+      code: typeof data?.code === 'string' ? data.code.slice(0, 100) : 'REQUEST_FAILED', status: response.status,
+      ...(rejection ? { rejection } : {}), retryAfter: retryAfterValue(data?.retry_after) ?? retryAfterValue(response.headers?.get?.('Retry-After'))
     });
   };
-  return Promise.race([acquire(), timeout]).finally(() => {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
-  });
+  return Promise.race([acquire(), timeout]).finally(() => { clearTimeout(timer); signal?.removeEventListener('abort', abort); });
 }
 
-function validatePreparedBriefing(data) {
+function validatePreparedBriefing(data, submittedHash) {
   const manifest = data?.manifest;
+  const projectionHash = data?.prepared_projection_hash ?? manifest?.prepared_projection_hash;
+  const badProjection = (data?.prepared_projection_hash !== undefined && !isNonEmptyText(data.prepared_projection_hash))
+    || (manifest?.prepared_projection_hash !== undefined && !isNonEmptyText(manifest.prepared_projection_hash))
+    || (data?.prepared_projection_hash !== undefined && manifest?.prepared_projection_hash !== undefined
+      && data.prepared_projection_hash !== manifest.prepared_projection_hash);
   if (!isPlainObject(data) || !isNonEmptyText(data.briefing_id) || !isPlainObject(manifest)
-    || canonicalProviderName(manifest.provider) === 'Unknown provider'
+    || !validSnapshotHash(submittedHash) || data.fleet_snapshot_hash !== submittedHash
+    || manifest.fleet_snapshot_hash !== submittedHash || canonicalProviderName(manifest.provider) === 'Unknown provider'
     || !isPlainObject(manifest.model) || !isNonEmptyText(manifest.model.id)
-    || !Number.isInteger(manifest.evidence_count) || manifest.evidence_count < 0
-    || !isNonEmptyText(manifest.fleet_snapshot_hash)
-    || (data.fleet_snapshot_hash !== undefined && data.fleet_snapshot_hash !== manifest.fleet_snapshot_hash)
-    || (data.expires_at !== undefined && !Number.isFinite(Date.parse(data.expires_at)))) {
+    || !Number.isInteger(manifest.evidence_count) || manifest.evidence_count < 0 || badProjection
+    || (data.expires_at !== undefined && !isIsoDate(data.expires_at))
+    || (data.idle_expires_at !== undefined && !isIsoDate(data.idle_expires_at))) {
     throw clientContractError('Invalid prepared fleet briefing');
   }
-  return data;
+  return projectionHash && data.prepared_projection_hash === undefined
+    ? { ...data, prepared_projection_hash: projectionHash } : data;
 }
 
 function isValidPattern(pattern) {
@@ -245,18 +247,20 @@ function validateGeneratedBriefing(data, prepared) {
   const response = data?.response;
   const provenance = data?.provenance;
   const preparedHash = prepared?.fleet_snapshot_hash;
-  const manifestHash = prepared?.manifest?.fleet_snapshot_hash;
-  const hashMismatch = preparedHash
-    ? data?.fleet_snapshot_hash !== preparedHash
-    : Boolean(data?.fleet_snapshot_hash && manifestHash && data.fleet_snapshot_hash !== manifestHash);
-  if (!isPlainObject(data) || data.briefing_id !== prepared?.briefing_id || hashMismatch
+  const projectionHash = prepared?.prepared_projection_hash;
+  const badProjection = Boolean(projectionHash && (data?.prepared_projection_hash !== projectionHash
+    || (provenance?.prepared_projection_hash && provenance.prepared_projection_hash !== projectionHash)));
+  const badDates = (data?.expires_at !== undefined && !isIsoDate(data.expires_at))
+    || (data?.idle_expires_at !== undefined && !isIsoDate(data.idle_expires_at));
+  if (!isPlainObject(data) || !isNonEmptyText(prepared?.briefing_id) || data.briefing_id !== prepared.briefing_id
+    || !validSnapshotHash(preparedHash) || data.fleet_snapshot_hash !== preparedHash
+    || !isPlainObject(provenance) || provenance.fleet_snapshot_hash !== preparedHash || badProjection || badDates
     || !isPlainObject(response) || !isNonEmptyText(response.briefing_summary)
     || !Array.isArray(response.cross_enclosure_patterns) || response.cross_enclosure_patterns.length > MAX_PATTERNS
     || !response.cross_enclosure_patterns.every(isValidPattern)
     || !isStringList(response.missing_limited_evidence) || !isStringList(response.manual_checks)
-    || !isStringList(response.approved_source_views) || !isPlainObject(provenance)
-    || !isNonEmptyText(provenance.provider) || !isNonEmptyText(provenance.model)
-    || !Number.isFinite(Date.parse(provenance.generated_at))
+    || !isStringList(response.approved_source_views) || !isNonEmptyText(provenance.provider)
+    || !isNonEmptyText(provenance.model) || !isIsoDate(provenance.generated_at)
     || (data.source_views !== undefined && !isPlainObject(data.source_views))) {
     throw clientContractError('Invalid fleet briefing response');
   }
@@ -267,13 +271,15 @@ function validateEvidenceFact(data, expectedEvidenceId, expectedBriefingId, expe
   const fact = isPlainObject(data?.evidence) ? data.evidence : data;
   const briefingId = fact?.briefing_id ?? data?.briefing_id;
   const snapshotHash = fact?.fleet_snapshot_hash ?? data?.fleet_snapshot_hash;
+  const idleExpiresAt = data?.idle_expires_at ?? fact?.idle_expires_at;
   if (!isPlainObject(fact) || !isNonEmptyText(fact.id) || !isNonEmptyText(fact.label)
-    || (expectedEvidenceId && fact.id !== expectedEvidenceId)
-    || (briefingId != null && expectedBriefingId && briefingId !== expectedBriefingId)
-    || (snapshotHash != null && expectedHash && snapshotHash !== expectedHash)) {
+    || !isNonEmptyText(expectedEvidenceId) || fact.id !== expectedEvidenceId
+    || !isNonEmptyText(briefingId) || briefingId !== expectedBriefingId
+    || !isNonEmptyText(snapshotHash) || snapshotHash !== expectedHash
+    || (idleExpiresAt !== undefined && !isIsoDate(idleExpiresAt))) {
     throw clientContractError('Invalid fleet briefing evidence');
   }
-  return fact;
+  return { fact, idleExpiresAt };
 }
 
 function resolveSourceViewAction(sourceView) {
@@ -418,10 +424,7 @@ function renderSourceNavButton(sourceView, names) {
   return `<button type="button" class="btn tertiary small fleet-briefing-nav-btn" data-fleet-briefing-source="${escapeAttr(nav.action)}" data-terrarium="${escapeAttr(nav.terrariumId)}" aria-label="${escapeAttr(`${nav.label} for ${encName}`)}">${escapeHtml(nav.label)} · ${escapeHtml(encName)}</button>`;
 }
 
-function renderEvidenceChip(id, label, activeEvidenceId, paused, evidenceCache) {
-  const disabledAttrs = paused && !evidenceCache?.get(id)?.data ? ` disabled title="${escapeAttr(PAUSED_EVIDENCE_TITLE)}"` : '';
-  return `<button type="button" class="btn tertiary small fleet-briefing-evidence-chip" data-fleet-briefing-evidence="${escapeAttr(id)}" aria-pressed="${activeEvidenceId === id ? 'true' : 'false'}"${disabledAttrs}>${escapeHtml(label)}</button>`;
-}
+const renderEvidenceChip = (id, label, activeId, paused, cache) => `<button type="button" class="btn tertiary small fleet-briefing-evidence-chip" data-fleet-briefing-evidence="${escapeAttr(id)}" aria-pressed="${activeId === id ? 'true' : 'false'}"${paused && !cache?.get(id)?.data ? ` disabled title="${escapeAttr(PAUSED_EVIDENCE_TITLE)}"` : ''}>${escapeHtml(label)}</button>`;
 
 function renderInspectorMarkup(model, names) {
   const activeId = model.briefing.activeEvidenceId;
@@ -486,15 +489,13 @@ function sendCloseBeacon(model, briefingId, { keepalive = false } = {}) {
   const fetchImpl = briefingId ? getFetch(model) : null;
   if (typeof fetchImpl !== 'function') return;
   void Promise.resolve(fetchImpl(ENDPOINTS.close, {
-    method: 'POST', cache: 'no-store', keepalive,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ briefing_id: briefingId })
+    method: 'POST', cache: 'no-store', keepalive, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ briefing_id: briefingId })
   })).catch(() => {});
 }
 
 function focusEvidenceTrigger(doc, triggerId) {
-  const trigger = triggerId
-    ? [...(doc?.querySelectorAll?.('[data-fleet-briefing-evidence]') || [])].find(el => el.dataset?.fleetBriefingEvidence === triggerId)
-    : null;
+  const trigger = triggerId ? [...(doc?.querySelectorAll?.('[data-fleet-briefing-evidence]') || [])].find(el => el.dataset?.fleetBriefingEvidence === triggerId) : null;
   (trigger && !trigger.disabled ? trigger : getEl(doc, 'fleet-briefing-output-heading'))?.focus?.({ preventScroll: true });
 }
 
@@ -513,15 +514,12 @@ function setBanner(doc, id, text, tone) {
 }
 
 export function createBriefingState(ctx) {
-  return {
-    phase: 'idle', prepared: null, briefing: null, consentChecked: false, error: '',
-    expiredNotice: '', evidenceCache: new Map(), activeEvidenceId: '', lastEvidenceTriggerId: '',
-    serial: 0, controller: null, evidenceControllers: new Set(), expiryTimer: null,
-    lastIdentity: ctx ? workspaceIdentity(ctx) : ''
-  };
+  return { phase: 'idle', prepared: null, briefing: null, consentChecked: false, error: '', notice: '',
+    evidenceCache: new Map(), activeEvidenceId: '', lastEvidenceTriggerId: '', serial: 0, controller: null,
+    evidenceControllers: new Set(), expiryTimer: null, idleExpiresAt: '', idleDurationMs: 0, lastIdentity: ctx ? workspaceIdentity(ctx) : '' };
 }
 
-export function closeFleetBriefing(model, { keepalive = false, render = true, focusHeading = false } = {}) {
+function resetBriefingContext(model, { sendClose = false, keepalive = false, error = '', notice = '' } = {}) {
   const b = model?.briefing;
   if (!b) return;
   const briefingId = b.briefing?.briefing_id || b.prepared?.briefing_id || '';
@@ -531,19 +529,20 @@ export function closeFleetBriefing(model, { keepalive = false, render = true, fo
   b.controller = null;
   b.evidenceControllers.forEach(controller => controller.abort());
   b.evidenceControllers.clear();
-  if (briefingId) sendCloseBeacon(model, briefingId, { keepalive });
-  Object.assign(b, {
-    phase: 'idle', prepared: null, briefing: null, consentChecked: false,
-    error: '', expiredNotice: '', activeEvidenceId: '', lastEvidenceTriggerId: ''
-  });
+  if (sendClose && briefingId) sendCloseBeacon(model, briefingId, { keepalive });
+  Object.assign(b, { phase: 'idle', prepared: null, briefing: null, consentChecked: false, error, notice,
+    activeEvidenceId: '', lastEvidenceTriggerId: '', idleExpiresAt: '', idleDurationMs: 0, lastIdentity: workspaceIdentity(model.ctx) });
   b.evidenceCache.clear();
-  b.lastIdentity = workspaceIdentity(model.ctx);
-  if (render) {
-    renderFleetBriefing(model);
-    if (focusHeading) {
-      const prepareBtn = getEl(model.doc, 'btn-fleet-briefing-prepare');
-      (prepareBtn && !prepareBtn.hidden && !prepareBtn.disabled ? prepareBtn : getEl(model.doc, 'fleet-briefing-heading'))?.focus?.({ preventScroll: true });
-    }
+}
+
+export function closeFleetBriefing(model, { keepalive = false, render = true, focusHeading = false } = {}) {
+  if (!model?.briefing) return;
+  resetBriefingContext(model, { sendClose: true, keepalive });
+  if (!render) return;
+  renderFleetBriefing(model);
+  if (focusHeading) {
+    const btn = getEl(model.doc, 'btn-fleet-briefing-prepare');
+    (btn && !btn.hidden && !btn.disabled ? btn : getEl(model.doc, 'fleet-briefing-heading'))?.focus?.({ preventScroll: true });
   }
 }
 
@@ -555,13 +554,10 @@ export function renderFleetBriefing(model) {
 
   const currentIdentity = workspaceIdentity(model.ctx);
   const hasActiveState = Boolean(b.prepared || b.briefing || b.controller || b.evidenceControllers.size
-    || b.phase !== 'idle' || b.evidenceCache.size || b.expiredNotice || b.error);
-  if (b.lastIdentity && b.lastIdentity !== currentIdentity && hasActiveState) closeFleetBriefing(model, { render: false });
+    || b.phase !== 'idle' || b.evidenceCache.size || b.notice || b.error);
+  if (b.lastIdentity && b.lastIdentity !== currentIdentity && hasActiveState) resetBriefingContext(model, { sendClose: true });
   else b.lastIdentity = currentIdentity;
-  if ((b.prepared || b.briefing) && isBriefingExpired(b)) {
-    closeFleetBriefing(model, { render: false });
-    b.expiredNotice = EXPIRY_NOTICE;
-  }
+  if ((b.prepared || b.briefing) && isBriefingExpired(b)) resetBriefingContext(model, { sendClose: true, notice: EXPIRY_NOTICE });
 
   const flagEnabled = experimentalFeatureEnabled(model.ctx, 'keeper_ai');
   const hasOpenOutput = Boolean(b.prepared || b.briefing);
@@ -576,6 +572,7 @@ export function renderFleetBriefing(model) {
 
   const unavailable = isBriefingUnavailable(model.ctx, model.snapshot);
   const paused = !flagEnabled && hasOpenOutput;
+  const hasValidHash = validSnapshotHash(model.snapshot?.fleet_snapshot_hash);
   panel.hidden = false;
   panel.dataset.experimentalState = paused ? 'recovery-only' : 'on';
 
@@ -583,12 +580,12 @@ export function renderFleetBriefing(model) {
   if (prepareBtn) {
     const preparing = b.phase === 'preparing';
     prepareBtn.hidden = hasOpenOutput;
-    prepareBtn.disabled = Boolean(paused || unavailable || preparing || b.phase === 'generating' || hasOpenOutput);
+    prepareBtn.disabled = Boolean(paused || unavailable || !hasValidHash || preparing || b.phase === 'generating' || hasOpenOutput);
     prepareBtn.setAttribute('aria-busy', String(preparing));
     prepareBtn.textContent = preparing ? 'Preparing...' : 'Prepare AI fleet briefing';
   }
 
-  const noticeText = paused ? PAUSED_NOTICE : unavailable ? UNAVAILABLE_NOTICE : b.expiredNotice || cachedReadinessHint(model.ctx);
+  const noticeText = paused ? PAUSED_NOTICE : unavailable ? UNAVAILABLE_NOTICE : b.notice || cachedReadinessHint(model.ctx);
   const statusText = b.phase === 'preparing' ? 'Preparing fleet briefing manifest...'
     : b.phase === 'generating' ? 'Generating AI fleet briefing...' : '';
   setBanner(doc, 'fleet-briefing-notice', noticeText, paused ? 'warning' : '');
@@ -629,21 +626,27 @@ function canDispatchBriefing(model) {
 async function prepareBriefing(model) {
   const b = model.briefing;
   if (!canDispatchBriefing(model) || b.phase === 'preparing' || b.phase === 'generating') return;
+  const submittedHash = model.snapshot?.fleet_snapshot_hash;
+  if (!validSnapshotHash(submittedHash)) {
+    Object.assign(b, { error: '', notice: REFRESH_QUEUE_NOTICE });
+    renderFleetBriefing(model);
+    model.onQueueStaleRefresh?.();
+    return;
+  }
   const capturedIdentity = workspaceIdentity(model.ctx);
   b.lastIdentity = capturedIdentity;
   clearExpiryTimer(model);
-  const serial = beginBriefingRequest(model, { phase: 'preparing', error: '', expiredNotice: '', consentChecked: false });
-  const payload = model.snapshot?.fleet_snapshot_hash ? { fleet_snapshot_hash: model.snapshot.fleet_snapshot_hash } : {};
+  const serial = beginBriefingRequest(model, { phase: 'preparing', error: '', notice: '', consentChecked: false });
 
   try {
-    const data = validatePreparedBriefing(await postBriefingJson(model, ENDPOINTS.prepare, payload, { signal: b.controller.signal }));
+    const res = await postBriefingJson(model, ENDPOINTS.prepare, { fleet_snapshot_hash: submittedHash }, { signal: b.controller.signal });
+    const data = validatePreparedBriefing(res, submittedHash);
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial) return;
     b.evidenceCache.clear();
-    Object.assign(b, {
-      prepared: data, briefing: null, activeEvidenceId: '', lastEvidenceTriggerId: '',
-      consentChecked: false, phase: 'prepared', error: '', expiredNotice: ''
-    });
-    scheduleExpiryTimer(model, data.expires_at);
+    Object.assign(b, { prepared: data, briefing: null, activeEvidenceId: '', lastEvidenceTriggerId: '', consentChecked: false, phase: 'prepared', error: '', notice: '' });
+    syncIdleExpiry(b, data.idle_expires_at, data.limits, { isPrepare: true });
+    scheduleExpiryTimer(model);
+    if (!b.prepared || serial !== b.serial) return;
     renderFleetBriefing(model);
     getEl(model.doc, 'fleet-briefing-manifest-heading')?.focus({ preventScroll: true });
   } catch (err) {
@@ -652,9 +655,7 @@ async function prepareBriefing(model) {
     Object.assign(b, { phase: 'idle', error: stale ? SNAPSHOT_MISMATCH_COPY : cleanCopy(keeperError(err)) });
     renderFleetBriefing(model);
     if (stale) model.onQueueStaleRefresh?.();
-  } finally {
-    if (serial === b.serial) b.controller = null;
-  }
+  } finally { if (serial === b.serial) b.controller = null; }
 }
 
 async function generateBriefing(model) {
@@ -667,28 +668,23 @@ async function generateBriefing(model) {
   const serial = beginBriefingRequest(model, { phase: 'generating', error: '' });
 
   try {
-    const data = validateGeneratedBriefing(
-      await postBriefingJson(model, ENDPOINTS.generate, { briefing_id: prepared.briefing_id, consent: true }, { signal: b.controller.signal }),
-      prepared
-    );
+    const res = await postBriefingJson(model, ENDPOINTS.generate, { briefing_id: prepared.briefing_id, consent: true }, { signal: b.controller.signal });
+    const data = validateGeneratedBriefing(res, prepared);
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial) return;
     b.evidenceCache.clear();
     Object.assign(b, { briefing: data, phase: 'ready', error: '', activeEvidenceId: '', lastEvidenceTriggerId: '' });
-    scheduleExpiryTimer(model, data.expires_at || prepared.expires_at);
+    syncIdleExpiry(b, data.idle_expires_at, data.limits);
+    scheduleExpiryTimer(model);
+    if (!b.briefing || serial !== b.serial) return;
     renderFleetBriefing(model);
     getEl(model.doc, 'fleet-briefing-output-heading')?.focus({ preventScroll: true });
   } catch (err) {
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial || err?.name === 'AbortError') return;
     const contextGone = err?.status === 410 || /EXPIRED|NOT_FOUND|CONTEXT|SNAPSHOT|STALE/.test(String(err?.code || ''));
-    if (contextGone) clearExpiryTimer(model);
-    Object.assign(b, {
-      prepared: contextGone ? null : b.prepared, phase: contextGone ? 'idle' : 'prepared',
-      consentChecked: false, error: cleanCopy(keeperError(err, providerName))
-    });
+    if (contextGone) resetBriefingContext(model, { sendClose: false, error: cleanCopy(keeperError(err, providerName)) });
+    else Object.assign(b, { phase: 'prepared', consentChecked: false, error: cleanCopy(keeperError(err, providerName)) });
     renderFleetBriefing(model);
-  } finally {
-    if (serial === b.serial) b.controller = null;
-  }
+  } finally { if (serial === b.serial) b.controller = null; }
 }
 
 function finishEvidenceLookup(model, evidenceId, entry) {
@@ -696,9 +692,7 @@ function finishEvidenceLookup(model, evidenceId, entry) {
   const hadFocus = Boolean(getEl(model.doc, 'fleet-briefing-inspector')?.contains(model.doc?.activeElement));
   b.evidenceCache.set(evidenceId, entry);
   renderFleetBriefing(model);
-  if (hadFocus && b.activeEvidenceId === evidenceId) {
-    getEl(model.doc, 'fleet-briefing-inspector-heading')?.focus?.({ preventScroll: true });
-  }
+  if (hadFocus && b.activeEvidenceId === evidenceId) getEl(model.doc, 'fleet-briefing-inspector-heading')?.focus?.({ preventScroll: true });
 }
 
 async function inspectEvidence(model, evidenceId) {
@@ -726,18 +720,18 @@ async function inspectEvidence(model, evidenceId) {
   focusInspector(model.doc);
 
   try {
-    const fact = validateEvidenceFact(
-      await postBriefingJson(model, ENDPOINTS.evidence, { briefing_id: briefingId, evidence_id: evidenceId }, { signal: controller.signal }),
-      evidenceId, briefingId, expectedHash
-    );
+    const res = await postBriefingJson(model, ENDPOINTS.evidence, { briefing_id: briefingId, evidence_id: evidenceId }, { signal: controller.signal });
+    const { fact, idleExpiresAt } = validateEvidenceFact(res, evidenceId, briefingId, expectedHash);
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial) return;
+    syncIdleExpiry(b, idleExpiresAt);
+    scheduleExpiryTimer(model);
+    if (!b.briefing || serial !== b.serial) return;
     finishEvidenceLookup(model, evidenceId, { loading: false, data: fact, error: '' });
   } catch (err) {
     if (!identityMatches(model, capturedIdentity) || serial !== b.serial || err?.name === 'AbortError') return;
+    if (isTerminalContextError(err)) { resetBriefingContext(model, { sendClose: false, error: cleanCopy(keeperError(err)) }); renderFleetBriefing(model); return; }
     finishEvidenceLookup(model, evidenceId, { loading: false, data: null, error: cleanCopy(keeperError(err)) });
-  } finally {
-    b.evidenceControllers.delete(controller);
-  }
+  } finally { b.evidenceControllers.delete(controller); }
 }
 
 function handleSourceNavigation(model, action, terrariumId) {
@@ -768,10 +762,7 @@ export function handleBriefingClick(model, event) {
     return true;
   }
   const evidenceBtn = event.target?.closest?.('[data-fleet-briefing-evidence]');
-  if (evidenceBtn) {
-    if (!evidenceBtn.disabled) void inspectEvidence(model, evidenceBtn.dataset.fleetBriefingEvidence);
-    return true;
-  }
+  if (evidenceBtn) { if (!evidenceBtn.disabled) void inspectEvidence(model, evidenceBtn.dataset.fleetBriefingEvidence); return true; }
   const sourceBtn = event.target?.closest?.('[data-fleet-briefing-source]');
   if (!sourceBtn) return false;
   if (!sourceBtn.disabled) handleSourceNavigation(model, sourceBtn.dataset.fleetBriefingSource, sourceBtn.dataset.terrarium);

@@ -27,7 +27,7 @@ const snapshot = () => ({ items: [], reviewed_items: [], enclosures: [
   { id: 'terra-b', name: 'Tank B', checks: {} }
 ] });
 
-function runtimeFor(provider, client, inputs) {
+function runtimeFor(provider, client, inputs, reader = async () => inputs) {
   const model = provider === 'google' ? 'gemini-2.5-flash' :
     provider === 'openrouter' ? 'openai/gpt-5.4-mini' : 'gpt-5.4-mini';
   const state = { key: 'test-key', key_revision: 'rev', model, model_name: model, config_epoch: 1, enabled: true,
@@ -38,7 +38,7 @@ function runtimeFor(provider, client, inputs) {
     operations: { epoch: () => 1, assertActor: () => {}, run: async (_req, _options, callback) =>
       callback({ live: () => {}, beforeRequest: () => {}, record: () => {} }) },
     selectedInputLimit: () => 100000, thinking: () => undefined, isExperimentalEnabled: () => true,
-    readFleetBriefingInputs: async () => inputs, clock: () => NOW });
+    readFleetBriefingInputs: reader, clock: () => NOW });
 }
 
 function providerReply(provider) {
@@ -78,6 +78,7 @@ describe('fleet briefing provider wire contracts', () => {
   test.each(['google', 'openai', 'azure_foundry', 'opencode_zen', 'openrouter'])
   ('%s serializes retained schema and neutralized labels without retries', async provider => {
     const value = snapshot();
+    value.enclosures[0].name = 'Tank 7 35C＠1 \\\\corp-nas\\share\\secret.txt ./local/creds.json';
     value.enclosures.push({ id: 'omitted-enclosure-id', name: 'x'.repeat(40000), checks: {} });
     const inputs = { snapshot: value, referenceContext };
     const projection = buildFleetBriefingProjection(inputs);
@@ -89,7 +90,7 @@ describe('fleet briefing provider wire contracts', () => {
       return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
     });
     const runtime = runtimeFor(provider, createClient(provider, fetch), inputs);
-    const prepared = await runtime.prepareFleetBriefing(params({}));
+    const prepared = await runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: computeFleetSnapshotHash(value) }));
     const result = await runtime.generateFleetBriefing(params({ briefing_id: prepared.briefing_id, consent: true }));
     const expectedProvider = { google: 'Google', openai: 'OpenAI', azure_foundry: 'Azure AI Foundry',
       opencode_zen: 'OpenCode Zen', openrouter: 'OpenRouter' }[provider];
@@ -104,9 +105,11 @@ describe('fleet briefing provider wire contracts', () => {
     expect(format?.strict ?? true).toBe(true);
     assertSchema(schema, projection, provider);
     expect(serialized).toContain('untrusted display labels');
-    expect(serialized).toContain('Tank 7 at 1 (q:F-01:1)');
-    expect(serialized).not.toContain('Tank 7 @1 {{q:F-01:1}}');
-    expect(serialized).not.toContain('omitted-enclosure-id');
+    for (const [, options] of fetch.mock.calls) {
+      expect(options.body).toContain('Tank 7 35C at 1');
+      expect(options.body).toContain('[redacted-path]');
+      expect(options.body).not.toMatch(/corp-nas|creds\.json|omitted-enclosure-id|35C＠1/);
+    }
   });
 });
 
@@ -140,6 +143,38 @@ describe('fleet snapshot hash and experimental boundary', () => {
     await expect(service.prepareFleetBriefing(params({})))
       .rejects.toMatchObject({ code: 'KEEPER_AI_DISABLED', status: 403 });
   });
+
+  test('GET snapshot hash is pinned without writes during prepare and expires on invalidation, TTL and eviction', async () => {
+    let time = NOW;
+    const writes = jest.fn(() => ({ state: { entries: {} } }));
+    const fleet = createFleetReviewService({ listTerrariums: () => [], readBaseline: () => ({}),
+      readConfig: () => ({}), readSensors: async () => null, readSensorHistory: async () => null,
+      readCameras: async () => ({}), now: () => time, limits: { snapshotHashTtlMs: 60000 },
+      store: { getGeneration: () => 0, readState: () => ({ entries: {} }), reconcileConditions: writes } });
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: fleet,
+      registry: { loadRegistry: () => ({}), getRegistryTerrariums: () => [] }, now: () => time });
+    const runtime = runtimeFor('google', {}, null, reader);
+    const get = () => fleet.getSnapshot({ readOnly: false, fresh: true });
+    const first = await get();
+    writes.mockClear();
+    time += 5000;
+    expect(fleet.readSnapshotByHash(first.fleet_snapshot_hash)).toBeTruthy();
+    const prepared = await runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: first.fleet_snapshot_hash }));
+    expect(prepared).toMatchObject({ fleet_snapshot_hash: first.fleet_snapshot_hash,
+      prepared_projection_hash: expect.stringMatching(/^[a-f0-9]{64}$/), idle_expires_at: expect.any(String) });
+    expect(writes).not.toHaveBeenCalled();
+    fleet.invalidateCache();
+    await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: first.fleet_snapshot_hash })))
+      .rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
+    const expiring = await get();
+    time += 60000;
+    await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: expiring.fleet_snapshot_hash })))
+      .rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
+    const oldest = await get();
+    for (let i = 0; i < 16; i++) { time += 1; await get(); }
+    await expect(runtime.prepareFleetBriefing(params({ fleet_snapshot_hash: oldest.fleet_snapshot_hash })))
+      .rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
+  });
 });
 
 async function referenceFor(rows) {
@@ -158,6 +193,17 @@ describe('Room Reference interval boundaries', () => {
     timestamp: NOW - (13 - i) * 600000,
     readings: { probe: { temp_c: 23, producer_id: 'producer-a', calibration_revision_id: 'cal-a' } }
   }));
+
+  test('requires interval-forming samples for supported metrics', async () => {
+    const sample = timestamp => ({ timestamp, temp_c: 23, humidity_pct: 50 });
+    const single = await referenceFor([sample(NOW - 120000)]);
+    expect(single).toMatchObject({ status: 'limited', supported_metrics: [],
+      temperature: { supported: false, supported_ms: 0 } });
+    const multiple = await referenceFor([sample(NOW - 300000), sample(NOW - 240000), sample(NOW - 180000), sample(NOW - 120000), sample(NOW - 60000)]);
+    expect(multiple).toMatchObject({ status: 'available', supported_metrics: ['temperature', 'humidity'],
+      temperature: { supported: true, supported_ms: expect.any(Number) } });
+    expect(multiple.temperature.supported_ms).toBeGreaterThan(0);
+  });
 
   test('instrumentation gaps split otherwise continuous coverage', async () => {
     const continuous = rows();
