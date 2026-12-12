@@ -13,6 +13,8 @@ const { buildOverviewSensorSummary, DAY_MS } = require('../lib/overview-sensor-s
 const { climateDrift } = require('../lib/report-climate-patterns');
 const { analyzeBundleForProbe } = require('../lib/sensor-report-event-metrics');
 const { roomSnapshot } = require('../lib/report-room-snapshot');
+const { overviewSensorSelection } = require('../lib/overview-sensor-selection');
+const { evaluateEnclosureTriage } = require('../lib/fleet-review-rules');
 
 const pair = label => ({ terrarium: 'a', label });
 const descriptor = label => ({ recorded_label: label, series_id: label });
@@ -98,10 +100,10 @@ test('ambient cohorts exclude basking in named, mean and automatic modes', () =>
   expect(resolveAmbientCohort().reason).toBe('missing_probe');
   expect(get({ mode: 'named', selectedProbe: { terrarium: 'b', label: 'cool' } }).reason).toBe('invalid_overview_sensor');
   expect(resolveAmbientCohort({ descriptors: [descriptor('cool'), descriptor('cool')] }))
-    .toMatchObject({ status: 'available', reason: null, probes: [{ recorded_label: 'cool' }] });
-  const duplicated = [{ ...descriptor('cool'), terrarium: 'a' }, descriptor('other'), { ...descriptor('cool'), terrarium: 'b' }];
+    .toMatchObject({ status: 'unavailable', reason: 'ambiguous_probe', probes: [] });
+  const duplicated = [{ ...descriptor('cool'), terrarium: 'a' }, { ...descriptor('cool'), terrarium: 'b' }, descriptor('other')];
   expect(resolveAmbientCohort({ descriptors: duplicated })).toMatchObject({
-    status: 'available', probes: [duplicated[0]], excluded: []
+    status: 'unavailable', reason: 'ambiguous_probe', probes: [], excluded: [{ label: 'cool', reason: 'ambiguous_probe' }]
   });
   for (const [descs, reason] of [
     [[], 'missing_probe'], [[descriptor('cool'), descriptor('cool')], 'ambiguous_probe'],
@@ -168,4 +170,22 @@ test('roomSnapshot excludes configured basking probes from enclosure ambient mea
   };
   const snap = roomSnapshot(enclosure, reference, nowMs, { baskingProbes: [pair('warm')], terrariumId: 'a' });
   expect(snap).toMatchObject({ roomMean: 21, roomRhMean: 55, enclMean: 22, enclRhMean: 70 });
+});
+
+test('Overview and fleet triage both reject unnamed duplicate-label descriptors identically', async () => {
+  const ts = '2026-06-19T12:00:00.000Z', nowMs = Date.parse(ts);
+  const probes = [
+    { series_id: 's1', recorded_label: 'cool', metadata_status: 'resolved', freshness: 'fresh', temperature_c: 22 },
+    { series_id: 's2', recorded_label: 'cool', metadata_status: 'resolved', freshness: 'fresh', temperature_c: 23 },
+    { series_id: 's3', recorded_label: 'other', metadata_status: 'resolved', freshness: 'fresh', temperature_c: 24 }
+  ];
+  const overview = overviewSensorSelection({}, { status: 'available', probes }, 'a', []);
+  expect(overview).toMatchObject({ status: 'unavailable', probe: null, error: { code: 'OVERVIEW_PROBE_AMBIGUOUS' } });
+  const triage = await evaluateEnclosureTriage({
+    terrarium: { id: 'a', name: 'A', has_sensors: true }, nowMs,
+    baseline: { environment_targets: { temperature_day: { max_c: 20 } }, schedules: { main_lights: [{ start_time: '07:00', end_time: '19:00' }] } },
+    latestSensors: { timestamp: ts, probe_series: probes, readings: { s1: { temp_c: 22 }, s2: { temp_c: 23 }, s3: { temp_c: 24 } } },
+    sensorHistory: { probe_series: probes, rows: [] }
+  });
+  expect(triage.checks.ambient_cohort).toMatchObject({ status: 'unavailable', reason: 'ambiguous_probe', probes: [] });
 });

@@ -691,3 +691,50 @@ test('dense 2500-row multi-probe evaluation aborts on its second yield', async (
   expect(yields).toBeGreaterThanOrEqual(2);
   expect(yields).toBeLessThan(10);
 });
+
+test('outer sensorHistory.metadata.available=false fails closed even when inner rows exist', async () => {
+  const input = fixture({ labels: ['ambient', 'hot'], values: { ambient: { temp: 30 }, hot: { temp: 36 } },
+    baseline: { baskingProbes: [{ terrarium: 't', label: 'hot' }],
+      environment_targets: { temperature_day: { max_c: 25 }, temperature_basking: { min_c: 26, max_c: 30 } } } });
+  input.sensorHistory = { metadata: { available: false }, terrariumHistory: input.sensorHistory };
+  const result = await rules.evaluateEnclosureTriage(input);
+  expect(result.items.filter(item => item.tier === 2)).toEqual([]);
+  expect(result.checks.temperature_day).toMatchObject({ status: 'unavailable', reason: 'history_unavailable' });
+  expect(result.checks['basking_temp:hot']).toMatchObject({ status: 'unavailable', reason: 'history_unavailable' });
+  expect(result.evaluatedDomains).not.toContain('climate_phased');
+  expect(result.evaluatedDomains).not.toContain('climate_basking_phased');
+});
+
+test('basking-only enclosure clears reviewed basking alarm on target removal and recurs on reinstatement', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+  const { createFleetReviewStore } = require('../lib/fleet-review-store');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-basking-only-'));
+  try {
+    fs.chmodSync(dir, 0o700);
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: dir, now: () => 1 });
+    const input = fixture({ labels: ['hot'], values: { hot: { temp: 35 } },
+      baseline: { baskingProbes: [{ terrarium: 't', label: 'hot' }],
+        environment_targets: { temperature_basking: { min_c: 26, max_c: 30 } } } });
+    const active = await rules.evaluateEnclosureTriage(input);
+    expect(active.checks.ambient_cohort).toMatchObject({ status: 'unavailable', reason: 'no_ambient_probes' });
+    expect(active.evaluatedDomains).toContain('climate_basking_phased');
+    const item = active.items.find(row => row.issue_type === 'basking_temperature' && row.phase === 'day');
+    expect(item.domain).toBe('climate_basking_phased');
+    store.reconcileConditions(active.conditionStates, { evaluatedDomainsByTerrarium: { t: active.evaluatedDomains },
+      metaByKey: { [item.issue_key]: { terrarium_id: 't', domain: item.domain } }, at: 1 });
+    store.recordReview({ issueKey: item.issue_key, evidenceFingerprint: item.evidence_fingerprint,
+      actor: 'keeper', snapshot: { severity: item.severity, condition_key: item.condition_key, target_key: item.target_key,
+        probe_set: item.probe_set, peak_exceedance: item.evidence.peak_exceedance, out_share_pct: item.evidence.out_share_pct },
+      terrariumId: 't', domain: item.domain, at: 2 });
+    delete input.baseline.environment_targets.temperature_basking;
+    const removed = await rules.evaluateEnclosureTriage(input);
+    expect(removed.evaluatedDomains).toContain('climate_basking_phased');
+    store.reconcileConditions(removed.conditionStates, { evaluatedDomainsByTerrarium: { t: removed.evaluatedDomains }, at: 3 });
+    expect(store.readState().entries[item.issue_key].cleared_at).toBe(3);
+    input.baseline.environment_targets.temperature_basking = { min_c: 26, max_c: 30 };
+    const recurring = await rules.evaluateEnclosureTriage(input);
+    store.reconcileConditions(recurring.conditionStates, { evaluatedDomainsByTerrarium: { t: recurring.evaluatedDomains }, at: 4 });
+    expect(store.readState().occurrences[item.issue_key].generation).toBe(2);
+    expect(rules.reSurfaceDecision(item, store.readState().entries[item.issue_key]).reason).toBe('recurrence');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
