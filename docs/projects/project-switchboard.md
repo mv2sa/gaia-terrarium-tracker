@@ -3,13 +3,18 @@ project: "Switchboard"
 description: "Dynamic Environmental Hardware Cards with curated icons, daily timers, and Smart Plug Sync."
 status: active
 availability: "optional"
-availability_note: "Default-off experimental hardware_cards flag; Smart Plug Sync remains a bench-only Shelly pilot pending physical qualification."
-current: "Implemented M0–M6 and addressed all PR #36 review findings across hardware cards, Smart Plug Sync v3, UI, reports, and trigger engine."
-next: "Complete PR #36 merge and physical bench qualification under Project Babylon."
+availability_note: "Default-off experimental hardware_cards flag merged in PR #36 (0efc16c); Smart Plug Sync remains bench-only pending Shelly qualification."
+current: "M0-M6 (#36, 0efc16c) merged on master (ddc5e79)."
+next: "Physical Shelly bench qualification under Project Babylon."
 updated: "2026-12-11"
 ---
 
 # Project Switchboard — Dynamic Environmental Hardware Cards
+
+## Post-3.22.0 reconciliation (2026-12-11)
+
+M0-M6 (#36, `0efc16c`) merged on master (included in 3.22.0 at `ddc5e79`). Next is physical Shelly bench
+qualification under Project Babylon.
 
 ## Scope and product contract
 

@@ -3,13 +3,18 @@ project: "Experimental Features"
 description: "Default-off, install-wide visibility for unproven features."
 status: active
 availability: "current"
-availability_note: "Independent Keeper AI and Backup & Restore switches and default timelapse playback buffering are source-merged on master."
-current: "Timelapse buffer graduation (#1135) merged in PR #1186 (631780b0), retiring its switch with rollback-safe disk ignore."
-next: "Physical mobile-device timing acceptance for #1135 remains pending; no deployment or live-flag change is claimed here."
-updated: "2026-12-10"
+availability_note: "Independent Keeper AI, Backup & Restore, and hardware_cards switches plus default timelapse buffering are source-merged on master."
+current: "Default-off hardware_cards switch landed in PR #36 (0efc16c); timelapse buffer graduation (#1135) also merged."
+next: "Physical mobile-device timing acceptance for #1135 and Shelly bench qualification for hardware_cards pending; no live-flag change claimed."
+updated: "2026-12-11"
 ---
 
 # Project Experimental Features
+
+## Post-3.22.0 reconciliation (2026-12-11)
+
+The default-off experimental `hardware_cards` switch landed on master in PR #36 (`0efc16c`,
+included in 3.22.0 at `ddc5e79`).
 
 ## Source-only UI follow-up (#1127 and #1128, 2026-11-24)
 

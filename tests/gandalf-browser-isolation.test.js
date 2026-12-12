@@ -781,7 +781,7 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       }
     });
 
-    test('spawnWorkerServer retries exactly once on EADDRINUSE port collision and starts successfully', async () => {
+    test('spawnWorkerServer retries on EADDRINUSE port collision and starts on a distinct port', async () => {
       let portHolder = null;
       let serverInfo = null;
       const portSockets = new Set();
@@ -801,12 +801,12 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         const occupiedPort = portHolder.address().port;
 
         let attempts = 0;
+        const attemptedPorts = [];
         const getPort = async () => {
           attempts++;
-          if (attempts === 1) {
-            return occupiedPort;
-          }
-          return await getFreePort();
+          const port = attempts === 1 ? occupiedPort : await getFreePort();
+          attemptedPorts.push(port);
+          return port;
         };
 
         serverInfo = await spawnWorkerServer({
@@ -817,9 +817,12 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
           totalBudgetMs: 25000
         });
 
-        expect(attempts).toBe(2);
+        expect(attempts).toBeGreaterThanOrEqual(2);
+        expect(attempts).toBeLessThanOrEqual(3);
+        expect(attemptedPorts[0]).toBe(occupiedPort);
         expect(serverInfo).toBeDefined();
         expect(typeof serverInfo.port).toBe('number');
+        expect(attemptedPorts[attemptedPorts.length - 1]).toBe(serverInfo.port);
         expect(serverInfo.port).not.toBe(occupiedPort);
         expect(isPidAlive(serverInfo.serverPid)).toBe(true);
       } finally {

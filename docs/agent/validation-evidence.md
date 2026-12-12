@@ -179,7 +179,9 @@ The glibc profile also retains eight unselected musl alternatives as fingerprint
 rolldown binding 1.4.0, Lightning CSS 1.33.0, UnRS resolver 1.13.0, Parcel watcher 2.6.0, Oxc
 parser 0.152.0 and 0.161.0, Oxc resolver 11.25.0 and resvg-js 2.6.2. Exact package paths/lock identities, reviewed selector
 hashes, available GNU siblings, controlled Node glibc reporting and the inspected system ldd
-selector bytes are checked. No musl loader or native dependency failure is waived; a required
+selector bytes are checked. Static pins live in branch data `toolset-native-musl-pins.json`,
+validated and hashed by `toolset-native.js` against strict schema and lock/selector integrity,
+not coordinator byte-parity. No musl loader or native dependency failure is waived; a required
 edge to a payload fails, while GNU/native libraries retain strict closure validation.
 The exact root-owned CPython 3.14 x64 `config-3.14-x86_64-linux-gnu/python.o` is a
 fingerprinted relocatable build object, not a loadable runtime seed. Unknown build objects are

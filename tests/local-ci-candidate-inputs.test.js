@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, fork, spawnSync } = require('child_process');
 const { captureCandidate, observeCommittedCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
-  EXECUTION_POLICY_ID } = require('../scripts/local-ci/candidate-inputs');
+  EXECUTION_POLICY_ID, isDesignReviewedOnlyEnvironmentDrift } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { resolveGateToolset, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
@@ -131,6 +131,10 @@ test('only exact explicit DESIGN_REVIEWED=1 enters the controlled environment an
   expect(reviewed.environment.DESIGN_REVIEWED).toBe('1');
   expect(reviewed.environment).not.toHaveProperty('SECRET');
   expect(reviewed.fingerprint).not.toBe(absent.fingerprint);
+  expect(isDesignReviewedOnlyEnvironmentDrift(absent, reviewed)).toBe(true);
+  expect(isDesignReviewedOnlyEnvironmentDrift(reviewed, absent)).toBe(true);
+  expect(isDesignReviewedOnlyEnvironmentDrift(absent, absent)).toBe(false);
+  expect(isDesignReviewedOnlyEnvironmentDrift(absent, { ...reviewed, environment: { ...reviewed.environment, OTHER: '1' } })).toBe(false);
 });
 
 test('execution identity binds fixed child umask policy, independent of caller umask', () => {
@@ -519,13 +523,14 @@ test('unsafe inherited TMPDIR is rejected by default, while explicit external fi
   const tmpdir = jest.spyOn(os, 'tmpdir').mockReturnValue(nested);
   let snapshot;
   try {
-    expect(() => createSnapshot({ cwd: root, candidate })).toThrow('Unsafe candidate scratch root');
+    expect(() => createSnapshot({ cwd: root, candidate })).toThrow('inherited TMPDIR is checkout-local; pass --scratch-parent');
     snapshot = createCandidateSnapshot({ cwd: root, candidate });
     expect(snapshot.cwd.startsWith(root + path.sep)).toBe(false);
     snapshot.verify();
     const writable = path.join(scratch.directory, 'writable'); fs.mkdirSync(writable, { mode: 0o700 });
     fs.chmodSync(writable, 0o770);
     expect(() => createCandidateSnapshot({ cwd: root, candidate, scratchParent: writable })).toThrow('without the sticky bit');
+    expect(() => createCandidateSnapshot({ cwd: root, candidate, scratchParent: writable })).toThrow(`${writable}, mode 0770`);
   } finally {
     tmpdir.mockRestore();
     snapshot?.cleanup();

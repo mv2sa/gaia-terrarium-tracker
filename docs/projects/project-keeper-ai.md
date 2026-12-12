@@ -3,13 +3,18 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice and care tools are deployed in 3.16.27; Keeper state is migrated, but live care qualification remains pending."
-current: "KA-03 weekly AI enrichment opt-in, scheduled notes consent, 12-slot saved on-demand reviews, and quiet failure badges implemented in source."
-next: "Complete visual review, exact full-gate merge for KA-03 enrichment, and later live provider qualification on target install. Keep #1049 open."
-updated: "2026-12-10"
+availability_note: "Provider choice and care tools deployed in 3.16.27; KA-03 merged on master (#34, 5439632); live care qualification pending."
+current: "KA-03 (#34, 5439632) merged on master (ddc5e79)."
+next: "KA-04 deterministic fleet review queue and basking probes, then live qualification; keep #1049 open."
+updated: "2026-12-11"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Post-3.22.0 reconciliation (2026-12-11)
+
+KA-03 (#34, `5439632`) merged on master (included in 3.22.0 at `ddc5e79`). Next are the KA-04 deterministic fleet
+review queue and basking probes, followed by live qualification. Keep #1049 open.
 
 ## Weekly AI enrichment, saved on-demand reviews, and quiet badges (2026-12-10)
 

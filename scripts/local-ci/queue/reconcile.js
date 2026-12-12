@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { git, observeCommittedCandidate, sourceIdentity, digest } = require('../candidate-inputs');
 const { defaultToolRoot, systemTool } = require('../toolset-profile');
 const { resolveGateToolset } = require('../toolchain-inputs');
+const { MUSL_PINS_REL, parseMuslPinsFile } = require('../toolset-native');
 const { bootId, validateOwner, processAlive, readPrivateJson } = require('../gate-receipt');
 const { inspectHeavyRunAdmission, scanHeavyProcesses, defaultLeasePath } = require('../resource-readiness');
 const { identity, groupAlive } = require('../delivery-supervision');
@@ -100,6 +101,15 @@ function checkCoordinatorParity({ serviceCheckout, checkout }) {
     try { return digest(fs.readFileSync(path.join(serviceCheckout, rel))) !== digest(fs.readFileSync(path.join(checkout, rel))); }
     catch (_) { return true; }
   });
+  if (mismatched.length) return { ok: false, mismatched };
+  if (expectedSet.has('scripts/local-ci/toolset-native.js')) {
+    try {
+      for (const root of [serviceCheckout, checkout]) {
+        requireRegularEntry(root, MUSL_PINS_REL);
+        parseMuslPinsFile(path.join(root, MUSL_PINS_REL));
+      }
+    } catch (_) { return { ok: false, mismatched: [MUSL_PINS_REL] }; }
+  }
   return { ok: mismatched.length === 0, mismatched };
 }
 function checkCheckout({ checkout, commonDir, resolveCommonDir }) {

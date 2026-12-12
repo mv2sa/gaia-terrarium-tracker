@@ -1,15 +1,20 @@
 ---
 project: "Picasso Yoga"
 description: "Fluid responsive layout and viewport regression coverage."
-status: paused
+status: complete
 availability: "not-applicable"
-availability_note: "Deferred site-wide responsive/accessibility audit, not a separate application capability; existing responsive UI remains."
-current: "Paused; full-site responsive/accessibility pass deferred until feature UI stabilization."
-next: "Resume site-wide fluid layout pass (PY-00) when authorized following UI stabilization."
-updated: "2026-10-27"
+availability_note: "Owner withdrew the standalone audit before start; per-PR responsive and visual gates remain enforced."
+current: "Standalone audit retired on 2026-12-11."
+next: "None; standalone audit retired while per-PR responsive and visual gates remain enforced."
+updated: "2026-12-11"
 ---
 
 # Project Picasso Yoga — Tracker
+
+## Retirement notice (2026-12-11)
+
+The Owner withdrew the standalone audit before start. Per-PR responsive and visual gates remain
+enforced.
 
 ## Current execution brief (2026-10-10)
 

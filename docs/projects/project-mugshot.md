@@ -1,15 +1,20 @@
 ---
 project: "Mugshot"
 description: "Uploaded terrarium icon images and branding."
-status: proposed
-availability: "unimplemented"
-availability_note: "Uploaded terrarium icon branding is a proposal; existing emoji/theme identity does not implement the planned image workflow."
-current: "Proposed terrarium icon branding; non-blocking optional lane held under current roadmap priorities."
-next: "Run MG-00 image dependency spike (sharp/multi-arch) when prioritized and authorized."
-updated: "2026-10-27"
+status: complete
+availability: "retired"
+availability_note: "Owner withdrew uploaded terrarium icon branding before implementation; existing emoji and theme identity remain."
+current: "Uploaded terrarium icon branding proposal retired on 2026-12-11."
+next: "None; proposal retired while existing emoji and theme identity remain."
+updated: "2026-12-11"
 ---
 
 # Project Mugshot - Implementation Plan
+
+## Retirement notice (2026-12-11)
+
+The Owner withdrew uploaded terrarium icon branding before implementation. Existing emoji and theme
+identity remain.
 
 > **Historical source-map references — 2026-10-27.** This unimplemented proposal references a
 > former frontend module map. Links to retired observation/upload cards and the former report

@@ -3,9 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { NODE_VERSION, LIMITS, SYSTEM_ROOTS, inside, controlledEnvironment, execute, defaultToolRoot,
+const { NODE_VERSION, LIMITS, MANIFESTS, SYSTEM_ROOTS, inside, controlledEnvironment, execute, defaultToolRoot,
   assertPrivateRoot, assertLinuxProfile, systemTool, executionPaths, sourceInputs, fingerprint, resolveToolPaths, preparedTools } = require('./toolset-profile');
-const { nativeSeeds, nativeClosure, classifyNativeSeeds } = require('./toolset-native');
+const { nativeSeeds, nativeClosure, classifyNativeSeeds, loadMuslPins } = require('./toolset-native');
 const { freshPython, admitApportHook, assertApportAbsent, admitSetuptools, verifyInstalledPython, canonicalPythonSites, admitCoverage } = require('./python-startup-policy');
 const { createToolsetCaptureMetrics } = require('./capture-metrics');
 
@@ -189,7 +189,7 @@ function discoverInputs({ root, fsImpl = fs, run = execute, readOnly = false }) 
   return { execution, inputs, env, glibc: true };
 }
 
-function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
+function captureToolset({ root, cwd, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
   discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, readOnly = false, metricsClock } = {}) {
   const captureMetrics = createToolsetCaptureMetrics({ clock: metricsClock });
   const discovered = captureMetrics.measure('discovery', () => discover({ root, fsImpl: io, run, readOnly }));
@@ -205,8 +205,10 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
   }));
   captureMetrics.recordFingerprint('preliminaryFingerprint', preliminary);
   let classification, closure;
+  const muslPins = loadMuslPins({ cwd, io });
   captureMetrics.measure('nativeClosure', () => {
-    classification = classifyNativeSeeds(seeds([...inputs, ...dependencies], { fsImpl: io, maxEntries: LIMITS.entries }), { fsImpl: io, glibc });
+    classification = classifyNativeSeeds(seeds([...inputs, ...dependencies], { fsImpl: io, maxEntries: LIMITS.entries }),
+      { fsImpl: io, glibc, muslPayloads: muslPins.payloads });
     closure = native({ seeds: classification.runtimeSeeds, payloads: classification.payloads,
       allowedRoots: [...admitted, ...SYSTEM_ROOTS], fsImpl: io, run, env, maxEntries: LIMITS.entries });
   });
@@ -233,10 +235,42 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
   const depFiles = all.groups?.deps?.files ?? 0;
   const depBytes = all.groups?.deps?.bytes ?? 0;
   const toolchainDigest = crypto.createHash('sha256').update(JSON.stringify({ profile: 'linux-x64-v1',
-    content: all.digest, classification, execution, environment: env })).digest('hex');
+    content: all.digest, classification, muslPinsDigest: muslPins.sha256, execution, environment: env })).digest('hex');
   return { toolchainDigest, dependencyDigest: depDigest, execution, dependencyRoot,
     accounting: { files: all.files, bytes: all.bytes, depFiles, depBytes, dependencies: { files: depFiles, bytes: depBytes } },
     environment: env, nativeClassification: classification, captureMetrics: captureMetrics.snapshot() };
+}
+
+function describeManifestDrift({ cwd, root, status, io }) {
+  try {
+    const details = [], hash = file => crypto.createHash('sha256').update(io.readFileSync(file)).digest('hex');
+    const octal = mode => mode.toString(8).padStart(4, '0');
+    for (const rel of MANIFESTS) {
+      const file = path.join(cwd, rel);
+      let stat;
+      try { stat = io.lstatSync(file); }
+      catch (error) { if (error.code === 'ENOENT') { details.push(`${rel}: missing`); continue; } throw error; }
+      if (stat.isSymbolicLink()) { details.push(`${rel}: symlink`); continue; }
+      if (!stat.isFile()) { details.push(`${rel}: not a regular file`); continue; }
+      const currentMode = stat.mode & 0o7777, currentSha = hash(file), entry = status?.sourceManifests?.[rel];
+      const expectedMode = typeof entry?.mode === 'number' && Number.isInteger(entry.mode) ? entry.mode : undefined;
+      let expectedSha = typeof entry?.sha256 === 'string' ? entry.sha256 : undefined;
+      if (!entry) {
+        const baseline = path.join(root, 'dependencies', rel);
+        if (io.existsSync(baseline) && io.lstatSync(baseline).isFile()) expectedSha = hash(baseline);
+      }
+      const reasons = [];
+      if (expectedSha && currentSha !== expectedSha) reasons.push('content changed');
+      if (expectedMode !== undefined && currentMode !== expectedMode) {
+        const writable = (currentMode & 0o022) !== 0 && (expectedMode & 0o022) === 0;
+        reasons.push(`mode ${octal(currentMode)} vs ${octal(expectedMode)}${writable ? ' (group/world-writable, e.g. umask 002 rebase)' : ''}`);
+      } else if (expectedMode === undefined && (currentMode & 0o022) !== 0) {
+        reasons.push(`mode ${octal(currentMode)} vs ${octal(currentMode & ~0o022)} (group/world-writable, e.g. umask 002 rebase)`);
+      }
+      if (reasons.length) details.push(`${rel} (${reasons.join(', ')})`);
+    }
+    return details.join('; ');
+  } catch (_) { return ''; }
 }
 
 function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
@@ -251,8 +285,11 @@ function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fin
   if (status.version !== 1 || status.nodeVersion !== NODE_VERSION) throw new Error('Toolset is not ready; prepare explicitly');
   if (JSON.stringify(preparedTools(root, io)) !== JSON.stringify(status.tools || {})) throw new Error('Tool declarations differ from prepared status');
   const source = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
-  if (source.digest !== status.sourceDigest) throw new Error('Toolset manifests changed; prepare explicitly');
-  const captureOptions = { root, fsImpl: io, run, fingerprintImpl, discover, native, seeds, readOnly };
+  if (source.digest !== status.sourceDigest) {
+    const details = describeManifestDrift({ cwd, root, status, io });
+    throw new Error(details ? `Toolset manifests changed (${details}); prepare explicitly` : 'Toolset manifests changed; prepare explicitly');
+  }
+  const captureOptions = { root, cwd, fsImpl: io, run, fingerprintImpl, discover, native, seeds, readOnly };
   if (metricsClock !== undefined) captureOptions.metricsClock = metricsClock;
   const result = captureToolset(captureOptions);
   if (io.existsSync(path.join(root, 'prepare.lock')) || io.readFileSync(path.join(root, 'ready.json'), 'utf8') !== JSON.stringify(status)) {

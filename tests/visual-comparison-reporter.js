@@ -21,6 +21,21 @@ const ALLOWED_WRITE_ERRORS = new Set([
   'ERR_UNSAFE_TARGET_FILE', 'ERR_REPORT_SIZE_EXCEEDED', 'ERR_PENDING_FILE_EXISTS'
 ]);
 
+function writeError(code, detail) {
+  const err = new Error(detail ? `${code}: ${detail}` : code);
+  err.reportWriteCode = code;
+  if (detail) err.reportWriteDetail = detail;
+  return err;
+}
+
+function unsafeDirectoryReason(stat, allowedUids, modeMask) {
+  if (stat.isSymbolicLink()) return 'symlink';
+  if (!stat.isDirectory()) return 'not-directory';
+  if (!allowedUids.includes(stat.uid)) return `uid ${stat.uid}`;
+  if (stat.mode & modeMask) return `mode ${(stat.mode & 0o7777).toString(8).padStart(4, '0')}`;
+  return null;
+}
+
 function flagValues(argv, names) {
   const values = [];
   for (let index = 2; index < argv.length; index++) {
@@ -303,7 +318,11 @@ class VisualComparisonReporter {
       try {
         this._writeReportFile(validation, overallPassed);
       } catch (err) {
-        reportWriteError = ALLOWED_WRITE_ERRORS.has(err?.message) ? err.message : 'ERR_REPORT_WRITE_FAILED';
+        reportWriteError = ALLOWED_WRITE_ERRORS.has(err?.message)
+          ? err.message
+          : ALLOWED_WRITE_ERRORS.has(err?.reportWriteCode)
+            ? (err.reportWriteDetail ? `${err.reportWriteCode} (${err.reportWriteDetail})` : err.reportWriteCode)
+            : 'ERR_REPORT_WRITE_FAILED';
         inventorySucceeded = false;
       }
     }
@@ -342,22 +361,21 @@ class VisualComparisonReporter {
     const execRoot = path.resolve(process.cwd());
     const realExec = fs.realpathSync(execRoot);
     if (realExec !== execRoot) {
-      throw new Error('ERR_UNSAFE_ROOT');
+      throw writeError('ERR_UNSAFE_ROOT', `non-canonical root ${execRoot}`);
     }
     for (let directory = execRoot; ; directory = path.dirname(directory)) {
       const stat = fs.lstatSync(directory);
       const sticky = ['/tmp', '/var/tmp'].includes(directory) && stat.uid === 0 && (stat.mode & 0o1000);
-      if (!stat.isDirectory() || stat.isSymbolicLink() || ![0, process.getuid()].includes(stat.uid) ||
-          (stat.mode & 0o022) && !sticky) throw new Error('ERR_UNSAFE_ROOT');
+      const reason = unsafeDirectoryReason(stat, [0, process.getuid()], sticky ? 0 : 0o022);
+      if (reason) throw writeError('ERR_UNSAFE_ROOT', `ancestor ${directory} (${reason})`);
       if (directory === path.dirname(directory)) break;
     }
 
     const parentDir = path.join(execRoot, '.local-ci-tmp');
     if (fs.existsSync(parentDir)) {
       const pStat = fs.lstatSync(parentDir);
-      if (pStat.isSymbolicLink() || !pStat.isDirectory() || pStat.uid !== process.getuid() || (pStat.mode & 0o022) !== 0) {
-        throw new Error('ERR_UNSAFE_PARENT_DIR');
-      }
+      const reason = unsafeDirectoryReason(pStat, [process.getuid()], 0o022);
+      if (reason) throw writeError('ERR_UNSAFE_PARENT_DIR', `${parentDir} (${reason})`);
     } else {
       fs.mkdirSync(parentDir, { mode: 0o700 });
     }
@@ -365,9 +383,8 @@ class VisualComparisonReporter {
     const reportDir = path.join(parentDir, 'visual-comparisons');
     if (fs.existsSync(reportDir)) {
       const rStat = fs.lstatSync(reportDir);
-      if (rStat.isSymbolicLink() || !rStat.isDirectory() || rStat.uid !== process.getuid() || (rStat.mode & 0o077) !== 0) {
-        throw new Error('ERR_UNSAFE_REPORT_DIR');
-      }
+      const reason = unsafeDirectoryReason(rStat, [process.getuid()], 0o077);
+      if (reason) throw writeError('ERR_UNSAFE_REPORT_DIR', `${reportDir} (${reason})`);
     } else {
       fs.mkdirSync(reportDir, { mode: 0o700 });
     }

@@ -529,6 +529,23 @@ describe('Report file security, budget, and atomic replacement', () => {
       expect(errors.mock.calls.flat().join(' ')).toContain('reportWriteError: ERR_PENDING_FILE_EXISTS');
     } finally { write.mockRestore(); errors.mockRestore(); }
   });
+  test('unsafe directory diagnostics identify the path and mode without relaxing inventory', () => {
+    const reporter = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+    const parent = path.join(cwd, '.local-ci-tmp');
+    fs.mkdirSync(parent, { mode: 0o700 });
+    fs.chmodSync(parent, 0o775);
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => reporter._writeReportFile({ summary: {} }, false)).toThrow(`ERR_UNSAFE_PARENT_DIR: ${parent} (mode 0775)`);
+      expect(reporter.onEnd({ status: 'passed' })).toEqual({ status: 'failed' });
+      expect(errors.mock.calls.flat().join(' ')).toContain(`${parent} (mode 0775)`);
+      fs.chmodSync(parent, 0o700);
+      fs.chmodSync(cwd, 0o775);
+      expect(() => reporter._writeReportFile({ summary: {} }, false)).toThrow(`ancestor ${cwd} (mode 0775)`);
+      fs.chmodSync(cwd, 0o700);
+      expect(reporter.onEnd({ status: 'passed' })).toEqual({ status: 'failed' });
+    } finally { fs.chmodSync(cwd, 0o700); errors.mockRestore(); }
+  });
   test('a previously failed attempt cannot be reported as a successful completed run', () => {
     const reporter = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
     reporter.hasGenuineFailure = true;

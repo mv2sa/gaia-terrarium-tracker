@@ -292,6 +292,13 @@ async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, i
   }
 }
 
+function snapshotSourceManifests(cwd, io = fs) {
+  return Object.fromEntries(MANIFESTS.map(rel => {
+    const file = path.join(cwd, rel);
+    return [rel, { mode: io.lstatSync(file).mode & 0o7777, sha256: crypto.createHash('sha256').update(io.readFileSync(file)).digest('hex') }];
+  }));
+}
+
 async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution, shellcheck, hadolint, fsImpl: io = fs, run = execute,
   verify = verifyDistribution, install = provision, fingerprintImpl = fingerprint, validate = captureToolset,
   platform = process.platform, arch = process.arch, lookup = systemTool } = {}) {
@@ -323,15 +330,16 @@ async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution,
       throw new Error('Verification did not return an owned private archive');
     }
     await install({ cwd, root, archive: verifiedPath, fsImpl: io, run });
-    const firstCapture = await validate({ root, fsImpl: io, run, fingerprintImpl });
-    const secondCapture = await validate({ root, fsImpl: io, run, fingerprintImpl });
+    const firstCapture = await validate({ root, cwd, fsImpl: io, run, fingerprintImpl });
+    const secondCapture = await validate({ root, cwd, fsImpl: io, run, fingerprintImpl });
     if (firstCapture?.toolchainDigest !== secondCapture?.toolchainDigest || firstCapture?.dependencyDigest !== secondCapture?.dependencyDigest) {
       throw new Error('Toolset inputs changed before readiness publication');
     }
     const after = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
     if (after.digest !== source.digest) throw new Error('Source manifests changed during preparation');
     if (JSON.stringify(preparedTools(root, io)) !== JSON.stringify(tools)) throw new Error('Prepared tool declarations changed');
-    const status = { version: 1, nodeVersion: NODE_VERSION, sourceDigest: source.digest, distribution, tools };
+    const status = { version: 1, nodeVersion: NODE_VERSION, sourceDigest: source.digest, distribution, tools,
+      sourceManifests: snapshotSourceManifests(cwd, io) };
     const temporary = path.join(root, 'ready.pending');
     io.writeFileSync(temporary, JSON.stringify(status), { flag: 'wx', mode: 0o600 });
     io.renameSync(temporary, path.join(root, 'ready.json'));

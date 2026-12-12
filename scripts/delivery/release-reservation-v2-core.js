@@ -19,8 +19,16 @@ const { readHistoricalReservationRoot, canonicalRepository, refuse, OID_40, HASH
 const { assertReservationLineageAvailable } = require('./release-reservation-v2-lineage');
 const { DUAL_IMAGE_REPOSITORIES } = require('../../lib/services/release-ledger');
 
-function fail(category, message) {
-  refuse(category, message || 'Inactive release-reservation-v2 validation refused.');
+const CANDIDATE_IDENTITY_FIELDS = Object.freeze(['head', 'candidateTree', 'comparisonBase', 'fingerprint',
+  'sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest']);
+
+function fail(category, message, details) {
+  try {
+    refuse(category, message || 'Inactive release-reservation-v2 validation refused.');
+  } catch (error) {
+    if (details && Object.getPrototypeOf(details) === Object.prototype) Object.assign(error, details);
+    throw error;
+  }
 }
 
 function clockValue(now) {
@@ -43,12 +51,13 @@ function candidateIdentity(candidate) {
   return candidate;
 }
 
+function candidateDiffFields(first, second) {
+  if (!first || !second) return ['missing-candidate'];
+  return CANDIDATE_IDENTITY_FIELDS.filter(key => first[key] !== second[key]);
+}
+
 function sameCandidate(first, second) {
-  return Boolean(first && second && first.head === second.head &&
-    first.candidateTree === second.candidateTree && first.comparisonBase === second.comparisonBase &&
-    first.fingerprint === second.fingerprint &&
-    ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest']
-      .every(key => first[key] === second[key]));
+  return candidateDiffFields(first, second).length === 0;
 }
 
 function assertCandidateComponents(candidate, anchor) {
@@ -387,7 +396,9 @@ async function publishEvidence(context, report) {
   }
   const observedCandidate = candidateIdentity(await context.captureCandidateImpl({ cwd }));
   if (!compareCandidate(initialCandidate, observedCandidate) || !sameCandidate(initialCandidate, observedCandidate)) {
-    fail('candidate-mismatch', 'Reservation candidate or captured runtime components drifted during execution.');
+    const differingFields = candidateDiffFields(initialCandidate, observedCandidate);
+    if (!differingFields.length) differingFields.push('fingerprint');
+    fail('candidate-mismatch', `Reservation candidate or captured runtime components drifted during execution (differing fields: ${differingFields.join(', ')}).`, { differingFields });
   }
   assertCandidateComponents(observedCandidate, context.anchor);
   assertCandidateState({ git: context.git, cwd, candidate: observedCandidate, expectedBase: context.remoteBase });
@@ -432,7 +443,8 @@ async function publishEvidence(context, report) {
 
   const lastCandidate = captureSynchronously(context.captureCandidateImpl, cwd);
   if (!sameCandidate(initialCandidate, lastCandidate)) {
-    fail('candidate-mismatch', 'Reservation candidate changed at the evidence issue fence.');
+    const differingFields = candidateDiffFields(initialCandidate, lastCandidate);
+    fail('candidate-mismatch', `Reservation candidate changed at the evidence issue fence (differing fields: ${differingFields.join(', ')}).`, { differingFields });
   }
   assertCandidateComponents(lastCandidate, context.anchor);
   assertCandidateState({ git: context.git, cwd, candidate: lastCandidate, expectedBase: context.remoteBase });
@@ -573,14 +585,24 @@ function releaseGateLock(state) {
 
 function verifyCandidateEvidence({ candidate, evidence, captureCandidateImpl, cwd, native, git }) {
   const freshCandidate = captureSynchronously(captureCandidateImpl, cwd);
-  if (!sameCandidate(candidate, freshCandidate) || !sameCandidate(freshCandidate, {
+  const captureDiff = candidateDiffFields(candidate, freshCandidate);
+  const evidenceDiff = candidateDiffFields(freshCandidate, {
     head: evidence.head,
     candidateTree: evidence.tree,
     comparisonBase: evidence.comparisonBase,
     fingerprint: evidence.fingerprint,
     ...evidence.componentDigests
-  })) {
-    fail('candidate-mismatch', 'Current candidate differs from the exact release-reservation-v2 evidence.');
+  });
+  if (captureDiff.length || evidenceDiff.length) {
+    const differingFields = [...new Set([...captureDiff, ...evidenceDiff])];
+    const reasons = [];
+    if (captureDiff.length) reasons.push(`repeated capture differing fields: ${captureDiff.join(', ')}`);
+    if (evidenceDiff.length) reasons.push(`evidence differing fields: ${evidenceDiff.join(', ')}`);
+    fail('candidate-mismatch', `Current candidate differs from the exact release-reservation-v2 evidence (${reasons.join('; ')}).`, {
+      differingFields,
+      ...(captureDiff.length ? { repeatedCaptureDiff: captureDiff } : {}),
+      ...(evidenceDiff.length ? { evidenceDiff } : {})
+    });
   }
   if (evidence.comparisonBase !== native.root.sourceCommit || evidence.baseTree !== native.root.sourceTree ||
       evidence.classification.releaseRevision !== native.root.sourceCommit) {
@@ -709,7 +731,8 @@ function verifyReleaseReservationV2(options = {}) {
 
     const finalCandidate = captureSynchronously(captureCandidateImpl, cwd);
     if (!sameCandidate(freshCandidate, finalCandidate)) {
-      fail('candidate-mismatch', 'Candidate changed during the outgoing reservation validation fence.');
+      const differingFields = candidateDiffFields(freshCandidate, finalCandidate);
+      fail('candidate-mismatch', `Candidate changed during the outgoing reservation validation fence (differing fields: ${differingFields.join(', ')}).`, { differingFields });
     }
     const finalEvidence = store.readEvidence(evidenceId);
     const finalQualification = store.readQualification(evidence.qualificationId);

@@ -175,6 +175,8 @@ describe('inactive release-reservation-v2 fresh validation', () => {
       runSnapshotProcessImpl: syntheticProfileAdapter(fixture)
     })));
     expect(drift.category).toBe('candidate-mismatch');
+    expect(drift.differingFields).toEqual(['fingerprint', 'toolchainDigest']);
+    expect(drift.message).toContain('fingerprint, toolchainDigest');
     expect(calls).toBe(2);
     expect(fixture.state.runnerCalls).toBe(1);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
@@ -186,6 +188,50 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(refused.category).toBe('candidate-unavailable');
     expect(fixture.state.runnerCalls).toBe(1);
     expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
+  }, 30000);
+
+  test('evidence issue fence identifies candidate drift without issuing evidence', async () => {
+    fixture = makeFixture();
+    fixture.commitReservation();
+    const capture = fixture.captureCandidateImpl;
+    let calls = 0;
+    const error = await caught(validateReleaseReservationV2(fixture.baseOptions({
+      captureCandidateImpl: () => {
+        const candidate = capture();
+        return ++calls === 3
+          ? recalculateCandidate(candidate, fixture, 'environmentDigest', fixture.sha('fence-drift'))
+          : candidate;
+      },
+      runSnapshotProcessImpl: syntheticProfileAdapter(fixture)
+    })));
+    expect(error).toMatchObject({ category: 'candidate-mismatch', differingFields: ['fingerprint', 'environmentDigest'] });
+    expect(error.message).toContain('fingerprint, environmentDigest');
+    expect(createReleaseReservationV2Store({ commonDir: fixture.commonDir, fsImpl: fs }).listEvidence()).toEqual([]);
+  }, 30000);
+
+  test.each(['repeated capture', 'evidence'])('verification identifies %s disagreement without leaking candidate values', async kind => {
+    fixture = makeFixture();
+    fixture.commitReservation();
+    const result = await validateReleaseReservationV2(fixture.baseOptions({
+      runSnapshotProcessImpl: syntheticProfileAdapter(fixture)
+    }));
+    const original = fixture.captureCandidateImpl();
+    const changedDigest = fixture.sha('private-changed-toolchain');
+    const changed = recalculateCandidate(original, fixture, 'toolchainDigest', changedDigest);
+    const candidate = kind === 'repeated capture' ? original : changed;
+    const error = await caught(Promise.resolve().then(() => verifyReleaseReservationV2({
+      cwd: fixture.cwd, evidenceId: result.evidenceId, candidate,
+      captureCandidateImpl: () => changed, bootIdImpl: bootId
+    })));
+    const fields = ['fingerprint', 'toolchainDigest'];
+    expect(error).toMatchObject({ code: 'RELEASE_RESERVATION_V2_REFUSED', category: 'candidate-mismatch', differingFields: fields });
+    expect(error[kind === 'repeated capture' ? 'repeatedCaptureDiff' : 'evidenceDiff']).toEqual(fields);
+    expect(error.message).toContain('fingerprint');
+    expect(error.message).toContain('toolchainDigest');
+    expect(error.message).not.toContain(fixture.cwd);
+    for (const value of [original.fingerprint, original.toolchainDigest, changed.fingerprint, changedDigest]) {
+      expect(error.message).not.toContain(value);
+    }
   }, 30000);
 
   test('two fresh validations preserve the same candidate chain and immutable first evidence', async () => {

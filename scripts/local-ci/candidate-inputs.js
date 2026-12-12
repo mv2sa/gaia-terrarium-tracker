@@ -13,6 +13,18 @@ const SCRATCH_POLICY_ID = 'private-per-run-v1';
 // The snapshot runner applies this fixed child-local mask; it is deliberately not
 // derived from the caller's umask, which is not an execution input.
 const EXECUTION_POLICY_ID = 'snapshot-child-umask-022-v1';
+const computeEnvironmentDigest = environment => digest(JSON.stringify({ environment,
+  scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID }));
+
+function isDesignReviewedOnlyEnvironmentDrift(previous, candidate) {
+  if (!previous || !candidate || !candidate.environment || typeof candidate.environment !== 'object' || Array.isArray(candidate.environment) ||
+      typeof previous.environmentDigest !== 'string' || previous.environmentDigest === candidate.environmentDigest) return false;
+  const toggled = { ...candidate.environment };
+  const currentReviewed = toggled.DESIGN_REVIEWED === '1';
+  delete toggled.DESIGN_REVIEWED;
+  if (!currentReviewed) toggled.DESIGN_REVIEWED = '1';
+  return computeEnvironmentDigest(toggled) === previous.environmentDigest;
+}
 function git(cwd, args, options = {}) {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
@@ -138,8 +150,7 @@ function captureCandidateWith({ cwd = process.cwd(), env = process.env, resolveT
   }
   const policyEntries = finalSource.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
   const result = { ...finalSource, comparisonBase: finalComparisonBase.comparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
-    dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment,
-      scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID })) };
+    dependencyDigest, toolchainDigest, environmentDigest: computeEnvironmentDigest(environment) };
   if (finalComparisonBase.binding) result.comparisonBaseBinding = finalComparisonBase.binding;
   const ordinary = qualificationSlot === undefined ? null : {
     environmentDigest: result.environmentDigest, fingerprint: digest(JSON.stringify(result))
@@ -199,4 +210,4 @@ function candidateDrift(first, second) {
 }
 
 module.exports = { captureCandidate, observeCommittedCandidate, captureCandidateAtAcceptedBase, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
-  EXECUTION_POLICY_ID };
+  EXECUTION_POLICY_ID, isDesignReviewedOnlyEnvironmentDrift };

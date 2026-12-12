@@ -4,7 +4,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
-const { captureCandidate, compareCandidate, candidateDrift } = require('./candidate-inputs');
+const { captureCandidate, compareCandidate, candidateDrift, isDesignReviewedOnlyEnvironmentDrift } = require('./candidate-inputs');
 const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
 const { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { runSnapshotProcess } = require('./snapshot-process');
@@ -16,6 +16,15 @@ const { safeRelative } = require('./diagnostic-report');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
   assertHeavyRunAdmission, defaultLeasePath, observeQualificationAdmission, acquireQualificationLease } = require('./resource-readiness');
 const { readSlot } = require('./ae05/slot-binding');
+
+function designReviewedDriftHint(previous, candidate, receiptDrift) {
+  if (receiptDrift.length !== 1 || receiptDrift[0] !== 'environment-policy' ||
+      !isDesignReviewedOnlyEnvironmentDrift(previous, candidate)) return null;
+  const mismatch = candidate.environment.DESIGN_REVIEWED === '1'
+    ? 'The receipt omitted DESIGN_REVIEWED=1, but the current invocation sets it.'
+    : 'The receipt recorded DESIGN_REVIEWED=1, but the current invocation omitted it.';
+  return `${mismatch} Re-run with matching DESIGN_REVIEWED to reuse the existing receipt without rerunning the gate.`;
+}
 
 async function runFullCandidate(options) {
   const report = await runSnapshotProcess({ ...options, mode: 'run' });
@@ -297,8 +306,9 @@ function handleGateFailure(error, ctx) {
     const gitDir = String(require('./candidate-inputs').git(cwd, ['rev-parse', '--absolute-git-dir'])).trim();
     createDiagnosticEvidence({ directory: path.join(gitDir, 'ex02-diagnostic-evidence') }).publish(summary);
   } catch (_) { /* Failure summaries are additive diagnostics, never gate authority. */ }
+  const receiptPreserved = Boolean(unlock && !executionStarted && !force && !revocationStarted && ctx.drift.length === 0 && !cleanupUnknown);
   if (unlock) {
-    const preserveHistorical = !executionStarted && !force && !revocationStarted && ctx.drift.length === 0 && receiptDrift.length === 0;
+    const preserveHistorical = !executionStarted && !force && !revocationStarted && ctx.drift.length === 0;
     try {
       if (!preserveHistorical && !cleanupUnknown) revoke();
       const endedAt = now();
@@ -317,12 +327,17 @@ function handleGateFailure(error, ctx) {
     } catch (_) { cleanupState = 'unknown'; }
   }
   ctx.cleanupUncertain = cleanupState === 'unknown' || cleanupUnknown;
+  if (!ctx.cleanupUncertain && receiptPreserved && ctx.designReviewedDriftHint) {
+    try { console.warn(ctx.designReviewedDriftHint); } catch (_) { /* Diagnostics are optional. */ }
+  }
   ctx.failedMessage = ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message;
   if (ctx.cleanupUncertain) ctx.disposable = null;
   const failedFiles = !ctx.cleanupUncertain && !ctx.drift.length && !controller.signal.aborted && Array.isArray(ctx.recurrence?.jest?.cases)
     ? [...new Set(ctx.recurrence.jest.cases.filter(item => item?.status === 'failed').map(item => safeRelative(item.file))
       .filter(file => file && /^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(file)))].sort().slice(0, 100) : [];
-  return { success: false, reused: false, error: ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message, drift: ctx.drift, receiptDrift,
+  const message = ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.'
+    : [error.message, receiptPreserved && ctx.designReviewedDriftHint].filter(Boolean).join(' ');
+  return { success: false, reused: false, error: message, drift: ctx.drift, receiptDrift,
     ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}),
     ...(ctx.cleanupUncertain ? { cleanupUnknown: true } : {}), ...(evidencePath ? { runId, evidencePath } : {}),
     ...(failureSummary ? { failureSummary } : {}), ...(failedFiles.length ? { failedFiles } : {}) };
@@ -401,7 +416,9 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     assertGateOwnership(ctx);
     if (ctx.previous) {
       ctx.receiptDrift = candidateDrift(ctx.previous, ctx.candidate);
-      if (ctx.receiptDrift.length) revoke();
+      if (!force && isReceiptTimeEligible(ctx.previous, { now: ctx.startedAt, boot })) {
+        ctx.designReviewedDriftHint = designReviewedDriftHint(ctx.previous, ctx.candidate, ctx.receiptDrift);
+      }
     }
     if (controller.signal.aborted) throw new Error('Full gate interrupted.');
     if (typeof validateCandidate === 'function') {
