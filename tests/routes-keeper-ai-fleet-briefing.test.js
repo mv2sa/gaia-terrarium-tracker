@@ -38,7 +38,8 @@ function makeRuntime(overrides = {}) {
   const contexts = overrides.contextStore || createReviewContextStore({ clock: () => time });
   const options = { provider: 'google', store, auth, operations, client, notesDir: '/workspace',
     selectedInputLimit: () => 1000, thinking: () => ({}), clock: () => time,
-    contextStore: contexts, readFleetBriefingInputs: async () => ({ snapshot: snapshot() }), ...overrides };
+    contextStore: contexts, isExperimentalEnabled: () => true,
+    readFleetBriefingInputs: async () => ({ snapshot: snapshot() }), ...overrides };
   const runtime = createFleetBriefingRuntime(options);
   return { runtime, state, auth, operations, store, client, contexts, options, advance: ms => { time += ms; } };
 }
@@ -103,7 +104,8 @@ describe('fleet briefing HTTP integration', () => {
       provenance: expect.objectContaining({ provider: 'Google' }), usage: expect.any(Object) }));
     expect((await post('generate', { briefing_id: id, consent: true })).body.code).toBe('CONTEXT_INVALIDATED');
     expect((await post('evidence', { briefing_id: id, evidence_id: 'F-01' })).body)
-      .toEqual(expect.objectContaining({ id: 'F-01', source_view: expect.any(Object) }));
+      .toEqual(expect.objectContaining({ id: 'F-01', source_view: expect.any(Object),
+        briefing_id: id, fleet_snapshot_hash: prepared.body.fleet_snapshot_hash }));
     expect((await post('evidence', { briefing_id: id, evidence_id: 'F-99' })).body.code).toBe('EVIDENCE_NOT_FOUND');
     expect((await post('close', { briefing_id: id })).body.success).toBe(true);
     expect((await post('close', { briefing_id: id })).body.success).toBe(true);
@@ -253,6 +255,23 @@ describe('fleet briefing context reader', () => {
     expect((await reader()).referenceContext.status).toBe('insufficient_coverage');
   });
 
+  test.each([{ units: { temp_c: 'F' } }, { calibration_revision_id: '' }, { calibration_revision_id: 5 },
+    { calibration_available: false }, { calibration_conflict: true }, { metadata_status: 'incompatible' }])
+  ('rejects incompatible reference reading metadata %p', async metadata => {
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: fleet, registry, now: () => NOW,
+      sensorsService: { loadSensorHistoryWindow: async () => ({ rows: [{ timestamp: NOW - 1000, temp_c: 23, ...metadata }] }) } });
+    expect((await reader()).referenceContext.status).toBe('insufficient_coverage');
+  });
+
+  test('retains per-probe statistics for multiple reference probes', async () => {
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: fleet, registry, now: () => NOW,
+      sensorsService: { loadSensorHistoryWindow: async () => ({ probe_series: [
+        { series_id: 'a', recorded_label: 'A' }, { series_id: 'b', recorded_label: 'B' }
+      ], rows: [{ timestamp: NOW - 1000, readings: { a: { temp_c: 20 }, b: { temp_c: 24 } } }] }) } });
+    expect((await reader()).referenceContext).toMatchObject({ probe_count: 2, merged_probes: true, probe_labels: ['A', 'B'],
+      probes: [{ label: 'A', temperature: { mean: 20 } }, { label: 'B', temperature: { mean: 24 } }] });
+  });
+
   test('anchors reference history to the cached snapshot window end', async () => {
     const end = NOW - 86400000;
     const loadSensorHistoryWindow = jest.fn(async () => ({ rows: [{ timestamp: end - 1000, temp_c: 22 }] }));
@@ -339,6 +358,34 @@ describe('fleet briefing context reader', () => {
 });
 
 describe('fleet briefing runtime boundaries', () => {
+  test('defaults the experimental gate off when omitted', async () => {
+    const harness = makeRuntime();
+    delete harness.options.isExperimentalEnabled;
+    await expect(createFleetBriefingRuntime(harness.options).prepareFleetBriefing(runtimeParams({})))
+      .rejects.toMatchObject({ code: 'KEEPER_AI_DISABLED', status: 403 });
+  });
+
+  test('settles dispatched work after feature is disabled, but blocks later reads', async () => {
+    let enabled = true, release, started;
+    const entered = new Promise(resolve => { started = resolve; });
+    const harness = makeRuntime({ isExperimentalEnabled: () => enabled });
+    const prepared = await harness.runtime.prepareFleetBriefing(runtimeParams({}));
+    const id = prepared.briefing_id;
+    expect(harness.runtime.getFleetBriefingEvidence(runtimeParams({ briefing_id: id, evidence_id: 'F-01' })))
+      .toMatchObject({ briefing_id: id, fleet_snapshot_hash: prepared.fleet_snapshot_hash });
+    harness.client.generateContent.mockImplementation(() => {
+      started(); return new Promise(resolve => { release = resolve; });
+    });
+    const pending = harness.runtime.generateFleetBriefing(runtimeParams({ briefing_id: id, consent: true }));
+    await entered;
+    enabled = false;
+    release({ parsedJson: fleetResponse(), usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20, totalTokenCount: 70 } });
+    await expect(pending).resolves.toMatchObject({ briefing_id: id });
+    await expect(harness.runtime.prepareFleetBriefing(runtimeParams({}))).rejects.toMatchObject({ code: 'KEEPER_AI_DISABLED', status: 403 });
+    expect(() => harness.runtime.getFleetBriefingEvidence(runtimeParams({ briefing_id: id, evidence_id: 'F-02' })))
+      .toThrow(expect.objectContaining({ code: 'KEEPER_AI_DISABLED', status: 403 }));
+    expect(harness.runtime.closeFleetBriefing(runtimeParams({ briefing_id: id }))).toEqual({ success: true });
+  });
   test.each(['revoked', 'disabled'])('rechecks %s immediately before provider dispatch', async mode => {
     let enabled = true;
     const harness = makeRuntime({ isExperimentalEnabled: () => enabled });
@@ -421,11 +468,11 @@ describe('fleet briefing runtime boundaries', () => {
     harness.client.generateContent.mockResolvedValue({ parsedJson: {
       ...fleetResponse(), approved_source_views: [], cross_enclosure_patterns: [{
         category: 'coverage_gap', title: 'Limited evidence', detail: 'Evidence is limited.',
-        evidence_ids: ['F-01'], scope_ids: [], confidence: 'Low', uncertainty: 'More evidence may be needed.'
+        evidence_ids: ['F-02'], scope_ids: ['alpha'], confidence: 'Low', uncertainty: 'More evidence may be needed.'
       }] }, usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20, totalTokenCount: 70 } });
     const id = (await harness.runtime.prepareFleetBriefing(runtimeParams({}))).briefing_id;
     const result = await harness.runtime.generateFleetBriefing(runtimeParams({ briefing_id: id, consent: true }));
-    expect(result.source_views['F-01']).toEqual(expect.objectContaining({ kind: 'fleet_queue' }));
+    expect(result.source_views['F-02']).toEqual(expect.objectContaining({ kind: 'enclosure_report' }));
     harness.runtime.revokeAll();
   });
 

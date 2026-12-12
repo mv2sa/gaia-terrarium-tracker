@@ -17,17 +17,17 @@ function snapshot(overrides = {}) {
   return {
     contract_version: 'fleet-review-v1', scope: 'real', read_only: false,
     timezone: 'UTC', counts: { total_active: 0, tier1_active: 0, tier2_active: 0, non_buzz_active: 0 },
-    items: [], reviewed_items: [], enclosures: [], ...overrides
+    items: [], reviewed_items: [], enclosures: [], fleet_snapshot_hash: 'a'.repeat(64), ...overrides
   };
 }
 
 function prepared(room = true) {
   return {
-    briefing_id: 'brief-1',
+    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64),
     manifest: {
       provider: 'openai', model: { id: 'model-1', name: 'Model One' },
       evidence_count: 4, projection_bytes: 2048, projection_limit_bytes: 4096,
-      fleet_snapshot_hash: 'abcdef1234567890', window: { label: 'Rolling 24h' }, timezone: 'UTC',
+      fleet_snapshot_hash: 'a'.repeat(64), window: { label: 'Rolling 24h' }, timezone: 'UTC',
       counts: { enclosures_total: 2, active_items: 3, reviewed_items: 1, coverage_gaps: 2, reference_zone_included: room },
       compacted: true, omissions: [{ section: 'older_facts', count: 2 }]
     }
@@ -37,7 +37,7 @@ function prepared(room = true) {
 function generated() {
   const categories = ['room_correlated', 'multi_enclosure_shared', 'enclosure_isolated', 'coverage_gap'];
   return {
-    briefing_id: 'brief-1',
+    briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64),
     response: {
       briefing_summary: `Summary ${payload}`,
       cross_enclosure_patterns: categories.map(category => ({
@@ -72,7 +72,7 @@ function fixture({ flag = true, demo = false, auth, status, snap = snapshot() } 
     if (url === base + 'prepare') return reply(prepared());
     if (url === base + 'generate') return reply(generated());
     if (url === base + 'evidence') return reply({ evidence: {
-      id: 'F-02', label: 'Air reading', section: 'Climate',
+      id: 'F-02', briefing_id: 'brief-1', fleet_snapshot_hash: 'a'.repeat(64), label: 'Air reading', section: 'Climate',
       value: { temp_c: 23, note: payload }, source_view: { view: 'settings', terrarium_id: 'fern' }
     } });
     return reply({});
@@ -86,7 +86,7 @@ function fixture({ flag = true, demo = false, auth, status, snap = snapshot() } 
   const controller = new AbortController();
   controllers.push(controller);
   bindFleetReview(ctx, ports, { signal: controller.signal });
-  return { ctx, ports, controller, fetchMock };
+  return { ctx, ports, controller, fetchMock, snap };
 }
 
 async function load(f) {
@@ -96,7 +96,10 @@ async function load(f) {
 async function prepare(f) {
   action('prepare').click();
   await vi.waitFor(() => expect(el('fleet-briefing-consent')).not.toBeNull());
-  expect(calls(f.fetchMock, 'prepare')[0][1]).toEqual(expect.objectContaining({ method: 'POST', body: '{}' }));
+  const hash = f.snap.fleet_snapshot_hash;
+  expect(calls(f.fetchMock, 'prepare')[0][1]).toEqual(expect.objectContaining({
+    method: 'POST', body: JSON.stringify(hash ? { fleet_snapshot_hash: hash } : {})
+  }));
 }
 
 async function generate(f) {
@@ -447,9 +450,9 @@ describe('AI fleet briefing consent and output', () => {
     await prepare(f);
     const body = el('fleet-briefing-body').textContent;
     for (const text of ['OpenAI', 'Model One', '2 enclosures', '3 active items', '1 reviewed', '2 coverage limits',
-      '4 typed facts', '2 KiB / 4 KiB', 'Rolling 24h', 'UTC', 'abcdef123456', 'older facts (2)', 'Not sent:',
+      '4 typed facts', '2 KiB / 4 KiB', 'Rolling 24h', 'UTC', 'a'.repeat(12), 'older facts (2)', 'Not sent:',
       room ? 'Room reference included' : 'Room reference not configured']) expect(body).toContain(text);
-    expect(body).not.toContain('abcdef1234567890');
+    expect(body).not.toContain('a'.repeat(64));
     expect(el('fleet-briefing-consent').checked).toBe(false);
     expect(el('btn-fleet-briefing-send').disabled).toBe(true);
     el('fleet-briefing-consent').checked = true;
@@ -470,7 +473,7 @@ describe('AI fleet briefing consent and output', () => {
     const body = el('fleet-briefing-body');
     for (const text of ['Room correlated', 'Shared across enclosures', 'Isolated enclosure', 'Coverage gap',
       'Confidence: Medium', 'Fern House', 'Room reference', 'Uncertainty:', 'Missing sensor', 'Check probe',
-      'Approved source views', 'OpenAI', 'model-1', 'abcdef123456', payload]) expect(body.textContent).toContain(text);
+      'Approved source views', 'OpenAI', 'model-1', 'a'.repeat(12), payload]) expect(body.textContent).toContain(text);
     expect(body.querySelectorAll('.fleet-briefing-pattern')).toHaveLength(4);
     expect(body.querySelector('img')).toBeNull();
     expect(body.querySelector('.fleet-briefing-safety').textContent).toBe(safety);
@@ -542,13 +545,11 @@ describe('AI fleet briefing errors and lifetime', () => {
     expect(local).not.toHaveBeenCalled();
   });
 
-  it.each(['refresh', 'invalidate', 'pagehide', 'abort'])('closes and clears active context on %s', async mode => {
+  it.each(['invalidate', 'pagehide', 'abort'])('closes and clears active context on %s', async mode => {
     const f = fixture();
     await load(f);
     await generate(f);
-    if (mode === 'refresh') {
-      el('btn-fleet-review-refresh').click();
-    } else if (mode === 'invalidate') invalidateFleetReview(f.ctx);
+    if (mode === 'invalidate') invalidateFleetReview(f.ctx);
     else if (mode === 'pagehide') window.dispatchEvent(new Event('pagehide'));
     else f.controller.abort();
     await vi.waitFor(() => expect(calls(f.fetchMock, 'close')).toHaveLength(1));

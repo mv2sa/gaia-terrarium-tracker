@@ -73,18 +73,31 @@ operation.
 ## Optional AI fleet briefing (KA-04 PR 4B)
 
 A Keeper explicitly triggers preparation and reviews the manifest before consenting to send a
-briefing to the selected provider. `fleet-briefing-projection-v1` limits the prompt to 32 KiB and
-supplies typed `F-*` evidence, including available Room Reference 24h context. Keeper notes, care
-sheets, raw logs, history, paths and credentials are excluded.
+briefing to the selected provider. `fleet-briefing-projection-v1` enforces an exact 32 KiB
+(32,768-byte) projection limit and supplies typed `F-*` evidence with honest enclosure evidence
+states (`not_measured`, `not_configured`, `not_applicable`, `no_records`, `unavailable`, and
+`partial` coverage limits are disclosed rather than flattened to an all-clear). Room Reference 24h
+context uses deterministic probe validation rather than arbitrary room guesses, and the manifest
+reports `reference_status` explicitly (available, insufficient coverage, unavailable, omitted to fit
+the size limit, or not configured). Keeper notes, care sheets, raw logs, raw history arrays, photos,
+filesystem paths, and credentials are excluded.
+
+Per-send consent discloses daily request allowance before dispatch: hosted providers (Azure AI
+Foundry, OpenCode Zen, and OpenRouter) use one shared daily request, while Google and direct OpenAI
+use up to two shared daily requests (token check and generation). Unsuccessful or rejected
+dispatches can still consume shared daily allowance.
 
 `fleet-briefing-response-v1` has five parts: briefing summary, cross-enclosure patterns, missing or
-limited evidence, manual checks, and approved source views. Invalid responses are rejected with a
-closed rejection category. URLs, prescriptions and queue mutations are not allowed.
+limited evidence, manual checks, and approved source views. Responses and evidence lookups are
+pinned to the prepared `briefing_id` and `fleet_snapshot_hash`. Invalid responses are rejected with
+a closed rejection category. URLs, prescriptions, and queue mutations are not allowed.
 
 The briefing is strictly read-only and held in ephemeral memory, bound to the account and workspace,
-with a 30-minute idle and two-hour hard TTL. It is excluded from backups. Its install-wide routes
-require Local Auth and an active Keeper or Owner, deny Demo, and are gated by the experimental
-`keeper_ai` flag.
+with a 30-minute idle and two-hour hard TTL, and excluded from backups. Its install-wide routes
+require Local Auth and an active Keeper or Owner, deny Demo, and enforce a fail-closed server-side
+`keeper_ai` experimental admission gate. If `keeper_ai` is turned off mid-session, an
+already-dispatched authorized briefing may settle and an already-displayed briefing with its cached
+evidence remains readable, while new prepares, sends, and uncached evidence fetches are blocked.
 
 **Safety:** This briefing is a review aid, not veterinary advice or a welfare assessment. Inspect
 the underlying evidence and consult a qualified veterinarian for health or behavior concerns.

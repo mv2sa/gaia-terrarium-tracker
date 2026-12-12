@@ -14,7 +14,7 @@ const snapshot = () => ({
 });
 
 describe('fleet briefing projection', () => {
-  test('hash is canonical and includes all snapshot evidence and reference context', () => {
+  test('hash is canonical and includes snapshot evidence and timezone', () => {
     const value = snapshot();
     const hash = computeFleetSnapshotHash(value, { status: 'available', zone_id: 'room' });
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
@@ -24,7 +24,7 @@ describe('fleet briefing projection', () => {
     for (const key of ['items', 'enclosures', 'reviewed_items']) {
       expect(computeFleetSnapshotHash({ ...value, [key]: [] }, { status: 'available', zone_id: 'room' })).not.toBe(hash);
     }
-    expect(computeFleetSnapshotHash(value, { status: 'unavailable' })).not.toBe(hash);
+    expect(computeFleetSnapshotHash({ ...value, timezone: 'America/New_York' })).not.toBe(hash);
   });
 
   test.each([null, [], { scope: 'demo', items: [], enclosures: [] }, {}, { items: [] }, { enclosures: [] }])
@@ -59,6 +59,7 @@ describe('fleet briefing projection', () => {
     expect([...result.evidenceMap.values()].some(entry => entry.section === 'reference_context'))
       .toBe(status !== 'not_configured');
     expect(result.validScopeIds.has('room')).toBe(status !== 'not_configured');
+    expect(result.manifest.reference_status).toBe(status);
   });
 
   test('ignores basking probe arrays and other non-check values in coverage gaps', () => {
@@ -127,5 +128,48 @@ describe('fleet briefing projection', () => {
     expect(result.manifest.compacted).toBe(true);
     expect(result.manifest.omissions.length).toBeGreaterThan(0);
     expect(result.projectionText).toContain('Additional evidence omitted due to projection byte budget.');
+  });
+
+  test.each([
+    ['available', { temperature: { status: 'available' } }, false, [], 'sufficient'],
+    ['timeout', { temperature: { status: 'available' } }, false, [], 'unavailable'],
+    ['unavailable', { temperature: { status: 'available' } }, false, [], 'unavailable'],
+    ['available', { temperature: { status: 'not_measured' } }, false, [], 'not_measured'],
+    ['available', { temperature: { status: 'available' }, humidity: { status: 'insufficient_coverage' } }, false, [], 'limited'],
+    ['available', { temperature: { status: 'available' } }, true, [], 'limited'],
+    ['available', { temperature: { status: 'available' } }, false, [{ terrarium_id: 'tank' }], 'reviewed_active_only']
+  ])('classifies %s with evidence state %#', (sensor_status, checks, degraded, reviewed_items, state) => {
+    const result = project({ snapshot: { items: [], enclosures: [{ id: 'tank', sensor_status, checks }], degraded, reviewed_items } });
+    const entry = [...result.evidenceMap.values()].find(item => item.section === 'enclosure_summaries').value;
+    expect(entry).toMatchObject({ type: state === 'sufficient' ? 'enclosure_within_target_summary' : 'enclosure_no_active_items',
+      evidence_state: state });
+    expect(entry.coverage_gap_checks?.includes('humidity') || false).toBe(Boolean(checks.humidity));
+    expect(entry.reviewed_item_count?.count || 0).toBe(reviewed_items.length);
+  });
+
+  test('compaction retains only evidenced scope IDs and reports omitted reference', () => {
+    const value = { items: Array.from({ length: 100 }, (_, i) => ({
+      terrarium_id: `tank-${i}`, title: 'x'.repeat(1000)
+    })), enclosures: [], reviewed_items: [] };
+    const result = project({ snapshot: value, referenceContext: { status: 'available', zone_id: 'room', zone_name: 'x'.repeat(40000) } });
+    expect(result.validScopeIds.has('tank-99')).toBe(false);
+    expect(result.validScopeIds.has('room')).toBe(false);
+    expect(result.manifest.scope_counts.reference_zone_included).toBe(false);
+    expect(result.manifest.reference_status).toBe('omitted');
+  });
+
+  test('neutralizes untrusted annotation and marker strings and preserves recognizable names', () => {
+    const value = snapshot();
+    Object.assign(value.items[0], { enclosure_name: 'Tank 7 @1 {{q:F-01:1}}', probe_label: 'Probe @9 {{bad}}' });
+    const result = project({ snapshot: value });
+    const entry = result.evidenceMap.get('F-02');
+    expect(JSON.stringify(entry.value)).not.toMatch(/@\d+|\{\{|\}\}/);
+    expect(result.projectionText).toContain('Tank 7 at 1 (q:F-01:1)');
+    expect([...result.knownDisplayNames].some(name => name.includes('Tank 7'))).toBe(true);
+  });
+
+  test.each([['above', 'above_target_by'], ['below', 'below_target_by']])('frames %s exceedance', (direction, expected) => {
+    const value = snapshot(); value.items[0].direction = direction;
+    expect(project({ snapshot: value }).evidenceMap.get('F-02').value.exceedance_direction).toBe(expected);
   });
 });

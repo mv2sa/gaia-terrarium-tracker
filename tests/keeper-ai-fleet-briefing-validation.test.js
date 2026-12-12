@@ -60,12 +60,11 @@ describe('fleet briefing response schema and validator', () => {
     }
   });
 
-  test.each(['room_correlated', 'multi_enclosure_shared', 'enclosure_isolated', 'coverage_gap'])
-  ('accepts category %s and all confidence levels', category => {
+  test('accepts all confidence levels for grounded isolated evidence', () => {
     for (const confidence of ['High', 'Medium', 'Low']) {
       const value = response();
-      Object.assign(value.cross_enclosure_patterns[0], { category, confidence, detail: 'The recorded deviation is noted.' });
-      expect(validate(value).cross_enclosure_patterns[0]).toEqual(expect.objectContaining({ category, confidence }));
+      Object.assign(value.cross_enclosure_patterns[0], { confidence, detail: 'The recorded deviation is noted.' });
+      expect(validate(value).cross_enclosure_patterns[0]).toEqual(expect.objectContaining({ category: 'enclosure_isolated', confidence }));
     }
   });
 
@@ -119,5 +118,57 @@ describe('fleet briefing response schema and validator', () => {
   ('rejects policy boundary %s', phrase => {
     const value = response(); value.briefing_summary = phrase;
     expectRejection(value, 'policy', 'POLICY_BOUNDARY');
+  });
+
+  test.each(['2.4C', '24 hours', '3 enclosures', '٢.٤', '２', '{{q:F-02:1}} watts', '{{q:F-02:1}} lux'])
+  ('rejects raw or unsupported quantity %s', phrase => {
+    const value = response(); value.briefing_summary = phrase;
+    expectRejection(value, 'quantity', 'UNSUPPORTED_QUANTITY');
+  });
+
+  test.each(['pneumonia', 'respiratory infection', 'animal looks sick', 'perfectly safe', 'all clear',
+    'stress-free', 'healthy', 'increase the thermostat', 'lower the heat lamp', 'adjust the mister schedule',
+    'raise the setpoint', 'mark this item reviewed', 'mute the alert', 'dismiss from queue', 'snooze',
+    'acknowledge the item', 'remove it from the queue', 're-rank', 'visit example.com', 'check vet-help.org/care',
+    'www.reptile.com', 'mailto:vet@example.com', 'data:text/html,hello', '//evil.host/x'])
+  ('rejects adversarial policy phrase %s', phrase => {
+    const value = response(); value.briefing_summary = phrase;
+    expectRejection(value, 'policy', 'POLICY_BOUNDARY');
+  });
+
+  test.each(['Tank 7 shows an ambient deviation.', 'Missing humidity data: no reference probe.', 'This is not veterinary advice.'])
+  ('accepts safe prose: %s', text => {
+    const value = response(); value.briefing_summary = text;
+    expect(validateFleetBriefingResponse(value, ids, { ...options, knownDisplayNames: new Set(['Tank 7']) }).briefing_summary).toBe(text);
+  });
+
+  test('requires category-specific evidence and correspondence for each scope', () => {
+    const projected = buildFleetBriefingProjection({ snapshot: { items: [
+      { terrarium_id: 'terra-a' }, { terrarium_id: 'terra-b' }
+    ], enclosures: [{ id: 'terra-a' }, { id: 'terra-b', checks: { humidity: { status: 'insufficient_coverage' } } }],
+    reviewed_items: [] }, referenceContext: { zone_id: 'room-ref', status: 'available' } });
+    const entries = [...projected.evidenceMap.values()];
+    const id = (section, scope) => entries.find(entry => entry.section === section && entry.scope_id === scope).id;
+    const a = id('active_items', 'terra-a'), b = id('active_items', 'terra-b');
+    const room = id('reference_context', 'room-ref'), gap = id('coverage_limitations', 'terra-b');
+    const valid = new Set(projected.evidenceMap.keys());
+    const check = (category, evidence_ids, scope_ids) => {
+      const value = response();
+      Object.assign(value.cross_enclosure_patterns[0], { category, evidence_ids, scope_ids, detail: 'Evidence is noted.' });
+      value.approved_source_views = [];
+      return () => validateFleetBriefingResponse(value, valid, { evidenceMap: projected.evidenceMap, validScopeIdsSet: projected.validScopeIds });
+    };
+    for (const [category, evidence, scopes] of [
+      ['room_correlated', [a, room], ['terra-a', 'room-ref']],
+      ['multi_enclosure_shared', [a, b], ['terra-a', 'terra-b']],
+      ['enclosure_isolated', [a], ['terra-a']],
+      ['coverage_gap', [gap], ['terra-b']]
+    ]) expect(check(category, evidence, scopes)()).toBeDefined();
+    for (const [category, evidence, scopes] of [
+      ['room_correlated', [a], ['terra-a']], ['room_correlated', [a, room], ['terra-a']],
+      ['room_correlated', [a, room], ['room-ref']], ['multi_enclosure_shared', [a], ['terra-a']],
+      ['enclosure_isolated', [a, b], ['terra-a']], ['enclosure_isolated', [a, room], ['terra-a']],
+      ['coverage_gap', [a], ['terra-a']], ['coverage_gap', [gap], ['terra-a']]
+    ]) expect(check(category, evidence, scopes)).toThrow(expect.objectContaining({ rejection: { stage: 'citation', reason: 'UNKNOWN_CITATION' } }));
   });
 });

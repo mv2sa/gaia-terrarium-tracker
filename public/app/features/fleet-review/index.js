@@ -4,23 +4,13 @@ import {
   closeFleetBriefing,
   createBriefingState,
   handleBriefingClick,
-  renderFleetBriefing
+  renderFleetBriefing,
+  workspaceIdentity
 } from './briefing.js';
 
 const bindings = new WeakMap();
 const OVERVIEW_REFRESH_MS = 60000;
 const BUZZ_SYNC_MIN_GAP_MS = 5000;
-
-function workspaceIdentity(ctx) {
-  return JSON.stringify([
-    Boolean(ctx?.state?.demoModeActive),
-    ctx?.state?.demoTerrariumId || '',
-    Boolean(ctx?.state?.auth?.enabled),
-    Boolean(ctx?.state?.auth?.authenticated),
-    ctx?.state?.auth?.role || '',
-    ctx?.state?.auth?.userId || ''
-  ]);
-}
 
 function isCurrent(model, snapEpoch, snapIdentity) {
   return !model.disposed
@@ -203,7 +193,6 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
     model.snapshotWorkspace = snapIdentity;
     model.error = '';
     model.lastFetchedAt = Date.now();
-    closeFleetBriefing(model, { render: false });
     return payload;
   } catch (err) {
     if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial || err?.name === 'AbortError') {
@@ -282,7 +271,6 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
         model.snapshotWorkspace = snapIdentity;
         model.error = '';
         model.lastFetchedAt = Date.now();
-        closeFleetBriefing(model, { render: false });
       } else {
         shouldRefresh = true;
       }
@@ -532,6 +520,18 @@ export function invalidateFleetReview(ctx) {
   renderFleetBriefing(model);
 }
 
+export function closeFleetBriefingForTabExit(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  closeFleetBriefing(model, { render: true });
+}
+
+export function invalidateFleetBriefing(ctx, options = {}) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  closeFleetBriefing(model, { keepalive: Boolean(options?.keepalive), render: true });
+}
+
 export function syncFleetBriefingAdmission(ctx) {
   const model = bindings.get(ctx);
   if (!model) return;
@@ -570,7 +570,8 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     lastBuzzOverviewHidden: Boolean(buzzOverview?.hidden),
     observer: null,
     tabObserver: null,
-    briefing: createBriefingState()
+    briefing: createBriefingState(ctx),
+    onQueueStaleRefresh: () => { void fetchSnapshot(model, { keepFeedback: true }); }
   };
   bindings.set(ctx, model);
 

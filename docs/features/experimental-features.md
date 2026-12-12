@@ -119,8 +119,13 @@ enablement, validation and consent. For interactive review and care surfaces, th
 experimental switch controls UI visibility and passive status reads. For the new scheduled weekly
 AI enrichment capability ([weekly reports](weekly-reports.md#optional-weekly-ai-synthesis-ka-03)),
 `keeper_ai` also acts as a narrow server-side admission gate on opting in, background dispatch, and
-manual retry. Saved manual care text, accepted research attribution, saved on-demand AI reviews,
-and saved weekly AI syntheses remain readable while Off or after provider key deletion.
+manual retry. For optional AI fleet briefings
+([fleet review](keeper-ai-fleet-review.md#optional-ai-fleet-briefing-ka-04-pr-4b)), `keeper_ai`
+also acts as a narrow fail-closed server-side admission gate; an already-dispatched authorized
+briefing may settle and already-displayed briefings and cached evidence remain readable, while new
+sends and uncached evidence fetches are blocked. Saved manual care text, accepted research
+attribution, saved on-demand AI reviews, and saved weekly AI syntheses remain readable while Off or
+after provider key deletion.
 
 ## Verification
 
