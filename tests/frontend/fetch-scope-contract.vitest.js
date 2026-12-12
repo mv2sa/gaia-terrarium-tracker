@@ -105,6 +105,16 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/fleet-review/review', options);
   });
 
+  it('keeps every fleet briefing operation installation-wide with a selected enclosure', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+    for (const action of ['prepare', 'generate', 'evidence', 'close']) {
+      const url = `/api/keeper-ai/fleet-briefing/${action}`;
+      await window.fetch(url, options);
+      expect(fetchMock).toHaveBeenLastCalledWith(url, options);
+    }
+  });
+
   it('does not scope demo API URLs', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 

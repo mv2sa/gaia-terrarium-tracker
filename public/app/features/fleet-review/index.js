@@ -1,4 +1,11 @@
 import { renderFleetReviewQueue, renderOverviewCue } from './render.js';
+import {
+  bindFleetBriefing,
+  closeFleetBriefing,
+  createBriefingState,
+  handleBriefingClick,
+  renderFleetBriefing
+} from './briefing.js';
 
 const bindings = new WeakMap();
 const OVERVIEW_REFRESH_MS = 60000;
@@ -196,6 +203,7 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
     model.snapshotWorkspace = snapIdentity;
     model.error = '';
     model.lastFetchedAt = Date.now();
+    closeFleetBriefing(model, { render: false });
     return payload;
   } catch (err) {
     if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial || err?.name === 'AbortError') {
@@ -208,6 +216,7 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
       if (model.controller === controller) model.controller = null;
       model.loading = false;
       renderFleetReviewQueue(model);
+      renderFleetBriefing(model);
     } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
       if (serial === model.serial) {
         if (model.controller === controller) model.controller = null;
@@ -215,8 +224,10 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
         if (!model.postController) model.busy = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -271,6 +282,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
         model.snapshotWorkspace = snapIdentity;
         model.error = '';
         model.lastFetchedAt = Date.now();
+        closeFleetBriefing(model, { render: false });
       } else {
         shouldRefresh = true;
       }
@@ -284,6 +296,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
       renderFleetReviewQueue(model);
+      renderFleetBriefing(model);
     } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
       if (model.postController === postController) {
         model.postController = null;
@@ -291,8 +304,10 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
         if (!model.controller) model.loading = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -420,6 +435,8 @@ async function openQueueFromOverview(model) {
 }
 
 function handleDocumentClick(model, event) {
+  if (handleBriefingClick(model, event)) return;
+
   const openCue = event.target?.closest?.('[data-fleet-review-open]');
   if (openCue && !openCue.disabled) {
     void openQueueFromOverview(model);
@@ -510,7 +527,15 @@ export function invalidateFleetReview(ctx) {
   model.error = '';
   model.feedback = '';
   model.feedbackTone = '';
+  closeFleetBriefing(model, { render: false });
   renderFleetReviewQueue(model);
+  renderFleetBriefing(model);
+}
+
+export function syncFleetBriefingAdmission(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  renderFleetBriefing(model);
 }
 
 export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
@@ -544,7 +569,8 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     lastFetchedAt: 0,
     lastBuzzOverviewHidden: Boolean(buzzOverview?.hidden),
     observer: null,
-    tabObserver: null
+    tabObserver: null,
+    briefing: createBriefingState()
   };
   bindings.set(ctx, model);
 
@@ -558,6 +584,7 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
       scheduleOverviewRefresh(model);
     }
   }, eventOptions);
+  bindFleetBriefing(model, { signal });
 
   const Observer = win?.MutationObserver || globalThis.MutationObserver;
   if (buzzOverview && typeof Observer === 'function') {
@@ -600,8 +627,10 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     model.observer = null;
     model.tabObserver?.disconnect();
     model.tabObserver = null;
+    closeFleetBriefing(model, { keepalive: true, render: false });
     bindings.delete(ctx);
   }, { once: true });
 
   renderFleetReviewQueue(model);
+  renderFleetBriefing(model);
 }

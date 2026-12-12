@@ -69,3 +69,22 @@ Restored installations are read-only and use retained historical evidence, inclu
 enclosures, without checking current camera or live sensor freshness. Review findings depend on available measurements and configured targets. A designated
 probe does not measure the animal, and historical schedule assumptions may differ from actual
 operation.
+
+## Optional AI fleet briefing (KA-04 PR 4B)
+
+A Keeper explicitly triggers preparation and reviews the manifest before consenting to send a
+briefing to the selected provider. `fleet-briefing-projection-v1` limits the prompt to 32 KiB and
+supplies typed `F-*` evidence, including available Room Reference 24h context. Keeper notes, care
+sheets, raw logs, history, paths and credentials are excluded.
+
+`fleet-briefing-response-v1` has five parts: briefing summary, cross-enclosure patterns, missing or
+limited evidence, manual checks, and approved source views. Invalid responses are rejected with a
+closed rejection category. URLs, prescriptions and queue mutations are not allowed.
+
+The briefing is strictly read-only and held in ephemeral memory, bound to the account and workspace,
+with a 30-minute idle and two-hour hard TTL. It is excluded from backups. Its install-wide routes
+require Local Auth and an active Keeper or Owner, deny Demo, and are gated by the experimental
+`keeper_ai` flag.
+
+**Safety:** This briefing is a review aid, not veterinary advice or a welfare assessment. Inspect
+the underlying evidence and consult a qualified veterinarian for health or behavior concerns.

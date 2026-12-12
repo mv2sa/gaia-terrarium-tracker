@@ -87,7 +87,8 @@ import {
   refreshFleetReview as refreshFleetReviewFeature,
   syncFleetReviewOverviewCue as syncFleetReviewOverviewCueFeature,
   stopFleetReviewOverviewPoll as stopFleetReviewOverviewPollFeature,
-  invalidateFleetReview as invalidateFleetReviewFeature
+  invalidateFleetReview as invalidateFleetReviewFeature,
+  syncFleetBriefingAdmission
 } from './app/features/fleet-review/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
 import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
@@ -699,6 +700,7 @@ Object.assign(appContext.actions, {
       syncKeeperReviewAdmission(appContext);
       keeperWeeklyPanel.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
+      syncFleetBriefingAdmission(appContext);
       refreshKeeperCare(appContext);
       if (!enabled) {
         keeperWeeklyBadges.clearBadges();
@@ -840,7 +842,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',
       isAuthenticated: () => canUseKeeperProvider(appState.auth),
       isDemo: () => appState.demoModeActive, getContextKey: () => getKeeperReportContext().epoch + '|' + appState.demoModeActive,
-      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); void enterKeeperCare(ctx); },
+      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); syncFleetBriefingAdmission(ctx); void enterKeeperCare(ctx); },
       showConfirmDialog: (...args) => showConfirmDialog(...args), showToast }, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus
