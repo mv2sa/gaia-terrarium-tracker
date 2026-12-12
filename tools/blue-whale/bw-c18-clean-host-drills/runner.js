@@ -59,7 +59,12 @@ async function bootGaiaServer(env) {
   const port = await unusedPort();
   const fullEnv = { ...env, PORT: String(port) };
   const started = await launchServer(fullEnv);
-  assertLoopbackOnly(started.child, port);
+  try {
+    assertLoopbackOnly(started.child, port);
+  } catch (err) {
+    await stopServer(started.child).catch(() => {});
+    throw err;
+  }
   return {
     child: started.child,
     port,

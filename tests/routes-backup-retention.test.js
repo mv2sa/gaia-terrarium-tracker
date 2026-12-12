@@ -1,0 +1,310 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const express = require('express');
+const request = require('supertest');
+const { createBackupRetentionService } = require('../lib/services/backup-retention');
+const { createBackupRetentionRouter, errorCode, statusFor, sendFailure } = require('../routes/backup-retention');
+const { decideApplicationAccess } = require('../lib/application-authorization');
+const { createAuthorizationGate } = require('../lib/middleware/authorization-gate');
+
+const URL = '/api/backup/retention/preview';
+const BODY = { policy: { keep_last: 1 } };
+const OWNER = { id: 'owner', role: 'owner' };
+const ACTOR = { userId: 'owner', sessionId: 'session', authorityRevision: 1 };
+const NOW = Date.parse('2026-01-01T00:00:00.000Z');
+const DESTINATIONS = [{ id: 'dest-a', state: 'available' }, { id: 'dest-b', state: 'available' }];
+const snapshot = destinations => ({ enabled: true, state: 'available', destinations });
+const archive = ({ destination }) => ({ category: 'application_archives', scope_id: `dest:${destination.id}`,
+  destination_id: destination.id, status: 'empty', points: [], unverified_entries: [] });
+const camera = () => ({ category: 'raw_camera_media', scope_id: 'camera:default', status: 'empty',
+  points: [], unverified_entries: [] });
+function deps(extra = {}) {
+  return { getOwner: req => req.user?.role === 'owner' && !req.user.disabled ? ACTOR : null,
+    isOwnerLive: actor => actor.userId === 'owner',
+    now: () => NOW,
+    inspectActiveRestoreAnchorsFn: () => ({}), inspectScheduleAndDeliveryAnchorsFn: () => ({}),
+    destinationConfig: { snapshot: () => snapshot(DESTINATIONS) },
+    inspectArchiveDestinationFn: archive, inspectRawCameraDestFn: camera, ...extra };
+}
+function appFor(service, options) {
+  const app = express();
+  app.use(express.json());
+  if (options) {
+    app.use((req, _res, next) => { req.auth = { user: options.user }; next(); });
+    app.use(createAuthorizationGate({ localAuthEnabled: () => options.localAuthEnabled,
+      isDemoScope: () => options.isDemoScope }));
+  }
+  app.use(createBackupRetentionRouter({ service }));
+  return app;
+}
+
+describe('retention service', () => {
+  test('requires both owner authority dependencies', () => {
+    expect(() => createBackupRetentionService()).toThrow(TypeError);
+    expect(() => createBackupRetentionService({ getOwner: () => OWNER })).toThrow(TypeError);
+    expect(() => createBackupRetentionService({ isOwnerLive: () => true })).toThrow(TypeError);
+  });
+  test.each([() => NaN, () => -1, () => { throw new Error('clock'); }])('invalid clocks fail closed', now => {
+    expect(() => createBackupRetentionService(deps({ now })).previewDirect(BODY))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE', status: 503 }));
+  });
+  test.each([
+    [{}, {}], [{ user: { ...OWNER, disabled: true } }, {}], [{ user: { id: 'k', role: 'keeper' } }, {}],
+    [{ user: OWNER }, { getOwner: () => { throw new Error('private'); } }],
+    [{ user: OWNER }, { isOwnerLive: () => { throw new Error('private'); } }]
+  ])('rejects missing, inactive, keeper or failing authority', async (req, overrides) => {
+    await expect(createBackupRetentionService(deps(overrides)).preview(req, BODY))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+  });
+  test('rechecks owner after inventory before returning', async () => {
+    const isOwnerLive = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+    await expect(createBackupRetentionService(deps({ isOwnerLive })).preview({ user: OWNER }, BODY))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+    expect(isOwnerLive).toHaveBeenCalledTimes(2);
+  });
+  test('single flight rejects concurrent owner but checks unauthorized callers first, and releases after completion', async () => {
+    const service = createBackupRetentionService(deps());
+    const first = service.preview({ user: OWNER }, BODY);
+    await expect(service.preview({ user: OWNER }, BODY))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE', status: 503 });
+    await expect(service.preview({}, BODY))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+    await expect(first).resolves.toMatchObject({ read_only: true });
+    await expect(service.preview({ user: OWNER }, BODY)).resolves.toMatchObject({ read_only: true });
+  });
+  test.each(['userId', 'sessionId', 'authorityRevision'])('rejects changed post-preview actor %s', async field => {
+    const changed = { ...ACTOR, [field]: field === 'authorityRevision' ? 2 : 'different' };
+    const getOwner = jest.fn().mockReturnValueOnce(ACTOR).mockReturnValueOnce(changed);
+    const isOwnerLive = jest.fn(() => true);
+    const service = createBackupRetentionService(deps({ getOwner, isOwnerLive }));
+    await expect(service.preview({ user: OWNER }, BODY))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+    expect(isOwnerLive).toHaveBeenCalledWith(ACTOR);
+    expect(isOwnerLive).toHaveBeenCalledWith(changed);
+  });
+  test('rejects when the original actor is revoked despite a live replacement and releases on error', async () => {
+    const getOwner = jest.fn().mockReturnValue({ ...ACTOR });
+    const isOwnerLive = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    const service = createBackupRetentionService(deps({ getOwner, isOwnerLive }));
+    await expect(service.preview({ user: OWNER }, BODY)).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED' });
+    await expect(service.preview({ user: OWNER }, BODY)).resolves.toMatchObject({ read_only: true });
+  });
+  test('releases the single flight guard after preview validation throws', async () => {
+    const service = createBackupRetentionService(deps());
+    await expect(service.preview({ user: OWNER }, {})).rejects.toMatchObject({ code: 'BACKUP_RETENTION_INVALID_POLICY' });
+    await expect(service.preview({ user: OWNER }, BODY)).resolves.toMatchObject({ read_only: true });
+  });
+  test.each([undefined, { enabled: false }, { enabled: true, state: 'available', destinations: [] }])(
+    'absent or disabled destinations are not configured', value => {
+      const service = createBackupRetentionService(deps({ destinationConfig: { snapshot: () => value } }));
+      expect(service.previewDirect({ ...BODY, categories: ['application_archives'] }).scopes[0].status).toBe('not_configured');
+    });
+  test.each([
+    () => ({ state: 'invalid-configuration' }), () => { throw new Error('path'); },
+    () => ({ enabled: true, state: 'unavailable' }), () => ({ enabled: true, state: 'available' })
+  ])('invalid destination configuration fails closed', getSnapshot => {
+    const result = createBackupRetentionService(deps({ destinationConfig: { snapshot: getSnapshot } }))
+      .previewDirect({ ...BODY, categories: ['application_archives'] });
+    expect(result.scopes[0].fail_closed_reason).toBe('destination_config_invalid');
+    expect(result.totals.candidate_points).toBe(0);
+  });
+  test('scheduled latest belongs only to its destination and selection fails closed for unknown destinations', () => {
+    const inspect = jest.fn(archive);
+    const service = createBackupRetentionService(deps({ inspectArchiveDestinationFn: inspect,
+      inspectScheduleAndDeliveryAnchorsFn: () => ({ latestScheduledDestinationId: 'dest-a', latestScheduledAttemptId: 'attempt' }) }));
+    service.previewDirect({ ...BODY, categories: ['application_archives'] });
+    expect(inspect.mock.calls.map(([arg]) => [arg.destination.id, arg.latestScheduledAttemptId]))
+      .toEqual([['dest-a', 'attempt'], ['dest-b', null]]);
+    const selected = service.previewDirect({ ...BODY, categories: ['application_archives'], destination_ids: ['dest-b', 'unknown'] });
+    expect(selected.scopes.map(scope => [scope.destination_id, scope.status]))
+      .toEqual([['dest-b', 'empty'], ['unknown', 'destination_unavailable']]);
+    const unavailable = createBackupRetentionService(deps({ destinationConfig: { snapshot: () =>
+      snapshot([{ id: 'dest-a', state: 'unavailable' }]) } })).previewDirect(BODY);
+    expect(unavailable.scopes[0].fail_closed_reason).toBe('destination_unavailable');
+  });
+  test.each([
+    [{ appFailClosedReason: 'active_restore_state_unreadable' }, {}, 'active_restore_state_unreadable'],
+    [{}, { destinationJournalUnavailable: true }, 'journal_unavailable'],
+    [{}, { scheduleUnavailable: true, latestScheduledDestinationId: 'dest-a' }, 'schedule_journal_unavailable']
+  ])('overlays archive failures without erasing pre-existing corruption', (restore, journal, reason) => {
+    const inspect = jest.fn(({ destination }) => ({ ...archive({ destination }),
+      ...(destination.id === 'dest-b' ? { status: 'pins_unreadable', fail_closed_reason: 'pins_unreadable' } : {}) }));
+    const result = createBackupRetentionService(deps({ inspectArchiveDestinationFn: inspect,
+      inspectActiveRestoreAnchorsFn: () => restore, inspectScheduleAndDeliveryAnchorsFn: () => journal })).previewDirect(BODY);
+    expect(result.scopes[0].fail_closed_reason).toBe(reason);
+    expect(result.scopes[1].fail_closed_reason).toBe('pins_unreadable');
+    expect(result.totals.candidate_points).toBe(0);
+  });
+  test('schedule overlay blocks all archives and configured camera only', () => {
+    const extra = { inspectScheduleAndDeliveryAnchorsFn: () => ({ scheduleUnavailable: true,
+      latestScheduledDestinationId: 'dest-a' }) };
+    const result = createBackupRetentionService(deps(extra)).previewDirect(BODY);
+    expect(result.scopes.map(s => s.fail_closed_reason)).toEqual([
+      'schedule_journal_unavailable', 'schedule_journal_unavailable', 'schedule_journal_unavailable']);
+    const notConfigured = createBackupRetentionService(deps({ ...extra, inspectRawCameraDestFn: () =>
+      ({ ...camera(), status: 'not_configured' }) })).previewDirect(BODY);
+    expect(notConfigured.scopes[2].status).toBe('not_configured');
+  });
+  test('unresolved active schedule blocks archives and configured camera', () => {
+    const service = createBackupRetentionService(deps({ inspectScheduleAndDeliveryAnchorsFn: () =>
+      ({ scheduleActiveRunUnresolved: true, latestScheduledDestinationId: 'dest-a' }) }));
+    const result = service.previewDirect(BODY);
+    expect(result.scopes.map(scope => scope.fail_closed_reason)).toEqual([
+      'active_scheduled_run_in_progress', 'active_scheduled_run_in_progress', 'active_scheduled_run_in_progress']);
+    expect(result.totals.candidate_points).toBe(0);
+  });
+  test('preserves corrupt inventory entries instead of masking them with schedule failure', () => {
+    const entry = { leaf: 'orphan.zip', reason: 'unexpected_entry' };
+    const service = createBackupRetentionService(deps({
+      inspectArchiveDestinationFn: input => ({ ...archive(input), unverified_entries: [entry] }),
+      inspectRawCameraDestFn: () => ({ ...camera(), unverified_entries: [entry] }),
+      inspectScheduleAndDeliveryAnchorsFn: () => ({ scheduleUnavailable: true })
+    }));
+    const result = service.previewDirect(BODY);
+    expect(result.scopes.map(scope => scope.fail_closed_reason)).toEqual([
+      'corrupt_inventory', 'corrupt_inventory', 'corrupt_inventory']);
+    expect(result.scopes.map(scope => scope.unverified_entries)).toEqual([[entry], [entry], [entry]]);
+  });
+  test.each([() => 'invalid_configuration', () => { throw new Error('private'); }])(
+    'invalid or unreadable camera config fails closed instead of not configured', getCameraConfigState => {
+      const inspectCamera = jest.fn(() => ({ ...camera(), status: 'not_configured' }));
+      const result = createBackupRetentionService(deps({ getCameraConfigState, inspectRawCameraDestFn: inspectCamera }))
+        .previewDirect({ ...BODY, categories: ['raw_camera_media'] });
+      expect(result.scopes[0].fail_closed_reason).toBe('camera_config_invalid');
+      expect(result.totals.candidate_points).toBe(0);
+      expect(inspectCamera).not.toHaveBeenCalled();
+    });
+  test.each([() => { throw new Error('private'); }, () => 'not-an-array'])(
+    'scratch resolution failure blocks camera but not archive-only previews', cameraScratchDirs => {
+      const service = createBackupRetentionService(deps({ cameraScratchDirs }));
+      const cameraResult = service.previewDirect({ ...BODY, categories: ['raw_camera_media'] });
+      expect(cameraResult.scopes[0]).toMatchObject({ fail_closed_reason: 'active_restore_state_unreadable',
+        restore_anchors_inspected: false });
+      const archiveResult = service.previewDirect({ ...BODY, categories: ['application_archives'] });
+      expect(archiveResult.scopes.map(scope => scope.fail_closed_reason)).toEqual([null, null]);
+    });
+  test('null scratch dirs resolve to an empty list', () => {
+    const inspect = jest.fn(() => ({}));
+    const result = createBackupRetentionService(deps({ cameraScratchDirs: null, inspectActiveRestoreAnchorsFn: inspect }))
+      .previewDirect({ ...BODY, categories: ['raw_camera_media'] });
+    expect(inspect).toHaveBeenCalledWith(expect.objectContaining({ cameraScratchDirs: [] }));
+    expect(result.scopes[0]).toMatchObject({ fail_closed_reason: null, restore_anchors_inspected: false });
+  });
+  test('camera getter errors fail closed and scratch dirs are resolved in both forms', () => {
+    const inspect = jest.fn(() => ({}));
+    const service = createBackupRetentionService(deps({ getCameraDestRoot: () => { throw new Error('secret'); },
+      cameraScratchDirs: () => ['/scratch'], inspectActiveRestoreAnchorsFn: inspect }));
+    expect(service.previewDirect({ ...BODY, categories: ['raw_camera_media'] }).scopes[0].fail_closed_reason)
+      .toBe('inventory_unreadable');
+    expect(inspect).toHaveBeenCalledWith(expect.objectContaining({ cameraScratchDirs: ['/scratch'] }));
+    createBackupRetentionService(deps({ cameraScratchDirs: ['/other'], inspectActiveRestoreAnchorsFn: inspect }))
+      .previewDirect(BODY);
+    expect(inspect).toHaveBeenLastCalledWith(expect.objectContaining({ cameraScratchDirs: ['/other'] }));
+  });
+  test.each([
+    [['application_archives'], ['application_archives', 'application_archives']],
+    [['raw_camera_media'], ['raw_camera_media']],
+    [['application_archives', 'raw_camera_media'], ['application_archives', 'application_archives', 'raw_camera_media']]
+  ])('filters categories', (categories, expected) => {
+    expect(createBackupRetentionService(deps()).previewDirect({ ...BODY, categories }).scopes.map(s => s.category)).toEqual(expected);
+  });
+});
+
+describe('router and authorization', () => {
+  test('factory validates service and can construct one from dependencies', () => {
+    expect(() => createBackupRetentionRouter()).toThrow(TypeError);
+    expect(() => createBackupRetentionRouter({ serviceDeps: deps() })).not.toThrow();
+  });
+  test('successful preview returns structured JSON and private no-store', async () => {
+    const res = await request(appFor({ preview: async (_req, body) => ({ read_only: true, body }) })).post(URL).send(BODY);
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.body).toEqual({ read_only: true, body: BODY });
+  });
+  test.each([
+    ['BACKUP_RETENTION_AUTHORITY_REQUIRED', 403, 'Owner authorization is required.'],
+    ['BACKUP_RETENTION_INVALID_POLICY', 400, 'The retention policy is invalid.'],
+    ['BACKUP_RETENTION_INVALID_INPUT', 400, 'The retention preview request is invalid.'],
+    ['BACKUP_RETENTION_PREVIEW_UNAVAILABLE', 503, 'The retention preview is unavailable.'],
+    ['PRIVATE_PATH', 503, 'The retention preview is unavailable.']
+  ])('maps %s to fixed safe response', async (code, status, copy) => {
+    const res = await request(appFor({ preview: async () => { throw Object.assign(new Error('/private/path'), { code }); } }))
+      .post(URL).send(BODY);
+    expect(res.status).toBe(status);
+    expect(res.body).toEqual({ code: status === 503 ? 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE' : code, error: copy });
+    expect(JSON.stringify(res.body)).not.toContain('/private/path');
+    expect(statusFor(code)).toBe(status);
+  });
+  test('error classification rejects accessors, inherited, non-string and non-object codes', () => {
+    expect(errorCode(null)).toBe('');
+    expect(errorCode('private')).toBe('');
+    expect(errorCode({ code: 42 })).toBe('');
+    expect(errorCode(Object.create({ code: 'BACKUP_RETENTION_INVALID_INPUT' }))).toBe('');
+    expect(errorCode(Object.defineProperty({}, 'code', { get() { throw new Error('secret'); } }))).toBe('');
+    const destroy = jest.fn();
+    expect(sendFailure({ headersSent: true, destroy }, null)).toBeUndefined();
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(sendFailure({ headersSent: true }, null)).toBeUndefined();
+  });
+  test.each([
+    [OWNER, true, false, 200], [{ id: 'keeper', role: 'keeper' }, true, false, 403],
+    [OWNER, true, true, 403], [null, true, false, 403], [OWNER, false, false, 403],
+    [{ ...OWNER, disabled: true }, true, false, 403], [{ ...OWNER, id: ' ' }, true, false, 403]
+  ])('gate and direct authorization agree', async (user, localAuthEnabled, isDemoScope, status) => {
+    const decision = decideApplicationAccess({ method: 'POST', path: URL, user, localAuthEnabled, isDemoScope });
+    expect(decision.allowed).toBe(status === 200);
+    const res = await request(appFor({ preview: async () => ({ read_only: true }) },
+      { user, localAuthEnabled, isDemoScope })).post(URL).send(BODY);
+    expect(res.status).toBe(status);
+    expect(res.headers['cache-control']).toBe(status === 200 ? 'private, no-store' : 'no-store');
+    expect(res.body).toEqual(status === 200 ? { read_only: true } : { error: 'Forbidden', code: 'FORBIDDEN' });
+  });
+  test('real inventory is read-only, deterministic and does not disclose filesystem paths', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-http-'));
+    try {
+      const archiveRoot = path.join(root, 'archive'), cameraRoot = path.join(root, 'camera');
+      fs.mkdirSync(archiveRoot, { mode: 0o700 }); fs.mkdirSync(cameraRoot, { mode: 0o700 });
+      const id = '00000000-0000-4000-8000-000000000001';
+      fs.writeFileSync(path.join(archiveRoot, `backup-delivery-${id}.zip`), 'x', { mode: 0o600 });
+      fs.writeFileSync(path.join(archiveRoot, `backup-delivery-${id}.receipt.json`), JSON.stringify({
+        version: 1, attempt_id: id, destination: { id: 'dest-a' }, source: { sha256: 'a'.repeat(64), bytes: 1, archive_version: 2 },
+        verification: { outcome: 'verified', verified_at: '2025-01-01T00:00:00.000Z' }
+      }), { mode: 0o600 });
+      const cameraIds = ['1'.repeat(32), '2'.repeat(32)];
+      cameraIds.forEach((cameraId, index) => {
+        const point = path.join(cameraRoot, `point-${cameraId}`);
+        fs.mkdirSync(point, { mode: 0o700 });
+        const manifest = JSON.stringify({ run_id: cameraId });
+        fs.writeFileSync(path.join(point, 'expected.json'), manifest, { mode: 0o600 });
+        const frame = path.join(point, 'frame.jpg');
+        if (index === 0) fs.writeFileSync(frame, 'frame', { mode: 0o600 });
+        else fs.linkSync(path.join(cameraRoot, `point-${cameraIds[0]}`, 'frame.jpg'), frame);
+        fs.writeFileSync(path.join(cameraRoot, `receipt-${cameraId}.json`), JSON.stringify({
+          run_id: cameraId, status: 'VERIFIED_AS_FOUND',
+          manifest_sha256: crypto.createHash('sha256').update(manifest).digest('hex'),
+          inventory_ns: 1735689600000000000, published_ns: 1735689600000000000,
+          published_seq: index + 1, files: 1, bytes: 5
+        }), { mode: 0o600 });
+      });
+      const service = createBackupRetentionService(deps({ getOwner: req => req.auth.user ? ACTOR : null,
+        restoreStagingDir: root, cameraScratchDirs: [root],
+        destinationConfig: { snapshot: () => snapshot([{ id: 'dest-a', state: 'available', root: archiveRoot }]),
+          openDestination: () => { const fd = fs.openSync(archiveRoot, 'r'); return { fd, close: () => fs.closeSync(fd) }; } },
+        inspectArchiveDestinationFn: undefined, inspectRawCameraDestFn: undefined, getCameraDestRoot: () => cameraRoot }));
+      const client = request(appFor(service, { user: OWNER, localAuthEnabled: true, isDemoScope: false }));
+      const first = await client.post(URL).send(BODY), second = await client.post(URL).send(BODY);
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({ read_only: true, apply_supported: false, automatic_deletion_enabled: false });
+      expect(first.body.preview_digest).toBe(second.body.preview_digest);
+      expect(JSON.stringify(first.body)).not.toContain(root);
+      expect(first.body.totals.verified_points).toBe(3);
+      expect(first.body.scopes.map(scope => [scope.restore_anchors_inspected, scope.verification_mode]))
+        .toEqual([[true, 'receipt_metadata_only'], [true, 'receipt_metadata_only']]);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+});
