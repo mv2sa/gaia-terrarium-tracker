@@ -1,0 +1,54 @@
+# Fleet review: KA-04 PR 4A
+
+Fleet review is a deterministic review queue, not veterinary advice or an animal welfare assessment.
+It does not change equipment, targets, or care. Review the underlying evidence and consult a qualified
+veterinarian for animal health or behavior concerns.
+
+## Sources and biological context
+
+Buzz owns monitoring incidents, their mutes and reviews. Fleet review projects active, unmuted Buzz
+episodes without duplicating source faults that Buzz covers. KA-04 owns telemetry and camera
+freshness checks and retrospective climate triage; review Buzz items using the Buzz endpoint.
+Camera file modification time describes current storage, not camera health or animal visibility.
+
+The baseline `baskingProbes` field is an optional array of at most 16 distinct
+`{ "terrarium": "id", "label": "recorded label" }` pairs. Each terrarium must match the
+baseline's enclosure and labels must be nonempty, at most 200 characters, and free of control
+characters. Probes identify measurement locations, not animal body temperature or welfare.
+Reference, ambiguous, and incompatible probes cannot establish basking evidence. Ambient cohorts
+exclude designated basking probes. An unavailable selection remains unavailable.
+
+## Rolling triage
+
+`fleet-triage-v1` evaluates the preceding 24 hours using up to 24 additional hours of carry-in
+history. A phase needs at least four valid samples and 50% supported coverage. Ambient measurements
+also need at least one supported hour. Invalid, faulted, incompatible or conflicting readings and
+instrumentation gaps are excluded. The configured current schedule is applied retrospectively; it
+may not describe past equipment behavior. Basking below-target evaluation omits the first 30 minutes
+after lights on, while above-target evaluation includes that period.
+
+Ambient temperature uses a 0.5 C deadband, sustained evidence of 90 minutes and 15% of supported
+time, or an acute excursion of 3 C for 30 continuous minutes. Ambient humidity uses a 3 percentage
+point deadband, 120 minutes and 20%, or 15 percentage points for 45 continuous minutes. Basking
+temperature uses a 1 C deadband, 60 minutes and 15%, or 3 C for 30 continuous minutes. Basking
+needs at least 30 minutes of supported time, up to one hour depending on the phase length.
+Insufficient evidence is disclosed rather than treated as an all-clear.
+
+## Shared review and API
+
+Reviews are shared team state in the protected `auth/` directory, excluded from backups. An item
+returns to the active queue after recurrence, escalation, changed target, condition or probe set,
+or material worsening: at least 1 C, 5 humidity percentage points, or 20 percentage points of
+out-of-target supported time. Reviewed state is not an acknowledgment of animal health.
+
+`GET /api/fleet-review` rejects query parameters and returns a no-store snapshot. Active Keepers and
+Owners may read; installations without Local Auth receive a read-only snapshot. Demo returns
+synthetic read-only data without reading real sources. `POST /api/fleet-review/review` accepts
+exactly `issue_key` and `evidence_fingerprint`, requires an authenticated active Keeper or Owner
+session outside Demo, and compares the fingerprint against current evidence. A mismatch returns
+409. Buzz reviews use `POST /api/buzz/review`.
+
+Restored installations use historical evidence and do not check current camera or live sensor
+freshness. Review findings depend on available measurements and configured targets. A designated
+probe does not measure the animal, and historical schedule assumptions may differ from actual
+operation.

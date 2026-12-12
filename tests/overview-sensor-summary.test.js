@@ -1,6 +1,8 @@
 'use strict';
 
 const { buildOverviewSensorSummary, safeReason, safeSource, DAY_MS } = require('../lib/overview-sensor-summary');
+const { overviewSensorSelection, overviewSensorSummaryKey } = require('../lib/overview-sensor-selection');
+const { createOverviewService } = require('../lib/services/overview');
 
 const start = Date.parse('2026-10-01T00:00:00.000Z');
 const window = { start_ms: start, end_ms: start + DAY_MS, start_at: new Date(start).toISOString(),
@@ -48,6 +50,64 @@ function summarizeHistory(historyResult, labels = ['probe'], options = {}) {
 }
 
 describe('overview 24-hour saved-cohort summary', () => {
+  test('excludes basking labels from both metrics and exposes the all-basking reason', async () => {
+    const history = makeHistory([{ label: 'probe', startHour: 0, durationHours: 2, temperature: 25, humidity: 60 }]);
+    const result = await summarizeHistory({ source: 'server_sensor_authority', terrariumHistory: history }, ['probe'],
+      { baskingProbes: [{ terrarium: 'terrarium-a', label: 'probe' }] });
+    expect(result).toMatchObject({ status: 'unavailable', reason: 'selected_probe_is_basking' });
+    for (const metric of [result.metrics.temperature, result.metrics.humidity]) {
+      expect(metric.excluded[0].reason).toBe('basking_probe_excluded');
+    }
+    const unavailable = await summarizeHistory(null, ['probe'], { baskingProbes: [{ terrarium: 'terrarium-a', label: 'probe' }] });
+    expect(unavailable.reason).toBe('source_unavailable');
+  });
+
+  test('latest overview excludes configured basking probes without substitution', () => {
+    const pairs = selection(['hot', 'cool']).meanProbes;
+    const probes = ['hot', 'cool'].map((label, index) => ({ recorded_label: label, freshness: 'fresh',
+      temperature_c: 30 - index * 10, humidity_pct: 50 + index * 10 }));
+    const sensors = { status: 'available', probes };
+    const basking = [pairs[0]];
+    const named = selectedProbe => ({ overviewSensor: { mode: 'named', selectedProbe } });
+    expect(overviewSensorSelection(named(pairs[0]), sensors, 'terrarium-a', basking))
+      .toMatchObject({ status: 'unavailable', probe: null, reason: 'selected_probe_is_basking', error: { code: 'OVERVIEW_PROBE_BASKING' } });
+    expect(overviewSensorSelection(named(null), sensors, 'terrarium-a', basking).probe).toEqual(probes[1]);
+    expect(overviewSensorSelection(named(null), { ...sensors, probes: [probes[0]] }, 'terrarium-a', basking))
+      .toMatchObject({ status: 'unavailable', probe: null, reason: 'selected_probe_is_basking' });
+    const mean = overviewSensorSelection({ overviewSensor: selection(['hot', 'cool']) }, sensors, 'terrarium-a', basking);
+    expect(mean.mean).toMatchObject({ temperature_c: 20, humidity_pct: 60,
+      excluded: [{ ...pairs[0], metric: 'temperature', reason: 'basking_probe_excluded' },
+        { ...pairs[0], metric: 'humidity', reason: 'basking_probe_excluded' }] });
+    expect(overviewSensorSelection({ overviewSensor: selection(['hot']) }, sensors, 'terrarium-a', basking).status).toBe('unavailable');
+  });
+
+  test('service reads fresh basking configuration for cards and cache identity', async () => {
+    let basking = [];
+    const selected = selection(['probe']);
+    const history = makeHistory([{ label: 'probe', startHour: 0, durationHours: 2, temperature: 25, humidity: 60 }]);
+    const readSensorHistory = jest.fn(async () => ({ source: 'server_sensor_authority', terrariumHistory: history }));
+    const deps = { listTerrariums: () => [{ id: 'terrarium-a', name: 'A', has_sensors: true, has_camera: false, has_live_camera: false }],
+      readSensors: () => ({ contract_version: 'sensor-telemetry-v2', timestamp: window.end_at,
+        probe_series: [{ series_id: 'series-0', recorded_label: 'probe' }], readings: { 'series-0': { temp_c: 25, humidity_pct: 60 } } }),
+      readTargets: () => null, readCameras: () => ({}), resolveMedia: () => ({}),
+      readConfig: () => ({ overviewSensor: selected }), readBaskingProbes: () => basking, readSensorHistory,
+      historySource: 'server_sensor_authority', now: () => window.end_ms, timezone: 'UTC' };
+    expect(() => createOverviewService({ ...deps, readBaskingProbes: null })).toThrow(TypeError);
+    const service = createOverviewService(deps), scope = { key: 'real', generation: 1, demo: false, id: 'terrarium-a' };
+    const query = { terrarium: 'terrarium-a', selection: overviewSensorSummaryKey(selected) };
+    expect((await service.sensorSummary(scope, query)).body.metrics.temperature.value).toBe(25);
+    expect((await service.sensorSummary(scope, query)).status).toBe(200);
+    expect(readSensorHistory).toHaveBeenCalledTimes(1);
+    basking = [{ terrarium: 'terrarium-a', label: 'probe' }];
+    const fleet = await service.list(scope);
+    expect(fleet.body.items[0].sensors.overview).toMatchObject({ status: 'unavailable',
+      mean: { excluded: [{ reason: 'basking_probe_excluded' }, { reason: 'basking_probe_excluded' }] } });
+    expect((await service.sensorSummary(scope, query)).body.reason).toBe('selected_probe_is_basking');
+    expect(readSensorHistory).toHaveBeenCalledTimes(2);
+    const failed = createOverviewService({ ...deps, readBaskingProbes: () => { throw new Error('unavailable'); } });
+    expect((await failed.list(scope)).status).toBe(200);
+    expect((await failed.sensorSummary(scope, query)).status).toBe(200);
+  });
   test('equally averages probe time means, not samples or pooled supported time', async () => {
     const dto = await summarize([
       { label: 'long', startHour: 0, durationHours: 4, temperature: 20, humidity: 40 },

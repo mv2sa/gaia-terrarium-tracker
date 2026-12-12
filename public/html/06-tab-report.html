@@ -3,7 +3,10 @@
         <div class="tab-pane active" id="tab-overview">
           <header class="evidence-view-heading">
             <div><p class="evidence-eyebrow">All enclosures</p><h2 id="tab-overview-heading" tabindex="-1">Overview</h2><p>Latest sources, side by side. Open an enclosure’s history for a closer look.</p></div>
-            <button type="button" class="btn secondary" data-overview-refresh hidden>Retry</button>
+            <div class="evidence-view-actions">
+              <button type="button" id="fleet-review-overview-cue" class="btn tertiary small fleet-review-overview-cue" data-fleet-review-open hidden></button>
+              <button type="button" class="btn secondary" data-overview-refresh hidden>Retry</button>
+            </div>
           </header>
           <div id="overview-monitor-bar" class="overview-monitor-bar" hidden>
             <span class="overview-monitor-indicator" aria-hidden="true">●</span>
@@ -65,6 +68,34 @@
                 </div>
               </div>
               <article id="buzz-detail" class="glass-card buzz-panel" aria-labelledby="buzz-detail-heading"></article>
+            </div>
+          </section>
+          <section id="fleet-review-queue" class="glass-card fleet-review-queue" aria-labelledby="fleet-review-queue-heading" data-draft-policy="ignore">
+            <header class="fleet-review-header">
+              <div class="fleet-review-title-block">
+                <p class="evidence-eyebrow">All enclosures · Rolling 24h</p>
+                <div class="fleet-review-heading-row">
+                  <h3 id="fleet-review-queue-heading" tabindex="-1">Fleet review queue</h3>
+                  <div id="fleet-review-badges" class="fleet-review-badges"></div>
+                </div>
+              </div>
+              <div class="fleet-review-header-actions">
+                <button type="button" id="btn-fleet-review-refresh" class="btn secondary small" data-fleet-review-refresh>Refresh</button>
+              </div>
+            </header>
+            <p id="fleet-review-status" class="evidence-meta fleet-review-status" role="status" aria-live="polite" aria-atomic="true"></p>
+            <p id="fleet-review-feedback" class="fleet-review-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+            <div id="fleet-review-error" class="fleet-review-error" role="alert" hidden></div>
+            <div id="fleet-review-active" class="fleet-review-active"></div>
+            <div id="fleet-review-disclosures" class="fleet-review-disclosures">
+              <details id="fleet-review-reviewed-disclosure" class="fleet-review-disclosure" hidden>
+                <summary><span class="fleet-review-disclosure-summary">Reviewed items <span id="fleet-review-reviewed-count" class="fleet-review-disclosure-count"></span></span></summary>
+                <div id="fleet-review-reviewed-list" class="fleet-review-disclosure-body"></div>
+              </details>
+              <details id="fleet-review-coverage-disclosure" class="fleet-review-disclosure" hidden>
+                <summary><span class="fleet-review-disclosure-summary">Coverage &amp; disclosures</span></summary>
+                <div id="fleet-review-coverage-body" class="fleet-review-disclosure-body"></div>
+              </details>
             </div>
           </section>
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
