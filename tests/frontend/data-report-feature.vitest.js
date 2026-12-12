@@ -40,7 +40,7 @@ it.each(['http', 'network', 'body'])('restores support controls after a %s failu
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-it('has one reporting surface and preserves unrelated Settings protection/support/archive', () => {
+it('has one reporting surface and preserves unrelated Settings protection/support', () => {
   const reports = fs.readFileSync('public/html/06-tab-report.html', 'utf8');
   const settings = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
   const overlays = fs.readFileSync('public/html/15-overlays-lightbox-photo-picker.html', 'utf8');
@@ -48,7 +48,8 @@ it('has one reporting surface and preserves unrelated Settings protection/suppor
   expect(settings).not.toContain('id="data-report-section"');
   expect(settings).not.toContain('id="llm-timeframe"');
   expect(overlays).not.toContain('overview-data-report-modal');
-  for (const id of ['historical-archive-section', 'data-protection-section', 'support-diagnostics-section', 'btn-download-diagnostics']) {
+  expect(settings).not.toContain('id="historical-archive-section"');
+  for (const id of ['data-protection-section', 'support-diagnostics-section', 'btn-download-diagnostics']) {
     expect(settings).toContain(`id="${id}"`);
   }
 });

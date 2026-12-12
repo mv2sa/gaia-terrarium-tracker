@@ -463,7 +463,6 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syn
   fetchConfig({ allowCached: true, now });
   fetchData();
   if (getActiveTabId() === 'tab-overview') call('loadOnboardingChecklist');
-  call('resetArchive');
   if (getActiveTabId() === 'tab-trends') loadTrends();
   if (getActiveTabId() === 'tab-reports') call('enterReports');
   if (getActiveTabId() === 'tab-settings') {
@@ -471,7 +470,6 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syn
     loadSensorAssignment();
     call('loadOverviewReading');
     checkRenderStatus();
-    call('loadArchivePage');
     call('loadCameraLiveConfig');
     call('loadLiveMonitorModeSetting');
   }
@@ -751,7 +749,6 @@ export async function removeActiveTerrarium() {
     applyTerrariumSettings();
     fetchConfig();
     fetchData();
-    call('resetArchive');
     if (getActiveTabId() === 'tab-settings') {
       loadBaseline();
       loadSensorAssignment();

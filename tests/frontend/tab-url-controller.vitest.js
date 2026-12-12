@@ -25,7 +25,6 @@ function setupTabs() {
     actions: {
       loadOverview: vi.fn(),
       fetchData: vi.fn(),
-      loadArchivePage: vi.fn(),
       loadTrends: vi.fn(),
       loadDiagnostics: vi.fn(),
       fetchAvailableReports: vi.fn(),

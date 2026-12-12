@@ -157,7 +157,6 @@ async function handleOnboardingRestoreComplete({ result, jumpDate } = {}) {
   loadOnboardingChecklist();
   loadSensorAssignment();
   call('checkRenderStatus');
-  call('resetArchive');
   document.getElementById('tab-overview-heading')?.focus?.({ preventScroll: true });
   if (result?.restore_audit?.view_latest_data_date && jumpDate) {
     showToast(`Opened latest restored data (${jumpDate}).`, 'success');

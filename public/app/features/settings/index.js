@@ -31,7 +31,6 @@ import { initHardwareCards, bindHardwareCards } from './hardware-cards.js';
 import { setupPasskeysControls, init as initPasskeys } from './passkeys.js';
 import { setupCameraLiveControls, init as initCameraLive } from './camera-live.js';
 import { setupLiveMonitorModeControls, init as initLiveMonitorMode } from './live-monitor-mode.js';
-import { setupArchiveControls, init as initArchive } from './archive.js';
 
 export function init(ctx) {
   initState(ctx);
@@ -58,7 +57,6 @@ export function init(ctx) {
   initPasskeys(ctx);
   initCameraLive(ctx);
   initLiveMonitorMode(ctx);
-  if (typeof initArchive === 'function') initArchive(ctx);
   return ctx;
 }
 
@@ -103,7 +101,6 @@ export function bindSettingsControls(ctx, ports, { signal } = {}) {
   setupCameraLiveControls();
   setupLiveMonitorModeControls();
   setupPasskeysControls();
-  setupArchiveControls();
   setupAccountManagementControls();
 }
 
@@ -117,4 +114,3 @@ export { refreshBaskingProbesDiscovery };
 export * from './passkeys.js';
 export * from './camera-live.js';
 export * from './live-monitor-mode.js';
-export { setupArchiveControls };

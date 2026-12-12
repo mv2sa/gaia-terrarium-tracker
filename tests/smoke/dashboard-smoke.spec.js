@@ -58,7 +58,7 @@ async function browserSession(testInfo, viewport = { width: 1280, height: 900 })
     const pathname = new URL(request.url()).pathname;
     if (pathname === '/api/reports' || pathname === '/api/reports/progress') {
       reports.push({ pathname, method: request.method() });
-    } else if (/^\/api\/(?:report(?:\/|$)|generate-report|context-dump|data-report\/progress|diagnostic(?:\/|$)|oracle|vision|last-sighting|unconfirmed-sightings|catch-up|analyze|beta-privacy-consent|safety\/acceptance|trends(?:$)|care-sheet\/generate|environment-targets\/generate)/.test(pathname)) {
+    } else if (/^\/api\/(?:archive(?:\/|$)|report(?:\/|$)|generate-report|context-dump|data-report\/progress|diagnostic(?:\/|$)|oracle|vision|last-sighting|unconfirmed-sightings|catch-up|analyze|beta-privacy-consent|safety\/acceptance|trends(?:$)|care-sheet\/generate|environment-targets\/generate)/.test(pathname)) {
       retired.push(request.url());
     }
   });
@@ -94,7 +94,7 @@ test('retained critical tabs render without browser errors or provider requests'
     }
     await page.locator('#settings-subpage-chip-data-support').click();
     await expect(page.locator('#data-report-section, #btn-download-llm-context')).toHaveCount(0);
-    await expect(page.locator('#historical-archive-section')).toBeVisible();
+    await expect(page.locator('#historical-archive-section')).toHaveCount(0);
     await expect(page.locator('#support-diagnostics-section')).toBeVisible();
     await expect(page.locator('#support-diagnostics-section')).toContainText('Download a local, redacted diagnostics bundle');
     await expect(page.locator('#btn-download-diagnostics')).toHaveCount(1);

@@ -39,7 +39,6 @@ import {
 import { bindTimeline, loadTimeline } from './app/features/timeline/index.js';
 import { invalidateEvidenceViews as invalidateEvidenceViewsFeature } from './app/features/evidence/paging.js';
 import * as timelapsePlayerFeature from './app/features/core/timelapse-player.js';
-import * as archiveFeature from './app/features/settings/archive.js';
 import {
   init as initRequestContextFeature,
   captureRequestContext,
@@ -513,8 +512,6 @@ function switchTab(tabId, options) { return tabUrlController.switchTab(tabId, op
 function syncStateToUrl(date, tabId, terrariumId, options = {}) { return tabUrlController.syncStateToUrl(date, tabId, terrariumId, options); }
 function loadStateFromUrl() { return tabUrlController.loadStateFromUrl(); }
 
-function loadArchivePage() { return archiveFeature.loadArchivePage(); }
-function resetArchive() { return archiveFeature.resetArchive(); }
 
 let overviewReadingSettings;
 function loadOverviewReading(options = { discover: true }) {
@@ -529,7 +526,6 @@ uiPrimitives.init(appContext);
 tooltipFeature.init(appContext);
 tabUrlController.init(appContext);
 timelapsePlayerFeature.init(appContext);
-archiveFeature.init(appContext);
 initRequestContextFeature(appContext);
 initCaretakerModalFeature(appContext);
 const renderStatusPorts = {
@@ -660,11 +656,9 @@ Object.assign(appContext.actions, {
     loadBaseline,
     loadSensorAssignment,
     checkRenderStatus,
-    loadArchivePage,
     loadKeeperSettings,
     loadOverviewReading,
     resetOverviewReading,
-    resetArchive,
     loadPasskeyCapability,
     loadAccountRoster,
     loadCameraLiveConfig,

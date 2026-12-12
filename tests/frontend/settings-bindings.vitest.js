@@ -51,12 +51,6 @@ describe('settings control bindings and port requirements', () => {
         <select id="temperature-unit"><option value="c">C</option></select>
         <button type="submit">Save System</button>
       </form>
-      <section id="historical-archive-section">
-        <div id="historical-archive-content"></div>
-        <button id="archive-previous">Prev</button>
-        <button id="archive-next">Next</button>
-        <button id="archive-retry">Retry</button>
-      </section>
       <button id="btn-passkeys-enroll">Enroll Passkey</button>
     `;
   });
@@ -195,10 +189,6 @@ describe('settings control bindings and port requirements', () => {
     // System form bound
     const configForm = document.getElementById('config-form');
     expect(configForm.dataset.settingsSystemBound).toBe('true');
-
-    // Archive section bound
-    const archiveSection = document.getElementById('historical-archive-section');
-    expect(archiveSection.dataset.bound).toBe('true');
 
     // Passkeys enroll button bound
     const passkeyBtn = document.getElementById('btn-passkeys-enroll');

@@ -227,8 +227,8 @@ terrarium-notes/
   use `/api/images/timelapse/demo-asset/<id>`.
 - **Path Scoping**: Runtime constants require an explicit `NOTES_DIR` (rejects missing/blank values with `NOTES_DIR_REQUIRED`); pure tools import static resident constants directly without constructing runtime paths. All service paths (observations, photos, sensors, configuration) are resolved dynamically relative to the active terrarium directory:
   `const getTerrariumDir = (id) => path.join(NOTES_DIR, id);`
-- **Historical archive** also requires an explicit registered terrarium. Its Owner-only original
-  file catalogue is separate from backup and the [Data Report](features/data-report.md#historical-original-file-archive).
+- **Historical archive** routes (`/api/archive`, `/api/archive/download`) were retired in KA-06;
+  raw files remain untouched on disk. See the [Data Report](features/data-report.md#historical-original-file-archive).
 - **Repository-owned executables**: retained Python image-quality/EXIF and FFmpeg commands run
   from approved executable sources, never executable code in the notes tree. Inject explicit
   paths and processes. Local quality checks do not infer resident identity, sightings or welfare.
@@ -291,8 +291,8 @@ the active session authority; this slice does not cut over to Better Auth or mig
 
 - legacy `admin`, `owner`, or missing/blank role values normalize to Owner;
 - Keeper is limited to the retained terrarium, manual care, Data Report, upload and observation workflows;
-- system/config/setup, sensor hardware, backup/restore, historical archive,
-  support diagnostics, and destructive registry actions are Owner-only;
+- system/config/setup, sensor hardware, backup/restore, support diagnostics, and destructive registry actions are Owner-only;
+- retired archive paths remain fail-closed under Owner/Demo authorization;
 - unknown or corrupt non-empty roles fail closed;
 - disabled Local Auth bypasses this gate, preserving the existing development mode;
 - active Arcadia scope has effective Demo role semantics. The gate consults the frozen Arcadia

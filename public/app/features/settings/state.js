@@ -299,7 +299,6 @@ export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabe
 
 export function invalidateSettingsForms(options = {}) {
   const resetOverviewReading = options?.resetOverviewReading === true;
-  call('resetArchive');
   call('resetOverviewReading', { scopeChanged: resetOverviewReading });
   call('resetCameraLiveConfig');
   settingsInvalidationHooks.forEach(hook => hook());
@@ -679,7 +678,6 @@ export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = fals
   // Resumes/stops the Owner-only change-review validation poll (issue #388): this is the one
   // choke point every Setup & Hardware activation runs through, whether reached by a tab switch,
   // a subpage chip click, a guided URL, or browser back/forward.
-  if (nextId === 'data-support') call('loadArchivePage');
   if (nextId === 'timelapse-capture') call('checkRenderStatus');
   if (appState.activeSettingsSection) {
     openSettingsSection(appState.activeSettingsSection, { focus: focusPanel });

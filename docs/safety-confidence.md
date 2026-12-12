@@ -66,8 +66,8 @@ Diagnostics bundles must run logs through `lib/diagnostics-redaction.js` before 
 
 Demo Mode must stay isolated from real care records. Trusted session scope—not an ID prefix—is
 authority: registered real enclosures may have arbitrary valid names. Demo sensor/media adapters use
-synthetic fixtures and committed assets, never live fallback or provider work. Historical archive
-downloads are rejected in demo; original-file bytes are not redacted support bundles.
+synthetic fixtures and committed assets, never live fallback or provider work. Retired historical
+archive paths remain rejected in demo; original-file bytes are not redacted support bundles.
 
 ## Forbidden setup-certainty phrases
 

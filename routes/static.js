@@ -47,6 +47,10 @@ function createStaticRouter(deps) {
   });
 
   router.get('/{*splat}', (req, res) => {
+    if (/^\/api(?:\/|$)/i.test(req.path)) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(404).json({ error: 'Not found' });
+    }
     return sendAppShellFile(res, path.join(publicDir, 'index.html'), setAppShellNoCacheHeaders, sendFile);
   });
 

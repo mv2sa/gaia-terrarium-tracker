@@ -174,11 +174,13 @@ describe('authorization server integration', () => {
     expect(events.status).toBe(200);
     expect(events.body).toMatchObject({ events: [], source: 'baseline_schedules' });
     const archive = await request(app).get('/api/archive?terrarium=primary').set('Cookie', cookie);
-    expect(archive.status).toBe(200);
+    expect(archive.status).toBe(404);
     const unspecifiedArchive = await request(app).get('/api/archive').set('Cookie', cookie);
-    expect(unspecifiedArchive.status).toBe(400);
+    expect(unspecifiedArchive.status).toBe(404);
     const unknownArchive = await request(app).get('/api/archive?terrarium=unknown').set('Cookie', cookie);
     expect(unknownArchive.status).toBe(404);
+    const archiveDownload = await request(app).get('/api/archive/download?terrarium=primary&id=missing').set('Cookie', cookie);
+    expect(archiveDownload.status).toBe(404);
 
     const version = await request(app).get('/api/version').set('Cookie', cookie);
     expect(version.status).toBe(200);
