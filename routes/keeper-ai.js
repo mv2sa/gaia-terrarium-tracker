@@ -7,7 +7,7 @@ const { serializeRejection, isAuthError } = require('../lib/keeper-ai/rejection'
 const { serializePreparation } = require('../lib/keeper-ai/preparation-failure');
 
 const SAFE_CODES = new Set([...Object.values(ERROR_CODES), ...Object.values(CARE_ERROR_CODES),
-  'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
+  'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED', 'FLEET_REVIEW_UNAVAILABLE', 'EVIDENCE_NOT_FOUND',
   'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
   'STATE_WRITE_FAILED', 'STATE_MIGRATION_PENDING', 'STATE_OFFLINE_LOCKED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
   'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'OPENAI_API_ERROR', 'HOSTED_PROVIDER_API_ERROR', 'RESPONSE_TOO_LARGE',
@@ -62,6 +62,10 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   router.post('/api/keeper-ai/care/test', handler('testCare'));
   router.post('/api/keeper-ai/care/draft', handler('draftCare'));
   router.post('/api/keeper-ai/care/compare', handler('compareCare'));
+  router.post('/api/keeper-ai/fleet-briefing/prepare', handler('prepareFleetBriefing'));
+  router.post('/api/keeper-ai/fleet-briefing/generate', handler('generateFleetBriefing'));
+  router.post('/api/keeper-ai/fleet-briefing/evidence', handler('getFleetBriefingEvidence'));
+  router.post('/api/keeper-ai/fleet-briefing/close', handler('closeFleetBriefing'));
   router.post('/api/keeper-ai/reviews/prepare', handler('prepareReview', req => ({ query: req.query })));
   router.post('/api/keeper-ai/reviews/:id/turn', handler('turnReview', req => ({ reviewId: req.params.id })));
   router.post('/api/keeper-ai/reviews/:id/save', handler('saveReviewTurn', req => ({ reviewId: req.params.id })));

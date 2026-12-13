@@ -681,6 +681,21 @@
                 <div id="fleet-review-coverage-body" class="fleet-review-disclosure-body"></div>
               </details>
             </div>
+            <section id="fleet-briefing-panel" class="fleet-briefing-panel" aria-labelledby="fleet-briefing-heading" data-experimental-surface="keeper-ai-fleet-briefing" hidden>
+              <header class="fleet-briefing-header">
+                <div class="fleet-briefing-title-block">
+                  <h4 id="fleet-briefing-heading" tabindex="-1">AI fleet briefing <span class="experimental-badge">Experimental</span></h4>
+                  <p class="evidence-meta fleet-briefing-subtitle">Optional read-only cross-enclosure synthesis from the current queue snapshot. Does not change queue order, reviews, or targets.</p>
+                </div>
+                <div class="fleet-briefing-header-actions">
+                  <button type="button" id="btn-fleet-briefing-prepare" class="btn secondary small" data-fleet-briefing-action="prepare">Prepare AI fleet briefing</button>
+                </div>
+              </header>
+              <p id="fleet-briefing-notice" class="fleet-briefing-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+              <p id="fleet-briefing-status" class="evidence-meta fleet-briefing-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+              <div id="fleet-briefing-error" class="fleet-briefing-error" role="alert" aria-atomic="true" hidden></div>
+              <div id="fleet-briefing-body" class="fleet-briefing-body"></div>
+            </section>
           </section>
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
             <summary><span class="reports-sections-summary"><span>Weekly reports</span><span id="reports-weekly-badge" class="weekly-ai-badge" hidden></span></span></summary>

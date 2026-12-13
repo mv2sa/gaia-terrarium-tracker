@@ -50,13 +50,13 @@ Conditions reconcile independently per evaluated domain, including conditions th
 Generation and epoch fences protect reviews and invalidations during a scan. An occurrence generation is included in evidence
 fingerprints, so an earlier occurrence cannot acknowledge a recurrence.
 
-`GET /api/fleet-review` rejects query parameters and returns a no-store snapshot. Active Keepers and
-Owners may read; installations without Local Auth receive a read-only snapshot. Demo returns
-synthetic read-only data without reading real sources. `POST /api/fleet-review/review` accepts
-exactly `issue_key` and `evidence_fingerprint`, requires an authenticated active Keeper or Owner
-session outside Demo, and compares the fingerprint against current evidence. A mismatch returns
-409. Reviews are blocked during restore with `FLEET_REVIEW_RESTORE_ACTIVE`. Buzz reviews use
-`POST /api/buzz/review`.
+`GET /api/fleet-review` rejects query parameters and returns a no-store snapshot with its canonical
+64-character hex `fleet_snapshot_hash`. Active Keepers and Owners may read; installations without
+Local Auth receive a read-only snapshot. Demo returns synthetic read-only data without reading real
+sources. `POST /api/fleet-review/review` accepts exactly `issue_key` and `evidence_fingerprint`,
+requires an authenticated active Keeper or Owner session outside Demo, and compares the fingerprint
+against current evidence. A mismatch returns 409. Reviews are blocked during restore with
+`FLEET_REVIEW_RESTORE_ACTIVE`. Buzz reviews use `POST /api/buzz/review`.
 
 When the total deadline expires, the response retains completed enclosure results and marks remaining
 work as timed out. An unreadable review-state file produces a degraded, read-only telemetry snapshot;
@@ -69,3 +69,60 @@ Restored installations are read-only and use retained historical evidence, inclu
 enclosures, without checking current camera or live sensor freshness. Review findings depend on available measurements and configured targets. A designated
 probe does not measure the animal, and historical schedule assumptions may differ from actual
 operation.
+
+## Optional AI fleet briefing (KA-04 PR 4B)
+
+A Keeper explicitly triggers preparation and reviews the manifest before consenting to send a
+briefing to the selected provider. `POST /api/keeper-ai/fleet-briefing/prepare` requires the
+64-character hex `fleet_snapshot_hash` returned by `GET /api/fleet-review`. The server resolves
+that hash against its bounded read-only `snapshotsByHash` cache (10-minute retention window,
+maximum 16 entries, refreshed on active cache serves) rather than silently rebuilding against a
+newer queue state. Review writes, config, baseline, or registry changes, and restores immediately
+invalidate or supersede cached snapshots, returning `409 SNAPSHOT_MISMATCH` so the UI surfaces a
+stale-snapshot notice and refreshes the queue. Preparation also computes and pins the 64-character
+hex `prepared_projection_hash` for the exact projected payload.
+
+`fleet-briefing-projection-v1` enforces an exact 32 KiB (32,768-byte) projection limit and supplies
+typed `F-*` evidence with honest enclosure evidence states (`not_measured`, `not_configured`,
+`not_applicable`, `no_records`, `unavailable`, `partial`, `limited`, and `reviewed_active_only`
+coverage limits are disclosed rather than flattened to an all-clear). Enclosures without active
+queue items use the neutral `enclosure_no_active_items` classification rather than affirming
+"within target" or certifying an all-clear. Individual reviewed-item details stay local to the
+installation and are excluded from the provider projection, which carries aggregate reviewed-item
+counts only. Keeper notes, care sheets, raw logs, raw history arrays, photos, filesystem paths,
+and credentials are also excluded. Untrusted provider-facing labels pass through bounded path
+sanitization that strips home-directory (`~/...`), UNC, relative, and nested slash or backslash
+paths before projection.
+
+Room Reference 24h context uses deterministic probe validation rather than arbitrary room guesses
+and requires sufficient supported duration (not just raw sample count) before reporting
+`available`. When supported duration or measurement coverage is below threshold, the manifest
+reports `reference_status` as `limited` (or `insufficient_coverage`), alongside `unavailable`,
+`omitted` (to fit the size limit), or `not_configured`.
+
+Per-send consent discloses daily request allowance before dispatch: hosted providers (Azure AI
+Foundry, OpenCode Zen, and OpenRouter) use one shared daily request, while Google and direct OpenAI
+use up to two shared daily requests (token check and generation). Unsuccessful or rejected
+dispatches can still consume shared daily allowance.
+
+`fleet-briefing-response-v1` has five parts: briefing summary, cross-enclosure patterns, missing or
+limited evidence, observational manual checks, and approved source views. For `manual_checks`,
+the model selects only from a closed enum of vetted observational check IDs, which the server
+expands into fixed English sentences rather than rendering free-form model advice. Prepare,
+generate (including `provenance`), and evidence responses are strictly pinned to `briefing_id`
+and exact 64-character hex `fleet_snapshot_hash` and `prepared_projection_hash` values, and
+generate and evidence responses return the server-refreshed `idle_expires_at` so client expiry
+timers stay aligned. Invalid responses are rejected with a closed rejection category. URLs,
+prescriptions, and queue mutations are not allowed.
+
+The briefing is strictly read-only and held in ephemeral memory, bound to the account and workspace,
+with a 30-minute idle (`idle_expires_at`, refreshed and returned on generation and evidence lookups)
+and two-hour hard TTL (`expires_at`), and excluded from backups. Its install-wide routes require
+Local Auth and an active Keeper or Owner, deny Demo, and enforce a fail-closed server-side
+`keeper_ai` experimental admission gate. If `keeper_ai` is turned off mid-session, an
+already-dispatched authorized briefing may settle and an already-displayed briefing with its cached
+evidence remains readable, while new prepares, sends, and uncached evidence fetches are blocked.
+
+**Safety:** AI can make mistakes. Check important findings against the evidence. This briefing is
+an environmental monitoring review aid, not veterinary advice or a welfare assessment. Consult a
+qualified veterinarian for health or behavior concerns.

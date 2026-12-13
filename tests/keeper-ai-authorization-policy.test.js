@@ -11,6 +11,7 @@ const {
   FORBIDDEN_PAYLOAD,
   KEEPER_AI_ROUTE_POLICY_TABLE,
   KEEPER_AI_WEEKLY_ROUTE_POLICY_TABLE,
+  KEEPER_AI_FLEET_ROUTE_POLICY_TABLE,
   COMPOSED_ROUTE_POLICY_TABLE,
   KEEPER_AI_POLICY_ENTRIES,
   isKeeperAiPath,
@@ -487,6 +488,43 @@ describe('Keeper AI authorization policy composition', () => {
     test('denies early deletion routes on saved reviews and weekly enrichments', () => {
       expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'DELETE', path: '/api/keeper-ai/saved-reviews/ai-review-1' }).allowed).toBe(false);
       expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'DELETE', path: '/api/keeper-ai/weekly/enrichments/rev-1' }).allowed).toBe(false);
+    });
+  });
+
+  describe('fleet briefing authorization', () => {
+    const paths = ['prepare', 'generate', 'evidence', 'close']
+      .map(action => `/api/keeper-ai/fleet-briefing/${action}`);
+
+    test('declares precisely four keeper POST routes', () => {
+      expect(KEEPER_AI_FLEET_ROUTE_POLICY_TABLE).toEqual([expect.objectContaining({
+        classification: CLASSIFICATIONS.KEEPER,
+        routes: paths.map(path => `POST ${path}`)
+      })]);
+    });
+
+    test.each(paths)('enforces real-workspace authority for %s', path => {
+      for (const role of ['owner', 'keeper']) {
+        expect(decideWithKeeperAiPolicies({ role, method: 'POST', path, localAuthEnabled: true }).allowed).toBe(true);
+      }
+      for (const overrides of [
+        { role: 'owner', localAuthEnabled: false },
+        { role: 'owner', isDemoScope: true },
+        { role: 'demo' },
+        { role: 'owner', disabled: true },
+        { role: 'unknown' }
+      ]) {
+        expect(decideWithKeeperAiPolicies({ method: 'POST', path, ...overrides }))
+          .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
+      }
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'POST', path, localAuthEnabled: false }).reason)
+        .toBe('local_auth_disabled');
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'GET', path }))
+        .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
+    });
+
+    test('unknown fleet path fails closed', () => {
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'POST', path: '/api/keeper-ai/fleet-briefing/unknown' }))
+        .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
     });
   });
 });

@@ -3,13 +3,25 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice and care tools deployed in 3.16.27; KA-03 (#34) and KA-04 deterministic core merged on master; live qualification pending."
-current: "KA-04 PR 4A deterministic fleet review queue and basking probes implemented, dual-model reviewed, and visually approved."
-next: "Complete KA-04 PR 4B optional AI fleet briefing, KA-06 archive retirement, and later live qualification; keep #1049 open."
-updated: "2026-12-12"
+availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 PR 4A (#46), and KA-04 PR 4B AI briefing ready on master track; live qualification pending."
+current: "KA-04 PR 4B optional read-only AI fleet briefing implemented, dual-model reviewed, and visually approved."
+next: "Complete KA-06 legacy archive retirement, Reports/Weekly UX polish, and later live qualification; keep #1049 open."
+updated: "2026-12-13"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## KA-04 PR 4B: Optional read-only AI fleet briefing (2026-12-13)
+
+Opt-in read-only cross-enclosure AI fleet briefing is implemented on top of KA-04 PR 4A (#46,
+`0fa1893`) without modifying queue mutation authority, `lib/authorization.js`, or `package.json`.
+Endpoints under `POST /api/keeper-ai/fleet-briefing/{prepare,generate,evidence,close}` are
+classified in `lib/keeper-ai/authorization-policy.js`, pin exact SHA-256 `fleet_snapshot_hash`
+snapshots with registry-version invalidation, enforce provider schema validation plus bidirectional
+post-derivation grounding and unconditional electrical/plumbing safety wording guards, and render
+in-memory briefings in Reports only when `keeper_ai` is enabled and explicitly requested. Detailed
+contracts live in [`docs/features/keeper-ai-fleet-review.md`](../features/keeper-ai-fleet-review.md).
+Next are KA-06 (legacy historical archive retirement) and later live provider qualification; keep #1049 open.
 
 ## KA-04 PR 4A: Deterministic fleet review queue and basking probes (2026-12-12)
 

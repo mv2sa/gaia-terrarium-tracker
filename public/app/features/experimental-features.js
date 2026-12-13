@@ -182,6 +182,7 @@ function closeKeeperScope(ctx) {
   ctx.actions?.invalidateKeeperCare?.();
   ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
   ctx.actions?.invalidateKeeperSettings?.({ access: true });
+  ctx.actions?.invalidateFleetBriefing?.();
 }
 
 function setReadError(s, message, kind = 'error') {

@@ -1,19 +1,16 @@
 import { renderFleetReviewQueue, renderOverviewCue } from './render.js';
+import {
+  bindFleetBriefing,
+  closeFleetBriefing,
+  createBriefingState,
+  handleBriefingClick,
+  renderFleetBriefing,
+  workspaceIdentity
+} from './briefing.js';
 
 const bindings = new WeakMap();
 const OVERVIEW_REFRESH_MS = 60000;
 const BUZZ_SYNC_MIN_GAP_MS = 5000;
-
-function workspaceIdentity(ctx) {
-  return JSON.stringify([
-    Boolean(ctx?.state?.demoModeActive),
-    ctx?.state?.demoTerrariumId || '',
-    Boolean(ctx?.state?.auth?.enabled),
-    Boolean(ctx?.state?.auth?.authenticated),
-    ctx?.state?.auth?.role || '',
-    ctx?.state?.auth?.userId || ''
-  ]);
-}
 
 function isCurrent(model, snapEpoch, snapIdentity) {
   return !model.disposed
@@ -208,6 +205,7 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
       if (model.controller === controller) model.controller = null;
       model.loading = false;
       renderFleetReviewQueue(model);
+      renderFleetBriefing(model);
     } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
       if (serial === model.serial) {
         if (model.controller === controller) model.controller = null;
@@ -215,8 +213,10 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
         if (!model.postController) model.busy = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -284,6 +284,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
       if (model.postController === postController) model.postController = null;
       model.busy = false;
       renderFleetReviewQueue(model);
+      renderFleetBriefing(model);
     } else if (isWorkspaceMismatch(model, snapEpoch, snapIdentity)) {
       if (model.postController === postController) {
         model.postController = null;
@@ -291,8 +292,10 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
         if (!model.controller) model.loading = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -368,8 +371,10 @@ async function reviewBuzzItem(model, episodeId, revision) {
         if (!model.controller) model.loading = false;
         clearStaleWorkspaceSnapshot(model);
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       } else if (clearStaleWorkspaceSnapshot(model)) {
         renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
       }
     }
   }
@@ -420,6 +425,8 @@ async function openQueueFromOverview(model) {
 }
 
 function handleDocumentClick(model, event) {
+  if (handleBriefingClick(model, event)) return;
+
   const openCue = event.target?.closest?.('[data-fleet-review-open]');
   if (openCue && !openCue.disabled) {
     void openQueueFromOverview(model);
@@ -478,8 +485,10 @@ export async function syncFleetReviewOverviewCue(ctx, { refresh = false } = {}) 
     return payload;
   }
 
-  if (cleared) renderFleetReviewQueue(model);
-  else renderOverviewCue(model);
+  if (cleared) {
+    renderFleetReviewQueue(model);
+    renderFleetBriefing(model);
+  } else renderOverviewCue(model);
   if (onOverview) scheduleOverviewRefresh(model);
   return model.snapshot;
 }
@@ -510,7 +519,27 @@ export function invalidateFleetReview(ctx) {
   model.error = '';
   model.feedback = '';
   model.feedbackTone = '';
+  closeFleetBriefing(model, { render: false });
   renderFleetReviewQueue(model);
+  renderFleetBriefing(model);
+}
+
+export function closeFleetBriefingForTabExit(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  closeFleetBriefing(model, { render: true });
+}
+
+export function invalidateFleetBriefing(ctx, options = {}) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  closeFleetBriefing(model, { keepalive: Boolean(options?.keepalive), render: true });
+}
+
+export function syncFleetBriefingAdmission(ctx) {
+  const model = bindings.get(ctx);
+  if (!model) return;
+  renderFleetBriefing(model);
 }
 
 export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
@@ -544,7 +573,9 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     lastFetchedAt: 0,
     lastBuzzOverviewHidden: Boolean(buzzOverview?.hidden),
     observer: null,
-    tabObserver: null
+    tabObserver: null,
+    briefing: createBriefingState(ctx),
+    onQueueStaleRefresh: () => { void fetchSnapshot(model, { keepFeedback: true }); }
   };
   bindings.set(ctx, model);
 
@@ -558,6 +589,7 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
       scheduleOverviewRefresh(model);
     }
   }, eventOptions);
+  bindFleetBriefing(model, { signal });
 
   const Observer = win?.MutationObserver || globalThis.MutationObserver;
   if (buzzOverview && typeof Observer === 'function') {
@@ -566,8 +598,10 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
       const nextHidden = Boolean(buzzOverview.hidden);
       const transitioned = nextHidden !== model.lastBuzzOverviewHidden;
       model.lastBuzzOverviewHidden = nextHidden;
-      if (clearStaleWorkspaceSnapshot(model)) renderFleetReviewQueue(model);
-      else renderOverviewCue(model);
+      if (clearStaleWorkspaceSnapshot(model)) {
+        renderFleetReviewQueue(model);
+        renderFleetBriefing(model);
+      } else renderOverviewCue(model);
       if (transitioned) {
         scheduleBuzzSyncRefresh(model);
       }
@@ -600,8 +634,10 @@ export function bindFleetReview(ctx, ports = {}, { signal } = {}) {
     model.observer = null;
     model.tabObserver?.disconnect();
     model.tabObserver = null;
+    closeFleetBriefing(model, { keepalive: true, render: false });
     bindings.delete(ctx);
   }, { once: true });
 
   renderFleetReviewQueue(model);
+  renderFleetBriefing(model);
 }

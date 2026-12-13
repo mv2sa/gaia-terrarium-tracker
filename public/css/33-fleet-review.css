@@ -574,17 +574,56 @@
 
 #fleet-review-queue,
 #fleet-review-queue-heading,
+#fleet-briefing-panel,
+#fleet-briefing-heading,
+#fleet-briefing-manifest-heading,
+#fleet-briefing-output-heading,
+#fleet-briefing-inspector,
+#fleet-briefing-inspector-heading,
 #settings-environment-targets,
 #settings-basking-probes {
-  scroll-margin-top: 5.5rem;
+  scroll-margin-top: max(5.5rem, calc(var(--navigation-sticky-top) + var(--space-4)));
+}
+
+@media (min-height: 501px) {
+  html:has(#tab-reports.active):has(.app-header:not(.header-scrolls, .picker-reflow)) {
+    scroll-padding-top: calc(var(--navigation-sticky-top) + var(--space-4));
+  }
+}
+
+@media (min-width: 1025px) {
+  #fleet-review-queue,
+  #fleet-review-queue-heading,
+  #fleet-briefing-panel,
+  #fleet-briefing-heading,
+  #fleet-briefing-manifest-heading,
+  #fleet-briefing-output-heading,
+  #fleet-briefing-inspector,
+  #fleet-briefing-inspector-heading,
+  #settings-environment-targets,
+  #settings-basking-probes {
+    scroll-margin-top: calc(var(--navigation-sticky-top) + var(--touch-target-min) + var(--space-10));
+  }
+}
+
+@media (min-height: 501px) and (min-width: 1025px) {
+  html:has(#tab-reports.active):has(.app-header:not(.header-scrolls, .picker-reflow)) {
+    scroll-padding-top: calc(var(--navigation-sticky-top) + var(--touch-target-min) + var(--space-10));
+  }
 }
 
 @media (max-width: 640px) {
   #fleet-review-queue,
   #fleet-review-queue-heading,
+  #fleet-briefing-panel,
+  #fleet-briefing-heading,
+  #fleet-briefing-manifest-heading,
+  #fleet-briefing-output-heading,
+  #fleet-briefing-inspector,
+  #fleet-briefing-inspector-heading,
   #settings-environment-targets,
   #settings-basking-probes {
-    scroll-margin-top: 6.5rem;
+    scroll-margin-top: max(6.5rem, calc(var(--navigation-sticky-top) + var(--space-4)));
   }
 
   .evidence-view-actions {
@@ -599,29 +638,66 @@
   }
 }
 
+/* ─── KA-04 PR 4B: Optional AI Fleet Briefing ────────────────────────── */
+.fleet-briefing-panel { display: grid; gap: var(--space-3-5); min-width: 0; padding: var(--space-4); border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 26%, var(--card-border)); border-radius: var(--radius-lg); background: linear-gradient(155deg, color-mix(in srgb, var(--forest-primary) 16%, var(--card-bg)), color-mix(in srgb, var(--card-bg) 80%, transparent)); overflow-wrap: anywhere; }
+.fleet-briefing-panel .btn { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
+.fleet-briefing-panel .btn[aria-busy="true"]::before { content: ""; inline-size: var(--space-3-5); block-size: var(--space-3-5); flex-shrink: 0; border: var(--space-0-5) solid currentColor; border-inline-end-color: transparent; border-radius: var(--radius-circle); animation: keeper-request-spin var(--duration-spin) var(--ease-linear) infinite; }
+@media (prefers-reduced-motion: reduce) { .fleet-briefing-panel .btn[aria-busy="true"]::before { animation: none; } }
+.fleet-briefing-header, .fleet-briefing-provenance, .fleet-briefing-inspector-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+.fleet-briefing-title-block, .fleet-briefing-body, .fleet-briefing-output, .fleet-briefing-section, .fleet-briefing-manifest { display: grid; gap: var(--space-3); min-width: 0; }
+.fleet-briefing-title-block { gap: var(--space-1); flex: 1 1 min(100%, 14rem); }
+.fleet-briefing-title-block h4, .fleet-briefing-section-heading { margin: 0; color: var(--section-heading-color); font-size: var(--text-md); font-weight: 600; line-height: 1.35; }
+.fleet-briefing-section-heading { font-size: var(--text-base); }
+.fleet-briefing-subtitle, .fleet-briefing-status, .fleet-briefing-retention { margin: 0; line-height: 1.5; }
+.fleet-briefing-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex-shrink: 0; min-width: 0; max-width: 100%; }
+.fleet-briefing-body:empty { display: none; }
+.fleet-briefing-notice, .fleet-briefing-error, .fleet-briefing-compaction { margin: 0; padding: var(--space-2-5) var(--space-3); border: var(--space-hairline) solid color-mix(in srgb, var(--accent-info) 38%, var(--card-border)); border-inline-start: var(--space-0-75) solid var(--accent-info); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent-info) 10%, var(--card-bg)); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; }
+.fleet-briefing-notice[data-tone="warning"], .fleet-briefing-compaction { border-color: color-mix(in srgb, var(--accent-warning) 44%, var(--card-border)); border-inline-start-color: var(--accent-warning); background: color-mix(in srgb, var(--accent-warning) 10%, var(--card-bg)); }
+.fleet-briefing-error, .fleet-briefing-inspector-error { border-color: color-mix(in srgb, var(--accent-danger) 42%, var(--card-border)); border-inline-start-color: var(--accent-danger); background: color-mix(in srgb, var(--accent-danger) 10%, var(--card-bg)); }
+.fleet-briefing-manifest, .fleet-briefing-summary, .fleet-briefing-inspector { padding: var(--space-4); border: var(--space-hairline) solid var(--card-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--card-bg) 82%, transparent); }
+.fleet-briefing-manifest { border-inline-start: var(--space-0-75) solid var(--accent-info); }
+.fleet-briefing-summary { display: grid; gap: var(--space-2); border-inline-start: var(--space-0-75) solid var(--forest-light); }
+.fleet-briefing-summary-copy { margin: 0; color: var(--text-primary); font-size: var(--text-base); line-height: 1.65; white-space: pre-wrap; }
+.fleet-briefing-manifest-grid, .fleet-briefing-inspector-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-3); margin: 0; min-width: 0; }
+.fleet-briefing-manifest-grid dt, .fleet-briefing-inspector-facts dt { color: var(--text-secondary); font-size: var(--text-xs); font-weight: 600; margin-bottom: var(--space-0-5); }
+.fleet-briefing-manifest-grid dd, .fleet-briefing-inspector-facts dd { margin: 0; color: var(--text-primary); font-size: var(--text-sm); line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fleet-briefing-hash { font-size: var(--text-code-scale); padding: var(--space-0-5) var(--space-1-5); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card-bg) 92%, var(--forest-primary)); color: var(--text-primary); }
+.fleet-briefing-not-sent { margin: 0; padding: var(--space-2-5) var(--space-3); border: var(--space-hairline) solid var(--card-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--card-bg) 65%, transparent); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.fleet-briefing-consent { display: flex; align-items: flex-start; gap: var(--space-2-5); min-height: var(--touch-target-min); padding: var(--space-2-5) var(--space-3); border: var(--space-hairline) solid var(--card-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--card-bg) 70%, transparent); cursor: pointer; line-height: 1.5; }
+.fleet-briefing-consent input[type="checkbox"] { margin-top: var(--space-0-5); }
+.fleet-briefing-consent-label { flex: 1 1 0; min-width: 0; color: var(--text-primary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.fleet-briefing-actions, .fleet-briefing-pattern-meta, .fleet-briefing-pattern-scopes, .fleet-briefing-evidence-row, .fleet-briefing-sources, .fleet-briefing-source-item, .fleet-briefing-inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.fleet-briefing-patterns, .fleet-briefing-lists-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: var(--space-3); min-width: 0; }
+.fleet-briefing-pattern { display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-3-5); border: var(--space-hairline) solid var(--card-border); border-inline-start: var(--space-0-75) solid var(--forest-light); border-radius: var(--radius-md); background: color-mix(in srgb, var(--card-bg) 84%, transparent); }
+.fleet-briefing-pattern[data-tone="cyan"] { border-inline-start-color: var(--accent-cyan); }
+.fleet-briefing-pattern[data-tone="warning"] { border-inline-start-color: var(--accent-warning); }
+.fleet-briefing-pattern[data-tone="muted"] { border-style: dashed; border-inline-start-style: solid; border-inline-start-color: var(--text-muted); }
+.fleet-briefing-pill, .fleet-briefing-scope-chip { display: inline-flex; align-items: center; padding: var(--space-0-5) var(--space-2); border: var(--space-hairline) solid var(--card-border); border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 600; line-height: 1.25; max-width: 100%; overflow-wrap: anywhere; }
+.fleet-briefing-pill-cyan { color: var(--accent-cyan); border-color: color-mix(in srgb, var(--accent-cyan) 42%, transparent); background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); }
+.fleet-briefing-pill-warning { color: var(--accent-warning); border-color: color-mix(in srgb, var(--accent-warning) 44%, transparent); background: color-mix(in srgb, var(--accent-warning) 14%, transparent); }
+.fleet-briefing-pill-forest { color: var(--forest-light); border-color: color-mix(in srgb, var(--forest-light) 42%, transparent); background: color-mix(in srgb, var(--forest-light) 12%, transparent); }
+.fleet-briefing-pill-muted, .fleet-briefing-pill-confidence { color: var(--text-secondary); background: color-mix(in srgb, var(--card-bg) 90%, transparent); }
+.fleet-briefing-scope-chip { font-weight: 500; color: var(--text-primary); background: color-mix(in srgb, var(--forest-primary) 18%, var(--card-bg)); }
+.fleet-briefing-pattern-title, .fleet-briefing-inspector-title { margin: 0; color: var(--text-primary); font-size: var(--text-base); font-weight: 600; line-height: 1.4; }
+.fleet-briefing-pattern-detail { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; }
+.fleet-briefing-uncertainty { margin: 0; padding-inline-start: var(--space-2-5); border-inline-start: var(--space-0-5) solid var(--accent-info); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
+.fleet-briefing-uncertainty strong { color: var(--text-primary); }
+.fleet-briefing-evidence-chip[aria-pressed="true"] { border-color: var(--forest-light); background: color-mix(in srgb, var(--forest-primary) 30%, var(--card-bg)); color: var(--text-primary); }
+.fleet-briefing-list, .fleet-briefing-evidence-list { margin: 0; padding-inline-start: var(--space-5); display: grid; gap: var(--space-1-5); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; }
+.fleet-briefing-inspector { display: grid; gap: var(--space-2-5); border-inline-start: var(--space-0-75) solid var(--accent-info); }
+.fleet-briefing-inspector-label { margin: 0; color: var(--text-primary); font-size: var(--text-sm); }
+.fleet-briefing-inspector-error { margin: 0; padding: var(--space-2-5) var(--space-3); border: var(--space-hairline) solid color-mix(in srgb, var(--accent-danger) 42%, var(--card-border)); border-inline-start: var(--space-0-75) solid var(--accent-danger); border-radius: var(--radius-md); color: var(--text-primary); font-size: var(--text-sm); }
+.fleet-briefing-provenance { align-items: center; padding-top: var(--space-3); border-top: var(--space-hairline) solid var(--card-border); }
+.fleet-briefing-provenance .evidence-meta { margin: 0; flex: 1 1 min(100%, 14rem); min-width: 0; }
+.fleet-briefing-safety { padding-top: var(--space-2-5); border-top: var(--space-hairline) solid var(--card-border); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.55; }
+.fleet-briefing-safety p { margin: 0; }
+
 @media (max-width: 600px) {
-  .fleet-review-queue {
-    padding: var(--space-4);
-  }
-
-  .fleet-review-item {
-    padding: var(--space-3);
-  }
-
-  .basking-probes-fieldset {
-    padding: var(--space-3);
-  }
+  .fleet-review-queue { padding: var(--space-4); }
+  .fleet-review-item, .basking-probes-fieldset, .fleet-briefing-panel, .fleet-briefing-manifest, .fleet-briefing-summary, .fleet-briefing-pattern, .fleet-briefing-inspector { padding: var(--space-3); }
 }
 
 @media (max-width: 400px) {
-  .evidence-view-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .fleet-review-header-actions,
-  .fleet-review-header-actions .btn,
-  .fleet-review-item-actions .btn {
-    width: 100%;
-  }
+  .evidence-view-actions { width: 100%; justify-content: flex-start; }
+  .fleet-review-header-actions, .fleet-review-header-actions .btn, .fleet-review-item-actions .btn, .fleet-briefing-header-actions, .fleet-briefing-header-actions .btn, .fleet-briefing-actions .btn, .fleet-briefing-provenance .btn { width: 100%; }
 }

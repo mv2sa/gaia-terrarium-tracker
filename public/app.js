@@ -87,7 +87,10 @@ import {
   refreshFleetReview as refreshFleetReviewFeature,
   syncFleetReviewOverviewCue as syncFleetReviewOverviewCueFeature,
   stopFleetReviewOverviewPoll as stopFleetReviewOverviewPollFeature,
-  invalidateFleetReview as invalidateFleetReviewFeature
+  invalidateFleetReview as invalidateFleetReviewFeature,
+  closeFleetBriefingForTabExit as closeFleetBriefingForTabExitFeature,
+  invalidateFleetBriefing as invalidateFleetBriefingFeature,
+  syncFleetBriefingAdmission
 } from './app/features/fleet-review/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
 import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
@@ -699,6 +702,7 @@ Object.assign(appContext.actions, {
       syncKeeperReviewAdmission(appContext);
       keeperWeeklyPanel.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
+      syncFleetBriefingAdmission(appContext);
       refreshKeeperCare(appContext);
       if (!enabled) {
         keeperWeeklyBadges.clearBadges();
@@ -715,7 +719,8 @@ Object.assign(appContext.actions, {
     enterKeeperCare: () => enterKeeperCare(appContext),
     invalidateKeeperCare: () => invalidateKeeperCare(appContext),
     invalidateKeeperReview: options => invalidateKeeperReview(appContext, options),
-    invalidateKeeperSettings: options => invalidateKeeperSettings(appContext, options)
+    invalidateKeeperSettings: options => invalidateKeeperSettings(appContext, options),
+    invalidateFleetBriefing: () => invalidateFleetBriefingFeature(appContext)
 });
 
 initReportsFeature(appContext);
@@ -821,13 +826,19 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       onReportSnapshot: () => keeperSnapshotChanged(ctx),
       onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx),
       onReportInvalidated: options => {
+        const reason = options?.reason;
         invalidateKeeperReview(ctx, options);
-        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) {
+        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(reason)) {
           keeperWeeklyBadges.clearBadges();
           invalidateKeeperCare(ctx);
           invalidateKeeperSettings(ctx);
         }
-        if (['evidence-reset', 'registry-change', 'workspace', 'pagehide', 'unbind'].includes(options.reason)) {
+        if (['auth', 'workspace', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(reason)) {
+          invalidateFleetBriefingFeature(ctx, { keepalive: reason === 'pagehide' });
+        } else if (reason === 'tab-exit') {
+          closeFleetBriefingForTabExitFeature(ctx);
+        }
+        if (['evidence-reset', 'registry-change', 'workspace', 'pagehide', 'unbind'].includes(reason)) {
           invalidateFleetReviewFeature(ctx);
         }
       },
@@ -840,7 +851,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',
       isAuthenticated: () => canUseKeeperProvider(appState.auth),
       isDemo: () => appState.demoModeActive, getContextKey: () => getKeeperReportContext().epoch + '|' + appState.demoModeActive,
-      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); void enterKeeperCare(ctx); },
+      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); invalidateFleetBriefingFeature(ctx); syncFleetBriefingAdmission(ctx); void enterKeeperCare(ctx); },
       showConfirmDialog: (...args) => showConfirmDialog(...args), showToast }, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus
