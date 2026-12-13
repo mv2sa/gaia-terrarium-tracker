@@ -229,6 +229,17 @@ export function invalidateBaskingProbesDiscovery() {
   renderBaskingProbes();
 }
 
+export function cancelPendingBaskingProbesDiscovery() {
+  if (discoveryState !== 'loading' && !discoveryController) return;
+  discoveryGeneration += 1;
+  discoveryController?.abort();
+  discoveryController = null;
+  if (discoveryState === 'loading') {
+    discoveryState = 'idle';
+    renderBaskingProbes();
+  }
+}
+
 export function resetBaskingProbes() {
   discoveryGeneration += 1;
   discoveryController?.abort();
@@ -325,9 +336,19 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
   try {
     const response = await fetchImpl(url, { signal: controller.signal });
     if (!isDiscoveryCurrent(gen, targetTerrarium)) return;
+    if (!force && !isBaskingDiscoveryVisible(doc, fieldset)) {
+      discoveryState = 'idle';
+      renderBaskingProbes();
+      return;
+    }
     if (!response?.ok) throw new Error('Probe discovery unavailable');
     const payload = await response.json();
     if (!isDiscoveryCurrent(gen, targetTerrarium)) return;
+    if (!force && !isBaskingDiscoveryVisible(doc, fieldset)) {
+      discoveryState = 'idle';
+      renderBaskingProbes();
+      return;
+    }
     if (payload?.has_sensors === false) {
       discoveredProbes = [];
       discoveryState = 'no-sensors';

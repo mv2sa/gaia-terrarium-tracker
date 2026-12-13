@@ -13,6 +13,73 @@ beforeEach(() => {
   store = createFleetReviewStore({ fs, path, crypto, notesDir: dir, now: () => 10 });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+test('occurrence CAS rejects stale and inactive reviews without writing', () => {
+  const review = { issueKey: 'a', evidenceFingerprint: 'x', actor: 'keeper', snapshot: {}, occurrenceGeneration: 1, requireActiveOccurrence: true };
+  expect(() => store.recordReview(review)).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_CONFLICT', status: 409 }));
+  store.reconcileConditions({ a: 'active' });
+  store.recordReview(review);
+  store.reconcileConditions({ a: 'resolved' });
+  const filename = path.join(dir, 'auth', STATE_FILENAME);
+  let before = fs.readFileSync(filename, 'utf8');
+  expect(() => store.recordReview(review)).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_CONFLICT', status: 409 }));
+  expect(fs.readFileSync(filename, 'utf8')).toBe(before);
+  store.reconcileConditions({ a: 'active' });
+  before = fs.readFileSync(filename, 'utf8');
+  expect(() => store.recordReview(review)).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_CONFLICT', status: 409 }));
+  expect(fs.readFileSync(filename, 'utf8')).toBe(before);
+  expect(store.recordReview({ ...review, occurrenceGeneration: 2 }).occurrence_generation).toBe(2);
+});
+test('pruned inactive occurrence recreated from cleared review advances generation cleanly', () => {
+  const filename = path.join(dir, 'auth', STATE_FILENAME);
+  store.reconcileConditions({ a: 'active' }, { at: 1 });
+  store.recordReview({ issueKey: 'a', evidenceFingerprint: 'x', actor: 'keeper', snapshot: {}, occurrenceGeneration: 1, requireActiveOccurrence: true, at: 2 });
+  store.reconcileConditions({ a: 'resolved' }, { at: 3 });
+  const state = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  for (let i = 0; i < 1005; i++) {
+    state.occurrences[`active-${i}`] = { active: true, generation: 1, updated_at: 100 + i, terrarium_id: 't', domain: 'climate' };
+  }
+  fs.writeFileSync(filename, JSON.stringify(state));
+  store.reconcileConditions({ 'active-0': 'active' }, { at: 200 });
+  expect(store.readState().occurrences.a).toBeUndefined();
+  expect(store.readState().entries.a.cleared_at).toBe(3);
+  store.reconcileConditions({ a: 'active' }, { at: 300 });
+  expect(store.readState().occurrences.a).toMatchObject({ active: true, generation: 2 });
+  expect(store.recordReview({
+    issueKey: 'a', evidenceFingerprint: 'y', actor: 'keeper', snapshot: {},
+    occurrenceGeneration: 2, requireActiveOccurrence: true, at: 301
+  }).occurrence_generation).toBe(2);
+});
+test('repeated recurrence after unreviewed occurrence eviction never reuses a pruned generation', () => {
+  const filename = path.join(dir, 'auth', STATE_FILENAME);
+  store.reconcileConditions({ a: 'active' }, { at: 1 });
+  store.recordReview({ issueKey: 'a', evidenceFingerprint: 'x', actor: 'keeper', snapshot: {}, occurrenceGeneration: 1, requireActiveOccurrence: true, at: 2 });
+  store.reconcileConditions({ a: 'resolved' }, { at: 3 });
+  store.reconcileConditions({ a: 'active' }, { at: 4 });
+  expect(store.readState().occurrences.a).toMatchObject({ active: true, generation: 2 });
+  store.reconcileConditions({ a: 'resolved' }, { at: 5 });
+  const state = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  for (let i = 0; i < 1005; i++) {
+    state.occurrences[`active-${i}`] = { active: true, generation: 1, updated_at: 100 + i, terrarium_id: 't', domain: 'climate' };
+  }
+  fs.writeFileSync(filename, JSON.stringify(state));
+  store.reconcileConditions({ 'active-0': 'active' }, { at: 200 });
+  expect(store.readState().occurrences.a).toBeUndefined();
+  expect(store.readState().generation_floor).toBe(2);
+  store.reconcileConditions({ a: 'active' }, { at: 300 });
+  expect(store.readState().occurrences.a).toMatchObject({ active: true, generation: 3 });
+  expect(() => store.recordReview({
+    issueKey: 'a', evidenceFingerprint: 'stale-gen2', actor: 'keeper', snapshot: {},
+    occurrenceGeneration: 2, requireActiveOccurrence: true, at: 301
+  })).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_CONFLICT', status: 409 }));
+  expect(store.recordReview({
+    issueKey: 'a', evidenceFingerprint: 'fresh-gen3', actor: 'keeper', snapshot: {},
+    occurrenceGeneration: 3, requireActiveOccurrence: true, at: 302
+  }).occurrence_generation).toBe(3);
+  const corrupt = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  corrupt.generation_floor = -1;
+  fs.writeFileSync(filename, JSON.stringify(corrupt));
+  expect(() => store.readState()).toThrow(expect.objectContaining({ code: 'FLEET_REVIEW_UNAVAILABLE' }));
+});
 test('atomic private state and reconciliation', () => {
   expect(store.readState()).toEqual({ version: 1, entries: {}, occurrences: {} });
   store.recordReview({ issueKey: 'a', evidenceFingerprint: 'abc', actor: 'keeper', snapshot: {} });

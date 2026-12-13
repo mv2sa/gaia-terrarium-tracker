@@ -23,6 +23,7 @@ const COVERAGE_REASON_LABELS = Object.freeze({
   timeout: 'Evaluation timed out for this enclosure',
   unavailable: 'Sensor data unavailable',
   deadline_exceeded: 'Some enclosures timed out before the fleet deadline',
+  restore_in_progress: 'Backup restore in progress; review actions are paused until restore completes',
   review_state_unavailable: 'Review state storage unavailable; queue shown read-only'
 });
 

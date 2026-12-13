@@ -5,6 +5,7 @@ import {
   anySettingsFormDirty,
   registerSettingsInvalidationHook,
   registerSettingsSectionExpandHook,
+  registerSettingsVisibilityHook,
   settingsBlockDetails,
   setupSettingsSubPages,
   setupSettingsCollapsibles,
@@ -20,6 +21,7 @@ import { init as initSensors, loadSensorAssignment, setupSensorAssignment } from
 import { saveBaseline, init as initBaseline } from './baseline.js';
 import {
   initBaskingProbes,
+  cancelPendingBaskingProbesDiscovery,
   invalidateBaskingProbesDiscovery,
   bindBaskingProbes,
   maybeRefreshBaskingProbesDiscovery,
@@ -37,6 +39,15 @@ export function init(ctx) {
   registerSettingsSectionExpandHook(section => {
     if (section?.id === 'settings-environment-targets') {
       void maybeRefreshBaskingProbesDiscovery();
+    }
+  });
+  registerSettingsVisibilityHook(event => {
+    if (
+      (event?.type === 'section-collapse' && event.section?.id === 'settings-environment-targets') ||
+      (event?.type === 'subpage-change' && event.subPageId !== 'environmental-setup') ||
+      event?.type === 'tab-hidden'
+    ) {
+      cancelPendingBaskingProbesDiscovery();
     }
   });
   initSystem(ctx);

@@ -16,6 +16,8 @@ const { decideApplicationAccess } = require('../lib/application-authorization');
 const { isAuthProtectedPath } = require('../lib/auth-data-protection');
 const { mountFleetReviewRoutes } = require('../lib/route-wiring/fleet-review-routes');
 const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
+const { createCameraArchiveEnumerator } = require('../lib/camera-archive-enumerator');
+const { findLatestImagesAsync } = require('../lib/camera-archive-latest');
 
 function fixture(overrides = {}) {
   let entries = {};
@@ -47,6 +49,150 @@ function appFor(service, options = {}) {
       ['keeper', 'owner'].includes(req.auth?.user?.role) && req.auth?.user?.disabled !== true }));
   return app;
 }
+
+test('store occurrence conflicts propagate as HTTP 409', async () => {
+  const { service, store } = fixture();
+  const app = appFor(service);
+  const item = (await request(app).get('/api/fleet-review')).body.items[0];
+  store.recordReview.mockImplementation(() => { throw Object.assign(new Error('changed'), { code: 'FLEET_REVIEW_CONFLICT' }); });
+  const response = await request(app).post('/api/fleet-review/review').send({
+    issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint
+  });
+  expect(response.status).toBe(409);
+  expect(response.body.code).toBe('FLEET_REVIEW_CONFLICT');
+  expect(store.recordReview).toHaveBeenCalledWith(expect.objectContaining({ requireActiveOccurrence: true }));
+});
+
+test('shared camera traversal resolves owners and cooperatively aborts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cameras-'));
+  try {
+    const day = path.join(root, '2026', '01', '02');
+    fs.mkdirSync(day, { recursive: true });
+    for (const prefix of ['a', 'b']) fs.writeFileSync(path.join(day, `${prefix}_20260102000000.jpg`), '');
+    for (let i = 0; i < 150; i++) fs.writeFileSync(path.join(day, `unused-${i}.txt`), '');
+    const owners = ['a', 'b', 'missing'].map(id => ({ id, cameraPrefix: id }));
+    const archive = createCameraArchiveEnumerator({ fs, path });
+    const enumerate = jest.spyOn(archive, 'enumerate');
+    let yielded = false;
+    setImmediate(() => { yielded = true; });
+    const result = await findLatestImagesAsync({ archive, fs, timelapseDir: root, targets: owners, cameraOwners: owners, yieldEvery: 1 });
+    expect(yielded).toBe(true);
+    expect(enumerate).toHaveBeenCalledTimes(1);
+    expect([...result.pathsById.keys()].sort()).toEqual(['a', 'b']);
+    expect(result.aborted).toBe(false);
+    const controller = new AbortController();
+    setImmediate(() => controller.abort());
+    const stopped = await findLatestImagesAsync({ archive, fs, timelapseDir: root, targets: owners,
+      cameraOwners: owners, signal: controller.signal, yieldEvery: 1 });
+    expect(stopped.aborted).toBe(true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('camera archive handles absent inputs and isolates ambiguous owners', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-latest-'));
+  try {
+    const day = path.join(root, '2026', '01', '02');
+    fs.mkdirSync(day, { recursive: true });
+    for (const name of ['good_20260102000001.jpg', 'good_20260102000000.jpg', 'dup_20260102000000.jpg', '.hidden.jpg']) {
+      fs.writeFileSync(path.join(day, name), '');
+    }
+    for (const name of ['good_20260102000001.jpg', 'good_20260102000000.jpg']) {
+      fs.utimesSync(path.join(day, name), 1000, 1000);
+    }
+    const archive = createCameraArchiveEnumerator({ fs, path });
+    const owners = [{ id: 'good', cameraPrefix: 'good' }, { id: 'bad', cameraPrefix: 'dup' }, { id: 'bad2', cameraPrefix: 'dup' }];
+    const options = { archive, fs, timelapseDir: root, targets: owners, cameraOwners: owners };
+    const controller = new AbortController(); controller.abort();
+    expect((await findLatestImagesAsync({ ...options, signal: controller.signal })).aborted).toBe(true);
+    expect((await findLatestImagesAsync({ ...options, strict: false, timelapseDir: path.join(root, 'missing') })).pathsById.size).toBe(0);
+    expect((await findLatestImagesAsync({ ...options, cameraOwners: null })).pathsById.size).toBe(0);
+    expect((await findLatestImagesAsync({ ...options, targets: [] })).pathsById.size).toBe(0);
+    const result = await findLatestImagesAsync(options);
+    expect(result.errorsById.has('bad')).toBe(true);
+    expect(result.errorsById.has('bad2')).toBe(true);
+    expect(result.pathsById.get('good')).toBe(path.join(day, 'good_20260102000000.jpg'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('camera archive omits unfinished days on abort while retaining finalized owners', async () => {
+  const controller = new AbortController();
+  const owners = [{ id: 'a', cameraPrefix: 'a' }, { id: 'b', cameraPrefix: 'b' }];
+  const archive = { *enumerate({ eligible }) {
+    for (const [id, date] of [['a', '20260102'], ['b', '20260101']]) {
+      const entry = { filename: `${id}_${date}000000.jpg`, relativePath: `${date.slice(0, 4)}/${date.slice(4, 6)}/${date.slice(6, 8)}/${id}_${date}000000.jpg` };
+      if (eligible(entry)) yield { type: 'file', ...entry, path: id, stat: { mtimeMs: 1 } };
+      if (id === 'a') yield { type: 'dayEnd' };
+    }
+    controller.abort(); yield { type: 'checkpoint' };
+  } };
+  const result = await findLatestImagesAsync({ archive, fs: { statSync: () => {} }, timelapseDir: 'root',
+    targets: owners, cameraOwners: owners, signal: controller.signal });
+  expect(result.aborted).toBe(true);
+  expect([...result.pathsById.keys()]).toEqual(['a']);
+});
+
+test('camera archive accepts a non-strict existing root and undated entry events', async () => {
+  const owner = { id: 'a', cameraPrefix: 'a' };
+  const archive = { *enumerate({ eligible }) {
+    const entry = { filename: 'a_20260101000000.jpg', relativePath: 'a_20260101000000.jpg' };
+    if (eligible(entry)) yield { type: 'file', ...entry, path: 'frame', stat: { mtimeMs: 1 } };
+    yield { type: 'other' };
+  } };
+  const result = await findLatestImagesAsync({ archive, fs: { existsSync: () => true }, strict: false,
+    timelapseDir: 'root', targets: [owner], cameraOwners: [owner] });
+  expect(result.pathsById.get('a')).toBe('frame');
+});
+
+test('real store rejects a concurrent occurrence transition during review', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-race-'));
+  try {
+    const store = createFleetReviewStore({ fs, path, crypto, notesDir: dir });
+    const { service } = fixture({ store });
+    const app = appFor(service);
+    const item = (await request(app).get('/api/fleet-review')).body.items[0];
+    const record = store.recordReview;
+    store.recordReview = input => {
+      store.reconcileConditions({ [input.issueKey]: 'resolved' });
+      store.reconcileConditions({ [input.issueKey]: 'active' });
+      return record(input);
+    };
+    const response = await request(app).post('/api/fleet-review/review').send({
+      issue_key: item.issue_key, evidence_fingerprint: item.evidence_fingerprint
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('FLEET_REVIEW_CONFLICT');
+    expect(store.readState().occurrences[item.issue_key].generation).toBe(2);
+    expect(store.readState().entries[item.issue_key]).toBeUndefined();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test.each(['start', 'during'])('restore %s scan bypasses reconciliation and cache', async when => {
+  let blocked = false;
+  const { service, store, reads } = fixture({ restoreBlocked: () => blocked,
+    readSensorHistory: async () => { if (when === 'during') blocked = true; return null; } });
+  const app = appFor(service);
+  if (when === 'start') await request(app).get('/api/fleet-review');
+  store.reconcileConditions.mockClear();
+  if (when === 'start') blocked = true;
+  const response = await request(app).get('/api/fleet-review');
+  expect(response.body).toMatchObject({ read_only: true, degraded: true, degraded_reasons: ['restore_in_progress'] });
+  expect(store.reconcileConditions).not.toHaveBeenCalled();
+  blocked = false;
+  const count = reads.mock.calls.length;
+  await request(app).get('/api/fleet-review');
+  expect(reads.mock.calls.length).toBe(when === 'during' ? count + 1 : count);
+});
+
+test('restore beginning while Buzz is read bypasses a warm cache', async () => {
+  let blocked = false, flip = false;
+  const { service, store } = fixture({ restoreBlocked: () => blocked,
+    readBuzzSnapshot: async () => { if (flip) blocked = true; return null; } });
+  await service.getSnapshot();
+  store.reconcileConditions.mockClear();
+  flip = true;
+  expect(await service.getSnapshot()).toMatchObject({ read_only: true, degraded_reasons: ['restore_in_progress'] });
+  expect(store.reconcileConditions).not.toHaveBeenCalled();
+});
 
 test('real snapshots are cached, reviewed using CAS, and invalidated', async () => {
   const { service, reads } = fixture(), app = appFor(service);
@@ -405,6 +551,24 @@ test('camera ownership rejects ambiguous and missing owners, while preserving th
   expect(await ports.readCameras(['demo-enclosure'])).toEqual({ 'demo-enclosure': { status: 'missing', mtimeMs: null } });
 });
 
+test('camera wiring shares one asynchronous lookup and isolates lookup failures', async () => {
+  let ports;
+  const owners = [{ id: 'a', camera_prefix: 'a' }, { id: 'b', camera_prefix: 'b' }, { id: 'c', camera_prefix: 'c' }];
+  const lookup = jest.fn(async () => ({ pathsById: new Map(), errorsById: new Map([['b', new Error('bad')]]), aborted: true }));
+  const deps = {
+    core: { fs, path, crypto }, paths: { NOTES_DIR: '/notes' }, constants: {},
+    registry: { loadRegistry: () => ({ terrariums: owners }), getRegistryTerrariums: value => value.terrariums,
+      isReferenceZone: () => false }, services: { sensorsService: {} }, helpers: {}, auth: {}, demoScopeResolver: {},
+    timelapse: { findLatestImagesAsync: lookup }, createFleetReviewService: input => { ports = input; return {}; }
+  };
+  mountFleetReviewRoutes(deps, () => {});
+  expect(await ports.readCameras(['a', 'b', 'c'])).toEqual({
+    a: { status: 'unavailable' }, b: { status: 'unavailable' }, c: { status: 'unavailable' }
+  });
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(lookup.mock.calls[0][0]).toHaveLength(3);
+});
+
 test('a cleared review resurfaces, while a reviewed fault remains suppressed', async () => {
   const { service, store } = fixture();
   const item = (await service.getSnapshot()).items[0];
@@ -487,6 +651,42 @@ function wiringFixture() {
   const service = mountFleetReviewRoutes(deps, register => register(app));
   return { deps, ports, routerPorts, sensors, app, service };
 }
+
+test('real asynchronous camera traversal respects the fleet deadline', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-deadline-'));
+  try {
+    const day = path.join(root, '2026', '01', '02');
+    fs.mkdirSync(day, { recursive: true });
+    for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(day, `frame-${i}.txt`), '');
+    const { deps } = wiringFixture();
+    let reads = 0;
+    const pacedFs = { ...fs, opendirSync: (...args) => {
+      const handle = fs.opendirSync(...args);
+      return {
+        readSync: () => {
+          if (++reads === 5) { const until = Date.now() + 5; while (Date.now() < until) {} }
+          return handle.readSync();
+        },
+        closeSync: () => handle.closeSync()
+      };
+    } };
+    deps.core.fs = fs;
+    deps.paths.NOTES_DIR = root;
+    const realTimelapse = createTimelapseService({ fs: pacedFs, path, timelapseDir: root });
+    deps.timelapse = { ...realTimelapse, findLatestImagesAsync: (targets, options) =>
+      realTimelapse.findLatestImagesAsync(targets, { ...options, yieldEvery: 1 }) };
+    deps.createFleetReviewService = input => createFleetReviewService({ ...input, limits: { totalDeadlineMs: 1 } });
+    deps.createFleetReviewRouter = createFleetReviewRouter;
+    const app = express();
+    app.use((req, res, next) => { req.auth = { user: { role: 'keeper' }, session: { id: 's' } }; next(); });
+    mountFleetReviewRoutes(deps, register => register(app));
+    const response = await request(app).get('/api/fleet-review');
+    expect(response.status).toBe(200);
+    expect(response.body.degraded).toBe(true);
+    expect(response.body.degraded_reasons).toContain('deadline_exceeded');
+    expect(response.body.enclosures.find(row => row.id === 'one').checks.camera.status).toBe('camera_unavailable');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test('composition adapters read strict registry, baseline, config, sensors, Buzz and restored context', async () => {
   const { deps, ports, app, service } = wiringFixture();
@@ -918,7 +1118,7 @@ test('reference zones are excluded from fleet evaluation and exposed results', a
   expect(readSensorHistory.mock.calls.map(([row]) => row.id)).toEqual(['animal']);
   expect(readBaseline).toHaveBeenCalledTimes(1);
   expect(readConfig).toHaveBeenCalledTimes(1);
-  expect(readCameras).toHaveBeenCalledWith(['animal']);
+  expect(readCameras).toHaveBeenCalledWith(['animal'], { signal: expect.any(AbortSignal) });
 });
 
 test('restored mode ignores Buzz and preserves review state even when mode changes', async () => {

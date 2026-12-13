@@ -19,13 +19,18 @@ import {
   populateBaselineForm
 } from '../../public/app/features/settings/baseline.js';
 import {
+  activateSettingsSubPage,
   init as initSettingsState,
   invalidateSettingsForms,
   isSettingsFormDirty,
   markSettingsFormClean,
   openSettingsSection,
-  registerSettingsSectionExpandHook
+  registerSettingsSectionExpandHook,
+  notifySettingsTabHidden,
+  setupSettingsCollapsibles
 } from '../../public/app/features/settings/state.js';
+import { init as initSettings } from '../../public/app/features/settings/index.js';
+import { init as initTabs, switchTab } from '../../public/app/features/core/tab-url-controller.js';
 
 const envFragment = readFileSync('public/html/13-tab-settings-environment-schedules-crew.html', 'utf8');
 const resFragment = readFileSync('public/html/12-tab-settings-residents-hardware-camera-soil.html', 'utf8');
@@ -85,6 +90,109 @@ describe('Settings basking zone probes', () => {
     resetBaskingProbes();
     document.body.innerHTML = '';
     vi.restoreAllMocks();
+  });
+
+  function setupVisibilityFixture() {
+    const markup = document.getElementById('settings-basking-probes').outerHTML;
+    document.body.innerHTML = `
+      <button class="tab-btn active" data-tab="tab-settings"></button>
+      <button class="tab-btn" data-tab="tab-overview"></button>
+      <div id="tab-overview" class="tab-pane"></div>
+      <div id="tab-settings" class="tab-pane active">
+        <div id="settings-subpage-environmental-setup-baseline">
+          <div id="settings-environment-targets" class="settings-section" data-default-expanded="true">
+            <h3>Targets</h3>${markup}
+          </div>
+        </div>
+      </div>`;
+    appState.activeSettingsSubPage = 'environmental-setup';
+    appState.activeSettingsSection = null;
+    populateBaskingProbes({}, 'fern');
+    initSettings(ctx);
+    setupSettingsCollapsibles();
+  }
+
+  it('cancels on real section collapse and rediscovers on expansion', async () => {
+    let resolveOld;
+    let oldSignal;
+    fetchMock.mockImplementationOnce((_url, { signal }) => {
+      oldSignal = signal;
+      return new Promise(resolve => { resolveOld = resolve; });
+    }).mockResolvedValueOnce(jsonReply({ probe_series: [{ label: 'Fresh' }] }));
+    setupVisibilityFixture();
+    const button = document.querySelector('#settings-environment-targets button');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    button.click();
+    expect(oldSignal.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+    resolveOld(jsonReply({ probe_series: [{ label: 'Stale' }] }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Stale');
+    button.click();
+    await vi.waitFor(() => expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Fresh'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/sensors/latest?format=v2&terrarium=fern');
+  });
+
+  it('cancels on subpage change and rediscovers when returning', async () => {
+    let signal;
+    let resolveOld;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      signal = options.signal;
+      return new Promise(resolve => { resolveOld = resolve; });
+    }).mockResolvedValueOnce(jsonReply({ probe_series: [{ label: 'Returned' }] }));
+    setupVisibilityFixture();
+    activateSettingsSubPage('residents-care', { sectionId: null });
+    expect(signal.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+    resolveOld(jsonReply({ probe_series: [{ label: 'Stale' }] }));
+    activateSettingsSubPage('environmental-setup', { sectionId: null });
+    await vi.waitFor(() => expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Returned'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Stale');
+  });
+
+  it('cancels when leaving Settings through the tab controller and rediscovers on return', async () => {
+    let signal;
+    let resolveOld;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      signal = options.signal;
+      return new Promise(resolve => { resolveOld = resolve; });
+    }).mockResolvedValueOnce(jsonReply({ probe_series: [{ label: 'Reentered' }] }));
+    setupVisibilityFixture();
+    ctx.actions.notifySettingsTabHidden = vi.fn(notifySettingsTabHidden);
+    initTabs(ctx);
+    switchTab('tab-overview');
+    expect(ctx.actions.notifySettingsTabHidden).toHaveBeenCalledOnce();
+    expect(signal.aborted).toBe(true);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+    resolveOld(jsonReply({ probe_series: [{ label: 'Stale' }] }));
+    switchTab('tab-settings');
+    await vi.waitFor(() => expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Reentered'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Stale');
+  });
+
+  it.each(['fetch', 'json'])('discards hidden discovery after awaiting %s without a visibility hook', async stage => {
+    let resolvePending;
+    const pendingValue = new Promise(resolve => { resolvePending = resolve; });
+    fetchMock.mockReturnValueOnce(stage === 'fetch'
+      ? pendingValue
+      : Promise.resolve({ ok: true, json: () => pendingValue }));
+    populateBaskingProbes({}, 'fern');
+    const pending = refreshBaskingProbesDiscovery('fern');
+    if (stage === 'json') await Promise.resolve();
+    document.getElementById('settings-basking-probes').hidden = true;
+    const payload = { probe_series: [{ label: 'Hidden' }] };
+    resolvePending(stage === 'fetch' ? jsonReply(payload) : payload);
+    await pending;
+    expect(document.getElementById('basking-probes-status').textContent).toBe('');
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Hidden');
+    document.getElementById('settings-basking-probes').hidden = false;
+    fetchMock.mockResolvedValueOnce(jsonReply({ probe_series: [{ label: 'Visible' }] }));
+    await maybeRefreshBaskingProbesDiscovery('fern');
+    expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Visible');
   });
 
   it('discovers non-reference v2 probes, never auto-selects by name, and shows SHT31 safety copy', async () => {
