@@ -208,7 +208,8 @@ test.describe('EX03 navigation five-view geometry', () => {
     if (tab === 'settings') await expect(page.locator('#setup-validation-body')).toContainText('Record storage');
     if (tab === 'reports') {
       await expect(page.locator('#date-select')).toBeHidden();
-      await expect(page.locator('.reports-enclosure-context h4')).toHaveText(enclosure.name);
+      await expect(page.locator('#terrarium-logo-name')).toHaveText(enclosure.name);
+      await expect(page.locator('.reports-enclosure-context')).toHaveCount(0);
     }
     await settleLayout(page);
   }
@@ -267,7 +268,7 @@ test.describe('EX03 navigation five-view geometry', () => {
       }
     }
     await info.attach('normal-navigation-geometry', { body: JSON.stringify(normalLayouts), contentType: 'application/json' });
-    expect(requests.filter(url => url.pathname === '/api/reports')).toHaveLength(0);
+    expect(requests.filter(url => url.pathname === '/api/reports' && url.searchParams.get('archive') !== 'weekly')).toHaveLength(0);
     expect(errors).toEqual([]);
   });
 
@@ -291,7 +292,7 @@ test.describe('EX03 navigation five-view geometry', () => {
       await page.screenshot({ path: info.outputPath(`${tab}-320-text-zoom.png`), fullPage: true, animations: 'disabled' });
       await captureNavigation(nav, info, tab, '200');
     }
-    expect(requests.filter(url => url.pathname === '/api/reports')).toHaveLength(0);
+    expect(requests.filter(url => url.pathname === '/api/reports' && url.searchParams.get('archive') !== 'weekly')).toHaveLength(0);
     expect(errors).toEqual([]);
   });
 

@@ -207,6 +207,15 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     expect(el('reports-saved-reviews-scope-toggle').hidden).toBe(true);
   });
 
+  it('hides saved reviews without probing before the Keeper AI experimental flag resolves', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = null;
+    requests.length = 0;
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(true);
+    expect(requests.filter(r => r.url.includes('/api/keeper-ai/saved-reviews'))).toEqual([]);
+  });
+
   it('probes saved reviews when Keeper AI is off and only shows nonempty scopes', async () => {
     ctx.state.experimentalFeatures.features.keeper_ai = false;
     listResponse = { items: [], limit: 12 };

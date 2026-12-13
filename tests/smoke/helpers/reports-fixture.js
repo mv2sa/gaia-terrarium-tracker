@@ -109,17 +109,23 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
       return response;
     }
     if (url.pathname === '/api/reports/progress') {
+      const scopeId = url.searchParams.get('terrarium');
+      if (!url.searchParams.get('reportId')) return json({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' }, report_id: null, status: 'idle' });
       progressRequests.push(url);
       if (progressGate) await progressGate;
       if (progressFailure) return json({ code: 'REPORT_PROGRESS_UNAVAILABLE', error: 'PRIVATE_PROGRESS_SENTINEL' }, 503);
       const id = url.searchParams.get('reportId');
       const attempt = attempts.get(id);
-      const scopeId = url.searchParams.get('terrarium');
       return json({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' }, report_id: id,
         status: 'unknown', ...(attempt?.scopeId === scopeId ? attempt : {}), ...progressData,
         step: progressData.stage === 'acquisition' ? 1 : progressData.stage === 'calculation' ? 2 : 3, total_steps: 3 });
     }
     if (url.pathname === '/api/reports') {
+      if (route.request().method() === 'GET' && url.searchParams.get('archive') === 'weekly') {
+        const scopeId = url.searchParams.get('terrarium');
+        const scope = [enclosure, secondEnclosure, reference].find(item => item.id === scopeId);
+        return json({ contract_version: 'keeper-weekly-reports-v1', scope: { id: scopeId, kind: scope?.role === 'reference' ? 'reference' : 'enclosure' }, revisions: [], failed_week: null, running: false });
+      }
       requests.push(url);
       expect(route.request().method()).toBe('POST');
       const id = url.searchParams.get('reportId');

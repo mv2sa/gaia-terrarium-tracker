@@ -4,8 +4,10 @@ import { generateReport } from '../../public/app/features/reports/request.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
 import { renderProgress } from '../../public/app/features/reports/progress.js';
 import { loadLatestReport } from '../../public/app/features/reports/latest.js';
+import { markLatestResponseActivity } from '../../public/app/core/report-requests.js';
 import {
   element,
+  absent,
   deferred,
   selected,
   metric,
@@ -49,6 +51,7 @@ function targetMetricFields(phase, label) {
 describe('Reports controls and scope', () => {
   it('observes an already running report and reloads the saved snapshot', async () => {
     vi.useFakeTimers();
+    ctx.deps.requestLatestReport.mockResolvedValueOnce(markLatestResponseActivity(absent(), { reportGenerating: true, reportId: null }));
     ctx.deps.requestReportProgress.mockImplementation(async ({ scopeId, reportId }) => ({
       contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' },
       report_id: reportId || 'external-report', status: reportId ? 'saved' : 'generating', stage: 'acquisition', action: 'Reading enclosure history…', pct: 12
@@ -881,7 +884,6 @@ describe('Reports request identity and cleanup', () => {
 
   it('bounds unavailable progress polling even when the transport ignores abort', async () => {
     vi.useFakeTimers();
-    ctx.deps.requestReportProgress.mockClear();
     const result = deferred();
     const progress = deferred();
     ctx.deps.requestReport.mockReturnValue(result.promise);

@@ -7,7 +7,7 @@ import { downloadReportFile } from './download.js';
 import { bindWeeklyHistory } from './weekly.js';
 import { loadLatestReport } from './latest.js';
 import { scopeReady, updateReportControls } from './state.js';
-import { cancelActiveProgressProbe, cancelReportCheck, checkPendingReport, probeActiveReportProgress } from './recovery.js';
+import { cancelActiveProgressProbe, cancelReportCheck, checkPendingReport } from './recovery.js';
 
 const REQUIRED_PORTS = ['requestReport', 'requestLatestReport', 'requestReportProgress', 'syncReportsScopeToUrl', 'getActiveTabId'];
 const controlId = key => `chk-report-${key.replace('_', '-')}`;
@@ -109,13 +109,12 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.savedReviews?.setBlocked?.(blocked, { sync: false });
   view.weeklyHistory?.syncHeaderScope?.();
   view.savedReviews?.syncScope?.();
-  if (!ctx.state.demoModeActive && !blocked && scopeReady(ctx)) view.weeklyHistory?.probeRunning?.();
   view.weeklyBadges?.applyReportsBadge?.();
   view.fleetReview?.refresh?.();
   renderScopeContext(ctx);
   restoreSections(ctx);
   if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
-  else { loadLatestReport(ctx); probeActiveReportProgress(ctx); }
+  else loadLatestReport(ctx);
   return ctx;
 }
 

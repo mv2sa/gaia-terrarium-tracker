@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { markLatestResponseActivity } from '../../public/app/core/report-requests.js';
 import { absent, deferred, element, report, setupReportsTestContext, snapshot, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
 let binding;
@@ -194,6 +195,8 @@ test('weekly running state is shown collapsed and refreshed after polling finish
   const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: 'enclosure' }, revisions: [],
     running, running_week: '2026-07-11', stage: 'saving' }));
   binding = setupReportsTestContext({ requestWeeklyReport: request });
+  binding.ctx.deps.requestLatestReport.mockResolvedValueOnce(markLatestResponseActivity(absent(), { weeklyGenerating: true, weeklyWeek: '2026-07-11' }));
+  enterReports(binding.ctx);
   await vi.advanceTimersByTimeAsync(0);
   expect(node('running').hidden).toBe(false);
   expect(node('running-text').textContent).toBe('Saving weekly report for 2026-07-11…');

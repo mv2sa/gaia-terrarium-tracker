@@ -271,9 +271,9 @@ export function cancelActiveProgressProbe(view) {
   view.activeProgressCancel = null;
 }
 
-export function probeActiveReportProgress(ctx) {
+export function probeActiveReportProgress(ctx, initialReportId = null) {
   const view = ctx.state.reportsView;
-  if (view.pending || view.busy || !scopeReady(ctx) || ctx.state.demoModeActive || isRestoredReadOnly(ctx)
+  if (view.pending || view.busy || !scopeReady(ctx) || ctx.state.demoModeActive || isRestoredReadOnly(ctx) || ctx.state.restoredReadOnly === 'unknown'
     || typeof view.ports?.requestReportProgress !== 'function') return;
   cancelActiveProgressProbe(view);
   const generation = view.generation, workspace = workspaceKey(ctx), scopeId = view.scopeId;
@@ -313,5 +313,5 @@ export function probeActiveReportProgress(ctx) {
       else finish(false);
     }
   };
-  void step(null);
+  void step(initialReportId || null);
 }

@@ -21,17 +21,16 @@ function limitedReport() {
   return data;
 }
 
-async function expectControlGeometry(page, wide) {
+async function expectControlGeometry(page) {
   const geometry = await page.evaluate(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     const timeframe = box('#reports-timeframe');
     const range = box('.reports-range-controls');
-    const context = box('.reports-enclosure-context');
     const start = box('#reports-start-date');
     const end = box('#reports-end-date');
     const controls = [...document.querySelectorAll('#reports-sections label, #reports-timeframe, #reports-start-date, #reports-end-date')];
     return {
-      timeframeLeft: timeframe.left, contextLeft: context.left, contextTop: context.top, rangeBottom: range.bottom,
+      noContext: document.querySelector('.reports-enclosure-context') === null,
       datesInRange: [start, end].every(rect => rect.left >= range.left && rect.right <= range.right + 1 && rect.top > timeframe.bottom),
       controlsReachable: controls.every(control => {
         const rect = control.getBoundingClientRect();
@@ -45,8 +44,7 @@ async function expectControlGeometry(page, wide) {
   expect(geometry.controlsReachable).toBe(true);
   expect(geometry.noFormOverflow).toBe(true);
   expect(geometry.noPageOverflow).toBe(true);
-  if (wide) expect(geometry.timeframeLeft).toBeLessThan(geometry.contextLeft);
-  else expect(geometry.contextTop).toBeGreaterThanOrEqual(geometry.rangeBottom);
+  expect(geometry.noContext).toBe(true);
   await expectReadableReportsLayout(page);
 }
 
@@ -81,7 +79,7 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['tablet', 768
     await expect(page.locator('#reports-start-date')).toBeFocused();
     await page.getByLabel('Start date', { exact: true }).fill('2026-06-11');
     await page.getByLabel('End date', { exact: true }).fill('2026-07-10');
-    await expectControlGeometry(page, width > 600);
+    await expectControlGeometry(page);
     await expectNoEstimate(page);
     await expect(page.locator('#reports-sections input[type="checkbox"].switch-input[role="switch"]')).toHaveCount(11);
     const card = page.locator('.reports-change-card');

@@ -119,6 +119,11 @@ export function createSavedReviewsController(ctx, rawPorts) {
     state.probeController = null;
     if (state.blocked) { panel.hidden = true; return; }
     if (experimentalFeatureEnabled(ctx, 'keeper_ai')) { panel.hidden = false; return; }
+    if (ctx?.state?.experimentalFeatures?.features?.keeper_ai !== false) {
+      panel.hidden = true;
+      panel.open = false;
+      return;
+    }
     const enclosureId = (ctx.state.terrariumsRegistry || []).find(item => item.id === ctx.state.activeTerrarium && item.role !== 'reference')?.id;
     const refs = (ctx.state.terrariumsRegistry || []).filter(item => item.role === 'reference');
     const candidates = [...new Set([enclosureId, ...refs.map(item => item.id)].filter(Boolean))];

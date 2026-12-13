@@ -55,14 +55,24 @@ async function browserSession(testInfo, viewport = { width: 1280, height: 900 })
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('request', request => {
-    const pathname = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const { pathname } = url;
     if (pathname === '/api/reports' || pathname === '/api/reports/progress') {
-      reports.push({ pathname, method: request.method() });
+      const passive = request.method() === 'GET' && (pathname === '/api/reports'
+        ? url.searchParams.get('archive') === 'weekly' : !url.searchParams.get('reportId'));
+      if (!passive) reports.push({ pathname, method: request.method() });
     } else if (/^\/api\/(?:archive(?:\/|$)|report(?:\/|$)|generate-report|context-dump|data-report\/progress|diagnostic(?:\/|$)|oracle|vision|last-sighting|unconfirmed-sightings|catch-up|analyze|beta-privacy-consent|safety\/acceptance|trends(?:$)|care-sheet\/generate|environment-targets\/generate)/.test(pathname)) {
       retired.push(request.url());
     }
   });
   return { browser, page, errors, retired, reports };
+}
+
+async function expectReportsIdle(page, reports) {
+  await expect(page.locator('#terrarium-logo-name')).toHaveText(smokeTerrarium.name);
+  await expect(page.locator('.reports-enclosure-context')).toHaveCount(0);
+  await expect(page.locator('#date-select')).toBeHidden();
+  expect(reports).toEqual([]);
 }
 
 test('retained critical tabs render without browser errors or provider requests', async ({}, testInfo) => {
@@ -85,11 +95,7 @@ test('retained critical tabs render without browser errors or provider requests'
       await expect(page.locator(`#${id}`)).toHaveClass(/active/);
       await expect(page.locator(key)).toBeVisible();
       await expect(page.locator(ready)).toBeVisible();
-      if (id === 'tab-reports') {
-        await expect(page.locator('.reports-enclosure-context h4')).toHaveText(smokeTerrarium.name);
-        await expect(page.locator('#date-select')).toBeHidden();
-        expect(reports).toEqual([]);
-      }
+      if (id === 'tab-reports') await expectReportsIdle(page, reports);
       if (id === 'tab-timeline') await expect(page.locator('#timeline-upload-dropzone')).toBeVisible();
     }
     await page.locator('#settings-subpage-chip-data-support').click();

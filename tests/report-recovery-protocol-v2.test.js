@@ -46,6 +46,33 @@ const { createService, makePaths } = require('./helpers/report-service-fixture')
 const { createDiagnosticRouter } = require('../routes/diagnostic');
 const { createArcadiaScopePolicyMiddleware } = require('../lib/middleware/arcadia-scope-policy');
 
+test('latest report signals active generation without changing its body', async () => {
+  const body = { status: 'absent' };
+  const service = {
+    getLatestReport: jest.fn(async () => body),
+    reportProgressV2: jest.fn(async () => ({ status: 'generating', report_id: 'report-1' })),
+    weeklyReports: {
+      listRevisions: jest.fn(() => ['revision']),
+      getRunningForScope: jest.fn(() => ({ running: true, running_week: '2026-07-11' }))
+    }
+  };
+  const app = express();
+  const paths = { terrarium: { id: 'canopy' } };
+  app.use((req, res, next) => { req.tPaths = paths; next(); });
+  app.use(createDiagnosticRouter({ service, routes: ['reports'] }));
+  const active = await request(app).get('/api/reports/latest?terrarium=canopy').expect(200);
+  expect(active.body).toEqual(body);
+  expect(active.headers['x-gaia-report-generating']).toBe('report-1');
+  expect(active.headers['x-gaia-weekly-generating']).toBe('2026-07-11');
+  expect(service.reportProgressV2).toHaveBeenCalledWith(paths, 'canopy', null);
+  expect(service.weeklyReports.getRunningForScope).toHaveBeenCalledWith('canopy', ['revision']);
+  service.reportProgressV2.mockResolvedValue({ status: 'idle' });
+  service.weeklyReports.getRunningForScope.mockReturnValue({ running: false });
+  const idle = await request(app).get('/api/reports/latest?terrarium=canopy').expect(200);
+  expect(idle.headers['x-gaia-report-generating']).toBeUndefined();
+  expect(idle.headers['x-gaia-weekly-generating']).toBeUndefined();
+});
+
 describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
   let root;
   const AS_OF = '2026-10-15T12:00:00.000Z';

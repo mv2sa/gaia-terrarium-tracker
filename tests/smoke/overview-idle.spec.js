@@ -146,14 +146,19 @@ async function mockReports(page, onGenerate) {
       return fulfillJson(snapshots.get(scopeId) || absentReport(scopeId));
     }
     if (url.pathname === '/api/reports/progress') {
-      progress.push(url);
       const scopeId = url.searchParams.get('terrarium');
       const reportId = url.searchParams.get('reportId');
+      if (!reportId) return fulfillJson({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' }, report_id: null, status: 'idle' });
+      progress.push(url);
       const known = generations.some(attempt => attempt.searchParams.get('terrarium') === scopeId
         && attempt.searchParams.get('reportId') === reportId);
       return fulfillJson({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' },
         report_id: reportId, status: snapshots.get(scopeId)?.report_id === reportId ? 'saved' : known ? 'generating' : 'unknown',
         stage: 'acquisition', pct: 5 });
+    }
+    if (url.pathname === '/api/reports' && route.request().method() === 'GET' && url.searchParams.get('archive') === 'weekly') {
+      const scopeId = url.searchParams.get('terrarium');
+      return fulfillJson({ contract_version: 'keeper-weekly-reports-v1', scope: { id: scopeId, kind: 'enclosure' }, revisions: [], failed_week: null, running: false });
     }
     if (url.pathname !== '/api/reports' || route.request().method() !== 'POST') return route.continue();
     generations.push(url);
@@ -179,7 +184,7 @@ async function observeReportSignals(page) {
     window.fetch = (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, window.location.href);
       const method = (init.method || 'GET').toUpperCase();
-      if (url.pathname === '/api/reports/progress' && method === 'GET') window.__reportProgressGets++;
+      if (url.pathname === '/api/reports/progress' && method === 'GET' && url.searchParams.get('reportId')) window.__reportProgressGets++;
       if (url.pathname === '/api/reports' && method === 'POST') {
         const record = { url: url.href, aborted: Boolean(init.signal?.aborted) };
         init.signal?.addEventListener('abort', () => { record.aborted = true; }, { once: true });
@@ -344,7 +349,8 @@ test('idle Overview remains clean after Reports scope/range changes without gene
   await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-savannah"]').click();
   await expect(page.locator('#tab-reports')).toHaveClass(/active/);
   await expect(page.locator('#reports-form')).toBeVisible();
-  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example savannah');
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('Example savannah');
+  await expect(page.locator('.reports-enclosure-context')).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get('terrarium')).toBe('example-savannah');
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   expect(reportApi.latestRequests.map(url => url.searchParams.get('terrarium'))).toContain('example-savannah');
@@ -539,7 +545,7 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await expect(page.locator('#reports-result')).toBeHidden();
   await expect(page.locator('#reports-error')).toBeHidden();
   expect(downloads).toBe(0);
-  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
@@ -552,7 +558,7 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await expect(page.locator('#reports-metadata')).toContainText('Saved snapshot · 2026-11-01T12:00:01.000Z');
   await expect(page.locator('#reports-error')).toBeHidden();
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'false');
-  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
   expect(downloads).toBe(0);

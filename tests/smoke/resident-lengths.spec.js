@@ -248,12 +248,14 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   const reportRequests = [];
   page.on('request', request => {
     const url = new URL(request.url());
-    if (url.pathname === '/api/reports') reportRequests.push(url);
+    if (url.pathname === '/api/reports' && !(request.method() === 'GET' && url.searchParams.get('archive') === 'weekly')) reportRequests.push(url);
   });
 
   await page.goto(`/?tab=tab-reports&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('#reports-form')).toBeVisible();
-  await expect(page.locator('.reports-enclosure-context')).toBeVisible();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect(page.locator('#terrarium-logo-name')).toBeVisible();
+  await expect(page.locator('.reports-enclosure-context')).toHaveCount(0);
   const sectionsDisclosure = page.locator('#reports-sections-disclosure');
   const sectionsSummary = sectionsDisclosure.locator('summary');
   await expect(sectionsDisclosure).not.toHaveAttribute('open');
@@ -272,7 +274,9 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   await expect(scopedLink).toBeVisible();
   await scopedLink.click();
   await expect(page.locator('#tab-reports')).toHaveClass(/active/);
-  await expect(page.locator('.reports-enclosure-context')).toBeVisible();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect(page.locator('#terrarium-logo-name')).toBeVisible();
+  await expect(page.locator('.reports-enclosure-context')).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get('terrarium')).toBe(terrarium);
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   await expect(sectionsDisclosure).not.toHaveAttribute('open');
@@ -299,7 +303,7 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   await expect(page.locator('#chk-report-weights')).not.toBeChecked();
   expect(reportRequests).toEqual([]);
 
-  const requested = page.waitForRequest(request => new URL(request.url()).pathname === '/api/reports');
+  const requested = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/reports');
   await page.locator('#btn-generate-report').click();
   const request = await requested;
   const params = new URL(request.url()).searchParams;

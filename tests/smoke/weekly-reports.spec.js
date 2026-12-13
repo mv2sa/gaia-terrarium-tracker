@@ -117,7 +117,7 @@ for (const width of [1280, 320]) {
     await page.goto('/?tab=tab-reports&terrarium=' + enclosure.id);
     await expect(page.locator('#reports-result')).toBeVisible();
     if (width === 320) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    await expect.poll(() => weeklyReads).toEqual([enclosure.id]);
+    expect(weeklyReads).toEqual([]);
     const panel = page.locator('#reports-weekly-history');
     await panel.locator('summary').focus();
     await page.keyboard.press('Enter');
@@ -141,7 +141,7 @@ for (const width of [1280, 320]) {
     const download = page.waitForEvent('download');
     await panel.getByRole('button', { name: 'Download weekly report (.md)' }).click();
     expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe(data.markdown);
-    expect(weeklyReads).toEqual([enclosure.id, enclosure.id, reference.id, reference.id]);
+    expect(weeklyReads).toEqual([enclosure.id, reference.id, reference.id]);
     expect(requests).toHaveLength(0);
     expect(errors).toEqual([]);
   });
