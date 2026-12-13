@@ -4,6 +4,7 @@ import { appState } from '../../app-state.js';
 import {
   anySettingsFormDirty,
   registerSettingsInvalidationHook,
+  registerSettingsSectionExpandHook,
   settingsBlockDetails,
   setupSettingsSubPages,
   setupSettingsCollapsibles,
@@ -21,6 +22,7 @@ import {
   initBaskingProbes,
   invalidateBaskingProbesDiscovery,
   bindBaskingProbes,
+  maybeRefreshBaskingProbesDiscovery,
   refreshBaskingProbesDiscovery
 } from './basking-probes.js';
 import { initHardwareCards, bindHardwareCards } from './hardware-cards.js';
@@ -32,6 +34,11 @@ import { setupArchiveControls, init as initArchive } from './archive.js';
 export function init(ctx) {
   initState(ctx);
   registerSettingsInvalidationHook(invalidateBaskingProbesDiscovery);
+  registerSettingsSectionExpandHook(section => {
+    if (section?.id === 'settings-environment-targets') {
+      void maybeRefreshBaskingProbesDiscovery();
+    }
+  });
   initSystem(ctx);
   initSensors(ctx);
   initBaseline(ctx);

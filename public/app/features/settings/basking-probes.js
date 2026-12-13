@@ -244,6 +244,17 @@ export function resetBaskingProbes() {
   renderBaskingProbes();
 }
 
+function isBaskingDiscoveryVisible(doc, fieldset) {
+  if (!fieldset) return false;
+  if (typeof fieldset.closest === 'function') {
+    if (fieldset.closest('[hidden]')) return false;
+    if (fieldset.closest('#settings-environment-targets')?.classList?.contains('collapsed')) return false;
+  }
+  const tabSettings = doc?.getElementById?.('tab-settings');
+  if (tabSettings && !tabSettings.classList.contains('active')) return false;
+  return true;
+}
+
 export function bindBaskingProbes(ctx, { signal } = {}) {
   if (ctx) activeCtx = ctx;
   const doc = getDoc();
@@ -253,7 +264,7 @@ export function bindBaskingProbes(ctx, { signal } = {}) {
   fieldset.addEventListener('change', handleProbeToggle, options);
   fieldset.addEventListener('click', event => {
     if (event.target?.closest?.('[data-basking-probes-retry]')) {
-      void refreshBaskingProbesDiscovery(activeScope || currentActiveTerrarium());
+      void refreshBaskingProbesDiscovery(activeScope || currentActiveTerrarium(), { force: true });
     }
   }, options);
   signal?.addEventListener('abort', () => {
@@ -263,11 +274,18 @@ export function bindBaskingProbes(ctx, { signal } = {}) {
   }, { once: true });
 }
 
-export async function refreshBaskingProbesDiscovery(terrariumId = activeScope || currentActiveTerrarium()) {
+export async function refreshBaskingProbesDiscovery(terrariumId = activeScope || currentActiveTerrarium(), { force = false } = {}) {
   const doc = getDoc();
   const fieldset = doc?.getElementById('settings-basking-probes');
   const targetTerrarium = terrariumId;
   if (!fieldset || !targetTerrarium) return;
+
+  if (!force && !isBaskingDiscoveryVisible(doc, fieldset)) {
+    discoveryGeneration += 1;
+    discoveryController?.abort();
+    discoveryController = null;
+    return;
+  }
 
   discoveryGeneration += 1;
   const gen = discoveryGeneration;
@@ -328,6 +346,11 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
       renderBaskingProbes();
     }
   }
+}
+
+export function maybeRefreshBaskingProbesDiscovery(terrariumId = activeScope || currentActiveTerrarium()) {
+  if (discoveryState !== 'idle') return Promise.resolve();
+  return refreshBaskingProbesDiscovery(terrariumId);
 }
 
 export function populateBaskingProbes(baselineData = {}, terrariumId = appState.activeTerrarium) {

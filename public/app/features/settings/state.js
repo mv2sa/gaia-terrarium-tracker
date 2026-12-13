@@ -39,6 +39,12 @@ export function registerSettingsInvalidationHook(hookFn) {
   if (typeof hookFn === 'function') settingsInvalidationHooks.add(hookFn);
 }
 
+const settingsSectionExpandHooks = new Set();
+
+export function registerSettingsSectionExpandHook(hookFn) {
+  if (typeof hookFn === 'function') settingsSectionExpandHooks.add(hookFn);
+}
+
 function dep(name) {
   return activeCtx?.deps?.[name];
 }
@@ -597,6 +603,7 @@ function setSettingsSectionExpanded(section, expanded) {
   const content = section.querySelector(':scope > .settings-section-content');
   if (content) content.hidden = !expanded;
   if (expanded && section.id === 'dashboard-config-section') call('loadOverviewReading');
+  if (expanded) settingsSectionExpandHooks.forEach(hook => hook(section));
 }
 
 export function openSettingsSection(sectionId, { focus = false } = {}) {
@@ -679,6 +686,12 @@ export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = fals
   }
   if (syncUrl) syncSettingsSubPageToUrl(activePage.id, { replace: replaceUrl });
   if (nextId === 'setup-hardware') call('loadOverviewReading');
+  if (nextId === 'environmental-setup') {
+    const envTargets = document.getElementById('settings-environment-targets');
+    if (envTargets && !envTargets.classList.contains('collapsed') && !envTargets.closest('[hidden]')) {
+      settingsSectionExpandHooks.forEach(hook => hook(envTargets));
+    }
+  }
   if (nextId === 'data-support') call('loadKeeperSettings');
   if (nextId === 'residents-care') call('enterKeeperCare');
   return activePage;

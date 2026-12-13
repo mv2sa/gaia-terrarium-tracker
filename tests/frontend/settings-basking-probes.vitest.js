@@ -7,6 +7,7 @@ import {
   collectBaskingProbesDraft,
   initBaskingProbes,
   invalidateBaskingProbesDiscovery,
+  maybeRefreshBaskingProbesDiscovery,
   populateBaskingProbes,
   refreshBaskingProbesDiscovery,
   resetBaskingProbes
@@ -21,7 +22,9 @@ import {
   init as initSettingsState,
   invalidateSettingsForms,
   isSettingsFormDirty,
-  markSettingsFormClean
+  markSettingsFormClean,
+  openSettingsSection,
+  registerSettingsSectionExpandHook
 } from '../../public/app/features/settings/state.js';
 
 const envFragment = readFileSync('public/html/13-tab-settings-environment-schedules-crew.html', 'utf8');
@@ -503,5 +506,57 @@ describe('Settings basking zone probes', () => {
     expect(collectBaskingProbesDraft({ baskingProbes: [{ label: 'Baseline' }] })).toEqual([
       { terrarium: 'fern', label: 'Baseline' }
     ]);
+  });
+
+  it('skips /api/sensors/latest when tab-settings is inactive or environment-targets is hidden or collapsed, and fetches when expanded', async () => {
+    const baskingMarkup = document.getElementById('settings-basking-probes').outerHTML;
+    document.body.innerHTML = `
+      <div id="tab-settings">
+        <div id="settings-subpage-environmental-setup-baseline" hidden>
+          <div id="settings-environment-targets" class="settings-section collapsed">
+            <div class="settings-section-content" hidden>${baskingMarkup}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    lifecycle.abort();
+    lifecycle = new AbortController();
+    bindBaskingProbes(ctx, { signal: lifecycle.signal });
+    registerSettingsSectionExpandHook(section => {
+      if (section?.id === 'settings-environment-targets') void maybeRefreshBaskingProbesDiscovery();
+    });
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+
+    // Inactive tab-settings, hidden subpage, and collapsed section all skip fetching
+    await refreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    document.getElementById('tab-settings').classList.add('active');
+    await refreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    document.getElementById('settings-subpage-environmental-setup-baseline').hidden = false;
+    await refreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Expanding #settings-environment-targets on active #tab-settings triggers lazy discovery once
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      probe_series: [{ recorded_label: 'Upper ledge', name: 'Upper ledge' }]
+    }));
+    openSettingsSection('settings-environment-targets');
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Upper ledge');
+    });
+
+    // Subsequent lazy call while already ready does not re-fetch; explicit force retry does
+    await maybeRefreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      probe_series: [{ recorded_label: 'Upper ledge', name: 'Upper ledge' }]
+    }));
+    await refreshBaskingProbesDiscovery('fern', { force: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
