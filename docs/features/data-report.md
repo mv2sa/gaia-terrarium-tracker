@@ -47,30 +47,15 @@ issue #609 exclusions, coverage, schedule-event calculations, and single-history
 
 ## Historical original-file archive
 
-This is a separate Owner-only download, not a Data Report section or a Backup/Restore exporter:
+KA-06 retired the legacy Owner-only `GET /api/archive` and `GET /api/archive/download` routes and
+the Settings → Data & Support catalogue UI. Both paths fail closed: unauthenticated requests receive
+401 when Local Auth is enabled, non-Owner and Demo requests receive 403 at the preserved authorization
+boundary, and authenticated Owner requests receive 404 because the routes are unmounted.
 
-- `GET /api/archive?terrarium=<explicit-id>&cursor=<opaque>&limit=<bounded>` returns
-  `{ items: [{ id, kind, filename, size_bytes }], next_cursor }`. Limit defaults to 50 and accepts
-  1–100; IDs/cursors are server-derived catalogue tokens, never client-supplied paths.
-- `GET /api/archive/download?terrarium=<explicit-id>&id=<catalogue-id>` returns an original-file
-  attachment with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
-- Both require the explicit current registered enclosure. Missing/unknown scope fails closed;
-  actual demo scope is rejected before real archive access. Naming alone is not demo authority.
-  Current resident and camera capability do not filter historical files.
-- The allowlist covers dated observation JSONL, legacy daily `YYYY-MM-DD-report.json`, all five
-  cadence report JSON filename forms, and timestamp-named historical seasonal diagnostic JSON
-  under that enclosure's observations/diagnostics directories. Raw photos/video, arbitrary JSON,
-  provider stores, credentials and operational files are not catalogue categories.
-- Reads traverse verified directory descriptors with `O_NOFOLLOW`, verify a regular file with
-  `fstat`, and stream the same descriptor without another pathname lookup. The initial file size
-  bounds the byte range: later appends are excluded, zero-length originals remain empty, and short
-  reads fail with a generic 503 before headers or abort the connection after headers.
-- Within that range, bytes are unmodified: mixed candidate/manual rows, malformed lines, blank
-  lines, CRLF, invalid UTF-8 and final-newline state are retained. No parsing, redaction, filtering,
-  reserialization, source writes or whole-file buffering occurs. This is an initial-range read,
-  not an atomic snapshot of concurrent in-place edits to the same inode.
-- Empty catalogues are distinct from unreadable storage. Backup v1's candidate/whitespace and
-  encoding behavior remains separately frozen in [Backup and restore semantics](../backup-restore-semantics.md).
+Existing raw `*-observations.jsonl`, legacy `*-report.json`, and `diagnostics/*.json` files on disk
+remain untouched: they are never scanned, rewritten, deleted, or backfilled by the retirement.
+Backup v1/v2 formats and candidate, whitespace, and encoding rules remain separately frozen in
+[Backup and restore semantics](../backup-restore-semantics.md).
 
 ## Sensor evidence
 

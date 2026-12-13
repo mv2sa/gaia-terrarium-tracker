@@ -495,8 +495,8 @@ Do not move or rewrite existing data automatically. Start with the existing path
 Existing `.env` files may contain leftover keys for the retired AI providers or private override mounts. Their
 presence is not permission to delete or rewrite user configuration; preserve it during upgrades and
 review obsolete settings deliberately. Do not replace an existing `.env` with the example. Historical
-records remain on disk; the [original-file archive](features/data-report.md#historical-original-file-archive)
-is separate from backup and does not include raw media. Follow the required release/deployment gates
+records remain untouched on disk after KA-06 retired the [original-file archive](features/data-report.md#historical-original-file-archive)
+UI and routes. Backup remains separate and does not include raw media. Follow the required release/deployment gates
 for an existing installation; this guide does not select a version or claim a completed deployment.
 
 ## Local Auth setup token

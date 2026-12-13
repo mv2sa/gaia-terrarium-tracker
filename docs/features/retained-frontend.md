@@ -51,7 +51,7 @@ Unzoned timestamps explicitly say **Timezone not recorded**. Manual-note cards a
 
 `features/observations/index.js` consumes neutral camera projections/manual notes;
 `features/uploads/index.js` consumes original media metadata without analysis polling.
-`features/settings/archive.js` owns the Owner-only bounded catalogue and scoped attachment links.
+The legacy historical archive UI and `features/settings/archive.js` were retired in KA-06.
 Sensor Trends captures one request-time `as_of`; [window semantics](trends-window.md) govern its
 `/api/sensor-trends` authority and environmental timing. It never requests retired `/api/trends`
 inference buckets. The old automated Reports, provider routing,
@@ -93,16 +93,9 @@ Profile fields keep persistent associated labels.
 
 ## Historical analysis archive catalogue
 
-Settings → Data & Support contains **Historical analysis archive**, Owner-only and explicitly scoped
-to the selected enclosure. The catalogue requests `GET /api/archive?terrarium=<id>&limit=25`, then
-passes the server’s opaque `next_cursor` unchanged for the next page. Previous/Next are native
-buttons; loading, empty and retryable errors are visible and announced. Successful page navigation
-focuses the page summary without scrolling. Scope changes clear links and discard late responses.
-
-Each row contains filename, kind, byte size and a labelled **Download original** attachment link to
-`GET /api/archive/download?terrarium=<id>&id=<opaque id>`. The browser never fetches or renders the
-original analysis content into the catalogue. Copy warns that original files may contain private
-records and that this archive is **not a backup package**. Backup remains a separate flow.
+KA-06 retired the Settings → Data & Support Historical analysis archive UI and
+`features/settings/archive.js`. Raw files on disk remain untouched; Backup & Restore remains a
+separate flow.
 
 ## Data Report and timelapse
 
@@ -127,7 +120,7 @@ downloads; hidden status leaves no gap. Uploads keep gallery instructions withou
 The original EX-01 Data & Support placement was superseded by the
 [deterministic Reports workspace](reports-workspace.md). Its existing 3/7/14/30/90/365 presets,
 custom ranges and granular non-AI controls now live together in Reports, with scoped Overview
-shortcuts. The legacy Owner-only `/api/context-dump` remains compatible; support, archive and
+shortcuts. The legacy Owner-only `/api/context-dump` remains compatible; support and
 backup/recovery controls stay in Data & Support. This migration introduces no AI execution.
 
 Timelapse retains FTP all-frame selection, date/daily-time filtering, downscaling, current output

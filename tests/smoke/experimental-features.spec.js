@@ -107,8 +107,9 @@ async function expectPair(page, keeper_ai, blue_whale) {
 
 async function expectSurfaces(page, requests, { keeper, backup }) {
   const start = requests.length;
-  await open(page, `${DATA_SUPPORT}&section=historical-archive-section`);
-  await expect(page.locator('#historical-archive-section')).toBeVisible();
+  await open(page, `${DATA_SUPPORT}&section=support-diagnostics-section`);
+  await expect(page.locator('#support-diagnostics-section')).toBeVisible();
+  await expect(page.locator('#historical-archive-section')).toHaveCount(0);
   if (backup) {
     await expect(page.locator('#data-protection-section .experimental-badge').first()).toBeVisible();
     // The Settings page marks this section as collapsed until its own toggle opens it.
@@ -266,8 +267,9 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       expect(recoveryRequests).toContain(`/api/backup/restore/jobs/${recoveryId}`);
       expect(recoveryRequests).toContain(`/api/backup/restore/jobs/${recoveryId}/apply`);
       expect(recoveryRequests.every(value => value === `/api/backup/restore/jobs/${recoveryId}` || value === `/api/backup/restore/jobs/${recoveryId}/apply`)).toBe(true);
-      await open(page, `${DATA_SUPPORT}&section=historical-archive-section`);
-      await expect(page.locator('#historical-archive-section')).toBeVisible();
+      await open(page, `${DATA_SUPPORT}&section=support-diagnostics-section`);
+      await expect(page.locator('#support-diagnostics-section')).toBeVisible();
+      await expect(page.locator('#historical-archive-section')).toHaveCount(0);
       await expect(page.locator('#data-protection-section')).toBeHidden();
       await expect(page.locator('#keeper-ai-settings-section')).toBeHidden();
       await open(page, '/?tab=tab-reports');

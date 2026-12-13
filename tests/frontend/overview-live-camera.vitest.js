@@ -671,7 +671,6 @@ describe('overview live camera — lifecycle teardown', () => {
     ];
     ctx.actions.stopLiveCameraFeeds = stopLiveCameraFeeds;
     ctx.actions.confirmDiscardSettingsChanges = vi.fn(async () => true);
-    ctx.actions.resetArchive = vi.fn();
     ctx.actions.captureSettingsContext = vi.fn(() => ({ terrarium: 'arbitrary-b' }));
     ctx.actions.settingsContextIsCurrent = vi.fn(() => true);
     ctx.actions.fetchData = vi.fn();

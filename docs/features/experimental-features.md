@@ -33,8 +33,8 @@ verification and deployment. The initial implementation is not authority to chan
 - Missing state defaults all features off. Unknown or unreadable decisions fail closed for new actions;
   do not reveal controls before the authoritative decision arrives. Eligible surfaces retain an
   accessible **Experimental** marker, subject to existing role, capability and Demo Mode rules.
-- Deterministic Reports, manual resident/care workflows and the separate historical-original-file
-  archive are not experimental in this classification.
+- Deterministic Reports and manual resident/care workflows are not experimental in this classification.
+  KA-06 retired the legacy historical-original-file archive UI and routes; raw files remain untouched.
 - Enabling experiments reveals access only. It never enables AI, validates a model, sends evidence,
   reads a private key, creates an archive, configures destinations or starts background operations.
 - Off transitions must preserve saved feature configuration, records and recovery state. They must

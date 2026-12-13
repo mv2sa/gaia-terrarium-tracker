@@ -35,15 +35,14 @@ test('normal composition has no provider runtime or retired routes and preserves
     const uploads = await request(app).get('/api/uploads?terrarium=arbitrary-habitat');
     expect(uploads.status).toBe(200);
     for (const route of ['/api/oracle/providers', '/api/ai-status', '/api/report', '/api/list-reports',
-      '/api/vision/status', '/api/unconfirmed-sightings', '/api/timelapse-candidates']) {
+      '/api/vision/status', '/api/unconfirmed-sightings', '/api/timelapse-candidates',
+      '/api/archive', '/api/archive/download']) {
       expect((await request(app).get(`${route}?terrarium=arbitrary-habitat`)).status).toBe(404);
     }
     for (const route of ['/api/catch-up', '/api/analyze-latest', '/api/generate-report',
       '/api/identity-shadow', '/api/feedback', '/api/care-sheet/generate']) {
       expect((await request(app).post(`${route}?terrarium=arbitrary-habitat`).send({})).status).toBe(404);
     }
-    const archive = await request(app).get('/api/archive?terrarium=arbitrary-habitat');
-    expect(archive.status).toBe(200);
     expect(app.__runtimeContext.middleware).not.toHaveProperty('aiExecutionPolicy');
     expect(app.__runtimeContext.services).not.toHaveProperty('oracleLedger');
   } finally {

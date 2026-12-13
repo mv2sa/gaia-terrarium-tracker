@@ -157,8 +157,8 @@ newline state. Oversized/unclassifiable lines are conservatively retained. Sourc
 rewritten by export. Known legacy-path corrections and baseline-text regeneration during restore
 must be reported, not confused with archive/source byte equality.
 
-EX-01's Owner-only historical original-file catalogue/download is separate from portable backup;
-its unfiltered initial-range fidelity does not widen either backup format. Saved reports and
+EX-01's Owner-only historical original-file catalogue/download, retired in KA-06, was separate
+from portable backup and does not widen either backup format. Saved reports and
 retired analysis retain their historical meaning. See `docs/backup-restore-semantics.md` and
 `lib/backup-export-line-filter.js`.
 

@@ -47,6 +47,15 @@ function createStaticRouter(deps) {
   });
 
   router.get('/{*splat}', (req, res) => {
+    if (/^\/api(?:\/|$)/i.test(req.path)) {
+      res.set('Cache-Control', 'no-store');
+      // When Auth v2 is disabled, Settings still probes passkey capability; return JSON 200
+      // with no secureContextEligible boolean so the card stays hidden without 404 console noise.
+      if (req.path === '/api/auth-v2/passkey/capability') {
+        return res.status(200).json({ available: false });
+      }
+      return res.status(404).json({ error: 'Not found' });
+    }
     return sendAppShellFile(res, path.join(publicDir, 'index.html'), setAppShellNoCacheHeaders, sendFile);
   });
 

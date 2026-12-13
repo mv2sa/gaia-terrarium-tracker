@@ -2,11 +2,11 @@
 
 This document freezes the data-integrity rules that Backup/Restore implementation must follow. It is intentionally conservative because archives can contain real animal records, photos, credentials-adjacent paths, and long-term sensor history.
 
-EX-01's [historical original-file archive](features/data-report.md#historical-original-file-archive)
-is a separate Owner-only paginated catalogue and faithful initial-range download, not this exporter.
-Its unfiltered bytes do not change v1 candidate dropping, blank-line removal, newline normalization
-or invalid-UTF-8 handling below. Retired producer/UI references document historical archive meaning,
-not active AI processing. Existing backup formats and protected-state exclusions remain binding.
+EX-01's [historical original-file archive](features/data-report.md#historical-original-file-archive),
+retired in KA-06, was separate from this exporter; existing raw files remain untouched on disk.
+It does not change v1/v2 backup semantics, including v1 candidate dropping, blank-line removal,
+newline normalization or invalid-UTF-8 handling below. Existing backup formats and protected-state
+exclusions remain binding.
 
 ## Auth and secrets exclusion
 

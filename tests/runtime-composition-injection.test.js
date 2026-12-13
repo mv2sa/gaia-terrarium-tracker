@@ -11,7 +11,6 @@ const { createRuntimeHandlers } = require('../lib/runtime-handlers');
 const { injectRuntimeHandlers } = require('../lib/runtime-router');
 const { createCaretakerNoteRouter } = require('../routes/caretaker-note');
 const { createStaticRouter, sendAppShellFile } = require('../routes/static');
-const { createArchiveRouter } = require('../routes/archive');
 const { createSensorTrendsRouter } = require('../routes/sensor-trends');
 
 const routesDir = path.join(__dirname, '../routes');
@@ -55,24 +54,18 @@ test('injected arbitrary factory retains its complete write after disconnect and
   expect(res.json).toHaveBeenCalledWith({ ok: true }); expect(closed).toHaveBeenCalledTimes(1);
 });
 
-test('stream and static route factories delegate to composition-supplied completion adapters', async () => {
+test('static route factory delegates to composition-supplied completion adapters', async () => {
   const deps = createRuntimeRouteDeps(), app = express();
   const sendFile = jest.fn((res, file) => { res.json({ file }); return Promise.resolve(); });
-  const pipeStream = jest.fn((source, res) => { res.end('archive'); return Promise.resolve(); });
-  const source = { once: jest.fn(), destroy: jest.fn() };
   app.use((req, res, next) => { req.tPaths = { terrariumId: 'arbitrary', notesDir: '/notes' }; next(); });
-  app.use(createArchiveRouter({ ...deps, pipeStream, archiveService: {
-    openDownload: () => ({ status: 200, item: { filename: 'original.txt' }, stream: source })
-  } }));
   const createStatic = jest.fn(() => (req, res, next) => next());
   app.use(createStaticRouter({ ...deps, sendFile, createStatic, publicDir: '/public',
     setAppShellNoCacheHeaders: jest.fn(), service: { timelapseVideoPath: () => '/video.mp4' } }));
-  expect((await request(app).get('/api/archive/download')).body.toString()).toBe('archive');
   expect((await request(app).get('/timelapse.mp4')).body.file).toBe('/video.mp4');
   expect((await request(app).get('/style-guide')).body.file).toBe('/public/style-guide.html');
   expect((await request(app).get('/app')).body.file).toBe('/public/index.html');
   expect((await request(app).get('/')).body.file).toBe('/public/index.html');
-  expect(sendFile).toHaveBeenCalledTimes(4); expect(pipeStream).toHaveBeenCalledTimes(1);
+  expect(sendFile).toHaveBeenCalledTimes(4);
   expect(createStatic).toHaveBeenCalledWith({ root: '/public', setHeaders: expect.any(Function) });
 });
 
@@ -88,6 +81,12 @@ test('standalone static routes retain Express file and shell defaults', async ()
     expect((await request(app).get('/timelapse.mp4')).text).toBe('shell');
     expect((await request(app).get('/style-guide')).text).toBe('guide');
     expect((await request(app).get('/missing')).text).toBe('shell');
+    const missingApi = await request(app).get('/api/archive').expect(404);
+    expect(missingApi.body).toEqual({ error: 'Not found' });
+    expect(missingApi.headers['cache-control']).toBe('no-store');
+    const passkeyOff = await request(app).get('/api/auth-v2/passkey/capability').expect(200);
+    expect(passkeyOff.body).toEqual({ available: false });
+    expect(passkeyOff.headers['cache-control']).toBe('no-store');
     const res = { sendFile: jest.fn() }, headers = jest.fn();
     sendAppShellFile(res, '/shell', headers);
     expect(res.sendFile).toHaveBeenCalledWith('shell', { root: '/' }); expect(headers).toHaveBeenCalledWith(res, '/shell');
@@ -130,7 +129,6 @@ test.each([false, true])('actual server composition injects every mounted route 
         wrapped[name] = deps => {
           expect(typeof deps.createRouter).toBe('function');
           if (file === 'residents.js') expect(typeof deps.runtimeCallback).toBe('function');
-          if (file === 'archive.js') expect(typeof deps.pipeStream).toBe('function');
           if (file === 'static.js') expect(typeof deps.createStatic).toBe('function');
           if (['static.js', 'images.js'].includes(file)) expect(typeof deps.sendFile).toBe('function');
           if (file === 'sensor-trends.js') expect(typeof deps.waitForAllStarted).toBe('function');

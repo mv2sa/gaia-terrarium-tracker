@@ -270,7 +270,7 @@ describe('Keeper AI Owner Settings', () => {
   it('preserves Data Protection as the default Data & Support card, with Keeper setup added after existing cards', () => {
     const sections = SETTINGS_SUBPAGES.find(page => page.id === 'data-support').sections;
     expect(sections[0]).toBe('data-protection-section');
-    expect(sections).toEqual(['data-protection-section', 'support-diagnostics-section', 'historical-archive-section', 'account-management-section', 'keeper-ai-settings-section']);
+    expect(sections).toEqual(['data-protection-section', 'support-diagnostics-section', 'account-management-section', 'keeper-ai-settings-section']);
   });
   it('requires setup consent, saves a byte-exact write-only key without enabling, then explicitly refreshes, selects, tests and enables', async () => {
     expect(requests).toHaveLength(0);

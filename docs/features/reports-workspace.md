@@ -70,7 +70,7 @@ Reports has 3/7/14/30/90/365-day presets (30 default), custom dates
 up to 366 inclusive civil dates, and the eleven section choices with existing per-scope preferences.
 Overview report links open this workspace with the chosen scope without generating a report.
 Move old report controls out of Settings and the Overview modal; preserve unrelated support,
-historical archive, backup, restore and recovery controls.
+backup, restore and recovery controls.
 
 Stable IDs: `reports-form`, `reports-timeframe`, `reports-custom-range`, `reports-start-date`,
 `reports-end-date`, `reports-sections`, `btn-generate-report`, `reports-status`, `reports-progress`,

@@ -229,7 +229,6 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   // polling, and invalidates any outstanding request. Exiting Demo: this resyncs it for a real
   // Owner session already on the Setup & Hardware subpage instead of leaving it blank until the
   // next unrelated navigation.
-  call('resetArchive');
 }
 
 function setDemoLauncherAvailability(available) {
@@ -716,7 +715,6 @@ export async function applyRestoreArchive() {
     applyTerrariumSettings();
     fetchConfig();
     fetchData();
-    call('resetArchive');
     if (getActiveTabId() === 'tab-trends') loadTrends();
     await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
   } catch (err) {
@@ -748,7 +746,6 @@ async function refreshAfterStagedRestore(data) {
   applyTerrariumSettings();
   await fetchConfig();
   await fetchData();
-  call('resetArchive');
   if (getActiveTabId() === 'tab-trends') loadTrends();
   await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
   selectiveExport?.sync();

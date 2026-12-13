@@ -39,23 +39,6 @@
 .inventory-retained-records dd { margin: 0 0 var(--space-2) var(--space-3); }
 .inventory-retained-records ol { padding-left: var(--space-4); }
 
-.archive-catalogue {
-  list-style: none;
-  margin: var(--space-2) 0;
-  padding: 0;
-}
-.archive-catalogue li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--card-border);
-}
-.archive-catalogue li > div { min-width: 0; overflow-wrap: anywhere; }
-.archive-catalogue .section-desc { display: block; }
-.archive-pagination { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .settings-container {
   max-width: 900px;
   margin: 0 auto;
