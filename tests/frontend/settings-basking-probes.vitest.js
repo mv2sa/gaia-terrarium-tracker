@@ -338,4 +338,170 @@ describe('Settings basking zone probes', () => {
     await pendingSecond;
     expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('After Reset Fern');
   });
+
+  it('normalizes saved probes and falls back to the baseline before hydration or without the fieldset', () => {
+    resetBaskingProbes();
+    expect(collectBaskingProbesDraft({ baskingProbes: null })).toEqual([]);
+    const baseline = { baskingProbes: [
+      null, 'bad', {}, { label: '  ' }, { label: ' Rock ' },
+      { terrarium: ' fern ', label: 'Rock' },
+      { terrarium: 'moss', label: ' Rock ' }
+    ] };
+    const expected = [{ terrarium: 'fern', label: 'Rock' }, { terrarium: 'moss', label: 'Rock' }];
+    expect(collectBaskingProbesDraft(baseline)).toEqual(expected);
+    populateBaskingProbes(baseline, 'fern');
+    expect(collectBaskingProbesDraft()).toEqual(expected);
+    document.getElementById('settings-basking-probes').remove();
+    expect(collectBaskingProbesDraft(baseline)).toEqual(expected);
+    resetBaskingProbes();
+    appState.activeTerrarium = '';
+    expect(collectBaskingProbesDraft({ baskingProbes: [{ label: 'No scope' }] })).toEqual([]);
+    invalidateBaskingProbesDiscovery();
+  });
+
+  it('filters malformed and duplicate discovered probes and displays recorded-label metadata', async () => {
+    fetchMock.mockResolvedValueOnce(jsonReply({ probe_series: [
+      null, 'bad', {}, { recorded_label: 'Rock', name: 'Warm spot' },
+      { recorded_label: 'Rock', name: 'Duplicate' },
+      { label: 'Canopy', name: 'Canopy' }, { role: 'reference', label: 'Room' }
+    ] }));
+    populateBaskingProbes({}, 'fern');
+    await refreshBaskingProbesDiscovery('fern');
+    const list = document.getElementById('settings-basking-probes-list');
+    expect(list.querySelectorAll('input')).toHaveLength(2);
+    expect(list.textContent).toContain('Warm spot');
+    expect(list.textContent).toContain('Recorded label: Rock');
+    expect(list.textContent).toContain('Canopy');
+    expect(list.textContent).not.toContain('Recorded label: Canopy');
+    expect(list.textContent).not.toContain('Duplicate');
+  });
+
+  it('shows discovery errors, retains selections, and retries from the retry control', async () => {
+    fetchMock.mockResolvedValueOnce(jsonReply({}, 503));
+    let resolveRetry;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+    populateBaskingProbes({ baskingProbes: [{ label: 'Saved' }] }, 'fern');
+    await refreshBaskingProbesDiscovery('fern');
+    expect(document.getElementById('basking-probes-status').textContent).toBe(
+      'Probe list could not be loaded. Saved selections are retained. Retry to check again.'
+    );
+    const retry = document.getElementById('btn-basking-probes-retry');
+    expect(retry.hidden).toBe(false);
+    retry.click();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('basking-probes-status').textContent).toBe('Checking available probes...');
+    resolveRetry(jsonReply({ probe_series: [{ label: 'New' }] }));
+    await vi.waitFor(() => expect(document.getElementById('settings-basking-probes-list').textContent).toContain('New'));
+    expect(retry.hidden).toBe(true);
+    expect(collectBaskingProbesDraft()).toEqual([{ terrarium: 'fern', label: 'Saved' }]);
+  });
+
+  it('keeps saved probes visible when sensors are unavailable from registry or response', async () => {
+    appState.activeTerrarium = 'moss';
+    populateBaskingProbes({ baskingProbes: [{ label: 'Saved' }] }, 'moss');
+    await refreshBaskingProbesDiscovery('moss');
+    const status = document.getElementById('basking-probes-status');
+    expect(status.textContent).toBe(
+      'Sensors are not configured for this enclosure. Saved selections remain listed until unchecked and saved.'
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    appState.activeTerrarium = 'fern';
+    populateBaskingProbes({ baskingProbes: [{ label: 'Saved' }] }, 'fern');
+    fetchMock.mockResolvedValueOnce(jsonReply({ has_sensors: false }));
+    await refreshBaskingProbesDiscovery('fern');
+    expect(status.textContent).toContain('Saved selections remain listed');
+    expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Unavailable');
+  });
+
+  it('ignores invalid changes and refuses a forced seventeenth selection', async () => {
+    const saved = Array.from({ length: 16 }, (_, i) => ({ label: `Probe ${i}` }));
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      probe_series: Array.from({ length: 17 }, (_, i) => ({ label: `Probe ${i}` }))
+    }));
+    populateBaskingProbes({ baskingProbes: saved }, 'fern');
+    await refreshBaskingProbesDiscovery('fern');
+    const fieldset = document.getElementById('settings-basking-probes');
+    expect(document.getElementById('basking-probes-count').textContent).toBe('16 / 16 selected · Limit reached');
+    expect(document.getElementById('basking-probes-status').textContent).toBe('Maximum of 16 basking probes selected.');
+    const change = target => target.dispatchEvent(new Event('change', { bubbles: true }));
+    change(fieldset);
+    const stray = document.createElement('input');
+    stray.type = 'checkbox';
+    fieldset.append(stray);
+    change(stray);
+    stray.dataset.baskingProbeIndex = '999';
+    change(stray);
+    const selected = fieldset.querySelector('[data-basking-probe-index="0"]');
+    change(selected);
+    const extra = fieldset.querySelector('[data-basking-probe-index="16"]');
+    expect(extra.disabled).toBe(true);
+    extra.checked = true;
+    change(extra);
+    expect(extra.checked).toBe(false);
+    expect(collectBaskingProbesDraft()).toHaveLength(16);
+    expect(fieldset.querySelector('[data-basking-probe-index="16"]').disabled).toBe(true);
+  });
+
+  it('handles missing controls, aborted binding, inactive scope and unavailable fetch', async () => {
+    const fieldset = document.getElementById('settings-basking-probes');
+    const list = document.getElementById('settings-basking-probes-list');
+    list.remove();
+    populateBaskingProbes({}, 'fern');
+    fieldset.remove();
+    bindBaskingProbes(ctx);
+    await refreshBaskingProbesDiscovery('fern');
+    document.body.append(fieldset);
+    const aborted = new AbortController();
+    aborted.abort();
+    bindBaskingProbes(ctx, { signal: aborted.signal });
+    await refreshBaskingProbesDiscovery('');
+    await refreshBaskingProbesDiscovery('moss');
+    expect(fetchMock).not.toHaveBeenCalled();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = undefined;
+      ctx.deps.fetch = undefined;
+      await refreshBaskingProbesDiscovery('fern');
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('uses the fallback URL and silently ignores AbortError', async () => {
+    delete ctx.deps.apiPathForTerrarium;
+    appState.activeTerrarium = 'fern & moss';
+    populateBaskingProbes({}, appState.activeTerrarium);
+    const error = new Error('cancelled');
+    error.name = 'AbortError';
+    fetchMock.mockRejectedValueOnce(error);
+    await refreshBaskingProbesDiscovery();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sensors/latest?format=v2&terrarium=fern%20%26%20moss',
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    expect(document.getElementById('btn-basking-probes-retry').hidden).toBe(true);
+  });
+
+  it('aborts discovery on lifecycle abort and resets all draft and discovery state', async () => {
+    let resolveRequest;
+    let requestSignal;
+    fetchMock.mockImplementationOnce((_url, options) => {
+      requestSignal = options.signal;
+      return new Promise(resolve => { resolveRequest = resolve; });
+    });
+    populateBaskingProbes({ baskingProbes: [{ label: 'Saved' }] }, 'fern');
+    const pending = refreshBaskingProbesDiscovery('fern');
+    lifecycle.abort();
+    expect(requestSignal.aborted).toBe(true);
+    resolveRequest(jsonReply({ probe_series: [{ label: 'Stale' }] }));
+    await pending;
+    resetBaskingProbes();
+    expect(document.getElementById('basking-probes-draft-value').value).toBe('[]');
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Saved');
+    expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Stale');
+    expect(collectBaskingProbesDraft({ baskingProbes: [{ label: 'Baseline' }] })).toEqual([
+      { terrarium: 'fern', label: 'Baseline' }
+    ]);
+  });
 });
