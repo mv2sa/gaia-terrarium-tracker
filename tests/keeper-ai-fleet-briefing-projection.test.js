@@ -14,6 +14,30 @@ const snapshot = () => ({
 });
 
 describe('fleet briefing projection', () => {
+  test.each([
+    { id: 'openai/gpt-5.4-mini', name: 'openai/gpt-5.4-mini' },
+    { id: 'openai/gpt-5.4-mini' },
+    { id: 'models/gemini-2.5-flash', name: 'models/gemini-2.5-flash' }
+  ])('preserves allowlisted model identifiers %p', model => {
+    const expected = { id: model.id, name: model.name || model.id };
+    expect(project({ snapshot: snapshot(), model }).manifest.model).toEqual(expected);
+  });
+
+  test.each([
+    ['/etc/passwd', '[redacted-path]'],
+    ['C:\\secret\\key.pem', '[redacted-path]'],
+    ['C:/private', '[redacted-path]'],
+    ['notes/secret.json', '[redacted-path]'],
+    ['notes/secret.pdf', '[redacted-path]'],
+    ['a/b/c', '[redacted-path]'],
+    ['user@example.com', '[redacted-email]']
+  ])('redacts non-allowlisted model value %s', (value, token) => {
+    const model = project({ snapshot: snapshot(), model: { id: value, name: value } }).manifest.model;
+    expect(model.id).not.toContain(value);
+    expect(model.name).not.toContain(value);
+    expect(model.id).toContain(token);
+    expect(model.name).toContain(token);
+  });
   test('hash is canonical and includes snapshot evidence and timezone', () => {
     const value = snapshot();
     const hash = computeFleetSnapshotHash(value, { status: 'available', zone_id: 'room' });

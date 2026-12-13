@@ -697,8 +697,9 @@ function finishEvidenceLookup(model, evidenceId, entry) {
   const b = model.briefing;
   const hadFocus = Boolean(getEl(model.doc, 'fleet-briefing-inspector')?.contains(model.doc?.activeElement));
   b.evidenceCache.set(evidenceId, entry);
+  if (b.activeEvidenceId !== evidenceId && experimentalFeatureEnabled(model.ctx, 'keeper_ai')) return;
   renderFleetBriefing(model);
-  if (hadFocus && b.activeEvidenceId === evidenceId) getEl(model.doc, 'fleet-briefing-inspector-heading')?.focus?.({ preventScroll: true });
+  if (hadFocus && b.activeEvidenceId) getEl(model.doc, 'fleet-briefing-inspector-heading')?.focus?.({ preventScroll: true });
 }
 
 async function inspectEvidence(model, evidenceId) {

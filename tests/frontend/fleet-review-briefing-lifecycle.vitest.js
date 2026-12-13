@@ -317,6 +317,54 @@ describe('briefing lifecycle and focus', () => {
     chip('F-02').click();
     expect(document.activeElement).toBe(chip('F-02'));
   });
+
+  it('caches inactive evidence without replacing the focused inspector', async () => {
+    const f = fixture();
+    await ready(f);
+    const first = deferred();
+    const second = deferred();
+    const original = f.fetch.getMockImplementation();
+    const pending = [first.promise, second.promise];
+    f.fetch.mockImplementation((url, options) => url === base + 'evidence' ? pending.shift() : original(url, options));
+    chip('F-01').click();
+    chip('F-02').click();
+    const inspector = el('fleet-briefing-inspector');
+    const heading = el('fleet-briefing-inspector-heading');
+    expect(document.activeElement).toBe(heading);
+    first.resolve(reply({ evidence: { ...f.data.fact, id: 'F-01', label: 'First evidence' } }));
+    await flush();
+    expect(el('fleet-briefing-inspector')).toBe(inspector);
+    expect(document.activeElement).toBe(heading);
+    expect(inspector.contains(document.activeElement)).toBe(true);
+    second.resolve(reply({ evidence: f.data.fact }));
+    await flush();
+    expect(el('fleet-briefing-inspector').textContent).toContain('Private evidence');
+    expect(document.activeElement).toBe(el('fleet-briefing-inspector-heading'));
+    chip('F-01').click();
+    expect(el('fleet-briefing-inspector').textContent).toContain('First evidence');
+    expect(calls(f, 'evidence')).toHaveLength(2);
+  });
+
+  it('restores active inspector focus when inactive evidence completes while paused', async () => {
+    const f = fixture();
+    await ready(f);
+    const first = deferred();
+    const second = deferred();
+    const original = f.fetch.getMockImplementation();
+    const pending = [first.promise, second.promise];
+    f.fetch.mockImplementation((url, options) => url === base + 'evidence' ? pending.shift() : original(url, options));
+    chip('F-01').click();
+    chip('F-02').click();
+    f.ctx.state.experimentalFeatures.features.keeper_ai = false;
+    syncFleetBriefingAdmission(f.ctx);
+    el('fleet-briefing-inspector-heading').focus();
+    expect(chip('F-01').disabled).toBe(true);
+    first.resolve(reply({ evidence: { ...f.data.fact, id: 'F-01', label: 'First evidence' } }));
+    await flush();
+    expect(chip('F-01').disabled).toBe(false);
+    expect(document.activeElement).toBe(el('fleet-briefing-inspector-heading'));
+    expect(el('fleet-briefing-inspector').contains(document.activeElement)).toBe(true);
+  });
 });
 
 describe('briefing authority and expiry', () => {

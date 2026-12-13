@@ -11,6 +11,8 @@ const { createFleetBriefingContextReader } = require('../lib/route-wiring/keeper
 const { createFleetBriefingRuntime } = require('../lib/keeper-ai/fleet-briefing');
 const { computeFleetSnapshotHash } = require('../lib/fleet-review-snapshot-hash');
 const { createFleetReviewService } = require('../lib/services/fleet-review');
+const { createSensorsService } = require('../lib/services/sensors');
+const { createTrendWindowResolver } = require('../lib/trend-window');
 const { createReviewContextStore } = require('../lib/keeper-ai/review-context-store');
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -220,6 +222,48 @@ describe('fleet briefing context reader', () => {
   const registry = { loadRegistry: jest.fn(() => ({})), getRegistryTerrariums: jest.fn(() => [zone]),
     isReferenceZone: row => row.id === 'room', getTerrariumPaths: id => ({ terrariumId: id }) };
   const fleet = { getSnapshot: jest.fn(async () => snapshot()), reviewItem: jest.fn() };
+
+  test('rejects a pinned snapshot invalidated during the reference read', async () => {
+    const service = createFleetReviewService({
+      store: { readState: () => ({ entries: {} }), getGeneration: () => 0, reconcileConditions: () => ({ applied: true, state: { entries: {} } }) },
+      listTerrariums: () => [{ id: 'alpha', name: 'Alpha', has_camera: false }],
+      readBaseline: () => ({}), readConfig: () => ({}), readSensors: async () => null,
+      readSensorHistory: async () => null, readCameras: async () => ({}), registryVersion: () => 'v1', now: () => NOW
+    });
+    const pinned = await service.getSnapshot();
+    let release, entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: service, registry, now: () => NOW,
+      sensorsService: { loadSensorHistoryWindow: () => { entered(); return new Promise(resolve => { release = resolve; }); } } });
+    const pending = reader({ fleetSnapshotHash: pinned.fleet_snapshot_hash });
+    await started;
+    service.invalidateCache();
+    release({ rows: [] });
+    await expect(pending).rejects.toMatchObject({ code: 'SNAPSHOT_MISMATCH', status: 409 });
+  });
+
+  test('loads server-backed reference history with ISO bounds', async () => {
+    const canonicalPageReader = jest.fn(async () => ({ rows: [1, 2, 3, 4].map((n, index) => ({
+      observed_at_utc: new Date(NOW - (5 - n) * 60000).toISOString(), rowid: n, event_type: 'reading',
+      label: 'probe', raw_unit: 'C', raw_value: 20 + index, producer_id: 'p', calibration_revision_id: 'c'
+    })), nextCursor: null }));
+    const sensorsService = createSensorsService({ fs, path, notesDir: '/unused', selectedSource: 'server',
+      getLocalDateStr: date => date.toISOString().slice(0, 10),
+      terrariumIdPattern: /^[a-zA-Z0-9_-]+$/, trendWindowResolver: createTrendWindowResolver({ timezone: 'Etc/UTC', now: () => NOW }),
+      logicalSeriesResolver: { resolveDescriptor: () => ({ series_id: 'probe', recorded_label: 'probe', name: 'Probe' }) },
+      canonicalPageReader });
+    const loadHistory = sensorsService.loadSensorHistoryWindow;
+    sensorsService.loadSensorHistoryWindow = jest.fn(loadHistory);
+    const reader = createFleetBriefingContextReader({ getFleetReviewService: fleet,
+      registry: { ...registry, getTerrariumPaths: () => ({ terrariumId: 'room', terrarium: { id: 'room', has_sensors: true } }) },
+      sensorsService, now: () => NOW });
+    const result = await reader();
+    await expect(sensorsService.loadSensorHistoryWindow.mock.results[0].value).resolves.toBeDefined();
+    expect(canonicalPageReader).toHaveBeenCalledWith(expect.objectContaining({
+      from: new Date(NOW - 86400000).toISOString(), to: new Date(NOW + 1000).toISOString()
+    }));
+    expect(result.referenceContext).toMatchObject({ status: 'available', temperature: { min_c: 20, max_c: 23, sample_count: 4 } });
+  });
 
   test('reads fleet strictly read-only and filters invalid reference samples', async () => {
     const loadSensorHistoryWindow = jest.fn(async () => ({ rows: [

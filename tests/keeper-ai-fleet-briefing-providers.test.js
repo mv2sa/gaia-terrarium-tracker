@@ -117,6 +117,7 @@ describe('fleet briefing provider wire contracts', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     }
     expect(serialized).toContain('untrusted display labels');
+    expect(serialized).toContain('spelled-out numbers');
     for (const [, options] of fetch.mock.calls) {
       expect(options.body).toContain('Tank 7 35C at 1');
       expect(options.body).toContain('[redacted-path]');

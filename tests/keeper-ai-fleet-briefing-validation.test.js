@@ -26,6 +26,21 @@ function expectRejection(value, stage, reason) {
 }
 
 describe('fleet briefing response schema and validator', () => {
+  test.each(['Room temperature reached ninety-nine degrees Celsius.', 'Drift lasted half an hour.',
+    'Drift lasted half of an hour.', 'A two-hour outage occurred.', 'A five-degree rise was noted.',
+    'Three enclosures drifted.', 'Peak exceeded two point five.', 'Dropped by ½ degree.',
+    'Reading hit one hundred.', 'negative five', 'twenty one', 'Ⅻ', '①'])
+  ('rejects spelled or Unicode quantity: %s', text => {
+    expect(() => validate({ ...response(), briefing_summary: text })).toThrow(expect.objectContaining({
+      code: 'SAFETY_POLICY_VIOLATION', rejection: { stage: 'quantity', reason: 'UNSUPPORTED_QUANTITY' }
+    }));
+  });
+
+  test.each(['One possible factor is room warming.', 'The queue is available.', 'Once lights turn on, warming is possible.',
+    'One and Two show deviations.'])('accepts qualitative prose and display names: %s', text => {
+    expect(validateFleetBriefingResponse({ ...response(), briefing_summary: text }, ids,
+      { ...options, knownDisplayNames: new Set(['One', 'Two']) }).briefing_summary).toBe(text);
+  });
   test('JSON schema has closed objects, exact keys and scoped enums', () => {
     const schema = buildFleetBriefingJsonSchema(['F-02', 'F-02'], ['alpha']);
     expect(schema.additionalProperties).toBe(false);
