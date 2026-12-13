@@ -164,7 +164,7 @@ function createBaselineRouter(deps) {
       }
       const now = new Date();
       if (previousBaseline && !bioactiveState(previousBaseline).valid) throw Object.assign(new Error('Invalid Bioactive flag'), { code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'invalid_bioactive' });
-      const canonicalData = baselineService.prepareLegacyBaselineMutation(previousBaseline || {}, data, canonicalizeBaselineSchedules);
+      const canonicalData = baselineService.prepareLegacyBaselineMutation(previousBaseline || {}, data, canonicalizeBaselineSchedules, { terrariumId: req.tPaths.terrariumId });
       const previousForChangeLog = previousBaseline
         ? (typeof baselineService.normalizeBaselineForWire === 'function'
           ? baselineService.normalizeBaselineForWire(previousBaseline, canonicalizeBaselineSchedules)

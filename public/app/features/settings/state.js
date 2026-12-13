@@ -33,6 +33,28 @@ export function registerDirtySnapshotProvider(key, providerFn) {
   dirtySnapshotProviders[key] = typeof providerFn === 'function' ? providerFn : null;
 }
 
+const settingsInvalidationHooks = new Set();
+
+export function registerSettingsInvalidationHook(hookFn) {
+  if (typeof hookFn === 'function') settingsInvalidationHooks.add(hookFn);
+}
+
+const settingsSectionExpandHooks = new Set();
+
+export function registerSettingsSectionExpandHook(hookFn) {
+  if (typeof hookFn === 'function') settingsSectionExpandHooks.add(hookFn);
+}
+
+const settingsVisibilityHooks = new Set();
+
+export function registerSettingsVisibilityHook(hookFn) {
+  if (typeof hookFn === 'function') settingsVisibilityHooks.add(hookFn);
+}
+
+export function notifySettingsTabHidden() {
+  settingsVisibilityHooks.forEach(hook => hook({ type: 'tab-hidden' }));
+}
+
 function dep(name) {
   return activeCtx?.deps?.[name];
 }
@@ -280,6 +302,7 @@ export function invalidateSettingsForms(options = {}) {
   call('resetArchive');
   call('resetOverviewReading', { scopeChanged: resetOverviewReading });
   call('resetCameraLiveConfig');
+  settingsInvalidationHooks.forEach(hook => hook());
   appState.settingsFormGeneration += 1;
   appState.currentConfigTerrarium = null;
   appState.currentConfig = null;
@@ -590,6 +613,8 @@ function setSettingsSectionExpanded(section, expanded) {
   const content = section.querySelector(':scope > .settings-section-content');
   if (content) content.hidden = !expanded;
   if (expanded && section.id === 'dashboard-config-section') call('loadOverviewReading');
+  if (expanded) settingsSectionExpandHooks.forEach(hook => hook(section));
+  else settingsVisibilityHooks.forEach(hook => hook({ type: 'section-collapse', section }));
 }
 
 export function openSettingsSection(sectionId, { focus = false } = {}) {
@@ -626,6 +651,7 @@ export async function switchSettingsSubPage(id, { focusPanel = false, syncUrl = 
 
 export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = false, replaceUrl = true, sectionId = appState.activeSettingsSection } = {}) {
   const nextId = resolveSettingsSubPageId(id, sectionId);
+  settingsVisibilityHooks.forEach(hook => hook({ type: 'subpage-change', subPageId: nextId }));
   appState.activeSettingsSubPage = nextId;
   appState.activeSettingsSection = isValidSettingsSectionId(sectionId) && settingsSubPageIdForSection(sectionId) === nextId ? sectionId : null;
   const activePage = settingsSubPageById(nextId);
@@ -672,6 +698,12 @@ export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = fals
   }
   if (syncUrl) syncSettingsSubPageToUrl(activePage.id, { replace: replaceUrl });
   if (nextId === 'setup-hardware') call('loadOverviewReading');
+  if (nextId === 'environmental-setup') {
+    const envTargets = document.getElementById('settings-environment-targets');
+    if (envTargets && !envTargets.classList.contains('collapsed') && !envTargets.closest('[hidden]')) {
+      settingsSectionExpandHooks.forEach(hook => hook(envTargets));
+    }
+  }
   if (nextId === 'data-support') call('loadKeeperSettings');
   if (nextId === 'residents-care') call('enterKeeperCare');
   return activePage;

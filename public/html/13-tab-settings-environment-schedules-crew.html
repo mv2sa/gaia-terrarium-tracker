@@ -30,6 +30,18 @@
                     <label for="target-temp-basking-max" id="target-temp-basking-max-label">Basking Temp Max (°C)</label>
                     <input type="number" step="0.1" id="target-temp-basking-max" placeholder="optional">
                   </div>
+                  <fieldset id="settings-basking-probes" class="basking-probes-fieldset full-width" aria-describedby="basking-probes-help basking-probes-safety">
+                    <legend class="basking-probes-legend">Basking zone probes</legend>
+                    <input type="hidden" id="basking-probes-draft-value" value="[]">
+                    <p id="basking-probes-help" class="section-desc basking-probes-help">Selected probes are evaluated against the basking target during active light schedules and excluded from ambient temperature and humidity averages. Probes are never selected automatically.</p>
+                    <p id="basking-probes-safety" class="evidence-meta basking-probes-safety">SHT31 probes measure local air temperature and relative humidity at the probe. They do not measure surface or basking-surface temperature.</p>
+                    <div class="basking-probes-toolbar">
+                      <span id="basking-probes-count" class="basking-probes-count" aria-live="polite">0 selected</span>
+                      <button type="button" id="btn-basking-probes-retry" class="btn secondary small" data-basking-probes-retry hidden>Retry probe list</button>
+                    </div>
+                    <p id="basking-probes-status" class="evidence-meta basking-probes-status" role="status" aria-live="polite"></p>
+                    <div id="settings-basking-probes-list" class="basking-probes-list"></div>
+                  </fieldset>
                   <div class="form-group">
                     <label for="target-humidity-min">Day Humidity Min (%)</label>
                     <input type="number" step="1" min="0" max="100" id="target-humidity-min" placeholder="e.g. 60">

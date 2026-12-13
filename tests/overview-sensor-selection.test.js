@@ -63,7 +63,10 @@ describe('overview named sensor selection', () => {
         error: { code: 'OVERVIEW_PROBE_AMBIGUOUS' }
       });
       expect(sensors.probes).toEqual(ordered);
-      expect(overviewSensorSelection({}, sensors, 'enclosure').probe).toBe(ordered[0]);
+      expect(overviewSensorSelection({}, sensors, 'enclosure')).toEqual({
+        mode: 'named', selected_probe: null, mean_probes: [], status: 'unavailable', probe: null, mean: null,
+        error: { code: 'OVERVIEW_PROBE_AMBIGUOUS' }
+      });
       ordered[0].label = 'Renamed again';
     }
   });

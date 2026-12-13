@@ -1,0 +1,627 @@
+/* KA-04: Deterministic Fleet Review Queue, Overview quiet cue, and Settings basking probes. */
+
+.evidence-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fleet-review-overview-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target-min);
+  max-width: 100%;
+  padding: var(--space-1-5) var(--space-3-5);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 30%, var(--card-border));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--card-bg) 82%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard);
+}
+
+.fleet-review-overview-cue:hover {
+  border-color: color-mix(in srgb, var(--forest-light) 65%, var(--card-border));
+  background: color-mix(in srgb, var(--forest-primary) 22%, var(--card-bg));
+  color: var(--text-primary);
+}
+
+.fleet-review-cue-dot {
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-circle);
+  background: var(--accent-warning);
+  flex-shrink: 0;
+}
+
+.fleet-review-cue-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* ─── Settings: Basking Zone Probes ──────────────────────────────────── */
+.basking-probes-fieldset {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-4);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card-bg) 72%, transparent);
+}
+
+.basking-probes-legend {
+  padding-inline: var(--space-1-5);
+  color: var(--section-heading-color);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.basking-probes-help,
+.basking-probes-safety,
+.basking-probes-status {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.basking-probes-safety {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--space-0-5) solid var(--accent-info);
+  color: var(--text-secondary);
+}
+
+.basking-probes-status:empty {
+  display: none;
+}
+
+.basking-probes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.basking-probes-count {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.basking-probes-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.basking-probe-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  min-height: var(--touch-target-min);
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard);
+}
+
+.basking-probe-choice:hover {
+  border-color: color-mix(in srgb, var(--forest-light) 48%, var(--card-border));
+}
+
+.basking-probe-choice:has(input:checked) {
+  border-color: color-mix(in srgb, var(--forest-light) 60%, var(--card-border));
+  background: color-mix(in srgb, var(--forest-primary) 24%, var(--card-bg));
+}
+
+.basking-probe-choice.basking-probe-choice-unavailable,
+.basking-probe-choice.basking-probe-choice-unavailable:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent-warning) 58%, var(--card-border));
+  border-inline-start: var(--space-0-75) solid var(--accent-warning);
+  background: color-mix(in srgb, var(--accent-warning) 13%, var(--card-bg));
+}
+
+.basking-probe-choice.basking-probe-choice-unavailable:hover,
+.basking-probe-choice.basking-probe-choice-unavailable:has(input:checked):hover {
+  border-color: color-mix(in srgb, var(--accent-warning) 78%, var(--card-border));
+  background: color-mix(in srgb, var(--accent-warning) 18%, var(--card-bg));
+}
+
+.basking-probe-choice-unavailable input[type="checkbox"]:checked {
+  background: var(--accent-warning);
+  border-color: var(--accent-warning);
+}
+
+.basking-probe-choice-unavailable input[type="checkbox"]:checked::after {
+  border-color: #050d05;
+}
+
+.basking-probe-choice-unavailable .basking-probe-label {
+  color: color-mix(in srgb, var(--accent-warning) 28%, var(--text-primary));
+}
+
+.basking-probe-choice-copy {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.basking-probe-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.basking-probe-label {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.basking-probe-meta {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+
+.basking-probe-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.basking-probe-pill-warning {
+  color: color-mix(in srgb, var(--accent-warning) 85%, var(--text-primary));
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 62%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 22%, var(--card-bg));
+}
+
+.basking-probes-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) dashed var(--card-border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+/* ─── Reports: Fleet Review Queue ────────────────────────────────────── */
+.fleet-review-queue {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.fleet-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fleet-review-title-block {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 min(100%, 14rem);
+}
+
+.fleet-review-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fleet-review-heading-row h3 {
+  margin: 0;
+  font-family: var(--font-logo);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--section-heading-color);
+  line-height: 1.25;
+}
+
+.fleet-review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.fleet-review-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.fleet-review-header-actions .btn,
+.fleet-review-item-actions .btn {
+  min-height: var(--touch-target-min);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fleet-review-status,
+.fleet-review-feedback {
+  margin: 0;
+}
+
+.fleet-review-status:empty,
+.fleet-review-feedback:empty {
+  display: none;
+}
+
+.fleet-review-feedback {
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-info) 40%, var(--card-border));
+  border-inline-start: var(--space-0-75) solid var(--accent-info);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-info) 10%, var(--card-bg));
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.fleet-review-feedback[data-tone="warning"] {
+  border-color: color-mix(in srgb, var(--accent-warning) 44%, var(--card-border));
+  border-inline-start-color: var(--accent-warning);
+  background: color-mix(in srgb, var(--accent-warning) 10%, var(--card-bg));
+}
+
+.fleet-review-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-danger) 40%, var(--card-border));
+  border-inline-start: var(--space-0-75) solid var(--accent-danger);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-danger) 10%, var(--card-bg));
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.fleet-review-active {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fleet-review-empty {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+}
+
+.fleet-review-empty-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.fleet-review-tier {
+  display: grid;
+  gap: var(--space-2-5);
+  min-width: 0;
+}
+
+.fleet-review-tier-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--section-heading-color);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.fleet-review-tier-count {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-review-list {
+  display: grid;
+  gap: var(--space-2-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.fleet-review-item {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3-5) var(--space-4);
+  border: var(--space-hairline) solid var(--card-border);
+  border-inline-start: var(--space-0-75) solid var(--accent-info);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card-bg) 82%, transparent);
+}
+
+.fleet-review-item[data-severity="source-fault"] {
+  border-color: color-mix(in srgb, var(--accent-danger) 32%, var(--card-border));
+  border-inline-start-color: var(--accent-danger);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent-danger) 10%, var(--card-bg)), var(--card-bg) 52%);
+}
+
+.fleet-review-item[data-severity="acute"] {
+  border-color: color-mix(in srgb, var(--accent-warning) 34%, var(--card-border));
+  border-inline-start-color: var(--accent-warning);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent-warning) 10%, var(--card-bg)), var(--card-bg) 52%);
+}
+
+.fleet-review-item-main {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.fleet-review-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-2);
+  min-width: 0;
+}
+
+.fleet-review-enclosure {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.fleet-review-probe {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+
+.fleet-review-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-2);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--card-bg) 90%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.fleet-review-pill-danger {
+  color: var(--accent-danger);
+  border-color: color-mix(in srgb, var(--accent-danger) 42%, transparent);
+  background: color-mix(in srgb, var(--accent-danger) 14%, transparent);
+}
+
+.fleet-review-pill-warning {
+  color: var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 44%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 14%, transparent);
+}
+
+.fleet-review-pill-info {
+  color: var(--accent-info);
+  border-color: color-mix(in srgb, var(--accent-info) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-info) 12%, transparent);
+}
+
+.fleet-review-pill-buzz {
+  color: var(--forest-light);
+  border-color: color-mix(in srgb, var(--forest-light) 42%, transparent);
+  background: color-mix(in srgb, var(--forest-light) 12%, transparent);
+}
+
+.fleet-review-item-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.fleet-review-item-evidence {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-review-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fleet-review-disclosures {
+  display: grid;
+  min-width: 0;
+}
+
+.fleet-review-disclosure {
+  min-width: 0;
+  border-top: var(--space-hairline) solid var(--card-border);
+}
+
+.fleet-review-disclosure > summary {
+  cursor: pointer;
+  min-height: var(--touch-target-min);
+  padding-block: var(--space-2-5);
+  color: var(--section-heading-color);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  align-content: center;
+}
+
+.fleet-review-disclosure-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.fleet-review-disclosure-count {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-review-disclosure-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-1) var(--space-3);
+}
+
+.fleet-review-reviewed-row,
+.fleet-review-coverage-row {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card-bg) 65%, transparent);
+  min-width: 0;
+}
+
+.fleet-review-reviewed-row strong,
+.fleet-review-coverage-row strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.fleet-review-disclosure-note {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--space-0-5) solid var(--accent-info);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.fleet-review-disclosure-note-warning {
+  border-inline-start-color: var(--accent-warning);
+  color: var(--text-primary);
+}
+
+#fleet-review-queue,
+#fleet-review-queue-heading,
+#settings-environment-targets,
+#settings-basking-probes {
+  scroll-margin-top: 5.5rem;
+}
+
+@media (max-width: 640px) {
+  #fleet-review-queue,
+  #fleet-review-queue-heading,
+  #settings-environment-targets,
+  #settings-basking-probes {
+    scroll-margin-top: 6.5rem;
+  }
+
+  .evidence-view-actions {
+    justify-content: flex-start;
+  }
+
+  #fleet-review-overview-cue {
+    width: auto;
+    max-width: 100%;
+    align-self: flex-start;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .fleet-review-queue {
+    padding: var(--space-4);
+  }
+
+  .fleet-review-item {
+    padding: var(--space-3);
+  }
+
+  .basking-probes-fieldset {
+    padding: var(--space-3);
+  }
+}
+
+@media (max-width: 400px) {
+  .evidence-view-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .fleet-review-header-actions,
+  .fleet-review-header-actions .btn,
+  .fleet-review-item-actions .btn {
+    width: 100%;
+  }
+}

@@ -117,6 +117,36 @@ test('short saved reports distinguish measured rapid candidates from unexpected 
   expect(history).toHaveBeenCalledTimes(1);
 });
 
+test('basking-only reports retain rapid changes and target-free drift', async () => {
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({
+    baskingProbes: [{ terrarium: SCOPE.id, label: 'warm' }],
+    schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
+    environment_targets: { humidity_day: { min_pct: 60, max_pct: 80 }, humidity_night: { min_pct: 65, max_pct: 85 } }
+  }));
+  const first = Date.parse('2026-09-12T00:00:00Z');
+  const rows = Array.from({ length: 30 }, (_, day) => [585, 600, 615, 630].map(minute => ({
+    observed_at_utc: new Date(first + (day * 1440 + minute) * MINUTE).toISOString(),
+    event_type: 'reading', label: 'warm', producer_id: 'probe', calibration_revision_id: 'revision',
+    raw_unit: '%', raw_value: minute >= 615 ? (day === 29 ? 75 : 62) : 50
+  }))).flat();
+  const { projectCanonicalRows } = createSensorsService({ selectedSource: 'server', logicalSeriesResolver: {
+    resolveDescriptor: () => ({ series_id: 'warm', name: 'Warm' })
+  } });
+  const { service, history } = createService(root, {
+    reportLatestStore: createReportLatestStore({ fs, path, notesDir: root }), resolveRegisteredReportScope: () => SCOPE
+  });
+  history.mockResolvedValue({ source: 'test-authority', terrariumHistory: projectCanonicalRows(rows, { terrariumId: SCOPE.id, format: 'v2' }) });
+  const { body } = await service.generateLatestReport(paths, { startDate: '2026-09-12', endDate: '2026-10-11' }, SCOPE.id);
+  expect(body.status).toBe('saved');
+  const probes = body.report.telemetry.details.rapid_changes.probes;
+  expect(probes).toHaveLength(1);
+  expect(probes[0].metrics.humidity_pct).toMatchObject({
+    status: 'detected', changes: [expect.objectContaining({ delta: 25 })],
+    drift: [{ phase: 'day', target: null }, { phase: 'night', target: null }]
+  });
+  expect(probes[0].metrics.temp_c.drift).toMatchObject([{ target: null }, { target: null }]);
+});
+
 test.each(['empty', 'unavailable'])('shows insufficient history for a %s read even with a latest snapshot', async status => {
   const { service, history } = createService(root, {
     reportLatestStore: createReportLatestStore({ fs, path, notesDir: root }), resolveRegisteredReportScope: () => SCOPE

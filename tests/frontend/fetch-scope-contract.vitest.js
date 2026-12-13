@@ -95,6 +95,16 @@ describe('terrarium-scoped window.fetch contract', () => {
     }
   });
 
+  it('keeps fleet review queue reads and review posts installation-wide with a selected enclosure', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    await window.fetch('/api/fleet-review');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/fleet-review', undefined);
+
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+    await window.fetch('/api/fleet-review/review', options);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/fleet-review/review', options);
+  });
+
   it('does not scope demo API URLs', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 

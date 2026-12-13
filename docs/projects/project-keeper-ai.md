@@ -3,13 +3,25 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice and care tools deployed in 3.16.27; KA-03 merged on master (#34, 5439632); live care qualification pending."
-current: "KA-03 (#34, 5439632) merged on master (ddc5e79)."
-next: "KA-04 deterministic fleet review queue and basking probes, then live qualification; keep #1049 open."
-updated: "2026-12-11"
+availability_note: "Provider choice and care tools deployed in 3.16.27; KA-03 (#34) and KA-04 deterministic core merged on master; live qualification pending."
+current: "KA-04 PR 4A deterministic fleet review queue and basking probes implemented, dual-model reviewed, and visually approved."
+next: "Complete KA-04 PR 4B optional AI fleet briefing, KA-06 archive retirement, and later live qualification; keep #1049 open."
+updated: "2026-12-12"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## KA-04 PR 4A: Deterministic fleet review queue and basking probes (2026-12-12)
+
+Deterministic rolling-24h fleet triage, explicit `(terrarium, label)` `baskingProbes` separation
+(excluded from ambient temperature and relative humidity cohorts, 24/7 basking overheating checks
+split by day/night phase with 30-minute lights-on warm-up grace on low temp only), Buzz source-fault
+projection without duplicating Overview banners, local-only backup-excluded team review state, and
+Reports/Settings/Overview UI are implemented and documented in
+[`docs/features/keeper-ai-fleet-review.md`](../features/keeper-ai-fleet-review.md). Frozen
+`lib/authorization.js` and `package.json` remain untouched. Next are KA-04 PR 4B (optional read-only
+AI fleet briefing), KA-06 (legacy historical archive retirement), and later live provider
+qualification; keep #1049 open.
 
 ## Post-3.22.0 reconciliation (2026-12-11)
 

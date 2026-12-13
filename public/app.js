@@ -81,7 +81,14 @@ import {
   initializeExperimentalFeatures,
   syncExperimentalIdentity
 } from './app/features/experimental-features.js';
-import { bindBuzz } from './app/features/buzz/index.js';
+import { bindBuzz, syncBuzz } from './app/features/buzz/index.js';
+import {
+  bindFleetReview,
+  refreshFleetReview as refreshFleetReviewFeature,
+  syncFleetReviewOverviewCue as syncFleetReviewOverviewCueFeature,
+  stopFleetReviewOverviewPoll as stopFleetReviewOverviewPollFeature,
+  invalidateFleetReview as invalidateFleetReviewFeature
+} from './app/features/fleet-review/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
 import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
@@ -165,6 +172,7 @@ import {
   anySettingsFormDirty,
   confirmDiscardSettingsChanges,
   invalidateSettingsForms,
+  notifySettingsTabHidden,
   activateSettingsSubPage,
   loadSensorAssignment,
   removeSensorProbe,
@@ -343,7 +351,10 @@ function loadOverview() {
   return loadOverviewFeature(appContext);
 }
 function startOverviewLivePoll() { return startOverviewLivePollFeature(appContext); }
-function stopOverviewLivePoll() { return stopOverviewLivePollFeature(); }
+function stopOverviewLivePoll() {
+  stopFleetReviewOverviewPollFeature(appContext);
+  return stopOverviewLivePollFeature();
+}
 function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
 function startLiveMonitorMode() { return startLiveMonitorModeFeature(appContext); }
 function syncLiveMonitorMode(...args) { return syncLiveMonitorModeFeature(...args); }
@@ -435,6 +446,27 @@ async function fetchTerrariums(...args) {
 }
 
 function openReports(scopeId) { return tabUrlController.openReports(scopeId); }
+function refreshFleetReview(options) { return refreshFleetReviewFeature(appContext, options); }
+function syncFleetReviewOverviewCue(options) { return syncFleetReviewOverviewCueFeature(appContext, options); }
+function createFleetReviewPorts() {
+  return {
+    openReports: tabUrlController.openMonitoringReports,
+    openEnclosureReport: openReports,
+    openEnclosureSettings: async terrariumId => {
+      if (terrariumId && terrariumId !== appState.activeTerrarium) {
+        if (!await switchActiveTerrarium(terrariumId, { syncUrl: false })) return false;
+      }
+      switchTab('tab-settings');
+      activateSettingsSubPage('environmental-setup', { sectionId: 'settings-environment-targets', focusPanel: true, syncUrl: true });
+      return true;
+    },
+    onBuzzReviewed: () => {
+      void syncBuzz(appContext);
+      const retryBtn = document.getElementById('buzz-retry');
+      if (retryBtn && !retryBtn.disabled) retryBtn.click();
+    }
+  };
+}
 
 function showToast(message, type = 'info') { return uiPrimitives.showToast(message, type); }
 function setLightboxMedia(url) { return uiPrimitives.setLightboxMedia(url); }
@@ -565,6 +597,7 @@ Object.assign(appContext.deps, {
     requestReportProgress,
     requestWeeklyReport,
     applyOverviewWeeklyBadges: root => keeperWeeklyBadges.applyOverviewBadges(root),
+    syncFleetReviewOverviewCue,
     syncReportsScopeToUrl,
     startOverviewLivePoll,
     stopOverviewLivePoll,
@@ -650,6 +683,9 @@ Object.assign(appContext.actions, {
     openReports,
     enterReports,
     invalidateReports,
+    notifySettingsTabHidden,
+    refreshFleetReview,
+    syncFleetReviewOverviewCue,
     beginSettingsWrite,
     finishSettingsWrite,
     refreshSettingsFormsForTerrarium,
@@ -781,6 +817,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       weeklyAi: keeperWeeklyPanel,
       savedReviews: keeperSavedReviews,
       weeklyBadges: keeperWeeklyBadges,
+      fleetReview: { refresh: () => refreshFleetReviewFeature(ctx) },
       onReportSnapshot: () => keeperSnapshotChanged(ctx),
       onLatestReportLoadingChanged: () => syncKeeperPreparationControls(ctx),
       onReportInvalidated: options => {
@@ -790,10 +827,14 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
           invalidateKeeperCare(ctx);
           invalidateKeeperSettings(ctx);
         }
+        if (['evidence-reset', 'registry-change', 'workspace', 'pagehide', 'unbind'].includes(options.reason)) {
+          invalidateFleetReviewFeature(ctx);
+        }
       },
       isReviewBusy: () => Boolean(ctx.state.keeperReview?.busy) };
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
     bindBuzz(ctx, { openReports: tabUrlController.openMonitoringReports }, { signal: effectiveSignal });
+    bindFleetReview(ctx, createFleetReviewPorts(), { signal: effectiveSignal });
     bindKeeperReview(ctx, keeperReviewPorts, { signal: effectiveSignal });
     bindKeeperCare(ctx, keeperCarePorts, { signal: effectiveSignal });
     bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',

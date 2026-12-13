@@ -70,6 +70,9 @@ function switchTab(tabId, { scopeId } = {}) {
   if (previousTabId === 'tab-reports' && tabId !== 'tab-reports') {
     call('invalidateReports', { reason: 'tab-exit' });
   }
+  if (previousTabId === 'tab-settings' && tabId !== 'tab-settings') {
+    call('notifySettingsTabHidden');
+  }
   invalidateEvidenceViews(activeCtx, { scopeChanged: false });
 
   tabButtons.forEach(b => {

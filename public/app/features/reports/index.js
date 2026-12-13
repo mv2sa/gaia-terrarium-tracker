@@ -107,6 +107,7 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.weeklyHistory?.setBlocked(blocked);
   view.savedReviews?.setBlocked?.(blocked);
   view.weeklyBadges?.applyReportsBadge?.();
+  view.fleetReview?.refresh?.();
   renderScopeContext(ctx);
   restoreSections(ctx);
   if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
@@ -157,6 +158,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   view.weeklyAi = ports.weeklyAi || null;
   view.savedReviews = ports.savedReviews || null;
   view.weeklyBadges = ports.weeklyBadges || null;
+  view.fleetReview = ports.fleetReview || null;
   view.weeklyHistory = bindWeeklyHistory(ctx, ports.requestWeeklyReport, options, {
     weeklyAi: view.weeklyAi,
     onScopeChange: scopeId => view.weeklyBadges?.applyReportsBadge?.(scopeId)

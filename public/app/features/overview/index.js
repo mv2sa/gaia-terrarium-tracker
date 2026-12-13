@@ -229,6 +229,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     syncLiveCameraCards(ctx);
     restoreOverviewCards(root, retained);
     ctx.deps.applyOverviewWeeklyBadges?.(root);
+    if (!append) ctx.deps.syncFleetReviewOverviewCue?.({ refresh: !background });
     // Monitor mode: start any newly rendered eligible tiles (e.g. after Load more).
     scheduleMonitorFromGrid(ctx);
     view.cursor = data.next_cursor || null;

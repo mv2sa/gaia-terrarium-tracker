@@ -45,6 +45,7 @@ project codenames, decisions, and delivery history belong in [project trackers](
 | UI or design | [`../DESIGN.md`](../DESIGN.md), then the relevant [`features/`](features/) contract |
 | AI, care, reports, or vision copy | [`safety-confidence.md`](safety-confidence.md) |
 | Reports workspace or optional AI review | [`features/reports-workspace.md`](features/reports-workspace.md), then [`features/keeper-ai-review.md`](features/keeper-ai-review.md) |
+| Fleet review | [`features/keeper-ai-fleet-review.md`](features/keeper-ai-fleet-review.md) |
 | Data Report UI or evidence | [`features/data-report.md`](features/data-report.md) |
 | Tooltip or contextual help | [`features/tooltip-help.md`](features/tooltip-help.md) |
 | Live camera view or camera credentials | [`features/live-camera.md`](features/live-camera.md), then [`hardware/camera.md`](hardware/camera.md) |

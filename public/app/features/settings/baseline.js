@@ -33,12 +33,20 @@ import {
 } from './baseline-validation.js';
 import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js';
 import { populateHardwareCards, collectHardwareCardsDraft, isHardwareCardsModeActive } from './hardware-cards.js';
+import {
+  initBaskingProbes,
+  invalidateBaskingProbesDiscovery,
+  populateBaskingProbes,
+  collectBaskingProbesDraft,
+  refreshBaskingProbesDiscovery
+} from './basking-probes.js';
 
 let activeCtx = null;
 let scheduleAddBound = false;
 
 export function init(ctx) {
   activeCtx = ctx;
+  initBaskingProbes(ctx);
   if (!scheduleAddBound && typeof document !== 'undefined') {
     scheduleAddBound = true;
     document.addEventListener('click', event => {
@@ -92,6 +100,7 @@ export async function loadBaseline() {
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
   if (settingsContextIsCurrent(ctx)) {
+    invalidateBaskingProbesDiscovery();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
     clearBaselineValidationError();
@@ -123,6 +132,7 @@ export async function loadBaseline() {
     appState.currentBaseline = data;
     appState.baselineFormTerrarium = terrariumId;
     populateBaselineForm(data);
+    void refreshBaskingProbesDiscovery(terrariumId);
     markSettingsFormClean('enclosureBaseline');
     updateBaselineFormSaveAvailability();
   } catch (err) {
@@ -295,6 +305,7 @@ export function populateBaselineForm(data) {
   populateInventoryField('soil-drainage', data.soil?.drainage);
 
   populateEnvironmentTargetFields(data.environment_targets || {});
+  populateBaskingProbes(data, appState.baselineFormTerrarium || appState.activeTerrarium);
 
   // General Instructions
 
@@ -589,6 +600,7 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
       },
       source: persistedEnvironmentTargetSource()
     },
+    baskingProbes: collectBaskingProbesDraft(previousBaseline),
     schedules: hardwareCardsActive && previousBaseline?.schedules ? previousBaseline.schedules : legacySchedules,
     ...(hardwareCardsActive ? { hardware: collectHardwareCardsDraft() } : {}),
     cleanup_crew: inventoryDraft(previousBaseline?.cleanup_crew, { springtails: 'cc-springtails', isopods: 'cc-isopods', other: 'cc-other' }, parseLines),
