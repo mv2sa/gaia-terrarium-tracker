@@ -284,6 +284,10 @@ export async function refreshBaskingProbesDiscovery(terrariumId = activeScope ||
     discoveryGeneration += 1;
     discoveryController?.abort();
     discoveryController = null;
+    if (discoveryState === 'loading') {
+      discoveryState = 'idle';
+      renderBaskingProbes();
+    }
     return;
   }
 

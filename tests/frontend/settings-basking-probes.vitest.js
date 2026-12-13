@@ -559,4 +559,47 @@ describe('Settings basking zone probes', () => {
     await refreshBaskingProbesDiscovery('fern', { force: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('resets interrupted discovery to idle when hidden refresh aborts in-flight fetch so re-expansion retries', async () => {
+    const baskingMarkup = document.getElementById('settings-basking-probes').outerHTML;
+    document.body.innerHTML = `
+      <div id="tab-settings" class="tab-content active">
+        <div id="settings-subpage-environmental-setup-baseline">
+          <div id="settings-environment-targets" class="settings-section">
+            <h3 class="settings-section-toggle" aria-expanded="true">Environmental Targets</h3>
+            <div class="settings-section-content">${baskingMarkup}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    lifecycle.abort();
+    lifecycle = new AbortController();
+    bindBaskingProbes(ctx, { signal: lifecycle.signal });
+    populateBaskingProbes({ baskingProbes: [] }, 'fern');
+
+    fetchMock.mockImplementationOnce((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+    }));
+
+    // Start discovery while section is expanded and visible
+    const pending = refreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Collapse section before fetch settles, then trigger a non-forced refresh (e.g. baseline load completion)
+    const section = document.getElementById('settings-environment-targets');
+    section.classList.add('collapsed');
+    section.querySelector('.settings-section-content').hidden = true;
+    await refreshBaskingProbesDiscovery('fern');
+    await pending;
+
+    // Re-expand section: discovery must have reset to idle so maybeRefreshBaskingProbesDiscovery retries
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      probe_series: [{ recorded_label: 'Basking branch', name: 'Basking branch' }]
+    }));
+    section.classList.remove('collapsed');
+    section.querySelector('.settings-section-content').hidden = false;
+    await maybeRefreshBaskingProbesDiscovery('fern');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('settings-basking-probes-list').textContent).toContain('Basking branch');
+  });
 });
