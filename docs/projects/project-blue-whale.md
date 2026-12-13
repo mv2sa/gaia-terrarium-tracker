@@ -3,13 +3,25 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C14, C17, C18, C20 (F+I) merged (C10 default-off); C15/C16, C10-activation, live camera, and deploy holds remain."
-current: "BW-C18 plain (C18-a) and encrypted (C18-b) clean-host whole-application DR drills implemented and verified."
-next: "Complete BW-C15-a read-only retention preview and BW-C19 failure matrix; keep C10-activation, C15-b/C16 apply, live camera, and deploy holds."
+availability_note: "C02-C14, C15-a, C17, C18, C20 (F+I) merged (C10 default-off); C15-b/C16 apply, C10-activation, live camera, and deploy holds remain."
+current: "BW-C15-a read-only archive and raw-camera retention preview implemented and verified after BW-C18 (#44, a07140d)."
+next: "Complete BW-C19 failure matrix; keep C10-activation, C15-b/C16 apply, live camera, and deploy holds."
 updated: "2026-12-12"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C15-a read-only archive and camera retention preview (2026-12-12)
+
+Read-only archive and raw-camera retention preview (`lib/backup-retention-preview.js`,
+`lib/backup-retention-inventory.js`, `lib/services/backup-retention.js`,
+`routes/backup-retention.js`, and operator CLI `tools/blue-whale/retention-preview.js`) is
+implemented and documented in
+[`docs/features/blue-whale-bw-c15a-retention-preview.md`](../features/blue-whale-bw-c15a-retention-preview.md).
+The preview requires explicit caller-supplied retention bounds, enforces mandatory protection
+fences (`latest_verified`, `pinned`, `active_restore_anchor`), and has zero deletion or apply
+paths (`read_only: true`, `apply_supported: false`). C10-activation, C15-b/C16 destructive apply,
+live camera, and deploy holds remain in force.
 
 ## BW-C18 clean-host disaster recovery drills (2026-12-12)
 

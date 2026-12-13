@@ -250,14 +250,17 @@ async function verifySensorsAndDormantAuthority(client, cleanEnv, fixture, apply
     const eventRows = db.prepare(
       'SELECT terrarium_id, label, calibrated_value FROM sensor_events ORDER BY terrarium_id, label'
     ).all();
-    const eventKeys = Array.from(eventRows, r => `${r.terrarium_id}:${r.label}`).sort();
+    const eventValues = Array.from(eventRows, r => ({
+      key: `${r.terrarium_id}:${r.label}`,
+      calibrated_value: r.calibrated_value
+    })).sort((a, b) => a.key.localeCompare(b.key));
     assert.deepEqual(
-      eventKeys,
+      eventValues,
       [
-        `${primaryId}:${fixture.sensorLabels.primary}`,
-        `${secondaryId}:${fixture.sensorLabels.secondary}`,
-        `${referenceId}:${fixture.sensorLabels.reference}`
-      ].sort()
+        { key: `${primaryId}:${fixture.sensorLabels.primary}`, calibrated_value: 24.75 },
+        { key: `${secondaryId}:${fixture.sensorLabels.secondary}`, calibrated_value: 27.5 },
+        { key: `${referenceId}:${fixture.sensorLabels.reference}`, calibrated_value: 21.8 }
+      ].sort((a, b) => a.key.localeCompare(b.key))
     );
     const credTables = db.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name='sensor_node_credentials'"
