@@ -3,13 +3,25 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 PR 4A (#46), and KA-04 PR 4B AI briefing ready on master track; live qualification pending."
-current: "KA-04 PR 4B optional read-only AI fleet briefing implemented, dual-model reviewed, and visually approved."
-next: "Complete KA-06 legacy archive retirement, Reports/Weekly UX polish, and later live qualification; keep #1049 open."
+availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), and KA-06 archive retirement on master track; live qualification pending."
+current: "KA-06 legacy historical archive UI, routes, and service retired while preserving raw disk files and Blue Whale backups."
+next: "Complete Reports/Weekly mobile UX polish, follow-up hardening, and later live qualification; keep #1049 open."
 updated: "2026-12-13"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## KA-06: Legacy historical analysis archive retirement (2026-12-13)
+
+Retired the legacy Settings Historical analysis archive UI (`#historical-archive-section`,
+`public/app/features/settings/archive.js`, archive styles, and `/style-guide` example), unmounted
+`GET /api/archive` and `GET /api/archive/download`, and removed `routes/archive.js`,
+`lib/services/archive.js`, and `lib/historical-archive-files.js` on top of KA-04 (#46, #47).
+Hardened the SPA fallback in `routes/static.js` so unmounted `/api/*` GET requests return 404 JSON
+with `Cache-Control: no-store` instead of falling through to `index.html`. Frozen
+`lib/authorization.js`, `package.json`, Arcadia demo reject boundaries, raw `*-observations.jsonl`,
+legacy report/diagnostic files on disk, and Blue Whale backups remain untouched. Next are Reports
+and Weekly mobile UX polish, pre-C15-b hardening, and later live provider qualification; keep #1049 open.
 
 ## KA-04 PR 4B: Optional read-only AI fleet briefing (2026-12-13)
 
