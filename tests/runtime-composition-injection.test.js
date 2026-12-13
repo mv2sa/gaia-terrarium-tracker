@@ -84,6 +84,9 @@ test('standalone static routes retain Express file and shell defaults', async ()
     const missingApi = await request(app).get('/api/archive').expect(404);
     expect(missingApi.body).toEqual({ error: 'Not found' });
     expect(missingApi.headers['cache-control']).toBe('no-store');
+    const passkeyOff = await request(app).get('/api/auth-v2/passkey/capability').expect(200);
+    expect(passkeyOff.body).toEqual({ available: false });
+    expect(passkeyOff.headers['cache-control']).toBe('no-store');
     const res = { sendFile: jest.fn() }, headers = jest.fn();
     sendAppShellFile(res, '/shell', headers);
     expect(res.sendFile).toHaveBeenCalledWith('shell', { root: '/' }); expect(headers).toHaveBeenCalledWith(res, '/shell');
