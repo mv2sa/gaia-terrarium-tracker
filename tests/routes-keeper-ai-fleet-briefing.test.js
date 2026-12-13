@@ -10,6 +10,7 @@ const { createKeeperAiRouter } = require('../routes/keeper-ai');
 const { createFleetBriefingContextReader } = require('../lib/route-wiring/keeper-ai-fleet-context');
 const { createFleetBriefingRuntime } = require('../lib/keeper-ai/fleet-briefing');
 const { computeFleetSnapshotHash } = require('../lib/fleet-review-snapshot-hash');
+const { createFleetReviewService } = require('../lib/services/fleet-review');
 const { createReviewContextStore } = require('../lib/keeper-ai/review-context-store');
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -602,5 +603,42 @@ describe('fleet briefing runtime boundaries', () => {
     expect(out.referenceContext.temperature.mean).toBe(23.2);
     expect(out.referenceContext.humidity).toBeNull();
     expect(out.referenceContext.zone_name).toBe('room-ref');
+  });
+
+  test('fleet review service defers registryVersion read past construction and fails closed on pending registry or restore', async () => {
+    let pending = true;
+    let restoreActive = false;
+    const registryVersion = jest.fn(() => {
+      if (pending) throw Object.assign(new Error('Registry publication is pending.'), { code: 'REGISTRY_PUBLICATION_PENDING' });
+      return 'v1';
+    });
+    const service = createFleetReviewService({
+      store: { readState: () => ({ entries: {} }), getGeneration: () => 0, reconcileConditions: () => ({ applied: true, state: { entries: {} } }) },
+      listTerrariums: () => [{ id: 'alpha', name: 'Alpha', has_camera: false }],
+      readBaseline: () => ({}),
+      readConfig: () => ({}),
+      readSensors: async () => null,
+      readSensorHistory: async () => null,
+      readCameras: async () => ({}),
+      registryVersion,
+      restoreBlocked: () => restoreActive,
+      now: () => NOW
+    });
+    expect(registryVersion).not.toHaveBeenCalled();
+    await expect(service.getSnapshot()).rejects.toMatchObject({ code: 'FLEET_REVIEW_UNAVAILABLE', status: 503 });
+    expect(service.readSnapshotByHash('a'.repeat(64))).toBeNull();
+
+    pending = false;
+    const snap = await service.getSnapshot();
+    expect(service.readSnapshotByHash(snap.fleet_snapshot_hash)).toMatchObject({ fleet_snapshot_hash: snap.fleet_snapshot_hash });
+
+    restoreActive = true;
+    expect(service.readSnapshotByHash(snap.fleet_snapshot_hash)).toBeNull();
+    restoreActive = false;
+
+    pending = true;
+    expect(service.readSnapshotByHash(snap.fleet_snapshot_hash)).toBeNull();
+    pending = false;
+    expect(service.readSnapshotByHash(snap.fleet_snapshot_hash)).toBeNull();
   });
 });
