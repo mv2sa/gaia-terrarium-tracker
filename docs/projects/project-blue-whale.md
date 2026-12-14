@@ -17,7 +17,7 @@ Hardened the strictly read-only retention preview inventory (`lib/backup-retenti
 `lib/backup-retention-inventory.js`, `lib/services/backup-retention.js`) to validate camera point
 `expected.json` manifests, relative frame paths, tree layout/sizes, and receipt file/byte counts
 (reporting mismatches as `corrupt_point`), raise C14 `merge-journal.json` reads to 16 MiB, distinguish
-active `flock` holders on `.c14-restore.lock` via read-only `/proc/locks` inspection, and run HTTP
+active `flock` holders on `.c14-restore.lock` via read-only kernel `/usr/bin/flock --shared` probing, and run HTTP
 `preview()` through yielding generator-driven scans with shared wall-clock deadlines. All C10-activation,
 C15-b/C16 apply, live camera, and deploy holds remain in force.
 

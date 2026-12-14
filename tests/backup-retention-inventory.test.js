@@ -155,10 +155,10 @@ describe('read-only inventory', () => {
     expect(yieldSteps).toBeGreaterThanOrEqual(1);
     expect(charged).toBeGreaterThanOrEqual(1);
     expect(step.value.expectedFilesMap.size).toBe(260);
-    const fake = text => ({ readFileSync: () => text });
-    const stat = { dev: 1n, ino: 1n };
-    expect(isFileFlockHeld({ fs: fake('1: POSIX ADVISORY WRITE 4 bad 0 EOF'), stat })).toBe(true);
-    expect(isFileFlockHeld({ fs: fake('1: LEASE ADVISORY WRITE 4 00:01:1 0 EOF'), stat })).toBe(false);
+    expect(isFileFlockHeld({ fd: 9, spawnSync: () => ({ status: 0 }) })).toBe(false);
+    expect(isFileFlockHeld({ fd: 9, spawnSync: () => ({ status: 75 }) })).toBe(true);
+    expect(isFileFlockHeld({ fd: 9, spawnSync: () => ({ status: 0, error: new Error('enoent') }) })).toBe(true);
+    expect(isFileFlockHeld({ fd: 9, spawnSync: () => { throw new Error('boom'); } })).toBe(true);
   });
   test.each([
     ['missing frame', point => fs.unlinkSync(path.join(point, framePath))],
@@ -303,25 +303,22 @@ describe('restore anchors', () => {
       await new Promise(resolve => child.once('close', resolve));
     }
   });
-  test('completed scratch handles proc locks and journal binding conservatively', () => {
+  test('completed scratch probes kernel flock conservatively and validates journal binding', () => {
     const dir = directory('scratch'), lock = path.join(dir, '.c14-restore.lock');
-    const proc = path.join(root, 'locks');
     write(lock, '');
     write(path.join(dir, 'restore-receipt.json'), { run_id: C, manifest_sha256: 'a'.repeat(64) });
     const journal = path.join(dir, 'merge-journal.json');
-    write(journal, { status: 'completed', padding: 'x'.repeat(120000) });
-    const inspect = () => restore({ cameraScratchDirs: [dir], procLocksPath: proc });
-    expect(inspect().cameraAnchors).toEqual([C, 'a'.repeat(64)]);
-    write(proc, 'malformed\n');
-    expect(inspect().cameraAnchors).toEqual([C, 'a'.repeat(64)]);
-    write(proc, '1: POSIX ADVISORY WRITE 123 <none> 0 EOF\n');
-    expect(inspect().cameraAnchors).toEqual([]);
-    const stat = fs.statSync(lock, { bigint: true });
-    const { linuxDevHex } = require('../lib/backup-retention-camera-manifest');
-    write(proc, `1: -> FLOCK ADVISORY WRITE 123 ${linuxDevHex(stat.dev)}:${stat.ino} 0 EOF\n`);
-    expect(inspect().cameraAnchors).toEqual([C, 'a'.repeat(64)]);
+    write(journal, { status: 'completed', completed_mask: '', last_error: null, padding: 'x'.repeat(120000) });
+    // Real unlocked lockfile releases anchor even on 0400/0500 read-only scratch
+    expect(restore({ cameraScratchDirs: [dir] }).cameraAnchors).toEqual([]);
+    // Conflict (75), spawn error, or throwing flock probe retains anchor conservatively
+    expect(restore({ cameraScratchDirs: [dir], spawnSync: () => ({ status: 75 }) }).cameraAnchors).toEqual([C, 'a'.repeat(64)]);
+    expect(restore({ cameraScratchDirs: [dir], spawnSync: () => ({ status: 1 }) }).cameraAnchors).toEqual([C, 'a'.repeat(64)]);
+    expect(restore({ cameraScratchDirs: [dir], spawnSync: () => { throw new Error('no flock'); } }).cameraAnchors).toEqual([C, 'a'.repeat(64)]);
+    // Journal binding mismatch fails closed
     write(journal, { status: 'completed', run_id: D });
-    expect(inspect()).toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+    expect(restore({ cameraScratchDirs: [dir] }))
+      .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
   });
   test('absent directories are empty', () => {
     expect(restore({ restoreStagingDir: path.join(root, 'missing'), cameraScratchDirs: [path.join(root, 'absent')] }))
@@ -784,6 +781,8 @@ describe('Wave 3 pre-C15-b hardening edge cases & async yielding scans', () => {
     ['run_id mismatch', { status: 'completed', run_id: D, manifest_sha256: 'a'.repeat(64) }],
     ['manifest_sha256 mismatch', { status: 'completed', run_id: C, manifest_sha256: 'b'.repeat(64) }],
     ['incomplete completed_mask', { status: 'completed', completed_mask: '10', last_error: null }],
+    ['invalid digit completed_mask', { status: 'completed', completed_mask: '2', last_error: null }],
+    ['non-binary completed_mask', { status: 'completed', completed_mask: 'broken', last_error: null }],
     ['non-null last_error', { status: 'completed', completed_mask: '11', last_error: 'WRITE_FAILED' }]
   ])('merge-journal %s fails closed', (_, journal) => {
     const dir = directory('scratch-mismatch');
@@ -791,6 +790,63 @@ describe('Wave 3 pre-C15-b hardening edge cases & async yielding scans', () => {
     write(path.join(dir, 'merge-journal.json'), journal);
     expect(restore({ cameraScratchDirs: [dir] }))
       .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+  });
+
+  test('manifest path ordering uses Unicode code-point parity for BMP and non-BMP filenames', () => {
+    const bmp = '2025/01/01/\uff21_20250101000000.jpg'; // U+FF21 (UTF-16 0xFF21 > 0xD83E)
+    const astral = '2025/01/01/\u{1f98e}_20250101000000.jpg'; // U+1F98E (code point > U+FF21)
+    for (const [ordered, expectValid] of [[[bmp, astral], true], [[astral, bmp], false]]) {
+      const dir = directory(`cam-unicode-${expectValid ? 'ok' : 'bad'}`);
+      const point = path.join(dir, `point-${C}`);
+      const dayDir = path.join(point, 'frames', '2025', '01', '01');
+      fs.mkdirSync(dayDir, { recursive: true, mode: 0o700 });
+      for (const d of [point, path.join(point, 'frames'), path.join(point, 'frames', '2025'),
+        path.join(point, 'frames', '2025', '01'), dayDir]) fs.chmodSync(d, 0o700);
+      for (const rel of ordered) write(path.join(point, 'frames', rel), 'frame');
+      const manifest = JSON.stringify({
+        version: 1, run_id: C, inventory_ns: 1735689600000000000,
+        files: ordered.map(rel => ({ path: rel, size: 5, mtime_ns: 1735689600000000000, sha256: hash('frame') }))
+      });
+      write(path.join(point, 'expected.json'), manifest);
+      write(path.join(dir, `receipt-${C}.json`), {
+        run_id: C, status: 'VERIFIED_AS_FOUND', manifest_sha256: hash(manifest),
+        inventory_ns: 1735689600000000000, published_ns: 1735689600000000000, published_seq: 1, files: 2, bytes: 10
+      });
+      const result = inspectCamera(dir);
+      if (expectValid) { expect(result.status).toBe('ok'); expect(result.points).toHaveLength(1); }
+      else expect(result.unverified_entries).toEqual([expect.objectContaining({ id: C, reason: 'corrupt_point' })]);
+    }
+  });
+
+  test('deadline expiring during the final await yieldFn() fails closed instead of returning ok', async () => {
+    const archives = directory('arch-yield-expire');
+    archivePoint(archives, A);
+    const cameras = directory('cam-yield-expire');
+    cameraPoint(cameras, C);
+    const scratch = directory('scratch-yield-expire');
+    write(path.join(scratch, 'restore-receipt.json'), { run_id: C, manifest_sha256: 'a'.repeat(64) });
+    write(path.join(scratch, 'merge-journal.json'), { status: 'completed' });
+
+    // Expire clock inside yieldFn on the very last yield of each small scan
+    for (const [label, runWith] of [
+      ['archive', (nowFn, yieldFn) => archiveAsync({ destination: { id: 'dest', root: archives },
+        allowReadOnlyRoot: true, deadlineMs: 100, nowFn, yieldEvery: 1, yieldFn })],
+      ['camera', (nowFn, yieldFn) => cameraAsync({ destRoot: cameras, scopeId: 'camera',
+        deadlineMs: 100, nowFn, yieldEvery: 1, yieldFn })],
+      ['restore', (nowFn, yieldFn) => restoreAsync({ cameraScratchDirs: [scratch],
+        deadlineMs: 100, nowFn, yieldEvery: 1, yieldFn })]
+    ]) {
+      let totalYields = 0;
+      await runWith(() => 0, async () => { totalYields++; });
+      expect(totalYields).toBeGreaterThan(0);
+      let clock = 0, seen = 0;
+      const expired = await runWith(() => clock, async () => { if (++seen === totalYields) clock = 500; });
+      if (label === 'restore') {
+        expect(expired).toMatchObject({ ok: false, cameraFailClosedReason: 'inventory_budget_exceeded' });
+      } else {
+        expect(expired).toMatchObject({ status: 'inventory_budget_exceeded', fail_closed_reason: 'inventory_budget_exceeded' });
+      }
+    }
   });
 
   test('lockfile appearing after initial read fails closed', () => {
