@@ -52,6 +52,20 @@ Preserve receipt, review, journal and immutable merge evidence until the handoff
 Historical checker qualification can subsequently outlive the original application receipt and
 checkout only when its complete native provenance remains registered and available.
 
+## Registered history across command changes
+
+Inventory and historical provenance readers verify the complete private anchor and completion
+marker. If the ordered command results differ from today's full gate, require a reviewed pair in
+`scripts/delivery/admin-store.js`: the ordinary manifest blob in the recorded candidate tree and
+the SHA-256 of `JSON.stringify(receipt.commands)` under that policy. Inspect local Git objects
+without replacements or lazy fetches. Never execute a historical manifest. Missing objects,
+unknown policies, changed arguments, reordered commands or non-passing results refuse.
+
+Before changing command identities, retain each outgoing manifest blob and exact ordered pass
+digest with a mixed-registry regression. This exception applies only to already registered history.
+New writes, export, import and active v1 acceptance still require the current command policy.
+Historical application facts alone cannot qualify a changed checker or authorize a fresh operation.
+
 ## Deciding evidence
 
 - Inject benign tracking-ref advancement across candidate capture and remote-proof boundaries;

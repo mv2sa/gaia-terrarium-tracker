@@ -132,7 +132,7 @@ function inspectReservationLineage({ cwd, anchorId, fsImpl, gitImpl, inFlight } 
 
   function addV1Evidence(evidenceId) {
     let evidence, anchor;
-    try { evidence = v1Store.readEvidence(evidenceId); anchor = v1Store.readAnchor(evidence.anchorId); }
+    try { evidence = v1Store.readEvidence(evidenceId); anchor = v1Store.readHistoricalAnchor(evidence.anchorId); }
     catch (_) { fail('lineage-unavailable', 'A native v1 evidence or anchor record is missing or contradictory.'); }
     if (!RELEVANT_CLASSES.includes(evidence.acceptanceClass)) return;
     const key = `${canonicalRepository(anchor.repo)}\0${anchor.sourceCommit}`;

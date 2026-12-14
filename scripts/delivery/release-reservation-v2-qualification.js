@@ -122,7 +122,7 @@ function ensureReservationCheckerQualification({ repository, baseCommit, baseTre
   const journal = require('./source-journal').createSourceJournal({ cwd, commonDir, fsImpl });
   const matches = [];
   for (const anchorId of nativeStore.listAnchors()) {
-    const anchor = nativeStore.readAnchor(anchorId);
+    const anchor = nativeStore.readHistoricalAnchor(anchorId);
     if (canonicalRepository(anchor.repo) !== repositoryName || !isAncestor(git, anchor.sourceCommit, baseCommit)) continue;
     let acceptedClosure;
     try { acceptedClosure = deriveReservationCheckerClosure({ git, tree: anchor.sourceTree }).closure; }
