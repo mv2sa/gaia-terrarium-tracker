@@ -1,28 +1,26 @@
 # Weekly reports
 
-Open **Reports → Weekly reports**, choose an enclosure or reference zone, then choose a week.
-The newest saved week opens first. Each probe shows temperature and humidity sample means,
-sample counts, measurement coverage, and the dates being compared. **Download weekly report (.md)**
-includes the comparisons and the full deterministic report. The history selector has its own scope.
-The header selection, manual report, and any open Keeper AI review keep their own context.
+**Reports → Weekly reports** follows the active header enclosure by default. If reference zones
+exist, a compact toggle selects the enclosure or reference zone(s); otherwise no scope controls
+appear. Choose a week; the newest saved week opens first. Probes show temperature and humidity
+sample means, counts, coverage and comparison dates. **Download weekly report (.md)** includes
+comparisons and the full deterministic report. The header, manual report and open Keeper AI review
+keep their own context.
 
 ## Schedule and comparisons
 
-The installation runs the sweep on Saturdays at 05:00 in its configured IANA timezone.
-The report worker uses that timezone for older Pi readings stored without a UTC offset.
-Readings with an explicit offset keep their recorded instant. A Friday reading stored under
-Saturday's date on the Pi still appears in Friday's report. Live Pi reads and retained daily
-files use the same installation-local cutoff.
+The sweep runs Saturdays at 05:00 in the configured IANA timezone, also used for older Pi readings
+without a UTC offset. Explicit offsets keep their recorded instant. A Friday reading stored under
+Saturday's Pi date appears in Friday's report. Live reads and retained files share the local cutoff.
 The report covers the seven complete local dates ending Friday. Each comparison also spans
 seven complete dates. The previous week ends seven days earlier. The one-month and three-month
 windows end on the same calendar day of the earlier month, clamped to that month's last day.
 For a report run on June 1, 2024, the report week ends May 31, the one-month window ends
 April 30, and the three-month window ends February 29.
 
-The supervised worker reads each range from retained source records using the shared compiler.
-All four windows share one server-authority database snapshot when using server sensor history.
-The report can therefore include the three-month comparison on the first run. Each value describes
-the recorded samples for that scope and series. Coverage uses the supported duration divided
+The supervised worker uses the shared compiler for retained records. With server sensor history,
+all four windows share one database snapshot, allowing a three-month comparison on the first run.
+Each value describes recorded samples for that scope and series. Coverage uses supported duration divided
 by the entire local week, including a daylight-saving transition. The history view and Markdown
 identify recorded instrumentation gaps by period, reason, marker count and timestamps, including
 periods with zero readings. Markers from different producers at the same instant each count.
@@ -80,20 +78,21 @@ If a publisher exits while holding its lock, the sweep continues with other scop
 the interrupted Saturday after the ten-minute lease. Startup also retries missing scopes for
 the latest due week.
 
-Owner and Keeper clients use `GET /api/reports?archive=weekly&terrarium=<id>` to list saved revisions.
-Supplying `revision=<id>` opens that exact saved report through the supervised reader.
-Both responses are private and require a canonical registered scope. For legacy real IDs beginning
-with `demo-`, the real fleet selector adds `workspace=registered`. An active Demo session always
-uses its synthetic history. Browsing and downloading read the saved artifact.
+Owner and Keeper clients list revisions with `GET /api/reports?archive=weekly&terrarium=<id>`;
+`revision=<id>` opens the exact saved report. Responses are private and require a registered scope.
+For real IDs beginning with `demo-`, the fleet selector adds `workspace=registered`. Demo uses
+synthetic history. The weekly archive and Keeper AI weekly status endpoints expose sanitized,
+read-only `running`, `running_week` and `stage` state. Scheduled and catch-up runs show a live
+indicator and refresh automatically. Browsing and downloads read the saved artifact.
 
-## Optional weekly AI synthesis (KA-03)
+## Keeper AI weekly synthesis (KA-03)
 
-Deterministic weekly generation remains completely independent of AI configuration, provider keys,
-and experimental flags. Optional weekly AI enrichment runs as a separate phase on an already
-published deterministic weekly revision and stores an immutable AI sidecar
-(`ai-weekly-<revisionId>.json`) alongside that revision inside `<scopeId>/.keeper-reports/`.
-Deterministic weekly JSON, Markdown downloads, primary observation logs, and the manual
-`latest.json` slot are never mutated.
+Deterministic weekly generation is independent of AI configuration, keys and flags. Optional
+Keeper AI weekly synthesis runs after publication and stores an immutable sidecar
+(`ai-weekly-<revisionId>.json`) in `<scopeId>/.keeper-reports/`. Weekly JSON, Markdown, primary
+observation logs and the manual `latest.json` slot are never mutated. When `keeper_ai` is off,
+synthesis controls and empty Saved Keeper AI reviews are hidden; saved syntheses and reviews
+remain readable read-only.
 
 - **Per-scope Owner opt-in (default off):** All existing and newly created scopes (enclosures and
   reference zones) start disabled. Standing consent is stored privately under
@@ -126,5 +125,5 @@ Deterministic weekly JSON, Markdown downloads, primary observation logs, and the
   parent weekly revision's generation time and remain readable if the provider key is deleted, AI
   is disabled, or `keeper_ai` is turned off. Successful runs complete silently; failures, waiting
   allowance, and paused consent appear as quiet scoped text badges in Overview and Reports
-  (`Weekly AI needs review.`, `Weekly AI waiting for allowance.`, `Weekly AI paused.`). Outbound
+  (`Keeper AI weekly needs review.`, `Keeper AI weekly waiting for allowance.`, `Keeper AI weekly paused.`). Outbound
   notifications remain out of scope.

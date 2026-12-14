@@ -62,6 +62,25 @@ function runtime(overrides = {}) {
   return { reports: createWeeklyReports(deps), deps };
 }
 
+test('exposes sanitized queued, generating, saving and idle sweep state', async () => {
+  const { reports, deps } = runtime({ scopes: () => [scope, reference] });
+  let generate;
+  let save;
+  deps.executor.generateWeeklyReport.mockImplementationOnce(() => new Promise(resolve => { generate = resolve; }));
+  deps.store.publishPrepared.mockImplementationOnce(() => new Promise(resolve => { save = resolve; }));
+  const sweep = reports.sweep(saturday);
+  expect(await reports.get(pathsFor(scope.id), scope.id)).toMatchObject({ running: true, running_week: saturday, stage: 'generating' });
+  expect(await reports.get(pathsFor(reference.id), reference.id)).toMatchObject({ running: true, running_week: saturday, stage: 'queued' });
+  generate({ manifest: { reportId: revision }, spoolDir: '/private/secret', releaseLease: jest.fn() });
+  await new Promise(resolve => setImmediate(resolve));
+  const state = await reports.get(pathsFor(scope.id), scope.id);
+  expect(state).toMatchObject({ running: true, running_week: saturday, stage: 'saving' });
+  expect(JSON.stringify(state)).not.toContain('/private/secret');
+  save();
+  await sweep;
+  expect(await reports.get(pathsFor(scope.id), scope.id)).toMatchObject({ running: false, running_week: null, stage: null });
+});
+
 test('startup and the Saturday tick coalesce, retain completed scopes and recover only the latest missing week', async () => {
   const { reports, deps } = runtime();
   let resume;

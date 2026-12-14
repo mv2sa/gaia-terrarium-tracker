@@ -137,6 +137,14 @@ export function validateSnapshot(data, scopeId, { latest = false } = {}) {
 const validReportId = value => typeof value === 'string' && value.trim().length > 0
   && value.length <= 128 && !/\p{Cc}/u.test(value);
 
+export function validateActiveScopeProgress(data, scopeId) {
+  if (data?.status === 'idle' && data.report_id == null) return { status: 'idle', report_id: null };
+  if (data?.contract_version === 'keeper-report-progress-v2' && data?.scope?.id === scopeId
+    && data.scope.kind === 'enclosure' && data.status === 'generating'
+    && (data.report_id == null || validReportId(data.report_id))) return data;
+  throw new Error('REPORT_RESPONSE_INVALID');
+}
+
 const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_GENERATION_BUSY', 'REPORT_RESTORE_BLOCKED',
   'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED', 'REPORT_SAVE_TOO_LARGE', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS',
   'DATA_REPORT_RANGE_INVALID', 'REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE']);

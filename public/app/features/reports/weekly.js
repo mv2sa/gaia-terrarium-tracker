@@ -59,22 +59,14 @@ function comparisons(report) {
     const status = period.status === 'partial' ? '<p>Some retained sensor history could not be read.</p>' : '';
     return `<section class="reports-probe-card"><h5>${labels[period.key]}</h5><p class="evidence-meta">${e(period.startDate)} – ${e(period.endDate)}</p>${status}${values}</section>`;
   }).join('');
-  const cards = Array.from(probes.values(), probe => `<section><h4>${e(probe.label)}</h4><div class="reports-probe-grid">${ranges(probe.readings)}</div></section>`);
+  const cards = Array.from(probes.values(), probe => `<section class="reports-weekly-probe-group"><h4>${e(probe.label)}</h4><div class="reports-probe-grid">${ranges(probe.readings)}</div></section>`);
   if (!cards.length) cards.push(`<div class="reports-probe-grid">${ranges(new Map())}</div>`);
   return `<h3>${e(report.scope.name)} · Weekly climate comparisons</h3><p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in ${e(report.period.timezone)}.</p>${gapDetails(periods)}${cards.join('')}`;
 }
 
-function fillScopes(select, registry, selected) {
-  select.replaceChildren(new Option('Choose a scope', ''));
-  for (const [kind, label] of [['enclosure', 'Enclosures'], ['reference', 'Reference zones']]) {
-    const group = select.ownerDocument.createElement('optgroup');
-    group.label = label;
-    for (const item of registry) {
-      if ((item.role === 'reference') === (kind === 'reference')) group.append(new Option(item.name || item.id, item.id));
-    }
-    if (group.children.length) select.append(group);
-  }
-  select.value = selected || '';
+function runningMessage(history) {
+  const verb = history.stage === 'queued' ? 'Weekly report queued' : history.stage === 'saving' ? 'Saving weekly report' : 'Generating weekly report';
+  return history.running_week ? `${verb} for ${history.running_week}…` : `${verb}…`;
 }
 
 export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
@@ -82,12 +74,90 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   const node = key => doc.getElementById('reports-weekly-' + key);
   const panel = node('history');
   if (!panel || !request) return;
-  const scope = node('scope'), weeks = node('revision'), result = node('result'), status = node('status');
+  const toggle = node('scope-toggle'), encBtn = node('scope-enclosure'), refBtn = node('scope-reference'), refSelect = node('ref-select');
+  const weeks = node('revision'), result = node('result'), status = node('status');
   const download = node('download'), refresh = node('refresh'), failure = node('failure');
   const weeklyAi = weeklyPorts?.weeklyAi || null;
   const onScopeChange = typeof weeklyPorts?.onScopeChange === 'function' ? weeklyPorts.onScopeChange : null;
-  let controller, shown;
+  let controller, shown, mode = 'enclosure', pollController, pollTimer, pollDeadline;
   const revisions = new Map();
+  const activeEnclosure = () => ctx.state.terrariumsRegistry.find(item => item.id === ctx.state.activeTerrarium && item.role !== 'reference');
+  const referenceZones = () => ctx.state.terrariumsRegistry.filter(item => item.role === 'reference');
+  const currentScopeId = () => mode === 'reference' ? (referenceZones().length === 1 ? referenceZones()[0].id : refSelect.value) : activeEnclosure()?.id || '';
+  function syncScopeControls() {
+    const refs = referenceZones(), enc = activeEnclosure();
+    if (!refs.length) mode = 'enclosure';
+    toggle.hidden = !refs.length;
+    encBtn.textContent = enc?.name || enc?.id || 'Selected enclosure';
+    refBtn.textContent = refs.length === 1 ? refs[0].name || refs[0].id : 'Reference zones';
+    const selected = refSelect.value;
+    refSelect.replaceChildren();
+    if (refs.length > 1) {
+      for (const ref of refs) refSelect.add(new Option(ref.name || ref.id, ref.id));
+      refSelect.value = refs.some(ref => ref.id === selected) ? selected : refs[0].id;
+    }
+    refSelect.hidden = refs.length <= 1 || mode !== 'reference';
+    encBtn.setAttribute('aria-pressed', String(mode !== 'reference'));
+    refBtn.setAttribute('aria-pressed', String(mode === 'reference'));
+  }
+  function applyRunningUi(history) {
+    const running = node('running'), badge = node('running-badge');
+    running.hidden = history?.running !== true;
+    if (history?.running === true) {
+      node('running-text').textContent = runningMessage(history);
+      badge.dataset.deterministicRunning = 'true';
+      node('running-badge-text').textContent = history.running_week ? `Generating ${history.running_week}…` : 'Generating weekly report…';
+      badge.hidden = false;
+    } else {
+      delete badge.dataset.deterministicRunning;
+      const aiRunning = badge.dataset.aiRunning === 'true';
+      badge.hidden = !aiRunning;
+      node('running-badge-text').textContent = aiRunning ? 'Running Keeper AI synthesis…' : '';
+    }
+  }
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    clearTimeout(pollDeadline);
+    pollController?.abort();
+    pollController = null;
+    applyRunningUi(null);
+  }
+  function observeRunning(history, scopeId) {
+    stopPolling();
+    if (history.running !== true) return;
+    applyRunningUi(history);
+    const controller = pollController = new AbortController(), { signal } = controller;
+    const workspace = workspaceKey(ctx), deadline = Date.now() + 20 * 60 * 1000;
+    pollDeadline = setTimeout(stopPolling, 20 * 60 * 1000);
+    const poll = async () => {
+      try {
+        const next = await request({ scopeId, signal, registeredWorkspace: !ctx.state.demoModeActive });
+        if (signal.aborted) return;
+        if (workspace !== workspaceKey(ctx) || currentScopeId() !== scopeId || ctx.state.reportsView.ports.getActiveTabId() !== 'tab-reports') { stopPolling(); return; }
+        if (next.scope?.id !== scopeId || next.scope.kind !== history.scope.kind || !Array.isArray(next.revisions)) throw new Error();
+        if (next.running !== true) { stopPolling(); if (panel.open) void load(true); return; }
+        applyRunningUi(next);
+        if (Date.now() < deadline) pollTimer = setTimeout(poll, Math.min(3000, deadline - Date.now()));
+        else stopPolling();
+      } catch { if (!signal.aborted) stopPolling(); }
+    };
+    pollTimer = setTimeout(poll, 3000);
+  }
+  async function probeRunning() {
+    if (panel.open) return;
+    stopPolling();
+    const scopeId = currentScopeId(), selected = activeEnclosure();
+    if (!scopeId || !selected || ctx.state.reportsView.scopeBlocked) return;
+    const controller = pollController = new AbortController(), { signal } = controller, workspace = workspaceKey(ctx);
+    try {
+      const history = await request({ scopeId, signal, registeredWorkspace: !ctx.state.demoModeActive });
+      if (signal.aborted || panel.open || workspace !== workspaceKey(ctx) || currentScopeId() !== scopeId
+        || ctx.state.reportsView.ports.getActiveTabId() !== 'tab-reports') return;
+      if (history.scope?.id !== scopeId || history.scope.kind !== 'enclosure' || !Array.isArray(history.revisions)) return;
+      observeRunning(history, scopeId);
+    } catch { /* Passive probing must not surface an error. */ }
+    finally { if (pollController === controller) pollController = null; }
+  }
   function clear() {
     controller?.abort();
     shown = null;
@@ -103,9 +173,11 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     failure.hidden = true;
   }
   function reset() {
+    stopPolling();
     clear();
     resetWeeks();
-    scope.replaceChildren();
+    mode = 'enclosure';
+    syncScopeControls();
     panel.open = false;
     weeklyAi?.reset?.();
     onScopeChange?.(null);
@@ -113,7 +185,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   async function load(list) {
     clear();
     if (list) resetWeeks();
-    const scopeId = scope.value;
+    const scopeId = currentScopeId();
     const selected = ctx.state.terrariumsRegistry.find(item => item.id === scopeId);
     if (!panel.open || !selected || ctx.state.reportsView.scopeBlocked) {
       if (list) { weeklyAi?.reset?.(); onScopeChange?.(null); }
@@ -125,7 +197,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
       void weeklyAi?.loadScope?.({ scopeId, scopeName: selected.name || selected.id, workspace });
     }
     const { signal } = controller = new AbortController();
-    const active = () => !signal.aborted && panel.open && scope.value === scopeId &&
+    const active = () => !signal.aborted && panel.open && currentScopeId() === scopeId &&
       workspace === workspaceKey(ctx) && ctx.state.reportsView.ports.getActiveTabId() === 'tab-reports';
     const kind = selected.role === 'reference' ? 'reference' : 'enclosure';
     const registeredWorkspace = !ctx.state.demoModeActive;
@@ -135,6 +207,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
         const history = await request({ scopeId, signal, registeredWorkspace });
         if (!active()) return;
         if (history.scope?.id !== scopeId || history.scope.kind !== kind || !Array.isArray(history.revisions)) throw new Error();
+        observeRunning(history, scopeId);
         failure.textContent = history.failed_week ? `The weekly report scheduled for ${history.failed_week} could not be completed.` : '';
         failure.hidden = !history.failed_week;
         const seenWeeks = new Set();
@@ -169,15 +242,20 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   }
   panel.addEventListener('toggle', () => {
     if (!panel.open) { clear(); weeklyAi?.reset?.(); onScopeChange?.(null); return; }
-    fillScopes(scope, ctx.state.terrariumsRegistry, ctx.state.activeTerrarium);
+    stopPolling();
+    syncScopeControls();
     void load(true);
   }, options);
-  scope.addEventListener('change', () => load(true), options);
+  encBtn.addEventListener('click', () => { stopPolling(); mode = 'enclosure'; syncScopeControls(); void load(true); }, options);
+  refBtn.addEventListener('click', () => { stopPolling(); mode = 'reference'; syncScopeControls(); void load(true); }, options);
+  refSelect.addEventListener('change', () => { stopPolling(); void load(true); }, options);
   weeks.addEventListener('change', () => load(false), options);
   refresh.addEventListener('click', () => load(true), options);
   download.addEventListener('click', () => {
     if (ctx.state.reportsView.workspace !== workspaceKey(ctx)) { reset(); return; }
-    if (shown && shown.scope.id === scope.value) downloadReportFile(ctx, shown);
+    if (shown && shown.scope.id === currentScopeId()) downloadReportFile(ctx, shown);
   }, options);
-  return { reset, setBlocked: blocked => { panel.hidden = blocked; } };
+  options?.signal?.addEventListener('abort', reset, { once: true });
+  const syncHeaderScope = () => { stopPolling(); mode = 'enclosure'; syncScopeControls(); if (panel.open) void load(true); };
+  return { reset, syncHeaderScope, probeRunning, setBlocked: blocked => { panel.hidden = blocked; } };
 }

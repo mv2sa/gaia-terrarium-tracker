@@ -1,7 +1,8 @@
-import { validateProgress, validateSnapshot } from './view-model.js';
+import { validateActiveScopeProgress, validateProgress, validateSnapshot } from './view-model.js';
 import { hasProgress, renderProgress } from './progress.js';
 import { latestFailureMessage, reportFailure, showReportFailure } from './errors.js';
-import { currentAttempt, finishAttempt, finishSavedElsewhere, publishSnapshot, updateReportControls } from './state.js';
+import { currentAttempt, finishAttempt, finishSavedElsewhere, isRestoredReadOnly, publishSnapshot, scopeReady, updateReportControls, workspaceKey } from './state.js';
+import { loadLatestReport } from './latest.js';
 
 const CHECK_MS = 10000;
 const OBSERVE_MS = 20 * 60 * 1000;
@@ -147,7 +148,7 @@ async function reconcile(ctx, attempt, signal, read, check, flight, secondary) {
   const slot = snapshot.status !== 'saved' ? 'No saved report found.' : snapshot.report_id
     ? 'The saved report is from another request.' : 'The saved report cannot confirm this request.';
   attempt.checkedUnknown = true;
-  const pinnedNotice = pinned ? ' The AI review is still using its original report.' : '';
+  const pinnedNotice = pinned ? ' The Keeper AI review is still using its original report.' : '';
   showCheckStatus(status, `${slot} This request is still unconfirmed. Check again or confirm below to generate another report.${pinnedNotice}`);
   return false;
 }
@@ -254,6 +255,7 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
 }
 
 export function cancelReportCheck(view) {
+  cancelActiveProgressProbe(view);
   view.completionCancel?.();
   view.checkCancel?.();
   view.progressFlight?.cancel();
@@ -262,4 +264,60 @@ export function cancelReportCheck(view) {
   view.checkPromise = null;
   view.check = null;
   view.pending?.stopObservation?.();
+}
+
+export function cancelActiveProgressProbe(view) {
+  view.activeProgressCancel?.();
+  view.activeProgressCancel = null;
+}
+
+export function probeActiveReportProgress(ctx, initialReportId = null) {
+  const view = ctx.state.reportsView;
+  if (view.pending || view.busy || !scopeReady(ctx) || ctx.state.demoModeActive || isRestoredReadOnly(ctx) || ctx.state.restoredReadOnly === 'unknown'
+    || typeof view.ports?.requestReportProgress !== 'function') return;
+  cancelActiveProgressProbe(view);
+  const generation = view.generation, workspace = workspaceKey(ctx), scopeId = view.scopeId;
+  const deadline = Date.now() + OBSERVE_MS;
+  const controller = new AbortController(), { signal } = controller;
+  let timer, observed = false;
+  const detach = () => {
+    clearTimeout(timer); clearTimeout(deadlineTimer); controller.abort();
+    if (view.activeProgressCancel === cancel) view.activeProgressCancel = null;
+  };
+  const cancel = () => detach();
+  view.activeProgressCancel = cancel;
+  const stillActive = () => ctx.state.reportsView === view && view.generation === generation && view.workspace === workspace
+    && workspaceKey(ctx) === workspace && view.scopeId === scopeId && !view.pending && !view.busy
+    && scopeReady(ctx) && view.ports.getActiveTabId() === 'tab-reports';
+  const finish = reload => {
+    if (view.activeProgressCancel !== cancel) return;
+    cancelActiveProgressProbe(view);
+    ctx.deps.document.getElementById('reports-progress').hidden = true;
+    if (reload) void loadLatestReport(ctx);
+  };
+  const deadlineTimer = setTimeout(() => finish(false), OBSERVE_MS);
+  const step = async trackedReportId => {
+    try {
+      const data = await view.ports.requestReportProgress({ scopeId, ...(trackedReportId ? { reportId: trackedReportId } : {}), signal });
+      if (!stillActive() || signal.aborted) { detach(); return; }
+      const progress = trackedReportId ? validateProgress(data, scopeId, trackedReportId) : validateActiveScopeProgress(data, scopeId);
+      if (progress.status !== 'generating') {
+        const anonymousIdle = progress.status === 'idle' && !trackedReportId && !observed && view.idleReloadGen !== generation;
+        if (anonymousIdle) view.idleReloadGen = generation;
+        finish(Boolean(trackedReportId) || observed || anonymousIdle);
+        return;
+      }
+      if (!observed) renderProgress(ctx.deps.document, {}, { reset: true });
+      observed = true;
+      view.idleReloadGen = null;
+      ctx.deps.document.getElementById('reports-progress').hidden = false;
+      renderProgress(ctx.deps.document, progress, { elapsedMs: progress.elapsed_ms });
+      if (Date.now() >= deadline) { finish(false); return; }
+      timer = setTimeout(() => step(progress.report_id || null), Math.min(1500, deadline - Date.now()));
+    } catch {
+      if (!stillActive() || signal.aborted) detach();
+      else finish(false);
+    }
+  };
+  void step(initialReportId || null);
 }

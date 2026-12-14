@@ -164,6 +164,89 @@ async function runFirstTurn() {
 }
 
 describe('Keeper AI explicit save and Saved AI reviews surface', () => {
+  it('keeps an open read-only panel open while switching to an empty scope and back', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = false;
+    el('reports-saved-reviews').open = true;
+    el('reports-saved-reviews').dispatchEvent(new Event('toggle'));
+    await settle();
+    requests.length = 0;
+    listResponse = { reviews: [], max_saved: 12 };
+    el('reports-saved-reviews-scope-reference').click();
+    await settle();
+    expect(el('reports-saved-reviews').open).toBe(true);
+    expect(el('reports-saved-reviews').hidden).toBe(false);
+    expect(requests.filter(r => r.path.endsWith('/saved-reviews'))).toHaveLength(1);
+    el('reports-saved-reviews-scope-enclosure').click();
+    await settle();
+    expect(el('reports-saved-reviews').open).toBe(true);
+    expect(requests.filter(r => r.path.endsWith('/saved-reviews'))).toHaveLength(2);
+  });
+
+  it('finds saved reference reviews when the enclosure has none with one probe per scope', async () => {
+    controller.abort();
+    ctx.state.experimentalFeatures.features.keeper_ai = false;
+    const listSavedReviews = vi.fn(async ({ scopeId }) => ({
+      reviews: scopeId === 'room' ? [{ id: 'saved-reference' }] : [], max_saved: 12
+    }));
+    savedController = createSavedReviewsController(ctx, {
+      api: { listSavedReviews, readSavedReview: vi.fn(), savedReviewEvidence: vi.fn() },
+      canUseProvider: () => true, isDemo: () => false, getIdentityKey: () => 'owner',
+      getActiveTabId: () => 'tab-reports'
+    });
+    savedController.setBlocked(false, { sync: false });
+    savedController.syncScope();
+    await settle();
+    expect(listSavedReviews.mock.calls.map(([args]) => args.scopeId)).toEqual(['orchard', 'room']);
+    expect(el('reports-saved-reviews').hidden).toBe(false);
+    expect(el('reports-saved-reviews-count').textContent).toBe('1/12');
+    expect(el('reports-saved-reviews-scope-reference').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('hides the reference toggle when there are no reference zones', () => {
+    ctx.state.terrariumsRegistry = [{ id: 'orchard', name: 'Example orchard' }];
+    savedController.syncScope();
+    expect(el('reports-saved-reviews-scope-toggle').hidden).toBe(true);
+  });
+
+  it('hides saved reviews without probing before the Keeper AI experimental flag resolves', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = null;
+    requests.length = 0;
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(true);
+    expect(requests.filter(r => r.url.includes('/api/keeper-ai/saved-reviews'))).toEqual([]);
+  });
+
+  it('probes saved reviews when Keeper AI is off and only shows nonempty scopes', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = false;
+    listResponse = { items: [], limit: 12 };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(true);
+    listResponse = { items: [{ id: 'save-1' }], limit: 12 };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(false);
+    expect(el('reports-saved-reviews-count').textContent).toBe('1/12');
+    el('reports-saved-reviews').open = true;
+    el('reports-saved-reviews').dispatchEvent(new Event('toggle'));
+    await settle();
+    expect(el('reports-saved-reviews-detail').textContent).toContain('Humidity held within target');
+  });
+  it('keeps the collapsed disclosure available after an Off-mode probe fails', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = false;
+    el('reports-saved-reviews-count').textContent = '3/12';
+    pending = { path: '/saved-reviews', promise: Promise.resolve({ ok: false, status: 503, json: async () => ({}) }) };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(false);
+    expect(el('reports-saved-reviews').open).toBe(false);
+    expect(el('reports-saved-reviews-count').textContent).toBe('');
+    pending = null;
+    listResponse = { items: [], limit: 12 };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(true);
+  });
   it('confirms saving a live turn, keeps the conversation open, and notifies saved reviews', async () => {
     await runFirstTurn();
     const saveBtn = document.querySelector('[data-keeper-save-turn="0"]');
@@ -203,7 +286,7 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     saveBtn.click();
     await settle();
     expect(saveBtn.disabled).toBe(false);
-    expect(document.querySelector('[data-keeper-save-status="0"]').textContent).toContain('12 saved AI reviews');
+    expect(document.querySelector('[data-keeper-save-status="0"]').textContent).toContain('12 saved Keeper AI reviews');
     expect(document.querySelector('[data-keeper-save-status="0"]').textContent).toContain('2026-12-20T05:00:00Z');
     expect(ctx.state.keeperReview.prepared).not.toBeNull();
   });
@@ -250,8 +333,7 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     expect(requests.some(r => r.url === '/api/keeper-ai/saved-reviews/save-1/evidence/E-HUM-DIP?terrarium=orchard')).toBe(true);
 
     // Switch saved-reviews scope to reference zone without mutating header activeTerrarium
-    el('reports-saved-reviews-scope').value = 'room';
-    el('reports-saved-reviews-scope').dispatchEvent(new Event('change'));
+    el('reports-saved-reviews-scope-reference').click();
     await settle();
     expect(ctx.state.activeTerrarium).toBe('orchard');
     expect(requests.some(r => r.url === '/api/keeper-ai/saved-reviews?terrarium=room')).toBe(true);
@@ -268,8 +350,7 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     // Switch scope while first request is still pending
     pending = null;
     listResponse = { limit: 12, items: [] };
-    el('reports-saved-reviews-scope').value = 'room';
-    el('reports-saved-reviews-scope').dispatchEvent(new Event('change'));
+    el('reports-saved-reviews-scope-reference').click();
     await settle();
     expect(el('reports-saved-reviews-count').textContent).toBe('0/12');
 

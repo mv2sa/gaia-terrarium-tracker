@@ -138,6 +138,16 @@ function createDiagnosticRouter(deps) {
       try {
         if (typeof service.getLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_LATEST_UNAVAILABLE' });
         const result = await service.getLatestReport(req.tPaths, terrariumId);
+        try {
+          if (typeof service.reportProgressV2 === 'function') {
+            const activeProgress = await service.reportProgressV2(req.tPaths, terrariumId, null);
+            if (activeProgress?.status === 'generating') res.setHeader('X-Gaia-Report-Generating', activeProgress.report_id || '1');
+          }
+          if (typeof service.weeklyReports?.get === 'function') {
+            const weeklyState = await service.weeklyReports.get(req.tPaths, terrariumId);
+            if (weeklyState?.running) res.setHeader('X-Gaia-Weekly-Generating', weeklyState.running_week || '1');
+          }
+        } catch (_) {}
         return await sendResult(res, result);
       } catch (error) {
         return latestFailure(res, error);
@@ -206,7 +216,12 @@ function createDiagnosticRouter(deps) {
         }
         const reportId = parsed.reportId;
         if (!reportId) {
-          return res.json({ status: 'idle', report_id: null });
+          try {
+            const progress = await service.reportProgressV2(req.tPaths, terrariumId, null);
+            return res.json(progress && ['idle', 'generating'].includes(progress.status) ? progress : { status: 'idle', report_id: null });
+          } catch (_) {
+            return res.json({ status: 'idle', report_id: null });
+          }
         }
         try {
           const progress = await service.reportProgressV2(req.tPaths, terrariumId, reportId);

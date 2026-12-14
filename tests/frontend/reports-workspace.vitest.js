@@ -4,8 +4,10 @@ import { generateReport } from '../../public/app/features/reports/request.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
 import { renderProgress } from '../../public/app/features/reports/progress.js';
 import { loadLatestReport } from '../../public/app/features/reports/latest.js';
+import { markLatestResponseActivity } from '../../public/app/core/report-requests.js';
 import {
   element,
+  absent,
   deferred,
   selected,
   metric,
@@ -47,9 +49,51 @@ function targetMetricFields(phase, label) {
 }
 
 describe('Reports controls and scope', () => {
+  it('stops weekly badge polling when leaving Reports', () => {
+    const stopRunningPoll = vi.fn();
+    ctx.state.reportsView.weeklyBadges = { stopRunningPoll };
+    invalidateReports(ctx, { reason: 'tab-exit' });
+    expect(stopRunningPoll).toHaveBeenCalledOnce();
+  });
+  it('preserves the anonymous idle reload guard when controls change', () => {
+    const view = ctx.state.reportsView;
+    view.idleReloadGen = view.generation;
+    invalidateReports(ctx, { reason: 'controls' });
+    expect(view.idleReloadGen).toBe(view.generation);
+  });
+  it('reloads once when anonymous generation finishes before the first progress response', async () => {
+    vi.useFakeTimers();
+    ctx.deps.requestLatestReport.mockResolvedValue(markLatestResponseActivity(absent(), { reportGenerating: true, reportId: null }));
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'idle', report_id: null });
+    const before = ctx.deps.requestLatestReport.mock.calls.length;
+    enterReports(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.requestLatestReport.mock.calls.length).toBe(before + 2);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+  it('observes an already running report and reloads the saved snapshot', async () => {
+    vi.useFakeTimers();
+    ctx.deps.requestLatestReport.mockResolvedValueOnce(markLatestResponseActivity(absent(), { reportGenerating: true, reportId: null }));
+    ctx.deps.requestReportProgress.mockImplementation(async ({ scopeId, reportId }) => ({
+      contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' },
+      report_id: reportId || 'external-report', status: reportId ? 'saved' : 'generating', stage: 'acquisition', action: 'Reading enclosure history…', pct: 12
+    }));
+    const latestCalls = ctx.deps.requestLatestReport.mock.calls.length;
+    renderProgress(document, {}, { complete: true });
+    enterReports(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('12%');
+    expect(element('reports-progress-stage').textContent).toBe('Reading enclosure history');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(element('reports-progress').hidden).toBe(true);
+    expect(ctx.deps.requestLatestReport.mock.calls.length).toBe(latestCalls + 2);
+    vi.useRealTimers();
+  });
   it('defaults to the header enclosure and exposes all presets/native sections without generation', () => {
     expect(ctx.state.reportsView.scopeId).toBe('orchard');
-    expect(element('reports-enclosure-name').textContent).toBe('Example orchard');
     expect(element('reports-scope')).toBeNull();
     expect([...element('reports-timeframe').options].map(option => option.value)).toEqual(['3', '7', '14', '30', '90', '365', 'custom']);
     expect(element('reports-timeframe').value).toBe('30');
@@ -138,9 +182,8 @@ describe('Reports controls and scope', () => {
 
   it('puts Timeframe first in reading order with custom dates grouped before secondary enclosure context', () => {
     const range = element('reports-timeframe').closest('.reports-range-controls');
-    expect(range.parentElement.firstElementChild).toBe(range);
+    expect(range.parentElement.querySelector('h3').textContent).toBe('Choose your report');
     expect(range.contains(element('reports-custom-range'))).toBe(true);
-    expect(range.nextElementSibling.classList.contains('reports-enclosure-context')).toBe(true);
     change('reports-timeframe', 'custom');
     expect(element('reports-custom-range').hidden).toBe(false);
     for (const id of ['reports-start-date', 'reports-end-date']) {

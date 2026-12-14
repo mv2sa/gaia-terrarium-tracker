@@ -3,13 +3,24 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), and KA-06 archive retirement on master track; live qualification pending."
-current: "KA-06 legacy historical archive UI, routes, and service retired while preserving raw disk files and Blue Whale backups."
-next: "Complete Reports/Weekly mobile UX polish, follow-up hardening, and later live qualification; keep #1049 open."
+availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), KA-06 (#48), and Reports/Weekly polish on master track; live qualification pending."
+current: "Reports and Weekly Reports mobile UX polish implemented (spacing, Keeper AI naming/hiding, header-bound scope, live running indicators)."
+next: "Complete follow-up hardening (Wave 3) and later live provider qualification; keep #1049 open."
 updated: "2026-12-13"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Reports and Weekly mobile UX polish (2026-12-13)
+
+Polished Reports and Weekly Reports mobile layout and interaction hygiene on top of KA-06 (#48,
+`fea843a`): tightened card/form spacing across narrow and desktop viewports, unified Keeper AI
+naming, hid Keeper AI synthesis controls and empty Saved Keeper AI reviews when `keeper_ai` is Off
+while keeping already-saved items readable read-only, removed redundant Selected enclosure readouts
+and full scope dropdowns (following the header enclosure with a compact Room Reference toggle only
+when configured), added live running indicators for auto-triggered on-demand and weekly reports,
+and refreshed the matching `/style-guide` examples and visual baselines. Next are Wave 3 follow-up
+hardening and later live provider qualification; keep #1049 open.
 
 ## KA-06: Legacy historical analysis archive retirement (2026-12-13)
 

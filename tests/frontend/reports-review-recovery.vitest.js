@@ -36,6 +36,7 @@ it('continues bounded report observation during and after an AI review', async (
 
 it('Check saved report is not a silent no-op during an AI review', async () => {
   vi.useFakeTimers();
+  ctx.deps.requestReportProgress.mockClear();
   const operation = generateReport(ctx, selected('orchard'));
   reviewBusy = true;
   element('btn-reload-report').click();

@@ -396,7 +396,7 @@ const keeperWorkspaceKey = () => [appState.evidenceEpoch || 0, appState.demoMode
 const keeperWeeklyBadges = createWeeklyBadgesController(appContext, {
   api: keeperApi, canUseProvider: canUseKeeperProviderCurrent,
   getIdentityKey: () => keeperIdentityKey(appState.auth), isDemo: () => appState.demoModeActive,
-  getWorkspaceKey: keeperWorkspaceKey
+  getWorkspaceKey: keeperWorkspaceKey, getActiveTabId
 });
 const keeperWeeklyPanel = createWeeklyPanelController(appContext, {
   api: keeperApi, canUseProvider: canUseKeeperProviderCurrent,
@@ -695,6 +695,7 @@ Object.assign(appContext.actions, {
     syncExperimentalKeeperAvailability: enabled => {
       syncKeeperReviewAdmission(appContext);
       keeperWeeklyPanel.syncAdmission();
+      keeperSavedReviews.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
       syncFleetBriefingAdmission(appContext);
       refreshKeeperCare(appContext);

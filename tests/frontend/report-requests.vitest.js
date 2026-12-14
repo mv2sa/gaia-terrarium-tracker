@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createReportRequests, isRestoredReadOnlyResponse } from '../../public/app/core/report-requests.js';
+import { createReportRequests, isRestoredReadOnlyResponse, latestResponseActivity } from '../../public/app/core/report-requests.js';
 
 function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({ result: true }) }))) {
   const apiPathForTerrarium = vi.fn((url, scopeId) => /[?&]terrarium=/.test(url)
@@ -9,6 +9,18 @@ function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({
 }
 
 describe('core/report-requests', () => {
+  it.each([
+    [{}, null],
+    [{ 'X-Gaia-Report-Generating': 'report-1' }, { reportGenerating: true, reportId: 'report-1', weeklyGenerating: false, weeklyWeek: null }],
+    [{ 'X-Gaia-Weekly-Generating': '2026-07-11' }, { reportGenerating: false, reportId: null, weeklyGenerating: true, weeklyWeek: '2026-07-11' }],
+    [{ 'X-Gaia-Report-Generating': '1', 'X-Gaia-Weekly-Generating': '1' }, { reportGenerating: true, reportId: null, weeklyGenerating: true, weeklyWeek: null }]
+  ])('attaches latest activity metadata for headers %#', async (headers, activity) => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ status: 'absent' }), { headers })));
+    const snapshot = await ports.requestLatestReport({ scopeId: 'custom' });
+    expect(snapshot).toEqual({ status: 'absent' });
+    expect(latestResponseActivity(snapshot)).toEqual(activity);
+  });
+
   it('keeps restored response metadata out of snapshots and uses GET for read-only compilation', async () => {
     const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ status: 'absent' }), {
       headers: { 'X-Gaia-Restored-Mode': 'read-only' }

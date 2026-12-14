@@ -1,3 +1,4 @@
+import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
 import { requirePorts } from '../../core/ports.js';
 import { clientContractError } from './api.js';
 import { evidenceHtml } from './evidence.js';
@@ -8,19 +9,6 @@ const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const defaultWorkspaceKey = ctx => [ctx.state?.evidenceEpoch || 0, ctx.state?.demoModeActive,
   ctx.state?.demoTerrariumId, ctx.state?.activeTerrarium, ctx.state?.auth?.userId, ctx.state?.auth?.role,
   ctx.state?.auth?.authenticated].join('|');
-
-function fillScopeOptions(select, registry, selected) {
-  select.replaceChildren(new Option('Choose a scope', ''));
-  for (const [kind, label] of [['enclosure', 'Enclosures'], ['reference', 'Reference zones']]) {
-    const group = select.ownerDocument.createElement('optgroup');
-    group.label = label;
-    for (const item of registry) {
-      if ((item.role === 'reference') === (kind === 'reference')) group.append(new Option(item.name || item.id, item.id));
-    }
-    if (group.children.length) select.append(group);
-  }
-  select.value = selected && registry.some(item => item.id === selected) ? selected : '';
-}
 
 function normalizeList(raw) {
   if (!raw || typeof raw !== 'object') throw clientContractError('Invalid saved reviews list');
@@ -52,7 +40,7 @@ function extractSavedRecord(raw) {
 
 function renderListItems(listEl, items, selectedId) {
   listEl.innerHTML = items.map(item => {
-    const title = item.question || 'Saved AI review';
+    const title = item.question || 'Saved Keeper AI review';
     const meta = [item.savedAt ? `Saved ${item.savedAt}` : '', item.expiresAt ? `Expires ${item.expiresAt}` : '', item.provider && item.model ? `${item.provider} · ${item.model}` : ''].filter(Boolean).join(' · ');
     return `<button type="button" class="saved-review-item" data-saved-review-id="${escapeText(item.id)}" aria-pressed="${String(item.id === selectedId)}"><span class="saved-review-item-title">${escapeText(title)}</span>${meta ? `<span class="evidence-meta">${escapeText(meta)}</span>` : ''}</button>`;
   }).join('');
@@ -74,6 +62,10 @@ export function createSavedReviewsController(ctx, rawPorts) {
 
   const state = {
     bound: false,
+    blocked: false,
+    mode: 'enclosure',
+    probeGen: 0,
+    probeController: null,
     listGen: 0,
     detailGen: 0,
     scopeId: null,
@@ -84,6 +76,107 @@ export function createSavedReviewsController(ctx, rawPorts) {
     detailController: null,
     evidenceControllers: new Set()
   };
+
+  function activeScopeId() {
+    const registry = ctx.state.terrariumsRegistry || [];
+    if (state.mode === 'reference') {
+      const selected = node(ctx, 'reports-saved-reviews-ref-select')?.value;
+      return registry.find(item => item.role === 'reference' && item.id === selected)?.id
+        || registry.find(item => item.role === 'reference')?.id || '';
+    }
+    return registry.find(item => item.id === ctx.state.activeTerrarium && item.role !== 'reference')?.id || '';
+  }
+
+  function updateControls() {
+    const refs = (ctx.state.terrariumsRegistry || []).filter(item => item.role === 'reference');
+    if (!refs.length) state.mode = 'enclosure';
+    const toggle = node(ctx, 'reports-saved-reviews-scope-toggle');
+    const enclosure = node(ctx, 'reports-saved-reviews-scope-enclosure');
+    const reference = node(ctx, 'reports-saved-reviews-scope-reference');
+    const select = node(ctx, 'reports-saved-reviews-ref-select');
+    if (toggle) toggle.hidden = !refs.length;
+    if (enclosure) {
+      enclosure.textContent = (ctx.state.terrariumsRegistry || []).find(item => item.id === ctx.state.activeTerrarium)?.name || ctx.state.activeTerrarium || 'Enclosure';
+      enclosure.setAttribute('aria-pressed', String(state.mode === 'enclosure'));
+    }
+    if (reference) {
+      reference.textContent = refs.length === 1 ? (refs[0].name || refs[0].id) : 'Reference zones';
+      reference.setAttribute('aria-pressed', String(state.mode === 'reference'));
+    }
+    if (select) {
+      const previous = select.value;
+      select.replaceChildren(...refs.map(item => new Option(item.name || item.id, item.id)));
+      if (refs.some(item => item.id === previous)) select.value = previous;
+      select.hidden = state.mode !== 'reference' || refs.length <= 1;
+    }
+  }
+
+  function syncVisibility() {
+    const panel = node(ctx, 'reports-saved-reviews');
+    if (!panel) return;
+    state.probeGen++;
+    state.probeController?.abort();
+    state.probeController = null;
+    if (state.blocked) { panel.hidden = true; return; }
+    if (experimentalFeatureEnabled(ctx, 'keeper_ai')) { panel.hidden = false; return; }
+    if (ctx?.state?.experimentalFeatures?.features?.keeper_ai !== false) {
+      panel.hidden = true;
+      panel.open = false;
+      return;
+    }
+    const enclosureId = (ctx.state.terrariumsRegistry || []).find(item => item.id === ctx.state.activeTerrarium && item.role !== 'reference')?.id;
+    const refs = (ctx.state.terrariumsRegistry || []).filter(item => item.role === 'reference');
+    const candidates = [...new Set([enclosureId, ...refs.map(item => item.id)].filter(Boolean))];
+    if (ports.isDemo() || ports.canUseProvider() !== true || !candidates.length || ports.getActiveTabId() !== 'tab-reports') {
+      panel.hidden = true;
+      panel.open = false;
+      return;
+    }
+    if (panel.open) return;
+    panel.hidden = true;
+    const count = node(ctx, 'reports-saved-reviews-count');
+    if (count) count.textContent = '';
+    const gen = state.probeGen, workspace = ports.getWorkspaceKey(), identity = ports.getIdentityKey();
+    const controller = new AbortController();
+    state.probeController = controller;
+    const current = () => gen === state.probeGen && !controller.signal.aborted && !state.blocked
+      && !experimentalFeatureEnabled(ctx, 'keeper_ai') && !panel.open
+      && workspace === ports.getWorkspaceKey() && identity === ports.getIdentityKey()
+      && !ports.isDemo() && ports.canUseProvider() === true && ports.getActiveTabId() === 'tab-reports';
+    void (async () => {
+      let failed = false;
+      for (const scopeId of candidates) {
+        if (!current()) return;
+        try {
+          const { items, limit } = normalizeList(await ports.api.listSavedReviews({ scopeId, signal: controller.signal }));
+          if (!current()) return;
+          if (!items.length) continue;
+          panel.hidden = false;
+          if (count) count.textContent = `${items.length}/${limit}`;
+          if (scopeId !== enclosureId) {
+            state.mode = 'reference';
+            const select = node(ctx, 'reports-saved-reviews-ref-select');
+            if (select) select.value = scopeId;
+            updateControls();
+          }
+          return;
+        } catch { if (!current()) return; failed = true; }
+      }
+      if (current()) {
+        panel.hidden = !failed;
+        if (!failed) panel.open = false;
+      }
+    })().finally(() => {
+      if (state.probeController === controller) state.probeController = null;
+    });
+  }
+
+  function syncScope() {
+    state.mode = 'enclosure';
+    updateControls();
+    syncVisibility();
+    if (node(ctx, 'reports-saved-reviews')?.open) void loadList();
+  }
 
   function abortEvidence() {
     state.evidenceControllers.forEach(controller => controller.abort());
@@ -115,12 +208,14 @@ export function createSavedReviewsController(ctx, rawPorts) {
   }
 
   function reset() {
+    state.probeGen++;
+    state.probeController?.abort();
+    state.probeController = null;
+    state.mode = 'enclosure';
     clearList();
     state.scopeId = null;
     const panel = node(ctx, 'reports-saved-reviews');
-    const scope = node(ctx, 'reports-saved-reviews-scope');
     const status = node(ctx, 'reports-saved-reviews-status');
-    if (scope) scope.replaceChildren();
     if (status) status.textContent = '';
     if (panel) panel.open = false;
   }
@@ -134,7 +229,6 @@ export function createSavedReviewsController(ctx, rawPorts) {
 
   async function openDetail(saveId) {
     const panel = node(ctx, 'reports-saved-reviews');
-    const scopeEl = node(ctx, 'reports-saved-reviews-scope');
     const detailEl = node(ctx, 'reports-saved-reviews-detail');
     const listEl = node(ctx, 'reports-saved-reviews-list');
     clearDetail();
@@ -155,11 +249,11 @@ export function createSavedReviewsController(ctx, rawPorts) {
     const controller = new AbortController();
     state.detailController = controller;
     const active = () => gen === state.detailGen && !controller.signal.aborted && panel.open
-      && scopeEl?.value === scopeId && state.scopeId === scopeId && state.selectedId === saveId
+      && state.scopeId === scopeId && state.selectedId === saveId
       && workspace === ports.getWorkspaceKey() && identity === ports.getIdentityKey()
       && !ports.isDemo() && ports.canUseProvider() === true && ports.getActiveTabId() === 'tab-reports';
     setError('');
-    if (detailEl) { detailEl.textContent = 'Loading saved AI review…'; detailEl.hidden = false; }
+    if (detailEl) { detailEl.textContent = 'Loading saved Keeper AI review…'; detailEl.hidden = false; }
     try {
       const raw = await ports.api.readSavedReview({ scopeId, saveId, signal: controller.signal });
       if (!active()) return;
@@ -179,7 +273,6 @@ export function createSavedReviewsController(ctx, rawPorts) {
 
   async function loadList() {
     const panel = node(ctx, 'reports-saved-reviews');
-    const scopeEl = node(ctx, 'reports-saved-reviews-scope');
     const statusEl = node(ctx, 'reports-saved-reviews-status');
     const refreshBtn = node(ctx, 'reports-saved-reviews-refresh');
     const countEl = node(ctx, 'reports-saved-reviews-count');
@@ -188,20 +281,20 @@ export function createSavedReviewsController(ctx, rawPorts) {
     if (!panel?.open) return;
     if (ports.isDemo()) {
       if (refreshBtn) refreshBtn.disabled = true;
-      if (statusEl) statusEl.textContent = 'Saved AI reviews are unavailable in Demo Mode.';
+      if (statusEl) statusEl.textContent = 'Saved Keeper AI reviews are unavailable in Demo Mode.';
       return;
     }
     if (ports.canUseProvider() !== true) {
       if (refreshBtn) refreshBtn.disabled = true;
-      if (statusEl) statusEl.textContent = 'Sign in as an Owner or Keeper to view saved AI reviews.';
+      if (statusEl) statusEl.textContent = 'Sign in as an Owner or Keeper to view saved Keeper AI reviews.';
       return;
     }
     if (refreshBtn) refreshBtn.disabled = false;
-    const scopeId = scopeEl?.value || '';
+    const scopeId = activeScopeId();
     const registry = ctx.state.terrariumsRegistry || [];
     if (!scopeId || !registry.some(item => item.id === scopeId) || ctx.state.reportsView?.scopeBlocked) {
       state.scopeId = null;
-      if (statusEl) statusEl.textContent = 'Choose a scope to browse saved AI reviews.';
+      if (statusEl) statusEl.textContent = 'Choose a scope to browse saved Keeper AI reviews.';
       return;
     }
     state.scopeId = scopeId;
@@ -209,10 +302,10 @@ export function createSavedReviewsController(ctx, rawPorts) {
     const controller = new AbortController();
     state.listController = controller;
     const active = () => gen === state.listGen && !controller.signal.aborted && panel.open
-      && scopeEl.value === scopeId && workspace === ports.getWorkspaceKey()
+      && state.scopeId === scopeId && activeScopeId() === scopeId && workspace === ports.getWorkspaceKey()
       && identity === ports.getIdentityKey() && !ports.isDemo()
       && ports.canUseProvider() === true && ports.getActiveTabId() === 'tab-reports';
-    if (statusEl) statusEl.textContent = 'Loading saved AI reviews…';
+    if (statusEl) statusEl.textContent = 'Loading saved Keeper AI reviews…';
     try {
       const raw = await ports.api.listSavedReviews({ scopeId, signal: controller.signal });
       if (!active()) return;
@@ -221,11 +314,11 @@ export function createSavedReviewsController(ctx, rawPorts) {
       state.limit = limit;
       if (countEl) countEl.textContent = `${items.length}/${limit}`;
       if (!items.length) {
-        if (statusEl) statusEl.textContent = 'No AI reviews have been saved for this scope yet.';
+        if (statusEl) statusEl.textContent = 'No Keeper AI reviews have been saved for this scope yet.';
         return;
       }
       if (listEl) renderListItems(listEl, items, items[0].id);
-      if (statusEl) statusEl.textContent = `${items.length} of ${limit} saved AI ${items.length === 1 ? 'review' : 'reviews'} for this scope.`;
+      if (statusEl) statusEl.textContent = `${items.length} of ${limit} saved Keeper AI ${items.length === 1 ? 'review' : 'reviews'} for this scope.`;
       await openDetail(items[0].id);
     } catch (error) {
       if (!active()) return;
@@ -269,17 +362,25 @@ export function createSavedReviewsController(ctx, rawPorts) {
   function bind({ signal } = {}) {
     if (state.bound || signal?.aborted) return;
     const panel = node(ctx, 'reports-saved-reviews');
-    const scopeEl = node(ctx, 'reports-saved-reviews-scope');
-    if (!panel || !scopeEl) return;
+    if (!panel) return;
     state.bound = true;
     const opts = signal ? { signal } : undefined;
     panel.addEventListener('toggle', () => {
       if (!panel.open) { clearList(); return; }
-      const preferred = state.scopeId || ctx.state.activeTerrarium;
-      fillScopeOptions(scopeEl, ctx.state.terrariumsRegistry || [], preferred);
+      updateControls();
       void loadList();
     }, opts);
-    scopeEl.addEventListener('change', () => { void loadList(); }, opts);
+    for (const mode of ['enclosure', 'reference']) {
+      node(ctx, `reports-saved-reviews-scope-${mode}`)?.addEventListener('click', () => {
+        state.mode = mode;
+        updateControls();
+        if (panel.open) void loadList(); else syncVisibility();
+      }, opts);
+    }
+    node(ctx, 'reports-saved-reviews-ref-select')?.addEventListener('change', () => {
+      updateControls();
+      if (panel.open) void loadList(); else syncVisibility();
+    }, opts);
     node(ctx, 'reports-saved-reviews-refresh')?.addEventListener('click', () => { void loadList(); }, opts);
     node(ctx, 'reports-saved-reviews-list')?.addEventListener('click', event => {
       const itemBtn = event.target.closest('[data-saved-review-id]');
@@ -292,22 +393,27 @@ export function createSavedReviewsController(ctx, rawPorts) {
       if (button) void inspectFact(button);
     }, opts);
     signal?.addEventListener('abort', () => { state.bound = false; reset(); }, { once: true });
+    syncScope();
   }
 
   function refreshForScope(scopeId) {
     const panel = node(ctx, 'reports-saved-reviews');
-    const scopeEl = node(ctx, 'reports-saved-reviews-scope');
     if (!panel?.open) return;
-    if (!scopeId || scopeEl?.value === scopeId) void loadList();
+    if (!scopeId || activeScopeId() === scopeId) void loadList();
   }
 
   return Object.freeze({
     bind,
     refreshForScope,
     reset,
-    setBlocked: blocked => {
-      const panel = node(ctx, 'reports-saved-reviews');
-      if (panel) panel.hidden = Boolean(blocked);
+    syncScope,
+    syncAdmission: syncVisibility,
+    setBlocked: (blocked, { sync = true } = {}) => {
+      state.blocked = Boolean(blocked);
+      if (state.blocked) {
+        const panel = node(ctx, 'reports-saved-reviews');
+        if (panel) panel.hidden = true;
+      } else if (sync) syncVisibility();
     }
   });
 }

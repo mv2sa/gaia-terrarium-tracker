@@ -82,8 +82,9 @@ function renderSurfaces(ctx, work) {
   paintSurface(node(ctx, 'keeper-review'), eligible, keeper, work.keeper_ai?.review
     ? 'Outstanding requests can finish, and this review and your question are kept. New requests are paused while this setting is off or unverified.' : '');
   ctx.actions?.syncExperimentalLegacyExport?.();
-  if (s.keeperAdmission !== keeper) {
-    s.keeperAdmission = keeper;
+  const keeperState = keeper ? true : (s.features?.keeper_ai === false ? false : null);
+  if (s.keeperAdmission !== keeperState) {
+    s.keeperAdmission = keeperState;
     ctx.actions?.syncExperimentalKeeperAvailability?.(keeper);
     if (keeper && !ctx.state.keeperCare?.status) ctx.actions?.enterKeeperCare?.();
   }

@@ -1,6 +1,14 @@
 const MAX_ERROR_BODY_BYTES = 4096;
 const RANGE_ERROR_CODE = 'DATA_REPORT_RANGE_INVALID';
 const restoredResponses = new WeakSet();
+const latestActivityResponses = new WeakMap();
+export const latestResponseActivity = value => (value !== null && typeof value === 'object' ? latestActivityResponses.get(value) || null : null);
+export function markLatestResponseActivity(value, activity) {
+  if (value !== null && typeof value === 'object' && activity && typeof activity === 'object') {
+    latestActivityResponses.set(value, activity);
+  }
+  return value;
+}
 export const isRestoredReadOnlyResponse = value => value !== null && typeof value === 'object' && restoredResponses.has(value);
 const ERROR_CODES = Object.freeze({
   'POST /api/reports': {
@@ -120,6 +128,16 @@ async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params,
     const payload = await response.json();
     if (path === '/api/reports/latest' && response.headers?.get?.('x-gaia-restored-mode') === 'read-only'
       && payload && typeof payload === 'object') restoredResponses.add(payload);
+    if (path === '/api/reports/latest' && payload && typeof payload === 'object') {
+      const reportGenerating = response.headers?.get?.('x-gaia-report-generating') || '';
+      const weeklyGenerating = response.headers?.get?.('x-gaia-weekly-generating') || '';
+      if (reportGenerating || weeklyGenerating) markLatestResponseActivity(payload, {
+        reportGenerating: Boolean(reportGenerating),
+        reportId: reportGenerating && reportGenerating !== '1' ? reportGenerating : null,
+        weeklyGenerating: Boolean(weeklyGenerating),
+        weeklyWeek: weeklyGenerating && weeklyGenerating !== '1' ? weeklyGenerating : null
+      });
+    }
     return payload;
   } catch {
     throw Object.assign(new Error('The Reports response could not be read.'), { code: 'REPORT_RESPONSE_UNREADABLE' });

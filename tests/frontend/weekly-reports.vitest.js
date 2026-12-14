@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { markLatestResponseActivity } from '../../public/app/core/report-requests.js';
 import { absent, deferred, element, report, setupReportsTestContext, snapshot, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
 let binding;
@@ -25,10 +26,13 @@ const history = { scope: room, revisions: [{ id: revision, saved_at: savedAt, sa
 
 async function open(request) {
   binding = setupReportsTestContext({ requestWeeklyReport: request });
+  const toggled = new Promise(resolve => node('history').addEventListener('toggle', resolve, { once: true }));
   node('history').open = true;
-  await vi.waitFor(() => expect(node('scope').options.length).toBe(3));
-  node('scope').value = 'room';
-  node('scope').dispatchEvent(new Event('change'));
+  await toggled;
+  await vi.waitFor(() => expect(node('scope-toggle').hidden).toBe(false));
+  node('scope-reference').click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ scopeId: 'room' })));
+  await Promise.resolve();
   return binding.ctx;
 }
 
@@ -154,4 +158,59 @@ test('missing history and failed reads are distinct, and refresh recovers', asyn
   await vi.waitFor(() => expect(node('status').textContent).toContain('ready'));
   expect(node('failure').textContent).toContain('2026-07-18');
   expect(node('failure').hidden).toBe(false);
+});
+
+test('scope controls follow reference registry and the header enclosure', async () => {
+  const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: scopeId.startsWith('room') ? 'reference' : 'enclosure' }, revisions: [] }));
+  binding = setupReportsTestContext({ requestWeeklyReport: request });
+  const { ctx } = binding;
+  const registry = ctx.state.terrariumsRegistry;
+  ctx.state.terrariumsRegistry = registry.filter(item => item.role !== 'reference');
+  enterReports(ctx);
+  expect(node('scope-toggle').hidden).toBe(true);
+  ctx.state.terrariumsRegistry.push({ id: 'room', name: 'Room', role: 'reference' });
+  enterReports(ctx);
+  expect(node('scope-toggle').hidden).toBe(false);
+  expect(node('scope-reference').textContent).toBe('Room');
+  expect(node('ref-select').hidden).toBe(true);
+  ctx.state.terrariumsRegistry.push({ id: 'room-2', name: 'Second', role: 'reference' });
+  enterReports(ctx);
+  node('history').open = true;
+  node('history').dispatchEvent(new Event('toggle'));
+  node('scope-reference').click();
+  expect(node('ref-select').hidden).toBe(false);
+  expect(node('ref-select').options).toHaveLength(2);
+  expect(node('scope-reference').getAttribute('aria-pressed')).toBe('true');
+  ctx.state.terrariumsRegistry.push({ id: 'demo-real', name: 'Other enclosure' });
+  ctx.state.activeTerrarium = 'demo-real';
+  enterReports(ctx);
+  expect(node('history').open).toBe(true);
+  expect(node('scope-enclosure').getAttribute('aria-pressed')).toBe('true');
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ scopeId: 'demo-real', registeredWorkspace: true })));
+});
+
+test('weekly running state is shown collapsed and refreshed after polling finishes', async () => {
+  vi.useFakeTimers();
+  let running = true;
+  const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: 'enclosure' }, revisions: [],
+    running, running_week: '2026-07-11', stage: 'saving' }));
+  binding = setupReportsTestContext({ requestWeeklyReport: request });
+  binding.ctx.deps.requestLatestReport.mockResolvedValueOnce(markLatestResponseActivity(absent(), { weeklyGenerating: true, weeklyWeek: '2026-07-11' }));
+  enterReports(binding.ctx);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(node('running').hidden).toBe(false);
+  expect(node('running-text').textContent).toBe('Saving weekly report for 2026-07-11…');
+  expect(node('running-badge').hidden).toBe(false);
+  node('history').open = true;
+  node('history').dispatchEvent(new Event('toggle'));
+  await vi.advanceTimersByTimeAsync(0);
+  node('running-badge').dataset.aiRunning = 'true';
+  running = false;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(node('running').hidden).toBe(true);
+  expect(node('running-badge').hidden).toBe(false);
+  expect(node('running-badge-text').textContent).toBe('Running Keeper AI synthesis…');
+  expect(node('status').textContent).toContain('No weekly reports');
+  expect(request.mock.calls.length).toBeGreaterThanOrEqual(4);
+  vi.useRealTimers();
 });

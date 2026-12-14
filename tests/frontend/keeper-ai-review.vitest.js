@@ -441,13 +441,13 @@ describe('Keeper AI API-wired review', () => {
     expect(evidenceSignal.aborted).toBe(true);
     expect(ctx.state.keeperReview.status).not.toBeNull();
     expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(statusCount);
-    expect(el('keeper-availability').textContent).toContain('previous AI review has ended');
+    expect(el('keeper-availability').textContent).toContain('previous Keeper AI review has ended');
     await enterKeeperReview(ctx);
-    expect(el('keeper-availability').textContent).toContain('previous AI review has ended');
+    expect(el('keeper-availability').textContent).toContain('previous Keeper AI review has ended');
     pending = null;
     submit('keeper-prepare-form'); await settle();
     expect(ctx.state.keeperReview.prepared).not.toBe(oldPrepared);
-    expect(el('keeper-availability').textContent).not.toContain('previous AI review has ended');
+    expect(el('keeper-availability').textContent).not.toContain('previous Keeper AI review has ended');
     gate.resolve(); await settle();
     expect(el('keeper-transcript').textContent).toBe('');
     expect(el('keeper-manifest').hidden).toBe(false);

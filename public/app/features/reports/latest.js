@@ -1,8 +1,8 @@
 import { validateSnapshot } from './view-model.js';
 import { clearResult, workspaceKey, publishSnapshot, scopeReady, updateReportControls, isRestoredReadOnly } from './state.js';
-import { checkPendingReport } from './recovery.js';
+import { checkPendingReport, probeActiveReportProgress } from './recovery.js';
 import { latestFailureMessage } from './errors.js';
-import { isRestoredReadOnlyResponse } from '../../core/report-requests.js';
+import { isRestoredReadOnlyResponse, latestResponseActivity } from '../../core/report-requests.js';
 
 export function isLatestReportLoading(ctx) {
   // Keeper waits only for an explicit reload, not passive Reports hydration.
@@ -17,7 +17,7 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
   if (view.pending) return checkPendingReport(ctx);
   if (view.ports?.isReviewBusy?.()) {
     const status = ctx.deps.document.getElementById('reports-snapshot-status');
-    status.textContent = 'An AI review is in progress. Wait or end that review before reloading the saved report.';
+    status.textContent = 'A Keeper AI review is in progress. Wait or end that review before reloading the saved report.';
     status.hidden = false;
     return false;
   }
@@ -56,7 +56,7 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
     if (!current()) return false;
     if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
     if (view.ports.isReviewBusy?.()) {
-      status.textContent = 'An AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
+      status.textContent = 'A Keeper AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
       return false;
     }
     validateSnapshot(snapshot, scopeId, { latest: true });
@@ -78,6 +78,11 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
     }
     if (!current()) return false;
+    const activity = latestResponseActivity(snapshot);
+    if (activity?.reportGenerating) probeActiveReportProgress(ctx, activity.reportId);
+    if (activity?.weeklyGenerating && !ctx.state.demoModeActive && !view.scopeBlocked && scopeReady(ctx)) {
+      view.weeklyHistory?.probeRunning?.();
+    }
     view.saveUncertain = false;
     reload.textContent = 'Reload saved report';
     doc.getElementById('btn-generate-report').textContent = 'Generate report';

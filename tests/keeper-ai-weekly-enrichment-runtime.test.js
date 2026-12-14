@@ -240,6 +240,31 @@ function buildHarness(overrides = {}) {
 }
 
 describe('KA-03 weekly AI enrichment runtime', () => {
+  test('scope and summary expose only live weekly synthesis state', async () => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      let resume;
+      let started;
+      const counting = new Promise(resolve => { started = resolve; });
+      h.setCountImpl(opts => {
+        opts.beforeRequest?.();
+        started();
+        return new Promise(resolve => { resume = resolve; });
+      });
+      h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id, h.optInBody(h.canopy)) });
+      await counting;
+      const expected = { running: true, running_week: SATURDAY, stage: 'counting' };
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.keeper, h.canopy.id) })).toMatchObject(expected);
+      expect(h.service.getWeeklySummary({ req: makeAuthReq(h.keeper) }).scopes[h.canopy.id]).toMatchObject(expected);
+      resume({ totalTokens: 250 });
+      await h.service.sweepWeeklyEnrichment();
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.keeper, h.canopy.id) })).toMatchObject({
+        running: false, running_week: null, stage: null
+      });
+    } finally { h.cleanup(); }
+  });
+
   test('nextDayRolloverDelayMs computes exact day boundary including DST-length days and fallback', () => {
     const start = Date.parse('2026-12-05T23:55:00.000Z');
     const delay = nextDayRolloverDelayMs(start, date => date.toISOString().slice(0, 10));
@@ -593,6 +618,8 @@ describe('KA-03 weekly AI enrichment runtime', () => {
         opts.beforeRequest?.();
         // Owner turns keeper_ai OFF while provider generation is already in flight!
         h.setExperimental(false);
+        expect(h.service.getWeeklyScope({ req: makeAuthReq(h.keeper, h.canopy.id) }))
+          .toMatchObject({ running: false, running_week: null, stage: null });
         return { parsedJson: validWeeklySynthesisJson(), modelVersion: MODEL_ID,
           usageMetadata: { promptTokenCount: 250, candidatesTokenCount: 80, thoughtsTokenCount: 10, totalTokenCount: 340 } };
       });
