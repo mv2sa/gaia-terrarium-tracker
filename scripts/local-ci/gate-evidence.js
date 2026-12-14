@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { FlakeLedger } = require('./flake-ledger');
+const { journeyOutput } = require('./command-manifest');
 const { isSuiteTimingEnvelope, MAX_BYTES: MAX_SUITE_TIMING_BYTES } = require('./jest-suite-timings');
 
 const LIMITS = Object.freeze({ entries: 4096, bytes: 256 * 1024 ** 2, summary: 1024 * 1024 });
@@ -32,21 +33,21 @@ function browserArtifact(relative) {
     relative === 'playwright-report/index.html' || /^playwright-report\/data\/[a-f0-9]+\.(?:png|zip|md)$/.test(relative);
 }
 
-function copyArtifacts(snapshot, target, limits, { browserOnly = false, budget = { entries: 0, bytes: 0 } } = {}) {
+function copyArtifacts(snapshot, target, limits, { browserOnly = false, output, budget = { entries: 0, bytes: 0 } } = {}) {
   let { entries, bytes } = budget;
   const artifacts = [];
-  function walk(relative, accepts) {
+  function walk(relative, accepts, source = relative) {
     // Optional observations are outside blocking artifact retention and its entry budget.
     if (/^\.local-ci-tmp\/node-coverage-[A-Za-z0-9]+\/native-jest-(?:suite-timings|recurrence)\.json$/.test(relative)) return;
     if (++entries > limits.entries) throw fail('entry-limit');
-    const file = path.join(snapshot, relative);
+    const file = path.join(snapshot, source);
     let stat;
     try { stat = fs.lstatSync(file); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     if (stat.isSymbolicLink() || fs.realpathSync(file) !== file || (!stat.isDirectory() && !stat.isFile())) throw fail('unsafe-artifact');
     if (stat.isDirectory()) {
       for (const name of fs.readdirSync(file).sort()) {
         if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name)) throw fail('unsafe-name');
-        walk(`${relative}/${name}`, accepts);
+        walk(`${relative}/${name}`, accepts, `${source}/${name}`);
       }
       return;
     }
@@ -97,7 +98,10 @@ function copyArtifacts(snapshot, target, limits, { browserOnly = false, budget =
       return !!match && browserArtifact(match[1]);
     });
   }
-  if (snapshot) for (const directory of ['test-results', 'playwright-report']) walk(directory, browserArtifact);
+  // Never traverse another live journey's output. Keep the retained layout
+  // identical to serial commands and leave the final interrupted-run sweep intact.
+  if (output) walk('test-results', browserArtifact, output);
+  else if (snapshot) for (const directory of ['test-results', 'playwright-report']) walk(directory, browserArtifact);
   Object.assign(budget, { entries, bytes });
   return { artifacts, entries, bytes };
 }
@@ -192,7 +196,7 @@ function browserEvidenceCapture(snapshot, limits = LIMITS) {
     const target = path.join(directory, commandId);
     // Never overwrite an earlier capture or follow a preexisting target.
     fs.mkdirSync(target, { mode: 0o700 });
-    try { return copyArtifacts(snapshot, target, limits, { browserOnly: true, budget }); }
+    try { return copyArtifacts(snapshot, target, limits, { browserOnly: true, output: journeyOutput(commandId), budget }); }
     catch (error) { fs.rmSync(target, { recursive: true, force: true }); throw error; }
   };
 }

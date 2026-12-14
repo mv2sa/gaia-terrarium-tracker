@@ -257,16 +257,20 @@ describe('local-ci lane-runner', () => {
       const completedEarly = new Set();
       const completedBrowser = new Set();
       const inheritValues = new Map();
-      let runningLate = null;
-      let lateOverlap = false;
+      const activeLate = new Set();
+      const journeyLanes = new Set();
+      let peakJourneys = 0;
 
-      const runCommandImpl = jest.fn(async (command, { inherit }) => {
+      const runCommandImpl = jest.fn(async (command, { inherit, env }) => {
         inheritValues.set(command.id, inherit);
         const stage = earlyIds.has(command.id) ? 'early' : browserIds.has(command.id) ? 'browser' : visualIds.has(command.id) ? 'visual' : 'unknown';
         expect(stage).not.toBe('unknown');
-        expect(inherit).toBe(stage !== 'early');
+        expect(inherit).toBe(stage === 'visual' || command.id === 'test-smoke');
         expect(stage !== 'browser' || completedEarly.size === earlyIds.size).toBe(true);
         expect(stage !== 'visual' || completedBrowser.size === browserIds.size).toBe(true);
+        const journey = stage === 'browser' && command.id !== 'test-smoke';
+        expect(journey || activeLate.size === 0).toBe(true);
+        expect(!journey || completedBrowser.has('test-smoke')).toBe(true);
 
         if (stage === 'early') {
           await new Promise(resolve => setImmediate(resolve));
@@ -275,21 +279,21 @@ describe('local-ci lane-runner', () => {
         }
 
         if (stage === 'browser') {
-          // Browser starts only after EVERY early lane finished
-          if (runningLate !== null) lateOverlap = true;
-          runningLate = command.id;
+          if (journey) {
+            journeyLanes.add(env.TMPDIR);
+            peakJourneys = Math.max(peakJourneys, activeLate.size + 1);
+          }
+          activeLate.add(command.id);
           await new Promise(resolve => setImmediate(resolve));
-          runningLate = null;
+          activeLate.delete(command.id);
           completedBrowser.add(command.id);
           return { id: command.id, status: 'pass', durationMs: 1, exitCode: 0 };
         }
 
         if (stage === 'visual') {
-          // Visual starts only after browser stage finished
-          if (runningLate !== null) lateOverlap = true;
-          runningLate = command.id;
+          activeLate.add(command.id);
           await new Promise(resolve => setImmediate(resolve));
-          runningLate = null;
+          activeLate.delete(command.id);
           return { id: command.id, status: 'pass', durationMs: 1, exitCode: 0 };
         }
 
@@ -300,12 +304,14 @@ describe('local-ci lane-runner', () => {
         stageOrder: stages,
         allCommands,
         cwd: '/',
-        envFor: () => ({}),
+        envFor: (_command, _stage, lane) => ({ TMPDIR: laneTmpDir('/tmp', lane) }),
         runCommandImpl
       });
 
       expect(result.success).toBe(true);
-      expect(lateOverlap).toBe(false);
+      expect(peakJourneys).toBe(3);
+      expect(journeyLanes.size).toBe(3);
+      expect(activeLate.size).toBe(0);
       expect(completedEarly.size).toBe(earlyIds.size);
       expect(completedBrowser.size).toBe(browserIds.size);
 
@@ -313,11 +319,63 @@ describe('local-ci lane-runner', () => {
         expect(inheritValues.get(id)).toBe(false);
       }
       for (const id of browserIds) {
-        expect(inheritValues.get(id)).toBe(true);
+        expect(inheritValues.get(id)).toBe(id === 'test-smoke');
       }
       for (const id of visualIds) {
         expect(inheritValues.get(id)).toBe(true);
       }
+    });
+
+    test.each(['test-smoke', 'test-evergreen-browser'])('failure in %s drains all browser work and blocks visuals', async failedId => {
+      const browser = commandsForStage('browser');
+      const allCommands = [...browser, ...commandsForStage('visual')];
+      const ended = [], hold = deferred();
+      const run = runLanes({ stageOrder: ['browser', 'visual'], allCommands, cwd: '/', envFor: () => ({}),
+        onCommandEnd: result => ended.push(result.id),
+        runCommandImpl: async ({ id }) => {
+          if (id === 'test-arcadia-browser') await hold.promise;
+          return { id, status: id === failedId ? 'fail' : 'pass', durationMs: 1, exitCode: id === failedId ? 1 : 0 };
+        } });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(ended).toEqual(['test-smoke', 'test-evergreen-browser', 'test-evergreen-owner-browser']);
+      hold.resolve();
+      const result = await run;
+      expect(result.success).toBe(false);
+      expect(result.results.map(item => item.id)).toEqual(browser.map(item => item.id));
+      expect(result.results.filter(item => item.status === 'fail').map(item => item.id)).toEqual([failedId]);
+    });
+
+    it('never overlaps an unisolated command, even with a familiar journey id', async () => {
+      const [arcadia, evergreen, owner] = commandsForStage('browser').slice(1);
+      const allCommands = [arcadia, { ...evergreen, run: { cmd: 'node', args: [] } }, owner];
+      let running = 0;
+      const result = await runLanes({ stageOrder: ['browser'], allCommands, cwd: '/', envFor: () => ({}),
+        commandsForStageImpl: () => allCommands, runCommandImpl: async ({ id }) => {
+          expect(running).toBe(0);
+          running++;
+          await new Promise(resolve => setImmediate(resolve));
+          running--;
+          return { id, status: 'pass', durationMs: 1, exitCode: 0 };
+        } });
+      expect(result.success).toBe(true);
+    });
+
+    it('surfaces a browser evidence fault immediately, even with a hung sibling', async () => {
+      const journeys = commandsForStage('browser').slice(1);
+      const run = runLanes({ stageOrder: ['browser'], allCommands: journeys, cwd: '/', envFor: () => ({}),
+        commandsForStageImpl: () => journeys,
+        runCommandImpl: ({ id }) => id === journeys[0].id ? new Promise(() => {}) :
+          Promise.resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 }),
+        onCommandEnd: () => { throw new Error('capture failed'); } });
+      await expect(run).rejects.toThrow('capture failed');
+    });
+
+    it('rejects a repeated journey before a second concurrent spawn', async () => {
+      const journey = commandsForStage('browser')[1];
+      const spawn = jest.fn(async ({ id }) => ({ id, status: 'pass', durationMs: 1, exitCode: 0 }));
+      await expect(runLanes({ stageOrder: ['browser'], allCommands: [journey], cwd: '/', envFor: () => ({}),
+        commandsForStageImpl: () => [journey, journey], runCommandImpl: spawn })).rejects.toThrow('repeated command');
+      expect(spawn).toHaveBeenCalledTimes(1);
     });
 
     it('returns results in canonical manifest order even when commands resolve in reverse order', async () => {

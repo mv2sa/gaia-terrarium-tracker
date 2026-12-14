@@ -18,7 +18,7 @@
 
 const path = require('path');
 const { spawn } = require('child_process');
-const { commandsForStage, isBlocking } = require('./command-manifest');
+const { commandsForStage, isBlocking, journeyOutput } = require('./command-manifest');
 
 const BARRIER_LANES = Object.freeze([['structure', 'lint']]);
 const WORKER_LANES = Object.freeze([['node'], ['frontend'], ['python']]);
@@ -38,6 +38,19 @@ function lanePlan(stageOrder) {
 }
 
 function laneName(stages) { return stages.join('+'); }
+
+// Only contiguous, output-isolated browser journeys form a concurrent batch.
+// Smoke, diagnostic replacements, new commands and all visuals stay barriers.
+function lateBatches(stage, commands) {
+  const batches = [];
+  for (const command of commands) {
+    const output = stage === 'browser' && journeyOutput(command.id);
+    const parallel = Boolean(output && command.run.args.includes(`--output=${output}`));
+    if (!parallel || !batches.at(-1)?.parallel) batches.push({ parallel, commands: [] });
+    batches.at(-1).commands.push(command);
+  }
+  return batches;
+}
 
 // Line-prefixes one child stream onto a shared writable. Partial lines are held per stream and
 // flushed at a bounded size; pausing on backpressure keeps memory bounded with a slow consumer.
@@ -115,11 +128,13 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
   const canonical = new Map(allCommands.map((command, index) => [command.id, index]));
   if (canonical.size !== allCommands.length) throw new Error('Duplicate command id in manifest.');
   const results = new Map();
+  const started = new Set();
   const startedAt = nowImpl();
   let failed = false;
 
   async function runOne(command, stage, lane, inherit) {
-    if (!canonical.has(command.id) || results.has(command.id)) throw new Error('Unregistered or repeated command.');
+    if (!canonical.has(command.id) || started.has(command.id)) throw new Error('Unregistered or repeated command.');
+    started.add(command.id);
     await onCommandStart(command, stage);
     const result = await runCommandImpl(command, { env: envFor(command, stage, lane), cwd, out, inherit, nowImpl });
     const checked = validResult(command, result) ? result
@@ -131,14 +146,14 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
     return recorded;
   }
 
-  async function runStageCommands(stage, lane, { stopOnSiblingFailure, siblings }) {
+  async function runStageCommands(stage, lane, siblings) {
     let stageFailed = false;
     for (const command of commandsForStageImpl(stage)) {
       // Receipt gaps measure real progress. Drain competing heavy work even
       // when Jest failed and the Node stage must still finish its own summary.
       if (command.id === 'test-reports-liveness') await siblings;
-      if (stopOnSiblingFailure && failed && !stageFailed) return false;
-      const result = await runOne(command, stage, lane, !stopOnSiblingFailure);
+      if (failed && !stageFailed) return false;
+      const result = await runOne(command, stage, lane, false);
       if (result.status !== 'pass' || result.signal) stageFailed = true;
     }
     return !stageFailed;
@@ -150,7 +165,7 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
     const lane = laneName(stages);
     for (const stage of stages) {
       if (failed) return;
-      if (!(await runStageCommands(stage, lane, { stopOnSiblingFailure: true, siblings }))) return;
+      if (!(await runStageCommands(stage, lane, siblings))) return;
     }
   }
 
@@ -167,10 +182,13 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
     await Promise.all([siblings, node && runLane(node, siblings)]);
   }
 
-  // Phase 3: Sequential late stages (browser, visual) only run if all prior passed.
+  // Phase 3: finish the entire browser summary, then run visuals only on success.
   for (const stage of late) {
     if (failed) break;
-    await runStageCommands(stage, stage, { stopOnSiblingFailure: false });
+    for (const batch of lateBatches(stage, commandsForStageImpl(stage))) {
+      await Promise.all(batch.commands.map(command =>
+        runOne(command, stage, batch.parallel ? command.id : stage, !batch.parallel)));
+    }
   }
   const ordered = [...results.values()].sort((a, b) => canonical.get(a.id) - canonical.get(b.id));
   return { results: ordered, success: !failed && ordered.length === allCommands.length, wallTimeMs: Math.max(0, nowImpl() - startedAt) };

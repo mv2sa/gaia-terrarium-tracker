@@ -132,7 +132,7 @@ describe('CI-shaped diagnostic cohort evidence', () => {
     fs.writeFileSync(path.join(root, browserCohort.REPORT), JSON.stringify({ version: 1, cohort: 'browser',
       candidateTree: candidate.candidateTree, authority: false, fullRun: false, receiptPublished: false,
       outcome: 'passed', completeInventory: true, source: { identity: 'b'.repeat(64), stable: true }, cases,
-      policy: { workers: 4, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000, projectId: '' },
+      policy: { workers: 6, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000, projectId: '' },
       reportRefs: ['list.json', 'run.json'].map(name => ({ role: 'playwright-json', name, sha256: 'c'.repeat(64), retained: false }))
     }), { mode: 0o600 });
     for (const command of profile.trustedCommands.filter(item => item.stage === 'visual')) {
@@ -163,7 +163,7 @@ describe('CI-shaped diagnostic cohort evidence', () => {
     expect(validated.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(53);
     expect(validated.reports[0].caseInventory[0]).toMatchObject({ version: 1, status: 'passed', soft: false });
     expect(validated.browser.cases).toHaveLength(6);
-    expect(validated.browser.policy).toMatchObject({ workers: 4, actualWorkers: 2, retries: 0, timeoutMs: 45000 });
+    expect(validated.browser.policy).toMatchObject({ workers: 6, actualWorkers: 2, retries: 0, timeoutMs: 45000 });
   });
 
   test.each([

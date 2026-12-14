@@ -30,6 +30,11 @@ schedule long process suites first, then order by decreasing file size and path.
 instrumented diagnostics retain four workers. Reports liveness runs after Jest and both sibling
 lanes settle, before browser work, so receipt gaps are measured in isolation.
 
+The full browser stage runs smoke first (up to six isolated workers), then overlaps Arcadia,
+Evergreen and Evergreen Owner with one worker each. Each journey has a separate `TMPDIR`, server,
+fixture tree and `test-results/<command-id>` directory. A failure still finishes the browser
+summary and prevents visual startup. All four visual commands run serially with one worker each.
+
 Shared heavy-run admission belongs to the full, diagnostic and partial-stage coordinators, not the
 selected Node executor. Use `npm run ci:node` or `npm run ci:all` for coordinated Node execution.
 Bare full `npm test` remains an uncoordinated diagnostic execution and does not reserve shared disk

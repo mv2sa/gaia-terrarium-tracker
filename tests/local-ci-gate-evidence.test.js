@@ -217,6 +217,23 @@ test('partial writes retain one complete canonical timing envelope', () => {
   expect(JSON.parse(fs.readFileSync(path.join(slot, 'node-suite-timings.json')))).toEqual(value);
 });
 
+test('browser capture isolates live sibling artifacts without relaxing the shared byte budget', () => {
+  const first = 'test-arcadia-browser', second = 'test-evergreen-browser';
+  write('.local-ci-tmp/gate-progress.json', '[]');
+  write('test-results/from-smoke/trace.zip', 'other');
+  write(`test-results/${first}/same/trace.zip`, 'one');
+  write(`test-results/${first}/same/private.key`, 'not evidence');
+  const sibling = write(`test-results/${second}/same/trace.zip`, 'two');
+  fs.symlinkSync(sibling, `${sibling}.link`);
+  const capture = browserEvidenceCapture(snapshot, { entries: 100, bytes: 5 });
+  expect(capture(first).artifacts.map(item => item.path)).toEqual(['test-results/same/trace.zip']);
+  const saved = path.join(snapshot, '.local-ci-tmp/gate-browser-evidence', first, 'test-results/same/trace.zip');
+  expect(fs.readFileSync(saved, 'utf8')).toBe('one');
+  expect(() => capture(second)).toThrow('byte-limit');
+  expect(() => browserEvidenceCapture(snapshot)(second)).toThrow('unsafe-artifact');
+  expect(fs.readFileSync(saved, 'utf8')).toBe('one');
+});
+
 test.each(['bytes', 'entries'])('per-command capture shares its %s budget across invocations', metric => {
   fs.mkdirSync(path.join(snapshot, '.local-ci-tmp'));
   write('test-results/trace.zip', '1234');

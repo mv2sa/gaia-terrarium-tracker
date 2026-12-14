@@ -249,11 +249,11 @@ Python dependencies and Playwright browsers; external lint tools remain manual p
 Provisioning is not test acceptance. Diagnostic per-command scratch is checkout-local; the full
 gate's outer snapshot must instead be external to the origin and its npm dependency ancestors.
 
-In the full-gate snapshot, independent early stages (structure -> lint, node, frontend, python)
-run across four concurrent lanes, while late stages (browser then visual) run serially afterward
-with inherited stdio. Inside each lane, stages retain full-summary semantics where every command runs,
-a failed stage still finishes its own remaining commands, other lanes start no further commands,
-and late stages are skipped.
+In the full-gate snapshot, structure and lint must pass before Node, frontend and Python run in
+parallel. Reports liveness waits for those lanes' other work to finish. Smoke runs next, followed
+by three concurrent browser journeys with separate output directories and command-prefixed logs.
+Visual commands run serially after the browser stage passes. A failed stage finishes its own
+summary; other lanes start no further commands and subsequent stages are skipped.
 On any unexpected internal runner failure, the detached snapshot runner terminates its entire
 process group with SIGKILL to prevent orphaned sibling commands from outliving the run.
 Diagnostic partial runs intentionally bypass lane concurrency, retaining synchronous stage execution.
