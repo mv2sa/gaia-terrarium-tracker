@@ -28,7 +28,14 @@ const MAX_MARKER_BYTES = 4096;
 const MAX_RECORDS = 256;
 const MAX_STORE_BYTES = 32 * 1024 * 1024;
 const CANONICAL_FULL_COMMANDS = Object.freeze(ALL_STAGE_COMMANDS.map(commandIdentity));
-const PASS_COMMANDS = Object.freeze(CANONICAL_FULL_COMMANDS.map(id => ({ id, status: 'pass' })));
+const PASS_COMMANDS = JSON.stringify(CANONICAL_FULL_COMMANDS.map(id => ({ id, status: 'pass' })));
+// Registered history only. Manifest blob -> SHA-256 of JSON.stringify(receipt.commands),
+// including the exact ordered command identities and every pass status. Never load old JS.
+const HISTORICAL_MANIFESTS = new Map([
+  ['300828539f591a803fa248e74fc7685aae11053d', 'dee76674c7909e259363b5e82b315e73fa693f875693406e15ccd5bb7b1cc778'], // a5b6dae
+  ['d6e059696b1bab4a286283a0efa3d835f1cf284f', 'e17c9827900794de42d7b77491675125e5cf7612f1160d07b9fa0d898be735d3'], // 7cd7f17
+  ['b16bbe0aa12bd3a973d317f27bad4807452a8fa8', 'e17c9827900794de42d7b77491675125e5cf7612f1160d07b9fa0d898be735d3'] // eed1aae through #50
+]);
 const ANCHOR_KEYS = Object.freeze([
   'version', 'kind', 'anchorId', 'mergeOperationId', 'sourceCommit', 'sourceTree', 'baseOid',
   'repo', 'branch', 'base', 'rootReceipt', 'sourceAcceptance', 'review', 'proof', 'originContext'
@@ -135,15 +142,12 @@ function validateReceiptRaw(root) {
       !OID_40.test(receipt.candidateTree || '') || !OID_40.test(receipt.comparisonBase || '')) {
     fail('Root receipt identity is invalid.');
   }
-  if (JSON.stringify(receipt.commands) !== JSON.stringify(PASS_COMMANDS)) {
-    fail('Root receipt does not contain the current canonical full-gate command policy.');
-  }
   if (root.receiptSha256 !== sha256(bytes) || root.startedAt !== receipt.startedAt ||
       root.endedAt !== receipt.endedAt || root.runId !== receipt.runId || root.bootId !== receipt.bootId ||
       root.fingerprint !== receipt.fingerprint || root.candidateTree !== receipt.candidateTree ||
       root.comparisonBase !== receipt.comparisonBase) fail('Root receipt summary does not match its stored bytes.');
   for (const key of COMPONENT_KEYS) if (root[key] !== receipt[key]) fail('Root component summary mismatch.');
-  return receipt;
+  return JSON.stringify(receipt.commands);
 }
 
 function validateReview(review, repo, head, tree, baseOid, sourceAcceptance) {
@@ -179,7 +183,7 @@ function validateReview(review, repo, head, tree, baseOid, sourceAcceptance) {
       same(artifact.reviewerSession, artifact.authorSession)) fail('Reviewer/operator/author separation is invalid.');
 }
 
-function validateAnchorSchema(record) {
+function validateAnchorRecord(record) {
   exactKeys(record, ANCHOR_KEYS);
   if (record.version !== 1 || record.kind !== 'delivery-admin-anchor' || !HASH_64.test(record.anchorId || '') ||
       !/^[a-f0-9]{32}$/.test(record.mergeOperationId || '') || !OID_40.test(record.sourceCommit || '') ||
@@ -191,10 +195,32 @@ function validateAnchorSchema(record) {
   if (!HASH_64.test(record.rootReceipt.receiptSha256 || '') || !validText(record.rootReceipt.rawReceipt, MAX_COMPONENT_BYTES) ||
       !OID_40.test(record.rootReceipt.head || '') || !OID_40.test(record.rootReceipt.candidateTree || '') ||
       !OID_40.test(record.rootReceipt.comparisonBase || '')) fail('Invalid root receipt summary.');
-  validateReceiptRaw(record.rootReceipt);
+  const commands = validateReceiptRaw(record.rootReceipt);
   validateAnchorBindings(record);
   if (contentHash(record, 'anchorId') !== record.anchorId) fail('Anchor ID content hash mismatch.');
+  return commands;
+}
+
+function validateAnchorSchema(record) {
+  if (validateAnchorRecord(record) !== PASS_COMMANDS) {
+    fail('Root receipt does not contain the current canonical full-gate command policy.');
+  }
   return record;
+}
+
+function verifyHistoricalManifest(common, tree, commands, git = execFileSync) {
+  if (typeof tree !== 'string' || typeof commands !== 'string') fail('Invalid historical receipt.');
+  const manifest = 'scripts/local-ci/command-manifest.js';
+  const entry = git('/usr/bin/git', ['--no-replace-objects', '--git-dir', common, 'ls-tree', '-lz', tree, '--', manifest], {
+    cwd: common, encoding: 'utf8', timeout: 5000, maxBuffer: 1024, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1',
+      GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' }
+  });
+  // -l must report a real size, not "missing". Only an ordinary file at the exact path qualifies.
+  const match = /^100644 blob ([a-f0-9]{40}) +\d+\t([^\0]+)\0$/.exec(entry);
+  if (!match || match[2] !== manifest || HISTORICAL_MANIFESTS.get(match[1]) !== sha256(commands)) {
+    fail('Historical full-gate command policy does not match the stored source tree.');
+  }
 }
 
 function validateAnchorBindings(record) {
@@ -435,6 +461,14 @@ function createAdminStore(options = {}) {
     return record;
   }
 
+  // Only readRecord calls this after checking the private file and completion marker.
+  // Writes, imports and active acceptance still require validateAnchorSchema.
+  function validateRegisteredAnchor(record) {
+    const commands = validateAnchorRecord(record);
+    if (record.originContext.commonDir !== common) fail('Anchor belongs to a different Git common directory.');
+    if (commands !== PASS_COMMANDS) verifyHistoricalManifest(common, record.sourceTree, commands, options.gitImpl);
+  }
+
   function existingDirectory(directory) {
     try {
       trustedDirectory(directory, { fsImpl: disk, uid, privateMode: true, inodeMap: inodes });
@@ -490,7 +524,7 @@ function createAdminStore(options = {}) {
     const records = [];
     let bytes = 0;
     for (const [directory, kind, validator] of [
-      [anchorsDir, 'anchor', validateScopedAnchor], [evidenceDir, 'evidence', validateEvidenceSchema]
+      [anchorsDir, 'anchor', validateRegisteredAnchor], [evidenceDir, 'evidence', validateEvidenceSchema]
     ]) {
       if (!existingDirectory(directory)) continue;
       const entries = disk.readdirSync(directory);
@@ -580,14 +614,8 @@ function createAdminStore(options = {}) {
     return evidence;
   }
 
-  function listIds(directory, kind, validator) {
-    if (!existingDirectory(registry)) return [];
-    if (disk.existsSync(publisherLock)) fail('Administrative store publisher is active or interrupted.');
-    if (!existingDirectory(directory)) return [];
-    const ids = parseIdFiles(disk.readdirSync(directory));
-    ids.forEach(id => readRecord(directory, kind, id, validator));
-    inventory();
-    return ids;
+  function listIds(kind) {
+    return inventory().records.filter(item => item.kind === kind).map(item => item.id);
   }
 
   function writeEvidence(record) {
@@ -612,16 +640,17 @@ function createAdminStore(options = {}) {
     anchorsDir,
     evidenceDir,
     readAnchor,
+    readHistoricalAnchor: id => readRecord(anchorsDir, 'anchor', id, validateRegisteredAnchor),
     hasAnchor: id => {
       try { readAnchor(id); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
     },
-    listAnchors: () => listIds(anchorsDir, 'anchor', validateScopedAnchor),
+    listAnchors: () => listIds('anchor'),
     writeAnchor: record => writeRecord(anchorsDir, 'anchor', record.anchorId, record, validateScopedAnchor),
     readEvidence,
     hasEvidence: id => {
       try { readEvidence(id); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
     },
-    listEvidence: () => listIds(evidenceDir, 'evidence', validateEvidenceSchema),
+    listEvidence: () => listIds('evidence'),
     writeEvidence,
     validateAnchorSchema,
     validateEvidenceSchema,

@@ -39,7 +39,7 @@ function setupRepo() {
   return { root, repo, gitDir, commonDir };
 }
 
-function makeAnchor(context, createdAt = 3000) {
+function makeAnchor(context, createdAt = 3000, commands = ALL_STAGE_COMMANDS.map(commandIdentity)) {
   const runId = crypto.randomUUID();
   const bootId = crypto.randomUUID();
   const head = '1'.repeat(40);
@@ -54,7 +54,6 @@ function makeAnchor(context, createdAt = 3000) {
     toolchainDigest: digest('toolchain'),
     environmentDigest: digest('environment')
   };
-  const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const receipt = {
     version: 1,
     status: 'passed',
@@ -166,6 +165,19 @@ function prepopulateAnchors(store, first, count) {
   }
 }
 
+function previousCommands(beforeSentry = false) {
+  return ALL_STAGE_COMMANDS.filter(command => !beforeSentry || command.id !== 'check-vendor-sentry').map(command => {
+    if (command.stage !== 'browser') return commandIdentity(command);
+    const args = [...command.run.args.slice(0, 3), command.id === 'test-smoke' ? '--workers=4' : '--workers=1'];
+    return commandIdentity({ ...command, run: { cmd: 'npm', args } });
+  });
+}
+
+const previousManifest = 'b16bbe0aa12bd3a973d317f27bad4807452a8fa8';
+function manifestEntry(blob = previousManifest) {
+  return `100644 blob ${blob}   16045\tscripts/local-ci/command-manifest.js\0`;
+}
+
 describe('delivery-admin-store', () => {
   let context;
   let store;
@@ -174,6 +186,65 @@ describe('delivery-admin-store', () => {
     store = createAdminStore({ commonDir: context.commonDir });
   });
   afterEach(() => fs.rmSync(context.root, { recursive: true, force: true }));
+
+  test.each([
+    [previousManifest, false],
+    ['d6e059696b1bab4a286283a0efa3d835f1cf284f', false],
+    ['300828539f591a803fa248e74fc7685aae11053d', true]
+  ])('existing complete history at manifest %s coexists with a new anchor without conferring current acceptance', (blob, beforeSentry) => {
+    const prior = makeAnchor(context, 3000, previousCommands(beforeSentry));
+    prepopulateAnchors(store, prior, 1);
+    const gitImpl = jest.fn(() => manifestEntry(blob));
+    const mixed = createAdminStore({ commonDir: context.commonDir, gitImpl });
+    const oldPath = path.join(store.anchorsDir, `${prior.anchorId}.json`);
+    const before = fs.statSync(oldPath);
+    const current = makeAnchor(context);
+    expect(mixed.writeAnchor(current)).toEqual({ id: current.anchorId, existing: false });
+    expect(mixed.listAnchors().sort()).toEqual([prior.anchorId, current.anchorId].sort());
+    expect(mixed.readHistoricalAnchor(prior.anchorId)).toEqual(prior);
+    expect(mixed.readAnchor(current.anchorId)).toEqual(current);
+    expect(gitImpl).toHaveBeenCalledWith('/usr/bin/git',
+      ['--no-replace-objects', '--git-dir', context.commonDir, 'ls-tree', '-lz', prior.sourceTree, '--', 'scripts/local-ci/command-manifest.js'],
+      expect.objectContaining({ env: expect.objectContaining({ GIT_NO_LAZY_FETCH: '1' }) }));
+    expect(() => mixed.readAnchor(prior.anchorId)).toThrow(/current canonical/);
+    expect(() => mixed.writeAnchor(prior)).toThrow(/current canonical/);
+    expect(() => mixed.validateAnchorSchema(prior)).toThrow(/current canonical/);
+    expect(fs.readFileSync(oldPath, 'utf8')).toBe(canonicalJsonString(prior));
+    expect(fs.statSync(oldPath)).toMatchObject({ ino: before.ino, mtimeMs: before.mtimeMs });
+    expect(fs.existsSync(path.join(store.registryDir, 'publisher.lock'))).toBe(false);
+  });
+
+  test.each([
+    ['unknown manifest', manifestEntry('0'.repeat(40))],
+    ['current browser manifest', manifestEntry('ece157d7f24ee55ce2d7f8f09637d19467e21957')],
+    ['wrong command generation', manifestEntry('300828539f591a803fa248e74fc7685aae11053d')],
+    ['symlink', manifestEntry().replace('100644', '120000')],
+    ['missing object', manifestEntry().replace('16045', 'missing')],
+    ['absent path', '']
+  ])('refuses historical receipts with %s', (_label, entry) => {
+    const prior = makeAnchor(context, 3000, previousCommands());
+    prepopulateAnchors(store, prior, 1);
+    const mixed = createAdminStore({ commonDir: context.commonDir, gitImpl: () => entry });
+    expect(() => mixed.listAnchors()).toThrow(/Historical full-gate/);
+    expect(() => mixed.readHistoricalAnchor(prior.anchorId)).toThrow(/Historical full-gate/);
+  });
+
+  test.each([
+    ['a missing command', commands => commands.pop()],
+    ['reordered commands', commands => commands.reverse()],
+    ['a failed outcome', commands => { commands[0].status = 'fail'; }]
+  ])('rehashed history with %s fails closed even with the right historical manifest', (_label, change) => {
+    const prior = makeAnchor(context, 3000, previousCommands());
+    const receipt = JSON.parse(prior.rootReceipt.rawReceipt);
+    change(receipt.commands);
+    prior.rootReceipt.rawReceipt = JSON.stringify(receipt);
+    prior.rootReceipt.receiptSha256 = digest(prior.rootReceipt.rawReceipt);
+    prepopulateAnchors(store, prior, 1);
+    const mixed = createAdminStore({ commonDir: context.commonDir, gitImpl: () => manifestEntry() });
+    expect(() => mixed.writeAnchor(makeAnchor(context))).toThrow(/Historical full-gate/);
+    expect(fs.existsSync(path.join(store.registryDir, 'publisher.lock'))).toBe(true);
+    expect(() => mixed.listAnchors()).toThrow(/publisher/);
+  });
 
   test('validates input before creating storage and writes private records with marker last', () => {
     expect(fs.existsSync(store.registryDir)).toBe(false);

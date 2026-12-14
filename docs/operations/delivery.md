@@ -287,6 +287,13 @@ requires local corroboration of the exact immutable squash object; missing objec
 to omit that check. Complete the native handoff or supported manual export before retiring the
 qualified context, and preserve unresolved outcomes for reconciliation rather than retrying merge.
 
+If `delivery-admin-v1/publisher.lock` remains after refusal, stop publishers across the shared
+checkout and preserve the lock, records, completion markers and original handoff evidence.
+There is no automatic unlock. Establish publisher termination independently and verify a private
+offline copy against the [registered-history policy](../features/delivery-qualification-handoff.md#registered-history-across-command-changes)
+before seeking explicit owner authorization for recovery. Unknown ownership or incomplete records
+remain blocking. Manual export still requires the original qualified checkout and unexpired receipt.
+
 The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64. Use the
 returned evidence ID explicitly on each administrative `source push/pr/merge` and `artifact
 review-package` command. Ordinary Git pushes and unselected source commands remain full-gated. A

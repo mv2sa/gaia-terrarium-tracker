@@ -90,7 +90,7 @@ function sourceOperation(anchor, journal) {
 
 function readRegisteredAnchor(anchorId, { store, journal, git, repository }) {
   let anchor;
-  try { anchor = store.readAnchor(anchorId); }
+  try { anchor = store.readHistoricalAnchor(anchorId); }
   catch (_) { fail('Registered historical checker qualification source is unavailable.'); }
   if (anchor.repo !== repository || anchor.proof.repo !== repository || anchor.proof.number < 1) {
     fail('Registered checker qualification belongs to a different source repository.');
@@ -201,7 +201,7 @@ function issueNativeQualification({
 
   const matches = [];
   for (const anchorId of legacyStore.listAnchors()) {
-    const anchor = legacyStore.readAnchor(anchorId);
+    const anchor = legacyStore.readHistoricalAnchor(anchorId);
     if (anchor.repo !== repository || !isAncestor(git, anchor.sourceCommit, baseCommit)) continue;
     let acceptedClosure;
     try { acceptedClosure = deriveCheckerClosure({ git, tree: anchor.sourceTree }).closure; }
