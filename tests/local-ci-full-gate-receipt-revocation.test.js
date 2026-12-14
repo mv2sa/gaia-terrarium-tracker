@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { ensureFullGate } = require('../scripts/local-ci/full-gate');
+const { HEADROOM_BYTES, resourceReadinessRefusal } = require('../scripts/local-ci/resource-readiness');
 const { digest, EXECUTION_POLICY_ID, isDesignReviewedOnlyEnvironmentDrift } = require('../scripts/local-ci/candidate-inputs');
 
 let root, receipt, store;
@@ -80,6 +81,54 @@ test('qualified cache miss revokes before snapshot execution', async () => {
   expect(result.success).toBe(false);
   expect(snapshot).toHaveBeenCalled();
   expect(store.invalidate).toHaveBeenCalled();
+});
+
+test.each(['real', 'mock'])('%s snapshot qualifies candidate disk before receipt revocation', async kind => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'receipt-scratch-'));
+  const before = receipt;
+  const snapshot = jest.fn();
+  try {
+    const current = { ...candidate(false), sourceDigest: 'changed',
+      accounting: { depBytes: 1024 ** 3 }, ...(kind === 'real' ? { entries: [] } : {}) };
+    const result = await runGate(current, { scratchParent: scratch, ...(kind === 'mock' ? { snapshot } : {}),
+      resourceObservers: { ...observers, capacity: () => ({ disk: { freeBytes: 600 * 1024 ** 2 }, inodes: { freeInodes: 100000 } }) } });
+    expect(result.success).toBe(false);
+    expect(resourceReadinessRefusal(result.resourceReadiness).category).toBe('disk-capacity-insufficient');
+    expect(result.resourceReadiness.disk.requiredBytes).toBe(1024 ** 3 + HEADROOM_BYTES);
+    expect(receipt).toBe(before);
+    expect(store.invalidate).not.toHaveBeenCalled();
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(fs.readdirSync(scratch)).toEqual([]);
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('candidate inode refusal preserves receipt before snapshot', async () => {
+  const before = receipt;
+  const snapshot = jest.fn();
+  const result = await runGate({ ...candidate(false), sourceDigest: 'changed',
+    entries: [{ path: 'a' }, { path: 'b' }] }, { snapshot,
+    resourceObservers: { ...observers, capacity: () => ({ disk: { freeBytes: 10 ** 10 }, inodes: { freeInodes: 2 } }) } });
+  expect(resourceReadinessRefusal(result.resourceReadiness).category).toBe('inode-capacity-insufficient');
+  expect(result.resourceReadiness.inodes.requiredInodes).toBeGreaterThan(2);
+  expect(receipt).toBe(before);
+  expect(store.invalidate).not.toHaveBeenCalled();
+  expect(snapshot).not.toHaveBeenCalled();
+});
+
+test('candidate disk refusal retains DESIGN_REVIEWED reuse hint', async () => {
+  const before = receipt;
+  const snapshot = jest.fn();
+  const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const result = await runGate({ ...candidate(true), accounting: { depBytes: 1024 ** 3 } }, { snapshot,
+      resourceObservers: { ...observers, capacity: () => ({ disk: { freeBytes: 600 * 1024 ** 2 }, inodes: { freeInodes: 100000 } }) } });
+    expect(resourceReadinessRefusal(result.resourceReadiness).category).toBe('disk-capacity-insufficient');
+    expect(result.error).toContain('DESIGN_REVIEWED');
+    expect(result.error).toContain('reuse the existing receipt');
+    expect(receipt).toBe(before);
+    expect(store.invalidate).not.toHaveBeenCalled();
+    expect(snapshot).not.toHaveBeenCalled();
+  } finally { warning.mockRestore(); }
 });
 
 test('force revokes under lock even when validation fails', async () => {

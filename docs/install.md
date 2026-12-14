@@ -496,7 +496,8 @@ Existing `.env` files may contain leftover keys for the retired AI providers or 
 presence is not permission to delete or rewrite user configuration; preserve it during upgrades and
 review obsolete settings deliberately. Do not replace an existing `.env` with the example. Historical
 records remain untouched on disk after KA-06 retired the [original-file archive](features/data-report.md#historical-original-file-archive)
-UI and routes. Backup remains separate and does not include raw media. Follow the required release/deployment gates
+UI and routes. Portable backups include uploaded photos for camera-enabled terrariums but exclude raw timelapse frames;
+BW-C13 provides a separate raw-camera backup pipeline. Follow the required release/deployment gates
 for an existing installation; this guide does not select a version or claim a completed deployment.
 
 ## Local Auth setup token

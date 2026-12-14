@@ -4,12 +4,22 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "C02-C14, C15-a, C17, C18, C20 (F+I) merged (C10 default-off); C15-b/C16 apply, C10-activation, live camera, and deploy holds remain."
-current: "BW-C15-a read-only archive and raw-camera retention preview implemented and verified after BW-C18 (#44, a07140d)."
+current: "BW-C15-a read-only retention preview and pre-C15-b hardening implemented after BW-C18 (#44, a07140d)."
 next: "Complete BW-C19 failure matrix; keep C10-activation, C15-b/C16 apply, live camera, and deploy holds."
-updated: "2026-12-12"
+updated: "2026-12-13"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C15-a pre-C15-b retention inventory hardening (2026-12-13)
+
+Hardened the strictly read-only retention preview inventory (`lib/backup-retention-camera-manifest.js`,
+`lib/backup-retention-inventory.js`, `lib/services/backup-retention.js`) to validate camera point
+`expected.json` manifests, relative frame paths, tree layout/sizes, and receipt file/byte counts
+(reporting mismatches as `corrupt_point`), raise C14 `merge-journal.json` reads to 16 MiB, distinguish
+active `flock` holders on `.c14-restore.lock` via read-only kernel `/usr/bin/flock --shared` probing, and run HTTP
+`preview()` through yielding generator-driven scans with shared wall-clock deadlines. All C10-activation,
+C15-b/C16 apply, live camera, and deploy holds remain in force.
 
 ## BW-C15-a read-only archive and camera retention preview (2026-12-12)
 

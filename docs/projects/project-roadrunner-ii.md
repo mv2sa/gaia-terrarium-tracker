@@ -4,9 +4,9 @@ description: "Shorten uncached full CI through deterministic scheduling and isol
 status: active
 availability: "not-applicable"
 availability_note: "Local validation tooling; workstation timings are not application performance guarantees."
-current: "RR2-03: verify registered receipts across command changes while retaining strict current acceptance."
-next: "Obtain owner approval for the retained publisher lock and PR #51 handoff. Owner: benchmark on the reference host; keep visuals serial."
-updated: "2026-12-13"
+current: "RR2-03: verified historical command policies and recovered the PR #51 handoff with owner approval."
+next: "Owner: benchmark three uncached runs on the reference host. Keep visuals serial pending pixel-equivalence and flake checks."
+updated: "2026-12-14"
 ---
 
 # Project Roadrunner II
@@ -76,3 +76,9 @@ merges with an idle queue and synchronize its service checkout immediately after
 - Seven focused suites passed (120 tests). A private offline copy of the #50 record and marker
   verified all 44 historical outcomes, review, journal and squash `22c1003`. Current acceptance
   refused the same receipt. The live publisher lock remained in place.
+- PR #53's initial `5d718f5` candidate passed all 44 commands on `001532c` (run `e52e59a9`).
+  After independent security review and owner approval, the original lock and backup were archived
+  privately. One native export registered #51 using the original receipt and review. Both anchors
+  verified after checkout retirement; #50's record and marker remained byte-identical.
+- The [offline verification on PR #53](https://github.com/mv2sa/gaia-terrarium-tracker/pull/53#issuecomment-7691363080)
+  independently reproduced all three manifest/result pairs across 166 first-parent commits.
