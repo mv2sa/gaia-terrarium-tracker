@@ -49,6 +49,30 @@ function targetMetricFields(phase, label) {
 }
 
 describe('Reports controls and scope', () => {
+  it('stops weekly badge polling when leaving Reports', () => {
+    const stopRunningPoll = vi.fn();
+    ctx.state.reportsView.weeklyBadges = { stopRunningPoll };
+    invalidateReports(ctx, { reason: 'tab-exit' });
+    expect(stopRunningPoll).toHaveBeenCalledOnce();
+  });
+  it('preserves the anonymous idle reload guard when controls change', () => {
+    const view = ctx.state.reportsView;
+    view.idleReloadGen = view.generation;
+    invalidateReports(ctx, { reason: 'controls' });
+    expect(view.idleReloadGen).toBe(view.generation);
+  });
+  it('reloads once when anonymous generation finishes before the first progress response', async () => {
+    vi.useFakeTimers();
+    ctx.deps.requestLatestReport.mockResolvedValue(markLatestResponseActivity(absent(), { reportGenerating: true, reportId: null }));
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'idle', report_id: null });
+    const before = ctx.deps.requestLatestReport.mock.calls.length;
+    enterReports(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.requestLatestReport.mock.calls.length).toBe(before + 2);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
   it('observes an already running report and reloads the saved snapshot', async () => {
     vi.useFakeTimers();
     ctx.deps.requestLatestReport.mockResolvedValueOnce(markLatestResponseActivity(absent(), { reportGenerating: true, reportId: null }));

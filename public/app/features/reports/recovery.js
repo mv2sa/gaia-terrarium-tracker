@@ -301,9 +301,15 @@ export function probeActiveReportProgress(ctx, initialReportId = null) {
       const data = await view.ports.requestReportProgress({ scopeId, ...(trackedReportId ? { reportId: trackedReportId } : {}), signal });
       if (!stillActive() || signal.aborted) { detach(); return; }
       const progress = trackedReportId ? validateProgress(data, scopeId, trackedReportId) : validateActiveScopeProgress(data, scopeId);
-      if (progress.status !== 'generating') { finish(Boolean(trackedReportId) || observed); return; }
+      if (progress.status !== 'generating') {
+        const anonymousIdle = progress.status === 'idle' && !trackedReportId && !observed && view.idleReloadGen !== generation;
+        if (anonymousIdle) view.idleReloadGen = generation;
+        finish(Boolean(trackedReportId) || observed || anonymousIdle);
+        return;
+      }
       if (!observed) renderProgress(ctx.deps.document, {}, { reset: true });
       observed = true;
+      view.idleReloadGen = null;
       ctx.deps.document.getElementById('reports-progress').hidden = false;
       renderProgress(ctx.deps.document, progress, { elapsedMs: progress.elapsed_ms });
       if (Date.now() >= deadline) { finish(false); return; }

@@ -40,6 +40,7 @@ function updateSectionCount(ctx) {
 export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   init(ctx);
   const view = ctx.state.reportsView;
+  if (reason !== 'controls') view.weeklyBadges?.stopRunningPoll?.();
   if (reason === 'controls' && view.workspace === workspaceKey(ctx)) {
     updateReportControls(ctx);
     const status = node(ctx, 'reports-status');
@@ -48,6 +49,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
     status.hidden = Boolean(view.pending && !view.busy);
     return;
   }
+  view.idleReloadGen = null;
   if (reason !== 'scope' || view.ports?.getActiveTabId() !== 'tab-reports') {
     view.weeklyHistory?.reset();
     view.savedReviews?.reset?.();

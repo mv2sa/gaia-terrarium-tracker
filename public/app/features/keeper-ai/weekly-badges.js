@@ -19,6 +19,8 @@ const BADGE_TONES = Object.freeze({
 });
 
 const BADGE_PRIORITY = Object.freeze({ needs_review: 3, paused: 2, waiting_allowance: 1 });
+const RUNNING_POLL_MS = 2500;
+const RUNNING_POLL_MAX_MS = 90000;
 
 function normalizeBadgeCode(item) {
   const raw = typeof item?.badge === 'string' ? item.badge
@@ -73,14 +75,50 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
   const ports = Object.freeze({
     ...basePorts,
     api,
-    getWorkspaceKey: typeof rawPorts.getWorkspaceKey === 'function' ? rawPorts.getWorkspaceKey : () => defaultWorkspaceKey(ctx)
+    getWorkspaceKey: typeof rawPorts.getWorkspaceKey === 'function' ? rawPorts.getWorkspaceKey : () => defaultWorkspaceKey(ctx),
+    getActiveTabId: typeof rawPorts.getActiveTabId === 'function' ? rawPorts.getActiveTabId : () => null
   });
 
   const state = {
     generation: 0,
     controller: null,
-    scopes: new Map()
+    scopes: new Map(),
+    selectedScopeId: null,
+    pollTimer: null,
+    pollDeadlineTimer: null,
+    pollDeadline: null,
+    pollController: null,
+    pollToken: 0
   };
+
+  function stopRunningPoll() {
+    state.pollToken++;
+    clearTimeout(state.pollTimer);
+    clearTimeout(state.pollDeadlineTimer);
+    state.pollTimer = null;
+    state.pollDeadlineTimer = null;
+    state.pollDeadline = null;
+    state.pollController?.abort();
+    state.pollController = null;
+  }
+
+  function syncRunningPoll(running) {
+    if (!running || ports.getActiveTabId() !== 'tab-reports') { stopRunningPoll(); return; }
+    if (state.pollTimer !== null || state.pollController !== null) return;
+    if (state.pollDeadline === null) {
+      state.pollDeadline = Date.now() + RUNNING_POLL_MAX_MS;
+      state.pollDeadlineTimer = setTimeout(stopRunningPoll, RUNNING_POLL_MAX_MS);
+    }
+    const remaining = state.pollDeadline - Date.now();
+    if (remaining <= 0) { stopRunningPoll(); return; }
+    state.pollTimer = setTimeout(async () => {
+      state.pollTimer = null;
+      if (ports.getActiveTabId() !== 'tab-reports' || Date.now() >= state.pollDeadline) { stopRunningPoll(); return; }
+      const token = state.pollToken;
+      const result = await refreshBadges({ surface: 'reports', fromPoll: true });
+      if (token === state.pollToken && result === null) stopRunningPoll();
+    }, Math.min(RUNNING_POLL_MS, remaining));
+  }
 
   function applyOverviewBadges(root = ctx.deps.document?.getElementById('overview-grid')) {
     const doc = ctx.deps.document;
@@ -115,16 +153,19 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
   }
 
   function applyReportsBadge(explicitScopeId) {
+    if (explicitScopeId !== undefined) state.selectedScopeId = explicitScopeId || null;
     const doc = ctx.deps.document;
     const badgeEl = doc?.getElementById('reports-weekly-badge');
     if (!badgeEl) return;
     const entries = [...state.scopes.values()];
-    const entry = state.scopes.get(explicitScopeId || ctx.state.activeTerrarium)
-      || (!explicitScopeId && (highestPriorityEntry(entries.filter(item => item.badge)) || entries.find(item => item.running)));
+    const targetScopeId = state.selectedScopeId || ctx.state.activeTerrarium;
+    const entry = state.scopes.get(targetScopeId)
+      || (!state.selectedScopeId && (highestPriorityEntry(entries.filter(item => item.badge)) || entries.find(item => item.running)));
     const running = doc.getElementById('reports-weekly-running-badge');
     const runningText = doc.getElementById('reports-weekly-running-badge-text');
+    const aiRunning = Boolean(entry?.running && experimentalFeatureEnabled(ctx, 'keeper_ai'));
+    syncRunningPoll(aiRunning);
     if (running) {
-      const aiRunning = Boolean(entry?.running && experimentalFeatureEnabled(ctx, 'keeper_ai'));
       if (aiRunning) running.dataset.aiRunning = 'true';
       else delete running.dataset.aiRunning;
       if (running.dataset.deterministicRunning !== 'true') {
@@ -144,15 +185,21 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
   }
 
   function clearBadges() {
+    stopRunningPoll();
     state.generation++;
     state.controller?.abort();
     state.controller = null;
     state.scopes = new Map();
+    state.selectedScopeId = null;
     applyOverviewBadges();
     applyReportsBadge();
   }
 
-  async function refreshBadges({ surface } = {}) {
+  async function refreshBadges({ surface, fromPoll = false } = {}) {
+    if (!fromPoll && state.pollController) {
+      state.pollToken++;
+      state.pollController = null;
+    }
     if (ports.isDemo() || ports.canUseProvider() !== true) {
       clearBadges();
       return null;
@@ -163,6 +210,7 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
     const workspace = ports.getWorkspaceKey();
     const controller = new AbortController();
     state.controller = controller;
+    if (fromPoll) state.pollController = controller;
     const current = () => generation === state.generation && !controller.signal.aborted
       && identity === ports.getIdentityKey() && workspace === ports.getWorkspaceKey()
       && !ports.isDemo() && ports.canUseProvider() === true;
@@ -170,15 +218,18 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
       const raw = await ports.api.weeklySummary({ signal: controller.signal });
       if (!current()) return null;
       state.scopes = parseSummaryScopes(raw, ctx.state.terrariumsRegistry);
+      if (state.pollController === controller) state.pollController = null;
       if (!surface || surface === 'overview') applyOverviewBadges();
       if (!surface || surface === 'reports') applyReportsBadge();
       return state.scopes;
     } catch {
+      if (generation === state.generation) stopRunningPoll();
       if (generation === state.generation && (ports.isDemo() || ports.canUseProvider() !== true || identity !== ports.getIdentityKey() || workspace !== ports.getWorkspaceKey())) {
         clearBadges();
       }
       return null;
     } finally {
+      if (state.pollController === controller) state.pollController = null;
       if (state.controller === controller) state.controller = null;
     }
   }
@@ -188,6 +239,7 @@ export function createWeeklyBadgesController(ctx, rawPorts) {
     applyOverviewBadges,
     applyReportsBadge,
     clearBadges,
+    stopRunningPoll,
     getScopeBadge: scopeId => state.scopes.get(scopeId) || null
   });
 }

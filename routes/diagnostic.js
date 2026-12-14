@@ -143,9 +143,8 @@ function createDiagnosticRouter(deps) {
             const activeProgress = await service.reportProgressV2(req.tPaths, terrariumId, null);
             if (activeProgress?.status === 'generating') res.setHeader('X-Gaia-Report-Generating', activeProgress.report_id || '1');
           }
-          if (typeof service.weeklyReports?.getRunningForScope === 'function') {
-            const revisions = typeof service.weeklyReports.listRevisions === 'function' ? service.weeklyReports.listRevisions(req.tPaths) : [];
-            const weeklyState = service.weeklyReports.getRunningForScope(terrariumId, revisions);
+          if (typeof service.weeklyReports?.get === 'function') {
+            const weeklyState = await service.weeklyReports.get(req.tPaths, terrariumId);
             if (weeklyState?.running) res.setHeader('X-Gaia-Weekly-Generating', weeklyState.running_week || '1');
           }
         } catch (_) {}

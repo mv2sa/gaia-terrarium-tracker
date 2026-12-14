@@ -232,6 +232,21 @@ describe('Keeper AI explicit save and Saved AI reviews surface', () => {
     await settle();
     expect(el('reports-saved-reviews-detail').textContent).toContain('Humidity held within target');
   });
+  it('keeps the collapsed disclosure available after an Off-mode probe fails', async () => {
+    ctx.state.experimentalFeatures.features.keeper_ai = false;
+    el('reports-saved-reviews-count').textContent = '3/12';
+    pending = { path: '/saved-reviews', promise: Promise.resolve({ ok: false, status: 503, json: async () => ({}) }) };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(false);
+    expect(el('reports-saved-reviews').open).toBe(false);
+    expect(el('reports-saved-reviews-count').textContent).toBe('');
+    pending = null;
+    listResponse = { items: [], limit: 12 };
+    savedController.syncAdmission();
+    await settle();
+    expect(el('reports-saved-reviews').hidden).toBe(true);
+  });
   it('confirms saving a live turn, keeps the conversation open, and notifies saved reviews', async () => {
     await runFirstTurn();
     const saveBtn = document.querySelector('[data-keeper-save-turn="0"]');

@@ -134,6 +134,8 @@ export function createSavedReviewsController(ctx, rawPorts) {
     }
     if (panel.open) return;
     panel.hidden = true;
+    const count = node(ctx, 'reports-saved-reviews-count');
+    if (count) count.textContent = '';
     const gen = state.probeGen, workspace = ports.getWorkspaceKey(), identity = ports.getIdentityKey();
     const controller = new AbortController();
     state.probeController = controller;
@@ -142,6 +144,7 @@ export function createSavedReviewsController(ctx, rawPorts) {
       && workspace === ports.getWorkspaceKey() && identity === ports.getIdentityKey()
       && !ports.isDemo() && ports.canUseProvider() === true && ports.getActiveTabId() === 'tab-reports';
     void (async () => {
+      let failed = false;
       for (const scopeId of candidates) {
         if (!current()) return;
         try {
@@ -149,7 +152,6 @@ export function createSavedReviewsController(ctx, rawPorts) {
           if (!current()) return;
           if (!items.length) continue;
           panel.hidden = false;
-          const count = node(ctx, 'reports-saved-reviews-count');
           if (count) count.textContent = `${items.length}/${limit}`;
           if (scopeId !== enclosureId) {
             state.mode = 'reference';
@@ -158,9 +160,12 @@ export function createSavedReviewsController(ctx, rawPorts) {
             updateControls();
           }
           return;
-        } catch { if (!current()) return; }
+        } catch { if (!current()) return; failed = true; }
       }
-      if (current()) { panel.hidden = true; panel.open = false; }
+      if (current()) {
+        panel.hidden = !failed;
+        if (!failed) panel.open = false;
+      }
     })().finally(() => {
       if (state.probeController === controller) state.probeController = null;
     });
