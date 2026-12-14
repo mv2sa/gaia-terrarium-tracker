@@ -430,6 +430,17 @@ describe('Report file security, budget, and atomic replacement', () => {
     fs.rmSync(cwd, { recursive: true });
   });
 
+  test('reporters share only a verified private directory and refuse an unsafe winner', () => {
+    const arcadia = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
+    const evergreen = new VisualComparisonReporter({ commandId: 'test-evergreen-visual' });
+    arcadia._writeReportFile({ summary: {} }, true);
+    evergreen._writeReportFile({ summary: {} }, true);
+    expect(fs.readdirSync(dir).sort()).toEqual(['test-arcadia-visual.json', 'test-evergreen-visual.json']);
+    fs.chmodSync(dir, 0o755);
+    expect(() => evergreen._writeReportFile({ summary: {} }, false)).toThrow('ERR_UNSAFE_REPORT_DIR');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'test-evergreen-visual.json'))).ok).toBe(true);
+  });
+
   test('preserves existing valid report inode and content on failed write', () => {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

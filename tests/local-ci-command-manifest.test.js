@@ -117,12 +117,19 @@ describe('local-ci command-manifest', () => {
   describe('browser stage local-only worker divergence', () => {
     it('adds worker flags to the spawned argv but not to the ci.yml parity text', () => {
       const smoke = manifest.commandsForStage('browser').find(command => command.id === 'test-smoke');
-      expect(smoke.run.args).toEqual(expect.arrayContaining(['--', '--workers=4']));
+      expect(smoke.run.args).toEqual(expect.arrayContaining(['--', '--workers=6']));
       expect(smoke.ciText).toBe('npm run test:smoke');
 
       const arcadia = manifest.commandsForStage('browser').find(command => command.id === 'test-arcadia-browser');
       expect(arcadia.run.args).toEqual(expect.arrayContaining(['--', '--workers=1']));
       expect(arcadia.ciText).toBe('npm run test:arcadia:browser');
+      const journeys = manifest.commandsForStage('browser').slice(1);
+      expect(journeys.map(item => item.id)).toEqual([
+        'test-arcadia-browser', 'test-evergreen-browser', 'test-evergreen-owner-browser'
+      ]);
+      for (const item of journeys) {
+        expect(item.run.args.slice(2)).toEqual(['--', '--workers=1', `--output=test-results/${item.id}`]);
+      }
     });
   });
 

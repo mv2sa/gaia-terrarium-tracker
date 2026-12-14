@@ -31,7 +31,7 @@ function nativeReport(executed = false) {
         timeout: 45000, expectedStatus: 'passed',
         results: executed ? [{ status: 'passed', duration: 12, retry: 0 }] : [] }] };
   });
-  return { config: { rootDir: path.join(root, 'tests/smoke'), workers: 4, metadata: { actualWorkers: executed ? 2 : 0 },
+  return { config: { rootDir: path.join(root, 'tests/smoke'), workers: 6, metadata: { actualWorkers: executed ? 2 : 0 },
     projects: [{ id: '', name: '', testDir: path.join(root, 'tests/smoke'), timeout: 45000, retries: 0, repeatEach: 1 }] },
   suites: [{ title: 'cohort', specs }], errors: [], stats: { expected: executed ? 6 : 0, skipped: executed ? 0 : 6, unexpected: 0, flaky: 0 } };
 }
@@ -49,7 +49,7 @@ test('public native JSON schema has spec titles, not invented test.title fields'
   const parsed = nativeCases(nativeReport(true), { root, expected: source.expected, executed: true });
   expect(parsed.cases).toHaveLength(6);
   expect(new Set(parsed.cases.map(item => item.testId)).size).toBe(6);
-  expect(parsed.policy).toMatchObject({ workers: 4, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000 });
+  expect(parsed.policy).toMatchObject({ workers: 6, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000 });
   expect(parsed.cases.every(item => item.durationMs === 12)).toBe(true);
 });
 
@@ -180,4 +180,6 @@ test('report-role, missing inventory, and unproven policy cannot be projected as
   expect(validateBrowserReport({ ...report, cases: report.cases.slice(1) }, tree)).toBeNull();
   expect(validateBrowserReport({ ...report, reportRefs: report.reportRefs.map(ref => ({ ...ref, role: 'visual-full' })) }, tree)).toBeNull();
   expect(validateBrowserReport({ ...report, policy: null }, tree)).toBeNull();
+  expect(validateBrowserReport({ ...report, policy: { ...report.policy, workers: 4 } }, tree)).toBeNull();
+  expect(validateBrowserReport({ ...report, policy: { ...report.policy, actualWorkers: 7 } }, tree)).toBeNull();
 });

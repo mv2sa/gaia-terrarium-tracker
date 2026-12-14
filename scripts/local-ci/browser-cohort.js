@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnCommand } = require('./lane-runner');
-const { ALL_STAGE_COMMANDS } = require('./command-manifest');
+const { ALL_STAGE_COMMANDS, SMOKE_WORKERS } = require('./command-manifest');
 const { readPrivateRegularFile, assertExclusiveTarget, writeExclusivePrivateFile } = require('../delivery/admin-store-private');
 
 // Source-reviewed failure-boundary cohort, not a substitute for the smoke corpus.
@@ -60,9 +60,7 @@ function declarations(root) {
 
 function nativePolicy(report, root) {
   const config = report?.config;
-  const smoke = ALL_STAGE_COMMANDS.find(item => item.id === 'test-smoke');
-  const requested = smoke.run.args.find(arg => /^--workers=\d+$/.test(arg));
-  const workers = Number(requested?.slice('--workers='.length));
+  const workers = SMOKE_WORKERS;
   if (!config || config.workers !== workers || !Array.isArray(config.projects) || config.projects.length !== 1 ||
       !Array.isArray(report.errors) || report.errors.length || typeof config.rootDir !== 'string' ||
       path.resolve(config.rootDir) !== path.join(root, 'tests/smoke')) refuse();
@@ -142,7 +140,7 @@ function validateBrowserReport(report, candidateTree) {
   const complete = [...counts].every(([file, count]) => FILE_CASES[file] === count);
   const policy = report.policy;
   if (policy !== null && (!policy || Object.keys(policy).sort().join(',') !== 'actualWorkers,projectId,repeatEach,retries,timeoutMs,workers' ||
-      policy.workers !== 4 || policy.retries !== 0 || policy.repeatEach !== 1 || policy.timeoutMs !== 45000 ||
+      policy.workers !== SMOKE_WORKERS || policy.retries !== 0 || policy.repeatEach !== 1 || policy.timeoutMs !== 45000 ||
       typeof policy.projectId !== 'string' || policy.projectId.length > 128 ||
       policy.actualWorkers !== null && (!Number.isSafeInteger(policy.actualWorkers) || policy.actualWorkers < 1 || policy.actualWorkers > policy.workers))) return null;
   const referenceNames = new Set();

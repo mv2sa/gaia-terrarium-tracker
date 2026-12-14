@@ -12,39 +12,11 @@ const { pythonLauncher } = require('../scripts/local-ci/toolset-prepare');
 const { createRequire } = require('module');
 const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { gateStatus } = require('../scripts/local-ci/gate-status');
-const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
+const { snapshotFixtureDirectory, installedNpmCli } = require('./helpers/local-ci-snapshot-fixture');
 // Composite real-Git/process/fsync work needs scheduling headroom; this Jest budget is not a product latency contract.
 jest.setTimeout(30000);
 
 let root, toolRoot, dependencyRoot, scratch;
-function installedNpmCli({ selected = process.env.npm_execpath, node = process.execPath } = {}) {
-  // npm is a host tool, not a project dependency. npm/npx expose their absolute CLI
-  // through npm_execpath; direct Jest can use standard layouts beside the running Node.
-  if (selected !== undefined && (typeof selected !== 'string' || !path.isAbsolute(selected))) {
-    throw new Error('npm_execpath must name an absolute installed npm/npx CLI');
-  }
-  const candidates = selected !== undefined ? [selected] : [
-    path.resolve(path.dirname(node), '../lib/node_modules/npm/bin/npm-cli.js'),
-    path.resolve(path.dirname(node), '../share/nodejs/npm/bin/npm-cli.js')
-  ];
-  for (const candidate of candidates) {
-    let cli;
-    try { cli = fs.realpathSync(candidate); }
-    catch (error) {
-      if (selected === undefined && ['ENOENT', 'ENOTDIR'].includes(error.code)) continue;
-      throw error;
-    }
-    const packageRoot = path.resolve(path.dirname(cli), '..');
-    const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
-    if (pkg.name !== 'npm' || pkg.bin?.npm !== 'bin/npm-cli.js' || pkg.bin?.npx !== 'bin/npx-cli.js' ||
-        !['npm-cli.js', 'npx-cli.js'].some(name => path.join(packageRoot, 'bin', name) === cli) ||
-        !fs.statSync(cli).isFile()) throw new Error('Selected executable is not the installed npm/npx CLI');
-    const npmCli = path.join(packageRoot, pkg.bin.npm);
-    if (fs.realpathSync(npmCli) !== npmCli || !fs.statSync(npmCli).isFile()) throw new Error('Installed npm CLI identity is invalid');
-    return npmCli;
-  }
-  throw new Error('Installed npm CLI unavailable: run Jest through npm/npx or provide a standard Node/npm installation');
-}
 const snapshotResourceObservers = {
   capacity: target => {
     const space = fs.statfsSync(target);
@@ -761,6 +733,26 @@ test('failed browser evidence is retained before snapshot removal without publis
   expect(fs.readFileSync(path.join(result.evidencePath, 'test-results/case/test-failed-1.png'), 'utf8')).toBe('fixture image');
   expect(JSON.parse(fs.readFileSync(path.join(result.evidencePath, 'summary.json'))).commands[1].durationMs).toBe(9);
   expect(receiptStore(root).read()).toBeNull();
+});
+
+test('real browser siblings retain same-named traces separately and a failed journey blocks acceptance', async () => {
+  const ids = ['test-arcadia-browser', 'test-evergreen-browser', 'test-evergreen-owner-browser'];
+  fs.appendFileSync(path.join(root, '.gitignore'), 'test-results/\n');
+  installSnapshotRunnerFixture(ids.map((id, index) => ({ id, stage: 'browser', run: { cmd: 'node', args: ['-e', `
+    const fs = require('fs');
+    const dir = process.argv[1].slice('--output='.length);
+    fs.mkdirSync(dir + '/case', { recursive: true });
+    fs.writeFileSync(dir + '/case/trace.zip', require('path').basename(process.env.TMPDIR));
+    process.exitCode = ${index === 1 ? 1 : 0};
+  `, '--', '--output=test-results/' + id] } })));
+  const result = await ensureFullGate({ cwd: root, capture });
+  expect(result.success).toBe(false);
+  expect(receiptStore(root).read()).toBeNull();
+  const evidence = path.join(result.evidencePath, '.local-ci-tmp/gate-browser-evidence');
+  expect(ids.map(id => fs.readFileSync(path.join(evidence, id, 'test-results/case/trace.zip'), 'utf8'))).toEqual(ids);
+  const summary = JSON.parse(fs.readFileSync(path.join(result.evidencePath, 'summary.json')));
+  expect(summary.commands.map(item => JSON.parse(item.id).id)).toEqual(ids);
+  expect(summary.commands.map(item => item.status)).toEqual(['pass', 'fail', 'pass']);
 });
 
 test('same visual stage preserves failed A artifacts before passing B replaces shared output', async () => {

@@ -126,17 +126,22 @@ const PYTHON_COMMANDS = [
   }
 ];
 
-// Browser/visual: smoke tests run at --workers=4 with per-worker server isolation; visual screenshot
-// comparisons (such as settings-followup) are excluded from the browser stage to guarantee screen-free
-// browser execution and avoid multi-worker screenshot flakiness. The remaining browser suites preserve
-// the one-worker ordering matching `.husky/pre-push`'s `test:browser:pre-push` (the A2-03 deterministic-browser contract).
-// Worker flags are local execution policy. ciText retains command labels for local inventories;
-// the hosted dispatch-only workflow verifies receipts without executing these suites.
+// Smoke has per-worker servers. Each subsequent journey owns a distinct server,
+// fixture tree and Playwright output directory; keep its internal order serial.
+// Only these reviewed journeys may overlap. Visual comparisons run separately.
+const SMOKE_WORKERS = 6;
+const JOURNEYS = ['arcadia', 'evergreen', 'evergreen-owner'];
+
+function journeyOutput(id) {
+  return JOURNEYS.some(name => id === `test-${name}-browser`) ? `test-results/${id}` : null;
+}
+
 const BROWSER_COMMANDS = [
-  { id: 'test-smoke', stage: 'browser', run: npm('test:smoke', ['--workers=4']), ciText: 'npm run test:smoke' },
-  { id: 'test-arcadia-browser', stage: 'browser', run: npm('test:arcadia:browser', ['--workers=1']), ciText: 'npm run test:arcadia:browser' },
-  { id: 'test-evergreen-browser', stage: 'browser', run: npm('test:evergreen:browser', ['--workers=1']), ciText: 'npm run test:evergreen:browser' },
-  { id: 'test-evergreen-owner-browser', stage: 'browser', run: npm('test:evergreen-owner:browser', ['--workers=1']), ciText: 'npm run test:evergreen-owner:browser' }
+  { id: 'test-smoke', stage: 'browser', run: npm('test:smoke', [`--workers=${SMOKE_WORKERS}`]), ciText: 'npm run test:smoke' },
+  ...JOURNEYS.map(name => {
+    const id = `test-${name}-browser`, script = `test:${name}:browser`;
+    return { id, stage: 'browser', run: npm(script, ['--workers=1', `--output=${journeyOutput(id)}`]), ciText: `npm run ${script}` };
+  })
 ];
 
 // All visual suites block the local full gate and use one worker; hosted CI only checks receipts.
@@ -248,6 +253,8 @@ function manifestCommandLines() {
 }
 
 module.exports = {
+  SMOKE_WORKERS,
+  journeyOutput,
   STAGE_ORDER,
   STAGE_COMMANDS,
   ALL_STAGE_COMMANDS,

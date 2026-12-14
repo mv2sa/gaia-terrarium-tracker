@@ -124,7 +124,7 @@ function populateBrowserVisualEvidence(profile) {
   const browserReport = { version: 1, cohort: 'browser', candidateTree: candidate.candidateTree, authority: false,
     fullRun: false, receiptPublished: false, outcome: 'passed', completeInventory: true,
     source: { identity: 'b'.repeat(64), stable: true },
-    policy: { workers: 4, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000, projectId: '' }, cases,
+    policy: { workers: 6, actualWorkers: 2, retries: 0, repeatEach: 1, timeoutMs: 45000, projectId: '' }, cases,
     reportRefs: ['list.json', 'run.json'].map(name => ({ role: 'playwright-json', name,
       sha256: 'c'.repeat(64), retained: false })) };
   fs.writeFileSync(path.join(root, browserCohort.REPORT), JSON.stringify(browserReport), { mode: 0o600 });

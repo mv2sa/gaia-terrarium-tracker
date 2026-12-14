@@ -381,13 +381,12 @@ class VisualComparisonReporter {
     }
 
     const reportDir = path.join(parentDir, 'visual-comparisons');
-    if (fs.existsSync(reportDir)) {
-      const rStat = fs.lstatSync(reportDir);
-      const reason = unsafeDirectoryReason(rStat, [process.getuid()], 0o077);
-      if (reason) throw writeError('ERR_UNSAFE_REPORT_DIR', `${reportDir} (${reason})`);
-    } else {
-      fs.mkdirSync(reportDir, { mode: 0o700 });
-    }
+    // The Arcadia and Evergreen reporters can finish at the same time.
+    // Validate the winning directory even if another reporter created it.
+    try { fs.mkdirSync(reportDir, { mode: 0o700 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const reason = unsafeDirectoryReason(fs.lstatSync(reportDir), [process.getuid()], 0o077);
+    if (reason) throw writeError('ERR_UNSAFE_REPORT_DIR', `${reportDir} (${reason})`);
 
     const targetPath = path.join(reportDir, `${this.commandId}.json`);
     if (fs.existsSync(targetPath)) {
