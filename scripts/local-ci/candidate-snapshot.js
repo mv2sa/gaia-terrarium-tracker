@@ -167,16 +167,21 @@ function candidateSourceBytes(cwd, candidate) {
   return total;
 }
 
-function createCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers = {}, admission } = {}) {
-  if (admission) assertHeavyRunAdmission(admission);
-  if (candidate.entries.some(entry => entry.path.startsWith('.local-ci-tmp/') || entry.path.startsWith('node_modules/'))) {
-    throw new Error('Generated/dependency roots must not be tracked.');
-  }
+function candidateRequiredBytes(cwd, candidate) {
   const depBytes = candidate.accounting?.depBytes ?? candidate.accounting?.dependencies?.bytes ?? (candidate.dependencyRoot ? (candidate.accounting?.bytes || 0) : 0);
   const sourceBytes = candidateSourceBytes(cwd, candidate);
   const requiredBytes = depBytes + sourceBytes;
   if (!Number.isSafeInteger(depBytes) || depBytes < 0 || !Number.isSafeInteger(sourceBytes) || sourceBytes < 0 ||
       !Number.isSafeInteger(requiredBytes)) throw new Error('Unable to determine candidate byte requirements; no snapshot was created.');
+  return requiredBytes;
+}
+
+function qualifyCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers = {}, admission } = {}) {
+  if (admission) assertHeavyRunAdmission(admission);
+  if (candidate.entries.some(entry => entry.path.startsWith('.local-ci-tmp/') || entry.path.startsWith('node_modules/'))) {
+    throw new Error('Generated/dependency roots must not be tracked.');
+  }
+  const requiredBytes = candidateRequiredBytes(cwd, candidate);
   let inodeEstimate;
   try { inodeEstimate = candidateInodeEstimate(candidate); }
   catch (_) { throw new Error('Unable to determine candidate inode requirements; no snapshot was created.'); }
@@ -190,6 +195,11 @@ function createCandidateSnapshot({ cwd, candidate, scratchParent, resourceObserv
   readiness.inodes = { ...readiness.inodes, estimate: 'lower-bound', basis: inodeEstimate.basis };
   if (readiness.status === 'ready') readiness.status = 'conditional';
   assertSnapshotReadiness(readiness, { requireAdmission: Boolean(admission) });
+  return { requiredBytes, inodeEstimate, selectedScratch, readiness };
+}
+
+function createCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers = {}, admission } = {}) {
+  const { requiredBytes, selectedScratch, readiness } = qualifyCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers, admission });
   const directory = privateDirectory(cwd, candidate, selectedScratch, requiredBytes, { checkSpace: false });
   const checkout = path.join(directory, 'checkout');
   const cleanup = () => {
@@ -260,4 +270,4 @@ function createCandidateInspector({ cwd, candidate, scratchParent }) {
   } catch (error) { cleanup(); throw error; }
 }
 
-module.exports = { createCandidateSnapshot, createCandidateInspector, dependencyFingerprint, validateScratchParent };
+module.exports = { createCandidateSnapshot, qualifyCandidateSnapshot, candidateRequiredBytes, createCandidateInspector, dependencyFingerprint, validateScratchParent };

@@ -276,14 +276,22 @@ describe('router and authorization', () => {
         verification: { outcome: 'verified', verified_at: '2025-01-01T00:00:00.000Z' }
       }), { mode: 0o600 });
       const cameraIds = ['1'.repeat(32), '2'.repeat(32)];
+      const frameRel = '2025/01/01/terra_20250101000000.jpg';
+      const firstFramePath = path.join(cameraRoot, `point-${cameraIds[0]}`, 'frames', frameRel);
       cameraIds.forEach((cameraId, index) => {
         const point = path.join(cameraRoot, `point-${cameraId}`);
-        fs.mkdirSync(point, { mode: 0o700 });
-        const manifest = JSON.stringify({ run_id: cameraId });
-        fs.writeFileSync(path.join(point, 'expected.json'), manifest, { mode: 0o600 });
-        const frame = path.join(point, 'frame.jpg');
+        const dayDir = path.join(point, 'frames', '2025', '01', '01');
+        fs.mkdirSync(dayDir, { recursive: true, mode: 0o700 });
+        for (const dir of [point, path.join(point, 'frames'), path.join(point, 'frames', '2025'),
+          path.join(point, 'frames', '2025', '01'), dayDir]) fs.chmodSync(dir, 0o700);
+        const frame = path.join(point, 'frames', frameRel);
         if (index === 0) fs.writeFileSync(frame, 'frame', { mode: 0o600 });
-        else fs.linkSync(path.join(cameraRoot, `point-${cameraIds[0]}`, 'frame.jpg'), frame);
+        else fs.linkSync(firstFramePath, frame);
+        const manifest = JSON.stringify({
+          version: 1, run_id: cameraId, inventory_ns: 1735689600000000000,
+          files: [{ path: frameRel, size: 5, mtime_ns: 1735689600000000000, sha256: crypto.createHash('sha256').update('frame').digest('hex') }]
+        });
+        fs.writeFileSync(path.join(point, 'expected.json'), manifest, { mode: 0o600 });
         fs.writeFileSync(path.join(cameraRoot, `receipt-${cameraId}.json`), JSON.stringify({
           run_id: cameraId, status: 'VERIFIED_AS_FOUND',
           manifest_sha256: crypto.createHash('sha256').update(manifest).digest('hex'),
@@ -305,6 +313,60 @@ describe('router and authorization', () => {
       expect(first.body.totals.verified_points).toBe(3);
       expect(first.body.scopes.map(scope => [scope.restore_anchors_inspected, scope.verification_mode]))
         .toEqual([[true, 'receipt_metadata_only'], [true, 'receipt_metadata_only']]);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test('HTTP preview yields during scanning so interleaved requests complete before scan finishes, and enforces shared deadline', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-yield-'));
+    try {
+      const archiveRoot = path.join(root, 'archive'), cameraRoot = path.join(root, 'camera');
+      fs.mkdirSync(archiveRoot, { mode: 0o700 }); fs.mkdirSync(cameraRoot, { mode: 0o700 });
+      for (let i = 1; i <= 4; i++) {
+        const id = `00000000-0000-4000-8000-00000000000${i}`;
+        fs.writeFileSync(path.join(archiveRoot, `backup-delivery-${id}.zip`), 'x', { mode: 0o600 });
+        fs.writeFileSync(path.join(archiveRoot, `backup-delivery-${id}.receipt.json`), JSON.stringify({
+          version: 1, attempt_id: id, destination: { id: 'dest-a' }, source: { sha256: 'a'.repeat(64), bytes: 1, archive_version: 2 },
+          verification: { outcome: 'verified', verified_at: `2025-01-0${i}T00:00:00.000Z` }
+        }), { mode: 0o600 });
+      }
+      const events = [];
+      let yields = 0;
+      const service = createBackupRetentionService(deps({
+        destinationConfig: { snapshot: () => snapshot([{ id: 'dest-a', state: 'available', root: archiveRoot },
+          { id: 'dest-offline', state: 'unavailable' }]),
+        openDestination: () => { const fd = fs.openSync(archiveRoot, 'r'); return { fd, close: () => fs.closeSync(fd) }; } },
+        inspectArchiveDestinationFn: undefined, inspectRawCameraDestFn: undefined, inspectActiveRestoreAnchorsFn: undefined,
+        getCameraDestRoot: () => cameraRoot, yieldEvery: 1, yieldSliceMs: 10000,
+        yieldFn: () => new Promise(resolve => setImmediate(() => { yields++; resolve(); }))
+      }));
+      const scanPromise = service.preview({ user: OWNER }, BODY).then(res => { events.push('scan-done'); return res; });
+      await expect(service.preview({}, BODY)).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+      events.push('unauth-resolved');
+      const result = await scanPromise;
+      expect(result.read_only).toBe(true);
+      expect(yields).toBeGreaterThan(2);
+      expect(events).toEqual(['unauth-resolved', 'scan-done']);
+      expect(result.scopes.find(s => s.destination_id === 'dest-offline').fail_closed_reason).toBe('destination_unavailable');
+
+      // Shared wall-clock deadline fails closed across archive + camera when clock advances past maxDurationMs
+      let tick = NOW;
+      const expired = createBackupRetentionService(deps({
+        now: () => { tick += 500; return tick; }, maxDurationMs: 100,
+        destinationConfig: { snapshot: () => snapshot([{ id: 'dest-a', state: 'available', root: archiveRoot }]),
+          openDestination: () => { const fd = fs.openSync(archiveRoot, 'r'); return { fd, close: () => fs.closeSync(fd) }; } },
+        inspectArchiveDestinationFn: undefined, inspectRawCameraDestFn: undefined, inspectActiveRestoreAnchorsFn: undefined,
+        getCameraDestRoot: () => cameraRoot
+      }));
+      const timedOut = await expired.preview({ user: OWNER }, BODY);
+      expect(timedOut.scopes.every(s => s.fail_closed_reason === 'inventory_budget_exceeded')).toBe(true);
+
+      // Early archive config refusal works cleanly in async preview too
+      const invalidDest = createBackupRetentionService(deps({
+        destinationConfig: { snapshot: () => ({ state: 'invalid-configuration' }) },
+        inspectArchiveDestinationFn: undefined, inspectRawCameraDestFn: undefined, inspectActiveRestoreAnchorsFn: undefined
+      }));
+      const invalidRes = await invalidDest.preview({ user: OWNER }, { ...BODY, categories: ['application_archives'] });
+      expect(invalidRes.scopes[0].fail_closed_reason).toBe('destination_config_invalid');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 });
