@@ -131,9 +131,12 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
     return recorded;
   }
 
-  async function runStageCommands(stage, lane, { stopOnSiblingFailure }) {
+  async function runStageCommands(stage, lane, { stopOnSiblingFailure, siblings }) {
     let stageFailed = false;
     for (const command of commandsForStageImpl(stage)) {
+      // Receipt gaps measure real progress. Drain competing heavy work even
+      // when Jest failed and the Node stage must still finish its own summary.
+      if (command.id === 'test-reports-liveness') await siblings;
       if (stopOnSiblingFailure && failed && !stageFailed) return false;
       const result = await runOne(command, stage, lane, !stopOnSiblingFailure);
       if (result.status !== 'pass' || result.signal) stageFailed = true;
@@ -143,11 +146,11 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
 
   // A lane stops before its next command once any lane failed; its own failed stage still
   // completes, matching the serial gate's within-stage full summary.
-  async function runLane(stages) {
+  async function runLane(stages, siblings) {
     const lane = laneName(stages);
     for (const stage of stages) {
       if (failed) return;
-      if (!(await runStageCommands(stage, lane, { stopOnSiblingFailure: true }))) return;
+      if (!(await runStageCommands(stage, lane, { stopOnSiblingFailure: true, siblings }))) return;
     }
   }
 
@@ -155,11 +158,13 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
   // surface it at once (siblings may never settle) so the executable kills its process group.
   //
   // Phase 1: Cheap barrier (structure -> lint) executes BEFORE heavy workers.
-  await Promise.all(barrier.map(runLane));
+  await Promise.all(barrier.map(lane => runLane(lane)));
 
   // Phase 2: Concurrent heavy workers (node, frontend, python) only run if barrier passed.
   if (!failed) {
-    await Promise.all(workers.map(runLane));
+    const siblings = Promise.all(workers.filter(lane => !lane.includes('node')).map(lane => runLane(lane)));
+    const node = workers.find(lane => lane.includes('node'));
+    await Promise.all([siblings, node && runLane(node, siblings)]);
   }
 
   // Phase 3: Sequential late stages (browser, visual) only run if all prior passed.

@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const { runNodeTests, runInstrumentedDiagnostic } = require('../scripts/local-ci/node-tests');
+const FullSequencer = require('../scripts/local-ci/jest-full-sequencer');
 let root;
 const logger = { log: jest.fn(), error: jest.fn() };
 beforeEach(() => {
@@ -95,12 +96,25 @@ test('optional projection failure cannot discard parsed case or infrastructure e
   expect(result.testCases).toHaveLength(1);
   expect(result.testCases[0].status).toBe('failed');
 });
+test('full scheduling promotes exact process suites and deterministically orders every other discovered path', () => {
+  const context = { config: { rootDir: root }, hasteFS: { getSize: file => file.endsWith('large.test.js') ? 2000 : 10 } };
+  const files = ['tests/delivery-release-reservation-v2-native.test.js', 'tests/delivery-project-closeout-v2-native.test.js',
+    'tests/large.test.js', 'other/delivery-release-reservation-v2-native.test.js', 'tests/a.test.js', 'tests/b.test.js'];
+  const tests = files.map(file => ({ context, path: path.join(root, file) }));
+  const reversed = [...tests].reverse();
+  const sequencer = new FullSequencer();
+  expect(sequencer.sort(reversed)).toEqual(tests);
+  expect(sequencer.sort(tests.slice(2))).toEqual(tests.slice(2));
+  expect(sequencer.sort([])).toEqual([]);
+});
 test('one expanded Jest invocation enforces both policies and publishes conventional summaries only on success', () => {
   const spawn = fakeJest(); const result = runNodeTests({ rootDir: root, spawn, logger });
   expect(result.exitCode).toBe(0); expect(result.fullRun).toBe(true); expect(spawn).toHaveBeenCalledTimes(2);
   expect(spawn.mock.calls.filter(([, args]) => !args.includes('--showConfig'))).toHaveLength(1);
   const args = spawn.mock.calls[0][1];
-  expect(args).toContain('--maxWorkers=4'); expect(args).toContain('--coverageThreshold={}');
+  expect(args).toContain('--maxWorkers=6'); expect(args).toContain('--coverageThreshold={}');
+  expect(args).toContain(`--testSequencer=${require.resolve('../scripts/local-ci/jest-full-sequencer')}`);
+  expect(args).toEqual([...spawn.mock.calls[1][1], '--showConfig']);
   expect(args).toContain('--collectCoverageFrom=["server.js","lib/**/*.js","routes/**/*.js","scripts/**/*.js"]');
   expect(JSON.parse(fs.readFileSync(path.join(root, 'coverage/coverage-summary.json'))).total.statements).toMatchObject({ total: 2, covered: 2 });
   expect(JSON.parse(fs.readFileSync(path.join(root, 'coverage/node-policy.json'))).fullRun).toBe(true);
@@ -114,7 +128,10 @@ test.each([{ status: 1 }, { map: 'missing' }, { map: 'corrupt' }, { map: 'uncove
   for (const name of ['coverage-final.json', 'coverage-summary.json', 'node-policy.json']) expect(fs.existsSync(path.join(root, 'coverage', name))).toBe(false);
 });
 test.each([['--runTestsByPath', 'a.test.js'], ['-t', 'one'], ['--testNamePattern=one'], ['a.test.js'], ['--testPathPatterns', 'one']].map(args => [args]))('safe focused arguments cannot publish full assurance: %j', args => {
-  const result = runNodeTests({ rootDir: root, args, spawn: fakeJest(), logger });
+  const spawn = fakeJest();
+  const result = runNodeTests({ rootDir: root, args, spawn, logger });
+  expect(spawn.mock.calls[0][1]).toContain('--maxWorkers=4');
+  expect(spawn.mock.calls[0][1]).not.toContainEqual(expect.stringMatching(/^--testSequencer=/));
   expect(result.exitCode).toBe(0); expect(result.fullRun).toBe(false);
   expect(fs.existsSync(path.join(root, 'coverage/node-policy.json'))).toBe(false);
   expect(result.evaluation.fullRun).toBe(false);

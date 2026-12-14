@@ -206,4 +206,4 @@ async function admitReservationThroughSource({ fixture, evidence, rootReceiptBef
   return { inspected, pushed, pr, merged, pushRecord, mergeRecord, witness: state.witness, state };
 }
 
-module.exports = { admitReservationThroughSource };
+module.exports = { admitReservationThroughSource, noCollisionAvailabilityExec };

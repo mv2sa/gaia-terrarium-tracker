@@ -766,4 +766,8 @@ function makeFixture({ historicalAgeMs = 0, omitProductionLeaf, fullTree = false
   };
 }
 
-module.exports = { makeFixture, pinnedSourceTree };
+function caught(promise) {
+  return promise.then(() => null, error => error);
+}
+
+module.exports = { makeFixture, pinnedSourceTree, caught };

@@ -18,7 +18,8 @@ const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES, SELECTED_NOD
 const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE, BROWSER_NODE_DIAGNOSTIC_MODE,
   HANDLED_NATIVE_FAILURE_EXIT, isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
 
-const JEST_MAX_WORKERS = 4;
+const FULL_JEST_WORKERS = 6;
+const DIAGNOSTIC_JEST_WORKERS = 4;
 const NATIVE_SEED = 42;
 const handledNativeFailures = new WeakSet();
 const isHandledNativeFailure = error => error instanceof Error && handledNativeFailures.has(error);
@@ -41,9 +42,12 @@ function completeFailedNativeReport(raw, root) {
   return failed > 0 && raw.numTotalTests === rows.length && raw.numFailedTests === failed;
 }
 
-// Shared executable instrumentation policy. Diagnostics change selection/reporting only.
-function instrumentedArguments(jestBin, args, runDir, { testLocationInResults = false } = {}) {
-  return [jestBin, ...args, `--maxWorkers=${JEST_MAX_WORKERS}`, '--coverage', '--coverageProvider=babel',
+// Share instrumentation; only a complete corpus uses the full scheduling policy.
+function instrumentedArguments(jestBin, args, runDir, { full = false, testLocationInResults = false } = {}) {
+  const scheduling = full
+    ? [`--maxWorkers=${FULL_JEST_WORKERS}`, `--testSequencer=${require.resolve('./jest-full-sequencer')}`]
+    : [`--maxWorkers=${DIAGNOSTIC_JEST_WORKERS}`];
+  return [jestBin, ...args, ...scheduling, '--coverage', '--coverageProvider=babel',
     `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
     `--coverageDirectory=${runDir}`, '--coverageReporters=json', '--coverageReporters=text',
     '--coverageReporters=lcov', '--coverageReporters=clover', '--json',
@@ -459,7 +463,7 @@ function runFocusedDiagnostic({ root, scratch, args, fsImpl, spawn, logger, jest
   const command = [
     jestBin,
     ...args,
-    `--maxWorkers=${JEST_MAX_WORKERS}`,
+    `--maxWorkers=${DIAGNOSTIC_JEST_WORKERS}`,
     '--coverage=false',
     '--coverageThreshold={}',
     `--coverageDirectory=${runDir}`
@@ -524,7 +528,7 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
     // entries (rather than copying over them) also avoids following stale report symlinks.
     for (const name of fsImpl.readdirSync(reportDir)) fsImpl.rmSync(path.join(reportDir, name), { recursive: true, force: true });
 
-    const command = instrumentedArguments(jestBin, args, runDir);
+    const command = instrumentedArguments(jestBin, args, runDir, { full: true });
     const shown = spawn(process.execPath, [...command, '--showConfig'], { cwd: root, stdio: 'pipe', encoding: 'utf8', env: process.env });
     if (shown.error || shown.signal || shown.status !== 0) throw new Error('JEST_CONFIG_FAILED');
     const normalized = JSON.parse(shown.stdout);
