@@ -34,15 +34,19 @@ function cameraPoints(destination) {
   ids.forEach((id, index) => {
     const point = path.join(destination, `point-${id}`);
     fs.mkdirSync(point, { mode: 0o700 });
-    const manifest = JSON.stringify({ run_id: id });
+    const inventory = index ? 1738368000000000000 : 1735689600000000000;
+    const rel = '2025/01/01/terra_20250101000000.jpg';
+    fs.mkdirSync(path.join(point, 'frames', '2025', '01', '01'), { recursive: true, mode: 0o700 });
+    const manifest = JSON.stringify({ version: 1, run_id: id, inventory_ns: inventory,
+      files: [{ path: rel, size: 19, mtime_ns: 1, sha256: crypto.createHash('sha256').update('shared camera frame').digest('hex') }] });
     write(path.join(point, 'expected.json'), manifest);
-    const frame = path.join(point, 'frame.jpg');
+    const frame = path.join(point, 'frames', rel);
     if (index === 0) write(frame, 'shared camera frame');
-    else fs.linkSync(path.join(destination, `point-${ids[0]}`, 'frame.jpg'), frame);
+    else fs.linkSync(path.join(destination, `point-${ids[0]}`, 'frames', rel), frame);
     write(path.join(destination, `receipt-${id}.json`), JSON.stringify({
       run_id: id, status: 'VERIFIED_AS_FOUND',
       manifest_sha256: crypto.createHash('sha256').update(manifest).digest('hex'),
-      inventory_ns: index ? 1738368000000000000 : 1735689600000000000,
+      inventory_ns: inventory,
       published_ns: 1738368000000000000, published_seq: index + 1, files: 1, bytes: 19
     }));
   });

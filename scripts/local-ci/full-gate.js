@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
 const { captureCandidate, compareCandidate, candidateDrift, isDesignReviewedOnlyEnvironmentDrift } = require('./candidate-inputs');
-const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
+const { createCandidateSnapshot, qualifyCandidateSnapshot, candidateRequiredBytes, createCandidateInspector } = require('./candidate-snapshot');
 const { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { runSnapshotProcess } = require('./snapshot-process');
 const { gateEvidence } = require('./gate-evidence');
@@ -14,7 +14,7 @@ const { createFailureSummary } = require('./failure-summary');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
 const { safeRelative } = require('./diagnostic-report');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
-  assertHeavyRunAdmission, defaultLeasePath, observeQualificationAdmission, acquireQualificationLease } = require('./resource-readiness');
+  assertHeavyRunAdmission, defaultLeasePath, observeQualificationAdmission, acquireQualificationLease, candidateInodeEstimate } = require('./resource-readiness');
 const { readSlot } = require('./ae05/slot-binding');
 
 function designReviewedDriftHint(previous, candidate, receiptDrift) {
@@ -122,12 +122,37 @@ async function verifyReusableReceipt(ctx) {
     ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}) };
 }
 
+function qualifyExecutionScratch(ctx) {
+  const { cwd, candidate, scratchParent, resourceObservers, admission, snapshot } = ctx;
+  try {
+    if (snapshot === createCandidateSnapshot) {
+      ctx.resourceReadiness = qualifyCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers, admission }).readiness;
+    } else if (candidate?.accounting || Number.isSafeInteger(candidate?.sourceBytes) ||
+        candidate?.dependencyRoot || Array.isArray(candidate?.entries)) {
+      const requiredBytes = candidateRequiredBytes(cwd, candidate);
+      const requiredInodes = Array.isArray(candidate.entries) ? candidateInodeEstimate(candidate).requiredInodes : 1;
+      const readinessObservers = admission ? { ...resourceObservers, admission: () => {
+        assertHeavyRunAdmission(admission);
+        return { status: 'clear', lease: 'owned-by-this-run' };
+      } } : resourceObservers;
+      ctx.resourceReadiness = assessResourceReadiness({ target: scratchParent || os.tmpdir(), requiredBytes,
+        requiredInodes, fsImpl: fs, observers: readinessObservers, includeAdmission: Boolean(admission) });
+      assertSnapshotReadiness(ctx.resourceReadiness, { requireAdmission: Boolean(admission) });
+    } else {
+      assertSnapshotReadiness(ctx.resourceReadiness);
+    }
+  } catch (error) {
+    if (error?.resourceReadiness) ctx.resourceReadiness = error.resourceReadiness;
+    throw error;
+  }
+}
+
 async function executeCandidateRun(ctx) {
   const { previous, candidate, revoke, store, runId, token, cwd, env, scratchParent, snapshot, evidenceFactory, run, controller, commands, now, startedAt, boot, getBootId, capture } = ctx;
   // Receipt verification may use non-SSD OS temporary storage, but a cache miss
   // must qualify the selected execution scratch before revocation, evidence, copy,
   // or any expensive stage can begin.
-  assertSnapshotReadiness(ctx.resourceReadiness);
+  qualifyExecutionScratch(ctx);
   if (previous) ctx.receiptDrift = candidateDrift(previous, candidate);
   revoke();
   store.recordRun?.({
