@@ -25,8 +25,10 @@ The executable local command manifest remains the source of truth for blocking c
 Stages are `structure`, `lint`, `node`, `frontend`, `python`, `browser` and `visual`. The full
 pipeline runs the structure/lint barrier before heavy workers. A failing barrier prevents starting
 Node/frontend/Python workers; an already running command is allowed to settle and clean up normally.
-Within-stage summaries still run each configured check. No fixed subsecond or ten-second promise is
-made; use actual command durations to diagnose feedback cost.
+Within-stage summaries still run each configured check. Full Jest runs use up to six workers and
+schedule long process suites first, then order by decreasing file size and path. Focused and
+instrumented diagnostics retain four workers. Reports liveness runs after Jest and both sibling
+lanes settle, before browser work, so receipt gaps are measured in isolation.
 
 Shared heavy-run admission belongs to the full, diagnostic and partial-stage coordinators, not the
 selected Node executor. Use `npm run ci:node` or `npm run ci:all` for coordinated Node execution.

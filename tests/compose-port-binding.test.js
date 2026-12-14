@@ -4,6 +4,10 @@ const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { run } = require('../scripts/check-compose-env');
 
+// Compose validates the Unix socket length even for daemon-free config renders.
+// /dev/null is not a directory, so this short path cannot name a live daemon.
+const offlineDockerHost = 'unix:///dev/null/no-docker.sock';
+
 const profiles = [
   ['base', ['docker-compose.yml']],
   ['internal', ['docker-compose.yml', 'docker-compose.internal.yml']],
@@ -27,7 +31,7 @@ describe('Compose host bind', () => {
       const childEnv = {
         PATH: '/usr/bin:/bin', LC_ALL: 'C', HOME: scratch,
         DOCKER_CONFIG: path.join(scratch, 'docker-config'),
-        DOCKER_HOST: `unix://${path.join(scratch, 'no-docker.sock')}`,
+        DOCKER_HOST: offlineDockerHost,
         PORT: '3197-3198'
       };
       let rendered;
@@ -75,7 +79,7 @@ describe('Compose host bind', () => {
           LC_ALL: 'C',
           HOME: scratch,
           DOCKER_CONFIG: path.join(scratch, 'docker-config'),
-          DOCKER_HOST: `unix://${path.join(scratch, 'no-docker.sock')}`
+          DOCKER_HOST: offlineDockerHost
         }
       });
       expect(result.error).toBeUndefined();

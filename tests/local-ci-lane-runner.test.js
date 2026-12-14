@@ -108,6 +108,32 @@ describe('local-ci lane-runner', () => {
   });
 
   describe('runLanes concurrency and ordering', () => {
+    test.each(['pass', 'fail'])('Reports waits for both heavy siblings after Jest %s', async status => {
+      const stageOrder = ['node', 'frontend', 'python'];
+      const allCommands = stageOrder.flatMap(commandsForStage);
+      const frontend = deferred(), python = deferred();
+      const started = [];
+      const run = runLanes({ stageOrder, allCommands, cwd: '/', envFor: () => ({}),
+        runCommandImpl: async ({ id, stage }) => {
+          started.push(id);
+          if (stage === 'frontend') await frontend.promise;
+          if (stage === 'python') await python.promise;
+          const failed = id === 'test' && status === 'fail';
+          return { id, status: failed ? 'fail' : 'pass', durationMs: 1, exitCode: failed ? 1 : 0 };
+        } });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(started).toContain('test');
+      expect(started).not.toContain('test-reports-liveness');
+      frontend.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(started).not.toContain('test-reports-liveness');
+      python.resolve();
+      const result = await run;
+      expect(started.at(-1)).toBe('test-reports-liveness');
+      expect(result.success).toBe(status === 'pass');
+      expect(result.results.slice(0, 2).map(item => item.status)).toEqual([status, 'pass']);
+    });
+
     it('executes structure+lint cheap barrier first before any node/frontend/python worker, then overlaps workers in exact order', async () => {
       const stages = ['structure', 'lint', 'node', 'frontend', 'python'];
       const allCommands = stages.flatMap(stage => commandsForStage(stage));
