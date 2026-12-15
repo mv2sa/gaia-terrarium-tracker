@@ -127,6 +127,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
 
     const calls = [];
     let nearEdgeOnce = true;
+    let statusUnavailable = false;
     const auditPayload = {
       events: [{
         v: 1, id: 'ev-1', ts: '2026-12-14T14:00:00.000Z', severity: 'critical',
@@ -151,7 +152,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     const ctx = {
       state: {
         auth, demoModeActive: false, activeTerrarium: enclosure, baselineFormTerrarium: enclosure,
-        config: { temperature_unit: 'c' },
+        currentConfig: { temperatureUnit: 'c' },
         currentBaseline: { schedules: { ventilation: { timer: [fan] } } }
       },
       deps: {
@@ -190,7 +191,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
             activeOverride = null;
             return response(makeSnapshot());
           }
-          if (url === root) return response(makeSnapshot());
+          if (url === root) return statusUnavailable ? response({}, 503) : response(makeSnapshot());
           throw new Error(`Unexpected fetch ${url}`);
         })
       }
@@ -213,6 +214,9 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     try { syncSmartPlugSync(ctx); } finally { clock.mockRestore(); }
     expect(document.getElementById('smart-plug-list').textContent).toContain('Read 2m ago');
     expect(document.activeElement).toBe(probe);
+    ctx.state.currentConfig.temperatureUnit = 'f';
+    syncSmartPlugSync(ctx);
+    expect(document.getElementById('smart-plug-list').textContent).toContain('Plug 97.2 °F');
 
     // Opening Operational Audit Log loads events, summary, storage warning, filters, and download links
     const auditDetails = document.getElementById('smart-plug-audit-details');
@@ -235,6 +239,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     document.getElementById('env-panel').hidden = false;
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-start]')).not.toBeNull());
     expect(document.querySelector('#smart-plug-fan-section [data-plug-telemetry]').textContent).toContain('14.2 W');
+    expect(document.querySelector('#smart-plug-fan-section [data-plug-telemetry]').textContent).toContain('Plug 97.2 °F');
 
     // First Start Override hits 409 NEAR_EDGE and surfaces exact maxAllowedSec guidance
     document.querySelector('#smart-plug-fan-section [data-plug-override-start]').click();
@@ -250,7 +255,17 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     cancel.focus();
     syncSmartPlugSync(ctx);
     expect(document.activeElement).toBe(cancel);
-    cancel.click();
+    const fanPanel = document.getElementById('smart-plug-fan-section');
+    const retry = fanPanel.querySelector('[data-plug-retry]');
+    statusUnavailable = true;
+    retry.click();
+    await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status]').dataset.state).toBe('stale'));
+    expect(fanPanel.querySelector('[data-plug-status-detail]').textContent).not.toContain('active on plug');
+    expect(fanPanel.querySelector('.smart-plug-override-meta').textContent).toContain('Override state unverified');
+    statusUnavailable = false;
+    retry.click();
+    await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status]').dataset.state).toBe('override'));
+    fanPanel.querySelector('[data-plug-override-cancel]').click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).toBeNull());
 
     // Custom seconds validation (<10 rejected inline without fetch), plug fault refusal, and invalid refusal
@@ -292,7 +307,10 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     const calls = [];
     const snap = () => ({
       available: true, timezone, plugs: [plugA],
-      bindings: [{ id: 'b-att', terrariumId: enclosure, target: 'ventilation', plugId: plugA.id, status: 'attention', reason: 'unknown-mutation' }]
+      bindings: [{
+        id: 'b-att', terrariumId: enclosure, target: 'ventilation', plugId: plugA.id, status: 'attention', reason: 'unknown-mutation',
+        override: { id: 'ov-att', output: true, durationSec: 300, state: 'active', expiresAtMs: Date.now() + 300000 }
+      }]
     });
     const ctx = {
       state: {
@@ -334,7 +352,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
                   terrariumId: enclosure, target: null, bindingId: 'b-att', plugId: plugA.id, plugName: plugA.name,
                   details: { durationSec: 300, toggleAfterSec: 300, output: true }
                 }],
-                hasMore: false, nextCursor: null, unparseableLines: 0,
+                 hasMore: true, nextCursor: 'ev-p2', unparseableLines: 0,
                 storage: { activeBytes: 1500000, rotatedBytes: 500000, maxTotalBytes: 4 * 1024 * 1024, writeErrorCount: 0 },
                 summary24h: { faults: 2, criticals: 0, overrides: 1, triggerRuns: 1 }
               });
@@ -362,13 +380,19 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
 
     // Attention binding blocks override and offers View recent faults deep link
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-open-audit]')).not.toBeNull());
+    expect(document.querySelector('#smart-plug-fan-section [data-plug-status-detail]').textContent).not.toContain('active on plug');
     document.querySelector('#smart-plug-fan-section [data-plug-open-audit]').click();
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-details').open).toBe(true));
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-list').children).toHaveLength(1));
 
     // Load older appends page 2 (including MB storage formatting)
-    document.getElementById('smart-plug-audit-more').click();
+    const more = document.getElementById('smart-plug-audit-more');
+    more.focus();
+    more.click();
+    expect(more.hidden).toBe(false);
+    expect(more.getAttribute('aria-disabled')).toBe('true');
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-list').children).toHaveLength(2));
+    expect(document.activeElement).toBe(more);
     expect(document.getElementById('smart-plug-audit-summary').textContent).toContain('MB');
 
     // Category filter, plug filter, refresh, empty state, and error state

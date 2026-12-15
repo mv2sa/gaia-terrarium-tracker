@@ -283,7 +283,7 @@ function renderBinding(element, model, binding, name, suffix = '') {
         ? `Trigger active (hardware countdown armed) · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`
         : `Sensor triggers armed · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`;
   }
-  if (binding.override && key !== 'stop_pending' && key !== 'stopping') {
+  if (binding.override && (key === 'synced' || key === 'pending')) {
     const ovAction = binding.override.output ? 'On' : 'Off';
     detail = `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
   }
@@ -457,7 +457,7 @@ function paintInventory(model) {
     model.removedPlugId = null;
   }
   // Meter samples and relative ages update without replacing the inventory controls.
-  const tempUnit = model.ctx?.state?.config?.temperature_unit === 'f' ? 'f' : 'c';
+  const tempUnit = model.ctx?.state?.currentConfig?.temperatureUnit;
   plugs.forEach((plug, index) => {
     const telemetry = el.list.children[index].querySelector('[data-plug-telemetry]');
     renderPlugTelemetryBlock(telemetry, plug, { tempUnit, showDisclaimer: false });
@@ -640,7 +640,7 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
     }
     if (linked) {
       const linkedPlug = model.snapshot?.plugs?.find(item => item.id === linked.plugId) || null;
-      const tempUnit = model.ctx?.state?.config?.temperature_unit === 'f' ? 'f' : 'c';
+      const tempUnit = model.ctx?.state?.currentConfig?.temperatureUnit;
       renderPlugTelemetryBlock(telemetryEl, linkedPlug, { tempUnit, showDisclaimer: true });
       renderOverridePanel(overrideEl, {
         binding: linked,

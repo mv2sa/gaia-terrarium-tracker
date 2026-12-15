@@ -415,8 +415,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: 'not-obj' }] })).toThrow();
 
       // Worker audit events for faults, recovery, power faults, power-while-off, interruption, and water cooldown
-      let swState = { id: 0, output: false, apower: 0, voltage: 120.1, errors: [] };
+      let swState = { id: 0, output: false, apower: 0, voltage: 120.1, errors: ['overcurrent'] };
       let failCode = 'auth';
+      let failReadback = false;
+      let beforeSwitchRead;
       let humidity = 75;
       const baseline = {
         hardware: [{
@@ -438,7 +440,11 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
             deviceId: 'dev-m', model: 'S4PL-00116US', initialSwitch: { ...swState },
             getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' }),
             listJobs: async () => ({ jobs: [], rev: 1 }),
-            getSwitch: async () => ({ ...swState }),
+            getSwitch: async () => {
+              await beforeSwitchRead?.();
+              if (failReadback) throw Object.assign(new Error('Switch read failed'), { code: 'response' });
+              return { ...swState };
+            },
             setOutput: async (on, _b, opts) => {
               swState = {
                 ...swState, output: on, apower: on ? 12 : 0,
@@ -463,6 +469,14 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       failCode = null;
       const reg = await svc.register({ name: 'Mister', address: '192.168.1.30', password: 'pw' }, issuer);
       const plugId = reg.plugs[0].id;
+      expect((await svc.readAuditLog()).events).toContainEqual(expect.objectContaining({
+        event: 'power_fault_detected', severity: 'critical', plugId, reason: 'overcurrent'
+      }));
+      swState.errors = ['overpower'];
+      await svc.probePlug({ plugId }, issuer);
+      expect((await svc.readAuditLog()).events).toContainEqual(expect.objectContaining({
+        event: 'power_fault_detected', severity: 'critical', plugId, reason: 'overpower'
+      }));
 
       // Probe validation, not found, and offline failure
       await expect(svc.probePlug({}, issuer)).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_INVALID' });
@@ -497,16 +511,31 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       await svc.runOnce();
       expect((await svc.snapshot()).bindings[0].triggerState.inhibitedReason).toBe('manual-override');
 
-      // Physical button interruption cancels override without re-energizing
+      failReadback = true;
+      expect(await svc.runOnce()).toMatchObject({ results: [{ status: 'pending', reason: 'unavailable' }] });
+      expect((await svc.readAuditLog()).events).toContainEqual(expect.objectContaining({
+        event: 'plug_unreachable', plugId, reason: 'response'
+      }));
+      failReadback = false;
+
+      // A settings save clears the old override while its physical shutoff readback is in flight.
+      const trippingBaseline = structuredClone(baseline);
+      trippingBaseline.hardware[0].triggers[0].threshold = 80;
+      beforeSwitchRead = async () => {
+        beforeSwitchRead = undefined;
+        await svc.mutateBaseline({ terrariumId: 't1', baseline: trippingBaseline, owner: true }, async () => {
+          baseline.hardware[0].triggers[0].threshold = 80;
+        });
+      };
       swState = { id: 0, output: false, apower: 0, source: 'button', errors: [] };
       await svc.runOnce();
       const interrupted = (await svc.snapshot()).bindings[0];
       expect(interrupted.override).toBeUndefined();
       expect(interrupted).toMatchObject({ status: 'attention', reason: 'external-override-interrupted' });
-      const trippingBaseline = structuredClone(baseline);
-      trippingBaseline.hardware[0].triggers[0].threshold = 80;
-      await svc.mutateBaseline({ terrariumId: 't1', baseline: trippingBaseline, owner: true }, async () => {
-        baseline.hardware[0].triggers[0].threshold = 80;
+      const nextEdit = structuredClone(baseline);
+      nextEdit.hardware[0].triggers[0].threshold = 81;
+      await svc.mutateBaseline({ terrariumId: 't1', baseline: nextEdit, owner: true }, async () => {
+        baseline.hardware[0].triggers[0].threshold = 81;
       });
       expect(await svc.runOnce()).toMatchObject({ results: [{ status: 'attention', reason: 'external-override-interrupted' }] });
       expect(swState.output).toBe(false);

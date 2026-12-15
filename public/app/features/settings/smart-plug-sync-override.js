@@ -82,10 +82,10 @@ export function overrideConfirmCopy({ plugLabel, targetLabel, target, hardwareTy
   };
 }
 
-function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs) {
+function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale) {
   const ov = binding.override;
   const wrap = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-active' });
-  wrap.dataset.state = ov.state === 'active' ? 'active' : 'pending';
+  wrap.dataset.state = ov.state === 'active' && !stale ? 'active' : 'pending';
 
   const head = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-head' });
   const badge = Object.assign(doc.createElement('strong'), {
@@ -101,7 +101,7 @@ function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs) {
 
   const meta = Object.assign(doc.createElement('p'), {
     className: 'smart-plug-override-meta',
-    textContent: ov.state === 'pending'
+    textContent: stale ? 'Override state unverified. Refresh plug status before relying on the countdown.' : ov.state === 'pending'
       ? 'Applying temporary override on the plug…'
       : ov.hardwareTimerExpected
         ? ov.output
@@ -258,11 +258,11 @@ export function renderOverridePanel(container, {
 
   if (binding.override) {
     const { id, output, state, expiresAtMs, hardwareTimerExpected } = binding.override;
-    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, targetLabel, timezone]);
+    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, targetLabel, timezone, stale]);
     let active = container.firstElementChild;
     const hadCancelFocus = active?.contains(doc.activeElement) && doc.activeElement.matches('[data-plug-override-cancel]');
     if (active?.dataset.overrideKey !== key) {
-      active = buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs);
+      active = buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale);
       active.dataset.overrideKey = key;
       container.replaceChildren(active);
       if (hadCancelFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });

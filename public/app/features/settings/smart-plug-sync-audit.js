@@ -207,7 +207,7 @@ export function createSmartPlugAuditController({ doc, win, ctx, getPlugs }) {
       }));
     }
     if (el.more) {
-      el.more.hidden = !state.hasMore || state.loading;
+      el.more.hidden = !state.hasMore;
       el.more.setAttribute('aria-disabled', String(state.loading));
     }
   }

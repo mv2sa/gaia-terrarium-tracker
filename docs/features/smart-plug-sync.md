@@ -105,7 +105,8 @@ the initiating Owner session is still active and outside Demo Mode.
   Owners can also trigger a read-only on-demand health check (`POST /api/smart-plug-sync/plugs/probe`)
   for any registered plug. An offline plug's last-seen time comes from its last successful read;
   failed probes never make an old sample look new. Refreshes update the readings while preserving
-  focus on the plug's controls. UI copy frames metrics as **plug electrical readback only**:
+  focus on the plug's controls. Plug temperature uses the saved Settings unit. UI copy frames
+  metrics as **plug electrical readback only**:
   `0.0 W` while ON may reflect an open downstream thermostat or inline switch, and nonzero watts
   never prove enclosure equipment health or habitat conditions. Power draw above `2.0 W` while the
   relay reports OFF logs a `relay_anomaly_detected` (`power-while-off`) caution.
@@ -129,13 +130,18 @@ the initiating Owner session is still active and outside Demo Mode.
   An applied ON override observes the configured trigger cooldown for mister, fogger, and pump cards.
   On cancel, the original deadline bounds recovery because an unreachable plug may finish its timer.
   Expired-before-apply overrides are never replayed. A relay change during an override can leave the
-  link in **Needs attention**. Saving settings does not clear that interruption fence: Gaia pauses
-  its relay writes until verified disarm. Any saved on-device schedule can still run.
+  link in **Needs attention**. A physical shutoff observed during readback takes precedence over a
+  concurrent settings save or cancel request. Gaia pauses its relay writes until verified disarm.
+  Any saved on-device schedule can still run. Stop sync and verify disarm before changing the linked
+  card's load type, even if its timing and rules are unchanged. Stale or unverified status takes
+  precedence over countdown confirmation.
 - **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
   append-only NDJSON stored at `NOTES_DIR/auth/smart-plug-sync-audit.jsonl` (`0600`) with single-file
   size rotation to `.1` (hard `4 MiB` total ceiling across `2 MiB` x 2 segments), dedicated
   non-blocking lock, fail-safe `ENOSPC` handling (never blocking **Stop sync** or **Cancel
-  override**), and 15-minute coalescing (`repeatCount`) for steady-state 5-second worker faults.
+  override**), and 15-minute coalescing (`repeatCount`) for repeated plug faults. Registration,
+  manual probes, and worker readbacks share the same fault and recovery tracking. **Load older
+  events** remains focused while its page loads.
   Strictly allowlisted serialization plus multi-layer redaction ensures zero passwords, RFC1918
   IPv4 addresses, MACs, device IDs, or Digest auth headers/nonces/hashes are ever persisted.
   Owners inspect filtered history via `GET /api/smart-plug-sync/audit` (inside **Settings → Setup &

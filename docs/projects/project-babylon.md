@@ -99,6 +99,11 @@ The successor on `f7ac16b` passed all 44 blocking commands in forced `npm run ci
 approved that candidate. Its recovery plan expired before use. The original push outcome remains
 unproven; the successor was never published on that base.
 
+Replacement PR #61 review follow-up: require verified disarm before a load-type change; preserve
+a physical shutoff observed while a save or cancel is in flight. Audit electrical transitions
+from every plug readback and failed override monitoring. Preserve stale and attention guidance,
+audit paging focus, and the saved temperature unit.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule
