@@ -634,6 +634,49 @@ describe('source push recovery public-operation components', () => {
     expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
   });
 
+  test('autonomous recoverPush without --local-review still requires live Owner/admin authorization before claim', async () => {
+    const value = fixture(); value.enter();
+    value.remoteState.admin = false;
+    const effect = jest.fn();
+    const adapter = value.createRealLifecycleRecovery({
+      networkGit: async () => `${value.pin.baseOid}\trefs/heads/${value.pin.branch}`,
+      effect
+    });
+    await expect(adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536)
+    })).rejects.toMatchObject({
+      sourceCategory: 'protection',
+      recovery: { mode: 'autonomous', approvalConsumed: false }
+    });
+    expect(effect).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+    expect(value.journal.inspectCurrentPush(value.predecessorId).operation.operationId).toBe(value.predecessorId);
+  });
+
+  test('autonomous recoverPush without --local-review refuses owner revocation at execution fence', async () => {
+    const value = fixture(); value.enter();
+    const effect = jest.fn();
+    let userChecks = 0;
+    value.setRemoteRequestHook(({ endpoint }) => {
+      if (endpoint === 'user' && ++userChecks === 3) value.remoteState.admin = false;
+    });
+    const adapter = value.createRealLifecycleRecovery({
+      networkGit: async () => `${value.pin.baseOid}\trefs/heads/${value.pin.branch}`,
+      effect
+    });
+    await expect(adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536)
+    })).rejects.toMatchObject({
+      sourceCategory: 'protection',
+      recovery: { mode: 'autonomous', approvalConsumed: false }
+    });
+    expect(userChecks).toBe(3);
+    expect(effect).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+  });
+
   test('findRecoverablePushOperationId discovers terminated push on distinct branch and refuses same-branch or closeout mismatch', () => {
     const value = fixture(); value.enter();
     const api = value.orchestration();

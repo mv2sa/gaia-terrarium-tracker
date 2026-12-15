@@ -335,11 +335,8 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, git
       if (descriptor && currentOperator) validateReview(pin, accepted, boundArtifact, descriptor, currentOperator);
       if (!same(readPredecessor(resolvedOperationId, typed), initialNative)) fail('local-state');
     };
-    let operatorIdentity = null;
-    if (descriptor) {
-      operatorIdentity = await ownerIdentity(pin, checkLocal);
-      validateReview(pin, accepted, boundArtifact, descriptor, operatorIdentity);
-    }
+    const operatorIdentity = await ownerIdentity(pin, checkLocal);
+    if (descriptor) validateReview(pin, accepted, boundArtifact, descriptor, operatorIdentity);
     const remoteBase = await pinState(pin);
     checkLocal(operatorIdentity);
     if (!same(pin, remoteBase)) fail('base');
@@ -348,10 +345,8 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, git
     const finalBase = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
     checkLocal(operatorIdentity);
     if (finalBase?.object?.sha !== pin.baseOid) fail('base');
-    if (descriptor) {
-      const finalOwner = await ownerIdentity(pin, checkLocal);
-      if (finalOwner !== operatorIdentity) fail('review');
-    }
+    const finalOwner = await ownerIdentity(pin, checkLocal);
+    if (finalOwner !== operatorIdentity) fail('review');
     const finalRemoteOid = await currentRemoteRef(pin, pin.branch, () => checkLocal(operatorIdentity));
     if (finalRemoteOid !== expectedRemoteOid) fail('concurrent');
     assertSafeRemoteOid(finalRemoteOid, pin, typed, 'push');
@@ -508,11 +503,9 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, git
       const observedPin = await pinState(pin);
       localFence(phase, context, plan.successor.acceptance);
       if (!same(pin, observedPin)) fail('base');
-      if (hasReview) {
-        const operator = await ownerIdentity(pin, () => localFence(phase, context, plan.successor.acceptance));
-        if (operator !== plan.successor.review.operatorIdentity) fail('review');
-        localFence(phase, context, plan.successor.acceptance);
-      }
+      const operator = await ownerIdentity(pin, () => localFence(phase, context, plan.successor.acceptance));
+      if (hasReview && operator !== plan.successor.review.operatorIdentity) fail('review');
+      localFence(phase, context, plan.successor.acceptance);
       const checkBase = async () => {
         const base = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
         localFence(phase, context, plan.successor.acceptance);
