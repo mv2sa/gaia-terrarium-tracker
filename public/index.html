@@ -1108,6 +1108,7 @@
                 <h4 id="smart-plug-inventory-heading">Registered plugs</h4>
                 <p id="smart-plug-empty" class="section-desc">No plugs registered yet.</p>
                 <ul id="smart-plug-list" class="smart-plug-list"></ul>
+                <p id="smart-plug-inventory-telemetry-note" class="smart-plug-telemetry-note" hidden>Plug electrical readback only. Does not verify enclosure equipment health or habitat conditions; zero watts may reflect an external thermostat or inline switch.</p>
                 <p id="smart-plug-inventory-status" class="smart-plug-feedback section-desc" role="status"></p>
               </div>
               <form id="smart-plug-register" class="smart-plug-register" data-draft-policy="ignore" autocomplete="off" novalidate hidden>
@@ -1131,6 +1132,55 @@
                 <button type="submit" class="btn secondary small" aria-describedby="smart-plug-register-status">Register plug</button>
                 <p id="smart-plug-register-status" class="smart-plug-feedback section-desc" role="status"></p>
               </form>
+              <details id="smart-plug-audit-details" class="smart-plug-audit-details">
+                <summary>Operational audit &amp; fault log</summary>
+                <div class="smart-plug-audit-body">
+                  <p class="section-desc">Installation-local log of plug lifecycle, schedule cutovers, sensor triggers, temporary overrides, and electrical or RPC faults. Credentials, Digest hashes, and IP addresses are never recorded, and this log is excluded from backups.</p>
+                  <p id="smart-plug-audit-summary" class="smart-plug-audit-summary" hidden></p>
+                  <p id="smart-plug-audit-warning" class="smart-plug-audit-warning" role="alert" hidden></p>
+                  <div class="smart-plug-audit-filters">
+                    <div class="form-field-sm">
+                      <label for="smart-plug-audit-severity" class="form-label-sm">Severity</label>
+                      <select id="smart-plug-audit-severity" class="custom-select form-control-sm" data-dirty-ignore="true" data-draft-policy="ignore">
+                        <option value="">All events</option>
+                        <option value="faults">Warnings &amp; faults</option>
+                        <option value="critical">Critical only</option>
+                        <option value="error">Errors only</option>
+                        <option value="warn">Warnings only</option>
+                      </select>
+                    </div>
+                    <div class="form-field-sm">
+                      <label for="smart-plug-audit-category" class="form-label-sm">Category</label>
+                      <select id="smart-plug-audit-category" class="custom-select form-control-sm" data-dirty-ignore="true" data-draft-policy="ignore">
+                        <option value="">All categories</option>
+                        <option value="override">Manual overrides</option>
+                        <option value="trigger">Sensor triggers</option>
+                        <option value="schedule">Schedules</option>
+                        <option value="fault">Connectivity &amp; RPC faults</option>
+                        <option value="telemetry">Power &amp; health</option>
+                        <option value="relay">Relay anomalies</option>
+                        <option value="journal">Needs attention</option>
+                        <option value="lifecycle">Lifecycle</option>
+                      </select>
+                    </div>
+                    <div class="form-field-sm">
+                      <label for="smart-plug-audit-plug" class="form-label-sm">Plug</label>
+                      <select id="smart-plug-audit-plug" class="custom-select form-control-sm" data-dirty-ignore="true" data-draft-policy="ignore">
+                        <option value="">All plugs</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="smart-plug-audit-actions">
+                    <button type="button" id="smart-plug-audit-refresh" class="btn secondary small" data-draft-policy="ignore">Refresh log</button>
+                    <a id="smart-plug-audit-download-sanitized" class="btn tertiary small" href="/api/smart-plug-sync/audit/download?mode=sanitized" download>Download sanitized log</a>
+                    <a id="smart-plug-audit-download-local" class="btn tertiary small" href="/api/smart-plug-sync/audit/download?mode=local" download>Download local log</a>
+                  </div>
+                  <p id="smart-plug-audit-status" class="smart-plug-feedback section-desc" role="status"></p>
+                  <p id="smart-plug-audit-empty" class="section-desc" hidden>No matching operational events recorded yet.</p>
+                  <ul id="smart-plug-audit-list" class="smart-plug-audit-list" hidden></ul>
+                  <button type="button" id="smart-plug-audit-more" class="btn secondary small" data-draft-policy="ignore" hidden>Load older events</button>
+                </div>
+              </details>
             </section>
             <!-- Dashboard Configuration -->
             <div class="settings-section glass-card" id="dashboard-config-section">

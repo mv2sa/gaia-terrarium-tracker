@@ -64,6 +64,42 @@ async function mockHardware(page, initial = {}) {
         expect(address.search).toBe('');
         mock.plugs = mock.plugs.filter(item => item.id !== payload.plugId);
       }
+    } else if (address.pathname === `${API}/plugs/probe`) {
+      expect(method).toBe('POST');
+      expect(address.search).toBe('');
+      mock.plugs = mock.plugs.map(item => item.id === payload.plugId ? {
+        ...item,
+        health: { reachability: 'reachable', lastSeenMs: Date.now(), lastCheckedMs: Date.now(), consecutiveFailures: 0, lastErrorCode: null, hasElectricalFault: false },
+        telemetry: { sampledAtMs: Date.now(), output: true, apowerW: 14.2, voltageV: 120.4, aenergyWh: 145.7, internalTempC: 36.5, errors: [] }
+      } : item);
+    } else if (address.pathname === `${API}/audit`) {
+      expect(method).toBe('GET');
+      return route.fulfill({ json: mock.audit || {
+        events: [], hasMore: false, nextCursor: null, unparseableLines: 0,
+        storage: { activeBytes: 0, rotatedBytes: 0, maxTotalBytes: 4 * 1024 * 1024, writeErrorCount: 0 },
+        summary24h: { faults: 0, criticals: 0, overrides: 0, triggerRuns: 0 }
+      } });
+    } else if (address.pathname === `${API}/override`) {
+      expect(address.searchParams.get('terrarium')).toBe(scope);
+      if (method === 'POST') {
+        const now = Date.now();
+        mock.bindings = mock.bindings.map(item => item.id === payload.bindingId ? {
+          ...item, status: 'synced', output: payload.output,
+          override: {
+            id: 'ov-smoke-1', output: payload.output, durationSec: payload.durationSec,
+            requestedAtMs: now, appliedAtMs: now, expiresAtMs: now + payload.durationSec * 1000,
+            state: 'active', hardwareTimerExpected: true
+          }
+        } : item);
+      } else {
+        expect(method).toBe('DELETE');
+        mock.bindings = mock.bindings.map(item => {
+          if (item.id !== payload.bindingId) return item;
+          const next = { ...item };
+          delete next.override;
+          return next;
+        });
+      }
     } else if (address.pathname === `${API}/binding`) {
       expect(address.searchParams.get('terrarium')).toBe(scope);
       expect(payload.target).toBeTruthy();
@@ -482,6 +518,94 @@ test('Fans & Ventilation offers a shortcut to Setup & Hardware when no plugs are
   await expect(setup(page).locator('#smart-plug-setup-status')).toHaveText('Ready to add a local bench plug.');
   await expect(page.locator('#smart-plug-sync-heading, #smart-plug-name').first()).toBeVisible();
   expect(await page.evaluate(() => ['smart-plug-sync-heading', 'smart-plug-name'].includes(document.activeElement?.id))).toBe(true);
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('live power telemetry, bounded manual override, and operational audit log work and reflow cleanly', async ({ page }, info) => {
+  const now = Date.now();
+  const meteredPlug = {
+    ...plug,
+    health: { reachability: 'reachable', lastSeenMs: now - 4000, lastCheckedMs: now - 4000, consecutiveFailures: 0, lastErrorCode: null, hasElectricalFault: false },
+    telemetry: { sampledAtMs: now - 4000, output: true, apowerW: 14.2, voltageV: 120.4, aenergyWh: 145.7, internalTempC: 36.5, errors: [] }
+  };
+  const faultPlug = {
+    ...backupPlug,
+    health: { reachability: 'unreachable', lastSeenMs: now - 240000, lastCheckedMs: now - 4000, consecutiveFailures: 3, lastErrorCode: 'transport', hasElectricalFault: true },
+    telemetry: { sampledAtMs: now - 240000, output: false, apowerW: 0, voltageV: 120.0, internalTempC: 82.0, errors: ['overtemp'] }
+  };
+  const audit = {
+    events: [
+      {
+        v: 1, id: 'ev-smoke-1', ts: '2026-12-14T14:30:05.000Z', severity: 'info', category: 'override',
+        event: 'override_applied', outcome: 'ok', actor: { type: 'owner', userId: 'synthetic-owner' },
+        terrariumId: scope, target: 'ventilation', bindingId: binding.id, plugId: plug.id, plugName: plug.name, reason: null,
+        details: { output: true, hardwareToggleAfterSec: 900 }
+      },
+      {
+        v: 1, id: 'ev-smoke-2', ts: '2026-12-14T14:26:10.000Z', severity: 'critical', category: 'telemetry',
+        event: 'power_fault_detected', outcome: 'failed', actor: { type: 'device', userId: null },
+        terrariumId: scope, target: null, bindingId: null, plugId: backupPlug.id, plugName: backupPlug.name, reason: 'overtemp',
+        details: { faults: ['overtemp'], apowerW: 45.2 }
+      }
+    ],
+    hasMore: false, nextCursor: null, unparseableLines: 0,
+    storage: { activeBytes: 14540, rotatedBytes: 0, maxTotalBytes: 4 * 1024 * 1024, writeErrorCount: 0 },
+    summary24h: { faults: 1, criticals: 1, overrides: 1, triggerRuns: 4 }
+  };
+  const { calls, errors, consoleErrors } = await mockHardware(page, {
+    enabled: true, plugs: [meteredPlug, faultPlug], bindings: [{ ...binding, status: 'synced', output: true }], audit
+  });
+
+  // 1. Setup & Hardware: live telemetry, fault badge, Check now probe, and collapsible Operational Audit Log
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(setupUrl);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(setup(page)).toContainText('14.2 W');
+  await expect(setup(page)).toContainText('Plug 36.5 °C');
+  await expect(setup(page)).toContainText('Fault: Overtemp');
+  await setup(page).getByRole('button', { name: `Check health for ${plug.name}` }).click();
+  await expect(setup(page).locator('#smart-plug-inventory-status')).toHaveText('Plug health readback updated.');
+  expect(calls.some(c => c.path === `${API}/plugs/probe` && c.method === 'POST')).toBe(true);
+
+  const auditDetails = setup(page).locator('#smart-plug-audit-details');
+  await auditDetails.locator('summary').click();
+  await expect(setup(page).locator('#smart-plug-audit-list li')).toHaveCount(2);
+  await expect(setup(page).locator('#smart-plug-audit-summary')).toContainText('1 fault');
+  await assertSurfaceFits(setup(page));
+  await capture(setup(page), info, 'babylon-setup-telemetry-audit-desktop');
+
+  // 2. Environmental Setup: telemetry disclaimer + bounded manual override start, active countdown, and cancel
+  await page.getByRole('button', { name: 'Environmental Setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Fans & Ventilation', exact: true }).click();
+  const fanPanel = page.locator('#smart-plug-fan-section');
+  await expect(fanPanel.locator('[data-plug-telemetry]')).toContainText('Plug electrical readback only');
+  await fanPanel.locator('[data-plug-override-disclosure] > summary').click();
+  await fanPanel.locator('[data-plug-override-start]').click();
+  const ovDialog = page.getByRole('dialog', { name: /Start temporary override/ });
+  await expect(ovDialog).toContainText('auto-off countdown');
+  await ovDialog.getByRole('button', { name: /Override ON/i }).click();
+  await expect(fanPanel.locator('.smart-plug-override-active')).toContainText('Manual override · On');
+  await expect(fanPanel.locator('[data-plug-override-countdown]')).toContainText('left');
+  await assertSurfaceFits(fans(page), { hasTable: true });
+  await capture(fans(page), info, 'babylon-override-active-desktop');
+
+  // 3. Mobile 390px and narrow 320px + 200% text reflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertSurfaceFits(fans(page), { hasTable: true });
+  await capture(fans(page), info, 'babylon-override-active-390');
+  await page.setViewportSize({ width: 320, height: 844 });
+  const tag = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await expect.poll(async () => (await assertSurfaceFits(fans(page), { hasTable: true })).root).toBe(32);
+  await capture(fans(page), info, 'babylon-override-active-320-200');
+  await tag.evaluate(el => el.remove());
+
+  // 4. Cancel override resumes schedule cleanly
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await fanPanel.locator('[data-plug-override-cancel]').click();
+  await expect(fanPanel.locator('.smart-plug-override-active')).toHaveCount(0);
+  expect(calls.some(c => c.path === `${API}/override` && c.method === 'POST')).toBe(true);
+  expect(calls.some(c => c.path === `${API}/override` && c.method === 'DELETE')).toBe(true);
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

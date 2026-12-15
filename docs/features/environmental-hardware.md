@@ -77,17 +77,18 @@ Optional top-level array `hardware[]` (max 20 cards per enclosure; max 10 daily 
 - Timer `id` matches `/^t_[a-f0-9-]{8,64}$/` (or is generated server-side if omitted on creation) and carries only `label`, `start_time`, `end_time`, and `chart_visible`.
 - Live relay On/Off state is never stored in `enclosure_baseline.json`; backups and restores transfer configuration only and never energize a plug.
 
-## Smart Plug Sync `v3` and active-link fences
+## Smart Plug Sync `v4` and active-link fences
 
-- Protected store `NOTES_DIR/auth/smart-plug-sync.json` upgrades cleanly from `v1`/`v2` to `v3` on read while preserving all legacy targets (`main_lights`, `uvb_lights`, `fogger`, `mist_king`, `ventilation`).
+- Protected store `NOTES_DIR/auth/smart-plug-sync.json` upgrades cleanly from `v1`/`v2`/`v3` to `v4` on read while preserving all legacy targets (`main_lights`, `uvb_lights`, `fogger`, `mist_king`, `ventilation`) and adding optional `binding.override` and `binding.journal.activeOverride` (failing closed on downgrade to 3.23.0).
 - Card targets use `hardware:<cardId>`.
-- Registered plug cap increases from `5` to `20` (and optional `SMART_PLUG_SYNC_BENCH_HOSTS` allowlist cap increases to `20`).
+- Registered plug cap is `20` (and optional `SMART_PLUG_SYNC_BENCH_HOSTS` allowlist cap is `20`).
 - Binding `desired` uses a tagged union:
   - `{ kind: "schedule", intervals, timezone, generation }` (default when `kind` is omitted on `v2` records)
   - `{ kind: "steady", output: true | false, generation }` (`always_on` cards; 0 Shelly schedule jobs; verified relay state via `PATCH /api/smart-plug-sync/binding`)
   - `{ kind: "trigger", triggers, timezone, generation }` (`trigger` cards; 0 Shelly schedule jobs; bounded software + Shelly hardware `toggle_after` actuation)
   - `{ kind: "timer_and_trigger", intervals, triggers, precedence, timezone, generation }` (`timer_and_trigger` cards)
-- `PATCH /api/smart-plug-sync/binding` is Owner-only and classified in `lib/application-authorization.js` (leaving frozen `lib/authorization.js` untouched).
+- `PATCH /api/smart-plug-sync/binding`, `POST`/`DELETE /api/smart-plug-sync/override`, `POST /api/smart-plug-sync/plugs/probe`, and `GET /api/smart-plug-sync/audit` (`/download`) are Owner-only and classified in `lib/application-authorization.js` (leaving frozen `lib/authorization.js` untouched).
+- Linked hardware cards surface read-only Shelly electrical/health telemetry (Watts, Wh, Volts, internal plug temperature, and protection fault chips) plus bounded auto-expiring manual override (`300s` max ON for `mister`/`fogger`, `600s` max ON for `pump`, `3600s` max for other loads and `steady` ON pauses; see [Smart Plug Sync](smart-plug-sync.md)).
 - Active-link fences block (`409 SMART_PLUG_SYNC_ACTIVE`):
   - Deleting a hardware card or changing its `mode` while a `hardware:<cardId>` binding exists.
   - Turning OFF `hardware_cards` while any `hardware:<cardId>` binding exists.

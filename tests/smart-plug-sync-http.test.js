@@ -12,6 +12,8 @@ const PASSWORD = 'synthetic-device-password';
 function fakeOutlet() {
   let jobs = [{ id: 900, enable: false, timespec: 'unrelated', calls: [] }];
   let output = false;
+  let timerDuration = null;
+  let timerStartedAt = null;
   let online = true;
   let next = 1;
   const mutations = [];
@@ -20,11 +22,22 @@ function fakeOutlet() {
     listJobs: async () => ({ jobs: structuredClone(jobs), rev: 1 }),
     getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' }),
     getClock: async () => ({ time: '10:00', unixtime: NOW / 1000 }),
-    getSwitch: async () => ({ id: 0, output }),
+    getSwitch: async () => ({
+      id: 0, output,
+      ...(timerDuration != null ? { timer_duration: timerDuration, timer_started_at: timerStartedAt, timer_type: 'toggle_after' } : {})
+    }),
     createJob: async spec => { const id = next++; jobs.push({ ...structuredClone(spec), id }); mutations.push(['create', id]); return { id, rev: 1 }; },
     updateJob: async (id, enable) => { jobs.find(job => job.id === id).enable = enable; mutations.push(['update', id, enable]); return { rev: 1 }; },
     deleteJob: async id => { jobs = jobs.filter(job => job.id !== id); mutations.push(['delete', id]); return { rev: 1 }; },
-    setOutput: async value => { const was_on = output; output = value; mutations.push(['output', value]); return { was_on }; }
+    setOutput: async (value, beforeSend, opts) => {
+      if (typeof beforeSend === 'function' && await beforeSend() !== true) throw Object.assign(new Error('aborted'), { code: 'aborted' });
+      const was_on = output;
+      output = value;
+      timerDuration = typeof opts?.toggleAfterSec === 'function' ? opts.toggleAfterSec(0) : opts?.toggleAfterSec ?? null;
+      timerStartedAt = opts?.toggleAfterSec != null ? Math.floor(NOW / 1000) : null;
+      mutations.push(['output', value]);
+      return { was_on };
+    }
   };
   return {
     outlet, mutations,
@@ -166,6 +179,34 @@ test('authenticated baseline and native schedule settle through real protected s
     expect(fake.jobs().filter(job => job.id !== 900).map(job => job.timespec).sort())
       .toEqual(['0 0 12 * * *', '0 0 13 * * *']);
     const ownedIds = fake.jobs().filter(job => job.id !== 900).map(job => job.id);
+
+    // Exercise live probe, manual override start & cancel, and operational audit endpoints through real server.js
+    const probeRes = await request(app).post('/api/smart-plug-sync/plugs/probe').set('Cookie', cookie).send({ plugId });
+    expect(probeRes.status).toBe(200);
+    expect(probeRes.body.plugs[0].health.reachability).toBe('reachable');
+
+    const ovStart = await request(app).post('/api/smart-plug-sync/override?terrarium=primary')
+      .set('Cookie', cookie).send({ target: 'ventilation', bindingId: bound.body.bindings[0].id, output: true, durationSec: 300 });
+    expect(ovStart.status).toBe(200);
+    expect(ovStart.body.bindings[0].override).toMatchObject({ output: true, durationSec: 300, state: 'pending', hardwareTimerExpected: true });
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'synced', output: true }] });
+    const activeOvId = (await request(app).get('/api/smart-plug-sync').set('Cookie', cookie)).body.bindings[0].override.id;
+    const ovCancel = await request(app).delete('/api/smart-plug-sync/override?terrarium=primary')
+      .set('Cookie', cookie).send({ target: 'ventilation', bindingId: bound.body.bindings[0].id, overrideId: activeOvId });
+    expect(ovCancel.status).toBe(200);
+    expect(await captured.runOnce()).toMatchObject({ status: 'ok', results: [{ status: 'synced', output: false }] });
+
+    const auditJson = await request(app).get('/api/smart-plug-sync/audit?limit=50').set('Cookie', cookie);
+    expect(auditJson.status).toBe(200);
+    expect(auditJson.body.events.map(e => e.event)).toEqual(expect.arrayContaining(['plug_registered', 'binding_created', 'override_started', 'override_applied', 'override_cancelled']));
+    expect(JSON.stringify(auditJson.body)).not.toMatch(/192\.168|synthetic-device-password|shelly-test-1/);
+
+    const auditDl = await request(app).get('/api/smart-plug-sync/audit/download?mode=sanitized').set('Cookie', cookie);
+    expect(auditDl.status).toBe(200);
+    expect(auditDl.headers['content-type']).toMatch(/application\/x-ndjson/);
+    expect(auditDl.text).not.toContain('primary');
+    expect(auditDl.text).not.toContain('Bulb');
+    expect(auditDl.text).not.toMatch(/192\.168|synthetic-device-password|shelly-test-1/);
 
     expect((await request(app).delete('/api/smart-plug-sync/plugs').set('Cookie', cookie).send({ plugId })).status).toBe(409);
     const stop = await request(app).delete('/api/smart-plug-sync/binding?terrarium=primary')
