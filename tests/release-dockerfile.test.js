@@ -1,11 +1,12 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
-const isolatedTempRoot = path.join(root, '.release-dockerfile-test-');
+const isolatedTempRoot = path.join(os.tmpdir(), 'release-dockerfile-test-');
 
 function read(relativePath) {
   return fs.readFileSync(path.join(root, relativePath), 'utf8');

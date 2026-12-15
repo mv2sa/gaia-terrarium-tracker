@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createBackupSchedulerService } = require('../lib/services/backup-scheduler');
 const { createBackupScheduleJournal, createEmptyTrack1, createEmptyTrack2, JOURNAL_FILE } = require('../lib/backup-schedule-journal');
@@ -11,7 +12,7 @@ const error = code => Object.assign(new Error(code), { code });
 let root;
 let clock;
 
-beforeEach(() => { root = fs.mkdtempSync('/tmp/opencode/bw-service-'); clock = initial; });
+beforeEach(() => { root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bw-service-')); clock = initial; });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function makeService(overrides = {}) {

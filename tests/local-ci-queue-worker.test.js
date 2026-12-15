@@ -438,3 +438,39 @@ test('prepare-and-validate refuses re-preparation when an already-pinned toolset
   expect(deps.prepareToolset).not.toHaveBeenCalled();
   expect(deps.ensureFullGate).not.toHaveBeenCalled();
 });
+
+test('toolset preparation failure emits a sanitized allowlisted diagnostic without leaking paths or secrets', async () => {
+  const secret = 'SENTINEL_PREPARE_SECRET_TOKEN';
+  const privatePath = '/private/operator/secret-dir/node.tar.xz';
+  reserve({ kind: 'toolset-prepare', candidatePin: null, toolset });
+  const nested = new AggregateError([
+    Object.assign(new Error(`ipv6 ${privatePath}`), { code: 'ENETUNREACH' }),
+    Object.assign(new Error(`ipv4 ${secret}`), { code: 'ETIMEDOUT' }),
+    Object.assign(new Error('raw custom code'), { code: `CUSTOM_${secret}` })
+  ], `wheel download failed at ${privatePath} with ${secret}`);
+  nested.status = 126;
+  nested.signal = 'SIGKILL';
+  deps.prepareToolset = jest.fn(async () => { throw nested; });
+  const errorLog = jest.fn();
+  const result = await work({ errorLog });
+  expect(request(result)).toMatchObject({ phase: 'failed', reason: 'TOOLSET_PREPARE_FAILED' });
+  expect(errorLog).toHaveBeenCalledWith(
+    `gaia-ci-queue prepare-failed: id=${id} category=unknown code=ENETUNREACH,ETIMEDOUT exitCode=126 signal=SIGKILL`
+  );
+  const combined = errorLog.mock.calls.flat().join('\n');
+  expect(combined).not.toContain(secret);
+  expect(combined).not.toContain(privatePath);
+  expect(combined).not.toContain(dir);
+});
+
+test('toolset preparation failure maps known fixed categories cleanly', async () => {
+  reserve({ kind: 'toolset-prepare', candidatePin: null, toolset });
+  deps.prepareToolset = jest.fn(async () => {
+    throw Object.assign(new Error('Wheel request timed out'), { code: 'ETIMEDOUT' });
+  });
+  const errorLog = jest.fn();
+  await work({ errorLog });
+  expect(errorLog).toHaveBeenCalledWith(
+    `gaia-ci-queue prepare-failed: id=${id} category=wheel-timeout code=ETIMEDOUT`
+  );
+});

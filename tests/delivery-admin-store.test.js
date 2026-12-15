@@ -165,15 +165,23 @@ function prepopulateAnchors(store, first, count) {
   }
 }
 
-function previousCommands(beforeSentry = false) {
+function previousCommands(generation = 'serial-visual') {
+  const beforeSentry = generation === 'pre-sentry';
+  const oldBrowser = generation === 'pre-sentry' || generation === 'serial-browser';
   return ALL_STAGE_COMMANDS.filter(command => !beforeSentry || command.id !== 'check-vendor-sentry').map(command => {
-    if (command.stage !== 'browser') return commandIdentity(command);
-    const args = [...command.run.args.slice(0, 3), command.id === 'test-smoke' ? '--workers=4' : '--workers=1'];
-    return commandIdentity({ ...command, run: { cmd: 'npm', args } });
+    if (command.stage === 'browser' && oldBrowser) {
+      const args = [...command.run.args.slice(0, 3), command.id === 'test-smoke' ? '--workers=4' : '--workers=1'];
+      return commandIdentity({ ...command, run: { cmd: 'npm', args } });
+    }
+    if (command.stage === 'visual') {
+      const args = command.run.args.filter(arg => !arg.startsWith('--output='));
+      return commandIdentity({ ...command, run: { cmd: command.run.cmd, args } });
+    }
+    return commandIdentity(command);
   });
 }
 
-const previousManifest = 'b16bbe0aa12bd3a973d317f27bad4807452a8fa8';
+const previousManifest = 'ece157d7f24ee55ce2d7f8f09637d19467e21957';
 function manifestEntry(blob = previousManifest) {
   return `100644 blob ${blob}   16045\tscripts/local-ci/command-manifest.js\0`;
 }
@@ -188,11 +196,12 @@ describe('delivery-admin-store', () => {
   afterEach(() => fs.rmSync(context.root, { recursive: true, force: true }));
 
   test.each([
-    [previousManifest, false],
-    ['d6e059696b1bab4a286283a0efa3d835f1cf284f', false],
-    ['300828539f591a803fa248e74fc7685aae11053d', true]
-  ])('existing complete history at manifest %s coexists with a new anchor without conferring current acceptance', (blob, beforeSentry) => {
-    const prior = makeAnchor(context, 3000, previousCommands(beforeSentry));
+    [previousManifest, 'serial-visual'],
+    ['b16bbe0aa12bd3a973d317f27bad4807452a8fa8', 'serial-browser'],
+    ['d6e059696b1bab4a286283a0efa3d835f1cf284f', 'serial-browser'],
+    ['300828539f591a803fa248e74fc7685aae11053d', 'pre-sentry']
+  ])('existing complete history at manifest %s coexists with a new anchor without conferring current acceptance', (blob, generation) => {
+    const prior = makeAnchor(context, 3000, previousCommands(generation));
     prepopulateAnchors(store, prior, 1);
     const gitImpl = jest.fn(() => manifestEntry(blob));
     const mixed = createAdminStore({ commonDir: context.commonDir, gitImpl });
@@ -216,8 +225,9 @@ describe('delivery-admin-store', () => {
 
   test.each([
     ['unknown manifest', manifestEntry('0'.repeat(40))],
-    ['current browser manifest', manifestEntry('ece157d7f24ee55ce2d7f8f09637d19467e21957')],
+    ['current parallel visual manifest', manifestEntry('f1d74e28950bf4d7386505fef069cbd8559fc266')],
     ['wrong command generation', manifestEntry('300828539f591a803fa248e74fc7685aae11053d')],
+    ['previous browser generation', manifestEntry('b16bbe0aa12bd3a973d317f27bad4807452a8fa8')],
     ['symlink', manifestEntry().replace('100644', '120000')],
     ['missing object', manifestEntry().replace('16045', 'missing')],
     ['absent path', '']

@@ -36,16 +36,53 @@ function checkedWheel(root, wheel, io = fs) {
   return file;
 }
 
-function fetchWheel(url) {
+const TRANSIENT_FETCH_CODES = Object.freeze(new Set([
+  'ENETUNREACH', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'EHOSTUNREACH'
+]));
+const FETCH_WHEEL_MAX_ATTEMPTS = 3;
+const FETCH_WHEEL_RETRY_DELAY_MS = 1000;
+const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function isTransientFetchError(error) {
+  if (!error || typeof error !== 'object') return false;
+  if (typeof error.code === 'string' && TRANSIENT_FETCH_CODES.has(error.code)) return true;
+  if (Array.isArray(error.errors) && error.errors.length > 0) {
+    return error.errors.every(isTransientFetchError);
+  }
+  return false;
+}
+
+function fetchWheelOnce(url, httpsImpl = https) {
   return new Promise((resolve, reject) => {
-    const request = https.get(url, { timeout: 30000 }, response => {
+    const request = httpsImpl.get(url, { timeout: 30000 }, response => {
       if (response.statusCode !== 200) { response.resume(); reject(new Error('Pinned wheel HTTPS request failed')); return; }
       const chunks = []; let size = 0;
       response.on('data', chunk => { size += chunk.length; if (size > 16 * 1024 * 1024) request.destroy(new Error('Wheel size limit')); else chunks.push(chunk); });
       response.on('end', () => resolve(Buffer.concat(chunks))); response.on('error', reject);
     });
-    request.on('timeout', () => request.destroy(new Error('Wheel request timed out'))); request.on('error', reject);
+    request.on('timeout', () => request.destroy(Object.assign(new Error('Wheel request timed out'), { code: 'ETIMEDOUT' })));
+    request.on('error', reject);
   });
+}
+
+async function fetchWheel(url, {
+  httpsImpl = https,
+  maxAttempts = FETCH_WHEEL_MAX_ATTEMPTS,
+  retryDelayMs = FETCH_WHEEL_RETRY_DELAY_MS,
+  sleepImpl = defaultSleep
+} = {}) {
+  const attempts = Number.isInteger(maxAttempts) && maxAttempts >= 1 && maxAttempts <= 5
+    ? maxAttempts : FETCH_WHEEL_MAX_ATTEMPTS;
+  const baseDelay = Number.isFinite(retryDelayMs) && retryDelayMs >= 0 && retryDelayMs <= 30000
+    ? retryDelayMs : FETCH_WHEEL_RETRY_DELAY_MS;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await fetchWheelOnce(url, httpsImpl);
+    } catch (error) {
+      if (attempt >= attempts || !isTransientFetchError(error)) throw error;
+      await sleepImpl(baseDelay * attempt);
+    }
+  }
 }
 
 async function preparePythonWheels(root, { fsImpl: io = fs, fetchImpl = fetchWheel } = {}) {
@@ -213,5 +250,5 @@ function admitCoverage(root, site, { executable, run, env, startupRoots, fsImpl:
   freshPython(root, executable, ['-I', '-S', '-c', VERIFY_INSTALLED, site, archive], { run, env, fsImpl: io, readOnly });
 }
 
-module.exports = { WHEELS, APPORT_HOOK, SETUPTOOLS_PTH, COVERAGE_PTH, BOOTSTRAP_PIP, preparePythonWheels, checkedWheel, freshPython, preparePythonBytecode,
+module.exports = { WHEELS, APPORT_HOOK, SETUPTOOLS_PTH, COVERAGE_PTH, BOOTSTRAP_PIP, fetchWheel, isTransientFetchError, preparePythonWheels, checkedWheel, freshPython, preparePythonBytecode,
   admitApportHook, assertApportAbsent, admitSetuptools, bootstrapPip, verifyInstalledPython, canonicalPythonSites, assertCoveragePlatform, admitCoverage };

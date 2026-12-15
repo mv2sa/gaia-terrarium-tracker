@@ -735,24 +735,36 @@ test('failed browser evidence is retained before snapshot removal without publis
   expect(receiptStore(root).read()).toBeNull();
 });
 
-test('real browser siblings retain same-named traces separately and a failed journey blocks acceptance', async () => {
-  const ids = ['test-arcadia-browser', 'test-evergreen-browser', 'test-evergreen-owner-browser'];
-  fs.appendFileSync(path.join(root, '.gitignore'), 'test-results/\n');
-  installSnapshotRunnerFixture(ids.map((id, index) => ({ id, stage: 'browser', run: { cmd: 'node', args: ['-e', `
-    const fs = require('fs');
-    const dir = process.argv[1].slice('--output='.length);
-    fs.mkdirSync(dir + '/case', { recursive: true });
-    fs.writeFileSync(dir + '/case/trace.zip', require('path').basename(process.env.TMPDIR));
-    process.exitCode = ${index === 1 ? 1 : 0};
-  `, '--', '--output=test-results/' + id] } })));
-  const result = await ensureFullGate({ cwd: root, capture });
-  expect(result.success).toBe(false);
-  expect(receiptStore(root).read()).toBeNull();
-  const evidence = path.join(result.evidencePath, '.local-ci-tmp/gate-browser-evidence');
-  expect(ids.map(id => fs.readFileSync(path.join(evidence, id, 'test-results/case/trace.zip'), 'utf8'))).toEqual(ids);
-  const summary = JSON.parse(fs.readFileSync(path.join(result.evidencePath, 'summary.json')));
-  expect(summary.commands.map(item => JSON.parse(item.id).id)).toEqual(ids);
-  expect(summary.commands.map(item => item.status)).toEqual(['pass', 'fail', 'pass']);
+test.each([
+  ['browser', ['test-arcadia-browser', 'test-evergreen-browser', 'test-evergreen-owner-browser'], 'trace.zip', 1],
+  ['visual', ['test-visual', 'test-arcadia-visual', 'test-evergreen-visual', 'test-settings-visual'], 'panel-diff.png', 2]
+])('real %s siblings overlap, isolate TMPDIR and same-named artifacts, and block acceptance on failure', async (stage, ids, artifact, failIndex) => {
+  const handshakeDir = fs.mkdtempSync(path.join(os.tmpdir(), `gate-${stage}-handshake-`));
+  try {
+    fs.appendFileSync(path.join(root, '.gitignore'), 'test-results/\n');
+    installSnapshotRunnerFixture(ids.map((id, index) => ({ id, stage, run: { cmd: 'node', args: ['-e', `
+      const fs = require('fs'), path = require('path');
+      const handshake = ${JSON.stringify(handshakeDir)}, expected = ${JSON.stringify(ids)}, id = ${JSON.stringify(id)};
+      fs.writeFileSync(path.join(handshake, id + '.started'), '1');
+      const start = Date.now();
+      while (!expected.every(name => fs.existsSync(path.join(handshake, name + '.started')))) {
+        if (Date.now() - start > 10000) process.exit(2);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+      const dir = process.argv[1].slice('--output='.length);
+      fs.mkdirSync(dir + '/case', { recursive: true });
+      fs.writeFileSync(dir + '/case/' + ${JSON.stringify(artifact)}, path.basename(process.env.TMPDIR));
+      process.exitCode = ${index === failIndex ? 1 : 0};
+    `, '--', '--output=test-results/' + id] } })));
+    const result = await ensureFullGate({ cwd: root, capture });
+    expect(result.success).toBe(false);
+    expect(receiptStore(root).read()).toBeNull();
+    const evidence = path.join(result.evidencePath, '.local-ci-tmp/gate-browser-evidence');
+    expect(ids.map(id => fs.readFileSync(path.join(evidence, id, 'test-results/case', artifact), 'utf8'))).toEqual(ids);
+    const summary = JSON.parse(fs.readFileSync(path.join(result.evidencePath, 'summary.json')));
+    expect(summary.commands.map(item => JSON.parse(item.id).id)).toEqual(ids);
+    expect(summary.commands.map(item => item.status)).toEqual(ids.map((_, index) => index === failIndex ? 'fail' : 'pass'));
+  } finally { fs.rmSync(handshakeDir, { recursive: true, force: true }); }
 });
 
 test('same visual stage preserves failed A artifacts before passing B replaces shared output', async () => {

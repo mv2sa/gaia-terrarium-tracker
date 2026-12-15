@@ -217,8 +217,10 @@ test('partial writes retain one complete canonical timing envelope', () => {
   expect(JSON.parse(fs.readFileSync(path.join(slot, 'node-suite-timings.json')))).toEqual(value);
 });
 
-test('browser capture isolates live sibling artifacts without relaxing the shared byte budget', () => {
-  const first = 'test-arcadia-browser', second = 'test-evergreen-browser';
+test.each([
+  ['browser', 'test-arcadia-browser', 'test-evergreen-browser'],
+  ['visual', 'test-visual', 'test-settings-visual']
+])('%s capture isolates live sibling artifacts without relaxing the shared byte budget', (_kind, first, second) => {
   write('.local-ci-tmp/gate-progress.json', '[]');
   write('test-results/from-smoke/trace.zip', 'other');
   write(`test-results/${first}/same/trace.zip`, 'one');

@@ -259,17 +259,20 @@ describe('local-ci lane-runner', () => {
       const inheritValues = new Map();
       const activeLate = new Set();
       const journeyLanes = new Set();
+      const visualLanes = new Set();
       let peakJourneys = 0;
+      let peakVisuals = 0;
 
       const runCommandImpl = jest.fn(async (command, { inherit, env }) => {
         inheritValues.set(command.id, inherit);
         const stage = earlyIds.has(command.id) ? 'early' : browserIds.has(command.id) ? 'browser' : visualIds.has(command.id) ? 'visual' : 'unknown';
         expect(stage).not.toBe('unknown');
-        expect(inherit).toBe(stage === 'visual' || command.id === 'test-smoke');
+        expect(inherit).toBe(command.id === 'test-smoke');
         expect(stage !== 'browser' || completedEarly.size === earlyIds.size).toBe(true);
         expect(stage !== 'visual' || completedBrowser.size === browserIds.size).toBe(true);
         const journey = stage === 'browser' && command.id !== 'test-smoke';
-        expect(journey || activeLate.size === 0).toBe(true);
+        const isolatedLate = journey || stage === 'visual';
+        expect(isolatedLate || activeLate.size === 0).toBe(true);
         expect(!journey || completedBrowser.has('test-smoke')).toBe(true);
 
         if (stage === 'early') {
@@ -291,6 +294,8 @@ describe('local-ci lane-runner', () => {
         }
 
         if (stage === 'visual') {
+          visualLanes.add(env.TMPDIR);
+          peakVisuals = Math.max(peakVisuals, activeLate.size + 1);
           activeLate.add(command.id);
           await new Promise(resolve => setImmediate(resolve));
           activeLate.delete(command.id);
@@ -311,6 +316,8 @@ describe('local-ci lane-runner', () => {
       expect(result.success).toBe(true);
       expect(peakJourneys).toBe(3);
       expect(journeyLanes.size).toBe(3);
+      expect(peakVisuals).toBe(4);
+      expect(visualLanes.size).toBe(4);
       expect(activeLate.size).toBe(0);
       expect(completedEarly.size).toBe(earlyIds.size);
       expect(completedBrowser.size).toBe(browserIds.size);
@@ -322,8 +329,33 @@ describe('local-ci lane-runner', () => {
         expect(inheritValues.get(id)).toBe(id === 'test-smoke');
       }
       for (const id of visualIds) {
-        expect(inheritValues.get(id)).toBe(true);
+        expect(inheritValues.get(id)).toBe(false);
       }
+    });
+
+    it('keeps an unisolated visual command serial even when its id is a canonical visual id', async () => {
+      const [first, second, third] = commandsForStage('visual');
+      const allCommands = [first, { ...second, run: { cmd: 'node', args: [] } }, third];
+      let running = 0;
+      const result = await runLanes({ stageOrder: ['visual'], allCommands, cwd: '/', envFor: () => ({}),
+        commandsForStageImpl: () => allCommands, runCommandImpl: async ({ id }) => {
+          expect(running).toBe(0);
+          running++;
+          await new Promise(resolve => setImmediate(resolve));
+          running--;
+          return { id, status: 'pass', durationMs: 1, exitCode: 0 };
+        } });
+      expect(result.success).toBe(true);
+    });
+
+    it('surfaces a visual evidence fault immediately, even with a hung sibling', async () => {
+      const visuals = commandsForStage('visual');
+      const run = runLanes({ stageOrder: ['visual'], allCommands: visuals, cwd: '/', envFor: () => ({}),
+        commandsForStageImpl: () => visuals,
+        runCommandImpl: ({ id }) => id === visuals[0].id ? new Promise(() => {}) :
+          Promise.resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 }),
+        onCommandEnd: () => { throw new Error('visual capture failed'); } });
+      await expect(run).rejects.toThrow('visual capture failed');
     });
 
     test.each(['test-smoke', 'test-evergreen-browser'])('failure in %s drains all browser work and blocks visuals', async failedId => {

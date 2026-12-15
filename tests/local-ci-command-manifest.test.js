@@ -31,12 +31,22 @@ describe('local-ci command-manifest', () => {
       expect(manifest.isBlocking({ id: 'x', blocking: true })).toBe(true);
     });
 
-    it('includes all four visual commands including settings in the blocking stage', () => {
+    it('includes all four visual commands including settings in the blocking stage with isolated outputs', () => {
       const blocking = manifest.blockingCommandsForStage('visual');
       expect(blocking).toEqual(manifest.commandsForStage('visual'));
       expect(blocking).toHaveLength(4);
+      expect(blocking.map(command => command.id)).toEqual([
+        'test-visual', 'test-arcadia-visual', 'test-evergreen-visual', 'test-settings-visual'
+      ]);
+      for (const command of blocking) {
+        expect(manifest.visualOutput(command.id)).toBe(`test-results/${command.id}`);
+        expect(command.run.args).toContain('--workers=1');
+        expect(command.run.args).toContain(`--output=test-results/${command.id}`);
+      }
+      expect(manifest.visualOutput('test-smoke')).toBeNull();
       expect(blocking.find(command => command.id === 'test-settings-visual').run.args).toEqual([
-        '--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1'
+        '--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js',
+        '--workers=1', '--output=test-results/test-settings-visual'
       ]);
     });
 

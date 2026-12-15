@@ -33,7 +33,9 @@ lanes settle, before browser work, so receipt gaps are measured in isolation.
 The full browser stage runs smoke first (up to six isolated workers), then overlaps Arcadia,
 Evergreen and Evergreen Owner with one worker each. Each journey has a separate `TMPDIR`, server,
 fixture tree and `test-results/<command-id>` directory. A failure still finishes the browser
-summary and prevents visual startup. All four visual commands run serially with one worker each.
+summary and prevents visual startup. The four visual commands then overlap with one worker each,
+separate servers, fixture roots, `TMPDIR`, `test-results/<command-id>` outputs and independent
+evidence capture.
 
 Shared heavy-run admission belongs to the full, diagnostic and partial-stage coordinators, not the
 selected Node executor. Use `npm run ci:node` or `npm run ci:all` for coordinated Node execution.

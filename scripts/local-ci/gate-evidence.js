@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { FlakeLedger } = require('./flake-ledger');
-const { journeyOutput } = require('./command-manifest');
+const { journeyOutput, visualOutput } = require('./command-manifest');
 const { isSuiteTimingEnvelope, MAX_BYTES: MAX_SUITE_TIMING_BYTES } = require('./jest-suite-timings');
 
 const LIMITS = Object.freeze({ entries: 4096, bytes: 256 * 1024 ** 2, summary: 1024 * 1024 });
@@ -196,7 +196,7 @@ function browserEvidenceCapture(snapshot, limits = LIMITS) {
     const target = path.join(directory, commandId);
     // Never overwrite an earlier capture or follow a preexisting target.
     fs.mkdirSync(target, { mode: 0o700 });
-    try { return copyArtifacts(snapshot, target, limits, { browserOnly: true, output: journeyOutput(commandId), budget }); }
+    try { return copyArtifacts(snapshot, target, limits, { browserOnly: true, output: journeyOutput(commandId) || visualOutput(commandId), budget }); }
     catch (error) { fs.rmSync(target, { recursive: true, force: true }); throw error; }
   };
 }

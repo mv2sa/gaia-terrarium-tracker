@@ -1,11 +1,14 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { CATEGORY_IDS } = require('../lib/backup-v2-categories');
 const runner = require('../lib/backup-schedule-runner');
+
+const mkTempDir = prefix => fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
 
 const attemptId = '12345678-1234-4234-8234-123456789abc';
 const camera = { dest: '/camera', sourceMode: 'local', sourceDir: '/frames', registryFile: '/notes/terrariums.json',
@@ -52,7 +55,7 @@ test('module and camera argument forms retain capacity limits and separate local
 });
 
 test('zipapp requires a canonical private regular file and optional matching hash', () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-runner-');
+  const dir = mkTempDir('bw-runner-');
   try {
     const file = path.join(dir, 'backup.pyz');
     fs.writeFileSync(file, 'bundle', { mode: 0o600 });
@@ -171,7 +174,7 @@ function cycleOptions(dir) {
 }
 
 test('executes all categories, verifies both tracks, computes conservative cutoff and removes staging', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const opts = cycleOptions(dir), onProgress = jest.fn();
     const result = await runner.executeScheduledCycle({ ...opts, onProgress });
@@ -187,7 +190,7 @@ test('executes all categories, verifies both tracks, computes conservative cutof
 });
 
 test('cycle failures preserve correct track state and remove staging', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const opts = cycleOptions(dir);
     await expect(runner.executeScheduledCycle({ ...opts, loadRegistry: () => ({ terrariums: [] }) }))
@@ -209,7 +212,7 @@ test('cycle failures preserve correct track state and remove staging', async () 
 
 test.each(['timeout', 'cancel'])('Track 1 %s aborts and reports its status', async mode => {
   jest.useFakeTimers();
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const controller = new AbortController();
     const opts = cycleOptions(dir);
@@ -223,7 +226,7 @@ test.each(['timeout', 'cancel'])('Track 1 %s aborts and reports its status', asy
 });
 
 test('invalid camera receipts fail after a verified archive', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const opts = cycleOptions(dir);
     for (const parsed of [{ ok: false }, { ok: true, receipt: { status: 'VERIFIED_RAW_CAMERA_POINT', inventory_ns: -1 } }]) {
@@ -234,7 +237,7 @@ test('invalid camera receipts fail after a verified archive', async () => {
 });
 
 test('archive completion after phase abort is rejected before publication', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const opts = cycleOptions(dir), controller = new AbortController();
     const archive = opts.createBackupArchiveToFile;
@@ -267,7 +270,7 @@ test('children without process ids use child.kill for termination', async () => 
 });
 
 test('aborts cleanly before export, before Track 2, after Track 2 before commit, and classifies post-export timeout', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const preAborted = new AbortController();
     preAborted.abort();
@@ -302,7 +305,7 @@ test('aborts cleanly before export, before Track 2, after Track 2 before commit,
 });
 
 test('preserves foreign staging dir on EEXIST, rejects missing sensor context snapshot_time, and defers if manual export becomes active', async () => {
-  const dir = fs.mkdtempSync('/tmp/opencode/bw-cycle-');
+  const dir = mkTempDir('bw-cycle-');
   try {
     const foreignDir = path.join(dir, `attempt-staging-${attemptId}`);
     fs.mkdirSync(foreignDir, { mode: 0o700 });
@@ -322,7 +325,7 @@ test('preserves foreign staging dir on EEXIST, rejects missing sensor context sn
       .rejects.toMatchObject({ code: 'BACKUP_SCHEDULE_MANUAL_EXPORT_BUSY' });
 
     // Non-regular module entry rejected
-    const fakeRepo = fs.mkdtempSync('/tmp/opencode/bw-fakerepo-');
+    const fakeRepo = mkTempDir('bw-fakerepo-');
     try {
       fs.mkdirSync(path.join(fakeRepo, 'raw_camera_backup', 'cli.py'), { recursive: true });
       expect(() => runner.buildCameraStatusArgs({ schedule, repoRoot: fakeRepo }))
@@ -330,7 +333,7 @@ test('preserves foreign staging dir on EEXIST, rejects missing sensor context sn
     } finally { fs.rmSync(fakeRepo, { recursive: true, force: true }); }
 
     // Zipapp symlink ancestor and fd-path mismatch rejected
-    const zipDir = fs.mkdtempSync('/tmp/opencode/bw-zipbad-');
+    const zipDir = mkTempDir('bw-zipbad-');
     try {
       const zFile = path.join(zipDir, 'b.pyz');
       fs.writeFileSync(zFile, 'abc', { mode: 0o600 });
@@ -407,7 +410,7 @@ test('preserves foreign staging dir on EEXIST, rejects missing sensor context sn
     } finally { jest.useRealTimers(); }
 
     // Zipapp executes via inherited verified fd (/proc/self/fd/3) and rejects canonical data-root aliases
-    const aliasParent = fs.mkdtempSync('/tmp/opencode/bw-zip-alias-');
+    const aliasParent = mkTempDir('bw-zip-alias-');
     try {
       const realData = path.join(aliasParent, 'real-data');
       const aliasLink = path.join(aliasParent, 'alias-data');
@@ -470,7 +473,7 @@ test('preserves foreign staging dir on EEXIST, rejects missing sensor context sn
 
     // Replacement detected BEFORE real createBackupArchiveToFile writes scratch (via onProgress right before ensureExportScratchDir!)
     const { createBackupArchiveToFile: realExporter } = require('../lib/backup-export');
-    const realNotes = fs.mkdtempSync('/tmp/opencode/bw-real-notes-');
+    const realNotes = mkTempDir('bw-real-notes-');
     try {
       fs.chmodSync(realNotes, 0o700);
       fs.writeFileSync(path.join(realNotes, 'terrariums.json'), JSON.stringify({ terrariums: [{ id: 'terra', name: 'Terra' }] }), { mode: 0o600 });

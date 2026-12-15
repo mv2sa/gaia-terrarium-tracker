@@ -82,8 +82,13 @@ function createWorkingTreeReference(sourceRoot) {
   try {
     // Build an isolated Git tree from the real checkout, including current source edits. The
     // alternate index and object directory keep this read-only with respect to the shared worktree.
+    // Scope untracked additions to source/config trees so concurrent Jest workers' transient
+    // untracked temp directories in the checkout root or tests/ cannot race with `git add`.
     runGit(sourceRoot, ['read-tree', 'HEAD'], { env });
-    runGit(sourceRoot, ['add', '--all', '--', '.'], { env });
+    runGit(sourceRoot, ['add', '-u', '--', '.'], { env });
+    const sourcePaths = ['scripts', 'lib', 'routes', 'tools', '.github', '.husky', 'package.json', 'package-lock.json', '.npmrc']
+      .filter(relative => fs.existsSync(path.join(sourceRoot, relative)));
+    if (sourcePaths.length) runGit(sourceRoot, ['add', '--all', '--', ...sourcePaths], { env });
     const tree = runGit(sourceRoot, ['write-tree'], { env }).trim();
     return {
       git: gitAdapter(sourceRoot, env),

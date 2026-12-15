@@ -18,7 +18,7 @@
 
 const path = require('path');
 const { spawn } = require('child_process');
-const { commandsForStage, isBlocking, journeyOutput } = require('./command-manifest');
+const { commandsForStage, isBlocking, journeyOutput, visualOutput } = require('./command-manifest');
 
 const BARRIER_LANES = Object.freeze([['structure', 'lint']]);
 const WORKER_LANES = Object.freeze([['node'], ['frontend'], ['python']]);
@@ -39,12 +39,13 @@ function lanePlan(stageOrder) {
 
 function laneName(stages) { return stages.join('+'); }
 
-// Only contiguous, output-isolated browser journeys form a concurrent batch.
-// Smoke, diagnostic replacements, new commands and all visuals stay barriers.
+// Only contiguous, output-isolated browser journeys and reviewed visual suites form concurrent batches.
+// Smoke, diagnostic replacements and unisolated commands stay barriers.
 function lateBatches(stage, commands) {
   const batches = [];
   for (const command of commands) {
-    const output = stage === 'browser' && journeyOutput(command.id);
+    const output = stage === 'browser' ? journeyOutput(command.id)
+      : stage === 'visual' ? visualOutput(command.id) : null;
     const parallel = Boolean(output && command.run.args.includes(`--output=${output}`));
     if (!parallel || !batches.at(-1)?.parallel) batches.push({ parallel, commands: [] });
     batches.at(-1).commands.push(command);

@@ -8,12 +8,52 @@ const { preparePrivateHook, readPrivate, verifyHookWitness } = require('../../sc
 const { createSourceDelivery } = require('../../scripts/delivery/source-operations');
 const { createSourceJournal } = require('../../scripts/delivery/source-journal');
 const { assertReservationLineageAvailable } = require('../../scripts/delivery/release-reservation-v2-lineage');
+const { git: candidateGit, sourceIdentity, digest } = require('../../scripts/local-ci/candidate-inputs');
 const { runPrePush } = require('../../scripts/local-ci/pre-push');
 const { checkReleaseAvailability } = require('../../scripts/delivery/admin-acceptance-private');
 const { POLICY } = require('../../scripts/delivery/source-local-review');
 const { safeResult } = require('../../scripts/delivery/cli-results');
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+const POLICY_PATH_PATTERN = /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/;
+
+function makeEvidenceBoundCapture(defaultCwd, evidence) {
+  if (!evidence || typeof evidence.fingerprint !== 'string' || !evidence.componentDigests) {
+    throw new Error('Fixture reservation evidence identity is incomplete.');
+  }
+  const { dependencyDigest, toolchainDigest, environmentDigest } = evidence.componentDigests;
+  return ({ cwd = defaultCwd } = {}) => {
+    const resolvedCwd = fs.realpathSync(cwd);
+    const source = sourceIdentity(resolvedCwd);
+    const head = candidateGit(resolvedCwd, ['rev-parse', 'HEAD^{commit}']).trim();
+    const comparisonBase = candidateGit(resolvedCwd, ['rev-parse', 'refs/remotes/origin/master^{commit}']).trim();
+    const policyEntries = source.entries.filter(entry => POLICY_PATH_PATTERN.test(entry.path));
+    const policyDigest = digest(JSON.stringify(policyEntries));
+    const fields = {
+      ...source,
+      comparisonBase,
+      policyDigest,
+      dependencyDigest,
+      toolchainDigest,
+      environmentDigest
+    };
+    const fingerprint = digest(JSON.stringify(fields));
+    if (head !== evidence.head || source.candidateTree !== evidence.tree ||
+        comparisonBase !== evidence.comparisonBase ||
+        source.sourceDigest !== evidence.componentDigests.sourceDigest ||
+        policyDigest !== evidence.componentDigests.policyDigest ||
+        fingerprint !== evidence.fingerprint) {
+      throw new Error('Fixture reservation candidate no longer matches bound v2 evidence.');
+    }
+    return {
+      ...fields,
+      head,
+      fingerprint,
+      execution: { node: process.execPath, git: '/usr/bin/git', docker: '/usr/bin/docker' },
+      environment: { PATH: '/usr/bin:/bin' }
+    };
+  };
+}
 
 function createReview(fixture, evidence, pin) {
   const directory = path.join(fixture.root, 'reservation-review');
@@ -43,7 +83,8 @@ function noCollisionAvailabilityExec(command, args) {
   throw new Error('Unexpected availability executable.');
 }
 
-async function admitReservationThroughSource({ fixture, evidence, rootReceiptBefore }) {
+async function admitReservationThroughSource({ fixture, evidence, rootReceiptBefore,
+  captureCandidateImpl = fixture.captureCandidateImpl }) {
   const pin = {
     repo: 'owner/repo', head: evidence.head, tree: evidence.tree, branch: 'admin-reservation',
     base: 'master', baseOid: evidence.sourceCommit
@@ -117,7 +158,7 @@ async function admitReservationThroughSource({ fixture, evidence, rootReceiptBef
         await runDeliveryHookEntry({
           cwd: fixture.cwd, descriptorPath: state.hook.descriptorPath,
           input, argv: ['origin', 'https://github.com/owner/repo.git'],
-          runPrePushImpl: options => runPrePush({ ...options, captureCandidateImpl: fixture.captureCandidateImpl })
+          runPrePushImpl: options => runPrePush({ ...options, captureCandidateImpl })
         });
         state.branchHead = pin.head;
         return `To https://github.com/owner/repo.git\n * [new branch] ${pin.branch} -> ${pin.branch}\n`;
@@ -127,7 +168,7 @@ async function admitReservationThroughSource({ fixture, evidence, rootReceiptBef
   };
   const source = createSourceDelivery({
     cwd: fixture.cwd, env: { ...process.env, HOME: fixture.root },
-    remote, commandImpl, captureCandidateImpl: fixture.captureCandidateImpl,
+    remote, commandImpl, captureCandidateImpl,
     verifyInstalledRepositoryHookImpl: () => ({ verified: true }),
     preparePrivateHookImpl: options => {
       const hook = preparePrivateHook(options);
@@ -206,4 +247,4 @@ async function admitReservationThroughSource({ fixture, evidence, rootReceiptBef
   return { inspected, pushed, pr, merged, pushRecord, mergeRecord, witness: state.witness, state };
 }
 
-module.exports = { admitReservationThroughSource, noCollisionAvailabilityExec };
+module.exports = { admitReservationThroughSource, makeEvidenceBoundCapture, noCollisionAvailabilityExec };

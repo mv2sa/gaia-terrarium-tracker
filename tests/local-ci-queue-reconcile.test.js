@@ -636,4 +636,88 @@ describe('root-owned proc entries', () => {
     expect(identity).not.toHaveBeenCalledWith(555);
     expect(reads).toEqual([]);
   });
+
+  describe('verified unrelated root-parented caller processes started after worker', () => {
+    const parentPid = 444;
+    let parentDir, parentUid;
+    beforeEach(() => {
+      parentDir = path.join(procDir, String(parentPid));
+      parentUid = 0;
+      fs.mkdirSync(parentDir, { recursive: true });
+      fs.writeFileSync(path.join(parentDir, 'status'), 'Uid:\t0\t0\t0\t0\n');
+      fs.writeFileSync(path.join(parentDir, 'cmdline'), 'sshd-session: operator [priv]\0');
+      fs.writeFileSync(path.join(pidDir, 'cmdline'), 'sshd-session: operator@pts/1\0');
+      identity.mockImplementation(pid => pid === parentPid
+        ? { pid: parentPid, parent: 1, start: '90', state: 'S' }
+        : { pid, parent: parentPid, start: '150', state: 'S' });
+      const origLstat = fs.lstatSync.getMockImplementation();
+      fs.lstatSync.mockImplementation((file, ...args) => {
+        if (file === parentDir) return { uid: parentUid };
+        return origLstat(file, ...args);
+      });
+    });
+
+    test('skips EACCES on cwd/exe/environ for verified root-parented process with readable unrelated cmdline and still requires confirmation', () => {
+      denyFields();
+      expect(scan('100')).toEqual({ status: 'clear', matchedPids: [] });
+      expect(() => q.reconcileQueue({ store, apply: true }, deps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
+      expect(q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps).reconciled).toBe(true);
+    });
+
+    test.each(['checkout', 'toolRoot'])('detects %s in child cmdline even with verified root parent', rootKind => {
+      denyFields();
+      const refPath = rootKind === 'checkout' ? dir : path.join(dir, 'tools');
+      fs.writeFileSync(path.join(pidDir, 'cmdline'), `sshd-session\0${refPath}\0`);
+      expect(scan('100')).toEqual({ status: 'active', matchedPids: [555] });
+      blocked();
+    });
+
+    test('fails closed when child cmdline is empty or unreadable (EACCES)', () => {
+      denyFields();
+      fs.writeFileSync(path.join(pidDir, 'cmdline'), '\0\0');
+      expect(scan('100').status).toBe('unknown');
+      blocked();
+      failures[path.join(pidDir, 'cmdline')] = 'EACCES';
+      expect(scan('100').status).toBe('unknown');
+      blocked();
+    });
+
+    test.each([
+      ['caller-associated parent status', () => fs.writeFileSync(path.join(parentDir, 'status'), `Uid:\t${uid}\t0\t0\t0\n`)],
+      ['non-root parent proc dir', () => { parentUid = uid; }],
+      ['parent cmdline referencing checkout', () => fs.writeFileSync(path.join(parentDir, 'cmdline'), `sudo\0${dir}\0`)],
+      ['empty parent cmdline', () => fs.writeFileSync(path.join(parentDir, 'cmdline'), '')],
+      ['parent newer than child', () => identity.mockImplementation(pid => pid === parentPid
+        ? { pid: parentPid, parent: 1, start: '200', state: 'S' }
+        : { pid, parent: parentPid, start: '150', state: 'S' })],
+      ['non-EACCES error on cwd', () => { failures[path.join(pidDir, 'cwd')] = 'EPERM'; }]
+    ])('fails closed on %s', (_label, mutate) => {
+      denyFields();
+      mutate();
+      expect(scan('100').status).toBe('unknown');
+      blocked();
+    });
+
+    test('fails closed if child is reparented or parent PID is recycled before EACCES check', () => {
+      denyFields();
+      let parentReads = 0;
+      identity.mockImplementation(pid => {
+        if (pid === parentPid) {
+          parentReads++;
+          return { pid: parentPid, parent: 1, start: parentReads >= 3 ? '999' : '90', state: 'S' };
+        }
+        return { pid, parent: parentPid, start: '150', state: 'S' };
+      });
+      expect(scan('100').status).toBe('unknown');
+      blocked();
+
+      let childReads = 0;
+      identity.mockImplementation(pid => {
+        if (pid === parentPid) return { pid: parentPid, parent: 1, start: '90', state: 'S' };
+        childReads++;
+        return { pid, parent: childReads >= 3 ? 1 : parentPid, start: '150', state: 'S' };
+      });
+      expect(scan('100').status).toBe('unknown');
+    });
+  });
 });
