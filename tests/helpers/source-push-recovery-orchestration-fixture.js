@@ -101,7 +101,7 @@ function createSourcePushRecoveryOrchestrationFixture({ closeout = false } = {})
 
   const remoteRequests = [];
   let onRemoteRequest = () => {}, nativeProof = proof;
-  const remoteState = { expectedRemoteOid: closeout ? null : hash('previous destination').slice(0, 40),
+  const remoteState = { expectedRemoteOid: closeout ? null : baseOid,
     baseOid, operatorIdentity: 'repository-owner', admin: true };
   async function remote(request) {
     remoteRequests.push(request.endpoint);
@@ -124,7 +124,9 @@ function createSourcePushRecoveryOrchestrationFixture({ closeout = false } = {})
       hookChecks++;
       if (!hookAvailable) throw new Error('synthetic hook refusal');
     });
-    return createSourcePushRecoveryOrchestration({ cwd, moduleRoot: overrides.moduleRoot || cwd, disk: fs, git, remote,
+    return createSourcePushRecoveryOrchestration({ cwd, moduleRoot: overrides.moduleRoot || cwd, disk: fs, git,
+      ...(overrides.networkGit ? { networkGit: overrides.networkGit } : {}),
+      remote,
       cancelled() {}, capture: overrides.capture || candidateCapture, acceptance: overrides.acceptance || acceptedCapture,
       closeoutEvidence: overrides.closeoutEvidence || ((_mode, evidenceId) => {
         if (!closeout || evidenceId !== accepted.receiptId) throw new Error('Fixture refuses evidence mismatch.');
@@ -135,14 +137,14 @@ function createSourcePushRecoveryOrchestrationFixture({ closeout = false } = {})
       getSignal: () => undefined, pushLifecycle,
       verifyRepositoryHook,
       deps: {
-        verifyCurrentPushTerminationImpl({ operationId }) {
-          return { predecessor: journal.inspectCurrentPush(operationId), proof: nativeProof };
-        },
-        verifyTransferredPushTerminationImpl() { return nativeProof; }
+        verifyCurrentPushTerminationImpl: overrides.verifyCurrentPushTerminationImpl || (({ operationId }) => (
+          { predecessor: journal.inspectCurrentPush(operationId), proof: nativeProof }
+        )),
+        verifyTransferredPushTerminationImpl: overrides.verifyTransferredPushTerminationImpl || (() => nativeProof)
       } });
   }
   function createRealLifecycleRecovery({ capture = candidateCapture, now = Date.now, effect,
-    verifyRepositoryHook } = {}) {
+    verifyRepositoryHook, networkGit, closeoutEvidence, verifyCurrentPushTerminationImpl } = {}) {
     if (typeof effect !== 'function') throw new Error('Recovery lifecycle needs an explicit bounded effect stop.');
     const { createSourceLifecycle } = require('../../scripts/delivery/source-lifecycle');
     const { createSourceJournal: createRealSourceJournal } = require('../../scripts/delivery/source-journal');
@@ -170,10 +172,12 @@ function createSourcePushRecoveryOrchestrationFixture({ closeout = false } = {})
       destination: `${options.pin.repo}:refs/heads/${options.pin.branch}`, checked: options.checked,
       precheck: options.precheck, recovery: options.recovery, beforeIntent: async () => {}, effect,
       postcheck: async () => { throw new Error('Synthetic effect stop should precede postcheck.'); } });
-    const recovery = orchestration(pushLifecycle, { capture, now, verifyRepositoryHook });
-    return { recoverPush: recovery.recoverPush, counters: () => ({ beginPushRecoveryCalls, operationBindingCalls, hookChecks }) };
+    const recovery = orchestration(pushLifecycle, { capture, now, verifyRepositoryHook, networkGit,
+      closeoutEvidence, verifyCurrentPushTerminationImpl });
+    return { recoverPush: recovery.recoverPush, findRecoverablePushOperationId: recovery.findRecoverablePushOperationId,
+      counters: () => ({ beginPushRecoveryCalls, operationBindingCalls, hookChecks }) };
   }
-  function writeApproval(plan, { createdAt = plan.createdAt, expiresAt = plan.expiresAt - 100 } = {}) {
+  function writeApproval(plan, { createdAt = plan.createdAt, expiresAt = plan.expiresAt === null ? null : plan.expiresAt - 100 } = {}) {
     const planBytes = fs.readFileSync(outputPath);
     const planHash = hash(planBytes);
     const approval = { version: plan.version, kind: 'source-push-recovery-approval', scope: plan.scope,

@@ -110,7 +110,8 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
           verifyTermination: operation => (deps.verifyTerminationImpl || trusted('verifySourceTermination'))({ cwd,
             stateDir: deps.stateDir, operation, signal: signal() }) });
       } else if (recovery) {
-        handle = await journal.beginPushRecovery({ plan: recovery.plan, approval: recovery.approval,
+        handle = await journal.beginPushRecovery({ plan: recovery.plan,
+          ...(recovery.approval ? { approval: recovery.approval } : {}),
           execution: { operationId, requestId: deps.requestId, requestIdentity },
           ...(recovery.clock ? { clock: recovery.clock } : {}),
           signal: signal(), authorize: phase => fresh(phase), verifyCurrent: recovery.verifyCurrent,

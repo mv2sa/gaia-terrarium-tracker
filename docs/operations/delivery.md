@@ -253,9 +253,10 @@ review/policy checks, fresh exact historical merge proof, and confirmed terminat
 owner and its registered groups. An immutable handoff and atomic reservation transfer preserve the
 old unknown record unchanged. This is not retrying the old operation or unlocking from a saved
 reconciliation report. Ambiguous push/PR outcomes, stale authorization and unknown cleanup remain
-blocked for that handoff. A provably terminated ambiguous push instead has an explicit, one-use,
-[Owner-approved successor path](../features/source-push-recovery.md). Neither path force-clears or
-implicitly replays an operation.
+blocked for that handoff. A provably terminated ambiguous push instead has an autonomous, one-use
+[successor recovery path](../features/source-push-recovery.md) (invoked directly via
+`source recover-push --pin FILE` or seamlessly through `source push --pin FILE` on a new branch).
+Neither path force-clears or implicitly replays an operation.
 
 ## Explicit administrative acceptance
 
@@ -347,11 +348,13 @@ the operation ID, intent and cleanup separately. A verified result can coexist w
 cleanup; a missing record or matching remote ref is not proof of no effect or permission to replay.
 Do not pass the same locator back to a push or use another path to try again when state is uncertain.
 
-Only after strict same-boot termination is proved for a current unknown push with durable intent,
-prepare a new branch and use `source recovery-plan ... --admin-evidence EVIDENCE_SHA256`. It creates
-an inert plan; `source recover-push --plan FILE --owner-approval FILE` requires fresh exact Owner
-consent. Reuse valid exact documentation evidence and review; if expired or changed, rerun only the
-applicable documentation checks and bind the new run to independent review. This does not deploy.
+Once strict same-boot termination is proved for a current unknown push with durable intent,
+prepare a new branch and run `source push --pin FILE --admin-evidence EVIDENCE_SHA256` or
+`source recover-push --pin FILE --admin-evidence EVIDENCE_SHA256` (no manual Owner approval file or
+15-minute plan timer is required; `source recovery-plan` remains available for read-only inspection).
+Reuse valid exact documentation evidence and review within the evidence's own lifetime; if expired or
+changed, rerun only the applicable documentation checks and bind the new run to independent review.
+This does not deploy.
 
 ## Internal image-only update
 

@@ -1,8 +1,10 @@
 # Terminated ambiguous push recovery
 
 Reviewed implementation contract for [Source Push Recovery](../projects/project-source-push-recovery.md).
-The capability is not available until implemented, independently reviewed and validated. Project
-authorization never supplies the separate exact-operation approval required below.
+Recovery from a provably terminated ambiguous push runs autonomously without a 15-minute plan timer
+or manual Owner approval ceremony. Every execution still fails closed unless native termination,
+authoritative remote ref state, exact candidate acceptance, repository hooks, and journal handoff
+all verify cleanly.
 
 ## Scope and fixed boundaries
 
@@ -27,59 +29,74 @@ the default common-journal store only; custom stores remain outside its narrow s
 ## Public commands and authority
 
 ```text
-node scripts/delivery.js source recovery-plan
-  --operation-id ID --pin FILE --local-review FILE --output FILE [--cwd DIR]
+node scripts/delivery.js source push --pin FILE [--admin-evidence SHA256] [--cwd DIR]
 node scripts/delivery.js source recover-push
-  --plan FILE --owner-approval FILE [--cwd DIR]
+  --pin FILE [--operation-id ID] [--local-review FILE] [--admin-evidence SHA256] [--cwd DIR]
+node scripts/delivery.js source recovery-plan
+  --operation-id ID --pin FILE [--local-review FILE] --output FILE [--admin-evidence SHA256] [--cwd DIR]
+node scripts/delivery.js source recover-push
+  --plan FILE [--owner-approval FILE] [--cwd DIR]
 ```
 
-Neither command accepts `--state-dir`, `--after-operation`, arbitrary destinations, or skip/force
-flags. Only `recovery-plan` accepts `--admin-evidence`, and only for the closeout route below. The
-loaded implementation root, canonical checkout and plan identity must match; `--cwd` cannot import
-recovery authority across checkouts.
+Autonomous recovery runs directly through `source recover-push --pin FILE` (discovering the current
+ambiguous predecessor push for that `(repo, base)` scope when `--operation-id` is omitted) or
+seamlessly through `source push --pin FILE` when the scope reservation is held by a provably
+terminated ambiguous push on a different non-default branch. Neither path requires a manual Owner
+approval file or imposes a 15-minute plan expiry timer.
+
+`source recovery-plan` remains available as a read-only dry-run planner (`approvalRequired: false`),
+and `source recover-push --plan FILE` executes a bound plan autonomously without `--owner-approval`
+(accepting `--owner-approval FILE` only optionally for legacy compatibility). Neither recovery command
+accepts `--state-dir`, `--after-operation`, arbitrary destinations, or skip/force flags. The loaded
+implementation root, canonical checkout and plan identity must match; `--cwd` cannot import recovery
+authority across checkouts.
 
 ## Independent project closeout recovery
 
-Explicitly select `source recovery-plan ... --admin-evidence EVIDENCE_SHA256` for an ambiguous
-`project-closeout-v2` push. The predecessor's registered acceptance identity is historical; its
-original evidence need not still be fresh. It must still be a current ambiguous push with durable
-intent and the same strict native termination proof. The successor must be a different **absent**
-non-default branch and pass the existing [v2 classifier and evidence checks](project-closeout-v2.md).
-Recovery never switches to full acceptance on refusal, reruns the original push, or writes its ref.
-The legacy full-receipt path and merge-only handoff are unchanged.
+Explicitly select `--admin-evidence EVIDENCE_SHA256` on `source push`, `source recover-push --pin`,
+or `source recovery-plan` for an ambiguous `project-closeout-v2` push. The predecessor's registered
+acceptance identity is historical; its original evidence need not still be fresh. It must still be
+a current ambiguous push with durable intent and the same strict native termination proof. The
+successor must be a different **absent** non-default branch and pass the existing
+[v2 classifier and evidence checks](project-closeout-v2.md). Recovery never switches to full
+acceptance on refusal, reruns the original push, or writes its ref. The legacy full-receipt path
+and merge-only handoff are unchanged.
 
-Version 2 plan and approval use scope `terminated-ambiguous-push-closeout-v2`. The plan adds the
-predecessor's complete typed `acceptanceIdentity` to its bound predecessor summary and uses the
-typed successor `{runId,fingerprint,candidateTree,comparisonBase,policy,receiptId}`; `policy` is
-`project-closeout-v2` and `receiptId` is the registered documentation evidence ID, not a full receipt.
-Plan and intent hashes use the `source-push-recovery-{plan,intent}-v2` domains. The existing journal
-and one-use claim, transfer, verified-only release and historical read rules still apply. Older
-clients refuse the new authority; do not remove or translate completed or partial artifacts.
+Version 2 plans use scope `terminated-ambiguous-push-closeout-v2`. The plan adds the predecessor's
+complete typed `acceptanceIdentity` to its bound predecessor summary and uses the typed successor
+`{runId,fingerprint,candidateTree,comparisonBase,policy,receiptId}`; `policy` is
+`project-closeout-v2` and `receiptId` is the registered documentation evidence ID, not a full
+receipt. Plan and intent hashes use the `source-push-recovery-{plan,intent}-v2` domains. The
+existing journal and one-use claim, transfer, verified-only release and historical read rules still
+apply. Older clients refuse the new authority; do not remove or translate completed or partial
+artifacts.
 
-The plan's maximum fifteen-minute validity is also bounded by evidence expiry. Wait to request
-exact Owner consent until evidence, independent review, ownership and timing are ready. Execution
-rechecks exact current evidence under the existing non-reclaiming gate lock, Owner/admin identity,
-private input bytes, reservation, pin and native proof. The existing v2 hook independently verifies
-the outgoing context and typed acceptance; its recovery-only descriptor binds the approval window,
-and the hook must authorize the outgoing update before that window closes. A transport authorized
-within the window can still complete later; local expiry does not prove a remote operation stopped.
-Insufficient time refuses rather than renewing a plan or approval. Expired authority alone does not
-invalidate newer, unchanged acceptance and review.
+Closeout-v2 recovery has no artificial 15-minute approval timer; its validity is bounded only by the
+closeout evidence's own mathematical expiry (at most one hour) and monotonic clock sanity. Execution
+rechecks exact current evidence under the existing non-reclaiming gate lock, private input bytes,
+reservation, pin, authoritative remote ref state (`git ls-remote`), and native termination proof.
+The existing v2 hook independently verifies the outgoing context and typed acceptance; its
+recovery-only descriptor binds the evidence window, and the hook must authorize the outgoing update
+before that window closes. A transport authorized within the window can still complete later; local
+expiry does not prove a remote operation stopped. Insufficient evidence window refuses rather than
+extending clocks.
 
-Fresh evidence from a changed run requires a review bound to that run. An unchanged eligible
-head/tree/base/fingerprint/run can keep its existing independent review when only the branch name
-changes. A changed head or base, unsafe delta or unqualified checker requires revalidation or refusal,
-not relabeling. Missing or contradictory provenance and withdrawn Owner/admin authority refuse with
-no automatic fallback. Historical receipt bytes and the old unknown outcome remain intact. Qualify
+Fresh evidence from a changed run requires a review bound to that run when local review is supplied.
+An unchanged eligible head/tree/base/fingerprint/run can keep its existing independent review when
+only the branch name changes. A changed head or base, unsafe delta or unqualified checker requires
+revalidation or refusal, not relabeling. Missing or contradictory provenance refuses with no
+automatic fallback. Historical receipt bytes and the old unknown outcome remain intact. Qualify
 and register the changed delivery checker through the ordinary source gate/review/merge path before
 real use; a simulated closeout cannot qualify its own checker.
 
 Planning is journal-read-only and writes only a new inert caller-owned plan file. It does not create
 coordination directories, sockets, reservations or claims. Output is bounded:
-`{ok:true,planId,intentId,expiresAt,authority:false,approvalRequired:true,journalReadOnly:true}`.
-Execution uses the shared ordinary-PUSH path only after the explicit recovery admission. Safe output
-may report operation IDs, fixed recovery states, approval consumption and lock/cleanup uncertainty,
-not raw bindings, private paths, approvals, records or provider errors.
+`{ok:true,planId,intentId,expiresAt,authority:false,approvalRequired:false,journalReadOnly:true}`
+(`expiresAt` is `null` for ordinary full-gate v1 plans and equals closeout evidence expiry for v2
+plans). Execution uses the shared ordinary-PUSH path only after the explicit recovery admission.
+Safe output may report operation IDs, fixed recovery states, mode (`autonomous` or `approved`),
+claim consumption and lock/cleanup uncertainty, not raw bindings, private paths, approvals, records
+or provider errors.
 
 Files are canonical, caller-owned single-link regular files, mode `0600`, in private mode-`0700`
 directories. Existing output paths, symlinks, exposed modes and substituted inputs refuse. The current
@@ -167,35 +184,41 @@ Approval = {
 
 Plan ID uses domain `source-push-recovery-plan-v1` over the plan without its ID. An absent destination
 uses an all-zero expected OID of the successor OID length; otherwise bind the exact single observed
-OID. Destination is exactly `refs/heads/` plus successor branch. Publication head equals successor
-head; implementation head/tree equal successor head/tree. Scope ID reuses the existing repo/base
-computation, not a new coordination namespace. Owner equals fresh repository Owner/admin and review
-operator identity/session; bootstrap acknowledgment equals the plan flag.
+OID verified via `git ls-remote` and require local fast-forward ancestry (`merge-base --is-ancestor`).
+Unexpected or divergent remote commits fail closed before claim allocation. Destination is exactly
+`refs/heads/` plus successor branch. Publication head equals successor head; implementation head/tree
+equal successor head/tree. Scope ID reuses the existing repo/base computation, not a new coordination
+namespace. When `--local-review` is omitted on autonomous push recovery, `successor.review` is `null`
+and journal `reviewIdentity` is `{}` (matching ordinary `source push`).
 
-Legacy plan lifetime is exactly 900,000 ms. Approval cannot live longer or outlast the plan. Future issuance,
-clock rollback, expiry, changed inputs or boot drift refuse at authority checks. No extension/refund
-or reuse-latest flag exists. Plan-file hash covers the actual complete bytes. Approval raw hash is
-computed when securely read; neither document contains its own raw hash.
+Ordinary v1 recovery plans set `expiresAt: null` with no artificial 15-minute timer; freshness is
+enforced by live full-gate receipt verification, same-boot native termination proof, and monotonic
+clock sanity (`now >= createdAt`). Closeout-v2 plans set `expiresAt` to the closeout evidence's own
+expiry (up to one hour). Future issuance, clock rollback, evidence expiry, changed inputs or boot
+drift refuse at authority checks. Historical v1/v2 records with finite `expiresAt` and `approval.json`
+remain readable for journal compatibility.
 
-The approved logical `intentId` is separate from execution-generated operation/native request IDs
-and request identity. An immutable consumption claim binds those execution IDs to the approved
-semantic intent; callers cannot predict or supply native execution identities through CLI input.
+The logical `intentId` is separate from execution-generated operation/native request IDs and request
+identity. An immutable consumption claim binds those execution IDs to the semantic intent; callers
+cannot predict or supply native execution identities through CLI input.
 
 ## Journal state machine and persistence
 
-1. **Observation:** predecessor owns generation g. Inert plan/approval change no journal state.
+1. **Observation:** predecessor owns generation g. Inert planning changes no journal state.
 2. **Consumption:** under the existing `.allocation` guard, revalidate all exact bindings, native
-   absence, approval, normal acceptance/review, current base and expected destination. Exclusive,
-   durable intent-directory allocation irreversibly consumes the approval. Partial residue blocks reuse.
-3. **Preparation:** durably persist successor locator/record at g+1, the claim, exact input bytes and
-   distinct PUSH-recovery handoff. This preparation grants no permission to push.
+   absence, timing/clock sanity, normal acceptance/review (when supplied), installed repository hook,
+   current base, and authoritative remote destination ref. Exclusive, durable intent-directory
+   allocation irreversibly consumes the one-use recovery intent. Partial residue blocks reuse.
+3. **Preparation:** durably persist successor locator/record at g+1, the claim, exact plan bytes
+   (plus `approval.json` only for legacy explicitly approved records), and distinct PUSH-recovery
+   handoff. This preparation grants no permission to push.
 4. **Transfer:** perform one atomic durable replacement of the existing reservation owner followed
    by directory fsync. No deletion gap, second replacement or predecessor rewrite is allowed.
 5. **Intent/effect:** bind authentic successor supervision, prepare the normal private hook, reauthorize
    and recheck all preserved proof/current-successor bindings, persist intent, push once, then verify
    the original hook witness and remote postcondition.
 
-Pre-transfer failure leaves the predecessor reservation; consumed approval stays consumed.
+Pre-transfer failure leaves the predecessor reservation; a consumed intent stays consumed.
 Post-transfer/pre-intent rejection leaves the successor current and blocked, even if its record says
 rejected. Post-intent uncertainty remains blocked. **Only verified successor success releases its
 reservation.** No automatic resume, retry, rollback, stale-guard stealing or recovery of an intent-less
@@ -203,13 +226,18 @@ blocked successor is included. Failure after rename but before fsync means no pu
 even if new ownership appears visible; never roll back automatically.
 
 Use only `delivery-source-v1/push-recovery-v1/<intentId>/` with completed files
-`claim.json`, `plan.json`, `approval.json`, `handoff.json`; preserve input bytes verbatim. Admit at most
-256 typed intent directories. Unknown/malformed entries refuse; incomplete consumption residue stays
-blocked. Existing merge `.handoff` records/schema are untouched.
+`claim.json`, `plan.json`, `handoff.json` for autonomous recovery (claim version `2`, `mode: "autonomous"`),
+or `claim.json`, `plan.json`, `approval.json`, `handoff.json` for historical explicitly approved
+records (claim version `1`). Admit at most 256 typed intent directories. Unknown/malformed entries
+refuse; incomplete consumption residue stays blocked. Existing merge `.handoff` records/schema are
+untouched.
 
 ```text
-Claim = {version:1,kind:"push-recovery-claim",intentId,planId,planFileSha256,approvalFileSha256,
-         claimedAt,bootId,operationId,requestId,requestIdentity,owner:JournalOwner,successorBinding}
+AutonomousClaim = {version:2,kind:"push-recovery-claim",mode:"autonomous",intentId,planId,
+                   planFileSha256,claimedAt,bootId,operationId,requestId,requestIdentity,
+                   owner:JournalOwner,successorBinding}
+LegacyClaim = {version:1,kind:"push-recovery-claim",intentId,planId,planFileSha256,approvalFileSha256,
+               claimedAt,bootId,operationId,requestId,requestIdentity,owner:JournalOwner,successorBinding}
 Handoff = {version:1,kind:"push-recovery-handoff",intentId,planId,scopeId,predecessorId,successorId,
            previousGeneration,generation,predecessorBinding,predecessorRawSha256,
            reservationRawSha256,nativeProofSha256,successorBinding,claimSha256,

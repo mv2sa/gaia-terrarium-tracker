@@ -48,18 +48,75 @@ describe('source push recovery CLI contracts', () => {
     const recoveryPlan = jest.fn(async options => {
       expect(options).toMatchObject({ pinPath: pin, localReviewPath: review, output });
       expect(options).toHaveProperty('pinInput.sha256', privateFileIdentity(pin, 65536).sha256);
-      return { ok: true, planId: 'a'.repeat(64), intentId: 'b'.repeat(32), expiresAt: 1900000000000,
-        authority: false, approvalRequired: true, journalReadOnly: true, planPath: '/private/plan', secret: 'must-not-escape' };
+      return { ok: true, planId: 'a'.repeat(64), intentId: 'b'.repeat(32), expiresAt: null,
+        authority: false, approvalRequired: false, journalReadOnly: true, planPath: '/private/plan', secret: 'must-not-escape' };
     });
     const createSourceDelivery = jest.fn(() => ({ recoveryPlan }));
     const result = await runDelivery(['source', 'recovery-plan', '--operation-id', 'c'.repeat(32), '--pin', pin,
       '--local-review', review, '--output', output], { createSourceDelivery });
     expect(result).toEqual({ exitCode: 0, result: { ok: true, planId: 'a'.repeat(64), intentId: 'b'.repeat(32),
-      expiresAt: 1900000000000, authority: false, approvalRequired: true, journalReadOnly: true } });
+      expiresAt: null, authority: false, approvalRequired: false, journalReadOnly: true } });
     expect(createSourceDelivery).toHaveBeenCalledTimes(1);
     expect(recoveryPlan).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain('private');
     expect(JSON.stringify(result)).not.toContain('must-not-escape');
+  });
+
+  test('supports autonomous source recover-push with --pin directly without --plan or --owner-approval', async () => {
+    const directory = privateDirectory();
+    const pinValue = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'topic',
+      base: 'master', baseOid: 'c'.repeat(40) };
+    const pin = privateFile(directory, 'pin.json', pinValue);
+    const recoverPush = jest.fn(async options => {
+      expect(options.pinPath).toBe(pin);
+      expect(options.planPath).toBeUndefined();
+      expect(options.approvalPath).toBeUndefined();
+      expect(options.pinInput.sha256).toBe(privateFileIdentity(pin, 65536).sha256);
+      return { ok: true, operationId: 'd'.repeat(32), pushed: true, mutated: true,
+        outcome: 'verified', lockState: 'released', cleanupUncertain: false,
+        recovery: { mode: 'autonomous', intentId: 'e'.repeat(32), planId: 'f'.repeat(64), predecessorId: '1'.repeat(32),
+          successorId: 'd'.repeat(32), approvalConsumed: true, recoveryState: 'verified-released',
+          lockState: 'released', cleanupUncertain: false, secret: 'must-not-escape' } };
+    });
+    const result = await runDelivery(['source', 'recover-push', '--pin', pin], {
+      createSourceDelivery: jest.fn(() => ({ recoverPush }))
+    });
+    expect(result).toEqual({ exitCode: 0, result: { ok: true, operationId: 'd'.repeat(32), outcome: 'verified',
+      lockState: 'released', cleanupUncertain: false, recovery: { mode: 'autonomous', intentId: 'e'.repeat(32),
+        planId: 'f'.repeat(64), predecessorId: '1'.repeat(32), successorId: 'd'.repeat(32), approvalConsumed: true,
+        recoveryState: 'verified-released', lockState: 'released', cleanupUncertain: false } } });
+    expect(JSON.stringify(result)).not.toContain('must-not-escape');
+  });
+
+  test('supports autonomous source recover-push --plan without --owner-approval and source recovery-plan without --local-review', async () => {
+    const directory = privateDirectory();
+    const pinValue = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'topic',
+      base: 'master', baseOid: 'c'.repeat(40) };
+    const pin = privateFile(directory, 'pin.json', pinValue);
+    const plan = privateFile(directory, 'plan.json', '{"kind":"source-push-recovery-plan"}');
+    const output = path.join(directory, 'out-plan.json');
+    const recoveryPlan = jest.fn(async options => {
+      expect(options.localReviewPath).toBeUndefined();
+      return { ok: true, planId: 'a'.repeat(64), intentId: 'b'.repeat(32), expiresAt: null,
+        authority: false, approvalRequired: false, journalReadOnly: true };
+    });
+    const recoverPush = jest.fn(async options => {
+      expect(options.planPath).toBe(plan);
+      expect(options.approvalPath).toBeUndefined();
+      return { ok: true, operationId: 'd'.repeat(32), pushed: true, mutated: true,
+        outcome: 'verified', lockState: 'released', cleanupUncertain: false,
+        recovery: { mode: 'autonomous', intentId: 'e'.repeat(32), planId: 'f'.repeat(64), predecessorId: '1'.repeat(32),
+          successorId: 'd'.repeat(32), approvalConsumed: true, recoveryState: 'verified-released',
+          lockState: 'released', cleanupUncertain: false } };
+    });
+    const planned = await runDelivery(['source', 'recovery-plan', '--operation-id', 'c'.repeat(32),
+      '--pin', pin, '--output', output], { createSourceDelivery: jest.fn(() => ({ recoveryPlan })) });
+    expect(planned.exitCode).toBe(0);
+    const recovered = await runDelivery(['source', 'recover-push', '--plan', plan], {
+      createSourceDelivery: jest.fn(() => ({ recoverPush }))
+    });
+    expect(recovered.exitCode).toBe(0);
+    expect(recovered.result.recovery.mode).toBe('autonomous');
   });
 
   test('maps recover-push explicitly and allowlists safe lifecycle projection', async () => {
@@ -86,9 +143,14 @@ describe('source push recovery CLI contracts', () => {
 
   test.each([
     ['source', 'recovery-plan', '--operation-id', 'a'.repeat(32), '--pin', '/private/pin', '--local-review', '/private/review', '--output', '/private/out', '--state-dir', '/tmp/state'],
+    ['source', 'recover-push'],
+    ['source', 'recover-push', '--plan', '/private/plan', '--pin', '/private/pin'],
+    ['source', 'recover-push', '--pin', '/private/pin', '--owner-approval', '/private/approval'],
     ['source', 'recover-push', '--plan', '/private/plan', '--owner-approval', '/private/approval', '--after-operation', 'b'.repeat(32)],
     ['source', 'recover-push', '--plan', '/private/plan', '--owner-approval', '/private/approval', '--admin-evidence', 'a'.repeat(64)],
-    ['source', 'recover-push', '--plan', '/private/plan', '--owner-approval', '/private/approval', '--force']
+    ['source', 'recover-push', '--plan', '/private/plan', '--owner-approval', '/private/approval', '--force'],
+    ['source', 'recover-push', '--pin', '/private/pin', '--after-operation', 'b'.repeat(32)],
+    ['source', 'recover-push', '--pin', '/private/pin', '--state-dir', '/tmp/state']
   ])('rejects unsupported recovery flags before source construction: %j', async (...args) => {
     const createSourceDelivery = jest.fn();
     expect((await runDelivery(args, { createSourceDelivery })).exitCode).toBe(2);
@@ -149,6 +211,28 @@ describe('source push recovery CLI contracts', () => {
         planInput: {}, approvalInput: {}, stateDir: '/tmp/forbidden' } });
     expect(connectSupervision).not.toHaveBeenCalled();
     jest.advanceTimersByTime(POLICY.startupMs + 1);
+    worker.abort();
+  });
+
+  test('worker accepts autonomous direct pin recovery IPC frame and rejects mixed pin+plan frames', async () => {
+    const directory = privateDirectory();
+    const pinPath = privateFile(directory, 'pin.json', '{"repo":"owner/repo"}');
+    const pinInput = privateFileIdentity(pinPath, 65536);
+    const channel = new EventEmitter(); channel.connected = true; channel.send = jest.fn();
+    channel.disconnect = jest.fn(() => { channel.connected = false; channel.emit('disconnect'); });
+    const recoverPush = jest.fn(async options => {
+      expect(options).toEqual({ pinPath, pinInput });
+      return { ok: true, operationId: 'a'.repeat(32) };
+    });
+    const supervision = { signal: new AbortController().signal, run: fn => fn(), close: jest.fn() };
+    const worker = installWorker(channel, {
+      connectSupervision: jest.fn(async () => supervision),
+      createSourceDelivery: jest.fn(() => ({ recoverPush }))
+    });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'source', method: 'recoverPush',
+      control: {}, options: { cwd: process.cwd(), pinPath, pinInput } });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(recoverPush).toHaveBeenCalledTimes(1);
     worker.abort();
   });
 });

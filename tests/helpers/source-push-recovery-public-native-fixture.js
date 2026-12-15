@@ -626,16 +626,17 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     const approval = { version: 1, kind: 'source-push-recovery-approval', scope: planValue.scope,
       planId: planValue.planId, planFileSha256: hash(fs.readFileSync(planPath)), intentId: planValue.intentId,
       owner: { identity: config.owner, sessionId: review.operatorSession, attested: true }, createdAt: Date.now(),
-      expiresAt: planValue.expiresAt - 100,
+      expiresAt: planValue.expiresAt === null ? null : planValue.expiresAt - 100,
       acknowledgments: { predecessorOutcome: 'unknown', predecessorAttribution: 'unproven',
         predecessorNoEffectProven: false, noPredecessorReplay: true, noPredecessorRefWrites: true, oneUse: true,
         postTransferFailure: 'retain-successor-reservation', unmergedBootstrap: planValue.bootstrap.unmerged } };
     writePrivate(approvalPath, policy.canonicalBytes(approval));
     return approval;
   }
-  function recoveryArgs() { return ['source', 'recover-push', '--plan', planPath,
-    '--owner-approval', approvalPath, '--cwd', checkout]; }
-  function recover() {
+  function recoveryArgs() { return ['source', 'recover-push', '--plan', planPath, '--owner-approval', approvalPath, '--cwd', checkout]; }
+  const autonomousRecoveryArgs = (extraArgs = []) => ['source', 'recover-push', '--pin', pinPath, '--cwd', checkout, ...extraArgs];
+  const seamlessPushArgs = () => ['source', 'push', '--pin', pinPath, '--cwd', checkout];
+  function recover(args = recoveryArgs()) {
     enter();
     const cli = require(path.join(checkout, 'scripts/delivery/cli'));
     const { sourceFactory } = require(path.join(checkout, 'scripts/delivery/cli-process'));
@@ -659,7 +660,7 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
       child.once('close', () => { ownedWorkers.delete(child); workerIdentities.delete(child); });
       return child;
     };
-    const promise = cli.runDelivery(recoveryArgs(), {
+    const promise = cli.runDelivery(args, {
       createSourceDelivery: options => sourceFactory({ ...options, signal: controller.signal },
         { fork: observeFork }) });
     const operation = { controller, promise };
@@ -783,7 +784,10 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     proof, hookSetup, predecessorId: predecessorNative.operation.operationId, predecessor, common, before,
     operationPath, locatorPath, reservationPath, nativePath, localOldRef, remoteOldRef,
     planPath, approvalPath, artifactPath, planningRequests, enter, restore, plan, writeApproval,
-    recoveryArgs, recover, createBarrier, attachBarrier, createAuthorizationBarrier,
+    recoveryArgs, autonomousRecoveryArgs, seamlessPushArgs, recover,
+    recoverAutonomous: extraArgs => recover(autonomousRecoveryArgs(extraArgs)),
+    pushSeamless: () => recover(seamlessPushArgs()),
+    createBarrier, attachBarrier, createAuthorizationBarrier,
     attachAuthorizationBarrier, armCut, attempts, executedPush, workerStatus: () => workerStatuses.map(status => ({ ...status })),
     failureDiagnostics, nativeFailureDiagnostics,
     history, replaceApproval, addDestinationCanary, removePredecessorBinding, observeNativeProof,

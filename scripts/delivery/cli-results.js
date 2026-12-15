@@ -111,6 +111,11 @@ function sourceLifecycle(result, action) {
   if (result?.cleanupUncertain === true) safe.cleanupUncertain = true;
   if (['verified', 'rejected', 'unknown'].includes(result?.outcome)) safe.outcome = result.outcome;
   if (['released', 'retained', 'uncertain'].includes(result?.lockState)) safe.lockState = result.lockState;
+  else if (action === 'source push' && ['predecessor-current', 'successor-current'].includes(result?.lockState)) safe.lockState = 'retained';
+  if (action === 'source push' && result?.recovery) {
+    const projected = recoveryLifecycle(result).recovery;
+    if (projected) safe.recovery = projected;
+  }
   if (action === 'source merge' && result && Object.hasOwn(result, 'anchorHandoff')) {
     const handoff = result.anchorHandoff;
     if (isRecord(handoff) && Object.keys(handoff).sort().join(',') === 'anchorId,authority,status' &&
@@ -140,6 +145,7 @@ function recoveryLifecycle(result) {
   const recovery = result?.recovery;
   if (recovery && typeof recovery === 'object' && !Array.isArray(recovery)) {
     const projected = {};
+    if (['autonomous', 'approved'].includes(recovery.mode)) projected.mode = recovery.mode;
     for (const key of ['intentId', 'planId', 'predecessorId', 'successorId']) {
       if (typeof recovery[key] === 'string' && /^[a-f0-9]{32}$/.test(recovery[key]) && key !== 'planId' ||
           key === 'planId' && typeof recovery[key] === 'string' && /^[a-f0-9]{64}$/.test(recovery[key])) projected[key] = recovery[key];
@@ -155,14 +161,14 @@ function recoveryLifecycle(result) {
 function sourceRecoveryResult(result, action) {
   const actionHint = require('./source-errors').closeoutRecoveryAction(result?.closeoutRecoveryReason);
   if (action === 'source recovery-plan') {
-    if (result?.ok !== true || result.authority !== false || result.approvalRequired !== true || result.journalReadOnly !== true ||
-        !/^[a-f0-9]{64}$/.test(result.planId || '') || !/^[a-f0-9]{32}$/.test(result.intentId || '') ||
-        !Number.isSafeInteger(result.expiresAt) || result.expiresAt < 0) {
-      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: true, journalReadOnly: true,
+    const validExpiry = result?.expiresAt === null || (Number.isSafeInteger(result?.expiresAt) && result.expiresAt >= 0);
+    if (result?.ok !== true || result.authority !== false || result.approvalRequired !== false || result.journalReadOnly !== true ||
+        !/^[a-f0-9]{64}$/.test(result.planId || '') || !/^[a-f0-9]{32}$/.test(result.intentId || '') || !validExpiry) {
+      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: false, journalReadOnly: true,
         ...(actionHint || {}), ...(SOURCE_CATEGORIES.has(result?.error?.category) ? { error: { category: result.error.category } } : {}) };
     }
     return { ok: true, planId: result.planId, intentId: result.intentId, expiresAt: result.expiresAt,
-      authority: false, approvalRequired: true, journalReadOnly: true };
+      authority: false, approvalRequired: false, journalReadOnly: true };
   }
   const lifecycle = recoveryLifecycle(result);
   const recovery = lifecycle.recovery;

@@ -623,6 +623,17 @@ describe('runDeliveryHookEntry stdin tuples and scope validation', () => {
       expect(runPrePushImpl).toHaveBeenCalledTimes(1);
     });
 
+  test('typed closeout recovery descriptor allows up to 1-hour closeout evidence window and rejects longer windows', () => {
+    const { validateDescriptor } = require('../scripts/delivery/source-hook');
+    const evidenceId = 'c'.repeat(64);
+    const fortyFiveMinutes = { ...descriptor, version: 5, expectedRemoteOid: '0'.repeat(40),
+      recoveryWindow: { issuedAt: 1000, expiresAt: 1000 + 2700000 },
+      acceptanceClass: 'project-closeout-v2', evidenceId };
+    expect(validateDescriptor(fortyFiveMinutes).recoveryWindow.expiresAt).toBe(2701000);
+    const overOneHour = { ...fortyFiveMinutes, recoveryWindow: { issuedAt: 1000, expiresAt: 1000 + 3600001 } };
+    expect(() => validateDescriptor(overOneHour)).toThrow(/Invalid closeout recovery hook authority/);
+  });
+
   test('accepts standard ref push tuple and writes witness before success', async () => {
     const input = `refs/heads/topic ${head} refs/heads/topic ${base}\n`;
     let seenDesignReviewed;
