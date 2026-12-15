@@ -150,7 +150,7 @@ test('Settings lets the Owner save Pause while incident history is unavailable',
   await page.goto('/?tab=tab-settings&settings=setup-hardware');
   const controls = page.locator('#buzz-monitoring-controls'), status = controls.getByRole('status');
   const pause = controls.getByRole('button', { name: 'Pause monitoring' });
-  await expect(status).toContainText('Gaia checks sensor sources');
+  await expect(status).toContainText('Gaia checks configured sensor and camera sources');
   await page.route(url => url.pathname === '/api/buzz', route => route.fulfill({ status: 503, json: { code: 'BUZZ_UNAVAILABLE' } }));
   await page.route(url => url.pathname === '/api/buzz/monitoring', route => route.fulfill({
     json: { accountId, timezone: 'Etc/UTC', monitoring: false, historyUnavailable: true }
@@ -263,7 +263,7 @@ test('an opted-in running Chromium tab displays a new opening through the native
     const registration = await navigator.serviceWorker.getRegistration('/buzz-notifications/');
     return (await registration.getNotifications()).map(item => ({ title: item.title, body: item.body, id: item.data.id }));
   });
-  await expect.poll(notices).toEqual([{ title: 'Gaia · Monitoring incident', body: 'A sensor source needs review. Open Gaia for details.', id: 'hub-out' }]);
+  await expect.poll(notices).toEqual([{ title: 'Gaia · Monitoring incident', body: 'A monitoring source needs review. Open Gaia for details.', id: 'hub-out' }]);
   await page.clock.fastForward(15000);
   await expect.poll(notices).toHaveLength(1);
   await options.getByRole('button', { name: 'Disable on this browser' }).click();
@@ -326,4 +326,62 @@ test('browser notifications toggles by keyboard and updates live help spacing in
   expect(help.y - (intro.y + intro.height)).toBeGreaterThanOrEqual(6);
   expect(toggle.y - (help.y + help.height)).toBeGreaterThanOrEqual(10);
   expect(preview.y - (toggle.y + toggle.height)).toBeGreaterThanOrEqual(10);
+});
+
+test('renders server history-delivery and fixed camera incidents cleanly across desktop, mobile and 320px 200% text', async ({ page }, info) => {
+  const f = await install(page, true);
+  const deliveryEp = {
+    ...active, id: 'deliv-out', rule: 'deliv-rule', kind: 'history_delivery', source: 'Sensor hub',
+    affected: [{ terrarium: scope, label: 'Canopy' }],
+    events: [
+      { at: at - 45 * 60000, text: 'Last sensor reading delivered to server history.' },
+      { at: at - 35 * 60000, text: 'First check showing fresh hub readings not delivered to server history.' },
+      { at: at - 5 * 60000, text: 'Expected server sensor-history delivery remained stalled for more than 30 minutes. Delivery incident opened.' }
+    ]
+  };
+  const cameraEp = {
+    ...active, id: 'cam-out', rule: 'cam-rule', kind: 'camera', source: `${scope} / Camera (treebark)`,
+    affected: [{ terrarium: scope, label: 'Camera (treebark)' }],
+    events: [
+      { at: at - 135 * 60000, text: 'Last verified camera frame (filename and storage timestamps matched).' },
+      { at: at - 130 * 60000, text: 'First expected lights-on check without a newer camera frame.' },
+      { at: at - 5 * 60000, text: 'Expected camera frames remained missing for more than 2 hours of scheduled lights-on time. Camera incident opened.' }
+    ]
+  };
+  Object.assign(f.snapshot, {
+    coverage: 'partial',
+    coverageReason: 'camera_timestamp_skew',
+    domains: { sensors: 'available', historyDelivery: 'available', cameras: 'partial' },
+    waitingCameras: [],
+    assessedCameras: [scope],
+    episodes: [cameraEp, deliveryEp]
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?tab=tab-overview');
+  const entry = page.locator('#buzz-overview');
+  await expect(entry).toBeVisible();
+  await expect(entry.locator('#buzz-overview-title')).toHaveText('2 active incidents need review');
+  await expect(entry.locator('#buzz-overview-context')).toHaveText('Example treebark · Camera (treebark)');
+  await entry.getByRole('button', { name: /View incidents/ }).click();
+
+  const inbox = page.locator('#buzz-inbox'), detail = page.locator('#buzz-detail'), list = page.locator('#buzz-list');
+  await expect(list).toContainText('Expected camera frames missing');
+  await expect(list).toContainText('Server sensor-history delivery stalled');
+  await expect(detail.getByRole('heading', { level: 3 })).toHaveText('Expected camera frames missing');
+  await expect(detail).toContainText('Affected camera');
+  await capture(info, inbox, 'buzz-track3-desktop');
+
+  await list.getByRole('button', { name: /Server sensor-history delivery stalled/ }).click();
+  await expect(detail.getByRole('heading', { level: 3 })).toHaveText('Server sensor-history delivery stalled');
+  await expect(detail).toContainText('Affected probes');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(info, detail, 'buzz-track3-mobile');
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const width = await inbox.evaluate(el => ({ box: el.clientWidth, scroll: el.scrollWidth, viewport: innerWidth }));
+  expect(width.scroll).toBeLessThanOrEqual(width.box + 1);
+  expect(width.box).toBeLessThanOrEqual(width.viewport);
+  await scale.evaluate(el => el.remove());
 });

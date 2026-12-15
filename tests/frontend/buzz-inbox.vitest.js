@@ -594,3 +594,68 @@ it('keeps navigation guards and aborts a delayed poll on a lifetime change', asy
   expect(finish).toHaveBeenCalledOnce();
   expect(byId('buzz-retry').hidden).toBe(false);
 });
+
+it('renders history_delivery and camera episodes, Affected camera heading, waitingCameras and multi-domain coverage reasons', async () => {
+  const deliveryEp = episode({
+    id: 'd1', rule: 'delivery-rule', kind: 'history_delivery', source: 'Sensor hub',
+    affected: [{ terrarium: 'fern', label: 'Canopy' }],
+    events: [{ at, text: 'Expected server sensor-history delivery remained stalled.' }]
+  });
+  const cameraEp = episode({
+    id: 'c1', rule: 'camera-rule', kind: 'camera', source: 'fern / Camera (fern)',
+    affected: [{ terrarium: 'fern', label: 'Camera (fern)' }],
+    events: [{ at, text: 'Expected camera frames remained missing.' }]
+  });
+  const recoveredCam = episode({
+    id: 'c2', rule: 'camera-rule-2', kind: 'camera', source: 'fern / Camera (fern)',
+    affected: [{ terrarium: 'fern', label: 'Camera (fern)' }],
+    recoveredAt: at + 5000, revision: 2
+  });
+  const recoveredDeliv = episode({
+    id: 'd2', rule: 'delivery-rule-2', kind: 'history_delivery', source: 'Sensor hub',
+    affected: [{ terrarium: 'fern', label: 'Canopy' }],
+    recoveredAt: at + 4000, revision: 2
+  });
+  const f = fixture({
+    config: {
+      coverage: 'partial',
+      coverageReason: 'camera_timestamp_skew',
+      domainReasons: { historyDelivery: 'delivery_lineage_unverified', cameras: 'camera_timestamp_skew' },
+      domains: { sensors: 'available', historyDelivery: 'partial', cameras: 'partial' },
+      waitingCameras: [{ terrarium: 'fern', label: 'Camera (fern)' }],
+      assessedCameras: [],
+      episodes: [cameraEp, deliveryEp, recoveredCam, recoveredDeliv]
+    }
+  });
+  await f.bind();
+  expect(byId('buzz-overview').hidden).toBe(false);
+  expect(byId('buzz-overview-title').textContent).toBe('2 active incidents need review');
+  expect(byId('buzz-overview-context').textContent).toBe('Fern House · Camera (fern)');
+  expect(byId('buzz-coverage').textContent).toContain('Camera filename timestamp disagrees with storage time');
+  expect(byId('buzz-coverage').textContent).toContain('Active probe lineage could not be matched');
+  expect(byId('buzz-coverage').textContent).toContain('Waiting for a verified camera frame from Fern House / Camera (fern)');
+
+  action('open', byId('buzz-overview')).click();
+  await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+  expect(byId('buzz-groups').textContent).toContain('Expected camera frames missing');
+  expect(byId('buzz-groups').textContent).toContain('Server sensor-history delivery stalled');
+  expect(byId('buzz-groups').textContent).toContain('Camera frames resumed');
+  expect(byId('buzz-groups').textContent).toContain('Server sensor-history delivery resumed');
+  expect(byId('buzz-detail').textContent).toContain('Affected camera');
+
+  const delivBtn = [...document.querySelectorAll('#buzz-groups [data-buzz-action="episode"]')]
+    .find(btn => btn.dataset.buzzValue === 'd1');
+  delivBtn.click();
+  expect(byId('buzz-detail-heading').textContent).toBe('Server sensor-history delivery stalled');
+  expect(byId('buzz-detail').textContent).toContain('Affected probes');
+
+  f.snapshot.episodes = [{ ...deliveryEp, grouped: true }];
+  f.ctx.state.auth.userId = 'temp';
+  await syncBuzz(f.ctx);
+  f.ctx.state.auth.userId = accountId;
+  await syncBuzz(f.ctx);
+  action('open', byId('buzz-reports')).click();
+  await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+  action('episode', byId('buzz-settled')).click();
+  expect(byId('buzz-detail').textContent).toContain('This server history delivery incident remains in its history.');
+});

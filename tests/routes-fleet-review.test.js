@@ -306,15 +306,18 @@ test('cache honors TTL, single-flight, invalidation and Buzz digest', async () =
   buzz = { monitoring: true, coverage: 'available', episodes: [], mutes: [], checkedAt: now };
   await service.getSnapshot();
   expect(readSensors).toHaveBeenCalledTimes(2);
-  service.invalidateCache();
+  buzz = { ...buzz, domains: { sensors: 'available', historyDelivery: 'available', cameras: 'available' }, assessedCameras: ['one'] };
   await service.getSnapshot();
   expect(readSensors).toHaveBeenCalledTimes(3);
-  now += 60000;
+  service.invalidateCache();
   await service.getSnapshot();
   expect(readSensors).toHaveBeenCalledTimes(4);
-  now -= 70000;
+  now += 60000;
   await service.getSnapshot();
   expect(readSensors).toHaveBeenCalledTimes(5);
+  now -= 70000;
+  await service.getSnapshot();
+  expect(readSensors).toHaveBeenCalledTimes(6);
 });
 
 test('review writes invalidate cached snapshots and repeat reviews are idempotent', async () => {

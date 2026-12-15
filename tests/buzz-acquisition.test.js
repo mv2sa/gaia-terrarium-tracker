@@ -44,8 +44,8 @@ test('uses uncached independent hub challenges and retains only verified scope i
   const a = await read(), b = await read();
   expect(a).toEqual({ status: 'ok', at, partial: false, endpoint: expect.stringMatching(/^[a-f0-9]{64}$/),
     hub: expect.stringMatching(/^[a-f0-9]{64}$/), probes: [
-      { terrarium: 'new-home', label: 'Canopy', identity: seed.assignment_identity, sampledAt: at, sequence: 7 },
-      { terrarium: 'new-home', label: 'Soil', identity: second.assignment_identity, sampledAt: null, sequence: 7 }
+      { terrarium: 'new-home', label: 'Canopy', identity: seed.assignment_identity, authorityIdentity: seed.assignment_identity, sampledAt: at, sequence: 7 },
+      { terrarium: 'new-home', label: 'Soil', identity: second.assignment_identity, authorityIdentity: second.assignment_identity, sampledAt: null, sequence: 7 }
     ] });
   expect(b).toEqual(a);
   const [[first, options], [next]] = getJson.mock.calls;

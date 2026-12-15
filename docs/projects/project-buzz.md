@@ -2,9 +2,9 @@
 project: "Buzz"
 description: "Keeper review and optional browser notifications for recurring monitoring incidents."
 status: active
-current: "First release implements server-side hub and probe checks, shared incident review and mutes, and opt-in browser notifications."
-next: "Qualify notifications on physical browsers and compare the initial persistence windows with field evidence before adding signals."
-updated: "2026-12-07"
+current: "Track 3 adds server sensor-history delivery stall and fixed camera frame monitoring with timestamp provenance and KA-04 projection."
+next: "Qualify physical browsers, Pi outbox/heater cadences, and camera photoperiod windows against field evidence."
+updated: "2026-12-14"
 availability: "optional"
 availability_note: "Default-off experiment for signed-in Keepers and Owners. An Owner starts monitoring and each browser opts into notifications."
 ---
@@ -49,7 +49,7 @@ already supplies deterministic climate drift and rapid-change evidence to Report
 | Qualify signal inputs | Implemented with synthetic fixtures | Five-minute checks. Two observed connection failures for a known hub, or more than 30 minutes of missing samples for a previously reporting probe. Require positive, source-specific evidence for recovery. |
 | In-app monitoring and team controls | Implemented | One server evaluator retains episodes without a browser. Signed-in Keepers and Owners share review. An Owner starts or pauses checks and mutes or unmutes one recurring condition for everyone. |
 | Browser notification delivery | Implemented, physical qualification pending | An opted-in running browser checks fresh authority, permission, mute and episode eligibility before display. See the browser and device qualification limits below. |
-| Additional signals | Later design | Qualify history delivery, cameras and climate separately against observable evidence and keeper feedback. |
+| Additional signals | Track 3 implemented (synthetic fixtures) | Server sensor-history outbox delivery stall (>30 min observed lag) and fixed camera missing frames with filename/storage provenance and photoperiod quiet hours; field calibration pending. |
 
 The previews reuse Gaia’s stylesheet, icon font, mark and two committed Arcadia illustrations.
 The desktop captures use a 1280px viewport and phone captures use 390px. Sample times illustrate
@@ -123,3 +123,29 @@ diagnostic status.
 
 At the next live qualification pass, compare the 30-minute `OVERDUE_MS` window with the daily
 12:30–12:45 PM SHT31 heater dry-down cycle and 15-minute `READ_INTERVAL_SECONDS` cadence.
+
+## Track 3: server history delivery and fixed camera monitoring (2026-12-14)
+
+Implements two independent source-health domains on top of Gaia 3.23.0 without modifying
+`package.json` or `lib/authorization.js`:
+
+- **Stalled expected server sensor-history delivery (`history_delivery`)**: activates only when
+  `SENSOR_AUTHORITY_ENABLED=1` and Pi `sender_enabled: true`; compares Pi capture sequences against
+  indexed O(log N) `sensor_events` / `sensor_gap_markers` watermarks matched by
+  `sha256([producer_id, generation_id, fence])` (`authority_identity` added compatibly on Pi while
+  server-authoritative 3.23.0 Pis work immediately without upgrade). Active backfill resets wait;
+  maintenance locks, restores, and restart downtime fail closed; hub outages group open delivery
+  episodes; recovery requires post-opening server ingest across all matched probes.
+- **Missing expected camera frames (`camera`)**: inspects real camera-capable enclosures via strict
+  registry and bounded symlink-rejecting `TIMELAPSE_DIR/YYYY/MM/DD/*.jpg` traversal, keyed by
+  logical `(terrariumId, mode, normalizedPrefix)`. Enforces dual canonical filename and storage
+  `mtime` provenance (15-min max skew, 5-min future quarantine across restarts, DST fall-back
+  disambiguation). Respects configured photoperiods (2h lights-on window, lights-off pauses miss
+  counting while still accepting recovery frames; 24h fallback when unscheduled). Never alerts on
+  camera-less enclosures or infers animal visibility.
+- **Storage, notifications, and KA-04 boundary**: private `buzz-incidents.json` moves to schema v3
+  with atomic v1/v2 read-upgrade and fail-closed rollback compatibility against 3.23.0. Generic
+  browser notification preview copy updates to "A monitoring source needs review. Open Gaia for
+  details." KA-04 projects `buzz_history_delivery_stalled` (1a) and `buzz_camera_frames_missing`
+  (1c) cleanly while suppressing duplicate `camera_stale` / `camera_missing` fallbacks when Buzz
+  covers a camera.

@@ -90,7 +90,7 @@ test('a failed check clears stale diagnostics and allows the next warning', asyn
   f.service.stop();
 });
 
-test('diagnostic reason is ephemeral and never enters the v2 incident ledger across restart', async () => {
+test('diagnostic reason is ephemeral and never enters the v3 incident ledger across restart', async () => {
   const data = buzzFixture();
   const acquire = async () => ({ status: 'unknown', at: at(0), hub: '', probes: [], reason: 'pi_unreachable' });
   const first = fixture({ store: data.store, acquire });
@@ -99,9 +99,9 @@ test('diagnostic reason is ephemeral and never enters the v2 incident ledger acr
     first.service.setMonitoring(true); first.service.start(); await settle();
     expect(first.service.snapshot().coverageReason).toBe('pi_unreachable');
     const persisted = JSON.parse(fs.readFileSync(data.file, 'utf8'));
-    expect(Object.keys(persisted).sort()).toEqual(['checkedAt', 'coverage', 'episodes', 'epoch', 'everStarted',
-      'hub', 'monitoring', 'mutes', 'probes', 'version'].sort());
-    expect(persisted.version).toBe(2);
+    expect(Object.keys(persisted).sort()).toEqual(['cameras', 'checkedAt', 'coverage', 'delivery', 'domains',
+      'episodes', 'epoch', 'everStarted', 'hub', 'monitoring', 'mutes', 'probes', 'version'].sort());
+    expect(persisted.version).toBe(3);
     expect(JSON.stringify(persisted)).not.toContain('coverageReason');
     first.service.stop();
     expect(next.service.snapshot()).not.toHaveProperty('coverageReason');
@@ -667,4 +667,42 @@ test('repairing an unreadable flag never revives the previous monitoring decisio
   f.flag(true);
   f.service.withFlagMutation(true, () => 'verified');
   expect(f.service.snapshot().monitoring).toBe(false);
+});
+
+test('multi-domain diagnostics prioritize unknown over partial and attach sanitized domainReasons without persisting them', async () => {
+  const data = buzzFixture();
+  let observation = {
+    status: 'ok', at: at(0), hub: 'hub', endpoint: 'endpoint',
+    probes: [canopy(0, { sequence: 1 })],
+    senderEnabled: true,
+    delivery: { status: 'maintenance', reason: 'server_delivery_maintenance', assignments: [] },
+    cameras: { status: 'unknown', reason: 'camera_archive_unavailable', timezone: 'Etc/UTC', cameras: [] }
+  };
+  const f = fixture({ store: data.store, acquire: async () => observation });
+  try {
+    f.service.setMonitoring(true); f.service.start(); await settle();
+    const snap = f.service.snapshot();
+    expect(snap.coverage).toBe('partial');
+    expect(snap.domains).toEqual({ sensors: 'available', historyDelivery: 'partial', cameras: 'unknown' });
+    expect(snap.coverageReason).toBe('camera_archive_unavailable');
+    expect(snap.domainReasons).toEqual({
+      historyDelivery: 'server_delivery_maintenance',
+      cameras: 'camera_archive_unavailable'
+    });
+    const persisted = JSON.parse(fs.readFileSync(data.file, 'utf8'));
+    expect(JSON.stringify(persisted)).not.toContain('domainReasons');
+    expect(JSON.stringify(persisted)).not.toContain('camera_archive_unavailable');
+    data.setClock(at(5));
+    observation = {
+      status: 'ok', at: at(5), hub: 'hub', endpoint: 'endpoint',
+      probes: [canopy(5, { sequence: 2 })],
+      senderEnabled: true,
+      delivery: { status: 'unconfigured', assignments: [] },
+      cameras: { status: 'unconfigured', timezone: 'Etc/UTC', cameras: [] }
+    };
+    await f.tick();
+    expect(f.service.snapshot().coverage).toBe('available');
+    expect(f.service.snapshot()).not.toHaveProperty('coverageReason');
+    expect(f.service.snapshot()).not.toHaveProperty('domainReasons');
+  } finally { f.service.stop(); data.close(); }
 });

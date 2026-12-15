@@ -62,7 +62,7 @@ describe('browser notification consent and display', () => {
     await Promise.all([f.alerts.observe(empty), second.alerts.observe(empty)]);
     await Promise.all([f.alerts.observe(active), second.alerts.observe(active)]);
     expect(f.showNotification).toHaveBeenCalledExactlyOnceWith('Gaia · Monitoring incident', {
-      body: 'A sensor source needs review. Open Gaia for details.', tag: 'gaia-buzz-new-episode', data: { id: 'new-episode' }
+      body: 'A monitoring source needs review. Open Gaia for details.', tag: 'gaia-buzz-new-episode', data: { id: 'new-episode' }
     });
     expect(f.fresh).toHaveBeenCalledTimes(1);
     expect(notificationReceipt(f.win, accountId, 'new-episode')).toBe(true);

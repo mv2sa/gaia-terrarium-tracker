@@ -71,6 +71,7 @@ def test_only_current_mapped_acquisition_contributes_sample_time(monkeypatch, tm
     identity = hashlib.sha256(json.dumps(["producer-SENTINEL", "generation-SENTINEL", 3],
                                           separators=(",", ":")).encode()).hexdigest()
     assert first["assignment_identity"] == identity
+    assert first["authority_identity"] == identity
     assert first["latest_sample_timestamp"] is None
     with _database(file) as db:
         _sample(db, "2026-12-01T02:01:00+01:00", source="server")
@@ -117,6 +118,7 @@ def test_server_projection_follows_physical_capture_across_authority_switch(monk
     assert client.put("/api/sensors/map", json={"probes": [moved]}).status_code == 200
     waiting = current()
     assert waiting["channel"] == 3 and waiting["assignment_identity"] != original["assignment_identity"]
+    assert waiting["authority_identity"] == original["authority_identity"]
     assert waiting["latest_sample_sequence"] is None and waiting["latest_sample_timestamp"] is None
     token = sensor_buzz_status.read_pi_map(map_file)[0]["pi_map_binding"]
     with _database(file) as db:

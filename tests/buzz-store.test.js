@@ -22,7 +22,8 @@ function expectError(action, status, code) {
 
 test('starts only on opt-in, rewrites atomically in private auth storage and preserves choices across pause', () => {
   const initial = { monitoring: false, everStarted: false, epoch: null, checkedAt: null,
-    coverage: 'unknown', episodes: [], mutes: [], waiting: [] };
+    coverage: 'unknown', domains: { sensors: 'unknown', historyDelivery: 'unknown', cameras: 'unknown' },
+    episodes: [], mutes: [], waiting: [], waitingCameras: [], assessedCameras: [] };
   expect(f.store.snapshot()).toEqual(initial);
   expect(f.store.setMonitoring(false)).toEqual(initial);
   expect(f.store.interrupt()).toEqual(initial);
@@ -91,23 +92,66 @@ with closing(sqlite3.connect(":memory:")) as db:
   expect(replacement.alertEligible).toBe(true);
 });
 
-test('migrates legacy monitoring, reviews and mutes while requiring fresh capture evidence', () => {
+test('migrates legacy v1 and v2 monitoring, reviews and mutes cleanly into v3', () => {
   const episode = openHub();
   f.store.review(episode, 'Keeper');
   f.store.mute(episode, 'Owner');
-  const legacy = JSON.parse(fs.readFileSync(f.file, 'utf8'));
-  legacy.version = 1;
-  legacy.probes = legacy.probes.map(({ lastSequence, rejectedThrough, ...probe }) => ({ ...probe, boundAt: at(0) }));
-  fs.writeFileSync(f.file, JSON.stringify(legacy));
+  const current = JSON.parse(fs.readFileSync(f.file, 'utf8'));
+  const legacyV1 = {
+    version: 1,
+    monitoring: current.monitoring,
+    everStarted: current.everStarted,
+    epoch: current.epoch,
+    coverage: current.coverage,
+    checkedAt: current.checkedAt,
+    hub: current.hub,
+    probes: current.probes.map(({ terrarium, label, identity, rule, sampledAt, observedSince, firstMissAt }) =>
+      ({ terrarium, label, identity, rule, sampledAt, observedSince, firstMissAt, boundAt: at(0) })),
+    episodes: current.episodes,
+    mutes: current.mutes
+  };
+  fs.writeFileSync(f.file, JSON.stringify(legacyV1));
   fs.unlinkSync(f.control);
   const migrated = f.openStore().snapshot();
   expect(migrated).toMatchObject({ monitoring: true, everStarted: true, coverage: 'unknown',
+    domains: { sensors: 'unknown', historyDelivery: 'unknown', cameras: 'unknown' },
     episodes: [{ id: episode.id, reviewedBy: 'Keeper' }], mutes: [{ rule: episode.rule }] });
-  expect(migrated.epoch).not.toBe(legacy.epoch);
+  expect(migrated.epoch).not.toBe(legacyV1.epoch);
   const durable = JSON.parse(fs.readFileSync(f.file, 'utf8'));
-  expect(durable).toMatchObject({ version: 2, probes: [{ sampledAt: null, lastSequence: 0, rejectedThrough: 0 }] });
+  expect(durable).toMatchObject({ version: 3, delivery: null, cameras: [],
+    probes: [{ sampledAt: null, lastSequence: 0, rejectedThrough: 0, authorityIdentity: null, lastDeliveredSeq: null }] });
   expect(fs.readFileSync(f.control, 'utf8')).toBe('true');
   expect(f.openStore().snapshot()).toEqual(migrated);
+
+  // An established v2 ledger upgrades to v3 preserving reviews/mutes, and without control file reconciles to paused.
+  const legacyV2 = {
+    version: 2,
+    monitoring: true,
+    everStarted: true,
+    epoch: current.epoch,
+    coverage: current.coverage,
+    checkedAt: current.checkedAt,
+    hub: current.hub,
+    probes: current.probes.map(({ terrarium, label, identity, rule, sampledAt, observedSince, firstMissAt, lastSequence, rejectedThrough }) =>
+      ({ terrarium, label, identity, rule, sampledAt, observedSince, firstMissAt, lastSequence, rejectedThrough })),
+    episodes: current.episodes,
+    mutes: current.mutes
+  };
+  fs.writeFileSync(f.file, JSON.stringify(legacyV2));
+  fs.unlinkSync(f.control);
+  const fromV2NoControl = f.openStore().snapshot();
+  expect(fromV2NoControl).toMatchObject({ monitoring: false, everStarted: true,
+    episodes: [{ id: episode.id, reviewedBy: 'Keeper' }], mutes: [{ rule: episode.rule }] });
+  expect(fs.readFileSync(f.control, 'utf8')).toBe('false');
+  expect(JSON.parse(fs.readFileSync(f.file, 'utf8')).version).toBe(3);
+
+  // An established v2 ledger WITH control='true' upgrades cleanly to v3 while keeping monitoring active.
+  fs.writeFileSync(f.file, JSON.stringify(legacyV2));
+  fs.writeFileSync(f.control, 'true');
+  const fromV2Active = f.openStore().snapshot();
+  expect(fromV2Active).toMatchObject({ monitoring: true, everStarted: true, coverage: 'unknown',
+    episodes: [{ id: episode.id, reviewedBy: 'Keeper' }], mutes: [{ rule: episode.rule }] });
+  expect(JSON.parse(fs.readFileSync(f.file, 'utf8')).version).toBe(3);
 });
 
 test('an interrupted first start or loss of its decision is reconciled to a durable pause', () => {
