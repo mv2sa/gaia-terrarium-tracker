@@ -74,6 +74,8 @@ function releaseAttempt(ctx, attempt, { keepProgress = false } = {}) {
   const doc = ctx.deps.document;
   doc.getElementById('reports-progress').hidden = !keepProgress;
   doc.getElementById('reports-error').hidden = true;
+  const errRow = doc.getElementById('reports-error-troubleshoot');
+  if (errRow) errRow.hidden = true;
   return true;
 }
 

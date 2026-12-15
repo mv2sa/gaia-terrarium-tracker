@@ -48,6 +48,12 @@ export function showReportFailure(node, failure) {
     node.append(code);
   }
   node.hidden = false;
+  const row = node.ownerDocument?.getElementById?.('reports-error-troubleshoot');
+  const btn = node.ownerDocument?.getElementById?.('btn-reports-error-troubleshoot');
+  if (row && btn) {
+    btn.dataset.triggerCode = failure.supportCode || '';
+    row.hidden = false;
+  }
 }
 
 export function latestFailureMessage(error) {

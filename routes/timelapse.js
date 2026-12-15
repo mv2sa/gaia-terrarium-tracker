@@ -40,6 +40,26 @@ function encodeFfmpegVideo({ totalVideoFrames, expectedFrames = totalVideoFrames
   return encodeTimelapseVideo({ ...options, expectedFrames });
 }
 
+const TIMELAPSE_SAFE_ERROR_CODES = new Set([
+  'TIMELAPSE_FRAMES_UNAVAILABLE',
+  'TIMELAPSE_NO_MATCHING_FRAMES',
+  'TIMELAPSE_RANGE_INVALID',
+  'TIMELAPSE_ENCODE_VERIFICATION',
+  'TIMELAPSE_QUALITY_BUSY',
+  'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE',
+  'TIMELAPSE_STAGING_LIMIT',
+  'TIMELAPSE_STAGING_SPACE',
+  'TIMELAPSE_STAGING_ISOLATION',
+  'TIMELAPSE_CLEANUP_PENDING',
+  'CAMERA_PREFIX_REQUIRED'
+]);
+
+function safeTimelapseErrorCode(err) {
+  if (err?.storage?.reason === 'cleanup_pending') return 'TIMELAPSE_CLEANUP_PENDING';
+  if (typeof err?.code === 'string' && TIMELAPSE_SAFE_ERROR_CODES.has(err.code)) return err.code;
+  return 'TIMELAPSE_RENDER_FAILED';
+}
+
 function formatTimelapseRenderError(err) {
   const storageMessage = formatStorageFailure(err.storage);
   if (storageMessage) return storageMessage;
@@ -137,6 +157,7 @@ async function cleanupRenderExecution({
     pendingScratchCleanup.set(terrariumId, cleanupScratch);
     renderState.status = 'error';
     renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
+    renderState.errorCode = 'TIMELAPSE_CLEANUP_PENDING';
     renderState.error = formatStorageFailure(renderState.storage);
   }
   if (cleanupFrames) {
@@ -145,6 +166,7 @@ async function cleanupRenderExecution({
       logger.error('Timelapse staging cleanup failed.');
       renderState.status = 'error';
       renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
+      renderState.errorCode = 'TIMELAPSE_CLEANUP_PENDING';
       renderState.error = 'Timelapse staging cleanup failed; its space remains reserved. Free space and retry cleanup before another render.';
       renderState.stabilization = null;
       renderState.stabilizationVideoIdentity = null;
@@ -183,6 +205,8 @@ function finalizeRenderSuccess({
   renderState.phase = null;
   renderState.pct = 100;
   renderState.action = 'Timelapse generation complete.';
+  renderState.error = null;
+  renderState.errorCode = null;
   renderState.videoUrl = videoUrl;
   renderState.outputPath = outputPath;
   renderState.posterUrl = posterUrl;
@@ -213,6 +237,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.startTime = null;
     renderState.action = 'Generation cancelled.';
     renderState.error = null;
+    renderState.errorCode = null;
     renderState.storage = null;
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
@@ -223,6 +248,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.phase = null;
     renderState.pct = 0;
     renderState.startTime = null;
+    renderState.errorCode = safeTimelapseErrorCode(err);
     renderState.error = formatTimelapseRenderError(err);
     renderState.storage = sanitizeStorageDiagnostic(err.storage);
     renderState.stabilization = null;
@@ -652,6 +678,7 @@ function createTimelapseRouter(deps) {
     renderState.status = 'rendering';
     renderState.phase = 'preparing';
     renderState.error = null;
+    renderState.errorCode = null;
     renderState.quality = null;
     renderState.downscaleHd = shouldDownscaleHd;
     renderState.darkEnabled = options.darkEnabled !== undefined ? options.darkEnabled : true;
@@ -841,6 +868,7 @@ function createTimelapseRouter(deps) {
     renderState.startTime = null;
     renderState.action = 'Generation cancelled.';
     renderState.error = null;
+    renderState.errorCode = null;
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
     clearCoverage(renderState);

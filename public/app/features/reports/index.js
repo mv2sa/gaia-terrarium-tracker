@@ -76,6 +76,8 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   if (!view.saveUncertain) {
     node(ctx, 'reports-error').hidden = true;
     node(ctx, 'reports-error').textContent = '';
+    const errRow = node(ctx, 'reports-error-troubleshoot');
+    if (errRow) errRow.hidden = true;
   }
   updateReportControls(ctx);
   if (reason !== 'controls') node(ctx, 'reports-snapshot-status').hidden = true;
@@ -200,6 +202,22 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   }, options);
   node(ctx, 'btn-download-report').addEventListener('click', () => downloadReport(ctx), options);
   node(ctx, 'btn-reload-report').addEventListener('click', () => loadLatestReport(ctx, { manualReload: true }), options);
+  node(ctx, 'btn-reports-error-troubleshoot')?.addEventListener('click', event => {
+    void ctx.actions?.openDiagnosticTroubleshooter?.({
+      subsystem: 'reports',
+      terrariumId: view.scopeId || ctx.state.activeTerrarium || null,
+      triggerCode: event.currentTarget?.dataset?.triggerCode || null,
+      sourceLabel: 'Data Report failure'
+    });
+  }, options);
+  node(ctx, 'btn-reports-weekly-troubleshoot')?.addEventListener('click', event => {
+    void ctx.actions?.openDiagnosticTroubleshooter?.({
+      subsystem: 'reports',
+      terrariumId: view.scopeId || ctx.state.activeTerrarium || null,
+      triggerCode: event.currentTarget?.dataset?.triggerCode || 'REPORT_WEEKLY_FAILED',
+      sourceLabel: 'Weekly report failure'
+    });
+  }, options);
   const foreground = () => {
     if (ctx.deps.document.visibilityState === 'hidden' || view.ports.getActiveTabId() !== 'tab-reports') return;
     if (view.workspace !== workspaceKey(ctx)) { invalidateReports(ctx, { reason: 'workspace' }); return; }

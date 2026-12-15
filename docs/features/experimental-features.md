@@ -124,8 +124,10 @@ including after provider key deletion. For optional AI fleet briefings
 ([fleet review](keeper-ai-fleet-review.md#optional-ai-fleet-briefing-ka-04-pr-4b)), `keeper_ai`
 also acts as a narrow fail-closed server-side admission gate; an already-dispatched authorized
 briefing may settle and already-displayed briefings and cached evidence remain readable, while new
-sends and uncached evidence fetches are blocked. Saved manual care text and accepted research
-attribution remain readable while Off or after key deletion.
+sends and uncached evidence fetches are blocked. The same fail-closed `keeper_ai` server gate
+applies to optional [grounded troubleshooter](keeper-ai-troubleshooter.md) AI guidance, while
+deterministic fact collection and curated runbooks remain available when `keeper_ai` is Off.
+Saved manual care text and accepted research attribution remain readable while Off or after key deletion.
 
 ## Verification
 

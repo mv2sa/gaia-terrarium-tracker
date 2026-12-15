@@ -79,7 +79,11 @@ test.beforeAll(async () => { await ensureStyleGuideFontsCached(); });
 // examples) brings the same prepared measurement to 42,482 / 62,254 / 47,894px at desktop/mobile/tablet
 // widths. Desktop and mobile fit within 42,600px and 67,300px; tablet exceeds 47,600px by 294px.
 // ceil(47,894 * 1.10 / 100) * 100 = 52,700px restores ~10% finite headroom for tablet.
-const captureBounds = { desktop: 42_600, mobile: 67_300, tablet: 52_700 };
+// Adding the KA-05 System troubleshooter showcase (deterministic subsystem strip, symptom card, and
+// optional Keeper AI prioritized step example) brings desktop to 42,789px (exceeding 42,600px by
+// 189px) while mobile (62,663px) and tablet (48,249px) fit within 67,300px and 52,700px.
+// ceil(42,789 * 1.10 / 100) * 100 = 47,100px restores ~10% finite headroom for desktop.
+const captureBounds = { desktop: 47_100, mobile: 67_300, tablet: 52_700 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

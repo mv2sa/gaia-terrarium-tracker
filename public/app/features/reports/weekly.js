@@ -171,6 +171,8 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     weeks.replaceChildren();
     weeks.disabled = true;
     failure.hidden = true;
+    const failRow = doc.getElementById('reports-weekly-failure-troubleshoot');
+    if (failRow) failRow.hidden = true;
   }
   function reset() {
     stopPolling();
@@ -210,6 +212,8 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
         observeRunning(history, scopeId);
         failure.textContent = history.failed_week ? `The weekly report scheduled for ${history.failed_week} could not be completed.` : '';
         failure.hidden = !history.failed_week;
+        const failRow = doc.getElementById('reports-weekly-failure-troubleshoot');
+        if (failRow) failRow.hidden = !history.failed_week;
         const seenWeeks = new Set();
         for (const rev of history.revisions) {
           if (!fullWeek(rev.startDate, rev.endDate) || !rev.id || !Number.isFinite(Date.parse(rev.saved_at))) throw new Error();

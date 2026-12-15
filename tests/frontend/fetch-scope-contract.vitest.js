@@ -115,6 +115,16 @@ describe('terrarium-scoped window.fetch contract', () => {
     }
   });
 
+  it('keeps every troubleshooter operation installation-wide with a selected enclosure', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+    for (const action of ['inspect', 'prepare', 'explain', 'evidence', 'close']) {
+      const url = `/api/keeper-ai/troubleshooter/${action}`;
+      await window.fetch(url, options);
+      expect(fetchMock).toHaveBeenLastCalledWith(url, options);
+    }
+  });
+
   it('does not scope demo API URLs', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 
