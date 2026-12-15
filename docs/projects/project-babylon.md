@@ -109,6 +109,11 @@ record the end of a running trigger when an override replaces it. Report failed 
 deferred stop reasons, retain overdue overrides as unverified, and keep keyboard focus as override
 controls change.
 
+The next review follow-up retains potentially applied overrides through cancellation until fresh
+readback, so an earlier physical shutoff still blocks resume. Pending monitoring no longer claims
+verification. Repeated reconciliation failures coalesce across partial meter successes; failed
+audit appends remain retryable and rotated-out cursors stop pagination.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule

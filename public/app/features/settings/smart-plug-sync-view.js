@@ -286,8 +286,10 @@ function renderBinding(element, model, binding, name, suffix = '') {
   }
   if (binding.override && (key === 'synced' || key === 'pending')) {
     const ovAction = binding.override.output ? 'On' : 'Off';
-    detail = binding.override.overdue ? 'Override deadline passed. Saved settings are not yet verified.'
-      : `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
+    detail = binding.override.state === 'cancelling' ? 'Override cancellation pending plug readback.'
+      : binding.override.overdue ? 'Override deadline passed. Saved settings are not yet verified.'
+        : binding.override.state === 'active' && key !== 'synced' ? 'Override state unverified. Check plug status.'
+          : `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
   }
   element.dataset.state = binding.override && key === 'synced'
     ? 'override'

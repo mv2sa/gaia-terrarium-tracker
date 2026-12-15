@@ -85,7 +85,7 @@ export function overrideConfirmCopy({ plugLabel, targetLabel, target, hardwareTy
 function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale) {
   const ov = binding.override;
   const wrap = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-active' });
-  wrap.dataset.state = ov.state === 'active' && !ov.overdue && !stale ? 'active' : 'pending';
+  wrap.dataset.state = ov.state === 'active' && binding.status === 'synced' && !ov.overdue && !stale ? 'active' : 'pending';
 
   const head = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-head' });
   const badge = Object.assign(doc.createElement('strong'), {
@@ -102,7 +102,9 @@ function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, sta
   const meta = Object.assign(doc.createElement('p'), {
     className: 'smart-plug-override-meta',
     textContent: stale ? 'Override state unverified. Refresh plug status before relying on the countdown.'
-      : ov.overdue ? 'Waiting for the plug to verify that saved settings have resumed.' : ov.state === 'pending'
+      : ov.state === 'cancelling' ? 'Cancellation requested. Checking the plug before resuming the saved settings.'
+        : ov.overdue ? 'Waiting for the plug to verify that saved settings have resumed.'
+          : ov.state === 'active' && binding.status !== 'synced' ? 'Override state unverified. Check plug status.' : ov.state === 'pending'
       ? 'Applying temporary override on the plug…'
       : ov.hardwareTimerExpected
         ? ov.output
@@ -261,7 +263,7 @@ export function renderOverridePanel(container, {
 
   if (binding.override) {
     const { id, output, state, expiresAtMs, hardwareTimerExpected, overdue } = binding.override;
-    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, overdue, targetLabel, timezone, stale]);
+    const key = JSON.stringify([binding.id, binding.status, id, output, state, expiresAtMs, hardwareTimerExpected, overdue, targetLabel, timezone, stale]);
     let active = container.firstElementChild;
     if (active?.dataset.overrideKey !== key) {
       active = buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale);
@@ -269,7 +271,7 @@ export function renderOverridePanel(container, {
       container.replaceChildren(active);
       if (hadFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });
     }
-    active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale)));
+    active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale || state === 'cancelling')));
     return;
   }
 

@@ -129,13 +129,16 @@ the initiating Owner session is still active and outside Demo Mode.
   triggers with `inhibitedReason: "manual-override"`) > Phase 2 triggers > saved schedule/steady state.
   An override that interrupts a running trigger records when its verified readback ended the run.
   An applied ON override also observes the configured cooldown for mister, fogger, and pump cards.
-  On cancel, the original deadline bounds recovery because an unreachable plug may finish its timer.
+  Cancel and edits to saved settings keep a potentially applied override in a cancelling state
+  until the worker checks the relay and timer. The original deadline bounds the cooldown because an
+  unreachable plug may finish its timer. A never-dispatched override can be removed immediately.
   Expired-before-apply overrides are never replayed. A relay change during an override can leave the
   link in **Needs attention**. A physical shutoff observed during readback takes precedence over a
   concurrent settings save or cancel request. Gaia pauses its relay writes until verified disarm.
   Any saved on-device schedule can still run. Stop sync and verify disarm before changing the linked
   card's load type, even if its timing and rules are unchanged. Stale or unverified status takes
-  precedence over countdown confirmation. After the deadline, an unsettled override stays visible
+  precedence over countdown confirmation, including a pending binding after a failed monitoring
+  request. After the deadline, an unsettled override stays visible
   until the worker verifies the next state. Keyboard focus moves between Start and Cancel as the
   override controls change, returning to the disclosure summary when the override ends.
 - **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
@@ -144,7 +147,9 @@ the initiating Owner session is still active and outside Demo Mode.
   non-blocking lock, fail-safe `ENOSPC` handling (never blocking **Stop sync** or **Cancel
   override**), and 15-minute coalescing (`repeatCount`) for repeated plug faults. Registration,
   manual probes, and worker readbacks share fault and recovery tracking, including device RPC
-  failures and deferred stops. **Load older events** remains focused while its page loads.
+  failures and deferred stops. A successful meter sample does not clear a reconciliation fault;
+  a successful reconciliation does. A failed append can be retried on the next event. **Load older
+  events** remains focused while its page loads and stops paging if rotation removed its cursor.
   Before recording any event, the audit log redacts known credentials from user-supplied labels
   and details. Reads also redact currently known credentials from older records. Allowlisted
   serialization excludes device IDs and Digest internals and redacts private network addresses.

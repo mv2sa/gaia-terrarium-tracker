@@ -117,6 +117,7 @@ describe('Smart Plug Sync operational audit and fault log', () => {
     const byTs = log.query({ limit: 10, before: page1.events[0].ts });
     expect(byTs.events.every(e => Date.parse(e.ts) < Date.parse(page1.events[0].ts))).toBe(true);
     expect(log.query({ before: '2000-01-01T00:00:00Z' }).events).toEqual([]);
+    expect(log.query({ before: 'rotated-out-event-id' })).toMatchObject({ events: [], hasMore: false, nextCursor: null });
 
     const faultsOnly = log.query({ faultsOnly: '1', severity: 'error', category: 'fault', plugId: 'plug-1', terrariumId: 'moss' });
     expect(faultsOnly.events.every(e => e.severity === 'error' && e.plugId === 'plug-1' && e.terrariumId === 'moss')).toBe(true);
@@ -168,6 +169,20 @@ describe('Smart Plug Sync operational audit and fault log', () => {
     expect(recovered.written).toBe(true);
     expect(recovered.record.details.repeatCount).toBe(1);
     log.clearCoalesce('fault:p1');
+  });
+
+  test('immediately retries a fault whose first append failed', () => {
+    let now = Date.parse('2026-12-14T12:00:00Z');
+    const writeFileSync = jest.fn(fs.writeFileSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    });
+    const log = createSmartPlugAuditLog({ fs: { ...fs, writeFileSync }, path, notesDir: dir, nowMs: () => now, logger: null });
+    const fault = { severity: 'warn', category: 'fault', event: 'plug_unreachable', outcome: 'failed', plugId: 'p1' };
+    const options = { coalesceKey: 'fault:p1' };
+    expect(log.record(fault, options)).toMatchObject({ written: false, error: true });
+    now += 5000;
+    expect(log.record(fault, options).written).toBe(true);
+    expect(log.query().events).toHaveLength(1);
   });
 
   test('exports sanitized diagnostics anonymizing plug names, enclosures, actors, and sensor labels', () => {

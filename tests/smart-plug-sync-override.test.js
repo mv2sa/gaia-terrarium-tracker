@@ -290,7 +290,9 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
     }
   });
 
-  test.each(['mister', 'pump'])('covers override guards, interruption, %s cooldown, and fault logging', async waterType => {
+  test.each([
+    ['mister', 'save in flight'], ['pump', 'cancel before readback'], ['mister', 'save before readback']
+  ])('covers override guards, %s cooldown and interruption with %s', async (waterType, interruption) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sps-ov-edges-'));
     try {
       let now = NOW;
@@ -507,7 +509,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       await expect(svc.cancelOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, overrideId: 'missing' }, issuer))
         .rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_NOT_FOUND' });
 
-      await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
+      const activeRequest = await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
       await svc.runOnce();
       expect((await svc.snapshot()).bindings[0].triggerState.inhibitedReason).toBe('manual-override');
 
@@ -518,15 +520,19 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       }));
       failReadback = false;
 
-      // A settings save clears the old override while its physical shutoff readback is in flight.
+      // The physical stop must win whether the save or cancel lands before or during readback.
       const trippingBaseline = structuredClone(baseline);
       trippingBaseline.hardware[0].triggers[0].threshold = 80;
-      beforeSwitchRead = async () => {
-        beforeSwitchRead = undefined;
-        await svc.mutateBaseline({ terrariumId: 't1', baseline: trippingBaseline, owner: true }, async () => {
-          baseline.hardware[0].triggers[0].threshold = 80;
-        });
-      };
+      const save = () => svc.mutateBaseline({ terrariumId: 't1', baseline: trippingBaseline, owner: true }, async () => {
+        baseline.hardware[0].triggers[0].threshold = 80;
+      });
+      if (interruption === 'save in flight') {
+        beforeSwitchRead = async () => { beforeSwitchRead = undefined; await save(); };
+      } else if (interruption === 'save before readback') {
+        await save();
+      } else {
+        await svc.cancelOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, overrideId: activeRequest.bindings[0].override.id }, issuer);
+      }
       swState = { id: 0, output: false, apower: 0, source: 'button', errors: [] };
       await svc.runOnce();
       const interrupted = (await svc.snapshot()).bindings[0];
@@ -646,8 +652,16 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       expect((await steadySvc.readAuditLog()).events).toContainEqual(expect.objectContaining({
         event: 'plug_unreachable', plugId: p2, reason: 'response'
       }));
+      await steadySvc.probePlug({ plugId: p2 }, issuer);
+      await steadySvc.runOnce();
+      expect((await steadySvc.snapshot()).plugs.find(plug => plug.id === p2).health).toMatchObject({ consecutiveFailures: 2 });
+      const stillFailing = (await steadySvc.readAuditLog({ plugId: p2, category: 'fault' })).events;
+      expect(stillFailing.map(event => event.event)).toEqual(['plug_unreachable']);
       failReadback = false;
       await steadySvc.runOnce();
+      expect((await steadySvc.readAuditLog({ plugId: p2, category: 'fault' })).events[0]).toMatchObject({
+        event: 'plug_recovered', details: { consecutiveFailures: 2 }
+      });
       await steadySvc.startOverride(tPaths, { target: `hardware:${steadyCardId}`, bindingId: b2, output: false, durationSec: 120 }, issuer);
       // Permanent steady switch clears pending/active override cleanly
       await steadySvc.setSteadyOutput(tPaths, { target: `hardware:${steadyCardId}`, bindingId: b2, output: false }, issuer);

@@ -128,6 +128,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     const calls = [];
     let nearEdgeOnce = true;
     let statusUnavailable = false;
+    let bindingStatus = 'synced';
     const auditPayload = {
       events: [{
         v: 1, id: 'ev-1', ts: '2026-12-14T14:00:00.000Z', severity: 'critical',
@@ -143,7 +144,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     const makeSnapshot = () => ({
       available: true, timezone, plugs: [plug],
       bindings: [{
-        id: 'b-1', terrariumId: enclosure, target: 'ventilation', plugId: plug.id, status: 'synced', output: true,
+        id: 'b-1', terrariumId: enclosure, target: 'ventilation', plugId: plug.id, status: bindingStatus,
         ...(activeOverride ? { override: activeOverride } : {})
       }]
     });
@@ -188,7 +189,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
               };
               return response(makeSnapshot());
             }
-            activeOverride = null;
+            activeOverride.state = 'cancelling';
             return response(makeSnapshot());
           }
           if (url === root) return statusUnavailable ? response({}, 503) : response(makeSnapshot());
@@ -268,12 +269,21 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     statusUnavailable = false;
     retry.click();
     await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status]').dataset.state).toBe('override'));
+    bindingStatus = 'pending';
+    retry.click();
+    await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status-detail]').textContent).toContain('Override state unverified'));
+    expect(fanPanel.querySelector('.smart-plug-override-meta').textContent).toContain('Override state unverified');
     activeOverride.overdue = true;
     retry.click();
     await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status-detail]').textContent).toContain('deadline passed'));
     expect(fanPanel.querySelector('.smart-plug-override-meta').textContent).toContain('Waiting for the plug to verify');
     fanPanel.querySelector('[data-plug-override-cancel]').focus();
     fanPanel.querySelector('[data-plug-override-cancel]').click();
+    await vi.waitFor(() => expect(fanPanel.querySelector('.smart-plug-override-meta').textContent).toContain('Cancellation requested'));
+    expect(fanPanel.querySelector('[data-plug-override-cancel]').getAttribute('aria-disabled')).toBe('true');
+    activeOverride = null;
+    bindingStatus = 'synced';
+    retry.click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).toBeNull());
     expect(document.activeElement).toBe(fanPanel.querySelector('[data-plug-override-disclosure] summary'));
 
