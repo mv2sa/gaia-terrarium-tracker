@@ -67,5 +67,3 @@ _To accept this approach, apply `human:tradeoff-approved` (clears `human:tradeof
   `scripts/check-local-ci-parity.js`, `scripts/local-ci/public-pr-workflow-guard.js`, or
   `.github/local-merge-policy.json`, and automatically flags `human:tradeoff-review` for direct
   owner review.
-
-<!-- live verification probe -->

@@ -641,3 +641,5 @@ docker logs terrarium-monitor --tail 200
 npm run deploy:app
 docker compose down
 ```
+
+<!-- harmless live /review verification note -->
