@@ -8,7 +8,7 @@ on:
       pr-number:
         description: Pull request number to refresh
         required: true
-        type: number
+        type: string
       invalidate-approval:
         description: Revoke existing review:approved before a re-review
         required: false
@@ -29,8 +29,8 @@ jobs:
   intake:
     uses: mv2sa/.github/.github/workflows/pr-intake.yml@ab0582ae0791d8317fd889be0725894003382e4c
     with:
-      pr-number: ${{ github.event.pull_request.number || inputs.pr-number }}
-      invalidate-approval: ${{ inputs.invalidate-approval == true }}
+      pr-number: ${{ fromJSON(format('{0}', github.event.pull_request.number || inputs.pr-number)) }}
+      invalidate-approval: ${{ inputs.invalidate-approval == true || inputs.invalidate-approval == 'true' }}
       allowed-media-prefixes: "docs/assets/product/,public/demo/arcadia/,tests/visual/,tests/arcadia-browser/,tests/evergreen-browser/,tests/smoke/,vision/fixtures/,vision/tests/fixtures/"
     permissions:
       contents: read
