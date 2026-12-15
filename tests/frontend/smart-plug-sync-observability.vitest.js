@@ -129,6 +129,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     let nearEdgeOnce = true;
     let statusUnavailable = false;
     let bindingStatus = 'synced';
+    let linked = true;
     const auditPayload = {
       events: [{
         v: 1, id: 'ev-1', ts: '2026-12-14T14:00:00.000Z', severity: 'critical',
@@ -143,10 +144,10 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     };
     const makeSnapshot = () => ({
       available: true, timezone, plugs: [plug],
-      bindings: [{
+      bindings: linked ? [{
         id: 'b-1', terrariumId: enclosure, target: 'ventilation', plugId: plug.id, status: bindingStatus,
         ...(activeOverride ? { override: activeOverride } : {})
-      }]
+      }] : []
     });
 
     const auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
@@ -295,6 +296,21 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     customInp.value = '5';
     document.querySelector('#smart-plug-fan-section [data-plug-override-start]').click();
     expect(document.querySelector('#smart-plug-fan-section [data-plug-override-error]').textContent).toContain('between 10 and 3600');
+
+    // Unlinking and relinking must restore the same meter sample even when its visual key is identical.
+    const meter = fanPanel.querySelector('[data-plug-telemetry]');
+    const frozenClock = vi.spyOn(Date, 'now').mockReturnValue(plug.telemetry.sampledAtMs + 35000);
+    try {
+      syncSmartPlugSync(ctx);
+      expect(meter.textContent).toContain('14.2 W');
+      linked = false;
+      retry.click();
+      await vi.waitFor(() => expect(meter.hidden).toBe(true));
+      linked = true;
+      retry.click();
+      await vi.waitFor(() => expect(meter.textContent).toContain('14.2 W'));
+      expect(meter.hidden).toBe(false);
+    } finally { frozenClock.mockRestore(); }
   });
 
   it('covers audit pagination, category/plug filters, refresh, empty/error states, and Needs attention deep link', async () => {

@@ -659,8 +659,7 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
         errorText: model.overrideErrors?.get(targetKey) || ''
       });
     } else {
-      telemetryEl.hidden = true;
-      telemetryEl.replaceChildren();
+      renderPlugTelemetryBlock(telemetryEl, null);
       overrideEl.hidden = true;
       overrideEl.replaceChildren();
     }
