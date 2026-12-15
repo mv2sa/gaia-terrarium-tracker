@@ -203,19 +203,48 @@ describe('Buzz Track 3: fixed camera frame provenance and photoperiod monitoring
     expect(skewed.snap.domains.cameras).toBe('partial');
     expect(skewed.snap.episodes[0].recoveredAt).toBeNull();
 
-    // Future-dated frame (+60m) is quarantined across restart; catching up cannot recover it.
-    writeFrame(timelapseDir, '2026-07-05', 'fern_20260705131500.jpg', t0 + 195 * 60000);
+    // Future-dated frame (+1 day) is quarantined by identity across restart; catching up cannot recover it.
+    const dayAheadAt = t0 + 24 * 60 * 60000 + 135 * 60000;
+    const futureFile = writeFrame(timelapseDir, '2026-07-06', 'fern_20260706121500.jpg', dayAheadAt);
     const futureRes = await step(135);
     expect(futureRes.diag.cameras).toBe('camera_timestamp_future');
     const reopened = f.openStore();
-    const caughtUp = await step(200, reopened);
+
+    // Deleting the offending future file and repairing the camera clock immediately allows a
+    // verified frame earlier than tomorrow's quarantined stamp to recover the episode!
+    fs.unlinkSync(futureFile);
+    writeFrame(timelapseDir, '2026-07-05', 'fern_20260705122500.jpg', t0 + 145 * 60000);
+    const recoveredAfterRepair = await step(145, reopened);
+    expect(recoveredAfterRepair.snap.domains.cameras).toBe('available');
+    expect(recoveredAfterRepair.snap.episodes[0].recoveredAt).toBe(t0 + 145 * 60000);
+
+    // Re-open a new episode and verify the exact same quarantined future frame STILL cannot recover
+    // even once Gaia's clock catches up to that future instant!
+    const t2 = dayAheadAt;
+    clock = t2 - 130 * 60000;
+    f.setClock(clock);
+    const reopened2 = f.openStore();
+    // Establish a baseline near dayAheadAt, then let it go missing > 2h.
+    writeFrame(timelapseDir, '2026-07-06', 'fern_20260706100500.jpg', t2 - 130 * 60000);
+    const stepFrom = async (baseMs, minutes, store) => {
+      clock = baseMs + minutes * 60000;
+      f.setClock(clock);
+      let diag = null;
+      const snap = store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+      return { snap, diag };
+    };
+    for (let m = 0; m <= 125; m += 5) await stepFrom(t2 - 130 * 60000, m, reopened2);
+    expect(reopened2.snapshot().episodes[0].recoveredAt).toBeNull();
+    // Re-introduce the exact quarantined frame now that clock >= dayAheadAt -> still rejected!
+    writeFrame(timelapseDir, '2026-07-06', 'fern_20260706121500.jpg', dayAheadAt);
+    const caughtUp = await stepFrom(t2 - 130 * 60000, 130, reopened2);
     expect(caughtUp.diag.cameras).toBe('camera_timestamp_unverified');
     expect(caughtUp.snap.episodes[0].recoveredAt).toBeNull();
 
     // Only a genuinely later verified frame recovers the episode.
-    writeFrame(timelapseDir, '2026-07-05', 'fern_20260705132500.jpg', t0 + 205 * 60000);
-    const healed = await step(205, reopened);
-    expect(healed.snap.episodes[0].recoveredAt).toBe(t0 + 205 * 60000);
+    writeFrame(timelapseDir, '2026-07-06', 'fern_20260706122000.jpg', dayAheadAt + 5 * 60000);
+    const healed = await stepFrom(t2 - 130 * 60000, 135, reopened2);
+    expect(healed.snap.episodes[0].recoveredAt).toBe(dayAheadAt + 5 * 60000);
   });
 
   test('unscheduled enclosure uses 24h fallback, pre-stale archives wait, and config/prefix changes retire cleanly', async () => {
@@ -472,5 +501,190 @@ describe('Buzz Track 3: fixed camera frame provenance and photoperiod monitoring
     const opened = reopened.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) });
     expect(opened.episodes).toHaveLength(1);
     expect(opened.episodes[0]).toMatchObject({ kind: 'camera', openedAt: t0 + 310 * 60000 });
+  });
+
+  test('DST fall-back selects newer 01:50 PST frame over older 01:55 PDT frame and handles overwritten identical wall times', async () => {
+    // 2026-11-01 America/Los_Angeles fall-back: 01:55 PDT = 08:55Z, 01:50 PST = 09:50Z.
+    const pdt0155 = Date.parse('2026-11-01T08:55:00.000Z');
+    const pst0150 = Date.parse('2026-11-01T09:50:00.000Z');
+    let clock = pdt0155;
+    const registry = { terrariums: [{ id: 'fern', name: 'Fern House', has_camera: true, camera_prefix: 'fern' }] };
+    writeBaseline('fern', { schedules: { main_lights: [{ start_time: '00:00', end_time: '23:59' }] } });
+    writeFrame(timelapseDir, '2026-11-01', 'fern_20261101015500.jpg', pdt0155);
+
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      timezone: 'America/Los_Angeles', now: () => clock
+    });
+
+    const step = async atMs => {
+      clock = atMs;
+      f.setClock(clock);
+      let diag = null;
+      const snap = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+      return { snap, diag };
+    };
+
+    expect((await step(pdt0155)).snap.domains.cameras).toBe('available');
+    // Now add the newer 01:50 PST frame (lower lexical filename, strictly newer resolved instant).
+    writeFrame(timelapseDir, '2026-11-01', 'fern_20261101015000.jpg', pst0150);
+    const advanced = await step(pst0150);
+    expect(advanced.snap.domains.cameras).toBe('available');
+    expect(advanced.diag.cameras).toBeNull();
+    // Overwriting an identical wall-clock stamp with a newer DST instant (01:55 PDT -> 01:55 PST) also advances cleanly.
+    const pst0155 = Date.parse('2026-11-01T09:55:00.000Z');
+    writeFrame(timelapseDir, '2026-11-01', 'fern_20261101015500.jpg', pst0155);
+    const overwritten = await step(pst0155);
+    expect(overwritten.snap.domains.cameras).toBe('available');
+    expect(overwritten.diag.cameras).toBeNull();
+
+    // Touching a non-DST frame whose original mtime trailed its filename by 2s does NOT reset miss counting.
+    const tBase = Date.parse('2026-11-01T14:00:00.000Z');
+    writeFrame(timelapseDir, '2026-11-01', 'fern_20261101060000.jpg', tBase - 2000);
+    expect((await step(tBase)).snap.domains.cameras).toBe('available');
+    for (let m = 5; m <= 120; m += 5) await step(tBase + m * 60000);
+    // Nudge the file's mtime forward by +4s (still within 15m skew, same resolved wall instant).
+    writeFrame(timelapseDir, '2026-11-01', 'fern_20261101060000.jpg', tBase + 2000);
+    const stillOpens = await step(tBase + 125 * 60000);
+    expect(stillOpens.snap.episodes).toHaveLength(1);
+    expect(stillOpens.snap.episodes[0].kind).toBe('camera');
+
+    // Removing the latest frame so only an older frame remains fails closed (no timestamp rollback).
+    fs.unlinkSync(path.join(timelapseDir, '2026', '11', '01', 'fern_20261101060000.jpg'));
+    const rolledBack = await step(tBase + 130 * 60000);
+    expect(rolledBack.snap.domains.cameras).toBe('partial');
+    expect(rolledBack.diag.cameras).toBe('camera_timestamp_unverified');
+  });
+
+  test('candidate tie-breaking prefers newer unresolvable mtimes, bounds quarantine to 16 entries, and preserves camera on transient scan failure', async () => {
+    // 2026-03-08 America/Los_Angeles: 02:30 does not exist (filenameAt=null).
+    const beforeGap = Date.parse('2026-03-08T09:55:00.000Z'); // 01:55 PST
+    const afterGap = Date.parse('2026-03-08T10:30:00.000Z'); // 03:30 PDT
+    let clock = beforeGap;
+    const registry = { terrariums: [{ id: 'fern', name: 'Fern House', has_camera: true, camera_prefix: 'fern' }] };
+    writeFrame(timelapseDir, '2026-03-08', 'fern_20260308015500.jpg', beforeGap);
+    // Add an unresolvable spring-forward frame with a strictly newer mtime -> selected and fails closed.
+    const badFile = writeFrame(timelapseDir, '2026-03-08', 'fern_20260308023000.jpg', afterGap);
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      timezone: 'America/Los_Angeles', now: () => clock
+    });
+    clock = afterGap;
+    f.setClock(clock);
+    let diag = null;
+    const bad = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+    expect(bad.domains.cameras).toBe('partial');
+    expect(diag.cameras).toBe('camera_timestamp_unverified');
+    // Remove the unresolvable file and add two files with identical effectiveAt (03:35 PDT) and differing mtime/stamp.
+    fs.unlinkSync(badFile);
+    const tGood = afterGap + 5 * 60000;
+    writeFrame(timelapseDir, '2026-03-08', 'fern_20260308033500.jpg', tGood);
+    writeFrame(timelapseDir, '2026-03-08', 'fern_20260308033500.jpg', tGood + 1000);
+    // Also add a future-dated frame with mtime=tGood (equal effectiveAt, higher stamp -> wins and fails closed).
+    const futureTie = writeFrame(timelapseDir, '2026-03-08', 'fern_20260308053500.jpg', tGood + 1000);
+    clock = tGood + 1000;
+    f.setClock(clock);
+    const tieFuture = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+    expect(tieFuture.domains.cameras).toBe('partial');
+    expect(diag.cameras).toBe('camera_timestamp_future');
+    fs.unlinkSync(futureTie);
+    const ok = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+    expect(ok.domains.cameras).toBe('available');
+
+    // Feed 18 distinct future frames -> quarantine list stays bounded to 16 and reloads cleanly.
+    for (let i = 1; i <= 18; i += 1) {
+      const fAt = clock + (10 + i) * 60000;
+      const stamp = `2026030804${String(10 + i).padStart(2, '0')}00`;
+      f.store.observe({
+        at: clock,
+        status: 'unconfigured',
+        hub: '',
+        probes: [],
+        cameras: {
+          status: 'ok',
+          timezone: 'America/Los_Angeles',
+          cameras: [{
+            terrarium: 'fern',
+            prefix: 'fern',
+            identity: cameraIdentity('fern', 'fern'),
+            status: 'ok',
+            frame: { stamp, filenameAt: fAt, mtimeAt: fAt },
+            photoperiod: { available: false, entries: [] }
+          }]
+        }
+      });
+    }
+    expect(f.openStore().snapshot().domains.cameras).toBe('partial');
+
+    // Transient unavailable status on an already-tracked camera preserves its record and resets pending wait.
+    clock += 5 * 60000;
+    f.setClock(clock);
+    const transient = f.store.observe({
+      at: clock,
+      status: 'unconfigured',
+      hub: '',
+      probes: [],
+      cameras: {
+        status: 'ok',
+        timezone: 'America/Los_Angeles',
+        cameras: [{
+          terrarium: 'fern',
+          prefix: 'fern',
+          identity: cameraIdentity('fern', 'fern'),
+          status: 'unavailable',
+          frame: null,
+          photoperiod: { available: false, entries: [] }
+        }]
+      }
+    }, (_o, d) => { diag = d; });
+    expect(transient.domains.cameras).toBe('partial');
+    expect(diag.cameras).toBe('camera_archive_unavailable');
+  });
+
+  test('unresolvable configured schedule on spring-forward day fails closed as camera_schedule_unavailable instead of counting darkness', async () => {
+    // 2026-03-08 America/Los_Angeles: 02:30 does not exist -> expandMainLightsSchedule returns available: false.
+    const beforeDay = Date.parse('2026-03-08T07:50:00.000Z'); // 2026-03-07 23:50 PST (resolvable)
+    const start = Date.parse('2026-03-08T08:00:00.000Z'); // 2026-03-08 00:00 PST (lights off, unresolvable day)
+    let clock = beforeDay;
+    const registry = { terrariums: [{ id: 'fern', name: 'Fern House', has_camera: true, camera_prefix: 'fern' }] };
+    writeBaseline('fern', { schedules: { main_lights: [{ start_time: '02:30', end_time: '14:30' }] } });
+    writeFrame(timelapseDir, '2026-03-07', 'fern_20260307235000.jpg', beforeDay);
+
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      timezone: 'America/Los_Angeles', now: () => clock
+    });
+
+    const step = async atMs => {
+      clock = atMs;
+      f.setClock(clock);
+      let diag = null;
+      const snap = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+      return { snap, diag };
+    };
+
+    // Establish baseline on resolvable 2026-03-07, then cross into 2026-03-08 during scheduled darkness.
+    expect((await step(beforeDay)).snap.domains.cameras).toBe('available');
+    for (let m = 0; m <= 150; m += 5) {
+      const res = await step(start + m * 60000);
+      expect(res.snap.domains.cameras).toBe('partial');
+      expect(res.diag.cameras).toBe('camera_schedule_unavailable');
+      expect(res.snap.episodes).toEqual([]);
+    }
+    // Initial baseline on an unresolvable day also fails closed immediately.
+    const fresh = buzzFixture();
+    fresh.store.setMonitoring(true);
+    fresh.setClock(start);
+    writeFrame(timelapseDir, '2026-03-08', 'fern_20260308000000.jpg', start);
+    clock = start;
+    let initDiag = null;
+    const initSnap = fresh.store.observe({ at: start, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { initDiag = d; });
+    expect(initSnap.domains.cameras).toBe('partial');
+    expect(initDiag.cameras).toBe('camera_schedule_unavailable');
+    fresh.close();
+    expect(expectedWindowOverlapMs(
+      { available: true, entries: [{ startMinutes: 150, endMinutes: 870, timingMode: 'wall_clock_end', durationMinutes: null }] },
+      start, start + 3 * 3600000, 'America/Los_Angeles'
+    )).toBeNull();
   });
 });

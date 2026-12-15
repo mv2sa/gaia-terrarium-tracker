@@ -221,6 +221,127 @@ describe('Buzz Track 3: server sensor-history delivery', () => {
     expect(recovered.episodes.find(e => e.kind === 'history_delivery').recoveredAt).toBe(at(95));
   });
 
+  test('an open delivery incident recovers when its stopped probe delivers its backlog while the probe incident stays open', () => {
+    f.check(0, 'ok', [canopyAuth(0, { sequence: 1 }), floor(0, { sequence: 1 })], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1, at(0))
+        ]
+      }
+    });
+    // Canopy stalls delivery through minute 40 (seq=41), opening history_delivery.
+    for (let m = 5; m <= 40; m += 5) {
+      f.check(m, 'ok', [canopyAuth(m, { sequence: 1 + m }), floor(m, { sequence: 1 + m })], {
+        senderEnabled: true,
+        delivery: {
+          status: 'ok',
+          assignments: [
+            serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+            serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1 + m, at(m))
+          ]
+        }
+      });
+    }
+    // Canopy now stops sampling locally (stays at minute 40, seq=41) -> probe incident opens at minute 75.
+    for (let m = 45; m <= 80; m += 5) {
+      f.check(m, 'ok', [canopyAuth(40, { sequence: 41 }), floor(m, { sequence: 1 + m })], {
+        senderEnabled: true,
+        delivery: {
+          status: 'ok',
+          assignments: [
+            serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+            serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1 + m, at(m))
+          ]
+        }
+      });
+    }
+    expect(f.store.snapshot().episodes.map(e => [e.kind, e.recoveredAt])).toEqual([
+      ['probe', null],
+      ['history_delivery', null]
+    ]);
+    // Outbox drains Canopy's backlog reading seq=41 at minute 85 while Canopy STILL isn't sampling locally!
+    // history_delivery recovers cleanly while Canopy's independent probe incident remains open.
+    const backlogDelivered = f.check(85, 'ok', [canopyAuth(40, { sequence: 41 }), floor(85, { sequence: 86 })], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_AUTH, 41, at(85), { readingSeq: 41, readingAt: at(85) }),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 86, at(85))
+        ]
+      }
+    });
+    expect(backlogDelivered.episodes.find(e => e.kind === 'history_delivery').recoveredAt).toBe(at(85));
+    expect(backlogDelivered.episodes.find(e => e.kind === 'probe').recoveredAt).toBeNull();
+  });
+
+  test('newly stalled probes are added to an active delivery episode with updated evidence and revision', () => {
+    f.check(0, 'ok', [canopyAuth(0, { sequence: 1 }), floor(0, { sequence: 1 })], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1, at(0))
+        ]
+      }
+    });
+    // Canopy stalls -> opens delivery episode at minute 40 with affected=[Canopy], revision=1.
+    for (let m = 5; m <= 40; m += 5) {
+      f.check(m, 'ok', [canopyAuth(m, { sequence: 1 + m }), floor(m, { sequence: 1 + m })], {
+        senderEnabled: true,
+        delivery: {
+          status: 'ok',
+          assignments: [
+            serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+            serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1 + m, at(m))
+          ]
+        }
+      });
+    }
+    const opened = f.store.snapshot().episodes[0];
+    expect(opened).toMatchObject({ revision: 1, affected: [{ terrarium: 'Fern House', label: 'Canopy' }] });
+
+    // Canopy catches up at minute 45 while Floor stalls starting at minute 45 (stuck at seq=41) through minute 80 (>30m).
+    for (let m = 45; m <= 80; m += 5) {
+      f.check(m, 'ok', [canopyAuth(m, { sequence: 1 + m }), floor(m, { sequence: 1 + m })], {
+        senderEnabled: true,
+        delivery: {
+          status: 'ok',
+          assignments: [
+            serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1 + m, at(m)),
+            serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 41, at(40))
+          ]
+        }
+      });
+    }
+    const expanded = f.store.snapshot().episodes[0];
+    expect(expanded.id).toBe(opened.id);
+    expect(expanded.revision).toBe(2);
+    expect(expanded.recoveredAt).toBeNull();
+    expect(expanded.affected).toEqual([
+      { terrarium: 'Fern House', label: 'Canopy' },
+      { terrarium: 'Cloud Room', label: 'Floor' }
+    ]);
+    expect(expanded.events.at(-1).text).toContain('Cloud Room / Floor');
+
+    // Recovery waits until Floor delivers a post-opening reading.
+    const healed = f.check(85, 'ok', [canopyAuth(85, { sequence: 86 }), floor(85, { sequence: 86 })], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_AUTH, 86, at(85)),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 86, at(85))
+        ]
+      }
+    });
+    expect(healed.episodes[0].recoveredAt).toBe(at(85));
+  });
+
   test('explicitly removing the affected stalled assignment retires the delivery incident instead of claiming recovery', () => {
     f.check(0, 'ok', [canopyAuth(0, { sequence: 1 }), floor(0, { sequence: 1 })], {
       senderEnabled: true,
@@ -482,6 +603,45 @@ describe('readBuzzDeliveryWatermarks (SQLite v10)', () => {
       }]
     });
 
+    // Verify O(log N) exact expected-reading lookup even behind >8 trailing non-reading events.
+    for (let seq = 10; seq <= 25; seq += 1) {
+      db.prepare("INSERT INTO sensor_events(producer_id,generation_id,sequence,payload_hash,event_type,terrarium_id,label,config_revision_id,calibration_revision_id,observed_at_utc,original_timestamp,source_timezone,received_at_utc,heater_state,heater_reason) VALUES ('prod-1','gen-1',?,?,'heater_marker','fern','Canopy','cfg-1','cal-1',?,'2026-01-01T00:09:30','Etc/UTC',?,'on','dry_down')").run(seq, 'e'.repeat(64), gapReceivedIso, gapReceivedIso);
+    }
+    const expected = new Map([[JSON.stringify(['fern', 'Canopy']), 4]]);
+    expect(readBuzzDeliveryWatermarks({ config, open: service.open, nodeId: 'pi-1', expectedSequences: expected })).toEqual({
+      status: 'ok',
+      assignments: [{
+        terrarium: 'fern',
+        label: 'Canopy',
+        authorityIdentity: authHash('prod-1', 'gen-1', 2),
+        deliveredThrough: 25,
+        latestReceivedAt: at(9),
+        latestReadingSequence: 4,
+        latestReadingReceivedAt: at(8)
+      }]
+    });
+    // Without expectedSequences, bounded tail stops after 8 non-reading rows (never full-scanning).
+    expect(read('pi-1').assignments[0]).toMatchObject({
+      deliveredThrough: 25, latestReadingSequence: 0, latestReadingReceivedAt: null
+    });
+    // A newer reading within the bounded tail takes precedence over an older expectedSequence.
+    const racedIso = new Date(at(10)).toISOString();
+    db.prepare("INSERT INTO sensor_events(producer_id,generation_id,sequence,payload_hash,event_type,terrarium_id,label,config_revision_id,calibration_revision_id,observed_at_utc,original_timestamp,source_timezone,received_at_utc,raw_value,raw_unit,calibrated_value,calibrated_unit) VALUES ('prod-1','gen-1',26,?,'reading','fern','Canopy','cfg-1','cal-1',?,'2026-01-01T00:10:00','Etc/UTC',?,25,'C',25,'C')").run('f'.repeat(64), racedIso, racedIso);
+    db.prepare("INSERT INTO sensor_events(producer_id,generation_id,sequence,payload_hash,event_type,terrarium_id,label,config_revision_id,calibration_revision_id,observed_at_utc,original_timestamp,source_timezone,received_at_utc,heater_state,heater_reason) VALUES ('prod-1','gen-1',27,?,'heater_marker','fern','Canopy','cfg-1','cal-1',?,'2026-01-01T00:10:01','Etc/UTC',?,'off','done')").run('0'.repeat(64), racedIso, racedIso);
+    expect(readBuzzDeliveryWatermarks({ config, open: service.open, nodeId: 'pi-1', expectedSequences: expected }).assignments[0]).toMatchObject({
+      deliveredThrough: 27, latestReadingSequence: 26, latestReadingReceivedAt: at(10)
+    });
+    // Verify SQLite plans every sensor_events query via PRIMARY KEY (O(log N), no full scan).
+    for (const sql of [
+      'SELECT e.sequence,e.event_type,e.received_at_utc,COALESCE(g.range_end,e.sequence) AS range_end FROM sensor_events e LEFT JOIN sensor_gap_markers g USING(producer_id,generation_id,sequence) WHERE e.producer_id=? AND e.generation_id=? ORDER BY e.sequence DESC LIMIT 1',
+      "SELECT sequence,received_at_utc FROM sensor_events WHERE producer_id=? AND generation_id=? AND sequence=? AND event_type='reading'",
+      'SELECT sequence,event_type,received_at_utc FROM sensor_events WHERE producer_id=? AND generation_id=? ORDER BY sequence DESC LIMIT 8'
+    ]) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('prod-1', 'gen-1', ...(sql.includes('sequence=?') ? [4] : []));
+      expect(plan.some(row => /SEARCH .*USING INDEX sqlite_autoindex_sensor_events_1/i.test(row.detail))).toBe(true);
+      expect(plan.some(row => /SCAN|TEMP B-TREE/i.test(row.detail))).toBe(false);
+    }
+
     // Maintenance lock pauses delivery checks cleanly.
     service.beginMaintenance({ operationId: 'op-1', owner: 'test', type: 'restore', scope: 'all' });
     expect(read('pi-1')).toEqual({ status: 'maintenance', assignments: [] });
@@ -505,7 +665,7 @@ describe('readBuzzDeliveryWatermarks (SQLite v10)', () => {
       hubFor: () => null, now: () => at(10), readServerDelivery
     });
     const ok = await acquire(new AbortController().signal);
-    expect(readServerDelivery).toHaveBeenCalledWith('pi-1');
+    expect(readServerDelivery).toHaveBeenCalledWith('pi-1', new Map([[JSON.stringify(['fern', 'Canopy']), 4]]));
     expect(ok).toMatchObject({ senderEnabled: true, delivery: { status: 'ok', assignments: [] } });
     expect(ok.probes[0].authorityIdentity).toBe(CANOPY_AUTH);
     expect(JSON.stringify(ok)).not.toContain('pi-1');
