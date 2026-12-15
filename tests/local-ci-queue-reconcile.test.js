@@ -637,34 +637,43 @@ describe('root-owned proc entries', () => {
     expect(reads).toEqual([]);
   });
 
-  describe('verified unrelated root-parented caller processes started after worker', () => {
-    const parentPid = 444;
-    let parentDir, parentUid;
+  describe('verified pre-worker root-ancestor caller processes started after worker', () => {
+    const listenerPid = 333, parentPid = 444;
+    let listenerDir, parentDir, dirUids;
     beforeEach(() => {
+      listenerDir = path.join(procDir, String(listenerPid));
       parentDir = path.join(procDir, String(parentPid));
-      parentUid = 0;
-      fs.mkdirSync(parentDir, { recursive: true });
+      dirUids = { [listenerDir]: 0, [parentDir]: 0 };
+      for (const d of [listenerDir, parentDir]) fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(listenerDir, 'status'), 'Uid:\t0\t0\t0\t0\n');
+      fs.writeFileSync(path.join(listenerDir, 'cmdline'), 'sshd: /usr/sbin/sshd -D [listener]\0');
       fs.writeFileSync(path.join(parentDir, 'status'), 'Uid:\t0\t0\t0\t0\n');
       fs.writeFileSync(path.join(parentDir, 'cmdline'), 'sshd-session: operator [priv]\0');
       fs.writeFileSync(path.join(pidDir, 'cmdline'), 'sshd-session: operator@pts/1\0');
-      identity.mockImplementation(pid => pid === parentPid
-        ? { pid: parentPid, parent: 1, start: '90', state: 'S' }
-        : { pid, parent: parentPid, start: '150', state: 'S' });
-      const origLstat = fs.lstatSync.getMockImplementation();
-      fs.lstatSync.mockImplementation((file, ...args) => {
-        if (file === parentDir) return { uid: parentUid };
-        return origLstat(file, ...args);
+      identity.mockImplementation(pid => {
+        if (pid === listenerPid) return { pid: listenerPid, parent: 1, start: '50', state: 'S' };
+        if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '140', state: 'S' };
+        return { pid, parent: parentPid, start: '150', state: 'S' };
       });
+      const origLstat = fs.lstatSync.getMockImplementation();
+      fs.lstatSync.mockImplementation((file, ...args) => (
+        Object.prototype.hasOwnProperty.call(dirUids, file) ? { uid: dirUids[file] } : origLstat(file, ...args)
+      ));
     });
 
-    test('skips EACCES on cwd/exe/environ for verified root-parented process with readable unrelated cmdline and still requires confirmation', () => {
+    test('skips EACCES on cwd/exe/environ for unbroken pre-worker root chain (multi-hop and single-hop) and requires confirmation', () => {
       denyFields();
       expect(scan('100')).toEqual({ status: 'clear', matchedPids: [] });
       expect(() => q.reconcileQueue({ store, apply: true }, deps)).toThrow('GAIA_QUEUE_RECONCILE_REFUSED');
       expect(q.reconcileQueue({ store, apply: true, confirmNoPrepDescendants: true }, deps).reconciled).toBe(true);
+      // Single-hop pre-worker root parent also passes without needing a grandparent.
+      identity.mockImplementation(pid => pid === parentPid
+        ? { pid: parentPid, parent: 1, start: '90', state: 'S' }
+        : { pid, parent: parentPid, start: '150', state: 'S' });
+      expect(scan('100')).toEqual({ status: 'clear', matchedPids: [] });
     });
 
-    test.each(['checkout', 'toolRoot'])('detects %s in child cmdline even with verified root parent', rootKind => {
+    test.each(['checkout', 'toolRoot'])('detects %s in child cmdline even with verified pre-worker root chain', rootKind => {
       denyFields();
       const refPath = rootKind === 'checkout' ? dir : path.join(dir, 'tools');
       fs.writeFileSync(path.join(pidDir, 'cmdline'), `sshd-session\0${refPath}\0`);
@@ -683,28 +692,80 @@ describe('root-owned proc entries', () => {
     });
 
     test.each([
+      ['post-worker root parent spawned by non-root prep descendant', () => {
+        dirUids[listenerDir] = uid;
+        fs.writeFileSync(path.join(listenerDir, 'status'), `Uid:\t${uid}\t${uid}\t${uid}\t${uid}\n`);
+        identity.mockImplementation(pid => {
+          if (pid === listenerPid) return { pid: listenerPid, parent: 1, start: '120', state: 'S' };
+          if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '130', state: 'S' };
+          return { pid, parent: parentPid, start: '150', state: 'S' };
+        });
+      }],
+      ['post-worker root parent reparented to PID 1 after prep descendant exited', () => {
+        identity.mockImplementation(pid => pid === parentPid
+          ? { pid: parentPid, parent: 1, start: '130', state: 'S' }
+          : { pid, parent: parentPid, start: '150', state: 'S' });
+      }],
+      ['root ancestor starting at workerStartTicks boundary', () => {
+        identity.mockImplementation(pid => {
+          if (pid === listenerPid) return { pid: listenerPid, parent: 1, start: '100', state: 'S' };
+          if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '140', state: 'S' };
+          return { pid, parent: parentPid, start: '150', state: 'S' };
+        });
+      }],
+      ['cross-boot worker without same-boot workerStartTicks', () => { req.worker.bootId = 'other'; }],
       ['caller-associated parent status', () => fs.writeFileSync(path.join(parentDir, 'status'), `Uid:\t${uid}\t0\t0\t0\n`)],
-      ['non-root parent proc dir', () => { parentUid = uid; }],
+      ['caller-associated listener status', () => fs.writeFileSync(path.join(listenerDir, 'status'), `Uid:\t${uid}\t0\t0\t0\n`)],
+      ['non-root parent proc dir', () => { dirUids[parentDir] = uid; }],
       ['parent cmdline referencing checkout', () => fs.writeFileSync(path.join(parentDir, 'cmdline'), `sudo\0${dir}\0`)],
+      ['listener cmdline referencing checkout', () => fs.writeFileSync(path.join(listenerDir, 'cmdline'), `daemon\0${dir}\0`)],
       ['empty parent cmdline', () => fs.writeFileSync(path.join(parentDir, 'cmdline'), '')],
       ['parent newer than child', () => identity.mockImplementation(pid => pid === parentPid
-        ? { pid: parentPid, parent: 1, start: '200', state: 'S' }
-        : { pid, parent: parentPid, start: '150', state: 'S' })],
+        ? { pid: parentPid, parent: listenerPid, start: '200', state: 'S' }
+        : pid === listenerPid ? { pid: listenerPid, parent: 1, start: '50', state: 'S' }
+          : { pid, parent: parentPid, start: '150', state: 'S' })],
+      ['cyclic post-worker root ancestor chain', () => identity.mockImplementation(pid => {
+        if (pid === listenerPid) return { pid: listenerPid, parent: parentPid, start: '130', state: 'S' };
+        if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '140', state: 'S' };
+        return { pid, parent: parentPid, start: '150', state: 'S' };
+      })],
       ['non-EACCES error on cwd', () => { failures[path.join(pidDir, 'cwd')] = 'EPERM'; }]
     ])('fails closed on %s', (_label, mutate) => {
       denyFields();
       mutate();
-      expect(scan('100').status).toBe('unknown');
+      if (req.worker.bootId === 'other') {
+        expect(q.reconcileQueue({ store }, deps).checks.prepProcesses.status).toBe('unknown');
+      } else {
+        expect(scan('100').status).toBe('unknown');
+      }
       blocked();
     });
 
-    test('fails closed if child is reparented or parent PID is recycled before EACCES check', () => {
+    test.each([null, '', '010'])('fails closed on invalid workerStartTicks %s even with pre-worker root chain', ticks => {
       denyFields();
+      expect(scan(ticks).status).toBe('unknown');
+    });
+
+    test('fails closed if child is reparented or any ancestor PID is recycled before EACCES check', () => {
+      denyFields();
+      let listenerReads = 0;
+      identity.mockImplementation(pid => {
+        if (pid === listenerPid) {
+          listenerReads++;
+          return { pid: listenerPid, parent: 1, start: listenerReads >= 3 ? '999' : '50', state: 'S' };
+        }
+        if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '140', state: 'S' };
+        return { pid, parent: parentPid, start: '150', state: 'S' };
+      });
+      expect(scan('100').status).toBe('unknown');
+      blocked();
+
       let parentReads = 0;
       identity.mockImplementation(pid => {
+        if (pid === listenerPid) return { pid: listenerPid, parent: 1, start: '50', state: 'S' };
         if (pid === parentPid) {
           parentReads++;
-          return { pid: parentPid, parent: 1, start: parentReads >= 3 ? '999' : '90', state: 'S' };
+          return { pid: parentPid, parent: parentReads >= 3 ? 1 : listenerPid, start: '140', state: 'S' };
         }
         return { pid, parent: parentPid, start: '150', state: 'S' };
       });
@@ -713,7 +774,8 @@ describe('root-owned proc entries', () => {
 
       let childReads = 0;
       identity.mockImplementation(pid => {
-        if (pid === parentPid) return { pid: parentPid, parent: 1, start: '90', state: 'S' };
+        if (pid === listenerPid) return { pid: listenerPid, parent: 1, start: '50', state: 'S' };
+        if (pid === parentPid) return { pid: parentPid, parent: listenerPid, start: '140', state: 'S' };
         childReads++;
         return { pid, parent: childReads >= 3 ? 1 : parentPid, start: '150', state: 'S' };
       });

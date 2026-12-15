@@ -128,8 +128,9 @@ merges with an idle queue and synchronize its service checkout immediately after
 - CI friction fixes: replaced hardcoded temp paths with `os.tmpdir()` in the three backup
   scheduler tests; added bounded transient network retry (`ENETUNREACH`/`ETIMEDOUT`
   and `AggregateError`) in `scripts/local-ci/python-startup-policy.js`, allowlisted secret-free
-  preparation failure diagnostics in `scripts/local-ci/queue/worker.js`, and verified unrelated
-  root-parented caller process handling in `scripts/local-ci/queue/reconcile.js`;
+  preparation failure diagnostics in `scripts/local-ci/queue/worker.js`, and verified pre-worker
+  all-root ancestor chain handling for non-dumpable caller processes in
+  `scripts/local-ci/queue/reconcile.js`;
   replaced the racy non-repo `git pack-objects` `EPIPE` expectation in
   `tests/gandalf-fingerprint-groups.test.js` with a real tiny Git snapshot; and
   eliminated a parallel-Jest worker race between `tests/release-dockerfile.test.js` (moved temp
