@@ -7,6 +7,8 @@ import {
   validateHardwareCardDraft
 } from '../../domain/hardware-cards.js';
 import { updateHardwareCardLinkLocks } from './hardware-cards.js';
+import { renderPlugTelemetryBlock } from './smart-plug-sync-telemetry.js';
+import { renderOverridePanel } from './smart-plug-sync-override.js';
 
 export const SUPPORTED_MODEL = 'S4PL-00116US';
 export const MAX_REGISTERED_PLUGS = 20;
@@ -16,6 +18,7 @@ const STATES = {
   pending: ['Pending', `Waiting for schedule verification. ${LAST_SCHEDULE}`],
   synced: ['Synced', 'Schedule verified on the plug. This is not a power reading.'],
   attention: ['Needs attention', `Gaia couldn’t verify the schedule. ${LAST_SCHEDULE}`],
+  override_interrupted: ['Needs attention', `The relay changed during a temporary override. Gaia has paused its relay writes. ${LAST_SCHEDULE} Stop sync and verify disarm before linking again.`],
   legacy_binding: ['Needs attention', 'This link uses an older schedule format. Stop sync and link the saved schedule again.'],
   host_policy: ['Needs attention', 'This schedule was linked under an earlier server host list. Isolate the test bulb, click Stop sync first, then restore that host list on the server to verify disarm.'],
   feature_disabled: ['Needs attention', 'Environmental Hardware Cards is off while this link is active. Turn it back on or stop sync to release the plug.'],
@@ -39,7 +42,8 @@ const TRIGGER_INHIBIT_LABELS = {
   cooldown: 'Cooldown active',
   'daily-cap': '24h run cap reached',
   'hysteresis-latched': 'Waiting for release deadband',
-  'clock-or-edge': 'Near schedule edge (deferred)'
+  'clock-or-edge': 'Near schedule edge (deferred)',
+  'manual-override': 'Paused during temporary manual override'
 };
 
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -198,7 +202,7 @@ export function hardwareCardInfo(model, cardId) {
 
   if (saved.mode === 'always_on') {
     return {
-      label, clean, reason: null, armable: true, kind: 'steady',
+      label, hardwareType: saved.type, clean, reason: null, armable: true, kind: 'steady',
       hours: 'Always On · permanent On/Off relay control',
       message: '',
       expectedSchedule: null,
@@ -217,7 +221,7 @@ export function hardwareCardInfo(model, cardId) {
       overlap: 'Saved timers overlap or share a boundary minute. Separate or combine them before turning on sync.'
     };
     return {
-      label, clean, reason: check.reason, armable: check.ok, kind: 'schedule', hours,
+      label, hardwareType: saved.type, clean, reason: check.reason, armable: check.ok, kind: 'schedule', hours,
       message: messages[check.reason] || '',
       expectedSchedule: check.ok && timezone ? Object.freeze({ intervals: check.intervals.map(i => Object.freeze({ ...i })), timezone }) : null,
       expectedSteady: null,
@@ -230,7 +234,7 @@ export function hardwareCardInfo(model, cardId) {
   if (saved.mode === 'trigger') {
     const armable = triggers.length > 0 && draftErrors.length === 0;
     return {
-      label, clean, reason: armable ? null : 'invalid', armable, kind: 'trigger',
+      label, hardwareType: saved.type, clean, reason: armable ? null : 'invalid', armable, kind: 'trigger',
       hours: armable ? `${triggers.length} sensor trigger rule${triggers.length === 1 ? '' : 's'}` : '',
       message: armable ? '' : 'Save valid sensor trigger rules before linking a plug.',
       expectedSchedule: null,
@@ -244,7 +248,7 @@ export function hardwareCardInfo(model, cardId) {
   const precedence = saved.trigger_precedence || 'window_gated';
   const hours = armable ? `${check.intervals.length} daily cycle${check.intervals.length === 1 ? '' : 's'} · ${triggers.length} trigger${triggers.length === 1 ? '' : 's'}` : '';
   return {
-    label, clean, reason: armable ? null : (check.reason || 'invalid'), armable, kind: 'timer_and_trigger', hours,
+    label, hardwareType: saved.type, clean, reason: armable ? null : (check.reason || 'invalid'), armable, kind: 'timer_and_trigger', hours,
     message: armable ? '' : 'Save disjoint daily timers and valid sensor trigger rules before linking a plug.',
     expectedSchedule: null,
     expectedSteady: null,
@@ -260,11 +264,13 @@ function statusKey(model, binding) {
   if (binding.status === 'attention' && binding.hostPolicyBlocked) return 'host_policy';
   if (binding.status === 'attention' && binding.legacyBinding) return 'legacy_binding';
   if (binding.status === 'attention' && binding.featureDisabled) return 'feature_disabled';
+  if (binding.overrideInterrupted) return 'override_interrupted';
   return binding.status;
 }
 
 function renderBinding(element, model, binding, name, suffix = '') {
-  const key = statusKey(model, binding);
+  const status = statusKey(model, binding);
+  const key = status === 'synced' && binding.override?.overdue ? 'pending' : status;
   const [label, baseDetail] = (binding.kind === 'steady' && STEADY_STATES[key]) ? STEADY_STATES[key] : STATES[key];
   let detail = baseDetail;
   if (binding.kind === 'steady' && key === 'synced' && typeof binding.output === 'boolean') {
@@ -278,8 +284,18 @@ function renderBinding(element, model, binding, name, suffix = '') {
         ? `Trigger active (hardware countdown armed) · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`
         : `Sensor triggers armed · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`;
   }
-  element.dataset.state = ['host_policy', 'legacy_binding', 'feature_disabled'].includes(key) ? 'attention' : key;
-  setText(element.querySelector('[data-plug-status-label]'), label);
+  if (binding.override && (key === 'synced' || key === 'pending')) {
+    const ovAction = binding.override.output ? 'On' : 'Off';
+    detail = binding.override.state === 'cancelling' ? 'Override cancellation pending plug readback.'
+      : binding.override.state === 'resuming' ? 'Resume pending. Saved settings are not yet verified.'
+      : binding.override.overdue ? 'Override deadline passed. Saved settings are not yet verified.'
+        : binding.override.state === 'active' && key !== 'synced' ? 'Override state unverified. Check plug status.'
+          : `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
+  }
+  element.dataset.state = binding.override && key === 'synced'
+    ? 'override'
+    : ['host_policy', 'legacy_binding', 'feature_disabled', 'override_interrupted'].includes(key) ? 'attention' : key;
+  setText(element.querySelector('[data-plug-status-label]'), binding.override && key === 'synced' ? `Override ${binding.override.output ? 'On' : 'Off'}` : label);
   setText(element.querySelector('[data-plug-status-detail]'), `${name}${suffix} · ${detail}`);
 }
 
@@ -372,13 +388,18 @@ function paintInventory(model) {
     setText(el.inventoryStatus, model.inventoryStatus || '');
     el.inventoryStatus.dataset.state = model.inventoryError ? 'notice' : 'ready';
   }
-  const inventoryKey = JSON.stringify([plugs, bindings, stale, model.scope?.terrarium]);
+  const inventoryKey = JSON.stringify([
+    plugs.map(({ id, name, model: deviceModel }) => [id, name, deviceModel]),
+    bindings.map(({ plugId, target, terrariumId }) => [plugId, targetDisplayLabel(model, target), terrariumId]),
+    stale, snapshot?.available, model.scope?.terrarium
+  ]);
   if (model.inventoryKey !== inventoryKey) {
     const doc = el.list.ownerDocument;
     const prevButtons = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
     const active = doc.activeElement;
-    const focusedBtn = el.list.contains(active) ? active.closest('[data-plug-remove]') : null;
+    const focusedBtn = el.list.contains(active) ? active.closest('[data-plug-remove], [data-plug-probe]') : null;
     const focusedPlugId = focusedBtn?.dataset.plugRemove || null;
+    const focusedProbeId = focusedBtn?.dataset.plugProbe || null;
     const focusedIdx = focusedBtn ? prevButtons.indexOf(focusedBtn) : -1;
     const selfRemoved = Boolean(model.removedPlugId);
     const removedIdx = selfRemoved ? prevButtons.findIndex(btn => btn.dataset.plugRemove === model.removedPlugId) : -1;
@@ -403,18 +424,33 @@ function paintInventory(model) {
         Object.assign(doc.createElement('strong'), { textContent: label }),
         Object.assign(doc.createElement('span'), { textContent: `${deviceModel} · ${state}` })
       );
+      const telemetryEl = Object.assign(doc.createElement('div'), { className: 'smart-plug-telemetry smart-plug-telemetry-inline', hidden: true });
+      telemetryEl.dataset.plugTelemetry = '';
+      meta.append(telemetryEl);
       item.append(meta);
+      const actions = Object.assign(doc.createElement('div'), { className: 'smart-plug-item-actions' });
+      if (snapshot?.available) {
+        const probe = Object.assign(doc.createElement('button'), { type: 'button', className: 'btn tertiary small', textContent: 'Check now' });
+        probe.dataset.plugProbe = id;
+        probe.setAttribute('aria-label', `Check health for ${label}`);
+        probe.setAttribute('aria-disabled', String(busy || stale));
+        actions.append(probe);
+      }
       if (!reserved) {
         const remove = Object.assign(doc.createElement('button'), { type: 'button', className: 'btn tertiary small', textContent: 'Remove' });
         remove.dataset.plugRemove = id;
         remove.setAttribute('aria-label', `Remove ${label}`);
         remove.setAttribute('aria-disabled', String(busy || stale));
-        item.append(remove);
+        actions.append(remove);
       }
+      if (actions.childElementCount > 0) item.append(actions);
       return item;
     }));
     const remaining = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
-    if (focusedPlugId) {
+    if (focusedProbeId) {
+      const surviving = Array.from(el.list.querySelectorAll('[data-plug-probe]')).find(btn => btn.dataset.plugProbe === focusedProbeId);
+      (surviving && !stale ? surviving : el.setupRetry)?.focus({ preventScroll: true });
+    } else if (focusedPlugId) {
       const surviving = remaining.find(btn => btn.dataset.plugRemove === focusedPlugId);
       if (surviving && !(busy || stale)) surviving.focus({ preventScroll: true });
       else if (stale) el.setupRetry?.focus({ preventScroll: true });
@@ -425,7 +461,16 @@ function paintInventory(model) {
   } else {
     model.removedPlugId = null;
   }
-  el.list.querySelectorAll('[data-plug-remove]').forEach(button => button.setAttribute('aria-disabled', String(busy || stale)));
+  // Meter samples and relative ages update without replacing the inventory controls.
+  const tempUnit = model.ctx?.state?.currentConfig?.temperatureUnit;
+  plugs.forEach((plug, index) => {
+    const telemetry = el.list.children[index].querySelector('[data-plug-telemetry]');
+    renderPlugTelemetryBlock(telemetry, plug, { tempUnit, showDisclaimer: false });
+  });
+  el.list.querySelectorAll('[data-plug-remove], [data-plug-probe]').forEach(button => button.setAttribute('aria-disabled', String(busy || stale)));
+  if (el.inventoryTelemetryNote) {
+    el.inventoryTelemetryNote.hidden = !plugs.some(p => p.health || p.telemetry);
+  }
 }
 
 function paintSetup(model) {
@@ -570,6 +615,7 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
       steadyToggle.checked = linked.desiredOutput === true;
       steadyToggle.setAttribute('aria-disabled', String(disabledSteady));
       const summaryText = switching ? 'Switching relay…'
+        : linked.override?.overdue ? 'Override deadline passed. Saved relay state is not yet verified.'
         : linked.status === 'synced' && typeof linked.output === 'boolean'
           ? (linked.output ? 'Verified On on the plug (0 schedule jobs).' : 'Verified Off on the plug (0 schedule jobs).')
           : linked.status === 'pending'
@@ -584,6 +630,40 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
   const status = find('[data-plug-status]');
   status.hidden = !linked;
   if (linked) renderBinding(status, model, linked, plugName(model.snapshot, linked.plugId));
+  const controlBox = find('[data-plug-target-control]');
+  if (controlBox) {
+    let telemetryEl = controlBox.querySelector('[data-plug-telemetry]');
+    if (!telemetryEl) {
+      telemetryEl = Object.assign(controlBox.ownerDocument.createElement('div'), { className: 'smart-plug-telemetry', hidden: true });
+      telemetryEl.dataset.plugTelemetry = '';
+      controlBox.append(telemetryEl);
+    }
+    let overrideEl = controlBox.querySelector('[data-plug-override]');
+    if (!overrideEl) {
+      overrideEl = Object.assign(controlBox.ownerDocument.createElement('div'), { className: 'smart-plug-override', hidden: true });
+      overrideEl.dataset.plugOverride = '';
+      controlBox.append(overrideEl);
+    }
+    if (linked) {
+      const linkedPlug = model.snapshot?.plugs?.find(item => item.id === linked.plugId) || null;
+      const tempUnit = model.ctx?.state?.currentConfig?.temperatureUnit;
+      renderPlugTelemetryBlock(telemetryEl, linkedPlug, { tempUnit, showDisclaimer: true });
+      renderOverridePanel(overrideEl, {
+        binding: linked,
+        targetLabel,
+        hardwareType: info.hardwareType || null,
+        timezone: model.snapshot?.timezone || null,
+        busy: model.busy,
+        stale: model.stale,
+        hasElectricalFault: Boolean(linkedPlug?.telemetry?.errors?.length),
+        errorText: model.overrideErrors?.get(targetKey) || ''
+      });
+    } else {
+      renderPlugTelemetryBlock(telemetryEl, null);
+      overrideEl.hidden = true;
+      overrideEl.replaceChildren();
+    }
+  }
 }
 
 function paintHardwarePanels(model) {
@@ -627,10 +707,11 @@ export function clearPlugSyncView(model) {
   ].filter(Boolean);
   for (const panel of panels) {
     ['[data-plug-target-status]', '[data-plug-help]', '[data-plug-status-label]', '[data-plug-status-detail]'].forEach(selector => setText(panel.querySelector(selector), ''));
-    ['[data-plug-target-control]', '[data-plug-retry]', '[data-plug-open-setup]', '[data-plug-status]', '[data-plug-steady-control]'].forEach(selector => {
+    ['[data-plug-target-control]', '[data-plug-retry]', '[data-plug-open-setup]', '[data-plug-status]', '[data-plug-steady-control]', '[data-plug-telemetry]', '[data-plug-override]'].forEach(selector => {
       const node = panel.querySelector(selector);
       if (node) node.hidden = true;
     });
   }
   model.inventoryKey = null;
+  model.audit?.reset();
 }

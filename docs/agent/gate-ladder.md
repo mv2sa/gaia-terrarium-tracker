@@ -48,6 +48,9 @@ run on a receipt miss; short timeouts can interrupt validation. Focused checks a
 all of `public/**/*.js|css|html`, plus `tests/visual/`, Vite/Playwright configs,
 `lib/services/auth.js`, and `DESIGN.md`. Editing any of them demands either a staged `DESIGN.md` or
 `DESIGN_REVIEWED=1`. Non-visual Vitest configuration and agent-governance files do not trigger it.
+For a non-visual UI update to an already published branch, its outgoing diff starts at the old
+remote head. If that diff has no `DESIGN.md` change, use the same reviewed-design assertion for
+the full gate, `delivery -- source inspect`, and `delivery -- source push` as for the commit.
 
 `DESIGN.md` sits at its **shrink-only** 400-line ratchet, and feature UI contracts are
 deliberately delegated to `docs/features/`. So when a change touches a design-affecting file

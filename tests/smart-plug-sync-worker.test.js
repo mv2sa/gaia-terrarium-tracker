@@ -106,7 +106,8 @@ test('persisted uncertain mutation quarantines all future contacts', async () =>
   expect(t.state().bindings[0].journal.inFlight.action).toBe('create');
 });
 test('simultaneous runs serialize and a journal-free stop does not connect', async () => {
-  const t = setup();
+  const auditLog = { record: jest.fn() };
+  const t = setup({ auditLog });
   let active = 0;
   t.deps.reconcile.mockImplementation(async () => {
     expect(++active).toBe(1);
@@ -119,6 +120,8 @@ test('simultaneous runs serialize and a journal-free stop does not connect', asy
   t.set({ ...t.state(), bindings: [{ ...t.state().bindings[0], stopping: true, journal: null }] });
   expect(await one(t)).toEqual({ status: 'stopped' });
   expect(t.deps.connect).toHaveBeenCalledTimes(2);
+  expect(auditLog.record).toHaveBeenLastCalledWith(expect.objectContaining({ event: 'binding_released_locally' }));
+  expect(auditLog.record).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'binding_stop_verified' }));
 });
 
 test('isolates lock and connection failures across bindings and uses a lock for each', async () => {

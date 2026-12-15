@@ -10,7 +10,13 @@ function fixture({ authorized = true, paths, overrides = {}, pinned = true } = {
     snapshot: jest.fn(() => result),
     register: jest.fn(() => result),
     remove: jest.fn(() => result),
+    probePlug: jest.fn(() => result),
     bind: jest.fn(() => result),
+    setSteadyOutput: jest.fn(() => result),
+    startOverride: jest.fn(() => result),
+    cancelOverride: jest.fn(() => result),
+    readAuditLog: jest.fn(() => ({ events: [], hasMore: false, nextCursor: null, unparseableLines: 0, storage: {}, summary24h: {} })),
+    exportAuditLog: jest.fn(() => ({ mode: 'sanitized', ndjson: '{"v":1}\n' })),
     stop: jest.fn(() => result)
   }, overrides);
   const app = express();
@@ -123,6 +129,66 @@ test('application authorization classifies DELETE /api/smart-plug-sync/plugs as 
     { user: null, role: undefined, localAuthEnabled: true }
   ]) {
     expect(decideApplicationAccess({ method: 'DELETE', path: '/api/smart-plug-sync/plugs', ...denied }))
+      .toMatchObject({ allowed: false, status: 403, noStore: true });
+  }
+});
+
+test('new Babylon routes (audit, download, probe, override) enforce Owner authority, scope, no-store, and sanitized errors', async () => {
+  const { client, service, issuer } = fixture();
+  const auditRes = await client.get('/api/smart-plug-sync/audit?limit=10&faultsOnly=1');
+  expect(auditRes.status).toBe(200);
+  expect(auditRes.headers['cache-control']).toBe('no-store');
+  expect(service.readAuditLog).toHaveBeenCalledWith({ limit: '10', faultsOnly: '1' });
+
+  const dlRes = await client.get('/api/smart-plug-sync/audit/download?mode=sanitized');
+  expect(dlRes.status).toBe(200);
+  expect(dlRes.headers['content-type']).toMatch(/application\/x-ndjson/);
+  expect(dlRes.headers['content-disposition']).toBe('attachment; filename="smart-plug-sync-audit-sanitized.jsonl"');
+  expect(dlRes.text).toBe('{"v":1}\n');
+
+  const probeRes = await client.post('/api/smart-plug-sync/plugs/probe').send({ plugId: 'plug-1' });
+  expect(probeRes.status).toBe(200);
+  expect(service.probePlug).toHaveBeenCalledWith({ plugId: 'plug-1' }, issuer);
+
+  const ovStart = await client.post('/api/smart-plug-sync/override?terrarium=t')
+    .send({ target: 'main_lights', bindingId: 'b1', output: true, durationSec: 300 });
+  expect(ovStart.status).toBe(200);
+  expect(service.startOverride).toHaveBeenCalledWith(expect.any(Object), { target: 'main_lights', bindingId: 'b1', output: true, durationSec: 300 }, issuer);
+
+  const ovCancel = await client.delete('/api/smart-plug-sync/override?terrarium=t')
+    .send({ target: 'main_lights', bindingId: 'b1', overrideId: 'ov-1' });
+  expect(ovCancel.status).toBe(200);
+  expect(service.cancelOverride).toHaveBeenCalledWith(expect.any(Object), { target: 'main_lights', bindingId: 'b1', overrideId: 'ov-1' }, issuer);
+
+  // Near-edge error exposes bounded maxAllowedSec; plug-fault maps to 409; download errors map cleanly
+  const edgeFix = fixture({
+    overrides: {
+      startOverride: () => { throw Object.assign(new Error('edge'), { code: 'SMART_PLUG_SYNC_NEAR_EDGE', maxAllowedSec: 420 }); },
+      exportAuditLog: () => { throw Object.assign(new Error('off'), { code: 'SMART_PLUG_SYNC_UNAVAILABLE' }); }
+    }
+  });
+  const edgeRes = await edgeFix.client.post('/api/smart-plug-sync/override?terrarium=t').send({});
+  expect(edgeRes.status).toBe(409);
+  expect(edgeRes.body).toEqual({ code: 'SMART_PLUG_SYNC_NEAR_EDGE', maxAllowedSec: 420 });
+  const badDl = await edgeFix.client.get('/api/smart-plug-sync/audit/download');
+  expect(badDl.status).toBe(503);
+  expect(badDl.body).toEqual({ code: 'SMART_PLUG_SYNC_UNAVAILABLE' });
+
+  // Classification in lib/application-authorization.js covers all new Babylon routes as Owner-only
+  const owner = { id: 'owner-1', role: 'owner' };
+  const keeper = { id: 'keeper-1', role: 'keeper' };
+  for (const [method, routePath] of [
+    ['GET', '/api/smart-plug-sync/audit'],
+    ['GET', '/api/smart-plug-sync/audit/download'],
+    ['POST', '/api/smart-plug-sync/plugs/probe'],
+    ['POST', '/api/smart-plug-sync/override'],
+    ['DELETE', '/api/smart-plug-sync/override']
+  ]) {
+    expect(decideApplicationAccess({ method, path: routePath, user: owner, role: 'owner', localAuthEnabled: true }))
+      .toMatchObject({ allowed: true, classification: 'owner' });
+    expect(decideApplicationAccess({ method, path: routePath, user: keeper, role: 'keeper', localAuthEnabled: true }))
+      .toMatchObject({ allowed: false, status: 403, noStore: true });
+    expect(decideApplicationAccess({ method, path: routePath, user: owner, role: 'owner', localAuthEnabled: true, isDemoScope: true }))
       .toMatchObject({ allowed: false, status: 403, noStore: true });
   }
 });

@@ -352,8 +352,12 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     const outlet = await client.connect({ address: '192.168.1.50', password: 'secret' });
     await outlet.setOutput(true, undefined, { toggleAfterSec: 90 });
     expect(sent.at(-1)).toMatchObject({ method: 'Switch.Set', params: { id: 0, on: true, toggle_after: 90 } });
-    expect(() => outlet.setOutput(false, undefined, { toggleAfterSec: 90 })).toThrow('arguments');
-    expect(() => outlet.setOutput(true, undefined, { toggleAfterSec: 1801 })).toThrow('arguments');
+    await outlet.setOutput(false, undefined, { toggleAfterSec: 90 });
+    expect(sent.at(-1)).toMatchObject({ method: 'Switch.Set', params: { id: 0, on: false, toggle_after: 90 } });
+    await outlet.setOutput(true, undefined, { toggleAfterSec: 3600 });
+    expect(sent.at(-1)).toMatchObject({ method: 'Switch.Set', params: { id: 0, on: true, toggle_after: 3600 } });
+    expect(() => outlet.setOutput(true, undefined, { toggleAfterSec: 0 })).toThrow('arguments');
+    expect(() => outlet.setOutput(true, undefined, { toggleAfterSec: 3601 })).toThrow('arguments');
     expect(reqCount).toBeGreaterThan(0);
   });
 

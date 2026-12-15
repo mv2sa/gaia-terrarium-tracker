@@ -31,7 +31,7 @@ provide light, heat, humidity, ventilation, or other life support to an enclosur
      IPv4 address (note: on a LAN, a mistyped IP only receives an unauthenticated
      `Shelly.GetDeviceInfo` probe unless the host also passes exact Gen4 `S4PL-00116US` identity
      and Digest challenge checks). When set to a comma-separated list of private IPv4 addresses
-     (up to 10), Gaia restricts plug connections to those exact hosts; an invalid non-empty value
+      (up to 20), Gaia restricts plug connections to those exact hosts; an invalid non-empty value
      fails closed (`available: false`) and allows no device connections. Any pre-existing binding
      created before direct private-LAN admission (or under an allowlist whose env var was later
      cleared) remains inhibited (`Needs attention`, zero device contact) on upgrade: only when its
@@ -39,17 +39,17 @@ provide light, heat, humidity, ventilation, or other life support to an enclosur
      any persisted journal exists (even an empty one), physically isolate the test bulb, record
      **Stop sync** first so startup does not resume the prior schedule, and then restore the
      matching `SMART_PLUG_SYNC_BENCH_HOSTS` allowlist on the server to complete verified stop and
-     cleanup. Any legacy `v1` single-row fan binding upgraded to `v2` likewise stays inhibited
+      cleanup. Any legacy `v1` single-row fan binding likewise stays inhibited
      (`Needs attention` / `legacy-binding`) without expanding to other ventilation rows until
      **Stop sync** completes verified disarm.
-4. Up to 5 uniquely named plugs can be registered (existing duplicate names from prior versions
+4. Up to 20 uniquely named plugs can be registered (existing duplicate names from prior versions
    display an opaque short registration ID suffix in lists, pickers, and confirmations). Unlinked
    plugs can be removed from **Settings → Setup & Hardware → Smart Plug Sync** after confirmation,
    deleting their stored local address and password from Gaia without changing settings on the plug.
    A plug with an active, pending, needs-attention, or stop-pending link cannot be removed until
    sync is stopped and verified. Deterministic registration refusals (unreachable IP, local
    authentication disabled, unsupported model or malformed auth challenge, rejected password,
-   server host ceiling, duplicate name/IP/device, or 5-plug limit) report sanitized guidance
+    server host ceiling, duplicate name/IP/device, or 20-plug limit) report sanitized guidance
    without locking the form, while always clearing the password field at submit; uncertain or
    timed-out requests require refreshing status first.
 5. In **Environmental Setup**, each of the five equipment schedule subsections provides one single
@@ -94,30 +94,103 @@ the initiating Owner session is still active and outside Demo Mode.
   infer the lamp is off or the plug is safe to reuse. Incompatible, conflicting, or user-owned jobs
   are not overwritten.
 
+## Live power telemetry, manual override, and operational audit log
+
+- **Read-only live electrical telemetry and plug health:** Every `connect()` and 5-second worker
+  reconciliation readback parses Shelly `Switch.GetStatus` metering (`apower` Watts, `aenergy.total`
+  Watt-hours, `voltage`, `current`, `pf`, `freq`, plug internal `temperature.tC` converted to the
+  keeper's display unit, and Shelly `errors[]` flags `overtemp`, `overpower`, `overvoltage`,
+  `undervoltage`, `overcurrent`). Live telemetry is retained strictly in memory so 5-second metering
+  jitter never fsync-thrashes SD/SSD storage; only health/fault transitions write to the audit log.
+  Owners can also trigger a read-only on-demand health check (`POST /api/smart-plug-sync/plugs/probe`)
+  for any registered plug. An offline plug's last-seen time comes from its last successful read;
+  failed probes never make an old sample look new. Refreshes update the readings while preserving
+  focus on the plug's controls. Plug temperature uses the saved Settings unit. UI copy frames
+  metrics as **plug electrical readback only**:
+  `0.0 W` while ON may reflect an open downstream thermostat or inline switch, and nonzero watts
+  never prove enclosure equipment health or habitat conditions. Power draw above `2.0 W` while the
+  relay reports OFF logs a `relay_anomaly_detected` (`power-while-off`) caution.
+- **Bounded auto-expiring manual override (Owner-only):** Authenticated Owners can issue temporary
+  ON/OFF overrides (`POST /api/smart-plug-sync/override?terrarium=<id>`) with mandatory finite
+  expiration (`10s` to `300s` for mister/fogger ON, `10s` to `600s` for pump ON, `10s` to `3600s`
+  for non-water loads and timed OFF pauses) and explicit cancel/resume
+  (`DELETE /api/smart-plug-sync/override?terrarium=<id>`). On-device Shelly schedules are never
+  mutated; overrides near or crossing a schedule edge (95-second guard) are refused with
+  `SMART_PLUG_SYNC_NEAR_EDGE` and `maxAllowedSec`. Override ON always arms Shelly hardware
+  `Switch.Set({ on: true, toggle_after })`; Gaia requires matching timer readback before showing it
+  as active. The timer can end a few seconds before the displayed deadline to allow for device
+  communication. If Gaia is offline when an ON override ends, the plug's timer returns it to OFF.
+  Override OFF arms hardware `Switch.Set({ on: false, toggle_after })` strictly when the
+  post-expiry state is provably ON (`steady` ON or inside an active schedule ON window before the
+  next edge), and sends plain `on: false` (software-only expiry, zero auto-turn-ON timer) for
+  triggers, `window_gated`, `steady` OFF, or OFF windows. Priority hierarchy: safety/quarantine
+  fences (`Needs attention`, `unknown-mutation`, active Shelly electrical faults for Override ON) >
+  **Stop sync** > Owner baseline edit to the linked target > active manual override (pausing Phase 2
+  triggers with `inhibitedReason: "manual-override"`) > Phase 2 triggers > saved schedule/steady state.
+  An override that interrupts a running trigger records when its verified readback ended the run.
+  An applied ON override also observes the configured cooldown for mister, fogger, and pump cards.
+  Cancel and edits to saved settings keep a potentially applied override in a cancelling state
+  until the worker checks the relay and timer. The original deadline bounds the cooldown because an
+  unreachable plug may finish its timer. A never-dispatched override can be removed immediately.
+  Once resume begins, its record remains visible and interruption checks continue until Gaia verifies
+  the saved state. A failed resume never discards the record or its timer ownership.
+  Expired-before-apply overrides are never replayed. A relay change during an override can leave the
+  link in **Needs attention**. A physical shutoff observed during readback takes precedence over a
+  concurrent settings save or cancel request. Gaia pauses its relay writes until verified disarm.
+  Any saved on-device schedule can still run. Stop sync and verify disarm before changing the linked
+  card's load type, even if its timing and rules are unchanged. Stale or unverified status takes
+  precedence over countdown confirmation, including a pending binding after a failed monitoring
+  request. After the deadline, an unsettled override stays visible
+  until the worker verifies the next state. Keyboard focus moves between Start and Cancel as the
+  override controls change, returning to the disclosure summary when the override ends.
+- **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
+  append-only NDJSON stored at `NOTES_DIR/auth/smart-plug-sync-audit.jsonl` (`0600`) with single-file
+  size rotation to `.1` (hard `4 MiB` total ceiling across `2 MiB` x 2 segments), dedicated
+  non-blocking lock, fail-safe `ENOSPC` handling (never blocking **Stop sync** or **Cancel
+  override**), and 15-minute coalescing (`repeatCount`) for repeated plug faults. Registration,
+  manual probes, and worker readbacks share fault and recovery tracking, including device RPC
+  failures and deferred stops. A successful meter sample does not clear a reconciliation fault;
+  a successful reconciliation does. A failed append can be retried on the next event. **Load older
+  events** keeps focus during loading and returns focus to Refresh when paging ends. An electrical
+  fault transition that cannot be written is kept in a bounded in-memory queue for retry on the next
+  readback, in order before its clearance. Local-only releases never claim a verified relay state.
+  Before recording any event, the audit log redacts known credentials from user-supplied labels
+  and details. Reads also redact currently known credentials from older records. Allowlisted
+  serialization excludes device IDs and Digest internals and redacts private network addresses.
+  Owners inspect filtered history via `GET /api/smart-plug-sync/audit` (inside **Settings → Setup &
+  Hardware → Smart Plug Sync**) and export via `GET /api/smart-plug-sync/audit/download`
+  (`mode=sanitized` by default, anonymizing plug names, enclosure IDs, actor IDs, and sensor labels
+  for safe diagnostic/qualification sharing, or `mode=local`).
+
 ## Stop and rollback
 
 Turn off sync for every linked schedule before emptying a linked table, removing an enclosure, or
-hiding the experiment. Gaia first records the stop and then verifies removal of the jobs it owns and
-an OFF relay. **Stop pending** means the plug may still switch according to its prior schedule; the
-assignment stays reserved. Disconnect the test lamp if you need it to stop immediately. Do not
-power an enclosure device through this plug.
+hiding the experiment. Gaia first records the stop, cancelling any active manual override. For a
+link with a device journal, Gaia verifies removal of the jobs it owns and an OFF relay before
+releasing the assignment. A link without a journal is released locally and its relay is not checked.
+**Stop pending** means the plug may still switch according to its prior schedule or an armed
+countdown; the assignment stays reserved. Disconnect the test lamp if you need it to stop
+immediately. Do not power an enclosure device through this plug.
 
 If Gaia reports an uncertain mutation or changed device identity, physically isolate the load and
 inspect the exact plug in its local interface before taking further action. Do not clear the journal,
 reassign the plug, or bulk-delete unknown jobs as a shortcut. Keep uncertainty visible until exact
 device-side evidence and an explicit recovery decision exist. Before rolling Gaia back to a prior
-release (which only reads `v1` protected state) or removing network access, stop and verify disarm
-on **every** linked plug so its Shelly jobs are gone and each relay is confirmed OFF. Rolling back
-Gaia alone cannot remove a schedule already installed on a plug.
+release (3.23.0 only reads up to `v3` protected state and fails closed on `v4`) or removing network
+access, cancel overrides and stop/verify disarm on **every** linked plug so its Shelly jobs are
+gone and each relay is confirmed OFF. Rolling back Gaia alone cannot remove a schedule already
+installed on a plug.
 
 The controller does not reclaim an orphaned writer lock automatically. If a process stops midway
 through a device operation, keep the bulb isolated, keep the protected journal intact, and establish
 that the original writer and any device work are settled before authorizing recovery.
 
-Activation and credentials live in installation-local protected storage (`v2` multi-binding format),
-not enclosure baselines, the browser, Demo Mode, exports, diagnostics or restores. An affected
-same-install restore requires verified disarm of every binding on that enclosure before mutating it.
-A restored schedule is data, never a plug grant.
+Activation, active overrides, operational audit logs, and credentials live in installation-local
+protected storage (`NOTES_DIR/auth/smart-plug-sync.json` `v4` format and
+`NOTES_DIR/auth/smart-plug-sync-audit.jsonl*`), not enclosure baselines, the browser, Demo Mode,
+exports, diagnostics bundles, or restores. An affected same-install restore requires verified
+disarm of every binding on that enclosure before mutating it. A restored schedule is data, never a
+plug grant.
 
 ## Qualification before any live use
 

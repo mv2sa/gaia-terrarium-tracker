@@ -46,11 +46,11 @@ async function bound(f) {
 
 test('store persists private atomic state and refuses corrupt or unsafe files', async () => {
   const store = createSmartPlugStore({ fs, path, notesDir: dir });
-  expect(store.read()).toEqual({ version: 3, plugs: [], bindings: [] });
-  store.write({ version: 3, plugs: [], bindings: [] });
+  expect(store.read()).toEqual({ version: 4, plugs: [], bindings: [] });
+  store.write({ version: 4, plugs: [], bindings: [] });
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-  expect(store.read().version).toBe(3);
+  expect(store.read().version).toBe(4);
   fs.writeFileSync(file, '{');
   expect(() => store.read()).toThrow();
   fs.unlinkSync(file);
@@ -73,6 +73,38 @@ test('snapshot is read-only and corrupt state never becomes an empty snapshot', 
   f.store.write({ version: 2, plugs: [], bindings: [] });
   fs.writeFileSync(path.join(dir, 'auth', 'smart-plug-sync.json'), '{');
   await expect(f.service.snapshot()).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+});
+
+test('binding and stop records redact a plug credential embedded in its label', async () => {
+  const f = setup();
+  const password = 'Q7';
+  await f.service.register({ name: `Bench ${password} bulb`, address: '192.168.1.5', password });
+  const { id: plugId } = f.store.read().plugs[0];
+  await f.service.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true });
+  await f.service.stop(f.paths, { target: 'ventilation' });
+  const file = path.join(dir, 'auth', 'smart-plug-sync-audit.jsonl');
+  expect(fs.readFileSync(file, 'utf8')).not.toContain(password);
+  const { ndjson } = await f.service.exportAuditLog({ mode: 'local' });
+  expect(ndjson.trim().split('\n').map(line => JSON.parse(line))).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: 'binding_created', plugId, plugName: '[REDACTED]' }),
+    expect.objectContaining({ event: 'binding_stop_requested', plugId, plugName: '[REDACTED]' })
+  ]));
+});
+
+test('an overdue override remains visible without a verified relay output', async () => {
+  const f = setup({ nowMs: () => 60000 });
+  await bound(f);
+  const state = f.store.read();
+  state.bindings[0].status = 'synced';
+  state.bindings[0].output = true;
+  state.bindings[0].override = {
+    id: 'expired', output: true, durationSec: 30, requestedAtMs: 1, appliedAtMs: 2,
+    expiresAtMs: 30001, state: 'active', hardwareTimerExpected: true
+  };
+  f.store.write(state);
+  const { bindings: [binding] } = await f.service.snapshot();
+  expect(binding).toMatchObject({ status: 'pending', override: { id: 'expired', overdue: true } });
+  expect(binding).not.toHaveProperty('output');
 });
 
 test('private state rejects hard links, incorrect mode and ownership, and a FIFO without blocking', () => {
@@ -152,8 +184,18 @@ test('register and bind persist only protected identity and return redacted snap
   const f = setup();
   const id = await bound(f);
   const snapshot = await f.service.snapshot();
-  expect(snapshot).toEqual({ available: true, timezone: 'UTC', plugs: [{ id, name: 'bulb', model: 'S4PL-00116US' }],
-    bindings: [{ id: 'id-2', terrariumId: 't', target: 'ventilation', plugId: id, status: 'pending' }] });
+  expect(snapshot).toEqual({
+    available: true, timezone: 'UTC',
+    plugs: [{
+      id, name: 'bulb', model: 'S4PL-00116US',
+      health: {
+        reachability: 'unobserved', lastSeenMs: null, lastCheckedMs: null,
+        lastLatencyMs: null, consecutiveFailures: 0, lastErrorCode: null, hasElectricalFault: false
+      },
+      telemetry: null
+    }],
+    bindings: [{ id: 'id-2', terrariumId: 't', target: 'ventilation', plugId: id, status: 'pending' }]
+  });
   expect(JSON.stringify(snapshot)).not.toMatch(/secret|192\.168|device-1/);
   expect(f.store.read().bindings[0].desired).toEqual({ kind: 'schedule', intervals: [{ start: '09:00', end: '17:00' }], timezone: 'UTC', generation: 'id-3' });
   expect(f.connect).toHaveBeenCalledTimes(1);
@@ -495,18 +537,22 @@ test('v1 grants upgrade on read and all writes are v2; duplicate v2 grants are r
   const file = path.join(dir, 'auth', 'smart-plug-sync.json');
   const put = state => fs.writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
   put({ version: 1, plugs: [plug], binding: null });
-  expect(store.read()).toEqual({ version: 3, plugs: [plug], bindings: [] });
+  expect(store.read()).toEqual({ version: 4, plugs: [plug], bindings: [] });
   put({ version: 1, plugs: [plug], binding: legacy });
   const upgraded = store.read();
   expect(upgraded.bindings[0]).toMatchObject({ target: 'ventilation', legacyTimingId: 'row',
     desired: { kind: 'schedule', intervals: [{ start: '09:00', end: '17:00' }] } });
   expect(upgraded.bindings[0]).not.toHaveProperty('timingId');
   store.write({ version: 1, plugs: [plug], binding: legacy });
-  expect(JSON.parse(fs.readFileSync(file)).version).toBe(3);
+  expect(JSON.parse(fs.readFileSync(file)).version).toBe(4);
   put({ version: 2, plugs: [plug], bindings: [{ id: 'v2-b', terrariumId: 't', target: 'main_lights', plugId: 'p',
     stopping: false, status: 'pending', journal: null,
     desired: { intervals: [{ start: '08:00', end: '20:00' }], timezone: 'UTC', generation: 'g2' } }] });
-  expect(store.read()).toMatchObject({ version: 3, bindings: [{ id: 'v2-b', target: 'main_lights', desired: { kind: 'schedule' } }] });
+  expect(store.read()).toMatchObject({ version: 4, bindings: [{ id: 'v2-b', target: 'main_lights', desired: { kind: 'schedule' } }] });
+  put({ version: 3, plugs: [plug], bindings: [{ id: 'v3-b', terrariumId: 't', target: 'main_lights', plugId: 'p',
+    stopping: false, status: 'synced', journal: null,
+    desired: { kind: 'schedule', intervals: [{ start: '08:00', end: '20:00' }], timezone: 'UTC', generation: 'g3' } }] });
+  expect(store.read()).toMatchObject({ version: 4, bindings: [{ id: 'v3-b', status: 'synced' }] });
   const second = { ...plug, id: 'p2', address: '10.0.0.2', deviceId: 'd2' };
   const b = upgraded.bindings[0];
   expect(() => store.write({ ...upgraded, bindings: [b, { ...b, terrariumId: 'other' }] })).toThrow();

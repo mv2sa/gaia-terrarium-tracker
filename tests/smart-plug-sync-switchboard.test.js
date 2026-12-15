@@ -284,6 +284,15 @@ describe('Smart Plug Sync v3 per-card targets, steady mode, fences, and auth', (
     const snap = await service.snapshot();
     expect(snap.bindings[0]).toMatchObject({ kind: 'trigger', triggerState: { activeRuleId: VALID_TRIGGER.id, runs24hCount: 1 } });
 
+    const changedLoad = structuredClone(saved);
+    changedLoad.hardware.find(card => card.id === pureTriggerId).type = 'fan';
+    expect(projectTargetDesired(changedLoad, pureTriggerTarget, 'UTC', NOW))
+      .toEqual(projectTargetDesired(saved, pureTriggerTarget, 'UTC', NOW));
+    const commitLoad = jest.fn();
+    await expect(service.mutateBaseline({ terrariumId: 't1', baseline: changedLoad, owner: true }, commitLoad))
+      .rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
+    expect(commitLoad).not.toHaveBeenCalled();
+
     // When hardware_cards flag is disabled while hardware bindings exist -> inhibited with feature-disabled
     hwEnabled = false;
     expect((await service.snapshot()).bindings[0]).toMatchObject({ status: 'attention', reason: 'feature-disabled' });

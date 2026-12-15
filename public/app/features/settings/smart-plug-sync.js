@@ -6,6 +6,10 @@ import {
   clearPlugSyncView, scheduleInfo, hardwareCardInfo, localBindings,
   paintPlugSync, plugDisplayLabel, restoreInventoryFocus
 } from './smart-plug-sync-view.js';
+import {
+  maxOverrideDurationSec, overrideConfirmCopy, updateVisibleOverrideCountdowns
+} from './smart-plug-sync-override.js';
+import { createSmartPlugAuditController } from './smart-plug-sync-audit.js';
 
 const API = '/api/smart-plug-sync';
 const POLL_INTERVAL = 8000;
@@ -35,9 +39,15 @@ const REMOVE_BUSY = 'Smart Plug Sync is busy. Wait a moment and try again.';
 const REMOVE_ACTIVE = 'Stop the linked schedule and wait for confirmation before removing this plug.';
 const REMOVE_NOT_FOUND = 'This plug is no longer registered. Refresh plug status to check.';
 const REMOVE_FAILURE = 'Couldn’t confirm plug removal. Refresh plug status to check.';
+const OVERRIDE_FAILURE = 'Couldn’t confirm the temporary override. Refresh plug status before trying again.';
+const OVERRIDE_CANCEL_FAILURE = 'Couldn’t confirm cancelling the override. Refresh plug status before trying again.';
+const PROBE_FAILURE = 'Couldn’t check plug health right now. Refresh plug status before retrying.';
 const ERROR_CODE_STATUSES = {
   arm: new Set([400, 409]),
   steady: new Set([400, 404, 409]),
+  overrideStart: new Set([400, 404, 409]),
+  overrideCancel: new Set([400, 404, 409]),
+  probe: new Set([400, 404, 409]),
   register: new Set([400, 403, 409, 502]),
   remove: new Set([404, 409])
 };
@@ -56,7 +66,14 @@ function verifiedSnapshot(source) {
     if (typeof plug?.id !== 'string' || !plug.id || typeof plug.name !== 'string' || !plug.name || plug.model !== SUPPORTED_MODEL) {
       throw new Error('Plug list unavailable');
     }
-    return { id: plug.id, name: plug.name, model: plug.model };
+    const item = { id: plug.id, name: plug.name, model: plug.model };
+    if (plug.health && typeof plug.health === 'object') item.health = { ...plug.health };
+    if (plug.telemetry && typeof plug.telemetry === 'object') {
+      item.telemetry = { ...plug.telemetry, errors: Array.isArray(plug.telemetry.errors) ? [...plug.telemetry.errors] : [] };
+    } else if (plug.telemetry === null) {
+      item.telemetry = null;
+    }
+    return item;
   });
   if (new Set(plugs.map(plug => plug.id)).size !== plugs.length) throw new Error('Plug list unavailable');
   const timezone = verifiedTimezone(source.timezone);
@@ -71,14 +88,21 @@ function verifiedSnapshot(source) {
       || !plugs.some(plug => plug.id === plugId) || !BINDING_STATUSES.has(status) || !BINDING_KINDS.has(kind)
       || usedPlugs.has(plugId) || usedTargets.has(key)) throw new Error('Plug binding unavailable');
     usedPlugs.add(plugId); usedTargets.add(key); usedIds.add(id);
+    const ov = binding.override && typeof binding.override === 'object' &&
+      typeof binding.override.id === 'string' && typeof binding.override.output === 'boolean' &&
+      Number.isFinite(binding.override.expiresAtMs)
+      ? { ...binding.override }
+      : null;
     return {
       id, terrariumId, target, plugId, status, kind,
       ...(typeof binding.output === 'boolean' ? { output: binding.output } : {}),
       ...(typeof binding.desiredOutput === 'boolean' ? { desiredOutput: binding.desiredOutput } : {}),
       ...(binding.triggerState && typeof binding.triggerState === 'object' ? { triggerState: binding.triggerState } : {}),
+      ...(ov ? { override: ov } : {}),
       hostPolicyBlocked: status === 'attention' && binding.reason === 'host-policy',
       legacyBinding: status === 'attention' && binding.reason === 'legacy-binding',
-      featureDisabled: status === 'attention' && binding.reason === 'feature-disabled'
+      featureDisabled: status === 'attention' && binding.reason === 'feature-disabled',
+      overrideInterrupted: status === 'attention' && binding.reason === 'external-override-interrupted'
     };
   });
   return { available: source.available, timezone, plugs, bindings };
@@ -114,6 +138,25 @@ function clearTimer(model) {
   model.timer = undefined;
 }
 
+function clearCountdown(model) {
+  model.win.clearInterval(model.countdownTimer);
+  model.countdownTimer = undefined;
+}
+
+function syncCountdown(model) {
+  const hasOverride = Boolean(model.snapshot?.bindings?.some(b => b.override) && current(model, model.scope));
+  if (!hasOverride) {
+    clearCountdown(model);
+    return;
+  }
+  if (model.countdownTimer !== undefined) return;
+  model.countdownTimer = model.win.setInterval(() => {
+    if (!current(model, model.scope) || !updateVisibleOverrideCountdowns(model.el.pane)) {
+      clearCountdown(model);
+    }
+  }, 1000);
+}
+
 function cancelRequest(model) {
   const request = model.request;
   model.request = null;
@@ -125,19 +168,22 @@ function cancelRequest(model) {
 
 function resetScope(model, scope) {
   clearTimer(model);
+  clearCountdown(model);
   cancelRequest(model);
   Object.assign(model, { scope, snapshot: null, busy: false, dialog: null, stale: false, error: '',
     registerError: false, registerStatus: '', inventoryError: false, inventoryStatus: '', removedPlugId: null,
     scheduleChecking: false, refreshAfterWrite: false });
   model.el.register.querySelectorAll('input').forEach(clearFieldValidity);
   model.armNotices.clear();
+  model.overrideErrors.clear();
   clearPlugSyncView(model);
 }
 
 function poll(model) {
   clearTimer(model);
   const scope = model.scope;
-  if (!current(model, scope) || !model.snapshot?.bindings?.length) return;
+  if (!current(model, scope) || !model.snapshot) return;
+  if (!model.snapshot.bindings.length && !(scope.surface === 'setup' && model.snapshot.plugs.length)) return;
   model.timer = model.win.setTimeout(() => {
     if (!current(model, scope)) return;
     if (model.busy || model.request) poll(model);
@@ -145,13 +191,35 @@ function poll(model) {
   }, POLL_INTERVAL);
 }
 
-function fail(model, kind, status, code, scope, meta) {
+function fail(model, kind, status, code, scope, meta, extra = null) {
   if (kind === 'arm') {
     if (status === 400 && code === 'SMART_PLUG_SYNC_TIMING_INELIGIBLE') { model.armNotices.set(meta?.target, ARM_INELIGIBLE); return; }
     if (status === 409 && code === 'SMART_PLUG_SYNC_TIMING_CHANGED') {
       model.armConflicts.add(conflictKey(scope.terrarium, meta?.target));
       return;
     }
+  }
+  if (kind === 'overrideStart') {
+    if (status === 409 && code === 'SMART_PLUG_SYNC_NEAR_EDGE') {
+      const cap = Number.isInteger(extra?.maxAllowedSec) && extra.maxAllowedSec > 0
+        ? ` Choose at most ${extra.maxAllowedSec} seconds before the next scheduled switch.`
+        : ' Wait until after the upcoming scheduled transition.';
+      model.overrideErrors.set(meta?.target, `This override crosses or sits too close to a scheduled transition.${cap}`);
+      return;
+    }
+    if (status === 409 && code === 'SMART_PLUG_SYNC_PLUG_FAULT') {
+      model.overrideErrors.set(meta?.target, 'Override ON is blocked while the plug reports an active electrical fault.');
+      return;
+    }
+    if (status === 400 && code === 'SMART_PLUG_SYNC_INVALID') {
+      model.overrideErrors.set(meta?.target, 'Choose a valid override action and duration within this load’s limit.');
+      return;
+    }
+  }
+  if (kind === 'probe') {
+    model.inventoryError = true;
+    model.inventoryStatus = PROBE_FAILURE;
+    return;
   }
   if (kind === 'register') {
     const refusal = REGISTER_REFUSALS[`${status}:${code}`];
@@ -170,7 +238,10 @@ function fail(model, kind, status, code, scope, meta) {
     return;
   }
   model.stale = true;
-  model.error = { read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE, steady: STEADY_FAILURE }[kind];
+  model.error = {
+    read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE, steady: STEADY_FAILURE,
+    overrideStart: OVERRIDE_FAILURE, overrideCancel: OVERRIDE_CANCEL_FAILURE
+  }[kind] || READ_FAILURE;
 }
 
 function finish(model, slot) {
@@ -180,6 +251,8 @@ function finish(model, slot) {
   model.busy = Boolean(model.dialog);
   if (!current(model, slot.scope)) return;
   paintPlugSync(model);
+  model.audit?.paint();
+  syncCountdown(model);
   if (slot.kind === 'remove') restoreInventoryFocus(model, slot.meta?.plugId);
   if (model.refreshAfterWrite) {
     model.refreshAfterWrite = false;
@@ -194,10 +267,14 @@ function accept(model, kind, snapshot, meta) {
   model.stale = false;
   model.error = '';
   if (kind === 'read') model.scheduleChecking = false;
+  if (kind === 'overrideStart' || kind === 'overrideCancel') model.overrideErrors.delete(meta?.target);
   if (kind === 'remove') {
     model.inventoryStatus = 'Plug removed.';
     model.inventoryError = false;
     model.removedPlugId = meta?.plugId || null;
+  } else if (kind === 'probe') {
+    model.inventoryStatus = 'Plug health readback updated.';
+    model.inventoryError = false;
   } else {
     model.inventoryStatus = '';
     model.inventoryError = false;
@@ -235,11 +312,13 @@ async function request(model, kind, path, method, body, meta) {
     if (!response?.ok) {
       const status = response?.status;
       let code;
+      let errPayload = null;
       if (ERROR_CODE_STATUSES[kind]?.has(status)) {
-        ({ code } = (await response.json?.().catch(() => null)) || {});
+        errPayload = (await response.json?.().catch(() => null)) || null;
+        code = errPayload?.code;
         if (!active()) return;
       }
-      fail(model, kind, status, code, scope, meta);
+      fail(model, kind, status, code, scope, meta, errPayload);
       return;
     }
     const payload = await response.json();
@@ -351,6 +430,80 @@ function stop(model, target, bindingId) {
   void request(model, 'stop', bindingPath(scope), 'DELETE', { target, bindingId: binding.id }, { target, bindingId: binding.id });
 }
 
+function overridePath(scope) {
+  return `${API}/override?${new URLSearchParams({ terrarium: scope.terrarium })}`;
+}
+
+function probePlug(model, plugId) {
+  if (!current(model, model.scope) || model.scope.surface !== 'setup' || model.busy || model.stale || !model.snapshot?.available) return;
+  model.inventoryStatus = 'Checking plug health…';
+  model.inventoryError = false;
+  void request(model, 'probe', `${API}/plugs/probe`, 'POST', { plugId }, { plugId });
+}
+
+async function startOverride(model, button) {
+  const scope = model.scope;
+  const confirm = model.ctx.deps?.showConfirmDialog;
+  if (!current(model, scope) || scope.surface !== 'schedules' || model.busy || model.stale || !confirm) return;
+  const panel = button.closest('section[data-plug-target]');
+  const target = button.dataset.plugTarget;
+  const bindingId = button.dataset.plugBindingId;
+  const hardwareType = button.dataset.plugHardwareType || null;
+  const binding = localBindings(model).find(item => item.target === target && item.id === bindingId);
+  if (!panel || !binding || binding.status === 'stop_pending' || binding.status === 'attention') return;
+  const output = panel.querySelector('[data-plug-override-action]')?.value === 'true';
+  const durChoice = panel.querySelector('[data-plug-override-duration]')?.value || '';
+  const rawSec = durChoice === 'custom'
+    ? Number(panel.querySelector('[data-plug-override-custom]')?.value)
+    : Number(durChoice);
+  const maxSec = maxOverrideDurationSec({ target, hardwareType, output });
+  if (!Number.isInteger(rawSec) || rawSec < 10 || rawSec > maxSec) {
+    model.overrideErrors.set(target, `Enter a whole number of seconds between 10 and ${maxSec}.`);
+    paintPlugSync(model);
+    return;
+  }
+  model.overrideErrors.delete(target);
+  const plug = model.snapshot?.plugs?.find(item => item.id === binding.plugId);
+  const plugLabel = plug ? plugDisplayLabel(plug, model.snapshot.plugs) : 'Registered plug';
+  const targetLabel = panel.querySelector('[data-plug-target-name]')?.textContent || target;
+  const dialog = {};
+  model.dialog = dialog;
+  model.busy = true;
+  paintPlugSync(model);
+  const copy = overrideConfirmCopy({
+    plugLabel, targetLabel, target, hardwareType, output,
+    durationSec: rawSec, expiresAtMs: Date.now() + rawSec * 1000, timezone: model.snapshot?.timezone || null
+  });
+  const approved = await confirm(copy).catch(() => false);
+  if (model.dialog !== dialog || !current(model, scope)) return;
+  model.dialog = null;
+  model.busy = false;
+  if (approved) {
+    void request(model, 'overrideStart', overridePath(scope), 'POST',
+      { target, bindingId: binding.id, output, durationSec: rawSec }, { target, bindingId: binding.id });
+  } else {
+    paintPlugSync(model);
+    poll(model);
+  }
+}
+
+function cancelOverride(model, button) {
+  const scope = model.scope;
+  const target = button.dataset.plugTarget;
+  const bindingId = button.dataset.plugBindingId;
+  const overrideId = button.dataset.plugOverrideId;
+  if (!current(model, scope) || model.busy || !target || !bindingId || !overrideId) return;
+  void request(model, 'overrideCancel', overridePath(scope), 'DELETE',
+    { target, bindingId, overrideId }, { target, bindingId });
+}
+
+async function openAuditForPlug(model, plugId) {
+  if (model.busy) return;
+  const switched = await model.ctx.deps?.switchSettingsSubPage?.('setup-hardware', { syncUrl: true, replaceUrl: false });
+  if (!switched || !hasAdmission(model)) return;
+  model.audit?.openForPlug(plugId);
+}
+
 function setSteadyOutput(model, target, output) {
   const scope = model.scope;
   const binding = localBindings(model).find(item => item.target === target && item.kind === 'steady');
@@ -389,7 +542,7 @@ async function arm(model, target, plugId) {
   paintPlugSync(model);
   const plugLabel = plugDisplayLabel(candidate.plug, model.snapshot?.plugs);
   const message = candidate.kind === 'steady'
-    ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). It starts Off until you switch Power On, and Stop sync confirms the relay Off before releasing the plug.`
+    ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). Gaia requests Off on the first sync unless you switch Power On. Stopping a link before its first sync can release it without verifying the relay.`
     : candidate.kind === 'trigger' || candidate.kind === 'timer_and_trigger'
       ? `${plugLabel} will link to ${candidate.label} (${candidate.hours}, ${candidate.expectedTrigger.timezone}) with bounded sensor-trigger actuation and hardware countdown auto-off.`
       : `${plugLabel} will follow ${candidate.label} (${candidate.hours}, ${candidate.expectedSchedule.timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`;
@@ -469,6 +622,7 @@ function elements(doc) {
     setupStatus: id('smart-plug-setup-status'), setupRetry: id('smart-plug-setup-retry'),
     inventory: id('smart-plug-inventory'), inventoryHeading: id('smart-plug-inventory-heading'),
     empty: id('smart-plug-empty'), list: id('smart-plug-list'), inventoryStatus: id('smart-plug-inventory-status'),
+    inventoryTelemetryNote: id('smart-plug-inventory-telemetry-note'),
     register: id('smart-plug-register'), registerName: id('smart-plug-name'),
     registerFields: id('smart-plug-register-fields'), registerStatus: id('smart-plug-register-status'), assignment: id('smart-plug-setup-assignment'),
     assignmentList: id('smart-plug-assignment-list'), registerButton: id('smart-plug-register').querySelector('[type="submit"]') };
@@ -480,11 +634,33 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   const el = elements(doc);
   if (!el) return;
   const win = ctx.deps?.window || globalThis.window;
-  const model = { ctx, doc, win, el, choiceKeys: new WeakMap(), armConflicts: new Set(), armNotices: new Map(), assignmentItems: new Map() };
+  const model = {
+    ctx, doc, win, el,
+    choiceKeys: new WeakMap(), armConflicts: new Set(), armNotices: new Map(),
+    overrideErrors: new Map(), assignmentItems: new Map()
+  };
+  model.audit = createSmartPlugAuditController({ doc, win, ctx, getPlugs: () => model.snapshot?.plugs || [] });
+  model.audit?.bind(signal);
   controllers.set(ctx, model);
   const sync = () => syncSmartPlugSync(ctx);
   const on = (target, type, listener) => target?.addEventListener(type, listener, { signal });
   const refresh = () => { void readStatus(model); };
+  const handlePanelClick = event => {
+    const startOv = event.target.closest('[data-plug-override-start]');
+    if (startOv && startOv.getAttribute('aria-disabled') !== 'true') { void startOverride(model, startOv); return true; }
+    const cancelOv = event.target.closest('[data-plug-override-cancel]');
+    if (cancelOv && cancelOv.getAttribute('aria-disabled') !== 'true') { cancelOverride(model, cancelOv); return true; }
+    const auditBtn = event.target.closest('[data-plug-open-audit]');
+    if (auditBtn && auditBtn.getAttribute('aria-disabled') !== 'true') { void openAuditForPlug(model, auditBtn.dataset.plugOpenAudit); return true; }
+    return false;
+  };
+  const handlePanelChange = event => {
+    if (event.target.matches('[data-plug-override-action], [data-plug-override-duration]')) {
+      paintPlugSync(model);
+      return true;
+    }
+    return false;
+  };
   const observer = new win.MutationObserver(records => {
     if (records.some(({ target }) => target === el.pane || target.matches('#baseline-form, .settings-subpage-panel, .settings-section-content, #settings-environmental-hardware-section, #hardware-cards-list, #settings-lighting-section, #settings-water-cycles-section, #settings-fans-section, .schedule-table > tbody'))) sync();
   });
@@ -498,19 +674,27 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
     on(table, 'change', () => paintPlugSync(model));
     on(panel?.querySelector('[data-plug-retry]'), 'click', refresh);
     on(panel?.querySelector('[data-plug-open-setup]'), 'click', event => { void openSetupFromFans(model, event.currentTarget); });
-    on(panel, 'click', event => { if (event.target.matches('[data-plug-toggle][aria-disabled="true"]')) event.preventDefault(); });
-    on(panel, 'change', event => { if (event.target.matches('[data-plug-toggle]')) toggleTiming(model, event.target); });
+    on(panel, 'click', event => {
+      if (handlePanelClick(event)) return;
+      if (event.target.matches('[data-plug-toggle][aria-disabled="true"]')) event.preventDefault();
+    });
+    on(panel, 'change', event => {
+      if (handlePanelChange(event)) return;
+      if (event.target.matches('[data-plug-toggle]')) toggleTiming(model, event.target);
+    });
   });
   const hwSection = doc.getElementById('settings-environmental-hardware-section');
   on(hwSection, 'input', event => {
     if (!event.target.closest('section[data-hw-plug-panel]')) paintPlugSync(model);
   });
   on(hwSection, 'change', event => {
+    if (handlePanelChange(event)) return;
     if (event.target.matches('[data-plug-toggle]')) { toggleTiming(model, event.target); return; }
     if (event.target.matches('[data-plug-steady-toggle]')) { toggleSteady(model, event.target); return; }
     if (!event.target.closest('section[data-hw-plug-panel]')) paintPlugSync(model);
   });
   on(hwSection, 'click', event => {
+    if (handlePanelClick(event)) return;
     const retry = event.target.closest('[data-plug-retry]');
     if (retry) { refresh(); return; }
     const openSetup = event.target.closest('[data-plug-open-setup]');
@@ -525,6 +709,11 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
     if (button && button.getAttribute('aria-disabled') !== 'true') stop(model, button.dataset.plugTarget, button.dataset.plugBindingId);
   });
   on(el.list, 'click', event => {
+    const probe = event.target.closest('[data-plug-probe]');
+    if (probe && probe.getAttribute('aria-disabled') !== 'true') {
+      probePlug(model, probe.dataset.plugProbe);
+      return;
+    }
     const button = event.target.closest('[data-plug-remove]');
     if (!button || button.getAttribute('aria-disabled') === 'true') return;
     void removePlug(model, button.dataset.plugRemove);
@@ -533,6 +722,7 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   bindLiveValidityClearing(el.register, registrationMessage);
   signal?.addEventListener('abort', () => {
     observer.disconnect();
+    clearCountdown(model);
     model.pageHidden = true;
     sync();
     controllers.delete(ctx);
