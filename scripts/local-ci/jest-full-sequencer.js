@@ -14,8 +14,8 @@ const priority = [
   'tests/blue-whale-bw-c20-pilot-care-continuity-process.test.js',
   'tests/delivery-project-closeout-v2-acceptance.test.js',
   'tests/blue-whale-bw-c20-pilot-weight-preference-process.test.js',
-  'tests/delivery-release-reservation-v2-native-refusal.test.js',
-  'tests/delivery-release-reservation-v2-core.test.js'
+  'tests/delivery-release-reservation-v2-core.test.js',
+  'tests/delivery-release-reservation-v2-native-refusal.test.js'
 ];
 
 function rank(test) {

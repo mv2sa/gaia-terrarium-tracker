@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { readScheduleJournalReadOnly } = require('../lib/backup-health-schedule-readonly');
 const { createBackupScheduleJournal, createEmptyTrack1, createEmptyTrack2,
@@ -8,7 +9,7 @@ const { createBackupScheduleJournal, createEmptyTrack1, createEmptyTrack2,
 const { createBackupSchedulerService } = require('../lib/services/backup-scheduler');
 
 let root, stateDir;
-beforeEach(() => { root = fs.mkdtempSync('/tmp/opencode/health-schedule-'); stateDir = path.join(root, 'state'); });
+beforeEach(() => { root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'health-schedule-')); stateDir = path.join(root, 'state'); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function service(extra = {}) {

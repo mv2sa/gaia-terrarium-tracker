@@ -144,13 +144,20 @@ const BROWSER_COMMANDS = [
   })
 ];
 
-// All visual suites block the local full gate and use one worker; hosted CI only checks receipts.
+// All visual suites block the local full gate and use one worker each with isolated servers,
+// fixture roots, per-lane TMPDIR and Playwright output directories; hosted CI only checks receipts.
 // Tolerances: 0.005 for style-guide surfaces, 0.02 for application surfaces (Arcadia, Evergreen, settings visual).
+const VISUAL_IDS = Object.freeze(['test-visual', 'test-arcadia-visual', 'test-evergreen-visual', 'test-settings-visual']);
+
+function visualOutput(id) {
+  return VISUAL_IDS.includes(id) ? `test-results/${id}` : null;
+}
+
 const VISUAL_COMMANDS = [
-  { id: 'test-visual', stage: 'visual', run: npm('test:visual', ['--workers=1']), ciText: 'npm run test:visual -- --workers=1', blocking: true },
-  { id: 'test-arcadia-visual', stage: 'visual', run: npm('test:arcadia:visual', ['--workers=1']), ciText: 'npm run test:arcadia:visual -- --workers=1', blocking: true },
-  { id: 'test-evergreen-visual', stage: 'visual', run: npm('test:evergreen:visual', ['--workers=1']), ciText: 'npm run test:evergreen:visual -- --workers=1', blocking: true },
-  { id: 'test-settings-visual', stage: 'visual', run: { cmd: 'npx', args: ['--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1'] }, ciText: 'npx --no-install playwright test --config=playwright.settings-visual.config.js --workers=1', blocking: true }
+  { id: 'test-visual', stage: 'visual', run: npm('test:visual', ['--workers=1', `--output=${visualOutput('test-visual')}`]), ciText: 'npm run test:visual -- --workers=1', blocking: true },
+  { id: 'test-arcadia-visual', stage: 'visual', run: npm('test:arcadia:visual', ['--workers=1', `--output=${visualOutput('test-arcadia-visual')}`]), ciText: 'npm run test:arcadia:visual -- --workers=1', blocking: true },
+  { id: 'test-evergreen-visual', stage: 'visual', run: npm('test:evergreen:visual', ['--workers=1', `--output=${visualOutput('test-evergreen-visual')}`]), ciText: 'npm run test:evergreen:visual -- --workers=1', blocking: true },
+  { id: 'test-settings-visual', stage: 'visual', run: { cmd: 'npx', args: ['--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1', `--output=${visualOutput('test-settings-visual')}`] }, ciText: 'npx --no-install playwright test --config=playwright.settings-visual.config.js --workers=1', blocking: true }
 ];
 
 // Optional local bootstrap installs (--bootstrap only); never executed by hosted receipt verification.
@@ -255,6 +262,7 @@ function manifestCommandLines() {
 module.exports = {
   SMOKE_WORKERS,
   journeyOutput,
+  visualOutput,
   STAGE_ORDER,
   STAGE_COMMANDS,
   ALL_STAGE_COMMANDS,

@@ -34,7 +34,8 @@ const PASS_COMMANDS = JSON.stringify(CANONICAL_FULL_COMMANDS.map(id => ({ id, st
 const HISTORICAL_MANIFESTS = new Map([
   ['300828539f591a803fa248e74fc7685aae11053d', 'dee76674c7909e259363b5e82b315e73fa693f875693406e15ccd5bb7b1cc778'], // a5b6dae
   ['d6e059696b1bab4a286283a0efa3d835f1cf284f', 'e17c9827900794de42d7b77491675125e5cf7612f1160d07b9fa0d898be735d3'], // 7cd7f17
-  ['b16bbe0aa12bd3a973d317f27bad4807452a8fa8', 'e17c9827900794de42d7b77491675125e5cf7612f1160d07b9fa0d898be735d3'] // eed1aae through #50
+  ['b16bbe0aa12bd3a973d317f27bad4807452a8fa8', 'e17c9827900794de42d7b77491675125e5cf7612f1160d07b9fa0d898be735d3'], // eed1aae through #50
+  ['ece157d7f24ee55ce2d7f8f09637d19467e21957', 'cfb1be16d9898763f6cb62ceda26181acff4a298e57ba32508ef8815fef3990b'] // #51 through #59
 ]);
 const ANCHOR_KEYS = Object.freeze([
   'version', 'kind', 'anchorId', 'mergeOperationId', 'sourceCommit', 'sourceTree', 'baseOid',

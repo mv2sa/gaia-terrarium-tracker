@@ -4,9 +4,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 const { captureToolset } = require('../scripts/local-ci/toolchain-inputs');
-const { createCandidateSnapshot } = require('../scripts/local-ci/candidate-snapshot');
+const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
+const { createCandidateSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
+const { HEADROOM_BYTES } = require('../scripts/local-ci/resource-readiness');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 
 describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
@@ -340,6 +343,26 @@ describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
       fs.mkdirSync(gitDir);
       fs.writeFileSync(path.join(gitDir, 'source.js'), 'console.log("source");');
       fs.writeFileSync(path.join(gitDir, '.gitignore'), 'node_modules/\n');
+      const runGit = args => execFileSync('/usr/bin/git', args, {
+        cwd: gitDir,
+        encoding: 'utf8',
+        env: {
+          PATH: '/usr/bin:/bin',
+          LC_ALL: 'C',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_ATTR_NOSYSTEM: '1',
+          GIT_AUTHOR_NAME: 'Fixture',
+          GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+          GIT_COMMITTER_NAME: 'Fixture',
+          GIT_COMMITTER_EMAIL: 'fixture@example.invalid'
+        }
+      }).trim();
+      runGit(['init', '-q']);
+      runGit(['add', '.']);
+      runGit(['commit', '-qm', 'fixture']);
+      const comparisonBase = runGit(['rev-parse', 'HEAD']);
+      const source = sourceIdentity(gitDir);
 
       const toolRoot = path.join(root, 'tools');
       const depRoot = path.join(toolRoot, 'dependencies/node_modules');
@@ -349,15 +372,16 @@ describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
       // 20 MB of dependencies, 2.17 GB total toolset bytes
       const actualDepBytes = 20 * 1024 * 1024;
       const entireToolsetBytes = 2170000000;
-      const sourceBytes = 200;
+      const sourceBytes = source.entries.reduce((sum, entry) => sum + fs.lstatSync(path.join(gitDir, entry.path)).size, 0);
 
       const candidate = {
-        candidateTree: '0000000000000000000000000000000000000000',
-        comparisonBase: '0000000000000000000000000000000000000000',
-        sourceDigest: 'abc',
-        entries: [{ path: 'source.js', mode: '100644', oid: '111', sha256: '222', size: sourceBytes }],
+        candidateTree: source.candidateTree,
+        comparisonBase,
+        sourceDigest: source.sourceDigest,
+        sourceBytes,
+        entries: source.entries,
         dependencyRoot: depRoot,
-        dependencyDigest: crypto.createHash('sha256').update('dep').digest('hex'),
+        dependencyDigest: dependencyFingerprint(depRoot),
         accounting: {
           files: 30000,
           bytes: entireToolsetBytes,
@@ -380,14 +404,15 @@ describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
       const resourceObservers = { storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
         quota: () => ({ visibility: 'unavailable', status: 'unknown' }) };
 
-      // Test that privateDirectory / candidate-snapshot check passes without throwing insufficient space
+      // Test that createCandidateSnapshot passes the space check and builds a real snapshot cleanly
+      // without triggering a racy failing git pack-objects subprocess (EPIPE under heavy load).
+      let created = null;
       try {
-        // If candidate-snapshot used entireToolsetBytes, it would throw 'Insufficient snapshot disk space'
-        // With actualCopiedDeps + sourceBytes, it succeeds past the space check.
-        // It will fail later on git/copy operations since candidateTree is dummy, but space check passes!
-        expect(() => createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory, resourceObservers }))
-          .toThrow('pack-objects');
+        created = createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory, resourceObservers });
+        expect(created.resourceReadiness.disk.requiredBytes).toBe(actualDepBytes + sourceBytes + HEADROOM_BYTES);
+        expect(fs.existsSync(path.join(created.cwd, 'source.js'))).toBe(true);
       } finally {
+        created?.cleanup();
         statfsSpy.mockRestore();
       }
 

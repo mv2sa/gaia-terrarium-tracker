@@ -252,10 +252,10 @@ gate's outer snapshot must instead be external to the origin and its npm depende
 In the full-gate snapshot, structure and lint must pass before Node, frontend and Python run in
 parallel. Reports liveness waits for those lanes' other work to finish. Smoke runs next, followed
 by three concurrent browser journeys with separate output directories and command-prefixed logs.
-Visual commands run serially after the browser stage passes. A failed stage finishes its own
-summary; other lanes start no further commands and subsequent stages are skipped.
-On any unexpected internal runner failure, the detached snapshot runner terminates its entire
-process group with SIGKILL to prevent orphaned sibling commands from outliving the run.
+Visual commands run concurrently after browser passes, with isolated servers, outputs and `TMPDIR`.
+A failed stage finishes its own summary; other lanes start no further commands and subsequent stages
+are skipped. On any unexpected internal runner failure, the detached snapshot runner terminates its
+entire process group with SIGKILL to prevent orphaned sibling commands from outliving the run.
 Diagnostic partial runs intentionally bypass lane concurrency, retaining synchronous stage execution.
 
 The receipt represents one successful local full run, on the same machine and boot, valid for at

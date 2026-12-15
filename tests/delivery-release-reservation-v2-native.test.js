@@ -7,7 +7,12 @@ const { validateReleaseReservationV2 } = require('../scripts/delivery/release-re
 const { createReleaseReservationV2Store } = require('../scripts/delivery/release-reservation-v2-store');
 const { checkReleaseAvailability } = require('../scripts/delivery/admin-acceptance-private');
 const { PROFILE_TOKENS } = require('../scripts/delivery/release-reservation-v2-dependencies');
-const { admitReservationThroughSource, noCollisionAvailabilityExec } = require('./helpers/release-reservation-v2-admission');
+const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
+const {
+  admitReservationThroughSource,
+  makeEvidenceBoundCapture,
+  noCollisionAvailabilityExec
+} = require('./helpers/release-reservation-v2-admission');
 
 describe('inactive release-reservation-v2 fresh validation', () => {
   let fixture;
@@ -39,15 +44,23 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     expect(evidence.componentDigests.dependencyDigest).toBe(fixture.anchor.rootReceipt.dependencyDigest);
     expect(evidence.componentDigests.toolchainDigest).not.toBe(fixture.anchor.rootReceipt.toolchainDigest);
     expect(evidence.componentDigests.environmentDigest).not.toBe(fixture.anchor.rootReceipt.environmentDigest);
-    const current = fixture.captureCandidateImpl();
-    expect(evidence.componentDigests.sourceDigest).toBe(current.sourceDigest);
-    expect(evidence.componentDigests.toolchainDigest).toBe(current.toolchainDigest);
-    expect(evidence.componentDigests.environmentDigest).toBe(current.environmentDigest);
+    const currentSource = sourceIdentity(fixture.cwd);
+    expect(evidence.componentDigests.sourceDigest).toBe(currentSource.sourceDigest);
+    expect(evidence.componentDigests.toolchainDigest).toBe(fixture.currentComponents.toolchainDigest);
+    expect(evidence.componentDigests.environmentDigest).toBe(fixture.currentComponents.environmentDigest);
     expect(fixture.store.listEvidence()).toEqual([]);
     expect(fs.existsSync(path.join(fixture.gitDir, 'ex02-full-gate', 'current.json'))).toBe(false);
     expect(result).toMatchObject({ fullRun: false, receiptPublished: false, authority: false, admissionEnabled: false });
+    // validateReleaseReservationV2 above exercises freshly re-resolved controlled toolset
+    // identities across all validation and publication fences. For the source/hook composition
+    // below, this disclosed fixture seam recaptures real Git bytes and policy digests while
+    // pinning toolset digests to that just-issued evidence; verifier, operation checks and hook
+    // remain production code.
     const composition = await admitReservationThroughSource({
-      fixture, evidence, rootReceiptBefore: fullReceiptBefore
+      fixture,
+      evidence,
+      rootReceiptBefore: fullReceiptBefore,
+      captureCandidateImpl: makeEvidenceBoundCapture(fixture.cwd, evidence)
     });
     expect(composition.inspected.acceptance).toMatchObject({
       policy: 'release-reservation-v2', receiptId: evidence.evidenceId, candidateTree: evidence.tree

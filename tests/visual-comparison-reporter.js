@@ -372,13 +372,10 @@ class VisualComparisonReporter {
     }
 
     const parentDir = path.join(execRoot, '.local-ci-tmp');
-    if (fs.existsSync(parentDir)) {
-      const pStat = fs.lstatSync(parentDir);
-      const reason = unsafeDirectoryReason(pStat, [process.getuid()], 0o022);
-      if (reason) throw writeError('ERR_UNSAFE_PARENT_DIR', `${parentDir} (${reason})`);
-    } else {
-      fs.mkdirSync(parentDir, { mode: 0o700 });
-    }
+    try { fs.mkdirSync(parentDir, { mode: 0o700 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const pReason = unsafeDirectoryReason(fs.lstatSync(parentDir), [process.getuid()], 0o022);
+    if (pReason) throw writeError('ERR_UNSAFE_PARENT_DIR', `${parentDir} (${pReason})`);
 
     const reportDir = path.join(parentDir, 'visual-comparisons');
     // The Arcadia and Evergreen reporters can finish at the same time.

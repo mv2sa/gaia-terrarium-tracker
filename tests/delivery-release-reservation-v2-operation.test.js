@@ -10,6 +10,7 @@ const { adminSelection, validateAdminSelection } = require('../scripts/delivery/
 const { validateAdminCandidate } = require('../scripts/delivery/admin-acceptance');
 const { createReleaseReservationV2Store } = require('../scripts/delivery/release-reservation-v2-store');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const { makeEvidenceBoundCapture } = require('./helpers/release-reservation-v2-admission');
 
 function environment(fixture, evidence, { operationKind = 'push', branchState = 'same', pullOverride = {} } = {}) {
   const calls = [];
@@ -225,5 +226,37 @@ describe('inactive release-reservation-v2 read-only operation observation', () =
     await expect(validateAdminCandidate({ cwd: fixture.cwd, anchorId: fixture.anchor.anchorId,
       acceptanceClass: 'release-reservation-v2' })).rejects.toThrow('Unknown administrative acceptance class.');
     expect(fixture.store.listEvidence()).toEqual([]);
+  });
+
+  test('makeEvidenceBoundCapture recaptures real Git bytes and policy digests and fails closed on drift', () => {
+    const { sourceIdentity, digest } = require('../scripts/local-ci/candidate-inputs');
+    const source = sourceIdentity(fixture.cwd);
+    const policyEntries = source.entries.filter(entry =>
+      /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
+    const policyDigest = digest(JSON.stringify(policyEntries));
+    const bound = {
+      ...seeded.evidence,
+      componentDigests: { ...seeded.evidence.componentDigests, sourceDigest: source.sourceDigest, policyDigest }
+    };
+    bound.fingerprint = digest(JSON.stringify({
+      ...source,
+      comparisonBase: bound.comparisonBase,
+      policyDigest,
+      dependencyDigest: bound.componentDigests.dependencyDigest,
+      toolchainDigest: bound.componentDigests.toolchainDigest,
+      environmentDigest: bound.componentDigests.environmentDigest
+    }));
+    const capture = makeEvidenceBoundCapture(fixture.cwd, bound);
+    expect(capture()).toMatchObject({
+      head: bound.head,
+      candidateTree: bound.tree,
+      comparisonBase: bound.comparisonBase,
+      sourceDigest: source.sourceDigest,
+      policyDigest,
+      fingerprint: bound.fingerprint
+    });
+    expect(() => makeEvidenceBoundCapture(fixture.cwd, null)).toThrow(/incomplete/);
+    fs.appendFileSync(`${fixture.cwd}/release-ledger.jsonl`, '\n');
+    expect(() => capture()).toThrow();
   });
 });

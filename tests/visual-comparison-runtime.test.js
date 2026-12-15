@@ -433,12 +433,37 @@ describe('Report file security, budget, and atomic replacement', () => {
   test('reporters share only a verified private directory and refuse an unsafe winner', () => {
     const arcadia = new VisualComparisonReporter({ commandId: 'test-arcadia-visual' });
     const evergreen = new VisualComparisonReporter({ commandId: 'test-evergreen-visual' });
+    const style = new VisualComparisonReporter({ commandId: 'test-visual' });
+    const settings = new VisualComparisonReporter({ commandId: 'test-settings-visual' });
     arcadia._writeReportFile({ summary: {} }, true);
     evergreen._writeReportFile({ summary: {} }, true);
-    expect(fs.readdirSync(dir).sort()).toEqual(['test-arcadia-visual.json', 'test-evergreen-visual.json']);
+    style._writeReportFile({ summary: {} }, true);
+    settings._writeReportFile({ summary: {} }, true);
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      'test-arcadia-visual.json', 'test-evergreen-visual.json', 'test-settings-visual.json', 'test-visual.json'
+    ]);
     fs.chmodSync(dir, 0o755);
     expect(() => evergreen._writeReportFile({ summary: {} }, false)).toThrow('ERR_UNSAFE_REPORT_DIR');
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'test-evergreen-visual.json'))).ok).toBe(true);
+  });
+
+  test.each([
+    ['test-visual', ['node', 'playwright', 'test', '--config=playwright.config.js', '--workers=1', '--output=test-results/test-visual']],
+    ['test-arcadia-visual', ['node', 'playwright', 'test', '--config=playwright.arcadia.config.js', '--grep', '@visual', '--workers=1', '--output=test-results/test-arcadia-visual']],
+    ['test-evergreen-visual', ['node', 'playwright', 'test', '--config=playwright.evergreen.config.js', '--grep', '@visual', '--workers=1', '--output=test-results/test-evergreen-visual']],
+    ['test-settings-visual', ['node', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1', '--output=test-results/test-settings-visual']]
+  ])('canonical visual command %s keeps full inventory role when isolated --output is passed', (commandId, argv) => {
+    const originalArgv = process.argv;
+    process.argv = argv;
+    try {
+      const reporter = new VisualComparisonReporter({ commandId });
+      reporter.onBegin({}, {});
+      expect(reporter.role).toBe('visual-full');
+      expect(reporter.mode).toBe('visual');
+      expect(reporter.requireComplete).toBe(true);
+    } finally {
+      process.argv = originalArgv;
+    }
   });
 
   test('preserves existing valid report inode and content on failed write', () => {

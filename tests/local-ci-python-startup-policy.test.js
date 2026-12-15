@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { APPORT_HOOK, SETUPTOOLS_PTH, admitApportHook, assertApportAbsent, admitSetuptools,
-  freshPython, preparePythonWheels, bootstrapPip, WHEELS, BOOTSTRAP_PIP, canonicalPythonSites, COVERAGE_PTH, admitCoverage, assertCoveragePlatform, preparePythonBytecode } = require('../scripts/local-ci/python-startup-policy');
+  fetchWheel, isTransientFetchError, freshPython, preparePythonWheels, bootstrapPip, WHEELS, BOOTSTRAP_PIP, canonicalPythonSites, COVERAGE_PTH, admitCoverage, assertCoveragePlatform, preparePythonBytecode } = require('../scripts/local-ci/python-startup-policy');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 const { controlledEnvironment } = require('../scripts/local-ci/toolset-profile');
 
@@ -246,5 +246,99 @@ print(json.dumps({'directory':stat.S_IMODE(target.stat().st_mode),'file':stat.S_
     expect(() => admitSetuptools(root, site, { executable: '/usr/bin/python3', run, env, verifyWheel: () => archive })).toThrow();
     expect(fs.statSync(member).mode & 0o777).toBe(0o664);
     expect(fs.readFileSync(member, 'utf8')).toBe('VALUE = 1\n');
+  });
+
+  describe('fetchWheel bounded transient retry', () => {
+    const { EventEmitter } = require('events');
+
+    function fakeHttps(outcomes) {
+      let index = 0;
+      return {
+        get: jest.fn((_url, _opts, onResponse) => {
+          const outcome = outcomes[index++];
+          const req = new EventEmitter();
+          req.destroy = err => {
+            if (err) process.nextTick(() => req.emit('error', err));
+          };
+          process.nextTick(() => {
+            if (outcome.timeout) {
+              req.emit('timeout');
+            } else if (outcome.error) {
+              req.emit('error', outcome.error);
+            } else {
+              const res = new EventEmitter();
+              res.statusCode = outcome.statusCode ?? 200;
+              res.resume = jest.fn();
+              onResponse(res);
+              if (res.statusCode === 200) {
+                if (outcome.chunk) res.emit('data', outcome.chunk);
+                if (!outcome.oversize) res.emit('end');
+              }
+            }
+          });
+          return req;
+        })
+      };
+    }
+
+    it('retries bounded transient ENETUNREACH, ETIMEDOUT, timeout, and AggregateError before succeeding', async () => {
+      const delays = [];
+      const sleepImpl = jest.fn(async ms => { delays.push(ms); });
+      const aggregate = new AggregateError([
+        Object.assign(new Error('ipv6 unreachable'), { code: 'ENETUNREACH' }),
+        Object.assign(new Error('ipv4 timeout'), { code: 'ETIMEDOUT' })
+      ], 'connect failed');
+      const httpsImpl = fakeHttps([
+        { error: aggregate },
+        { timeout: true },
+        { statusCode: 200, chunk: Buffer.from('wheel-bytes') }
+      ]);
+      const data = await fetchWheel('https://files.pythonhosted.org/fixture.whl', {
+        httpsImpl, maxAttempts: 3, retryDelayMs: 50, sleepImpl
+      });
+      expect(data.toString('utf8')).toBe('wheel-bytes');
+      expect(httpsImpl.get).toHaveBeenCalledTimes(3);
+      expect(delays).toEqual([50, 100]);
+    });
+
+    it('stops retrying once the bounded attempt limit is exhausted', async () => {
+      const sleepImpl = jest.fn(async () => {});
+      const err = Object.assign(new Error('network unreachable'), { code: 'ENETUNREACH' });
+      const httpsImpl = fakeHttps([{ error: err }, { error: err }, { error: err }]);
+      await expect(fetchWheel('https://files.pythonhosted.org/fixture.whl', {
+        httpsImpl, maxAttempts: 3, retryDelayMs: 10, sleepImpl
+      })).rejects.toMatchObject({ code: 'ENETUNREACH' });
+      expect(httpsImpl.get).toHaveBeenCalledTimes(3);
+      expect(sleepImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['non-200 HTTP status', { statusCode: 503 }, /HTTPS request failed/],
+      ['TLS certificate error', { error: Object.assign(new Error('cert expired'), { code: 'CERT_HAS_EXPIRED' }) }, /cert expired/],
+      ['mixed AggregateError with non-transient child', {
+        error: new AggregateError([
+          Object.assign(new Error('unreachable'), { code: 'ENETUNREACH' }),
+          Object.assign(new Error('cert bad'), { code: 'CERT_HAS_EXPIRED' })
+        ], 'mixed')
+      }, /mixed/],
+      ['wheel size limit', { statusCode: 200, chunk: Buffer.alloc(16 * 1024 * 1024 + 1), oversize: true }, /Wheel size limit/]
+    ])('fails closed without retrying on %s', async (_label, outcome, pattern) => {
+      const sleepImpl = jest.fn(async () => {});
+      const httpsImpl = fakeHttps([outcome, { statusCode: 200, chunk: Buffer.from('never') }]);
+      await expect(fetchWheel('https://files.pythonhosted.org/fixture.whl', {
+        httpsImpl, maxAttempts: 3, retryDelayMs: 10, sleepImpl
+      })).rejects.toThrow(pattern);
+      expect(httpsImpl.get).toHaveBeenCalledTimes(1);
+      expect(sleepImpl).not.toHaveBeenCalled();
+    });
+
+    it('classifies transient error objects defensively', () => {
+      expect(isTransientFetchError(null)).toBe(false);
+      expect(isTransientFetchError('ENETUNREACH')).toBe(false);
+      expect(isTransientFetchError({ code: 'ENETUNREACH' })).toBe(true);
+      expect(isTransientFetchError({ code: 'ETIMEDOUT' })).toBe(true);
+      expect(isTransientFetchError({ errors: [] })).toBe(false);
+      expect(isTransientFetchError({ code: 'CERT_HAS_EXPIRED' })).toBe(false);
+    });
   });
 });

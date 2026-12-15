@@ -380,6 +380,89 @@ function rootOwnedCallerProcess(procRoot, entry, pid, info, uid, idFn) {
   return !uids ? 'unknown' : uids.includes(uid) ? 'inspect' : 'skip';
 }
 
+function hasNonEmptyCmdline(text) {
+  return typeof text === 'string' && text.replace(/\0/g, '').trim().length > 0;
+}
+
+const MAX_ROOT_ANCESTOR_DEPTH = 16;
+
+function readVerifiedRootAncestor(procRoot, pid, childStart, roots, idFn) {
+  if (!Number.isSafeInteger(pid) || pid < 2) return null;
+  let stat;
+  try { stat = fs.lstatSync(path.join(procRoot, String(pid))); }
+  catch (_) { return null; }
+  if (stat.uid !== 0) return null;
+  let info;
+  try { info = idFn(pid); }
+  catch (_) { return null; }
+  if (['Z', 'X'].includes(info.state) || typeof info.start !== 'string' ||
+      !TICK_RE.test(info.start) || BigInt(info.start) > BigInt(childStart)) return null;
+  const status = readProcField(() => fs.readFileSync(path.join(procRoot, String(pid), 'status'), 'utf8'), pid, idFn);
+  if (!status.ok || status.exited) return null;
+  const uids = parseStatusUids(status.value);
+  if (!uids || !uids.every(value => value === 0)) return null;
+  const cmdline = readProcField(() => fs.readFileSync(path.join(procRoot, String(pid), 'cmdline'), 'utf8'), pid, idFn);
+  if (!cmdline.ok || cmdline.exited || !hasNonEmptyCmdline(cmdline.value) || referencesRoot(cmdline.value, roots)) return null;
+  let after;
+  try { after = idFn(pid); }
+  catch (_) { return null; }
+  if (['Z', 'X'].includes(after.state) || after.start !== info.start || after.parent !== info.parent) return null;
+  return { pid, start: info.start, parent: info.parent };
+}
+
+function verifiedPreWorkerRootChain(procRoot, info, workerStartTicks, roots, idFn) {
+  if (typeof workerStartTicks !== 'string' || !TICK_RE.test(workerStartTicks)) return null;
+  const workerStart = BigInt(workerStartTicks);
+  const seen = new Set([info.pid]);
+  const chain = [];
+  let childStart = info.start;
+  let cursor = info.parent;
+  for (let depth = 0; depth < MAX_ROOT_ANCESTOR_DEPTH; depth++) {
+    if (!Number.isSafeInteger(cursor) || cursor < 2 || seen.has(cursor)) return null;
+    seen.add(cursor);
+    const ancestor = readVerifiedRootAncestor(procRoot, cursor, childStart, roots, idFn);
+    if (!ancestor) return null;
+    chain.push(ancestor);
+    if (BigInt(ancestor.start) < workerStart) return chain;
+    childStart = ancestor.start;
+    cursor = ancestor.parent;
+  }
+  return null;
+}
+
+function verifyChainStillLive(pid, info, chain, idFn) {
+  let current;
+  try { current = idFn(pid); }
+  catch (error) { return isProcGone(error) ? 'exited' : 'unknown'; }
+  if (['Z', 'X'].includes(current.state)) return 'exited';
+  if (current.start !== info.start || current.parent !== chain[0].pid) return 'unknown';
+  for (let i = 0; i < chain.length; i++) {
+    const node = chain[i];
+    let now;
+    try { now = idFn(node.pid); }
+    catch (_) { return 'unknown'; }
+    if (['Z', 'X'].includes(now.state) || now.start !== node.start) return 'unknown';
+    if (i + 1 < chain.length && now.parent !== chain[i + 1].pid) return 'unknown';
+  }
+  return 'skip';
+}
+
+function allowInaccessibleField({ procRoot, pid, info, predatesWorker, isRootOwnedCaller, unrelatedCmdline, workerStartTicks, roots, idFn, rootChainRef }) {
+  if (predatesWorker) {
+    let current;
+    try { current = idFn(pid); }
+    catch (error) { return isProcGone(error) ? 'exited' : 'unknown'; }
+    if (['Z', 'X'].includes(current.state)) return 'exited';
+    return current.start === info.start ? 'skip' : 'unknown';
+  }
+  if (!isRootOwnedCaller || !unrelatedCmdline) return 'unknown';
+  if (rootChainRef.value === undefined) {
+    rootChainRef.value = verifiedPreWorkerRootChain(procRoot, info, workerStartTicks, roots, idFn);
+  }
+  if (!rootChainRef.value) return 'unknown';
+  return verifyChainStillLive(pid, info, rootChainRef.value, idFn);
+}
+
 function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
   const procRoot = deps.procRoot || '/proc', uid = deps.uid ?? process.getuid();
   const idFn = deps.identity || identity, roots = [toolRoot, checkout].filter(Boolean);
@@ -401,7 +484,8 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
     try { info = idFn(pid); }
     catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
     if (['Z', 'X'].includes(info.state)) continue;
-    if (stat.uid === 0 && uid !== 0) {
+    const isRootOwnedCaller = stat.uid === 0 && uid !== 0;
+    if (isRootOwnedCaller) {
       const classification = rootOwnedCallerProcess(procRoot, entry, pid, info, uid, idFn);
       if (classification === 'skip') continue;
       if (classification === 'unknown') return { status: 'unknown', matchedPids };
@@ -414,20 +498,24 @@ function scanWorktreeProcesses(toolRoot, checkout, deps = {}) {
       ['exe', () => fs.readlinkSync(path.join(procRoot, entry, 'exe'))],
       ['environ', () => fs.readFileSync(path.join(procRoot, entry, 'environ'), 'utf8')]
     ];
+    let unrelatedCmdline = false;
+    const rootChainRef = { value: undefined };
     for (const [name, reader] of fields) {
       const read = readProcField(reader, pid, idFn);
       if (!read.ok) {
-        if (read.code === 'EACCES' && predatesWorker && name !== 'cmdline') {
-          let current;
-          try { current = idFn(pid); }
-          catch (error) { if (isProcGone(error)) break; return { status: 'unknown', matchedPids }; }
-          if (['Z', 'X'].includes(current.state)) break;
-          if (current.start === info.start) continue;
+        if (read.code === 'EACCES' && name !== 'cmdline') {
+          const verdict = allowInaccessibleField({
+            procRoot, pid, info, predatesWorker, isRootOwnedCaller, unrelatedCmdline,
+            workerStartTicks, roots, idFn, rootChainRef
+          });
+          if (verdict === 'exited') break;
+          if (verdict === 'skip') continue;
         }
         return { status: 'unknown', matchedPids };
       }
       if (read.exited) break;
       if (referencesRoot(read.value, roots)) { matchedPids.push(pid); break; }
+      if (name === 'cmdline' && hasNonEmptyCmdline(read.value)) unrelatedCmdline = true;
     }
   }
   return { status: matchedPids.length ? 'active' : 'clear', matchedPids };

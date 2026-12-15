@@ -27,6 +27,29 @@ const DIAGNOSTIC_REASONS = new Set(['LIVE_BASE_STALE', 'LIVE_BASE_UNAVAILABLE', 
   'ALREADY_TERMINAL', 'SUBMIT_WAIT_TIMEOUT', 'UNEXPECTED_PHASE', 'CLAIM_SKIPPED']);
 const DIAGNOSTIC_DRIFT = new Set(['source-tree', 'source-bytes', 'gate-policy', 'dependencies', 'toolchain',
   'environment-policy', 'comparison-base', 'missing-identity', 'aggregate-identity']);
+const DIAGNOSTIC_PREPARE_CODES = new Set(['ENETUNREACH', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED',
+  'EAI_AGAIN', 'EHOSTUNREACH', 'EPIPE', 'ENOENT', 'EACCES', 'EPERM', 'EEXIST', 'ENOSPC', 'EROFS',
+  'EIO', 'EMFILE', 'ENOMEM', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'CERT_HAS_EXPIRED', 'TOOL_UNAVAILABLE', 'NATIVE_REQUIRED_PAYLOAD_CONFLICT', 'ENTRY_LIMIT',
+  'BYTE_LIMIT', 'SYMLINK_LIMIT', 'UNSTABLE']);
+const DIAGNOSTIC_PREPARE_SIGNALS = new Set(['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGABRT', 'SIGSEGV']);
+const DIAGNOSTIC_PREPARE_MESSAGES = new Map([
+  ['stop', 'stop'],
+  ['digest', 'digest'],
+  ['node-digest-mismatch', 'node-digest-mismatch'],
+  ['tool-digest-mismatch', 'tool-digest-mismatch'],
+  ['Pinned wheel HTTPS request failed', 'wheel-http-failed'],
+  ['Wheel request timed out', 'wheel-timeout'],
+  ['Wheel size limit', 'wheel-size-limit'],
+  ['Pinned Python wheel checksum mismatch', 'wheel-checksum-mismatch'],
+  ['Pinned Python wheel integrity failed', 'wheel-integrity-failed'],
+  ['Node checksum HTTPS request failed', 'node-checksum-http-failed'],
+  ['Checksum request timed out', 'node-checksum-timeout'],
+  ['Node distribution checksum mismatch', 'node-checksum-mismatch'],
+  ['Toolset already provisioned or incomplete; run explicit --retire before preparing again', 'toolset-already-provisioned'],
+  ['Concurrent or interrupted toolset preparation; inspect ownership before recovery', 'toolset-locked'],
+  ['Existing full-gate lock blocks toolset lifecycle', 'gate-locked']
+]);
 const DIAGNOSTIC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const defaultMonotonic = () => Number(process.hrtime.bigint() / 1000000n);
 const makeResult = overrides => ({ outcome: 'unknown', nativeRunId: null, reused: false, cleanup: 'unknown',
@@ -48,6 +71,32 @@ async function abortableSleep(ms, signal, sleepImpl) {
   signal?.addEventListener('abort', wake, { once: true });
   try { await Promise.race([sleepImpl(ms), interrupted]); }
   finally { signal?.removeEventListener('abort', wake); }
+}
+
+function extractPrepareCodes(error, depth = 0) {
+  if (!error || typeof error !== 'object' || depth > 2) return [];
+  const codes = [];
+  if (typeof error.code === 'string' && DIAGNOSTIC_PREPARE_CODES.has(error.code)) codes.push(error.code);
+  if (Array.isArray(error.errors)) {
+    for (const item of error.errors.slice(0, 4)) codes.push(...extractPrepareCodes(item, depth + 1));
+  }
+  return [...new Set(codes)].slice(0, 4);
+}
+
+function prepareFailureDiagnostic(ctx, error) {
+  const fields = [`id=${typeof ctx.id === 'string' && ID.test(ctx.id) ? ctx.id : 'unknown'}`];
+  const category = typeof error?.message === 'string' && DIAGNOSTIC_PREPARE_MESSAGES.has(error.message)
+    ? DIAGNOSTIC_PREPARE_MESSAGES.get(error.message) : 'unknown';
+  const codes = extractPrepareCodes(error);
+  fields.push(`category=${category}`);
+  if (codes.length) fields.push(`code=${codes.join(',')}`);
+  if (Number.isSafeInteger(error?.status) && error.status >= 1 && error.status <= 255) {
+    fields.push(`exitCode=${error.status}`);
+  }
+  if (typeof error?.signal === 'string' && DIAGNOSTIC_PREPARE_SIGNALS.has(error.signal)) {
+    fields.push(`signal=${error.signal}`);
+  }
+  ctx.errorLog(`gaia-ci-queue prepare-failed: ${fields.join(' ')}`);
 }
 
 function terminalDiagnostic(ctx, phase, reason, result = {}, blocked = false) {
@@ -279,7 +328,10 @@ async function prepare(ctx, req) {
         shellcheck: spec.shellcheck?.path, hadolint: spec.hadolint?.path, fsImpl, run: toolRun, verify, install, validate });
       if (prepared && !toolsMatch(prepared.tools, spec)) throw new Error('tool-digest-mismatch');
     } finally { mask(previous); }
-  } catch (_) { failed = true; }
+  } catch (error) {
+    failed = true;
+    prepareFailureDiagnostic(ctx, error);
+  }
   finally {
     if (release) {
       let settled = true;

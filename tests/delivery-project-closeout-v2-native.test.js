@@ -140,6 +140,153 @@ describe('project-closeout-v2 native public and hook composition', () => {
     fixture = undefined;
   });
 
+  test('fixture Husky refuses changed bytes in the materialized dependency tree', () => {
+    const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'husky-digest-'));
+    try {
+      const checkout = path.join(parent, 'checkout'), modules = path.join(checkout, 'node_modules');
+      fs.mkdirSync(modules, { recursive: true, mode: 0o700 });
+      const file = path.join(modules, 'fixture.js');
+      fs.writeFileSync(file, '1', { flag: 'wx', mode: 0o600 });
+      const digest = dependencyFingerprint(modules);
+      expect(snapshotHuskyDependencies(checkout, digest)).toBe(modules);
+      fs.writeFileSync(file, '2');
+      expect(() => snapshotHuskyDependencies(checkout, digest)).toThrow('Snapshot Husky dependency digest differs.');
+    } finally { fs.rmSync(parent, { recursive: true }); }
+  });
+
+  test('snapshot runner restores its caller mask after an owned invocation', () => {
+    const runner = require.resolve('../scripts/local-ci/snapshot-runner');
+    const child = spawnSync(process.execPath, ['-e',
+      `process.umask(0o077);const runner=require(${JSON.stringify(runner)});` +
+      `runner.execute('inspect').then(()=>process.stdout.write(String(process.umask()))).catch(()=>{process.exitCode=1})`], {
+      cwd: path.resolve(__dirname, '..'), encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' }, timeout: 30000
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toBe(String(0o077));
+  });
+
+  // Schedule lighter single-hash scenarios before the three-hash public CLI/hook case
+  // so it runs after early frontend/Python lane contention drains, without relaxing its 280s watchdog.
+  test('owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent', async () =>
+    runScenario('owned-snapshot-mask', async isolation => {
+    const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
+    const profileRoot = closeoutProfileRoot(sourceRoot);
+    fixture = await createProjectCloseoutFixture({ sourceRoot,
+      sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
+    fixture.commitCloseout();
+    const parentUmask = isolation.writeMask('owned-snapshot-set-002', 0o002);
+    let disposable;
+    let unlock;
+    try {
+      const toolRoot = defaultToolRoot(profileRoot), cache = path.join(toolRoot, 'home/cache');
+      const cacheBefore = fs.readdirSync(cache).sort();
+      const tools = resolveGateToolset({ cwd: profileRoot, toolRoot, readOnly: true });
+      expect(tools.toolchainDigest).toMatch(/^[a-f0-9]{64}$/);
+      expect(tools.dependencyDigest).toMatch(/^[a-f0-9]{64}$/);
+      expect(tools.execution.node.startsWith(`${toolRoot}${path.sep}`)).toBe(true);
+      expect(fs.readdirSync(cache).sort()).toEqual(cacheBefore);
+      const missingToolRoot = path.join(fixture.rootDir, 'missing-toolset-root');
+      expect(() => resolveGateToolset({ cwd: profileRoot, toolRoot: missingToolRoot, readOnly: true })).toThrow();
+      expect(fs.existsSync(missingToolRoot)).toBe(false);
+      const toolRootAlias = path.join(fixture.rootDir, 'toolset-root-alias');
+      fs.symlinkSync(toolRoot, toolRootAlias);
+      expect(() => resolveGateToolset({ cwd: profileRoot, toolRoot: toolRootAlias, readOnly: true })).toThrow(/non-symlink/);
+      expect(fs.lstatSync(toolRootAlias).isSymbolicLink()).toBe(true);
+      const candidate = captureCandidate({ cwd: fixture.repoDir, resolveToolset: options => {
+        if (options?.readOnly !== true) throw new Error('Owned profile fixture toolset must be read-only.');
+        return tools;
+      } });
+      const git = makeGit(fixture.repoDir);
+      const baseTree = git.text(['rev-parse', `${candidate.comparisonBase}^{tree}`]);
+      const closure = deriveCheckerClosure({ git, tree: baseTree }).closure;
+      const boundCandidate = { ...candidate, checkerDigest: closure.digest };
+      // This binding is execution-only; the public CLI test below exercises registered
+      // checker qualification and evidence issuance through the real worker path.
+      const binding = buildProjectCloseoutBinding({
+        validationRunId: crypto.randomUUID(),
+        qualificationId: 'a'.repeat(64),
+        repository: 'owner/repo',
+        boot: crypto.randomUUID(),
+        startedAt: Date.now(),
+        baseTree,
+        candidate: boundCandidate,
+        checkerDigest: closure.digest
+      });
+      validateProjectCloseoutBinding(binding, { candidate: boundCandidate });
+      disposable = createCandidateSnapshot({ cwd: fixture.repoDir, candidate, scratchParent: fixture.rootDir });
+      const bindingPath = path.join(path.dirname(disposable.cwd), 'project-closeout-v2-binding.json');
+      fs.writeFileSync(bindingPath, canonicalJsonString(binding), { flag: 'wx', mode: 0o600 });
+      unlock = receiptStore(fixture.repoDir).lock({ reclaim: false });
+      isolation.phase('publicvalidation');
+      const report = await runSnapshotProcess({
+        cwd: disposable.cwd,
+        origin: fixture.repoDir,
+        candidate: boundCandidate,
+        signal: new AbortController().signal,
+        mode: MODE,
+        adminBinding: binding,
+        adminBindingPath: bindingPath,
+        registerConsumer: record => unlock.registerConsumer(record)
+      });
+      validateProjectCloseoutReport(report, binding);
+      disposable.verify();
+      expect(report.commands).toEqual(COMMANDS);
+      expect(report.results).toHaveLength(6);
+      expect(report.results.every(result => result.status === 'pass' && result.exitCode === 0)).toBe(true);
+      expect(process.umask()).toBe(0o002);
+      expect(fs.statSync(bindingPath).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(path.dirname(disposable.cwd)).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(path.join(path.dirname(disposable.cwd), 'python-source.json')).mode & 0o777).toBe(0o600);
+      disposable.cleanup();
+      disposable = null;
+      unlock();
+      unlock = null;
+    } finally {
+      if (disposable) disposable.cleanup();
+      if (unlock) unlock();
+      isolation.writeMask('owned-snapshot-restore-parent', parentUmask);
+    }
+  }));
+
+  test('reconnects after both interruption cuts and authorizes one typed successor', async () =>
+    runScenario('closeout-reconnect', async isolation => {
+      const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
+      const toolRoot = closeoutProfileRoot(sourceRoot);
+      const huskySnapshot = process.env.EX02_PYTHON_SNAPSHOT === undefined ? undefined : sourceRoot;
+      fixture = await createProjectCloseoutFixture({ sourceRoot, sourceFiles: closeoutFixtureSourceFiles(sourceRoot),
+        rootParent: isolation.rootParent });
+      const candidate = fixture.commitCloseout();
+      isolation.phase('publicvalidation');
+      const runSnapshot = isolation.createDeliverySupervision();
+      // Reuse the qualified toolset within this owned diagnostic. The real snapshot still
+      // runs the exact six commands and verifies its candidate and dependency copies.
+      const workerPath = require.resolve('./helpers/delivery-project-closeout-v2-worker');
+      const remoteFile = path.join(fixture.rootDir, 'reconnect-base.json');
+      writeRemoteFixture(remoteFile, fixture.sourceCommit);
+      const issued = await runDelivery(['admin', 'validate', '--cwd', fixture.repoDir, '--class', ACCEPTANCE_CLASS,
+        '--scratch-parent', fixture.rootDir], { createSupervision: runSnapshot,
+        fork: (_entry, args, options) => fork(workerPath, args, { ...options, env: { ...options.env,
+          PROJECT_CLOSEOUT_V2_REMOTE_FIXTURE: remoteFile, PROJECT_CLOSEOUT_V2_TOOLSET_REPO: toolRoot,
+          PROJECT_CLOSEOUT_V2_RECONNECT_CAPTURE: '1' } }) });
+      expect(issued).toMatchObject({ exitCode: 0, result: { commandCount: 6, fullRun: false, receiptPublished: false } });
+      const evidence = createProjectCloseoutStore({ commonDir: fixture.commonDir }).readEvidence(issued.result.evidenceId);
+      expect(evidence.commands).toEqual(COMMANDS);
+      const tools = fixtureHuskyToolset(toolRoot, huskySnapshot, evidence.componentDigests);
+      isolation.phase('Husky');
+      const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+      await prepareCheckout({ cwd: fixture.repoDir, env: hookEnv, resolveToolset: () => tools });
+      const bareDir = path.join(fixture.rootDir, 'reconnect-origin.git');
+      fs.mkdirSync(bareDir, { mode: 0o700 });
+      runGit(bareDir, ['init', '--bare', '-b', 'master']);
+      fixture.git(['remote', 'set-url', '--push', 'origin', `file://${bareDir}`]);
+      const pin = { repo: evidence.repository, branch: 'master', head: candidate.head, tree: candidate.tree,
+        base: 'master', baseOid: candidate.base };
+      const review = packageFixtureReview({ fixture, pin, evidence });
+      isolation.phase('transport-review');
+      await exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies: tools.dependencyRoot });
+    }));
+
   test('public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport', async () =>
     runScenario('public-cli-hook', async isolation => {
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
@@ -496,150 +643,5 @@ describe('project-closeout-v2 native public and hook composition', () => {
       cwd: fixture.repoDir, candidate: capture, requiredBytes: 0
     })).toThrow(/writable/);
     expect(fs.statSync(unsafeScratch).mode & 0o777).toBe(0o772);
-  }));
-
-  test('fixture Husky refuses changed bytes in the materialized dependency tree', () => {
-    const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'husky-digest-'));
-    try {
-      const checkout = path.join(parent, 'checkout'), modules = path.join(checkout, 'node_modules');
-      fs.mkdirSync(modules, { recursive: true, mode: 0o700 });
-      const file = path.join(modules, 'fixture.js');
-      fs.writeFileSync(file, '1', { flag: 'wx', mode: 0o600 });
-      const digest = dependencyFingerprint(modules);
-      expect(snapshotHuskyDependencies(checkout, digest)).toBe(modules);
-      fs.writeFileSync(file, '2');
-      expect(() => snapshotHuskyDependencies(checkout, digest)).toThrow('Snapshot Husky dependency digest differs.');
-    } finally { fs.rmSync(parent, { recursive: true }); }
-  });
-
-  test('reconnects after both interruption cuts and authorizes one typed successor', async () =>
-    runScenario('closeout-reconnect', async isolation => {
-      const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
-      const toolRoot = closeoutProfileRoot(sourceRoot);
-      const huskySnapshot = process.env.EX02_PYTHON_SNAPSHOT === undefined ? undefined : sourceRoot;
-      fixture = await createProjectCloseoutFixture({ sourceRoot, sourceFiles: closeoutFixtureSourceFiles(sourceRoot),
-        rootParent: isolation.rootParent });
-      const candidate = fixture.commitCloseout();
-      isolation.phase('publicvalidation');
-      const runSnapshot = isolation.createDeliverySupervision();
-      // Reuse the qualified toolset within this owned diagnostic. The real snapshot still
-      // runs the exact six commands and verifies its candidate and dependency copies.
-      const workerPath = require.resolve('./helpers/delivery-project-closeout-v2-worker');
-      const remoteFile = path.join(fixture.rootDir, 'reconnect-base.json');
-      writeRemoteFixture(remoteFile, fixture.sourceCommit);
-      const issued = await runDelivery(['admin', 'validate', '--cwd', fixture.repoDir, '--class', ACCEPTANCE_CLASS,
-        '--scratch-parent', fixture.rootDir], { createSupervision: runSnapshot,
-        fork: (_entry, args, options) => fork(workerPath, args, { ...options, env: { ...options.env,
-          PROJECT_CLOSEOUT_V2_REMOTE_FIXTURE: remoteFile, PROJECT_CLOSEOUT_V2_TOOLSET_REPO: toolRoot,
-          PROJECT_CLOSEOUT_V2_RECONNECT_CAPTURE: '1' } }) });
-      expect(issued).toMatchObject({ exitCode: 0, result: { commandCount: 6, fullRun: false, receiptPublished: false } });
-      const evidence = createProjectCloseoutStore({ commonDir: fixture.commonDir }).readEvidence(issued.result.evidenceId);
-      expect(evidence.commands).toEqual(COMMANDS);
-      const tools = fixtureHuskyToolset(toolRoot, huskySnapshot, evidence.componentDigests);
-      isolation.phase('Husky');
-      const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
-      await prepareCheckout({ cwd: fixture.repoDir, env: hookEnv, resolveToolset: () => tools });
-      const bareDir = path.join(fixture.rootDir, 'reconnect-origin.git');
-      fs.mkdirSync(bareDir, { mode: 0o700 });
-      runGit(bareDir, ['init', '--bare', '-b', 'master']);
-      fixture.git(['remote', 'set-url', '--push', 'origin', `file://${bareDir}`]);
-      const pin = { repo: evidence.repository, branch: 'master', head: candidate.head, tree: candidate.tree,
-        base: 'master', baseOid: candidate.base };
-      const review = packageFixtureReview({ fixture, pin, evidence });
-      isolation.phase('transport-review');
-      await exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies: tools.dependencyRoot });
-    }));
-
-  test('snapshot runner restores its caller mask after an owned invocation', () => {
-    const runner = require.resolve('../scripts/local-ci/snapshot-runner');
-    const child = spawnSync(process.execPath, ['-e',
-      `process.umask(0o077);const runner=require(${JSON.stringify(runner)});` +
-      `runner.execute('inspect').then(()=>process.stdout.write(String(process.umask()))).catch(()=>{process.exitCode=1})`], {
-      cwd: path.resolve(__dirname, '..'), encoding: 'utf8',
-      env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' }, timeout: 30000
-    });
-    expect(child.status).toBe(0);
-    expect(child.stdout).toBe(String(0o077));
-  });
-
-  test('owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent', async () =>
-    runScenario('owned-snapshot-mask', async isolation => {
-    const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
-    const profileRoot = closeoutProfileRoot(sourceRoot);
-    fixture = await createProjectCloseoutFixture({ sourceRoot,
-      sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
-    fixture.commitCloseout();
-    const parentUmask = isolation.writeMask('owned-snapshot-set-002', 0o002);
-    let disposable;
-    let unlock;
-    try {
-      const toolRoot = defaultToolRoot(profileRoot), cache = path.join(toolRoot, 'home/cache');
-      const cacheBefore = fs.readdirSync(cache).sort();
-      const tools = resolveGateToolset({ cwd: profileRoot, toolRoot, readOnly: true });
-      expect(tools.toolchainDigest).toMatch(/^[a-f0-9]{64}$/);
-      expect(tools.dependencyDigest).toMatch(/^[a-f0-9]{64}$/);
-      expect(tools.execution.node.startsWith(`${toolRoot}${path.sep}`)).toBe(true);
-      expect(fs.readdirSync(cache).sort()).toEqual(cacheBefore);
-      const missingToolRoot = path.join(fixture.rootDir, 'missing-toolset-root');
-      expect(() => resolveGateToolset({ cwd: profileRoot, toolRoot: missingToolRoot, readOnly: true })).toThrow();
-      expect(fs.existsSync(missingToolRoot)).toBe(false);
-      const toolRootAlias = path.join(fixture.rootDir, 'toolset-root-alias');
-      fs.symlinkSync(toolRoot, toolRootAlias);
-      expect(() => resolveGateToolset({ cwd: profileRoot, toolRoot: toolRootAlias, readOnly: true })).toThrow(/non-symlink/);
-      expect(fs.lstatSync(toolRootAlias).isSymbolicLink()).toBe(true);
-      const candidate = captureCandidate({ cwd: fixture.repoDir, resolveToolset: options => {
-        if (options?.readOnly !== true) throw new Error('Owned profile fixture toolset must be read-only.');
-        return tools;
-      } });
-      const git = makeGit(fixture.repoDir);
-      const baseTree = git.text(['rev-parse', `${candidate.comparisonBase}^{tree}`]);
-      const closure = deriveCheckerClosure({ git, tree: baseTree }).closure;
-      const boundCandidate = { ...candidate, checkerDigest: closure.digest };
-      // This binding is execution-only; the public CLI test above exercises registered
-      // checker qualification and evidence issuance through the real worker path.
-      const binding = buildProjectCloseoutBinding({
-        validationRunId: crypto.randomUUID(),
-        qualificationId: 'a'.repeat(64),
-        repository: 'owner/repo',
-        boot: crypto.randomUUID(),
-        startedAt: Date.now(),
-        baseTree,
-        candidate: boundCandidate,
-        checkerDigest: closure.digest
-      });
-      validateProjectCloseoutBinding(binding, { candidate: boundCandidate });
-      disposable = createCandidateSnapshot({ cwd: fixture.repoDir, candidate, scratchParent: fixture.rootDir });
-      const bindingPath = path.join(path.dirname(disposable.cwd), 'project-closeout-v2-binding.json');
-      fs.writeFileSync(bindingPath, canonicalJsonString(binding), { flag: 'wx', mode: 0o600 });
-      unlock = receiptStore(fixture.repoDir).lock({ reclaim: false });
-      isolation.phase('publicvalidation');
-      const report = await runSnapshotProcess({
-        cwd: disposable.cwd,
-        origin: fixture.repoDir,
-        candidate: boundCandidate,
-        signal: new AbortController().signal,
-        mode: MODE,
-        adminBinding: binding,
-        adminBindingPath: bindingPath,
-        registerConsumer: record => unlock.registerConsumer(record)
-      });
-      validateProjectCloseoutReport(report, binding);
-      disposable.verify();
-      expect(report.commands).toEqual(COMMANDS);
-      expect(report.results).toHaveLength(6);
-      expect(report.results.every(result => result.status === 'pass' && result.exitCode === 0)).toBe(true);
-      expect(process.umask()).toBe(0o002);
-      expect(fs.statSync(bindingPath).mode & 0o777).toBe(0o600);
-      expect(fs.statSync(path.dirname(disposable.cwd)).mode & 0o777).toBe(0o700);
-      expect(fs.statSync(path.join(path.dirname(disposable.cwd), 'python-source.json')).mode & 0o777).toBe(0o600);
-      disposable.cleanup();
-      disposable = null;
-      unlock();
-      unlock = null;
-    } finally {
-      if (disposable) disposable.cleanup();
-      if (unlock) unlock();
-      isolation.writeMask('owned-snapshot-restore-parent', parentUmask);
-    }
   }));
 });
