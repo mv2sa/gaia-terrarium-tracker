@@ -4,7 +4,8 @@ const {
   POWER_WHILE_OFF_THRESHOLD_W,
   extractSwitchTelemetry,
   defaultPlugHealth,
-  createPlugHealthCache
+  createPlugHealthCache,
+  createPlugTelemetryObserver
 } = require('../lib/smart-plug-sync/telemetry');
 
 describe('Smart Plug Sync live power/load telemetry and plug-health observability', () => {
@@ -103,5 +104,25 @@ describe('Smart Plug Sync live power/load telemetry and plug-health observabilit
     // Remove clears memory cleanly
     cache.remove('p1');
     expect(cache.get('p1').health.reachability).toBe('unobserved');
+  });
+
+  test('retries an unwritten electrical fault on unchanged readback before recording clearance', () => {
+    const observedAt = Date.parse('2026-12-14T12:00:00Z');
+    let now = observedAt;
+    const telemetryCache = createPlugHealthCache({ nowMs: () => now });
+    const record = jest.fn().mockReturnValue({ written: true }).mockReturnValueOnce({ written: false, error: true });
+    const observer = createPlugTelemetryObserver({ auditLog: { record }, telemetryCache });
+    const ctx = { plugId: 'p1' };
+    const fault = { output: true, errors: ['overtemp'] };
+    observer.readback(ctx, fault);
+    expect(telemetryCache.hasActiveElectricalFault(ctx.plugId)).toBe(true);
+    now += 5000;
+    observer.readback(ctx, fault);
+    observer.readback(ctx, { output: false, errors: [] });
+    expect(record.mock.calls.map(([event]) => [event.event, event.tsMs])).toEqual([
+      ['power_fault_detected', observedAt],
+      ['power_fault_detected', observedAt],
+      ['power_fault_cleared', now]
+    ]);
   });
 });

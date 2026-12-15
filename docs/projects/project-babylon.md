@@ -118,6 +118,10 @@ Resume now retains its override record and timer ownership through reconciliatio
 readback can still veto resume after a physical shutoff, and only verified saved state retires the
 record.
 
+Audit follow-up: distinguish local release from verified relay OFF, retry electrical fault history
+after transient storage failures, record trigger release at an applied override, and show failed or
+refused operations truthfully. Ending pagination returns focus to Refresh.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule

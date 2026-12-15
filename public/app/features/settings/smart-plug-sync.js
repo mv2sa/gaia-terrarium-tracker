@@ -542,7 +542,7 @@ async function arm(model, target, plugId) {
   paintPlugSync(model);
   const plugLabel = plugDisplayLabel(candidate.plug, model.snapshot?.plugs);
   const message = candidate.kind === 'steady'
-    ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). It starts Off until you switch Power On, and Stop sync confirms the relay Off before releasing the plug.`
+    ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). Gaia requests Off on the first sync unless you switch Power On. Stopping a link before its first sync can release it without verifying the relay.`
     : candidate.kind === 'trigger' || candidate.kind === 'timer_and_trigger'
       ? `${plugLabel} will link to ${candidate.label} (${candidate.hours}, ${candidate.expectedTrigger.timezone}) with bounded sensor-trigger actuation and hardware countdown auto-off.`
       : `${plugLabel} will follow ${candidate.label} (${candidate.hours}, ${candidate.expectedSchedule.timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`;

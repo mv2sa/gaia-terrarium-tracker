@@ -8,6 +8,7 @@ const EVENT_LABELS = Object.freeze({
   binding_stop_requested: 'Stop sync requested',
   binding_stop_deferred: 'Stop pending (offline)',
   binding_stop_verified: 'Stop verified (relay Off)',
+  binding_released_locally: 'Link released without relay verification',
   steady_output_requested: 'Permanent relay change requested',
   steady_output_verified: 'Permanent relay verified',
   schedule_cutover_started: 'Schedule cutover started',
@@ -42,6 +43,17 @@ const SEVERITY_LABELS = Object.freeze({
   error: 'Error',
   critical: 'Critical'
 });
+
+function eventLabel(event) {
+  if (event.event === 'binding_stop_verified' && event.details?.verifiedOutput !== false) {
+    return EVENT_LABELS.binding_released_locally;
+  }
+  if (event.outcome !== 'ok') {
+    if (event.event === 'plug_registered') return 'Plug registration failed';
+    if (event.event === 'plug_removed') return event.outcome === 'refused' ? 'Plug removal refused' : 'Plug removal failed';
+  }
+  return EVENT_LABELS[event.event] || event.event;
+}
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -190,7 +202,7 @@ export function createSmartPlugAuditController({ doc, win, ctx, getPlugs }) {
         });
         const label = Object.assign(doc.createElement('span'), {
           className: 'smart-plug-audit-event',
-          textContent: EVENT_LABELS[ev.event] || ev.event
+          textContent: eventLabel(ev)
         });
         const ts = Object.assign(doc.createElement('time'), {
           className: 'smart-plug-audit-time',
@@ -207,6 +219,7 @@ export function createSmartPlugAuditController({ doc, win, ctx, getPlugs }) {
       }));
     }
     if (el.more) {
+      if (!state.hasMore && doc.activeElement === el.more) el.refresh?.focus({ preventScroll: true });
       el.more.hidden = !state.hasMore;
       el.more.setAttribute('aria-disabled', String(state.loading));
     }

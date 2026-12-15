@@ -564,6 +564,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       await svc.runOnce();
       expect(swState.output).toBe(false);
       expect(store.read().bindings[0].triggerState).toMatchObject({ activeRuleId: null, lastEndedMs: now });
+      expect((await svc.readAuditLog()).events).toContainEqual(expect.objectContaining({
+        event: 'trigger_released', bindingId,
+        details: { ruleId: baseline.hardware[0].triggers[0].id, endCause: 'manual-override' }
+      }));
       await svc.cancelOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, overrideId: paused.bindings[0].override.id }, issuer);
       humidity = 75;
       await svc.runOnce();

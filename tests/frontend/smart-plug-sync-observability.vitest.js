@@ -363,7 +363,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
                 summary24h: { faults: 0, criticals: 0, overrides: 0, triggerRuns: 0 }
               });
             }
-            if (url.includes('before=ev-p1')) {
+             if (url.includes('before=ev-p1')) {
               return response({
                 events: [{
                   v: 1, id: 'ev-p2', ts: '2026-12-14T11:00:00.000Z', severity: 'warn', category: 'override',
@@ -374,6 +374,15 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
                  hasMore: true, nextCursor: 'ev-p2', unparseableLines: 0,
                 storage: { activeBytes: 1500000, rotatedBytes: 500000, maxTotalBytes: 4 * 1024 * 1024, writeErrorCount: 0 },
                 summary24h: { faults: 2, criticals: 0, overrides: 1, triggerRuns: 1 }
+              });
+            }
+            if (url.includes('before=ev-p2')) {
+              return response({
+                events: [
+                  { id: 'ev-p3', ts: '2026-12-14T10:00:00.000Z', severity: 'warn', event: 'plug_registered', outcome: 'failed' },
+                  { id: 'ev-p4', ts: '2026-12-14T09:00:00.000Z', severity: 'warn', event: 'plug_removed', outcome: 'refused' }
+                ],
+                hasMore: false, nextCursor: null
               });
             }
             return response({
@@ -413,6 +422,12 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-list').children).toHaveLength(2));
     expect(document.activeElement).toBe(more);
     expect(document.getElementById('smart-plug-audit-summary').textContent).toContain('MB');
+    more.click();
+    await vi.waitFor(() => expect(more.hidden).toBe(true));
+    expect(document.activeElement).toBe(document.getElementById('smart-plug-audit-refresh'));
+    const history = document.getElementById('smart-plug-audit-list').textContent;
+    expect(history).toContain('Plug registration failed');
+    expect(history).toContain('Plug removal refused');
 
     // Category filter, plug filter, refresh, empty state, and error state
     const cat = document.getElementById('smart-plug-audit-category');

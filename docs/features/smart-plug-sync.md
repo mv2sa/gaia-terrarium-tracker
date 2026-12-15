@@ -151,7 +151,9 @@ the initiating Owner session is still active and outside Demo Mode.
   manual probes, and worker readbacks share fault and recovery tracking, including device RPC
   failures and deferred stops. A successful meter sample does not clear a reconciliation fault;
   a successful reconciliation does. A failed append can be retried on the next event. **Load older
-  events** remains focused while its page loads and stops paging if rotation removed its cursor.
+  events** keeps focus during loading and returns focus to Refresh when paging ends. An electrical
+  fault transition that cannot be written is kept in a bounded in-memory queue for retry on the next
+  readback, in order before its clearance. Local-only releases never claim a verified relay state.
   Before recording any event, the audit log redacts known credentials from user-supplied labels
   and details. Reads also redact currently known credentials from older records. Allowlisted
   serialization excludes device IDs and Digest internals and redacts private network addresses.
@@ -163,11 +165,12 @@ the initiating Owner session is still active and outside Demo Mode.
 ## Stop and rollback
 
 Turn off sync for every linked schedule before emptying a linked table, removing an enclosure, or
-hiding the experiment. Gaia first records the stop (cancelling any active manual override) and then
-  verifies removal of the jobs it owns and an OFF relay. **Stop pending** means the plug may still
-  switch according to its prior schedule or an armed countdown; the assignment stays reserved.
-  Disconnect the test lamp if you need it to stop immediately. Do not power an enclosure device
-  through this plug.
+hiding the experiment. Gaia first records the stop, cancelling any active manual override. For a
+link with a device journal, Gaia verifies removal of the jobs it owns and an OFF relay before
+releasing the assignment. A link without a journal is released locally and its relay is not checked.
+**Stop pending** means the plug may still switch according to its prior schedule or an armed
+countdown; the assignment stays reserved. Disconnect the test lamp if you need it to stop
+immediately. Do not power an enclosure device through this plug.
 
 If Gaia reports an uncertain mutation or changed device identity, physically isolate the load and
 inspect the exact plug in its local interface before taking further action. Do not clear the journal,
