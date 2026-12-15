@@ -1,12 +1,14 @@
 'use strict';
 
 const crypto = require('crypto');
-const { canonicalBytes, parsePlan, parseApproval, validateApproval, semanticIntent, reviewIdentity } = require('./source-push-recovery-policy');
+const { canonicalBytes, parsePlan, parseApproval, validatePlanTiming, validateApproval, semanticIntent, reviewIdentity } = require('./source-push-recovery-policy');
 
 const ID = /^[a-f0-9]{32}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const REQUEST_IDENTITY = /^[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,255}$/;
 const CLAIM_KEYS = ['version', 'kind', 'intentId', 'planId', 'planFileSha256', 'approvalFileSha256',
+  'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding'];
+const AUTONOMOUS_CLAIM_KEYS = ['version', 'kind', 'mode', 'intentId', 'planId', 'planFileSha256',
   'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding'];
 const HANDOFF_KEYS = ['version', 'kind', 'intentId', 'planId', 'scopeId', 'predecessorId', 'successorId',
   'previousGeneration', 'generation', 'predecessorBinding', 'predecessorRawSha256', 'reservationRawSha256',
@@ -44,17 +46,20 @@ function safeCall(callback, ...args) {
 }
 function safeBound(bound, parser) {
   exact(bound, ['value', 'file', 'bytes']);
-  if (!Buffer.isBuffer(bound.bytes) || !object(bound.file) || bound.file.sha256 !== sha256(bound.bytes) ||
+  if (!Buffer.isBuffer(bound.bytes) || (bound.file !== null && (!object(bound.file) || bound.file.sha256 !== sha256(bound.bytes))) ||
       !equal(bound.value, JSON.parse(bound.bytes.toString('utf8')))) refuse();
   const parsed = parser(bound.bytes);
   if (!equal(bound.value, parsed)) refuse();
   return parsed;
 }
 function claimSchema(value) {
-  exact(value, CLAIM_KEYS);
+  const autonomous = value?.version === 2;
+  exact(value, autonomous ? AUTONOMOUS_CLAIM_KEYS : CLAIM_KEYS);
   exact(value.owner, ['pid', 'boot', 'ticks', 'token']);
-  if (value.version !== 1 || value.kind !== 'push-recovery-claim' || !ID.test(value.intentId) ||
-      !HASH.test(value.planId) || !HASH.test(value.planFileSha256) || !HASH.test(value.approvalFileSha256) ||
+  if ((!autonomous && value.version !== 1) || value.kind !== 'push-recovery-claim' ||
+      (autonomous && value.mode !== 'autonomous') || !ID.test(value.intentId) ||
+      !HASH.test(value.planId) || !HASH.test(value.planFileSha256) ||
+      (!autonomous && !HASH.test(value.approvalFileSha256)) ||
       !Number.isSafeInteger(value.claimedAt) || value.claimedAt < 0 || typeof value.bootId !== 'string' ||
       !ID.test(value.operationId) || !ID.test(value.requestId) || !REQUEST_IDENTITY.test(value.requestIdentity) ||
       !Number.isSafeInteger(value.owner.pid) || value.owner.pid < 1 || typeof value.owner.boot !== 'string' ||
@@ -75,10 +80,12 @@ function committedRecovery(facade, intentId) {
   const committed = safeCall(facade.readCommittedRecovery, intentId);
   exact(committed, ['claim', 'plan', 'approval', 'handoff', 'successor', 'reservation']);
   const plan = safeBound(committed.plan, parsePlan);
-  const approval = safeBound(committed.approval, parseApproval);
   const claim = committed.claim;
   const handoff = committed.handoff;
   claimSchema(claim.value); handoffSchema(handoff.value);
+  const isAutonomous = claim.value.version === 2;
+  if (isAutonomous ? committed.approval !== null : !committed.approval) refuse();
+  const approval = isAutonomous ? null : safeBound(committed.approval, parseApproval);
   if (!Buffer.isBuffer(claim.bytes) || !Buffer.isBuffer(handoff.bytes) ||
       !equal(claim.value, JSON.parse(claim.bytes.toString('utf8'))) ||
       !equal(handoff.value, JSON.parse(handoff.bytes.toString('utf8'))) ||
@@ -88,7 +95,7 @@ function committedRecovery(facade, intentId) {
   if (!object(successor) || claimValue.intentId !== intentId || handoffValue.intentId !== intentId ||
       claimValue.planId !== plan.planId || handoffValue.planId !== plan.planId ||
       claimValue.planFileSha256 !== sha256(committed.plan.bytes) ||
-      claimValue.approvalFileSha256 !== sha256(committed.approval.bytes) ||
+      (!isAutonomous && claimValue.approvalFileSha256 !== sha256(committed.approval.bytes)) ||
       claimValue.operationId !== successor.operationId || handoffValue.successorId !== successor.operationId ||
       claimValue.requestIdentity !== successor.requestIdentity || claimValue.successorBinding !== successor.bindingDigest ||
       claimValue.successorBinding !== handoffValue.successorBinding || claimValue.owner?.pid !== successor.owner?.pid ||
@@ -105,7 +112,9 @@ function committedRecovery(facade, intentId) {
       handoffValue.claimSha256 !== sha256(claim.bytes) || handoffValue.releasePolicy !== 'verified-successor-only' ||
       handoffValue.predecessorEffect !== 'unknown' || handoffValue.attribution !== 'unproven') refuse();
   if (claimValue.bootId !== plan.bootId) refuse();
-  validateApproval(approval, { plan, planFileSha256: claimValue.planFileSha256,
+  if (isAutonomous) validatePlanTiming(plan, { planFileSha256: claimValue.planFileSha256,
+    now: claimValue.claimedAt, bootId: claimValue.bootId });
+  else validateApproval(approval, { plan, planFileSha256: claimValue.planFileSha256,
     now: claimValue.claimedAt, bootId: claimValue.bootId });
   const reservation = committed.reservation;
   if (reservation !== null && (!object(reservation) || reservation.operationId !== successor.operationId ||
@@ -118,13 +127,15 @@ function committedRecovery(facade, intentId) {
   else if (successor.outcome === 'rejected') recoveryState = 'rejected-blocked';
   else if (successor.outcome === 'unknown') recoveryState = 'unknown-blocked';
   else if (!reservation) { recoveryState = 'historical-noncurrent'; cleanupUncertain = true; }
-  return { plan, approval, planBytes: committed.plan.bytes, approvalBytes: committed.approval.bytes,
+  return { plan, approval, planBytes: committed.plan.bytes,
+    approvalBytes: isAutonomous ? null : committed.approval.bytes,
     claim: claimValue, handoff: handoffValue, successor, reservation,
     recoveryState, lockState, cleanupUncertain };
 }
 
 function metadata(progress, plan, execution) {
-  return Object.freeze({ intentId: plan?.intentId || null, planId: plan?.planId || null,
+  return Object.freeze({ ...(progress.mode ? { mode: progress.mode } : {}),
+    intentId: plan?.intentId || null, planId: plan?.planId || null,
     predecessorId: plan?.predecessor?.operationId || null, successorId: execution?.operationId || null,
     approvalConsumed: progress.approvalConsumed, recoveryState: SAFE_STATES.has(progress.recoveryState) ? progress.recoveryState : 'not-started',
     lockState: SAFE_LOCK_STATES.has(progress.lockState) ? progress.lockState : 'uncertain',
@@ -188,13 +199,31 @@ function transferredProof(value, plan) {
 
 function validateBeginInput(input) {
   exact(input, ['plan', 'approval', 'execution', 'authorize', 'verifyCurrent', 'verifyTransferred', 'signal', 'clock'],
-    ['plan', 'approval', 'execution', 'authorize', 'verifyCurrent', 'verifyTransferred']);
+    ['plan', 'execution', 'authorize', 'verifyCurrent', 'verifyTransferred']);
   exact(input.execution, ['operationId', 'requestId', 'requestIdentity']);
   if (!ID.test(input.execution.operationId) || !ID.test(input.execution.requestId) ||
       input.execution.operationId === input.execution.requestId || !REQUEST_IDENTITY.test(input.execution.requestIdentity) ||
       typeof input.authorize !== 'function' || typeof input.verifyCurrent !== 'function' ||
       typeof input.verifyTransferred !== 'function' || (input.signal !== undefined &&
       (!input.signal || typeof input.signal.aborted !== 'boolean'))) refuse();
+}
+
+function buildClaim({ autonomous, plan, planFileSha256, boundApproval, claimedAt, execution, prepared }) {
+  const base = { kind: 'push-recovery-claim', intentId: plan.intentId, planId: plan.planId,
+    planFileSha256, claimedAt, bootId: plan.bootId, operationId: execution.operationId,
+    requestId: execution.requestId, requestIdentity: execution.requestIdentity,
+    owner: prepared.record.owner, successorBinding: prepared.record.bindingDigest };
+  const claim = autonomous ? { version: 2, mode: 'autonomous', ...base }
+    : { version: 1, ...base, approvalFileSha256: sha256(boundApproval.bytes) };
+  claimSchema(claim);
+  return claim;
+}
+
+function matchesCommitted(committed, { autonomous, plan, approval, boundPlan, boundApproval, operationId }) {
+  return equal(committed.plan, plan) && committed.planBytes.equals(boundPlan.bytes) &&
+    (autonomous ? committed.approval === null && committed.approvalBytes === null
+      : equal(committed.approval, approval) && committed.approvalBytes.equals(boundApproval.bytes)) &&
+    committed.successor.operationId === operationId;
 }
 
 function createPushRecoveryJournal(facade) {
@@ -212,23 +241,29 @@ function createPushRecoveryJournal(facade) {
   }
 
   async function beginPushRecovery(input) {
-    const progress = { approvalConsumed: false, recoveryState: 'not-started', lockState: 'unverified', cleanupUncertain: false };
+    const progress = { mode: null, approvalConsumed: false, recoveryState: 'not-started', lockState: 'unverified', cleanupUncertain: false };
     let plan, execution, lastNow;
     let claimAttempted = false, transferred = false, writeUncertain = false, guardActionCompleted = false,
       guardReturned = false, guardEntered = false, guardActionError;
     try {
       validateBeginInput(input);
       execution = input.execution;
-      const boundPlan = input.plan, boundApproval = input.approval;
-      if (!object(boundPlan) || !object(boundApproval) || !Buffer.isBuffer(boundPlan.bytes) || !Buffer.isBuffer(boundApproval.bytes)) refuse();
-      safeCall(facade.assertInputBindings, { plan: boundPlan, approval: boundApproval });
+      const boundPlan = input.plan;
+      const autonomous = input.approval === undefined || input.approval === null;
+      const boundApproval = autonomous ? null : input.approval;
+      progress.mode = autonomous ? 'autonomous' : 'approved';
+      if (!object(boundPlan) || !Buffer.isBuffer(boundPlan.bytes) ||
+          (!autonomous && (!object(boundApproval) || !Buffer.isBuffer(boundApproval.bytes)))) refuse();
+      const inputBindingPayload = autonomous ? { plan: boundPlan } : { plan: boundPlan, approval: boundApproval };
+      safeCall(facade.assertInputBindings, inputBindingPayload);
       plan = safeBound(boundPlan, parsePlan);
       const typed = plan.version === 2;
       if (typed ? typeof input.clock !== 'function' : Object.hasOwn(input, 'clock')) refuse();
       const wallClock = typed ? input.clock : () => Date.now();
-      const approval = safeBound(boundApproval, parseApproval);
+      const approval = autonomous ? null : safeBound(boundApproval, parseApproval);
       const planFileSha256 = sha256(boundPlan.bytes);
-      if (boundPlan.file.sha256 !== planFileSha256 || boundApproval.file.sha256 !== sha256(boundApproval.bytes) ||
+      if ((boundPlan.file !== null && boundPlan.file.sha256 !== planFileSha256) ||
+          (!autonomous && boundApproval.file.sha256 !== sha256(boundApproval.bytes)) ||
           execution.requestIdentity === semanticIntent(plan)) refuse();
       lastNow = wallClock();
       if (!Number.isSafeInteger(lastNow)) refuse();
@@ -239,13 +274,16 @@ function createPushRecoveryJournal(facade) {
         return now;
       };
       const checkSignal = () => { if (input.signal?.aborted) refuse(); };
-      const checkInputs = () => safeCall(facade.assertInputBindings, { plan: boundPlan, approval: boundApproval });
+      const checkInputs = () => safeCall(facade.assertInputBindings, inputBindingPayload);
+      const checkAuthority = (now, bootId) => (autonomous
+        ? validatePlanTiming(plan, { planFileSha256, now, bootId })
+        : validateApproval(approval, { plan, planFileSha256, now, bootId }));
       const verifyCurrent = () => {
         const value = safeCall(input.verifyCurrent);
         const full = currentProof(value, plan, facade);
         progress.recoveryState = 'predecessor-current';
         progress.lockState = 'predecessor-current';
-        validateApproval(approval, { plan, planFileSha256, now: clock(), bootId: value.proof.bootId });
+        checkAuthority(clock(), value.proof.bootId);
         return full;
       };
       const authorizeFence = async phase => {
@@ -283,12 +321,8 @@ function createPushRecoveryJournal(facade) {
             prepared.record.requestIdentity !== execution.requestIdentity) refuse();
 
         const claimedAt = clock();
-        validateApproval(approval, { plan, planFileSha256, now: claimedAt, bootId: current.operation.owner.boot });
-        const claim = { version: 1, kind: 'push-recovery-claim', intentId: plan.intentId, planId: plan.planId,
-          planFileSha256, approvalFileSha256: sha256(boundApproval.bytes), claimedAt, bootId: plan.bootId,
-          operationId: execution.operationId, requestId: execution.requestId, requestIdentity: execution.requestIdentity,
-          owner: prepared.record.owner, successorBinding: prepared.record.bindingDigest };
-        claimSchema(claim);
+        checkAuthority(claimedAt, current.operation.owner.boot);
+        const claim = buildClaim({ autonomous, plan, planFileSha256, boundApproval, claimedAt, execution, prepared });
         const claimBytes = canonicalBytes(claim);
         claimAttempted = true;
         let claimFile;
@@ -302,10 +336,10 @@ function createPushRecoveryJournal(facade) {
 
         try {
           const persistedInputs = safeCall(facade.persistInputs,
-            { intentId: plan.intentId, planBytes: boundPlan.bytes, approvalBytes: boundApproval.bytes });
+            { intentId: plan.intentId, planBytes: boundPlan.bytes, approvalBytes: autonomous ? null : boundApproval.bytes });
           exact(persistedInputs, ['plan', 'approval']);
           if (persistedInputs.plan?.sha256 !== sha256(boundPlan.bytes) ||
-              persistedInputs.approval?.sha256 !== sha256(boundApproval.bytes)) refuse();
+              (autonomous ? persistedInputs.approval !== null : persistedInputs.approval?.sha256 !== sha256(boundApproval.bytes))) refuse();
           const persistedRecord = safeCall(facade.persistSuccessor, prepared);
           if (!equal(persistedRecord, prepared.record)) refuse();
           const handoff = { version: 1, kind: 'push-recovery-handoff', intentId: plan.intentId, planId: plan.planId,
@@ -328,21 +362,20 @@ function createPushRecoveryJournal(facade) {
         current = await authorizeFence('under-guard');
         checkSignal();
         const committed = committedRecovery(facade, plan.intentId);
-        if (!equal(committed.plan, plan) || !equal(committed.approval, approval) ||
-            !committed.planBytes.equals(boundPlan.bytes) || !committed.approvalBytes.equals(boundApproval.bytes) ||
-            committed.reservation !== null || committed.successor.operationId !== execution.operationId) refuse();
+        if (!matchesCommitted(committed, { autonomous, plan, approval, boundPlan, boundApproval, operationId: execution.operationId }) ||
+            committed.reservation !== null) refuse();
         progress.recoveryState = 'transfer-uncertain'; progress.lockState = 'uncertain'; progress.cleanupUncertain = true;
         safeCall(facade.replaceReservation, { expected: current, next: prepared,
           ...(typed ? { beforeWrite: () => {
             checkSignal(); checkInputs();
-            validateApproval(approval, { plan, planFileSha256, now: clock(), bootId: current.operation.owner.boot });
+            checkAuthority(clock(), current.operation.owner.boot);
           } } : {}) });
         transferred = true;
         progress.recoveryState = 'transferred-before-intent'; progress.lockState = 'successor-current'; progress.cleanupUncertain = false;
         const handle = safeCall(facade.makeVerifiedOnlyHandle, prepared);
         if (!object(handle) || typeof handle.intent !== 'function' || typeof handle.finish !== 'function' || typeof handle.close !== 'function') refuse();
-        const decorated = decorateHandle(handle, { facade, input, plan, approval, boundPlan, boundApproval, planFileSha256,
-          execution, progress, clock, checkSignal, checkInputs, authorizeOnly });
+        const decorated = decorateHandle(handle, { facade, input, autonomous, plan, approval, boundPlan, boundApproval,
+          checkAuthority, execution, progress, clock, checkSignal, checkInputs, authorizeOnly });
         guardActionCompleted = true;
         return decorated;
         } catch (error) {
@@ -352,7 +385,7 @@ function createPushRecoveryJournal(facade) {
       });
       guardReturned = true;
       checkSignal(); checkInputs();
-      validateApproval(approval, { plan, planFileSha256, now: clock(), bootId: plan.bootId });
+      checkAuthority(clock(), plan.bootId);
       return handle;
     } catch (caughtError) {
       const allocationCleanupUncertain = guardEntered && !guardReturned &&
@@ -374,7 +407,7 @@ function createPushRecoveryJournal(facade) {
   }
 
   function decorateHandle(handle, context) {
-    const { facade, input, plan, approval, boundPlan, boundApproval, planFileSha256, execution,
+    const { facade, input, autonomous, plan, approval, boundPlan, boundApproval, checkAuthority, execution,
       progress, clock, checkSignal, checkInputs, authorizeOnly } = context;
     const originalIntent = handle.intent, originalFinish = handle.finish, originalClose = handle.close;
     let attempted = false, intentStarted = false;
@@ -411,19 +444,18 @@ function createPushRecoveryJournal(facade) {
         checkSignal(); checkInputs();
         const result = safeCall(input.verifyTransferred, { intentId: plan.intentId, successorOperationId: execution.operationId });
         transferredProof(result, plan);
-        validateApproval(approval, { plan, planFileSha256, now: clock(), bootId: result.proof.bootId });
+        checkAuthority(clock(), result.proof.bootId);
         const committed = committedRecovery(facade, plan.intentId);
-        if (!equal(committed.plan, plan) || !equal(committed.approval, approval) ||
-            !committed.planBytes.equals(boundPlan.bytes) || !committed.approvalBytes.equals(boundApproval.bytes) ||
-            committed.successor.operationId !== execution.operationId || committed.reservation === null ||
-            committed.reservation.operationId !== execution.operationId || committed.reservation.generation !== handle.generation) refuse();
+        if (!matchesCommitted(committed, { autonomous, plan, approval, boundPlan, boundApproval, operationId: execution.operationId }) ||
+            committed.reservation === null || committed.reservation.operationId !== execution.operationId ||
+            committed.reservation.generation !== handle.generation) refuse();
         checkSignal(); checkInputs();
         const finalAt = clock();
-        if (plan.version === 2) validateApproval(approval, { plan, planFileSha256, now: finalAt, bootId: result.proof.bootId });
+        if (plan.version === 2) checkAuthority(finalAt, result.proof.bootId);
         intentStarted = true;
         const args = plan.version === 2 ? [data, () => {
           checkSignal(); checkInputs();
-          validateApproval(approval, { plan, planFileSha256, now: clock(), bootId: result.proof.bootId });
+          checkAuthority(clock(), result.proof.bootId);
         }] : [data];
         const completed = safeCall(originalIntent.bind(handle), ...args);
         progress.recoveryState = 'intent-persisted'; progress.lockState = 'successor-current';

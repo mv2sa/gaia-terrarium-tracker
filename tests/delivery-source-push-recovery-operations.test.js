@@ -13,7 +13,7 @@ function fixture(options) {
   fixtures.push(value);
   return value;
 }
-const APPROVAL_DELAY_MS = 10 * 60 * 1000;
+const APPROVAL_DELAY_MS = 2 * 60 * 60 * 1000;
 const CAPTURE_COST_MS = 30 * 1000;
 function remoteFenceCounts(requests, repo, branch) {
   const prefix = `repos/${repo}`;
@@ -63,7 +63,7 @@ async function runRealRecoveryWithClock(value, plan, approvalFiles, { captureCos
       }
     });
     const result = await adapter.recoverPush({ planPath: value.outputPath,
-      planInput: privateFileIdentity(value.outputPath, 262144), ...approvalFiles });
+      planInput: privateFileIdentity(value.outputPath, 262144), ...(approvalFiles || {}) });
     const fences = remoteFenceCounts(value.remoteRequests.slice(remoteStart), value.pin.repo, value.pin.branch);
     const prechecks = fences.user;
     let history;
@@ -76,7 +76,7 @@ async function runRealRecoveryWithClock(value, plan, approvalFiles, { captureCos
       fences.destination === prechecks;
     const counters = adapter.counters();
     return { approvalIssuedAt, planExpiresAt: plan.expiresAt,
-      fakeNowAtStop: clock.now, approvalExpiredAtStop: clock.now >= plan.expiresAt,
+      fakeNowAtStop: clock.now, approvalExpiredAtStop: plan.expiresAt !== null && clock.now >= plan.expiresAt,
       intentReached: phases.includes('intent'), fullCaptures, prechecks,
       capturesAtMostOnePerPrecheck: fullCaptures <= prechecks,
       asyncFencesPreserved, fences,
@@ -103,11 +103,11 @@ async function prepareLateApproval(value) {
   const plannedResult = await value.orchestration().recoveryPlan(value.planOptions());
   const plan = parsePlan(fs.readFileSync(value.outputPath));
   const approvalIssuedAt = plan.createdAt + APPROVAL_DELAY_MS;
-  expect(plannedResult.expiresAt).toBe(plan.expiresAt);
-  expect(plan.expiresAt - plan.createdAt).toBe(900000);
+  expect(plannedResult.expiresAt).toBeNull();
+  expect(plan.expiresAt).toBeNull();
+  expect(plannedResult.approvalRequired).toBe(false);
   expect(approvalIssuedAt - plan.createdAt).toBe(APPROVAL_DELAY_MS);
-  const approvalFiles = value.writeApproval(plan, { createdAt: approvalIssuedAt, expiresAt: plan.expiresAt });
-  return { plan, approvalIssuedAt, approvalFiles };
+  return { plan, approvalIssuedAt, approvalFiles: null };
 }
 afterEach(() => { for (const value of fixtures.splice(0)) value.cleanup(); });
 
@@ -167,8 +167,8 @@ describe('source push recovery public-operation components', () => {
     const result = await value.orchestration().recoveryPlan(value.planOptions());
     const bytes = fs.readFileSync(value.outputPath);
     const plan = parsePlan(bytes);
-    expect(result).toEqual({ ok: true, planId: plan.planId, intentId: plan.intentId, expiresAt: plan.expiresAt,
-      authority: false, approvalRequired: true, journalReadOnly: true });
+    expect(result).toEqual({ ok: true, planId: plan.planId, intentId: plan.intentId, expiresAt: null,
+      authority: false, approvalRequired: false, journalReadOnly: true });
     expect(canonicalBytes(plan)).toEqual(bytes);
     expect(fs.statSync(value.outputPath).mode & 0o7777).toBe(0o600);
     expect(fs.readdirSync(value.common).sort()).toEqual(commonEntries);
@@ -208,7 +208,7 @@ describe('source push recovery public-operation components', () => {
     expect(captures).toHaveLength(11);
     expect(new Set(captures.map(metrics => metrics.reportId)).size).toBeGreaterThan(1);
     expect(captures.every(metrics => !Number.isInteger(metrics.durationMs))).toBe(true);
-    expect(result).toMatchObject({ ok: true, authority: false, approvalRequired: true, journalReadOnly: true });
+    expect(result).toMatchObject({ ok: true, authority: false, approvalRequired: false, journalReadOnly: true });
     expect(fs.existsSync(value.outputPath)).toBe(true);
     expect(fs.readdirSync(value.common).sort()).toEqual(commonEntries);
     expect(fs.readdirSync(value.predecessor.journal.registry.path).sort()).toEqual(registryEntries);
@@ -442,11 +442,11 @@ describe('source push recovery public-operation components', () => {
 
   test.each([
     ['claim', 3], ['transfer', 4], ['intent', 6]
-  ])('post-capture expiry at the %s fence refuses before journal authority advances', async (gate, captureIndex) => {
+  ])('clock rollback at the %s fence refuses before journal authority advances', async (gate, captureIndex) => {
     const value = fixture();
     const { plan, approvalIssuedAt, approvalFiles } = await prepareLateApproval(value);
     const summary = await runRealRecoveryWithClock(value, plan, approvalFiles, { captureCostMs: 0, approvalIssuedAt,
-      onCapture({ captureIndex: current, clock }) { if (current === captureIndex) clock.now = plan.expiresAt + 1; } });
+      onCapture({ captureIndex: current, clock }) { if (current === captureIndex) clock.now = plan.createdAt - 1; } });
     expectBlockedAtGate(value, summary, gate, captureIndex);
     expect(summary.resultCategory).toBe('local-state');
   });
@@ -527,5 +527,118 @@ describe('source push recovery public-operation components', () => {
         'push-recovery-v1', plan.intentId, 'claim.json'))).toBe(false);
       expect(value.journal.inspectCurrentPush(value.predecessorId).operation.operationId).toBe(value.predecessorId);
     } finally { dateNow.mockRestore(); }
+  });
+
+  test('direct autonomous recoverPush with --pin alone discovers predecessor, checks ls-remote, and persists 3-file v2 claim', async () => {
+    const value = fixture(); value.enter();
+    const lsRemoteCalls = [];
+    const networkGit = async args => {
+      lsRemoteCalls.push(args);
+      expect(args).toEqual(['ls-remote', '--refs', 'origin', `refs/heads/${value.pin.branch}`]);
+      return `${value.pin.baseOid}\trefs/heads/${value.pin.branch}`;
+    };
+    let effectCalls = 0;
+    const adapter = value.createRealLifecycleRecovery({
+      networkGit,
+      effect() {
+        effectCalls++;
+        throw Object.assign(new Error('Synthetic stop before external push.'), { sourceCategory: 'push' });
+      }
+    });
+    const result = await adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536)
+    });
+    expect(effectCalls).toBe(1);
+    expect(lsRemoteCalls.length).toBeGreaterThanOrEqual(8);
+    expect(result).toMatchObject({
+      ok: false, outcome: 'unknown',
+      recovery: { mode: 'autonomous', predecessorId: value.predecessorId, approvalConsumed: true }
+    });
+    const intentDir = path.join(value.predecessor.journal.registry.path, 'push-recovery-v1', result.recovery.intentId);
+    expect(fs.readdirSync(intentDir).sort()).toEqual(['claim.json', 'handoff.json', 'plan.json']);
+    const history = value.journal.readPushRecovery(result.recovery.intentId);
+    expect(history.approval).toBeNull();
+    expect(history.plan.expiresAt).toBeNull();
+    expect(history.plan.successor.review).toBeNull();
+    expect(history.claim).toMatchObject({ version: 2, mode: 'autonomous' });
+    expect(history.successor.reviewIdentity).toEqual({});
+  });
+
+  test('direct autonomous closeout-v2 recoverPush works across a 45-minute evidence window without 15-minute PLAN_TTL_MS', async () => {
+    const value = fixture({ closeout: true }); value.enter();
+    const start = Date.now();
+    const evidenceExpiresAt = start + 45 * 60 * 1000;
+    const clock = { now: start + 25 * 60 * 1000 }; // 25 minutes elapsed, 20 minutes left (> old 15m TTL)
+    let effectCalls = 0;
+    const adapter = value.createRealLifecycleRecovery({
+      now: () => clock.now,
+      closeoutEvidence: () => ({ candidate: { ...value.candidate }, accepted: { ...value.accepted }, expiresAt: evidenceExpiresAt }),
+      networkGit: async () => '',
+      effect() {
+        effectCalls++;
+        throw Object.assign(new Error('Synthetic stop before external push.'), { sourceCategory: 'push' });
+      }
+    });
+    const result = await adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536),
+      adminEvidence: value.accepted.receiptId
+    });
+    expect(effectCalls).toBe(1);
+    expect(result.recovery).toMatchObject({ mode: 'autonomous', approvalConsumed: true });
+    const history = value.journal.readPushRecovery(result.recovery.intentId);
+    expect(history.plan.version).toBe(2);
+    expect(history.plan.expiresAt).toBe(evidenceExpiresAt);
+    expect(history.approval).toBeNull();
+  });
+
+  test.each([
+    ['divergent remote commit', () => `${'9'.repeat(40)}\trefs/heads/feature`, 'head'],
+    ['malformed ls-remote output', () => 'not-a-valid-ls-remote-line\nextra', 'remote'],
+    ['already-at-head remote ref', value => `${value.pin.head}\trefs/heads/feature`, 'push']
+  ])('autonomous recoverPush fails closed on %s before allocating journal claim', async (_label, makeOutput, expectedCategory) => {
+    const value = fixture(); value.enter();
+    const effect = jest.fn();
+    const adapter = value.createRealLifecycleRecovery({
+      networkGit: async () => makeOutput(value),
+      effect
+    });
+    await expect(adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536)
+    })).rejects.toMatchObject({
+      sourceCategory: expectedCategory,
+      recovery: { mode: 'autonomous', approvalConsumed: false }
+    });
+    expect(effect).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+    expect(value.journal.inspectCurrentPush(value.predecessorId).operation.operationId).toBe(value.predecessorId);
+  });
+
+  test('autonomous recoverPush fails closed when predecessor termination is unverified or live', async () => {
+    const value = fixture(); value.enter();
+    const effect = jest.fn();
+    const adapter = value.createRealLifecycleRecovery({
+      verifyCurrentPushTerminationImpl() { throw new Error('prior push still alive'); },
+      effect
+    });
+    await expect(adapter.recoverPush({
+      pinPath: value.pinPath,
+      pinInput: privateFileIdentity(value.pinPath, 65536)
+    })).rejects.toMatchObject({
+      sourceCategory: 'local-state',
+      recovery: { mode: 'autonomous', approvalConsumed: false }
+    });
+    expect(effect).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
+  });
+
+  test('findRecoverablePushOperationId discovers terminated push on distinct branch and refuses same-branch or closeout mismatch', () => {
+    const value = fixture(); value.enter();
+    const api = value.orchestration();
+    expect(api.findRecoverablePushOperationId(value.pin)).toBe(value.predecessorId);
+    expect(api.findRecoverablePushOperationId({ ...value.pin, branch: 'stranded' })).toBeNull();
+    expect(api.findRecoverablePushOperationId(value.pin, '8'.repeat(64))).toBeNull();
   });
 });

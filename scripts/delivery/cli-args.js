@@ -17,8 +17,8 @@ const ACTIONS = Object.freeze({
   'artifact review-package': { required: ['workspace', 'message', 'pin', 'identities'], optional: ['admin-evidence'] },
   'checkout prepare': {},
   'source inspect': { optional: ['admin-evidence', 'base', 'repo', 'output'] },
-  'source recovery-plan': { required: ['operation-id', 'pin', 'local-review', 'output'], optional: ['admin-evidence'] },
-  'source recover-push': { required: ['plan', 'owner-approval'] },
+  'source recovery-plan': { required: ['operation-id', 'pin', 'output'], optional: ['local-review', 'admin-evidence'] },
+  'source recover-push': { optional: ['pin', 'operation-id', 'local-review', 'admin-evidence', 'plan', 'owner-approval'] },
   'source status': { optional: ['state-dir', 'resume-file'] },
   'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
   'source push': { required: ['pin'], optional: ['admin-evidence', 'state-dir', 'after-operation', 'resume-file'] },
@@ -53,8 +53,9 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
                  [--admin-evidence SHA256]
   checkout prepare                              explicitly install/verify checkout hooks
   source inspect [--base REF] [--repo OWNER/REPO] [--output FILE] [--admin-evidence SHA256]
-  source recovery-plan --operation-id ID --pin FILE --local-review FILE --output FILE
-  source recover-push --plan FILE --owner-approval FILE
+  source recovery-plan --operation-id ID --pin FILE [--local-review FILE] --output FILE [--admin-evidence SHA256]
+  source recover-push --pin FILE [--operation-id ID] [--local-review FILE] [--admin-evidence SHA256]
+  source recover-push --plan FILE [--owner-approval FILE]
    source status [--state-dir DIR] [--resume-file FILE]  read-only retained operation status
   source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
    source push --pin FILE [--admin-evidence SHA256] [--resume-file FILE] [--state-dir DIR] [--after-operation ID]
@@ -151,7 +152,14 @@ function parseDeliveryArgs(args) {
         (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' ||
           ((flags['admin-evidence'] || flags['after-operation']) && !flags['owner-ack'])))) input.refuse('flag');
   }
-  if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'source recovery-plan', 'artifact review-package'].includes(action)) input.refuse('flag');
+  if (action === 'source recover-push') {
+    const hasPlan = Object.hasOwn(flags, 'plan');
+    const hasPin = Object.hasOwn(flags, 'pin');
+    if (hasPlan === hasPin) input.refuse('flag');
+    if (hasPlan && ['operation-id', 'local-review', 'admin-evidence'].some(key => Object.hasOwn(flags, key))) input.refuse('flag');
+    if (hasPin && Object.hasOwn(flags, 'owner-approval')) input.refuse('flag');
+  }
+  if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'source recovery-plan', 'source recover-push', 'artifact review-package'].includes(action)) input.refuse('flag');
   if (Object.hasOwn(flags, 'resume-file') && !['source push', 'source status'].includes(action)) input.refuse('flag');
   if (Object.hasOwn(flags, 'resume-file') && Object.hasOwn(flags, 'state-dir')) input.refuse('flag');
   if (action === 'checkout prepare' && Object.keys(flags).some(key => key !== 'cwd')) input.refuse('flag');
@@ -213,18 +221,33 @@ function prepareInputs(parsed, deps = {}) {
   }
   if (action === 'source recovery-plan') {
     input.pin(input.readPrivate(flags.pin));
-    input.localReview(input.readPrivate(flags['local-review']));
     options.pinPath = input.privateFile(flags.pin);
     options.pinInput = input.privateFileIdentity(flags.pin, 65536);
-    options.localReviewPath = input.privateFile(flags['local-review']);
-    options.localReviewInput = input.privateFileIdentity(flags['local-review'], 65536);
+    if (flags['local-review']) {
+      input.localReview(input.readPrivate(flags['local-review']));
+      options.localReviewPath = input.privateFile(flags['local-review']);
+      options.localReviewInput = input.privateFileIdentity(flags['local-review'], 65536);
+    }
     options.output = input.outputPath(flags.output);
   }
   if (action === 'source recover-push') {
-    options.planPath = input.privateFile(flags.plan);
-    options.planInput = input.privateFileIdentity(flags.plan, 262144);
-    options.approvalPath = input.privateFile(flags['owner-approval']);
-    options.approvalInput = input.privateFileIdentity(flags['owner-approval'], 16384);
+    if (flags.plan) {
+      options.planPath = input.privateFile(flags.plan);
+      options.planInput = input.privateFileIdentity(flags.plan, 262144);
+      if (flags['owner-approval']) {
+        options.approvalPath = input.privateFile(flags['owner-approval']);
+        options.approvalInput = input.privateFileIdentity(flags['owner-approval'], 16384);
+      }
+    } else {
+      input.pin(input.readPrivate(flags.pin));
+      options.pinPath = input.privateFile(flags.pin);
+      options.pinInput = input.privateFileIdentity(flags.pin, 65536);
+      if (flags['local-review']) {
+        input.localReview(input.readPrivate(flags['local-review']));
+        options.localReviewPath = input.privateFile(flags['local-review']);
+        options.localReviewInput = input.privateFileIdentity(flags['local-review'], 65536);
+      }
+    }
   }
   if (action === 'artifact review-package') {
     options.terminalMessageFile = input.privateFile(flags.message);

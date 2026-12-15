@@ -266,7 +266,8 @@ describe('source push recovery pure policy', () => {
   });
 
   test.each([
-    ['not exactly fifteen minutes', value => { value.expiresAt += 1; }],
+    ['non-positive expiry interval', value => { value.expiresAt = value.createdAt; }],
+    ['invalid expiry type', value => { value.expiresAt = 'never'; }],
     ['unknown nested key', value => { value.nativeProof.groups.push({ pid: 2 }); }],
     ['invalid predecessor outcome', value => { value.predecessor.outcome = 'verified'; }],
     ['predecessor boot mismatch', value => { value.predecessor.owner.boot = 'other-boot'; }],
@@ -354,7 +355,7 @@ describe('source push recovery pure policy', () => {
     ['post-transfer policy', approval => { approval.acknowledgments.postTransferFailure = 'retry'; }],
     ['bootstrap acknowledgment type', approval => { approval.acknowledgments.unmergedBootstrap = 1; }],
     ['empty approval interval', approval => { approval.expiresAt = approval.createdAt; }],
-    ['approval lifetime over fifteen minutes', approval => { approval.expiresAt = approval.createdAt + 900001; }]
+    ['approval expiry before creation', approval => { approval.expiresAt = approval.createdAt - 1; }]
   ])('rejects malformed approval fields: %s', (_label, change) => {
     const value = approvalFor(makePlan());
     change(value);
@@ -418,5 +419,69 @@ describe('source push recovery pure policy', () => {
       acceptance: { ...plan.successor.acceptance, policy: 'admin-v1' } } };
     wrong.planId = policy.domainHash('source-push-recovery-plan-v2', omit(wrong, 'planId'));
     expect(() => policy.parsePlan(policy.canonicalBytes(wrong))).toThrow();
+  });
+
+  test('supports autonomous v1 plans with no expiry timer or local review and validates timing without a 15-minute cap', () => {
+    const value = makePlan();
+    value.expiresAt = null;
+    value.successor.review = null;
+    resealPlan(value);
+    const bytes = policy.canonicalBytes(value);
+    const parsed = policy.parsePlan(bytes);
+    expect(parsed.expiresAt).toBeNull();
+    expect(parsed.successor.review).toBeNull();
+    expect(policy.reviewIdentity(null)).toEqual({});
+    expect(Object.isFrozen(policy.reviewIdentity(null))).toBe(true);
+    // Hours after plan creation still validate cleanly with no artificial 15-minute TTL.
+    const checked = policy.validatePlanTiming(parsed, {
+      planFileSha256: digest(bytes),
+      now: parsed.createdAt + 24 * 60 * 60 * 1000,
+      bootId: parsed.bootId
+    });
+    expect(checked).toBe(parsed);
+    // Clock rollback and boot drift remain fail-closed.
+    expect(() => policy.validatePlanTiming(parsed, {
+      planFileSha256: digest(bytes), now: parsed.createdAt - 1, bootId: parsed.bootId
+    })).toThrow();
+    expect(() => policy.validatePlanTiming(parsed, {
+      planFileSha256: digest(bytes), now: parsed.createdAt + 100, bootId: 'other-boot'
+    })).toThrow();
+    // Legacy owner approval cannot validate against a reviewless autonomous plan.
+    const approval = approvalFor(makePlan());
+    approval.planId = parsed.planId;
+    approval.planFileSha256 = digest(bytes);
+    expect(() => policy.validateApproval(approval, {
+      plan: parsed, planFileSha256: digest(bytes), now: parsed.createdAt + 100, bootId: parsed.bootId
+    })).toThrow();
+  });
+
+  test('bounds closeout-v2 plans by mathematical closeout evidence lifetime (up to 1 hour) instead of 15 minutes', () => {
+    const plan = makePlan();
+    plan.version = 2;
+    plan.scope = 'terminated-ambiguous-push-closeout-v2';
+    plan.createdAt = 100000;
+    plan.expiresAt = plan.createdAt + 2700000; // 45 minutes (> old 15-minute PLAN_TTL_MS)
+    plan.successor.review = null;
+    plan.predecessor.acceptanceIdentity = {
+      runId: 'old-run', fingerprint: hash('a'), candidateTree: plan.predecessor.raw.files[0].sha256.slice(0, 40),
+      comparisonBase: plan.predecessor.raw.files[1].sha256.slice(0, 40), policy: 'project-closeout-v2', receiptId: hash('b')
+    };
+    plan.successor.acceptance = { runId: 'new-run', fingerprint: hash('c'), candidateTree: plan.successor.pin.tree,
+      comparisonBase: plan.successor.pin.baseOid, policy: 'project-closeout-v2', receiptId: hash('d') };
+    plan.planId = policy.domainHash('source-push-recovery-plan-v2', omit(plan, 'planId'));
+    const bytes = policy.canonicalBytes(plan);
+    const parsed = policy.parsePlan(bytes);
+    expect(policy.validatePlanTiming(parsed, {
+      planFileSha256: digest(bytes), now: parsed.createdAt + 1800000, bootId: parsed.bootId
+    })).toBe(parsed);
+    expect(() => policy.validatePlanTiming(parsed, {
+      planFileSha256: digest(bytes), now: parsed.expiresAt, bootId: parsed.bootId
+    })).toThrow();
+    const tooLong = { ...plan, expiresAt: plan.createdAt + policy.MAX_CLOSEOUT_EVIDENCE_LIFETIME_MS + 1 };
+    tooLong.planId = policy.domainHash('source-push-recovery-plan-v2', omit(tooLong, 'planId'));
+    expect(() => policy.parsePlan(policy.canonicalBytes(tooLong))).toThrow();
+    const nullExpiry = { ...plan, expiresAt: null };
+    nullExpiry.planId = policy.domainHash('source-push-recovery-plan-v2', omit(nullExpiry, 'planId'));
+    expect(() => policy.parsePlan(policy.canonicalBytes(nullExpiry))).toThrow();
   });
 });

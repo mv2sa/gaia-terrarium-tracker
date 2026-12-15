@@ -2,12 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { createPrivateSocketDirectory, createEffectBarrier, raceWithDeadline, DEADLINE } =
   require('./source-push-recovery-public-native-sockets');
 const { createSourceJournal } = require('../../scripts/delivery/source-journal');
-const { canonicalBytes, parsePlan } = require('../../scripts/delivery/source-push-recovery-policy');
+const { parsePlan } = require('../../scripts/delivery/source-push-recovery-policy');
 const { groupAlive, bridgeEnvironment, bridgeFromEnvironment } = require('../../scripts/local-ci/delivery-supervision');
 const { gitRun } = require('./delivery-project-closeout-v2');
 const { packageReview } = require('../../scripts/delivery/review-package');
@@ -16,7 +15,6 @@ const processEntry = require.resolve('./delivery-project-closeout-v2-reconnect-p
 const cliEntry = require.resolve('../../scripts/delivery');
 const CLIENT_TIMEOUT_MS = 120000;
 const REAP_TIMEOUT_MS = 30000;
-const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const privateFile = (file, value) => fs.writeFileSync(file, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
 
 function nativeSnapshot(directory) {
@@ -162,28 +160,21 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
     const planned = await start('plan', 'plan', ['source', 'recovery-plan', '--operation-id', old,
       '--pin', successorPin, '--local-review', reviewPath, '--admin-evidence', evidence.evidenceId,
       '--output', planPath]).result();
-    expect(planned).toMatchObject({ code: 0, value: { result: { ok: true, authority: false, approvalRequired: true } } });
+    expect(planned).toMatchObject({ code: 0, value: { result: { ok: true, authority: false, approvalRequired: false } } });
     step('plan-prepared');
     const bytes = fs.readFileSync(planPath), plan = parsePlan(bytes);
-    expect(plan).toMatchObject({ version: 2, predecessor: { operationId: old }, successor: {
+    expect(plan).toMatchObject({ version: 2, expiresAt: evidence.times.expiresAt, predecessor: { operationId: old }, successor: {
       acceptance: { policy: 'project-closeout-v2', receiptId: evidence.evidenceId, runId: evidence.validationRunId } } });
     expect(ref('successor-closeout')).toBe('');
-    const approvalPath = path.join(home, 'closeout-recovery-approval.json');
-    const approval = { version: 2, kind: 'source-push-recovery-approval', scope: plan.scope,
-      planId: plan.planId, planFileSha256: hash(bytes), intentId: plan.intentId,
-      owner: { identity: plan.successor.review.operatorIdentity, sessionId: plan.successor.review.descriptor.operatorSession, attested: true },
-      createdAt: Date.now(), expiresAt: plan.expiresAt, acknowledgments: { predecessorOutcome: 'unknown',
-        predecessorAttribution: 'unproven', predecessorNoEffectProven: false, noPredecessorReplay: true,
-        noPredecessorRefWrites: true, oneUse: true, postTransferFailure: 'retain-successor-reservation',
-        unmergedBootstrap: plan.bootstrap.unmerged } };
-    fs.writeFileSync(approvalPath, canonicalBytes(approval), { flag: 'wx', mode: 0o600 });
-    const recoveryArgs = ['source', 'recover-push', '--plan', planPath, '--owner-approval', approvalPath];
+    const recoveryArgs = ['source', 'recover-push', '--plan', planPath];
     const recovered = await start('launch', 'recover', recoveryArgs).result();
-    expect(recovered).toMatchObject({ code: 0, value: { result: { ok: true, outcome: 'verified', lockState: 'released' } } });
+    expect(recovered).toMatchObject({ code: 0, value: { result: { ok: true, outcome: 'verified', lockState: 'released',
+      recovery: { mode: 'autonomous' } } } });
     step('successor-verified');
     const replay = await start('launch', 'spent', recoveryArgs).result();
     expect(replay).toMatchObject({ code: 1, value: { result: { ok: false } } });
-    expect(journal.readPushRecovery(plan.intentId)).toMatchObject({ reservation: null, successor: { outcome: 'verified' },
+    expect(journal.readPushRecovery(plan.intentId)).toMatchObject({ approval: null, reservation: null,
+      claim: { version: 2, mode: 'autonomous' }, successor: { outcome: 'verified' },
       handoff: { predecessorEffect: 'unknown', attribution: 'unproven' } });
     expect(predecessor.predecessor.raw.files.map(({ path: file }) => fs.readFileSync(file))).toEqual(raw);
     expect(nativeSnapshot(nativeDir)).toEqual(native);

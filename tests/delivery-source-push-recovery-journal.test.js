@@ -469,3 +469,92 @@ test('a colliding successor operation ID refuses before claim allocation or jour
   expect(lockOwner(value).operationId).toBe(value.predecessorId);
   expect(fs.readFileSync(path.join(value.plan.journal.store.path, `${existingId}.json`))).not.toHaveLength(0);
 });
+
+test('autonomous recovery commits a 3-file v2 claim without an approval file and has no 15-minute expiry cap', async () => {
+  const { domainHash, parsePlan } = require('../scripts/delivery/source-push-recovery-policy');
+  const value = fixture();
+  const autonomousFields = { ...value.plan, expiresAt: null, successor: { ...value.plan.successor, review: null } };
+  delete autonomousFields.planId;
+  const autonomousPlan = parsePlan(canonicalBytes({
+    ...autonomousFields,
+    planId: domainHash('source-push-recovery-plan-v1', autonomousFields)
+  }));
+  const autonomousPlanBytes = canonicalBytes(autonomousPlan);
+  const boundAutonomousPlan = value.store.bindAutonomousRecoveryPlan(autonomousPlanBytes);
+  const execution = value.execution();
+  const realNow = Date.now;
+  // Simulate execution 2 hours after plan creation (far beyond the removed 15-minute TTL).
+  Date.now = () => autonomousPlan.createdAt + 2 * 60 * 60 * 1000;
+  try {
+    const handle = await value.journal.beginPushRecovery({
+      plan: boundAutonomousPlan,
+      execution,
+      authorize: value.authorizationFor(execution),
+      verifyCurrent: value.verifyCurrent,
+      verifyTransferred: value.verifyTransferred,
+      signal: new AbortController().signal
+    });
+    expect(handle.recovery).toMatchObject({ mode: 'autonomous', intentId: autonomousPlan.intentId,
+      planId: autonomousPlan.planId, predecessorId: value.predecessorId, successorId: execution.operationId,
+      approvalConsumed: true, recoveryState: 'transferred-before-intent', lockState: 'successor-current' });
+    const storedPaths = path.join(value.store.pushRecoveryRoot, autonomousPlan.intentId);
+    expect(fs.readdirSync(storedPaths).sort()).toEqual(['claim.json', 'handoff.json', 'plan.json']);
+    const claim = JSON.parse(fs.readFileSync(path.join(storedPaths, 'claim.json'), 'utf8'));
+    expect(claim).toMatchObject({ version: 2, mode: 'autonomous', intentId: autonomousPlan.intentId,
+      planId: autonomousPlan.planId, operationId: execution.operationId });
+    expect(Object.hasOwn(claim, 'approvalFileSha256')).toBe(false);
+    await handle.intent({});
+    handle.response({});
+    handle.verification({});
+    handle.finish('verified');
+    expect(handle.close()).toEqual({ released: true });
+    const history = value.journal.readPushRecovery(autonomousPlan.intentId);
+    expect(history.approval).toBeNull();
+    expect(history.claim.version).toBe(2);
+    expect(history.claim.mode).toBe('autonomous');
+    expect(history.successor.reviewIdentity).toEqual({});
+    expect(history.successor.outcome).toBe('verified');
+    expect(history.reservation).toBeNull();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('autonomous recovery refuses clock rollback and enforces mathematical closeout-v2 evidence expiry', async () => {
+  const value = fixture({ closeout: true });
+  const { domainHash, parsePlan } = require('../scripts/delivery/source-push-recovery-policy');
+  const fields = { ...value.plan, expiresAt: value.plan.createdAt + 2700000, successor: { ...value.plan.successor, review: null } };
+  delete fields.planId;
+  const closeoutPlan = parsePlan(canonicalBytes({
+    ...fields,
+    planId: domainHash('source-push-recovery-plan-v2', fields)
+  }));
+  const boundCloseout = value.store.bindAutonomousRecoveryPlan(canonicalBytes(closeoutPlan));
+  // Clock rollback before plan creation refuses before claim.
+  await expect(value.journal.beginPushRecovery({
+    plan: boundCloseout, execution: value.execution(),
+    authorize: value.authorizationFor(value.execution()),
+    verifyCurrent: value.verifyCurrent, verifyTransferred: value.verifyTransferred,
+    clock: () => closeoutPlan.createdAt - 1
+  })).rejects.toMatchObject({ code: 'SOURCE_PUSH_RECOVERY_REFUSED', approvalConsumed: false });
+  // Expired closeout evidence refuses before claim.
+  await expect(value.journal.beginPushRecovery({
+    plan: boundCloseout, execution: value.execution(),
+    authorize: value.authorizationFor(value.execution()),
+    verifyCurrent: value.verifyCurrent, verifyTransferred: value.verifyTransferred,
+    clock: () => closeoutPlan.expiresAt
+  })).rejects.toMatchObject({ code: 'SOURCE_PUSH_RECOVERY_REFUSED', approvalConsumed: false });
+  // Within the 45-minute evidence window (at +30m, past the old 15m timer), autonomous closeout succeeds.
+  const execution = value.execution();
+  const handle = await value.journal.beginPushRecovery({
+    plan: boundCloseout, execution,
+    authorize: value.authorizationFor(execution),
+    verifyCurrent: value.verifyCurrent,
+    verifyTransferred: () => ({ proof: value.nativeProof, acceptanceIdentity: closeoutPlan.successor.acceptance }),
+    clock: () => closeoutPlan.createdAt + 1800000
+  });
+  expect(handle.recovery).toMatchObject({ mode: 'autonomous', approvalConsumed: true, lockState: 'successor-current' });
+  await handle.intent({});
+  handle.finish('verified');
+  expect(handle.close()).toEqual({ released: true });
+});

@@ -143,11 +143,18 @@ function handoffSchema(value, old, next) {
   terminationSchema(value.terminationEvidence, old);
 }
 function pushClaimSchema(claim) {
-  keys(claim, ['version', 'kind', 'intentId', 'planId', 'planFileSha256', 'approvalFileSha256',
-    'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding']);
-  if (claim.version !== 1 || claim.kind !== 'push-recovery-claim' || !ID.test(claim.intentId)
+  const autonomous = claim?.version === 2;
+  keys(claim, autonomous
+    ? ['version', 'kind', 'mode', 'intentId', 'planId', 'planFileSha256',
+      'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding']
+    : ['version', 'kind', 'intentId', 'planId', 'planFileSha256', 'approvalFileSha256',
+      'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding']);
+  if ((!autonomous && claim.version !== 1) || claim.kind !== 'push-recovery-claim'
+    || (autonomous && claim.mode !== 'autonomous')
+    || !ID.test(claim.intentId)
     || !/^[a-f0-9]{64}$/.test(claim.planId) || !/^[a-f0-9]{64}$/.test(claim.planFileSha256)
-    || !/^[a-f0-9]{64}$/.test(claim.approvalFileSha256) || !Number.isSafeInteger(claim.claimedAt)
+    || (!autonomous && !/^[a-f0-9]{64}$/.test(claim.approvalFileSha256))
+    || !Number.isSafeInteger(claim.claimedAt)
     || claim.claimedAt < 0 || !text(claim.bootId) || !ID.test(claim.operationId) || !ID.test(claim.requestId)
     || !text(claim.requestIdentity) || !/^[a-f0-9]{64}$/.test(claim.successorBinding)) fail();
   ownerSchema(claim.owner);
@@ -776,6 +783,18 @@ function createSourceJournal(options = {}) {
       journal: { common: pushStore.directoryMetadata(common), registry: pushStore.directoryMetadata(registry),
         store: pushStore.directoryMetadata(defaultStore), scopeId } });
   }
+  function inspectScopeCurrentPush(pin) {
+    if (store !== defaultStore) return null;
+    pinSchema(pin);
+    const scopeId = scopeFor(pin);
+    let currentReservation;
+    try { currentReservation = readReservation(scopeId); }
+    catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+    return inspectCurrentPush(currentReservation.operationId);
+  }
   function assertCurrentPredecessor(snapshot) {
     const expected = snapshot?.predecessor || snapshot;
     keys(expected, ['operationId', 'generation', 'bindingDigest', 'kind', 'outcome', 'hasIntent', 'owner', 'raw', 'reservation']);
@@ -804,9 +823,11 @@ function createSourceJournal(options = {}) {
     return { operation, locator: binding, reservation: currentReservation, scopeId };
   }
   function assertInputBindings(input) {
-    keys(input, ['plan', 'approval']);
+    keys(input, ['plan', 'approval'], ['plan']);
     pushStore.assertBoundPrivateFile(input.plan, { kind: 'plan' });
-    pushStore.assertBoundPrivateFile(input.approval, { kind: 'approval' });
+    if (input.approval !== undefined && input.approval !== null) {
+      pushStore.assertBoundPrivateFile(input.approval, { kind: 'approval' });
+    }
   }
   async function underAllocationGuard(action) {
     if (typeof action !== 'function' || allocationBaseline) fail();
@@ -868,11 +889,12 @@ function createSourceJournal(options = {}) {
     setAllocationPhase('claim-persisted');
     return stored;
   }
-  function persistInputs({ intentId, planBytes, approvalBytes }) {
-    if (!allocationBaseline || !ID.test(intentId) || !Buffer.isBuffer(planBytes) || !Buffer.isBuffer(approvalBytes)) fail();
+  function persistInputs({ intentId, planBytes, approvalBytes = null }) {
+    if (!allocationBaseline || !ID.test(intentId) || !Buffer.isBuffer(planBytes) ||
+        (approvalBytes !== null && !Buffer.isBuffer(approvalBytes))) fail();
     setAllocationPhase('inputs-writing');
     const plan = pushStore.writeIntentArtifact(intentId, 'plan', planBytes);
-    const approval = pushStore.writeIntentArtifact(intentId, 'approval', approvalBytes);
+    const approval = approvalBytes !== null ? pushStore.writeIntentArtifact(intentId, 'approval', approvalBytes) : null;
     setAllocationPhase('inputs-persisted');
     return { plan, approval };
   }
@@ -901,10 +923,11 @@ function createSourceJournal(options = {}) {
     const artifacts = pushStore.readIntentArtifacts(intentId);
     const { claim, plan, approval, handoff } = artifacts;
     pushClaimSchema(claim.value); pushHandoffSchema(handoff.value);
+    const isAutonomous = claim.value.version === 2;
     if (!canonicalBytes(claim.value).equals(claim.bytes) || !canonicalBytes(handoff.value).equals(handoff.bytes)
       || claim.value.intentId !== intentId || handoff.value.intentId !== intentId
       || claim.value.planFileSha256 !== crypto.createHash('sha256').update(plan.bytes).digest('hex')
-      || claim.value.approvalFileSha256 !== crypto.createHash('sha256').update(approval.bytes).digest('hex')
+      || (isAutonomous ? approval !== null : !approval || claim.value.approvalFileSha256 !== crypto.createHash('sha256').update(approval.bytes).digest('hex'))
       || handoff.value.claimSha256 !== crypto.createHash('sha256').update(claim.bytes).digest('hex')
       || claim.value.planId !== handoff.value.planId || claim.value.operationId !== handoff.value.successorId
       || claim.value.successorBinding !== handoff.value.successorBinding) fail();
@@ -1052,7 +1075,7 @@ function createSourceJournal(options = {}) {
     };
     return handle;
   }
-  return { begin, beginAfter, read, readHandoff, inspectCurrentPush, capacitySnapshot,
+  return { begin, beginAfter, read, readHandoff, inspectCurrentPush, inspectScopeCurrentPush, capacitySnapshot,
     inspectSourceHistoryCandidates, withSourceHistoryAllocation,
     inspectNativeOnlyHistoryCandidates, withNativeOnlyHistoryAllocation,
     proposeSourceHistoryOperationId,

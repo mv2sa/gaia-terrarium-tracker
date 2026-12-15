@@ -24,7 +24,7 @@ const {
 } = require('./source-hook');
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
 const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
-const { createSourceAcceptance, checkCloseoutRecoveryEvidence } = require('./source-acceptance');
+const { createSourceAcceptance, checkCloseoutRecoveryEvidence, PROJECT_CLOSEOUT_V2_CLASS } = require('./source-acceptance');
 const { RELEASE_RESERVATION_V2_CLASS } = require('./admin-change-policy');
 const { attachHookStage } = require('./source-failure-diagnostic');
 const { readHookFailureDiagnostic } = require('./source-hook');
@@ -266,7 +266,9 @@ function createSourceDelivery(deps = {}) {
       } });
   }
   const recoveryOrchestration = require('./source-push-recovery-orchestration').createSourcePushRecoveryOrchestration({
-    cwd, moduleRoot: path.resolve(__dirname, '../..'), disk, git, remote, cancelled, capture,
+    cwd, moduleRoot: path.resolve(__dirname, '../..'), disk, git, gitWithoutLazyFetch,
+    networkGit: (!deps.remote || deps.commandImpl) ? networkGit : undefined,
+    remote, cancelled, capture,
     acceptance: recoveryAcceptance, pinState, now, fail, getSignal: () => signal, deps, pushLifecycle,
     closeoutEvidence: (mode, evidenceId, clock) => {
       const captureInputs = mode === 'plan' && !deps.captureCandidateImpl
@@ -367,6 +369,13 @@ function createSourceDelivery(deps = {}) {
         return { ok: true, pushed: false, upToDate: true, mutated: false, pin };
       }
       (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
+      if (afterOperationId === undefined && deps.stateDir === undefined &&
+          (adminEvidence === undefined || admissionAcceptance.policy === PROJECT_CLOSEOUT_V2_CLASS)) {
+        const recoverableOperationId = recoveryOrchestration.findRecoverablePushOperationId(pin, adminEvidence);
+        if (recoverableOperationId) {
+          return recoveryOrchestration.recoverPush({ operationId: recoverableOperationId, pin, adminEvidence });
+        }
+      }
 
       const precheck = async (_phase, { operationId }) => {
         cancelled();
@@ -581,7 +590,9 @@ function createSourceDelivery(deps = {}) {
     signal = args[0]?.signal || deps.signal;
     try { return await method(...args); } catch (error) {
       const result = failure(error);
-      if (name === 'recoverPush' && error?.recovery && typeof error.recovery === 'object') result.recovery = error.recovery;
+      if ((name === 'recoverPush' || name === 'push') && error?.recovery && typeof error.recovery === 'object') {
+        result.recovery = error.recovery;
+      }
       return result;
     }
     finally { busy = false; }
