@@ -290,7 +290,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
     }
   });
 
-  test('covers override edge cases: guard refusals, aborts, readback failures, trigger interruption, water cooldown, and fault logging', async () => {
+  test.each(['mister', 'pump'])('covers override guards, interruption, %s cooldown, and fault logging', async waterType => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sps-ov-edges-'));
     try {
       let now = NOW;
@@ -417,9 +417,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       // Worker audit events for faults, recovery, power faults, power-while-off, interruption, and water cooldown
       let swState = { id: 0, output: false, apower: 0, voltage: 120.1, errors: [] };
       let failCode = 'auth';
+      let humidity = 75;
       const baseline = {
         hardware: [{
-          id: HW_MISTER, type: 'mister', name: 'Canopy Mister', icon: 'misting', description: '', mode: 'trigger',
+          id: HW_MISTER, type: waterType, name: 'Bench water load', icon: 'water-pump', description: '', mode: 'trigger',
           timers: [],
           triggers: [{
             id: 'tr_11111111-1111-4111-8111-111111111111', sensor_label: 'Canopy', metric: 'humidity_pct',
@@ -450,7 +451,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
           };
         }),
         reconcile: reconcileShelly,
-        readTelemetry: async () => [{ label: 'Canopy', humidity_pct: 75, timestamp: new Date(now).toISOString() }],
+        readTelemetry: async () => [{ label: 'Canopy', humidity_pct: humidity, timestamp: new Date(now).toISOString() }],
         nowMs: () => now, readBaseline: () => baseline, store, auditLog, telemetryCache
       });
       const issuer = { userId: 'owner-1', isLive: () => true, run: fn => fn() };
@@ -502,10 +503,16 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       const interrupted = (await svc.snapshot()).bindings[0];
       expect(interrupted.override).toBeUndefined();
       expect(interrupted).toMatchObject({ status: 'attention', reason: 'external-override-interrupted' });
+      const trippingBaseline = structuredClone(baseline);
+      trippingBaseline.hardware[0].triggers[0].threshold = 80;
+      await svc.mutateBaseline({ terrariumId: 't1', baseline: trippingBaseline, owner: true }, async () => {
+        baseline.hardware[0].triggers[0].threshold = 80;
+      });
       expect(await svc.runOnce()).toMatchObject({ results: [{ status: 'attention', reason: 'external-override-interrupted' }] });
       expect(swState.output).toBe(false);
       await svc.stop(tPaths, { target: `hardware:${HW_MISTER}`, bindingId }, 'owner-1');
       await svc.runOnce();
+      baseline.hardware[0].triggers[0].threshold = 60;
       const relinked = await svc.bind(tPaths, {
         target: `hardware:${HW_MISTER}`, plugId, bulbOnly: true,
         expectedTrigger: { kind: 'trigger', triggers: baseline.hardware[0].triggers, timezone: 'UTC' }
@@ -519,6 +526,16 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       now += 31000;
       await svc.runOnce();
       expect(store.read().bindings[0].triggerState.lastEndedMs).toBe(now);
+
+      const timed = await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
+      await svc.runOnce();
+      const { id: overrideId, expiresAtMs } = timed.bindings[0].override;
+      now += 1000;
+      humidity = 45;
+      await svc.cancelOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, overrideId }, issuer);
+      await svc.runOnce();
+      expect(swState.output).toBe(false);
+      expect(store.read().bindings[0].triggerState).toMatchObject({ lastEndedMs: expiresAtMs, inhibitedReason: 'cooldown' });
 
       // Baseline edit cancels active override
       await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: false, durationSec: 60 }, issuer);

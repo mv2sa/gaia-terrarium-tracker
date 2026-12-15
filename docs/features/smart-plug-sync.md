@@ -103,7 +103,9 @@ the initiating Owner session is still active and outside Demo Mode.
   `undervoltage`, `overcurrent`). Live telemetry is retained strictly in memory so 5-second metering
   jitter never fsync-thrashes SD/SSD storage; only health/fault transitions write to the audit log.
   Owners can also trigger a read-only on-demand health check (`POST /api/smart-plug-sync/plugs/probe`)
-  for any registered plug. UI copy explicitly frames metrics as **plug electrical readback only**:
+  for any registered plug. An offline plug's last-seen time comes from its last successful read;
+  failed probes never make an old sample look new. Refreshes update the readings while preserving
+  focus on the plug's controls. UI copy frames metrics as **plug electrical readback only**:
   `0.0 W` while ON may reflect an open downstream thermostat or inline switch, and nonzero watts
   never prove enclosure equipment health or habitat conditions. Power draw above `2.0 W` while the
   relay reports OFF logs a `relay_anomaly_detected` (`power-while-off`) caution.
@@ -123,10 +125,12 @@ the initiating Owner session is still active and outside Demo Mode.
   triggers, `window_gated`, `steady` OFF, or OFF windows. Priority hierarchy: safety/quarantine
   fences (`Needs attention`, `unknown-mutation`, active Shelly electrical faults for Override ON) >
   **Stop sync** > Owner baseline edit to the linked target > active manual override (pausing Phase 2
-  triggers with `inhibitedReason: "manual-override"` and honoring post-override cooldown on water
-  loads) > Phase 2 triggers > saved schedule/steady state. Expired-before-apply overrides are never
-  replayed. A relay change during an override can leave the link in **Needs attention**. Gaia pauses
-  its relay writes until verified disarm; any saved on-device schedule can still run.
+  triggers with `inhibitedReason: "manual-override"`) > Phase 2 triggers > saved schedule/steady state.
+  An applied ON override observes the configured trigger cooldown for mister, fogger, and pump cards.
+  On cancel, the original deadline bounds recovery because an unreachable plug may finish its timer.
+  Expired-before-apply overrides are never replayed. A relay change during an override can leave the
+  link in **Needs attention**. Saving settings does not clear that interruption fence: Gaia pauses
+  its relay writes until verified disarm. Any saved on-device schedule can still run.
 - **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
   append-only NDJSON stored at `NOTES_DIR/auth/smart-plug-sync-audit.jsonl` (`0600`) with single-file
   size rotation to `.1` (hard `4 MiB` total ceiling across `2 MiB` x 2 segments), dedicated

@@ -71,6 +71,7 @@ export function renderPlugTelemetryBlock(container, plug, { tempUnit = 'c', nowM
   const telemetry = plug?.telemetry || null;
   if (!health && !telemetry) {
     container.hidden = true;
+    delete container.dataset.telemetryKey;
     container.replaceChildren();
     return;
   }
@@ -79,8 +80,8 @@ export function renderPlugTelemetryBlock(container, plug, { tempUnit = 'c', nowM
   const metrics = buildTelemetryMetrics(telemetry, tempUnit);
   const faults = Array.isArray(telemetry?.errors) ? telemetry.errors : [];
   const powerWhileOff = Boolean(telemetry && telemetry.output === false && typeof telemetry.apowerW === 'number' && telemetry.apowerW > POWER_WHILE_OFF_W);
-  const age = formatRelativeAge(telemetry?.sampledAtMs ?? health?.lastCheckedMs, nowMs);
-  const key = JSON.stringify([reach.state, metrics, faults, powerWhileOff, age, health?.lastErrorCode || null, showDisclaimer, telemetry?.output]);
+  const age = formatRelativeAge(reach.state === 'unreachable' ? health?.lastSeenMs : telemetry?.sampledAtMs, nowMs);
+  const key = JSON.stringify([reach.state, metrics, faults, powerWhileOff, age, showDisclaimer, telemetry?.output]);
   if (container.dataset.telemetryKey === key) return;
   container.dataset.telemetryKey = key;
 

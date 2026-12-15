@@ -182,7 +182,8 @@ function resetScope(model, scope) {
 function poll(model) {
   clearTimer(model);
   const scope = model.scope;
-  if (!current(model, scope) || !model.snapshot?.bindings?.length) return;
+  if (!current(model, scope) || !model.snapshot) return;
+  if (!model.snapshot.bindings.length && !(scope.surface === 'setup' && model.snapshot.plugs.length)) return;
   model.timer = model.win.setTimeout(() => {
     if (!current(model, scope)) return;
     if (model.busy || model.request) poll(model);

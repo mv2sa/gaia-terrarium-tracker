@@ -383,13 +383,18 @@ function paintInventory(model) {
     setText(el.inventoryStatus, model.inventoryStatus || '');
     el.inventoryStatus.dataset.state = model.inventoryError ? 'notice' : 'ready';
   }
-  const inventoryKey = JSON.stringify([plugs, bindings, stale, model.scope?.terrarium]);
+  const inventoryKey = JSON.stringify([
+    plugs.map(({ id, name, model: deviceModel }) => [id, name, deviceModel]),
+    bindings.map(({ plugId, target, terrariumId }) => [plugId, targetDisplayLabel(model, target), terrariumId]),
+    stale, snapshot?.available, model.scope?.terrarium
+  ]);
   if (model.inventoryKey !== inventoryKey) {
     const doc = el.list.ownerDocument;
     const prevButtons = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
     const active = doc.activeElement;
-    const focusedBtn = el.list.contains(active) ? active.closest('[data-plug-remove]') : null;
+    const focusedBtn = el.list.contains(active) ? active.closest('[data-plug-remove], [data-plug-probe]') : null;
     const focusedPlugId = focusedBtn?.dataset.plugRemove || null;
+    const focusedProbeId = focusedBtn?.dataset.plugProbe || null;
     const focusedIdx = focusedBtn ? prevButtons.indexOf(focusedBtn) : -1;
     const selfRemoved = Boolean(model.removedPlugId);
     const removedIdx = selfRemoved ? prevButtons.findIndex(btn => btn.dataset.plugRemove === model.removedPlugId) : -1;
@@ -414,13 +419,9 @@ function paintInventory(model) {
         Object.assign(doc.createElement('strong'), { textContent: label }),
         Object.assign(doc.createElement('span'), { textContent: `${deviceModel} · ${state}` })
       );
-      if (plug.health || plug.telemetry) {
-        const telemetryEl = Object.assign(doc.createElement('div'), { className: 'smart-plug-telemetry smart-plug-telemetry-inline' });
-        telemetryEl.dataset.plugTelemetry = '';
-        const tempUnit = model.ctx?.state?.config?.temperature_unit === 'f' ? 'f' : 'c';
-        renderPlugTelemetryBlock(telemetryEl, plug, { tempUnit, showDisclaimer: false });
-        meta.append(telemetryEl);
-      }
+      const telemetryEl = Object.assign(doc.createElement('div'), { className: 'smart-plug-telemetry smart-plug-telemetry-inline', hidden: true });
+      telemetryEl.dataset.plugTelemetry = '';
+      meta.append(telemetryEl);
       item.append(meta);
       const actions = Object.assign(doc.createElement('div'), { className: 'smart-plug-item-actions' });
       if (snapshot?.available) {
@@ -441,7 +442,10 @@ function paintInventory(model) {
       return item;
     }));
     const remaining = Array.from(el.list.querySelectorAll('[data-plug-remove]'));
-    if (focusedPlugId) {
+    if (focusedProbeId) {
+      const surviving = Array.from(el.list.querySelectorAll('[data-plug-probe]')).find(btn => btn.dataset.plugProbe === focusedProbeId);
+      (surviving && !stale ? surviving : el.setupRetry)?.focus({ preventScroll: true });
+    } else if (focusedPlugId) {
       const surviving = remaining.find(btn => btn.dataset.plugRemove === focusedPlugId);
       if (surviving && !(busy || stale)) surviving.focus({ preventScroll: true });
       else if (stale) el.setupRetry?.focus({ preventScroll: true });
@@ -452,6 +456,12 @@ function paintInventory(model) {
   } else {
     model.removedPlugId = null;
   }
+  // Meter samples and relative ages update without replacing the inventory controls.
+  const tempUnit = model.ctx?.state?.config?.temperature_unit === 'f' ? 'f' : 'c';
+  plugs.forEach((plug, index) => {
+    const telemetry = el.list.children[index].querySelector('[data-plug-telemetry]');
+    renderPlugTelemetryBlock(telemetry, plug, { tempUnit, showDisclaimer: false });
+  });
   el.list.querySelectorAll('[data-plug-remove], [data-plug-probe]').forEach(button => button.setAttribute('aria-disabled', String(busy || stale)));
   if (el.inventoryTelemetryNote) {
     el.inventoryTelemetryNote.hidden = !plugs.some(p => p.health || p.telemetry);

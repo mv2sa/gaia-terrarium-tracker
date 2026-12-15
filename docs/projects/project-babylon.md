@@ -86,6 +86,19 @@ development-host range). The preceding run failed in an existing test-fixture ra
 retry with the same candidate. This receipt covers `d6429ec`; the rebase onto BW-C19 requires
 its own full gate. All device evidence is simulated.
 
+PR review follow-up: preserve the physical-interruption fence across saved trigger and schedule
+edits; apply the configured water-load cooldown to cancelled and expired ON overrides, including
+pumps. Refresh inventory read ages without replacing probe or Cancel controls, and report last
+seen only after a successful readback. The exact review-fix candidate on `ce5710e` passed all
+44 blocking commands on `linux-hellblazer` (run `608a2ee6`, 32m 16s wall time). Publication of
+that update was not verified. The successor includes the same Babylon behavior on the current
+Keeper AI base and requires fresh source acceptance and independent review.
+
+The successor on `f7ac16b` passed all 44 blocking commands in forced `npm run ci:all` on
+`linux-hellblazer` (run `d539a17f`, 32m 00.76s wall time). The independent security reviewer
+approved that candidate. Its recovery plan expired before use. The original push outcome remains
+unproven; the successor was never published on that base.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule

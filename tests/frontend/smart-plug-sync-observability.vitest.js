@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initializeExperimentalFeatures } from '../../public/app/features/experimental-features.js';
+import { syncSmartPlugSync } from '../../public/app/features/settings/smart-plug-sync.js';
 import {
   TELEMETRY_DISCLAIMER,
   formatPlugTemperature,
@@ -58,6 +59,16 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     expect(box.textContent).toContain('power draw reported while relay is Off');
     expect(box.textContent).toContain('Plug 174.9 °F');
     expect(box.textContent).toContain(TELEMETRY_DISCLAIMER);
+
+    renderPlugTelemetryBlock(box, {
+      health: { reachability: 'unreachable', lastCheckedMs: now, lastSeenMs: null }, telemetry: null
+    }, { nowMs: now });
+    expect(box.textContent).toContain('Unreachable');
+    expect(box.textContent).not.toContain('Last seen');
+    renderPlugTelemetryBlock(box, {
+      health: { reachability: 'unreachable', lastCheckedMs: now, lastSeenMs: now - 120000 }, telemetry: null
+    }, { nowMs: now });
+    expect(box.textContent).toContain('Last seen 2m ago');
   });
 
   it('computes per-load override ceilings, countdowns, and animal-safety confirmation copy', () => {
@@ -157,7 +168,10 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
           if (url === '/api/auth/status') return response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'owner-1' } });
           if (url === '/api/demo/status') return response({ provisioned: false });
           if (url === flags) return response({ features: { keeper_ai: false, blue_whale: false, smart_plug_sync: true } });
-          if (url === `${root}/plugs/probe`) return response(makeSnapshot());
+          if (url === `${root}/plugs/probe`) {
+            plug.telemetry.voltageV = 120.5;
+            return response(makeSnapshot());
+          }
           if (url.startsWith(`${root}/audit`)) return response(auditPayload);
           if (url.startsWith(`${root}/override`)) {
             if (options.method === 'POST') {
@@ -189,8 +203,16 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     await vi.waitFor(() => expect(document.querySelector('[data-plug-probe]')).not.toBeNull());
     expect(document.getElementById('smart-plug-list').textContent).toContain('14.2 W');
     expect(document.getElementById('smart-plug-list').textContent).toContain('Plug 36.2 °C');
-    document.querySelector('[data-plug-probe]').click();
-    await vi.waitFor(() => expect(calls.some(c => c.url === `${root}/plugs/probe` && c.method === 'POST')).toBe(true));
+    const probe = document.querySelector('[data-plug-probe]');
+    probe.focus();
+    probe.click();
+    await vi.waitFor(() => expect(document.getElementById('smart-plug-list').textContent).toContain('120.5 V'));
+    expect(calls.some(c => c.url === `${root}/plugs/probe` && c.method === 'POST')).toBe(true);
+    expect(document.activeElement).toBe(probe);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(plug.telemetry.sampledAtMs + 120000);
+    try { syncSmartPlugSync(ctx); } finally { clock.mockRestore(); }
+    expect(document.getElementById('smart-plug-list').textContent).toContain('Read 2m ago');
+    expect(document.activeElement).toBe(probe);
 
     // Opening Operational Audit Log loads events, summary, storage warning, filters, and download links
     const auditDetails = document.getElementById('smart-plug-audit-details');
@@ -223,8 +245,12 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).not.toBeNull());
     expect(updateVisibleOverrideCountdowns(document.getElementById('tab-settings'))).toBe(true);
 
-    // Cancel override clears active banner
-    document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]').click();
+    // Repainting the same active override leaves the keyboard target in place.
+    const cancel = document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]');
+    cancel.focus();
+    syncSmartPlugSync(ctx);
+    expect(document.activeElement).toBe(cancel);
+    cancel.click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).toBeNull());
 
     // Custom seconds validation (<10 rejected inline without fetch), plug fault refusal, and invalid refusal

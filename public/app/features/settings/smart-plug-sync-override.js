@@ -82,7 +82,7 @@ export function overrideConfirmCopy({ plugLabel, targetLabel, target, hardwareTy
   };
 }
 
-function buildActiveOverrideView(doc, binding, targetLabel, timezone, busy, nowMs) {
+function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs) {
   const ov = binding.override;
   const wrap = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-active' });
   wrap.dataset.state = ov.state === 'active' ? 'active' : 'pending';
@@ -120,7 +120,6 @@ function buildActiveOverrideView(doc, binding, targetLabel, timezone, busy, nowM
   cancelBtn.dataset.plugBindingId = binding.id;
   cancelBtn.dataset.plugOverrideId = ov.id;
   cancelBtn.setAttribute('aria-label', `Cancel temporary override for ${targetLabel}`);
-  cancelBtn.setAttribute('aria-disabled', String(Boolean(busy)));
 
   wrap.append(head, meta, cancelBtn);
   return wrap;
@@ -258,7 +257,17 @@ export function renderOverridePanel(container, {
   }
 
   if (binding.override) {
-    container.replaceChildren(buildActiveOverrideView(doc, binding, targetLabel, timezone, busy || stale, nowMs));
+    const { id, output, state, expiresAtMs, hardwareTimerExpected } = binding.override;
+    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, targetLabel, timezone]);
+    let active = container.firstElementChild;
+    const hadCancelFocus = active?.contains(doc.activeElement) && doc.activeElement.matches('[data-plug-override-cancel]');
+    if (active?.dataset.overrideKey !== key) {
+      active = buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs);
+      active.dataset.overrideKey = key;
+      container.replaceChildren(active);
+      if (hadCancelFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });
+    }
+    active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale)));
     return;
   }
 
