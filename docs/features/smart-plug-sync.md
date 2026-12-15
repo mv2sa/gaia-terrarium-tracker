@@ -132,6 +132,8 @@ the initiating Owner session is still active and outside Demo Mode.
   Cancel and edits to saved settings keep a potentially applied override in a cancelling state
   until the worker checks the relay and timer. The original deadline bounds the cooldown because an
   unreachable plug may finish its timer. A never-dispatched override can be removed immediately.
+  Once resume begins, its record remains visible and interruption checks continue until Gaia verifies
+  the saved state. A failed resume never discards the record or its timer ownership.
   Expired-before-apply overrides are never replayed. A relay change during an override can leave the
   link in **Needs attention**. A physical shutoff observed during readback takes precedence over a
   concurrent settings save or cancel request. Gaia pauses its relay writes until verified disarm.

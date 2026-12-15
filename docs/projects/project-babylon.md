@@ -114,6 +114,10 @@ readback, so an earlier physical shutoff still blocks resume. Pending monitoring
 verification. Repeated reconciliation failures coalesce across partial meter successes; failed
 audit appends remain retryable and rotated-out cursors stop pagination.
 
+Resume now retains its override record and timer ownership through reconciliation failures. A fresh
+readback can still veto resume after a physical shutoff, and only verified saved state retires the
+record.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule

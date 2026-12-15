@@ -103,6 +103,7 @@ function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, sta
     className: 'smart-plug-override-meta',
     textContent: stale ? 'Override state unverified. Refresh plug status before relying on the countdown.'
       : ov.state === 'cancelling' ? 'Cancellation requested. Checking the plug before resuming the saved settings.'
+        : ov.state === 'resuming' ? 'Saved settings are not yet verified. Gaia is checking the plug before clearing the override.'
         : ov.overdue ? 'Waiting for the plug to verify that saved settings have resumed.'
           : ov.state === 'active' && binding.status !== 'synced' ? 'Override state unverified. Check plug status.' : ov.state === 'pending'
       ? 'Applying temporary override on the plug…'
@@ -271,7 +272,7 @@ export function renderOverridePanel(container, {
       container.replaceChildren(active);
       if (hadFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });
     }
-    active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale || state === 'cancelling')));
+    active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale || ['cancelling', 'resuming'].includes(state))));
     return;
   }
 

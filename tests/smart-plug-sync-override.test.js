@@ -449,7 +449,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
             },
             setOutput: async (on, _b, opts) => {
               swState = {
-                ...swState, output: on, apower: on ? 12 : 0,
+                ...swState, output: on, apower: on ? 12 : 0, source: 'http',
                 ...(opts?.toggleAfterSec
                   ? { timer_duration: timerDuration(opts), timer_started_at: Math.floor(now / 1000), timer_type: 'toggle_after' }
                   : { timer_duration: undefined, timer_started_at: undefined, timer_type: undefined })
@@ -615,6 +615,8 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       };
       let steadySw = { id: 0, output: true, apower: 10, voltage: 120, errors: [] };
       let steadyFail = null;
+      let configReads = 0;
+      let failConfigRead;
       const steadySvc = createSmartPlugSyncService({
         fs, path, notesDir: dir, timezone: 'UTC', available: true, hostMode: 'private-lan',
         featureEnabled: () => true, hardwareCardsEnabled: () => true, canRun: () => true,
@@ -622,7 +624,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
           if (steadyFail) throw Object.assign(new Error('f'), { code: steadyFail });
           return {
             deviceId: 'dev-steady', model: 'S4PL-00116US', initialSwitch: { ...steadySw },
-            getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' }),
+            getConfig: async () => {
+              if (++configReads === failConfigRead) throw Object.assign(new Error('Settings read failed'), { code: 'response' });
+              return { initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' };
+            },
             listJobs: async () => {
               if (failReadback) throw Object.assign(new Error('Schedule read failed'), { code: 'response' });
               return { jobs: [], rev: 1 };
@@ -685,6 +690,30 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
         'plug_identity_fault', 'plug_config_fault', 'attention_entered', 'attention_cleared',
         'steady_output_requested', 'steady_output_verified', 'binding_stop_deferred'
       ]));
+
+      const steadyTarget = `hardware:${steadyCardId}`;
+      const linkedAgain = await steadySvc.bind(tPaths, { target: steadyTarget, plugId: p2, bulbOnly: true, expectedSteady: { output: true } }, issuer);
+      const resumedBinding = linkedAgain.bindings.find(b => b.plugId === p2);
+      await steadySvc.runOnce();
+      const pause = await steadySvc.startOverride(tPaths, {
+        target: steadyTarget, bindingId: resumedBinding.id, output: false, durationSec: 120
+      }, issuer);
+      const resumeOverrideId = pause.bindings.find(b => b.id === resumedBinding.id).override.id;
+      await steadySvc.runOnce();
+      await steadySvc.cancelOverride(tPaths, { target: steadyTarget, bindingId: resumedBinding.id, overrideId: resumeOverrideId }, issuer);
+      failConfigRead = configReads + 2; // The cancellation readback succeeds, the attempt to resume fails.
+      await steadySvc.runOnce();
+      expect((await steadySvc.snapshot()).bindings.find(b => b.id === resumedBinding.id)).toMatchObject({
+        status: 'pending', override: { id: resumeOverrideId, state: 'resuming' }
+      });
+      expect(steadySw.timer_duration).toBe(120);
+
+      steadySw = { id: 0, output: false, source: 'button', errors: [] };
+      await steadySvc.runOnce();
+      expect((await steadySvc.snapshot()).bindings.find(b => b.id === resumedBinding.id)).toMatchObject({
+        status: 'attention', reason: 'external-override-interrupted'
+      });
+      expect(steadySw.output).toBe(false);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
