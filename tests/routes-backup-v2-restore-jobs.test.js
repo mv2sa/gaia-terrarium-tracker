@@ -378,4 +378,50 @@ describe('Upload-once restore job pipeline with selective v2 archive', () => {
     expect(applyAborted.status).toBe(410);
     expect(applyAborted.body.code).toBe('RESTORE_JOB_ABORTED');
   });
+
+  test('admits selective v2 archives with sensor_authority excluded only when sensor authority archival is enabled and reason is valid', async () => {
+    const excludedCategories = [
+      { id: 'core', status: 'included' },
+      { id: 'observations', status: 'included' },
+      { id: 'reports', status: 'excluded', reason: 'category-not-selected' },
+      { id: 'uploads', status: 'included' },
+      { id: 'sensor_cache', status: 'included' },
+      { id: 'sensor_authority', status: 'excluded', reason: 'category-not-selected' }
+    ];
+    const validExcluded = await createSelectiveArchive({ manifest: { categories: excludedCategories } });
+    const missingReason = await createSelectiveArchive({
+      manifest: {
+        categories: excludedCategories.map(c => (c.id === 'sensor_authority' ? { id: c.id, status: 'excluded' } : c))
+      }
+    });
+
+    // Disabled sensor-authority archival remains fail-closed.
+    const disabled = mountedBackup();
+    const disabledUp = await disabled.client.post('/api/backup/restore/jobs').attach('archive', validExcluded.buffer, 'excluded.zip');
+    const disabledPrev = await disabled.client.post(`/api/backup/restore/jobs/${disabledUp.body.id}/preview`);
+    expect(disabledPrev.status).toBe(409);
+    expect(disabledPrev.body.code).toBe('UNSUPPORTED_MANIFEST');
+
+    // Enabled sensor-authority archival admits valid excluded manifest across preview and apply, while rejecting invalid missing reason.
+    const enabled = mountedBackup({
+      sensorRecoveryConfig: {
+        archiveEnabled: true,
+        sourceOperational: true,
+        recoveryPort: { recoveryRoot: path.join(notesDir, '..', 'sensor-recovery') }
+      }
+    });
+    const enabledUp = await enabled.client.post('/api/backup/restore/jobs').attach('archive', validExcluded.buffer, 'excluded.zip');
+    const enabledPrev = await enabled.client.post(`/api/backup/restore/jobs/${enabledUp.body.id}/preview`);
+    expect(enabledPrev.status).toBe(200);
+    const enabledApply = await enabled.client
+      .post(`/api/backup/restore/jobs/${enabledUp.body.id}/apply`)
+      .send({ sha256: enabledUp.body.sha256, mode: 'overwrite' });
+    expect(enabledApply.status).toBe(200);
+    expect(enabledApply.body.success).toBe(true);
+
+    const invalidUp = await enabled.client.post('/api/backup/restore/jobs').attach('archive', missingReason.buffer, 'missing-reason.zip');
+    const invalidPrev = await enabled.client.post(`/api/backup/restore/jobs/${invalidUp.body.id}/preview`);
+    expect(invalidPrev.status).toBe(409);
+    expect(invalidPrev.body.code).toBe('UNSUPPORTED_MANIFEST');
+  });
 });
