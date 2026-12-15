@@ -6,8 +6,8 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: read
+  issues: read
+  pull-requests: write
   actions: write
 
 jobs:
@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.event.issue.pull_request &&
       (github.event.comment.body == '/review' || startsWith(github.event.comment.body, '/review '))
-    uses: mv2sa/.github/.github/workflows/pr-review.yml@ab0582ae0791d8317fd889be0725894003382e4c
+    uses: mv2sa/.github/.github/workflows/pr-review.yml@34311340ee5daf1f2bf3897f6755e77ef93798ec
     with:
       pr-number: ${{ github.event.issue.number }}
       commenter: ${{ github.event.comment.user.login }}
@@ -30,6 +30,6 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     permissions:
       contents: read
-      issues: write
-      pull-requests: read
+      issues: read
+      pull-requests: write
       actions: write

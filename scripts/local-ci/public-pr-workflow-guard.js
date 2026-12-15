@@ -4,7 +4,7 @@ const { PUBLIC_PR_FEEDBACK_COMMANDS } = require('./command-manifest');
 
 const PINNED_CHECKOUT_ACTION = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
-const PINNED_GOVERNANCE_SHA = 'ab0582ae0791d8317fd889be0725894003382e4c';
+const PINNED_GOVERNANCE_SHA = '34311340ee5daf1f2bf3897f6755e77ef93798ec';
 const PUBLIC_PR_WORKFLOW_NAME = 'public-pr.yml';
 const PR_INTAKE_WORKFLOW_NAME = 'pr-intake.yml';
 const ISSUE_TRIAGE_WORKFLOW_NAME = 'issue-triage.yml';
@@ -88,7 +88,7 @@ const ISSUE_TRIAGE_SCHEMA = {
 const PR_REVIEW_SCHEMA = {
   name: 'PR review',
   on: { issue_comment: { types: ['created'] } },
-  permissions: { contents: 'read', issues: 'write', 'pull-requests': 'read', actions: 'write' },
+  permissions: { contents: 'read', issues: 'read', 'pull-requests': 'write', actions: 'write' },
   jobs: { review: {
     if: "github.event.issue.pull_request && (github.event.comment.body == '/review' || startsWith(github.event.comment.body, '/review '))",
     uses: `mv2sa/.github/.github/workflows/pr-review.yml@${PINNED_GOVERNANCE_SHA}`,
@@ -106,7 +106,7 @@ const PR_REVIEW_SCHEMA = {
       AZURE_RESOURCE_NAME: '${{ secrets.AZURE_RESOURCE_NAME }}',
       OPENAI_API_KEY: '${{ secrets.OPENAI_API_KEY }}'
     },
-    permissions: { contents: 'read', issues: 'write', 'pull-requests': 'read', actions: 'write' }
+    permissions: { contents: 'read', issues: 'read', 'pull-requests': 'write', actions: 'write' }
   } }
 };
 
