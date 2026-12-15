@@ -3,13 +3,33 @@ project: "Keeper AI"
 description: "Deterministic reports and optional provider-aware evidence and grounded-care assistance."
 status: active
 availability: "partial"
-availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), KA-06 (#48), and Reports/Weekly polish on master track; live qualification pending."
-current: "Reports and Weekly Reports mobile UX polish implemented (spacing, Keeper AI naming/hiding, header-bound scope, live running indicators)."
+availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), KA-06 (#48), #49, and KA-05 implemented on master track; live qualification pending."
+current: "KA-05 Grounded Diagnostic Troubleshooter implemented (5 read-only collectors, gaia-runbooks-v1 catalog, grounded AI step ordering, Reports UI & 5 launch hooks)."
 next: "Complete follow-up hardening (Wave 3) and later live provider qualification; keep #1049 open."
-updated: "2026-12-13"
+updated: "2026-12-14"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## KA-05: Grounded Diagnostic Troubleshooter (2026-12-14)
+
+Implemented the final core Keeper AI capability (KA-05) on top of Gaia 3.23.0 (`d6429ec`) without
+modifying `package.json`, frozen `lib/authorization.js`, BW-C20 pinned files, or sibling-lane
+services. Five read-only, timeout-bounded deterministic diagnostic collectors cover `sensors_pi`,
+`camera`, `reports`, `timelapse`, and Owner-only `backup_diagnostics`, emitting normalized `D-*`
+facts and closed-enum `SYM_*` symptom codes (never raw logs, stack traces, internal paths, URLs,
+hostnames, or credentials) matched against the deeply frozen `gaia-runbooks-v1` catalog (21 curated
+runbooks). Optional strictly grounded AI synthesis and step prioritization under
+`POST /api/keeper-ai/troubleshooter/{inspect,prepare,explain,evidence,close}` (classified in
+`lib/keeper-ai/authorization-policy.js`) pins exact snapshot hashes, refuses provider calls with
+`409 NO_MATCHING_RUNBOOK` when no curated runbook matches, rejects shell commands, arbitrary config
+edits, invented root causes, welfare/actuation directives, and ungrounded quantities whole-response,
+and expands every validated `step_id` strictly from the server-owned runbook catalog. The Reports
+workspace renders the System troubleshooter collapsed at rest and auto-expands with heading focus
+when launched from Fleet Review Tier-1 source-fault alerts, Data Report / Weekly failure banners,
+Timelapse errors/storage recovery, Overview live-camera fatal fallback, or Settings Support &
+Diagnostics, with a local scripted synthetic demonstration in Arcadia Demo Mode. Detailed contracts
+live in [`docs/features/keeper-ai-troubleshooter.md`](../features/keeper-ai-troubleshooter.md).
 
 ## Reports and Weekly mobile UX polish (2026-12-13)
 
@@ -5787,7 +5807,7 @@ To eliminate architectural debt and confusion:
 | KA-02 | Delivered (3.14.1; Owner retest/activation pending) | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups (ephemeral; AI Save/history held as future contract). | Independent review and all 39 integrated local commands passed in run f4900a03; merged through PR #947 as 482cffcd; release reserved in PR #948 (gate 4f9d1ce4 passed). Corrective release 3.14.1 (PR #951/b9d19432, reservation PR #952, closeout PR #953) deployed healthy under Owner-resumed rollout preserving backup topology; container parity, health, and rollback baseline verified. Owner retest of the saved key/model against v2 prompt/schema, explicit manual activation, and human acceptance remain pending; agents do not inspect private configuration. |
 | KA-03 | In progress · deterministic source candidate | Saturday 05:00 local weekly reports, prior-week/month/three-month comparisons, and 12-week per-scope history. Per-scope AI opt-in remains planned. | Synthetic cron, DST, month-end, recovery and disk-failure tests, supervised enclosure and reference-zone history reads, and scoped UI checks. CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
-| KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
+| KA-05 | Implemented (source candidate; live qualification pending) | Grounded Troubleshooter: 5 read-only diagnostic fact collectors, frozen `gaia-runbooks-v1` catalog (21 runbooks), strict step-ordering AI explanations, Reports UI & 5 launch hooks. | Subsystem diagnostic tests (Pi, camera, report, timelapse, backup); hallucination/shell-command guards; strict `NO_MATCHING_RUNBOOK` provider refusal; frontend Vitest & visual gates. |
 | KA-06 | Planned | Legacy Historical analysis archive UI/route retirement, end-to-end integration hardening, security review, and documentation finalization. | Verification of dead route removal; proof of untouched raw JSONL logs; full local release gate pass (`npm run ci:all`). |
 | KA-FE2 | Retired | [RETIRED 2026-10-09] Held scene-stability optical comparability benchmark. | Withdrawn by owner directive on 2026-10-09. 2D render stabilization spun out to Project Timelapse Stabilization; scene classification retired; no pending tasks. |
 | KA-FE3 | Retired | [RETIRED 2026-10-09] Held plant-coverage optical ROI benchmark. | Withdrawn by owner directive on 2026-10-09. Foliage/ROI coverage tracking fully retired; no pending tasks. |

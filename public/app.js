@@ -91,6 +91,13 @@ import {
   invalidateFleetBriefing as invalidateFleetBriefingFeature,
   syncFleetBriefingAdmission
 } from './app/features/fleet-review/index.js';
+import {
+  bindTroubleshooter,
+  openDiagnosticTroubleshooter as openDiagnosticTroubleshooterFeature,
+  syncTroubleshooterAdmission,
+  closeTroubleshooterForTabExit as closeTroubleshooterForTabExitFeature,
+  invalidateTroubleshooter as invalidateTroubleshooterFeature
+} from './app/features/troubleshooter/index.js';
 import { experimentalFeatureEnabled } from './app/core/experimental-access.js';
 import { legacyProtectedExportActive, syncExperimentalLegacyExport } from './app/features/residents/legacy-profile-media-export.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
@@ -448,6 +455,48 @@ async function fetchTerrariums(...args) {
 }
 
 function openReports(scopeId) { return tabUrlController.openReports(scopeId); }
+function openDiagnosticTroubleshooter(options) { return openDiagnosticTroubleshooterFeature(appContext, options); }
+function createTroubleshooterPorts() {
+  return {
+    openReportsTab: async () => {
+      if (getActiveTabId() === 'tab-settings') {
+        const ok = await confirmDiscardSettingsChanges('Reports');
+        if (!ok) return false;
+      }
+      if (getActiveTabId() !== 'tab-reports') {
+        const opened = await tabUrlController.openMonitoringReports();
+        if (opened === false) return false;
+      }
+      return true;
+    },
+    navigateToTarget: async (target, terrariumId) => {
+      if (terrariumId && terrariumId !== appState.activeTerrarium) {
+        const switched = await switchActiveTerrarium(terrariumId, { syncUrl: false });
+        if (!switched) return false;
+      }
+      if (target === 'overview') { switchTab('tab-overview'); return true; }
+      if (target === 'reports') { switchTab('tab-reports'); return true; }
+      if (target === 'buzz_inbox') {
+        const btn = document.querySelector('#buzz-reports button[data-buzz-action="open"]');
+        if (btn && !btn.disabled) btn.click();
+        return true;
+      }
+      const settingsMap = {
+        settings_setup: { page: 'setup-hardware', sectionId: null },
+        settings_sensors: { page: 'setup-hardware', sectionId: 'sensor-assignment-section' },
+        settings_camera: { page: 'setup-hardware', sectionId: null },
+        settings_timelapse: { page: 'timelapse', sectionId: 'timelapse-settings-section' },
+        settings_backup: { page: 'data-support', sectionId: 'data-protection-section' },
+        settings_diagnostics: { page: 'data-support', sectionId: 'support-diagnostics-section' }
+      };
+      const dest = settingsMap[target];
+      if (!dest) return false;
+      switchTab('tab-settings');
+      activateSettingsSubPage(dest.page, { ...(dest.sectionId ? { sectionId: dest.sectionId } : {}), focusPanel: true, syncUrl: true });
+      return true;
+    }
+  };
+}
 function refreshFleetReview(options) { return refreshFleetReviewFeature(appContext, options); }
 function syncFleetReviewOverviewCue(options) { return syncFleetReviewOverviewCueFeature(appContext, options); }
 function createFleetReviewPorts() {
@@ -678,6 +727,7 @@ Object.assign(appContext.actions, {
     readCareSheetFile,
     setSelectedDateAndSync,
     openReports,
+    openDiagnosticTroubleshooter,
     enterReports,
     invalidateReports,
     notifySettingsTabHidden,
@@ -698,6 +748,7 @@ Object.assign(appContext.actions, {
       keeperSavedReviews.syncAdmission();
       syncKeeperSettingsAdmission(appContext);
       syncFleetBriefingAdmission(appContext);
+      syncTroubleshooterAdmission(appContext);
       refreshKeeperCare(appContext);
       if (!enabled) {
         keeperWeeklyBadges.clearBadges();
@@ -830,8 +881,10 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
         }
         if (['auth', 'workspace', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(reason)) {
           invalidateFleetBriefingFeature(ctx, { keepalive: reason === 'pagehide' });
+          invalidateTroubleshooterFeature(ctx, { keepalive: reason === 'pagehide' });
         } else if (reason === 'tab-exit') {
           closeFleetBriefingForTabExitFeature(ctx);
+          closeTroubleshooterForTabExitFeature(ctx);
         }
         if (['evidence-reset', 'registry-change', 'workspace', 'pagehide', 'unbind'].includes(reason)) {
           invalidateFleetReviewFeature(ctx);
@@ -841,12 +894,13 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
     bindBuzz(ctx, { openReports: tabUrlController.openMonitoringReports }, { signal: effectiveSignal });
     bindFleetReview(ctx, createFleetReviewPorts(), { signal: effectiveSignal });
+    bindTroubleshooter(ctx, createTroubleshooterPorts(), { signal: effectiveSignal });
     bindKeeperReview(ctx, keeperReviewPorts, { signal: effectiveSignal });
     bindKeeperCare(ctx, keeperCarePorts, { signal: effectiveSignal });
     bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',
       isAuthenticated: () => canUseKeeperProvider(appState.auth),
       isDemo: () => appState.demoModeActive, getContextKey: () => getKeeperReportContext().epoch + '|' + appState.demoModeActive,
-      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); invalidateFleetBriefingFeature(ctx); syncFleetBriefingAdmission(ctx); void enterKeeperCare(ctx); },
+      configurationChanged: () => { invalidateKeeperReview(ctx, { reason: 'settings' }); invalidateKeeperCare(ctx); invalidateFleetBriefingFeature(ctx); invalidateTroubleshooterFeature(ctx); syncFleetBriefingAdmission(ctx); syncTroubleshooterAdmission(ctx); void enterKeeperCare(ctx); },
       showConfirmDialog: (...args) => showConfirmDialog(...args), showToast }, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus

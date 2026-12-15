@@ -162,6 +162,15 @@ function renderItemActions(item, { busy, readOnly, names, isOwner }) {
     }
   }
 
+  if (severityMeta(item).key === 'source-fault') {
+    const rawType = String(item?.issue_type || item?.category || '');
+    const subsystem = item?.domain === 'camera' || rawType.startsWith('camera_') ? 'camera' : 'sensors_pi';
+    const triggerCode = rawType ? rawType.toUpperCase().replace(/[^A-Z0-9_]/g, '_') : (isBuzz ? 'BUZZ_PROBE_OUTAGE' : 'SENSOR_SOURCE_UNAVAILABLE');
+    actions.push(
+      `<button type="button" class="btn tertiary small" data-fleet-review-action="troubleshoot" data-subsystem="${escapeAttr(subsystem)}" data-terrarium="${escapeAttr(terrariumId)}" data-trigger-code="${escapeAttr(triggerCode)}" aria-label="${escapeAttr(`Troubleshoot: ${titleText}`)}">Troubleshoot</button>`
+    );
+  }
+
   return `<div class="fleet-review-item-actions">${actions.join('')}</div>`;
 }
 

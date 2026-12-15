@@ -1064,6 +1064,44 @@ Keep uncertain or conflicting evidence visible.</div>
         </article>
       </div>
     </section>
+    <section class="style-guide-section glass-card" aria-labelledby="sg-troubleshooter-title" data-style-guide-troubleshooter>
+      <h2 id="sg-troubleshooter-title">System troubleshooter (KA-05)</h2>
+      <p class="section-desc">Deterministic normalized facts and curated Gaia runbooks work without AI. Optional Keeper AI step guidance stays hidden until enabled and requires a matched curated runbook.</p>
+      <div class="troubleshooter-body">
+        <div class="troubleshooter-subsystem-strip" role="list" aria-label="Synthetic subsystem summary">
+          <div class="troubleshooter-subsystem-chip" role="listitem" data-tone="danger"><span class="troubleshooter-subsystem-name">Sensors &amp; Pi</span><span class="troubleshooter-pill troubleshooter-pill-danger">Fault detected (1)</span></div>
+          <div class="troubleshooter-subsystem-chip" role="listitem" data-tone="ok"><span class="troubleshooter-subsystem-name">Camera capture</span><span class="troubleshooter-pill troubleshooter-pill-ok">Checked</span></div>
+          <div class="troubleshooter-subsystem-chip" role="listitem" data-tone="danger"><span class="troubleshooter-subsystem-name">Data Reports</span><span class="troubleshooter-pill troubleshooter-pill-danger">Fault detected (1)</span></div>
+          <div class="troubleshooter-subsystem-chip" role="listitem" data-tone="muted"><span class="troubleshooter-subsystem-name">Backup &amp; diagnostics</span><span class="troubleshooter-pill troubleshooter-pill-muted">Owner only</span></div>
+        </div>
+        <ul class="troubleshooter-symptom-list">
+          <li class="troubleshooter-symptom-card" data-tone="danger">
+            <div class="troubleshooter-meta-row"><span class="troubleshooter-pill troubleshooter-pill-danger">Sensors &amp; Pi</span><code class="troubleshooter-code">SYM_SEN_PI_UNREACHABLE</code><span class="troubleshooter-pill troubleshooter-pill-ok">RB-SEN-02</span><span class="troubleshooter-scope-chip">Cloud Forest</span></div>
+            <p class="troubleshooter-item-title">Raspberry Pi sensor hub unreachable or returning errors</p>
+            <p class="troubleshooter-item-copy">Gaia could not obtain valid current telemetry from the Raspberry Pi sensor-hub API.</p>
+          </li>
+        </ul>
+        <section class="troubleshooter-ai-panel" aria-label="Synthetic Keeper AI step guidance">
+          <div class="troubleshooter-header">
+            <div class="troubleshooter-title-block">
+              <h3 class="troubleshooter-section-heading">Keeper AI step guidance <span class="experimental-badge">Experimental</span></h3>
+              <p class="evidence-meta">Prioritizes vetted runbook step IDs only. Zero invented commands or config edits.</p>
+            </div>
+            <button type="button" class="btn secondary small" disabled>Prepare AI guidance</button>
+          </div>
+          <ol class="troubleshooter-step-list">
+            <li class="troubleshooter-step-item troubleshooter-step-prioritized" data-tone="warning">
+              <div class="troubleshooter-meta-row"><span class="troubleshooter-pill troubleshooter-pill-warning">Check first</span><code class="troubleshooter-code">STEP-SEN-02-A</code><span class="troubleshooter-pill troubleshooter-pill-muted">Keeper</span></div>
+              <p class="troubleshooter-step-title">Check whether recent readings remain cached in Overview</p>
+              <p class="troubleshooter-step-instruction">Check Overview and Fleet review to see whether one enclosure or the entire hub is affected, and note the timestamp of the last recorded reading.</p>
+              <p class="troubleshooter-step-rationale"><strong>Why this order:</strong> D-01 and D-02 indicate live telemetry is unavailable before the downstream report error.</p>
+              <div class="troubleshooter-evidence-row"><button type="button" class="btn tertiary small troubleshooter-evidence-chip" aria-pressed="false" disabled>D-01</button><button type="button" class="btn tertiary small troubleshooter-evidence-chip" aria-pressed="false" disabled>D-02</button><button type="button" class="btn tertiary small troubleshooter-nav-btn" disabled>Open Overview</button></div>
+            </li>
+          </ol>
+          <footer class="troubleshooter-safety-footer"><p>AI can make mistakes. Verify steps against the facts shown. Troubleshooter guidance covers system instrumentation and operations only, not veterinary advice or an animal welfare assessment.</p></footer>
+        </section>
+      </div>
+    </section>
   </div>
   <script type="module">
     const reportSections = document.getElementById('sg-reports-sections-disclosure');

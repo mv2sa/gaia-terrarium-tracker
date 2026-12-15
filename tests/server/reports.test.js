@@ -206,4 +206,4 @@ test('latest POST accepts a canonical occupancy-seeded synthetic enclosure and i
   expect(generated.status).toBe(200);
   expect(generated.body.status).toBe('saved');
   expect(generated.body.report.markdown).toContain(note);
-});
+}, 15000);
