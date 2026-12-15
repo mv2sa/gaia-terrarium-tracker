@@ -12,6 +12,7 @@ const {
   KEEPER_AI_ROUTE_POLICY_TABLE,
   KEEPER_AI_WEEKLY_ROUTE_POLICY_TABLE,
   KEEPER_AI_FLEET_ROUTE_POLICY_TABLE,
+  KEEPER_AI_TROUBLESHOOTER_ROUTE_POLICY_TABLE,
   COMPOSED_ROUTE_POLICY_TABLE,
   KEEPER_AI_POLICY_ENTRIES,
   isKeeperAiPath,
@@ -524,6 +525,52 @@ describe('Keeper AI authorization policy composition', () => {
 
     test('unknown fleet path fails closed', () => {
       expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'POST', path: '/api/keeper-ai/fleet-briefing/unknown' }))
+        .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
+    });
+  });
+
+  describe('grounded troubleshooter authorization (KA-05)', () => {
+    const inspectPath = '/api/keeper-ai/troubleshooter/inspect';
+    const aiPaths = ['prepare', 'explain', 'evidence', 'close']
+      .map(action => `/api/keeper-ai/troubleshooter/${action}`);
+
+    test('declares precisely five keeper POST routes', () => {
+      expect(KEEPER_AI_TROUBLESHOOTER_ROUTE_POLICY_TABLE).toEqual([expect.objectContaining({
+        classification: CLASSIFICATIONS.KEEPER,
+        routes: [inspectPath, ...aiPaths].map(p => `POST ${p}`)
+      })]);
+    });
+
+    test('inspect allows Owner, Keeper, Demo synthetic fixture, and read-only localAuthDisabled', () => {
+      for (const role of ['owner', 'keeper']) {
+        expect(decideWithKeeperAiPolicies({ role, method: 'POST', path: inspectPath, localAuthEnabled: true }).allowed).toBe(true);
+      }
+      expect(decideWithKeeperAiPolicies({ role: 'demo', isDemoScope: true, method: 'POST', path: inspectPath }).allowed).toBe(true);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', localAuthEnabled: false, method: 'POST', path: inspectPath }).allowed).toBe(true);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', disabled: true, method: 'POST', path: inspectPath, localAuthEnabled: true }).allowed).toBe(false);
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'GET', path: inspectPath }).allowed).toBe(false);
+    });
+
+    test.each(aiPaths)('enforces real-workspace authority for %s', path => {
+      for (const role of ['owner', 'keeper']) {
+        expect(decideWithKeeperAiPolicies({ role, method: 'POST', path, localAuthEnabled: true }).allowed).toBe(true);
+      }
+      for (const overrides of [
+        { role: 'owner', localAuthEnabled: false },
+        { role: 'owner', isDemoScope: true },
+        { role: 'demo' },
+        { role: 'owner', disabled: true },
+        { role: 'unknown' }
+      ]) {
+        expect(decideWithKeeperAiPolicies({ method: 'POST', path, ...overrides }))
+          .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
+      }
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'GET', path }))
+        .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
+    });
+
+    test('unknown troubleshooter path fails closed', () => {
+      expect(decideWithKeeperAiPolicies({ role: 'owner', method: 'POST', path: '/api/keeper-ai/troubleshooter/unknown' }))
         .toEqual(expect.objectContaining({ allowed: false, status: 403 }));
     });
   });

@@ -31,6 +31,7 @@ let timelapseVideoSelect = null;
 let btnDeleteTimelapse = null;
 let attachedDeleteBtn = null;
 let attachedVideoSelect = null;
+let attachedTroubleshootBtn = null;
 let currentBinding = null;
 
 function formatElapsed(ms) {
@@ -63,6 +64,9 @@ export function init(ctx, ports, { signal } = {}) {
       setTimelapseControlsLocked(false, ctx?.state);
       attachedDeleteBtn = null;
       attachedVideoSelect = null;
+      attachedTroubleshootBtn = null;
+      const tRow = document.getElementById('timelapse-troubleshoot-action');
+      if (tRow) tRow.hidden = true;
     }, { once: true });
   }
 
@@ -145,6 +149,19 @@ export function init(ctx, ports, { signal } = {}) {
     attachedVideoSelect = timelapseVideoSelect;
   }
 
+  const btnTroubleshoot = document.getElementById('btn-timelapse-troubleshoot');
+  if (btnTroubleshoot && btnTroubleshoot !== attachedTroubleshootBtn) {
+    btnTroubleshoot.addEventListener('click', () => {
+      void featureCtx?.actions?.openDiagnosticTroubleshooter?.({
+        subsystem: 'timelapse',
+        terrariumId: state().activeTerrarium || null,
+        triggerCode: btnTroubleshoot.dataset.triggerCode || null,
+        sourceLabel: 'Timelapse error'
+      });
+    }, listenerOptions);
+    attachedTroubleshootBtn = btnTroubleshoot;
+  }
+
   return ctx;
 }
 
@@ -214,6 +231,8 @@ function updateRenderingProgressUI(statusData, appState) {
       timelapseRenderStatus.hidden = true;
     }
   }
+  const tRow = document.getElementById('timelapse-troubleshoot-action');
+  if (tRow) tRow.hidden = true;
   if (!appState.checkRenderInterval) {
     appState.checkRenderInterval = setInterval(checkRenderStatus, 2000);
   }
@@ -269,6 +288,20 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
     }
   }
 
+  const tRow = document.getElementById('timelapse-troubleshoot-action');
+  const tBtn = document.getElementById('btn-timelapse-troubleshoot');
+  if (tRow) {
+    if (statusData.status === 'error') {
+      if (tBtn) {
+        tBtn.dataset.triggerCode = statusData.errorCode
+          || (statusData.storage?.reason === 'cleanup_pending' ? 'TIMELAPSE_CLEANUP_PENDING'
+            : statusData.storage ? 'TIMELAPSE_STAGING_SPACE' : 'TIMELAPSE_RENDER_FAILED');
+      }
+      tRow.hidden = false;
+    } else {
+      tRow.hidden = true;
+    }
+  }
   if (statusData.videoExists) {
     const videoUrl = statusData.videoUrl;
     if (!timelapseVideoSelect?.value) {

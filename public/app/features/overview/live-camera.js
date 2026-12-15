@@ -147,7 +147,7 @@ export function overviewLiveControlsMarkup(ctx, item = {}) {
 
 // Honest fallback copy stays below the image and controls, never covering camera evidence.
 export function overviewLiveStatusMarkup() {
-  return '<p class="overview-live-status" data-overview-live-status role="status" aria-live="polite" hidden></p>';
+  return '<p class="overview-live-status" data-overview-live-status role="status" aria-live="polite" hidden></p><button type="button" class="btn tertiary small overview-live-troubleshoot" data-overview-live-troubleshoot hidden>Troubleshoot camera</button>';
 }
 
 // ── DOM helpers ────────────────────────────────────────────────────────────────────────
@@ -179,7 +179,8 @@ function parts(ctx, id) {
     bar: camera.querySelector('[data-overview-live-bar]'),
     toggle: camera.querySelector('[data-overview-live]'),
     settings: camera.querySelector('[data-overview-live-settings]'),
-    status: camera.querySelector('[data-overview-live-status]')
+    status: camera.querySelector('[data-overview-live-status]'),
+    troubleshoot: camera.querySelector('[data-overview-live-troubleshoot]')
   };
 }
 
@@ -226,6 +227,13 @@ function renderSession(ctx, session) {
   // The Owner's Settings action only appears when the meta (badge/time) is already cleared, and the
   // action row never wraps, so revealing it cannot reflow the row or the card.
   if (el.settings) el.settings.hidden = !settingsVisible;
+  const errorCode = session.errorCode || (!session.active ? fallback?.errorCode : '') || '';
+  if (el.troubleshoot) {
+    const showTroubleshoot = Boolean(!session.active && errorCode);
+    el.troubleshoot.hidden = !showTroubleshoot;
+    el.troubleshoot.dataset.terrarium = session.id;
+    el.troubleshoot.dataset.triggerCode = errorCode;
+  }
 
   if (showing && el.image) {
     el.image.src = session.objectUrl;
@@ -255,7 +263,7 @@ export function syncLiveCameraCards(ctx = activeCtx) {
 
 // ── Session lifecycle ──────────────────────────────────────────────────────────────────
 
-function stopSession(ctx, id, { statusText = '', settingsVisible = false } = {}) {
+function stopSession(ctx, id, { statusText = '', settingsVisible = false, errorCode = '' } = {}) {
   const session = sessions.get(id);
   if (!session) return;
   // Free the monitor ramp slot if this session never settled its first frame.
@@ -273,10 +281,11 @@ function stopSession(ctx, id, { statusText = '', settingsVisible = false } = {})
   sessions.delete(id);
   session.statusText = statusText || '';
   session.settingsVisible = settingsVisible;
+  session.errorCode = errorCode || '';
   session.showingLive = false;
   // The session entry is gone, so stash any honest fallback for the monitor bar's later re-syncs.
-  if (session.statusText || session.settingsVisible) {
-    fallbacks.set(id, { statusText: session.statusText, settingsVisible: session.settingsVisible });
+  if (session.statusText || session.settingsVisible || session.errorCode) {
+    fallbacks.set(id, { statusText: session.statusText, settingsVisible: session.settingsVisible, errorCode: session.errorCode });
   } else {
     fallbacks.delete(id);
   }
@@ -336,7 +345,8 @@ function handleFailure(ctx, session, code) {
   if (session.monitor) monitorFailed.add(session.id);
   stopSession(ctx, session.id, {
     statusText: liveFailureCopy(code),
-    settingsVisible: FIXABLE_CODES.has(code) && isOwner(ctx)
+    settingsVisible: FIXABLE_CODES.has(code) && isOwner(ctx),
+    errorCode: code || 'CAMERA_UNREACHABLE'
   });
 }
 
@@ -724,6 +734,20 @@ export function bindLiveCamera(ctx, root) {
       if (!await ctx.deps.switchActiveTerrarium(id)) return;
       ctx.deps.switchTab?.('tab-settings');
       ctx.deps.activateSettingsSubPage?.('setup-hardware', { syncUrl: true });
+      return;
+    }
+    const troubleshoot = event.target.closest('[data-overview-live-troubleshoot]');
+    if (troubleshoot) {
+      event.preventDefault();
+      const id = troubleshoot.dataset.terrarium;
+      if (!id) return;
+      stopLiveCameraFeed(id);
+      void ctx.actions?.openDiagnosticTroubleshooter?.({
+        subsystem: 'camera',
+        terrariumId: id,
+        triggerCode: troubleshoot.dataset.triggerCode || null,
+        sourceLabel: 'Overview live camera'
+      });
     }
   });
 

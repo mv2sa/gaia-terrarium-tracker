@@ -457,6 +457,16 @@ function handleDocumentClick(model, event) {
     }
   } else if (action === 'open-settings') {
     void model.ports?.openEnclosureSettings?.(actionBtn.dataset.terrarium);
+  } else if (action === 'troubleshoot') {
+    const launcher = model.ports?.openTroubleshooter || model.ctx?.actions?.openDiagnosticTroubleshooter;
+    if (typeof launcher === 'function') {
+      void launcher({
+        subsystem: actionBtn.dataset.subsystem || 'sensors_pi',
+        terrariumId: actionBtn.dataset.terrarium || null,
+        triggerCode: actionBtn.dataset.triggerCode || null,
+        sourceLabel: 'Fleet review alert'
+      });
+    }
   }
 }
 

@@ -88,6 +88,8 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
     doc.getElementById('btn-generate-report').textContent = 'Generate report';
     doc.getElementById('btn-generate-report').disabled = false;
     doc.getElementById('reports-error').hidden = true;
+    const errRow = doc.getElementById('reports-error-troubleshoot');
+    if (errRow) errRow.hidden = true;
     return true;
   } catch (error) {
     if (!current()) return false;

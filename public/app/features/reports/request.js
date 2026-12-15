@@ -26,6 +26,8 @@ async function viewHistoricalReport(ctx, selection) {
     rejectWait(Object.assign(new Error('Report interrupted'), { code: 'REPORT_CANCELLED' }));
   };
   doc.getElementById('reports-error').hidden = true;
+  const errRow1 = doc.getElementById('reports-error-troubleshoot');
+  if (errRow1) errRow1.hidden = true;
   doc.getElementById('reports-status').hidden = true;
   doc.getElementById('reports-snapshot-status').hidden = true;
   updateReportControls(ctx);
@@ -114,6 +116,8 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   view.cancel = () => { attempt.stopObservation?.(); attempt.stopPost(); };
   doc.getElementById('reports-error').hidden = true;
   doc.getElementById('reports-error').textContent = '';
+  const errRow2 = doc.getElementById('reports-error-troubleshoot');
+  if (errRow2) errRow2.hidden = true;
   doc.getElementById('reports-progress').hidden = false;
   renderProgress(doc, {}, { reset: true, range: selection.range, sensors: selection.sections.sensors !== false,
     today: installationDate(startedAt, view.installationTimezone) });
