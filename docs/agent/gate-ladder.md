@@ -17,6 +17,10 @@ pre-push: only verified exact full-gate success can be reused. Run it before the
 practical; `--force` reruns, while identical-tree commits alone do not invalidate evidence. See
 [validation evidence](validation-evidence.md) for toolset preparation, bound Python imports and evidence limits.
 
+When the persistent capacity-1 validation queue (`scripts/local-ci/queue/cli.js`) is installed on a
+host, submit full `ci:all` runs through `queue/cli.js submit` and check `status` before running
+`git fetch origin`; see the [persistent capacity-1 validation queue](../features/agent-validation-admission.md#persistent-capacity-1-validation-queue).
+
 ## Before reserving full CI
 
 For markup documentation, run pinned stock `npm run lint:md`; for retained-name edits, run

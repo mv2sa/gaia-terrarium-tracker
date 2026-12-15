@@ -4,12 +4,24 @@ description: "Deterministic reports and optional provider-aware evidence and gro
 status: active
 availability: "partial"
 availability_note: "Provider choice deployed in 3.16.27; KA-03 (#34), KA-04 (#46/#47), KA-06 (#48), #49, and KA-05 implemented on master track; live qualification pending."
-current: "KA-05 Grounded Diagnostic Troubleshooter implemented (5 read-only collectors, gaia-runbooks-v1 catalog, grounded AI step ordering, Reports UI & 5 launch hooks)."
-next: "Complete follow-up hardening (Wave 3) and later live provider qualification; keep #1049 open."
+current: "KA-05 Grounded Diagnostic Troubleshooter implemented and hardened (async sensor tail, Fleet cancellation/check parity, 32 KiB cap, Settings/evidence UI fixes)."
+next: "Complete later live provider qualification and operational rollout; keep #1049 open."
 updated: "2026-12-14"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## KA-05 post-merge hardening (2026-12-14)
+
+Closed the eight post-merge review findings from PR #58 without changing `package.json`, frozen
+`lib/authorization.js`, or BW-C20 pinned files: enforced the 32 KiB projection cap across the
+combined facts and mandatory symptom/runbook block (`413 PROJECTION_TOO_LARGE`), replaced full-file
+synchronous sensor cache reads with bounded 64 KiB asynchronous tail reads, included Fleet Review
+`reviewed_items` and per-enclosure `checks.sensor_source` results (with bounded fallback for
+timed-out enclosures and reference zones), read snake_case `backupScheduler.inspectStatus()` error
+codes, added caller-isolated cancellation to `fleetReview.getSnapshot({ signal })`, cleared stale
+Settings sections with explicit `sectionId: null` for `settings_setup`/`settings_camera`, and
+invalidated aborted `{ loading: true }` evidence cache entries on fact switching.
 
 ## KA-05: Grounded Diagnostic Troubleshooter (2026-12-14)
 

@@ -106,4 +106,40 @@ describe('KA-05 troubleshooter projection', () => {
     });
     expect(allowlistedName.manifest.model.name).toBe('models/gemini-2.5-flash');
   });
+
+  test('rejects with 413 PROJECTION_TOO_LARGE when mandatory symptom/runbook block exceeds 32 KiB budget', () => {
+    const manySymptoms = Array.from({ length: 240 }, (_, idx) => ({
+      symptom_code: SYMPTOM_CODES.SYM_SEN_PI_UNREACHABLE,
+      severity: 'error',
+      terrarium_id: `enclosure-long-identifier-${String(idx).padStart(3, '0')}`,
+      enclosure_name: `Enclosure Long Diagnostic Scope Name Number ${String(idx).padStart(3, '0')}`,
+      fact_ids: ['hub'],
+      source: 'server'
+    }));
+    const oversizedSnapshot = buildDiagnosticSnapshot({
+      role: 'owner',
+      requested: { subsystem: 'all', terrarium_id: null, trigger_code: null },
+      nowMs: Date.parse('2026-12-14T12:00:00Z'),
+      rawSubsystems: {
+        sensors_pi: {
+          status: 'fault_detected',
+          checked_count: manySymptoms.length,
+          facts: [
+            { local_key: 'hub', category: 'pi_connectivity', label: 'Pi sensor hub status', value: { pi_api_configured: true } }
+          ],
+          symptoms: manySymptoms
+        },
+        camera: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        reports: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        timelapse: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        backup_diagnostics: { status: 'ok', checked_count: 0, facts: [], symptoms: [] }
+      }
+    });
+
+    expect(() => buildTroubleshooterProjection({
+      snapshot: oversizedSnapshot,
+      model: { id: 'gemini-4-argon', name: 'Gemini 4 Argon' },
+      provider: 'google'
+    })).toThrow(expect.objectContaining({ code: 'PROJECTION_TOO_LARGE', status: 413 }));
+  });
 });

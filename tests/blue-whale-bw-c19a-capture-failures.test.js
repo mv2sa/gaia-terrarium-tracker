@@ -23,6 +23,7 @@ describe('BW-C19-a integrated capture crash, disk-full, and missing-destination 
     expect(receipt.drill).toBe('BW-C19-a-crash-and-missing-destination');
     expect(receipt.status).toBe('PASS');
     expect(receipt.baselineDeliveryId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(receipt.interruptedExportJobId).toMatch(/^[a-f0-9-]{36}$/);
     expect(receipt.orphanSweptAfterSigkill).toBe(true);
     expect(['BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', 'BACKUP_DELIVERY_CONFIG_UNAVAILABLE'])
       .toContain(receipt.missingDestinationCode);

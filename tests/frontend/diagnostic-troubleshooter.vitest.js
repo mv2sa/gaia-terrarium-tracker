@@ -588,4 +588,81 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
     el('btn-reports-weekly-troubleshoot').click();
     expect(reportOpenSpy).toHaveBeenCalledWith(expect.objectContaining({ subsystem: 'reports', triggerCode: 'REPORT_WEEKLY_FAILED', sourceLabel: 'Weekly report failure' }));
   });
+
+  it('re-fetches an evidence fact after switching away while it was loading and clears stale Settings sections on navigation', async () => {
+    const { ctx, fetchMock } = setup({ role: 'owner', keeperAiEnabled: true });
+    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true })));
+    await openDiagnosticTroubleshooter(ctx, { subsystem: 'all' });
+
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      session_id: 'ts-abort-ev', diagnostic_snapshot_hash: 'a'.repeat(64),
+      provider: 'Google', model: { id: 'models/gemini-2.5-flash', name: 'Gemini' },
+      manifest: {}, expires_at: '2099-01-01T00:00:00Z', idle_expires_at: '2099-01-01T00:00:00Z'
+    }));
+    el('btn-troubleshooter-ai-prepare').click();
+    await vi.waitFor(() => expect(el('troubleshooter-ai-consent')).not.toBeNull());
+    el('troubleshooter-ai-consent').checked = true;
+    el('troubleshooter-ai-consent').dispatchEvent(new Event('change', { bubbles: true }));
+
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      session_id: 'ts-abort-ev', diagnostic_snapshot_hash: 'a'.repeat(64),
+      idle_expires_at: '2099-01-01T00:00:00Z',
+      response: {
+        situation_summary: 'Compare D-01 and D-02.',
+        ordered_steps: [{
+          step_id: 'STEP-SEN-02-A', runbook_id: 'RB-SEN-02', priority_label: 'Check first',
+          title: 'Check cached timestamps', instruction: 'Open Overview.', actor: 'keeper',
+          rationale: 'Verify hub and enclosure facts.', safety_note: 'No actuation.',
+          in_app_target: 'settings_camera', evidence_ids: ['D-01', 'D-02']
+        }],
+        cross_subsystem_notes: [],
+        uncertainty_and_limits: ['Cannot inspect cabling directly.'],
+        approved_source_views: []
+      }
+    }));
+    el('btn-troubleshooter-ai-send').click();
+    await vi.waitFor(() => expect(document.querySelector('[data-troubleshooter-evidence="D-01"]')).not.toBeNull());
+
+    // Start loading D-01, then switch to D-02 before D-01 resolves (aborts D-01)
+    let d01Aborted = false;
+    fetchMock.mockImplementationOnce((_url, opts) => new Promise((_resolve, reject) => {
+      opts.signal.addEventListener('abort', () => {
+        d01Aborted = true;
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      }, { once: true });
+    }));
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      id: 'D-02', label: 'Enclosure freshness', value: { live_status: 'unavailable' }
+    }));
+
+    const chipD01 = () => document.querySelector('[data-troubleshooter-evidence="D-01"]');
+    const chipD02 = () => document.querySelector('[data-troubleshooter-evidence="D-02"]');
+    chipD01().click();
+    await vi.waitFor(() => expect(el('troubleshooter-ai-panel').textContent).toContain('Loading'));
+
+    chipD02().click();
+    await vi.waitFor(() => expect(el('troubleshooter-ai-panel').textContent).toContain('Enclosure freshness'));
+    expect(d01Aborted).toBe(true);
+
+    // Returning to D-01 must issue a fresh request rather than sticking on "Loading"
+    fetchMock.mockResolvedValueOnce(jsonReply({
+      id: 'D-01', label: 'Pi sensor hub status', value: { pi_api_configured: true }
+    }));
+    chipD01().click();
+    await vi.waitFor(() => expect(el('troubleshooter-ai-panel').textContent).toContain('Pi sensor hub status'));
+    const evidenceCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/keeper-ai/troubleshooter/evidence');
+    expect(evidenceCalls).toHaveLength(3);
+
+    // Verify public/app.js passes explicit sectionId: dest.sectionId so null clears previous Settings section
+    const appSource = readFileSync('public/app.js', 'utf8');
+    expect(appSource).toContain('activateSettingsSubPage(dest.page, { sectionId: dest.sectionId, focusPanel: true, syncUrl: true })');
+
+    // Behavioral check on real Settings state: explicit null clears support-diagnostics-section and switches to setup-hardware
+    const { appState } = await import('../../public/app/app-state.js');
+    const { resolveSettingsSubPageId } = await import('../../public/app/features/settings/state.js');
+    appState.auth = { role: 'owner' };
+    appState.activeSettingsSection = 'support-diagnostics-section';
+    expect(resolveSettingsSubPageId('setup-hardware', appState.activeSettingsSection)).toBe('data-support');
+    expect(resolveSettingsSubPageId('setup-hardware', null)).toBe('setup-hardware');
+  });
 });

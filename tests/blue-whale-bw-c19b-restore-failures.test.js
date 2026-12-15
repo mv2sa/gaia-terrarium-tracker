@@ -23,6 +23,7 @@ describe('BW-C19-b interrupted, restarted, and disk-full restore resilience dril
 
     expect(receipt.drill).toBe('BW-C19-b-plain-crash-resume');
     expect(receipt.status).toBe('PASS');
+    expect(receipt.checkpointedFilesBeforeCrash).toBeGreaterThanOrEqual(1);
     expect(receipt.rehydratedStatus).toBe('interrupted');
     expect(receipt.competingJobCode).toBe('RESTORE_LOCKED');
     expect(receipt.badHashCode).toBe('RESTORE_JOB_HASH_MISMATCH');
@@ -49,6 +50,7 @@ describe('BW-C19-b interrupted, restarted, and disk-full restore resilience dril
 
     expect(receipt.drill).toBe('BW-C19-b-encrypted-crash-resume');
     expect(receipt.status).toBe('PASS');
+    expect(receipt.checkpointedFilesBeforeCrash).toBeGreaterThanOrEqual(1);
     expect(receipt.rehydratedStatus).toBe('interrupted');
     expect(receipt.competingJobCode).toBe('RESTORE_LOCKED');
     expect(receipt.encryptedResumeWrongKeyCode).toBe('RESTORE_AUTHENTICATION_FAILED');
@@ -79,7 +81,9 @@ describe('BW-C19-b interrupted, restarted, and disk-full restore resilience dril
     expect(receipt.driftResumeCode).toBe('RESTORE_CONFLICT');
     expect(receipt.abortPreservedOnDiskFile).toBe(true);
     expect(receipt.encryptedFlushCode).toBe('RESTORE_DISK_FULL');
-    expect(receipt.dlaFullCode).toBeTruthy();
+    expect(receipt.dlaFullCode).toBe('DLA_ARCHIVE_INVALID');
+    expect(receipt.dlaFullCategory).toBe('storage');
+    expect(receipt.dlaFullErrno).toBe('SQLITE_FULL');
     expect(receipt.c14StageDiskFullCode).toBe('INSUFFICIENT_SPACE');
     expect(receipt.c14IncompleteScratchCode).toBe('SCRATCH_INCOMPLETE');
     expect(receipt.c14MergeDiskFullCode).toBe('INSUFFICIENT_SPACE');

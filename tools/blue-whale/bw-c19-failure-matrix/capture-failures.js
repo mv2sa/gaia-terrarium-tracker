@@ -41,7 +41,9 @@ const {
   assertRedacted,
   mountRealBackupRouter,
   createSnapshotProviderForEnv,
-  seedValidC13CameraFrame
+  seedValidC13CameraFrame,
+  buildCrashSyncEnv,
+  waitForSyncSignal
 } = require('./shared');
 
 async function deliverToRegisteredDestination(client, destinationId, exportResult) {
@@ -158,7 +160,12 @@ async function runCaptureCrashAndMissingDestinationDrill({ terrariums = {}, onSt
     });
     const fixture = populateSourceInstallation(sourceEnv, terrariums);
     seedValidC13CameraFrame(sourceEnv.TIMELAPSE_DIR, 'cw_');
-    state.server = await bootGaiaServer(sourceEnv);
+    const exportSync = buildCrashSyncEnv({
+      mode: 'export-staging',
+      syncDir: path.join(root, 'sync'),
+      stagingDir: sourceEnv.BACKUP_EXPORT_STAGING_DIR
+    });
+    state.server = await bootGaiaServer({ ...sourceEnv, ...exportSync.env });
     if (typeof onStage === 'function') await onStage('server_started', { root, pid: state.server.child.pid });
 
     const { client } = await setupFreshOwner(state.server.baseUrl, sourceEnv.NOTES_DIR, owner);
@@ -190,13 +197,33 @@ async function runCaptureCrashAndMissingDestinationDrill({ terrariums = {}, onSt
     const priorCameraSnapshot = snapshotDirectoryHashes(cameraDest);
 
     // Drill A1: After Day-1 source has already been verified off-host and retired locally (no active C09 hold),
-    // SIGKILL real server.js with orphaned export staging residue, then reboot and verify sweep + preservation.
+    // start a real second export, synchronize on live in-progress staging, SIGKILL real server.js,
+    // then reboot and verify startup sweep + no partial publication for that real job ID.
     const baselineJobId = baselineExport.job.job_id || baselineExport.job.id;
     fs.rmSync(path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${baselineJobId}.zip`), { force: true });
-    const orphanJobId = crypto.randomUUID();
-    const orphanTmp = privateFile(path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${orphanJobId}.zip.tmp`), 'partial-zip');
-    const orphanScratchDir = privateDir(path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${orphanJobId}.d`));
-    privateFile(path.join(orphanScratchDir, '0.part'), 'partial-stage');
+    privateFile(exportSync.armFile, '1');
+    const inFlightCreateRes = await client.requestJson('POST', '/api/backup/export/jobs', {
+      format_version: 2,
+      terrariums: allIds,
+      categories: [...ALL_SIX_CATEGORIES]
+    });
+    assert.equal(inFlightCreateRes.status, 202, `In-flight export start failed: ${inFlightCreateRes.rawText}`);
+    const interruptedJobId = inFlightCreateRes.body?.job_id || inFlightCreateRes.body?.id;
+    assert.ok(interruptedJobId, 'In-flight export must return a real job ID');
+
+    const syncSignal = await waitForSyncSignal(exportSync.readyFile, { child: state.server.child });
+    assert.equal(syncSignal.jobId, interruptedJobId, 'Crash sync must pause the live export job');
+    const inFlightTmp = path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${interruptedJobId}.zip.tmp`);
+    const inFlightReady = path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${interruptedJobId}.zip`);
+    const inFlightScratchDir = path.join(sourceEnv.BACKUP_EXPORT_STAGING_DIR, `backup-export-${interruptedJobId}.d`);
+    assert.equal(fs.existsSync(inFlightTmp), true, 'Live in-flight export must hold real staged .zip.tmp');
+    assert.ok(fs.statSync(inFlightTmp).size > 0, 'Live in-flight .zip.tmp must hold staged bytes');
+    assert.equal(fs.existsSync(inFlightScratchDir), true, 'Live in-flight export must hold real scratch .d');
+    assert.ok(fs.readdirSync(inFlightScratchDir).length > 0, 'Live in-flight export scratch .d must contain staged entries');
+    assert.equal(fs.existsSync(inFlightReady), false, 'Live in-flight export must not have published .zip before SIGKILL');
+    const liveStatusBeforeKill = await client.requestJson('GET', `/api/backup/export/jobs/${interruptedJobId}`);
+    assert.equal(liveStatusBeforeKill.status, 200);
+    assert.notEqual(liveStatusBeforeKill.body?.status, 'ready', 'Export job must still be in-flight at SIGKILL');
 
     await crashServer(state.server.child);
     state.server = null;
@@ -208,10 +235,11 @@ async function runCaptureCrashAndMissingDestinationDrill({ terrariums = {}, onSt
     assert.equal(relogin.status, 200);
     const restartedClient = relogin.client;
 
-    assert.equal(fs.existsSync(orphanTmp), false, 'Startup sweep must remove orphaned export .zip.tmp');
-    assert.equal(fs.existsSync(orphanScratchDir), false, 'Startup sweep must remove orphaned export scratch .d');
-    const ghostJobRes = await restartedClient.requestJson('GET', `/api/backup/export/jobs/${orphanJobId}`);
-    assert.equal(ghostJobRes.status, 404, 'Crashed orphan export must never report ready');
+    assert.equal(fs.existsSync(inFlightTmp), false, 'Startup sweep must remove orphaned export .zip.tmp');
+    assert.equal(fs.existsSync(inFlightScratchDir), false, 'Startup sweep must remove orphaned export scratch .d');
+    assert.equal(fs.existsSync(inFlightReady), false, 'Interrupted export must never publish partial .zip');
+    const ghostJobRes = await restartedClient.requestJson('GET', `/api/backup/export/jobs/${interruptedJobId}`);
+    assert.equal(ghostJobRes.status, 404, 'Crashed in-flight export must never report ready');
     assert.deepEqual(snapshotDirectoryHashes(primaryDest), priorPrimarySnapshot);
     assert.deepEqual(snapshotDirectoryHashes(cameraDest), priorCameraSnapshot);
 
@@ -329,6 +357,7 @@ async function runCaptureCrashAndMissingDestinationDrill({ terrariums = {}, onSt
       drill: 'BW-C19-a-crash-and-missing-destination',
       status: 'PASS',
       baselineDeliveryId: baselineDelivery.delivery.attempt_id,
+      interruptedExportJobId: interruptedJobId,
       orphanSweptAfterSigkill: true,
       missingDestinationCode: deliverMissingRes.body.code,
       substitutedDestinationCode: deliverSubRes.body.code,

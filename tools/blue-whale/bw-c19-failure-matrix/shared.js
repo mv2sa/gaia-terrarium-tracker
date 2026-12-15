@@ -29,6 +29,7 @@ const { cameraConfigurationValidation } = require('../../../lib/camera-filename'
 const { assertNotAuthProtectedPath } = require('../../../lib/auth-data-protection');
 const { createAtomicWriter, writeFileAtomicFromStream } = require('../../../lib/atomic-write');
 const { createSensorAuthorityGroup } = require('../../../lib/server-wiring/sensor-authority-group');
+const { buildCrashSyncEnv, waitForSyncSignal } = require('./crash-sync-preload');
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 
@@ -341,5 +342,7 @@ module.exports = {
   assertRedacted,
   mountRealBackupRouter,
   createSnapshotProviderForEnv,
-  seedValidC13CameraFrame
+  seedValidC13CameraFrame,
+  buildCrashSyncEnv,
+  waitForSyncSignal
 };

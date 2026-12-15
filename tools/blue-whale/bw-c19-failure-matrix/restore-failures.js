@@ -11,15 +11,13 @@ const {
   createRestoreJobUploadMiddleware,
   restoreJobPaths,
   restoreLockPath,
-  acquireRestoreLock,
-  readRestoreLock,
-  writeRestoreJobRecord
+  readRestoreLock
 } = require('../../../lib/restore-jobs');
 const { openEncryptedRestoreDataset } = require('../../../lib/restore-encrypted-dataset');
 const { createBackupArchiveToFile } = require('../../../lib/backup-export');
 const { WIRE_FORMAT } = require('../../../lib/keeper-continuity-schema');
 const { ENCRYPTION_MODE } = require('../../../lib/backup-encrypted-zip');
-const { readBackupManifest } = require('../../../lib/restore-preview');
+const { readBackupManifest, fileTargetPath } = require('../../../lib/restore-preview');
 const { createZipBuffer, readZipEntryBuffer } = require('../../../lib/archive-helper');
 const { restoreDla } = require('../../../lib/sensor-authority-dla');
 const { createBackupSchedulerService } = require('../../../lib/services/backup-scheduler');
@@ -55,7 +53,9 @@ const {
   assertRedacted,
   mountRealBackupRouter,
   createSnapshotProviderForEnv,
-  seedValidC13CameraFrame
+  seedValidC13CameraFrame,
+  buildCrashSyncEnv,
+  waitForSyncSignal
 } = require('./shared');
 
 async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terrariums = {}, onStage = null } = {}) {
@@ -79,7 +79,12 @@ async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terr
       SENSOR_AUTHORITY_ENABLED: '0',
       SENSOR_AUTHORITY_ARCHIVE_ENABLED: '1'
     });
-    state.cleanServer = await bootGaiaServer(cleanEnv);
+    const restoreSync = buildCrashSyncEnv({
+      mode: 'restore-apply-checkpoint',
+      syncDir: path.join(root, 'sync'),
+      stagingDir: cleanEnv.BACKUP_RESTORE_STAGING_DIR
+    });
+    state.cleanServer = await bootGaiaServer({ ...cleanEnv, ...restoreSync.env });
     if (typeof onStage === 'function') await onStage('clean_server_started', { root, pid: state.cleanServer.child.pid });
     const { client: cleanClient } = await setupFreshOwner(state.cleanServer.baseUrl, cleanEnv.NOTES_DIR, cleanOwner);
     const cleanSetupTokenSha256Before = sha256Hex(fs.readFileSync(path.join(cleanEnv.NOTES_DIR, 'setup-token.txt')));
@@ -95,19 +100,45 @@ async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terr
     const previewRes = await previewRestoreJob(cleanClient, restoreJob.id, previewBody);
     assert.equal(previewRes.status, 200, `Preview failed (${previewRes.status}): ${previewRes.rawText}`);
 
-    // Simulate mid-apply crash right after durable applying checkpoint + restore.lock + typed registryRestoreAuth acquisition, then SIGKILL real server.js.
+    // Start a real in-flight apply request, synchronize right after a durable file checkpoint while apply remains in flight, then SIGKILL real server.js.
     const { recordPath } = restoreJobPaths(cleanEnv.BACKUP_RESTORE_STAGING_DIR, restoreJob.id);
     const lockFile = restoreLockPath(cleanEnv.BACKUP_RESTORE_STAGING_DIR);
-    const acquiredLock = acquireRestoreLock(lockFile, restoreJob.id);
-    const durable = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
-    durable.status = 'applying';
-    durable.mode = 'additive';
-    durable.filesWritten = [];
-    durable.registryRestoreAuth = { version: 1, lockToken: acquiredLock.token, mode: 'additive' };
-    writeRestoreJobRecord(recordPath, durable);
+    privateFile(restoreSync.armFile, '1');
+    const initialApplyPayload = encrypted
+      ? { mode: 'additive', sha256: restoreJob.sha256, ...(await buildRecoveryConfirmation(cleanClient, cleanOwner.password, restoreJob, 'apply', retainedRecovery)) }
+      : { mode: 'additive', sha256: restoreJob.sha256 };
+    const inFlightApply = applyRestoreJob(cleanClient, restoreJob.id, initialApplyPayload)
+      .then(res => ({ settled: true, res }))
+      .catch(err => ({ settled: false, err }));
+
+    const checkpointSignal = await waitForSyncSignal(restoreSync.readyFile, { child: state.cleanServer.child });
+    assert.equal(checkpointSignal.jobId, restoreJob.id, 'Crash sync must pause the live restore apply job');
+    const durableBeforeKill = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+    assert.equal(durableBeforeKill.status, 'applying');
+    assert.ok(Array.isArray(durableBeforeKill.filesWritten) && durableBeforeKill.filesWritten.length >= 1,
+      'Live apply must checkpoint at least one restored file before SIGKILL');
+    if (Array.isArray(durableBeforeKill.registryRestoreWritePaths)) {
+      assert.ok(durableBeforeKill.filesWritten.length < durableBeforeKill.registryRestoreWritePaths.length,
+        'Live apply must be interrupted mid-restore with remaining files unwritten');
+    }
+    const lockBeforeKill = readRestoreLock(lockFile);
+    assert.equal(lockBeforeKill?.jobId, restoreJob.id);
+    assert.equal(lockBeforeKill?.pid, state.cleanServer.child.pid);
+    const partialHashesBeforeKill = new Map();
+    for (const manifestPath of durableBeforeKill.filesWritten) {
+      const target = fileTargetPath(cleanEnv.NOTES_DIR, manifestPath);
+      assert.equal(fs.existsSync(target), true, `Checkpointed partial file must exist on disk before SIGKILL: ${manifestPath}`);
+      partialHashesBeforeKill.set(manifestPath, sha256Hex(fs.readFileSync(target)));
+    }
 
     await crashServer(state.cleanServer.child);
     state.cleanServer = null;
+    const applyOutcome = await inFlightApply;
+    assert.equal(applyOutcome.settled, false, 'In-flight apply HTTP request must be interrupted by SIGKILL');
+    for (const [manifestPath, expectedHash] of partialHashesBeforeKill.entries()) {
+      assert.equal(sha256Hex(fs.readFileSync(fileTargetPath(cleanEnv.NOTES_DIR, manifestPath))), expectedHash,
+        'Checkpointed partial file must survive SIGKILL intact');
+    }
 
     // Reboot real server.js onto the crashed data root and verify fail-closed rehydration + fencing.
     state.restartedServer = await bootGaiaServer(cleanEnv);
@@ -118,6 +149,9 @@ async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terr
     const statusAfterCrash = await client2.requestJson('GET', `/api/backup/restore/jobs/${restoreJob.id}`);
     assert.equal(statusAfterCrash.status, 200);
     assert.equal(statusAfterCrash.body?.status, 'interrupted', 'Crashed applying job must rehydrate as interrupted');
+    const durableAfterReboot = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+    assert.deepEqual(durableAfterReboot.filesWritten, durableBeforeKill.filesWritten,
+      'Interrupted job must preserve checkpointed filesWritten across restart');
     assert.equal(fs.existsSync(lockFile), true, 'restore.lock must remain held across crash restart');
     const stateWhileLocked = snapshotCleanHostState(cleanEnv);
 
@@ -173,6 +207,10 @@ async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terr
     assert.equal(resumedRes.status, 200, `Same-job resume failed (${resumedRes.status}): ${resumedRes.rawText}`);
     assert.equal(resumedRes.body?.success, true);
     assert.equal(fs.existsSync(lockFile), false, 'Successful resume must release restore.lock');
+    for (const [manifestPath, expectedHash] of partialHashesBeforeKill.entries()) {
+      assert.equal(sha256Hex(fs.readFileSync(fileTargetPath(cleanEnv.NOTES_DIR, manifestPath))), expectedHash,
+        'Same-job resume must preserve previously checkpointed partial files');
+    }
 
     // Terminal-after-publication crash before lock release: restore the exact applied lock token, SIGKILL, reboot, verify exact stale lock recovery + keyless replay.
     const recoveryId = resumedRes.body.sensor_authority?.recovery_id || resumedRes.body.sensorAuthority?.recovery_id;
@@ -221,6 +259,7 @@ async function runRealServerCrashAndResumeRestoreDrill({ encrypted = false, terr
       drill: encrypted ? 'BW-C19-b-encrypted-crash-resume' : 'BW-C19-b-plain-crash-resume',
       status: 'PASS',
       encrypted,
+      checkpointedFilesBeforeCrash: durableBeforeKill.filesWritten.length,
       rehydratedStatus: statusAfterCrash.body.status,
       competingJobCode: competingRes.body.code,
       badHashCode: badHashRes.body.code,
@@ -474,39 +513,56 @@ async function runRestoreDiskFullDriftAndCameraFaultsDrill({ terrariums = {} } =
 
     // B4d: DLA SQLITE_FULL fails closed without publishing dla.sqlite.
     const dlaRecoveryRoot = privateDir(path.join(root, 'dla-full-recovery'));
+    const dlaRecoveryId = 'c19bdeadbeef00000000000000000001';
+    const dlaAuthDir = privateDir(path.join(root, 'dla-auth'));
+    const dlaNotesDir = privateDir(path.join(root, 'dla-notes'));
+    const dlaAuthSubDir = privateDir(path.join(dlaNotesDir, 'auth'));
+    const dlaMediaDir = privateDir(path.join(root, 'dla-media'));
     const dlaManifest = await readBackupManifest(plainBytes, { sensorAuthorityArchiveEnabled: true });
+    let fullDbConstructed = false;
     class FullDatabase extends Database {
+      constructor(...args) {
+        super(...args);
+        fullDbConstructed = true;
+      }
+
       exec(sql) {
-        if (/INSERT|CREATE TABLE/i.test(String(sql))) {
+        if (/^\s*COMMIT\s*;?\s*$/i.test(String(sql))) {
           throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
         }
         return super.exec(sql);
       }
     }
-    let dlaFullCode = null;
+    let dlaFullError = null;
     try {
       await restoreDla({
         manifest: dlaManifest,
         readChunk: name => readZipEntryBuffer(plainBytes, name),
         recoveryRoot: dlaRecoveryRoot,
-        recoveryId: 'c19bdlafull000000000000000000001',
+        recoveryId: dlaRecoveryId,
         archiveSha256: sha256Hex(plainBytes),
         jobId: crypto.randomUUID(),
         fs,
         Database: FullDatabase,
         protectedRoots: {
-          authorityDir: path.join(root, 'dla-auth'),
-          liveDir: path.join(root, 'dla-auth'),
-          notesDir: path.join(root, 'dla-notes'),
-          authDir: path.join(root, 'dla-notes', 'auth'),
-          mediaDir: path.join(root, 'dla-media')
+          authorityDir: dlaAuthDir,
+          liveDir: dlaAuthDir,
+          notesDir: dlaNotesDir,
+          authDir: dlaAuthSubDir,
+          mediaDir: dlaMediaDir
         }
       });
     } catch (err) {
-      dlaFullCode = err?.code || null;
+      dlaFullError = err;
     }
-    assert.ok(dlaFullCode, 'DLA SQLITE_FULL must fail closed');
-    assert.equal(fs.existsSync(path.join(dlaRecoveryRoot, 'c19bdlafull000000000000000000001', 'dla.sqlite')), false);
+    const dlaFullCode = dlaFullError?.code || null;
+    const dlaFullCategory = dlaFullError?.category || null;
+    const dlaFullErrno = dlaFullError?.errno || null;
+    assert.equal(fullDbConstructed, true, 'DLA SQLITE_FULL drill must construct FullDatabase');
+    assert.equal(dlaFullCode, 'DLA_ARCHIVE_INVALID', 'DLA SQLITE_FULL must fail closed with DLA_ARCHIVE_INVALID');
+    assert.equal(dlaFullCategory, 'storage', 'DLA SQLITE_FULL must classify as storage failure');
+    assert.equal(dlaFullErrno, 'SQLITE_FULL', 'DLA SQLITE_FULL must preserve SQLITE_FULL errno');
+    assert.equal(fs.existsSync(path.join(dlaRecoveryRoot, dlaRecoveryId, 'dla.sqlite')), false);
 
     // B5: Real C13 -> C14 raw camera restore-stage & merge-apply capacity refusal + scratch incomplete + idempotent resume.
     const camRepo = privateDir(path.join(root, 'c13-repo'));
@@ -577,6 +633,8 @@ async function runRestoreDiskFullDriftAndCameraFaultsDrill({ terrariums = {} } =
       abortPreservedOnDiskFile: true,
       encryptedFlushCode,
       dlaFullCode,
+      dlaFullCategory,
+      dlaFullErrno,
       c14StageDiskFullCode: stageFull.code,
       c14IncompleteScratchCode: incompleteVerify.code,
       c14MergeDiskFullCode: mergeFull.code,

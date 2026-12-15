@@ -41,6 +41,7 @@ function createHarness({
   localAuthOn = true,
   experimentalOn = true,
   matched = true,
+  rawSubsystems = null,
   restoreBlocked = false,
   role = 'owner',
   userId = 'u-owner',
@@ -113,7 +114,7 @@ function createHarness({
   const openaiClient = makeMockClient();
   const readInputs = jest.fn(async ({ requested, role: callerRole }) => ({
     rawSubsystems: {
-      ...buildRawSubsystems({ matched }),
+      ...(rawSubsystems || buildRawSubsystems({ matched })),
       ...(callerRole !== 'owner' ? { backup_diagnostics: { status: 'owner_only', checked_count: 0, facts: [], symptoms: [] } } : {})
     },
     restoredMode: false,
@@ -561,5 +562,36 @@ describe('KA-05 HTTP routes and provider runtime', () => {
       .send({ diagnostic_snapshot_hash: ci.body.diagnostic_snapshot_hash });
     expect(staleOld.status).toBe(409);
     expect(staleOld.body.code).toBe('SNAPSHOT_MISMATCH');
+
+    // Oversized mandatory symptom/runbook block is refused with 413 PROJECTION_TOO_LARGE before session creation
+    const oversizedSymptoms = Array.from({ length: 240 }, (_, idx) => ({
+      symptom_code: SYMPTOM_CODES.SYM_SEN_PI_UNREACHABLE,
+      severity: 'error',
+      terrarium_id: `enclosure-long-identifier-${String(idx).padStart(3, '0')}`,
+      enclosure_name: `Enclosure Long Diagnostic Scope Name Number ${String(idx).padStart(3, '0')}`,
+      fact_ids: ['hub'],
+      source: 'server'
+    }));
+    const oversizedH = createHarness({
+      rawSubsystems: {
+        sensors_pi: {
+          status: 'fault_detected',
+          checked_count: oversizedSymptoms.length,
+          facts: [{ local_key: 'hub', category: 'pi_connectivity', label: 'Pi sensor hub status', value: { pi_api_configured: true } }],
+          symptoms: oversizedSymptoms
+        },
+        camera: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        reports: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        timelapse: { status: 'ok', checked_count: 0, facts: [], symptoms: [] },
+        backup_diagnostics: { status: 'ok', checked_count: 0, facts: [], symptoms: [] }
+      }
+    });
+    await oversizedH.enableProvider('google');
+    const ovInspect = await request(oversizedH.app).post('/api/keeper-ai/troubleshooter/inspect').send({ subsystem: 'all' });
+    expect(ovInspect.status).toBe(200);
+    const ovPrep = await request(oversizedH.app).post('/api/keeper-ai/troubleshooter/prepare')
+      .send({ diagnostic_snapshot_hash: ovInspect.body.diagnostic_snapshot_hash });
+    expect(ovPrep.status).toBe(413);
+    expect(ovPrep.body.code).toBe('PROJECTION_TOO_LARGE');
   }, 15000);
 });
