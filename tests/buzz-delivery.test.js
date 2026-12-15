@@ -356,6 +356,56 @@ describe('Buzz Track 3: server sensor-history delivery', () => {
     expect(healed.episodes[0].recoveredAt).toBe(at(85));
   });
 
+  test('replacement probe generation at the same (terrarium, label) retires ended delivery incident instead of recovering it', () => {
+    const CANOPY_GEN2 = authHash('prod-1', 'gen-2', 1);
+    f.check(0, 'ok', [canopyAuth(0, { sequence: 1 }), floor(0, { sequence: 1 })], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1, at(0))
+        ]
+      }
+    });
+    // Canopy (gen-1) stalls and opens a delivery incident at minute 40.
+    for (let m = 5; m <= 40; m += 5) {
+      f.check(m, 'ok', [canopyAuth(m, { sequence: 1 + m }), floor(m, { sequence: 1 + m })], {
+        senderEnabled: true,
+        delivery: {
+          status: 'ok',
+          assignments: [
+            serverRow('Fern House', 'Canopy', CANOPY_AUTH, 1, at(0)),
+            serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 1 + m, at(m))
+          ]
+        }
+      });
+    }
+    const opened = f.store.snapshot().episodes[0];
+    expect(opened).toMatchObject({ kind: 'history_delivery', recoveredAt: null, retiredAt: null });
+
+    // Canopy is replaced by gen-2 (same terrarium+label, new identity/authorityIdentity) and delivers gen-2 seq 1 immediately.
+    // The gen-1 delivery incident MUST be retired (not falsely recovered by gen-2's reading!).
+    const replaced = f.check(45, 'ok', [
+      canopy(45, { identity: CANOPY_GEN2, authorityIdentity: CANOPY_GEN2, sequence: 1 }),
+      floor(45, { sequence: 46 })
+    ], {
+      senderEnabled: true,
+      delivery: {
+        status: 'ok',
+        assignments: [
+          serverRow('Fern House', 'Canopy', CANOPY_GEN2, 1, at(45)),
+          serverRow('Cloud Room', 'Floor', FLOOR_AUTH, 46, at(45))
+        ]
+      }
+    });
+    const settled = replaced.episodes.find(e => e.id === opened.id);
+    expect(settled.recoveredAt).toBeNull();
+    expect(settled.retiredAt).toBe(at(45));
+    expect(settled.historyOnly).toBe(true);
+    expect(f.openStore().snapshot().episodes.find(e => e.id === opened.id).retiredAt).toBe(at(45));
+  });
+
   test('explicitly removing the affected stalled assignment retires the delivery incident instead of claiming recovery', () => {
     f.check(0, 'ok', [canopyAuth(0, { sequence: 1 }), floor(0, { sequence: 1 })], {
       senderEnabled: true,
