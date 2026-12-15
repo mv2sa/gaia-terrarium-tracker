@@ -706,3 +706,81 @@ test('multi-domain diagnostics prioritize unknown over partial and attach saniti
     expect(f.service.snapshot()).not.toHaveProperty('domainReasons');
   } finally { f.service.stop(); data.close(); }
 });
+
+test('rechecks restoreBlocked and restoreEpoch before applying observations and resets evidence spanning a restore', async () => {
+  const data = buzzFixture();
+  const t0 = Date.parse('2026-07-05T10:00:00.000Z');
+  const camId = 'a'.repeat(64);
+  const photoperiod = { available: true, entries: [{ startMinutes: 8 * 60, endMinutes: 20 * 60, timingMode: 'wall_clock_end', durationMinutes: null }] };
+  let clock = t0;
+  let blocked = false;
+  let epoch = 0;
+  let midAcquire = null;
+  let timerFn = null;
+  const service = createBuzzService({
+    store: data.store,
+    featureEnabled: () => true,
+    restoreBlocked: () => blocked,
+    restoreEpoch: () => epoch,
+    setIntervalFn: fn => { timerFn = fn; return 1; },
+    clearIntervalFn: () => { timerFn = null; },
+    acquire: async () => {
+      const obs = {
+        status: 'unconfigured', at: clock, hub: '', probes: [],
+        delivery: { status: 'ok', assignments: [] },
+        cameras: {
+          status: 'ok', timezone: 'Etc/UTC', partial: false,
+          cameras: [{
+            terrarium: 'fern', prefix: 'fern', identity: camId, status: 'ok',
+            frame: { stamp: '20260705100000', filenameAt: t0, mtimeAt: t0 },
+            photoperiod
+          }]
+        }
+      };
+      if (midAcquire) await midAcquire();
+      return obs;
+    }
+  });
+  try {
+    data.setClock(t0);
+    service.setMonitoring(true);
+    service.start();
+    await settle();
+    // Advance camera right up to the 2-hour lights-on threshold (120m elapsed, 1 check shy of opening).
+    for (let m = 5; m <= 120; m += 5) {
+      clock = t0 + m * 60000;
+      data.setClock(clock);
+      await timerFn();
+    }
+    expect(service.snapshot().episodes).toEqual([]);
+
+    // At minute 125 (would open incident!), restore starts mid-acquisition -> fenced as restore_in_progress!
+    clock = t0 + 125 * 60000;
+    data.setClock(clock);
+    midAcquire = () => { blocked = true; };
+    await timerFn();
+    midAcquire = null;
+    expect(service.snapshot().episodes).toEqual([]);
+    expect(service.snapshot().domains.cameras).toBe('partial');
+    expect(service.snapshot().coverageReason).toBe('restore_in_progress');
+
+    // Restore completes mid-acquisition on next check (blocked=false before & after, epoch 0 -> 1) -> interrupts and resets!
+    blocked = false;
+    clock = t0 + 130 * 60000;
+    data.setClock(clock);
+    midAcquire = () => { epoch = 1; };
+    await timerFn();
+    midAcquire = null;
+    expect(service.snapshot().episodes).toEqual([]);
+    expect(service.snapshot().coverageReason).toBe('restore_in_progress');
+
+    // Restore mutation between ticks (notifyRestoreMutation / epoch advance) interrupts cleanly.
+    epoch = 2;
+    service.notifyRestoreMutation();
+    clock = t0 + 135 * 60000;
+    data.setClock(clock);
+    await timerFn();
+    expect(service.snapshot().episodes).toEqual([]);
+    expect(service.snapshot().domains.cameras).toBe('available');
+  } finally { service.stop(); data.close(); }
+});

@@ -304,3 +304,68 @@ test.each(['PI_TIMEOUT', 'UND_ERR_SOCKET'])('unknown endpoint and deliberate can
   expect(hubFor).not.toHaveBeenCalled();
   expect((await createBuzzAcquisition({ hubFor })(cancel.signal)).status).toBe('unconfigured');
 });
+
+test('rechecks restoreBlocked and restoreEpoch after parallel Pi and camera acquisition so restores mid-flight fence both domains', async () => {
+  let blocked = false;
+  let epoch = 0;
+  let releasePi;
+  const piWait = new Promise(resolve => { releasePi = resolve; });
+  const getJson = jest.fn(async resource => {
+    await piWait;
+    return { ...response(resource), sender_enabled: true };
+  });
+  const readServerDelivery = jest.fn(() => ({ status: 'ok', assignments: [] }));
+  const acquireCameras = jest.fn(async () => ({
+    status: 'ok', timezone: 'Etc/UTC', cameras: [{ terrarium: 'fern', prefix: 'fern', identity: 'id-1', status: 'ok', frame: null, photoperiod: { available: false, entries: [] } }], partial: false
+  }));
+  const acquire = createBuzzAcquisition({
+    piClient: { baseUrl: 'http://fixture', getJson },
+    hubFor: () => 'hub',
+    now: () => at,
+    readServerDelivery,
+    acquireCameras,
+    restoreBlocked: () => blocked,
+    restoreEpoch: () => epoch
+  });
+
+  // Scenario 1: restore starts while the parallel Pi request is still pending (after cameras resolved).
+  const pending = acquire(new AbortController().signal);
+  await Promise.resolve();
+  blocked = true;
+  releasePi();
+  const fencedActive = await pending;
+  expect(fencedActive.cameras).toEqual({
+    status: 'partial', reason: 'restore_in_progress', timezone: 'Etc/UTC', cameras: [], partial: true
+  });
+  expect(fencedActive.delivery).toEqual({ status: 'maintenance', reason: 'restore_in_progress', assignments: [] });
+
+  // Scenario 2: restore starts AND finishes during acquisition (blocked=false before & after, epoch 0 -> 1).
+  blocked = false;
+  let releasePi2;
+  const piWait2 = new Promise(resolve => { releasePi2 = resolve; });
+  getJson.mockImplementationOnce(async resource => {
+    await piWait2;
+    return { ...response(resource), sender_enabled: true };
+  });
+  const pending2 = acquire(new AbortController().signal);
+  await Promise.resolve();
+  epoch = 1;
+  releasePi2();
+  const fencedCompleted = await pending2;
+  expect(fencedCompleted.cameras).toEqual({
+    status: 'partial', reason: 'restore_in_progress', timezone: 'Etc/UTC', cameras: [], partial: true
+  });
+  expect(fencedCompleted.delivery).toEqual({ status: 'maintenance', reason: 'restore_in_progress', assignments: [] });
+
+  // Scenario 3: Pi-only acquisition without cameras also fences delivery when restoreEpoch advances mid-flight.
+  const piOnly = createBuzzAcquisition({
+    piClient: { baseUrl: 'http://fixture', getJson: async resource => { epoch = 2; return { ...response(resource), sender_enabled: true }; } },
+    hubFor: () => 'hub',
+    now: () => at,
+    readServerDelivery,
+    restoreBlocked: () => false,
+    restoreEpoch: () => epoch
+  });
+  const fencedPiOnly = await piOnly(new AbortController().signal);
+  expect(fencedPiOnly.delivery).toEqual({ status: 'maintenance', reason: 'restore_in_progress', assignments: [] });
+});
