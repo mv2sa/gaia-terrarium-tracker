@@ -292,7 +292,15 @@ describe('KA-05 deterministic facts, demo fixture, and 5 subsystem collectors', 
         isReferenceZone: () => false,
         getTerrariumPaths: () => ({ sensorsDir: badSensorsDir })
       },
-      sensorsService: { fetchLatest: async t => (t.id === 'c1' ? { status: 'available' } : { status: 'unavailable' }) },
+      sensorsService: {
+        fetchLatest: async t => (t.id === 'c1'
+          ? {
+            timestamp: '2026-12-14T11:55:00Z',
+            probe_series: [{ series_id: 'p1', label: 'Warm', role: 'enclosure' }],
+            readings: { p1: { temp_c: 26, timestamp: '2026-12-14T11:55:00Z' } }
+          }
+          : { status: 'unavailable' })
+      },
       readBuzzSnapshot: () => ({ monitoring: true, coverage: 'partial', coverageReason: 'pi_upgrade_required', episodes: [] }),
       timelapse: {
         findLatestImage: prefix => (prefix === 'c1' ? futureFrame : prefix === 'c2' ? null : (() => { throw new Error('io'); })()),
@@ -425,20 +433,28 @@ describe('KA-05 deterministic facts, demo fixture, and 5 subsystem collectors', 
         getTerrariumPaths: () => ({ sensorsDir: path.join(root2, 'none') })
       },
       piApiConfigured: () => true,
-      sensorsService: { historySource: 'server', fetchLatest: async () => ({ status: 'available' }) },
+      sensorsService: {
+        historySource: 'server',
+        fetchLatest: async t => ({
+          timestamp: '2026-12-14T11:55:00Z',
+          probe_series: [{ series_id: 'p1', label: 'Main', role: t.role === 'reference' ? 'reference' : 'enclosure' }],
+          readings: { p1: { temp_c: 23, timestamp: '2026-12-14T11:55:00Z' } }
+        })
+      },
       readBuzzSnapshot: () => { throw new Error('buzz off'); },
       timelapse: {
         findLatestImage: () => freshFrame,
         renderStates: new Map([['enc1', { status: 'error', errorCode: 'TIMELAPSE_RENDER_FAILED' }]])
       },
       diagnosticService: { inspectReportDiagnostics: () => ({ active_generation: false, recent_terminal_status: 'saved', recent_terminal_code: null, weekly_failed_week: null }) },
-      backupScheduler: { inspectStatus: () => ({ schedule_enabled: true, state: 'failed', code: 'BACKUP_SCHEDULE_EXECUTION_FAILED', last_attempt: { errorCode: 'EIO' }, rpo_age_seconds: 3600 }) },
+      backupScheduler: { inspectStatus: () => ({ schedule_enabled: true, state: 'failed', code: null, last_attempt: { error_code: 'EIO' }, rpo_age_seconds: 3600 }) },
       now: () => Date.parse('2026-12-14T12:00:00Z')
     });
     const extraOut = await extraReader({ requested: { subsystem: 'all', terrarium_id: null, trigger_code: null }, role: 'owner' });
     expect(extraOut.rawSubsystems.camera.status).toBe('ok');
     expect(extraOut.rawSubsystems.timelapse.symptoms[0].symptom_code).toBe(SYMPTOM_CODES.SYM_TLP_ENCODE_FAILED);
     expect(extraOut.rawSubsystems.backup_diagnostics.symptoms[0].symptom_code).toBe(SYMPTOM_CODES.SYM_BKP_SCHEDULE_FAILED_OR_MISSED);
+    expect(extraOut.rawSubsystems.backup_diagnostics.facts[0].value.schedule_error_code).toBe('EIO');
     expect(extraReader.getRegistryVersion()).toContain('ref-room');
 
     // Collector exception -> unavailable
@@ -576,5 +592,209 @@ describe('KA-05 deterministic facts, demo fixture, and 5 subsystem collectors', 
       registry: { loadRegistry: () => ({ terrariums: [] }), getRegistryTerrariums: () => [], getTerrariumPaths: () => ({ notesDir: root2 }) }
     });
     expect(diagSvc.inspectReportDiagnostics('canopy')).toMatchObject({ active_generation: false, recent_terminal_status: 'none' });
+  });
+
+  test('retains reviewed_items faults, consults per-enclosure checks with fallback, reads snake_case backup retry error, and bounds async sensor tail reads', async () => {
+    const root = trackTempDir(path.join(os.tmpdir(), 'ka05-hardening-'));
+    const tailDir = path.join(root, 'tail-sensors');
+    fs.mkdirSync(tailDir, { recursive: true });
+    // Build a >70 KiB sensor log with stale prefix and fresh tail inside the last 64 KiB
+    const staleLine = `${JSON.stringify({ timestamp: '2026-12-10T00:00:00Z', payload: 'x'.repeat(240) })}\n`;
+    const freshLine = `${JSON.stringify({ timestamp: '2026-12-14T11:55:00Z' })}\n`;
+    fs.writeFileSync(path.join(tailDir, '2026-12-14-sensors.jsonl'), staleLine.repeat(320) + freshLine);
+    // Also include a newer empty file and an oversized single-line file without newline in the 64 KiB tail
+    fs.writeFileSync(path.join(tailDir, '2026-12-16-sensors.jsonl'), '');
+    fs.writeFileSync(path.join(tailDir, '2026-12-15-sensors.jsonl'), 'z'.repeat(70000));
+
+    const fetchedIds = [];
+    const reader = createTroubleshooterContextReader({
+      fs, path, notesDir: root, publicDir: root, timelapseDir: root,
+      piApiConfigured: () => true,
+      registry: {
+        loadRegistry: () => ({
+          terrariums: [
+            { id: 'ack-enc', name: 'Ack Enc', has_sensors: true, has_camera: false },
+            { id: 'healthy-enc', name: 'Healthy Enc', has_sensors: true, has_camera: false },
+            { id: 'unavail-check', name: 'Unavail Check', has_sensors: true, has_camera: false },
+            { id: 'timedout-empty', name: 'Timedout Empty', has_sensors: true, has_camera: false },
+            { id: 'timedout-stale', name: 'Timedout Stale', has_sensors: true, has_camera: false },
+            { id: 'timedout-unusable', name: 'Timedout Unusable', has_sensors: true, has_camera: false },
+            { id: 'ref-fresh', name: 'Ref Fresh', has_sensors: true, has_camera: false },
+            { id: 'ref-stale', name: 'Ref Stale', has_sensors: true, has_camera: false }
+          ]
+        }),
+        getRegistryTerrariums: r => r.terrariums,
+        isReferenceZone: r => r.id.startsWith('ref-'),
+        getTerrariumPaths: id => ({ sensorsDir: id === 'healthy-enc' ? tailDir : path.join(root, 'missing') })
+      },
+      getFleetReviewService: () => ({
+        getSnapshot: async () => ({
+          items: [],
+          reviewed_items: [
+            { terrarium_id: 'ack-enc', issue_type: 'sensor_source_unavailable' },
+            { terrarium_id: 'ack-enc', issue_type: 'sensor_stale' },
+            { terrarium_id: 'ack-enc', issue_type: 'basking_probe_unavailable' }
+          ],
+          enclosures: [
+            { id: 'ack-enc', sensor_status: 'unavailable', checks: { sensor_source: { status: 'unavailable' } } },
+            { id: 'healthy-enc', sensor_status: 'available', checks: { sensor_source: { status: 'available' } } },
+            { id: 'unavail-check', sensor_status: 'unavailable', checks: { sensor_source: { status: 'unavailable' } } },
+            { id: 'timedout-empty', sensor_status: 'timeout', checks: { sensor_source: { status: 'timeout' } } },
+            { id: 'timedout-stale', sensor_status: 'timeout', checks: { sensor_source: { status: 'timeout' } } },
+            { id: 'timedout-unusable', sensor_status: 'timeout', checks: { sensor_source: { status: 'timeout' } } }
+          ]
+        })
+      }),
+      sensorsService: {
+        fetchLatest: async terrarium => {
+          fetchedIds.push(terrarium.id);
+          if (terrarium.id === 'timedout-empty') {
+            return { contract_version: 'sensor-telemetry-v2', probe_series: [], timestamp: null, readings: {} };
+          }
+          if (terrarium.id === 'timedout-stale') {
+            return {
+              contract_version: 'sensor-telemetry-v2',
+              mode: 'cycling',
+              heater_active: true,
+              timestamp: '2026-12-14T10:00:00Z',
+              probe_series: [{ series_id: 'p1', label: 'Warm', role: 'enclosure', observed_at: '2026-12-14T10:00:00Z' }],
+              readings: { p1: { temp_c: 26 } }
+            };
+          }
+          if (terrarium.id === 'timedout-unusable') {
+            return {
+              contract_version: 'sensor-telemetry-v2',
+              timestamp: '2026-12-14T11:55:00Z',
+              probe_series: [{ series_id: 'p1', label: 'Warm', role: 'enclosure' }],
+              readings: { p1: { temp_c: null, humidity_pct: null, fault: true } }
+            };
+          }
+          if (terrarium.id === 'ref-fresh') {
+            return {
+              contract_version: 'sensor-telemetry-v2',
+              timestamp: '2026-12-14T11:55:00Z',
+              probe_series: [{ series_id: 'r1', label: 'Room', role: 'reference', timestamp: '2026-12-14T11:55:00Z' }],
+              readings: { r1: { humidity_pct: 52 } }
+            };
+          }
+          return {
+            contract_version: 'sensor-telemetry-v2',
+            timestamp: '2099-01-01T00:00:00Z',
+            probe_series: [{ series_id: 'r2', label: 'Hall', role: 'reference' }],
+            readings: { r2: { temp_c: 21, timestamp: '2099-01-01T00:00:00Z' } }
+          };
+        }
+      },
+      backupScheduler: {
+        inspectStatus: () => ({
+          schedule_enabled: true,
+          state: 'failed',
+          code: null,
+          retry_state: { last_error_code: 'BACKUP_DELIVERY_DISK_FULL' },
+          last_attempt: { error_code: 'SECONDARY_CODE' }
+        })
+      },
+      now: () => Date.parse('2026-12-14T12:00:00Z')
+    });
+
+    const out = await reader({ requested: { subsystem: 'all', terrarium_id: null, trigger_code: null }, role: 'owner' });
+    const senFacts = new Map(out.rawSubsystems.sensors_pi.facts.map(f => [f.local_key, f.value]));
+    expect(senFacts.get('sen_ack-enc')).toMatchObject({ live_status: 'unavailable', stale_probe_count: 1, basking_probe_fault_count: 1 });
+    expect(senFacts.get('sen_healthy-enc')).toMatchObject({ live_status: 'available', cache_status: 'fresh', stale_probe_count: 0 });
+    expect(senFacts.get('sen_unavail-check')).toMatchObject({ live_status: 'unavailable' });
+    expect(senFacts.get('sen_timedout-empty')).toMatchObject({ live_status: 'unavailable', stale_probe_count: 0 });
+    expect(senFacts.get('sen_timedout-stale')).toMatchObject({ live_status: 'stale', stale_probe_count: 1 });
+    expect(senFacts.get('sen_timedout-unusable')).toMatchObject({ live_status: 'unavailable', stale_probe_count: 1 });
+    expect(senFacts.get('sen_ref-fresh')).toMatchObject({ live_status: 'available', stale_probe_count: 0 });
+    expect(senFacts.get('sen_ref-stale')).toMatchObject({ live_status: 'stale', stale_probe_count: 1 });
+    // Fallback ran ONLY for scopes Fleet Review did not evaluate (timed-out enclosures and reference zones)
+    expect(fetchedIds).toEqual(['timedout-empty', 'timedout-stale', 'timedout-unusable', 'ref-fresh', 'ref-stale']);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'ack-enc' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_PROBE_STALE_OR_MISSING)).toBe(true);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'ack-enc' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_PROBE_INVENTORY_OR_BASKING_CONFLICT)).toBe(true);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'timedout-empty' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_PI_UNREACHABLE)).toBe(true);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'timedout-stale' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_PROBE_STALE_OR_MISSING)).toBe(true);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'timedout-unusable' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_PI_UNREACHABLE)).toBe(true);
+    expect(out.rawSubsystems.sensors_pi.symptoms.some(s => s.terrarium_id === 'ref-stale' && s.symptom_code === SYMPTOM_CODES.SYM_SEN_TIMESTAMP_INVALID)).toBe(true);
+    expect(out.rawSubsystems.backup_diagnostics.facts[0].value.schedule_error_code).toBe('BACKUP_DELIVERY_DISK_FULL');
+
+    // Async tail read handles short-read / unreadable files and interrupts cleanly on abort
+    let releaseSlowRead;
+    let markClosed;
+    const closedAfterAbort = new Promise(resolve => { markClosed = resolve; });
+    const fakeFs = {
+      constants: fs.constants,
+      accessSync: () => { throw new Error('no'); },
+      existsSync: () => false,
+      promises: {
+        readdir: async () => ['2026-12-14-sensors.jsonl', '2026-12-13-sensors.jsonl', '2026-12-12-sensors.jsonl'],
+        open: async filePath => {
+          if (filePath.includes('2026-12-14')) throw new Error('EACCES');
+          if (filePath.includes('2026-12-13')) {
+            return {
+              stat: async () => ({ size: 10 }),
+              read: async () => ({ bytesRead: 0 }),
+              close: async () => { throw new Error('close-err'); }
+            };
+          }
+          return {
+            stat: async () => ({ size: 100 }),
+            read: () => new Promise(resolve => { releaseSlowRead = () => resolve({ bytesRead: 0 }); }),
+            close: async () => { markClosed(true); }
+          };
+        }
+      }
+    };
+    const abortTailReader = createTroubleshooterContextReader({
+      fs: fakeFs, path, notesDir: root, publicDir: root, timelapseDir: root,
+      piApiConfigured: () => false,
+      registry: {
+        loadRegistry: () => ({ terrariums: [{ id: 'slow-tail', name: 'Slow Tail', has_sensors: true, has_camera: false }] }),
+        getRegistryTerrariums: r => r.terrariums,
+        isReferenceZone: () => false,
+        getTerrariumPaths: () => ({ sensorsDir: '/virtual-sensors' })
+      },
+      perCollectorTimeoutMs: 25,
+      totalDeadlineMs: 120
+    });
+    const tailTimedOut = await abortTailReader({ requested: { subsystem: 'sensors_pi', terrarium_id: null, trigger_code: null }, role: 'owner' });
+    expect(tailTimedOut.rawSubsystems.sensors_pi.status).toBe('timed_out');
+    releaseSlowRead();
+    expect(await closedAfterAbort).toBe(true);
+
+    // Real Fleet Review cancellation stops scan on timeout and avoids extra fallback after total abort
+    const { createFleetReviewService } = require('../lib/services/fleet-review');
+    const fleetSignals = [];
+    const fleetService = createFleetReviewService({
+      fs, path, crypto: require('crypto'), notesDir: root,
+      listTerrariums: () => [{ id: 'c1', name: 'C1', has_sensors: true, has_camera: false }],
+      readBaseline: () => ({}),
+      readConfig: () => ({}),
+      readSensors: (_t, opts) => {
+        fleetSignals.push(opts?.signal);
+        return new Promise(resolve => { opts?.signal?.addEventListener('abort', () => resolve(null), { once: true }); });
+      },
+      readSensorHistory: (_t, _w, { signal }) => new Promise(resolve => { signal.addEventListener('abort', () => resolve(null), { once: true }); }),
+      readCameras: async () => ({})
+    });
+    const fallbackSpy = jest.fn(async () => ({ status: 'available' }));
+    const cancelFleetReader = createTroubleshooterContextReader({
+      fs, path, notesDir: root, publicDir: root, timelapseDir: root,
+      piApiConfigured: () => true,
+      registry: {
+        loadRegistry: () => ({ terrariums: [{ id: 'c1', name: 'C1', has_sensors: true, has_camera: false }] }),
+        getRegistryTerrariums: r => r.terrariums,
+        isReferenceZone: () => false,
+        getTerrariumPaths: () => ({ sensorsDir: path.join(root, 'missing') })
+      },
+      getFleetReviewService: () => fleetService,
+      sensorsService: { fetchLatest: fallbackSpy },
+      perCollectorTimeoutMs: 30,
+      totalDeadlineMs: 30
+    });
+    const cancelledFleetOut = await cancelFleetReader({ requested: { subsystem: 'sensors_pi', terrarium_id: null, trigger_code: null }, role: 'owner' });
+    expect(cancelledFleetOut.rawSubsystems.sensors_pi.status).toBe('timed_out');
+    expect(fleetSignals).toHaveLength(1);
+    expect(fleetSignals[0].aborted).toBe(true);
+    expect(fallbackSpy).not.toHaveBeenCalled();
   });
 });

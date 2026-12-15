@@ -378,3 +378,93 @@ test('adapter accepts an exact live default before lifecycle journaling', async 
   })).resolves.toEqual({ prepared: true });
   expect(prepare).toHaveBeenCalled();
 });
+
+test('typed restore reclaims dead-owner baseline mutation locks and fails closed on live or unverifiable owners', async () => {
+  const { processStartTicks } = require('../lib/fs-mutation-lock');
+  const f = fixture();
+  const lockDir = `${f.paths('alpha').baselineJsonFile}.mutation-lock`;
+  const binding = {
+    jobId: '11111111-1111-4111-8111-111111111111',
+    archiveSha256: 'a'.repeat(64),
+    mode: 'additive',
+    lockToken: 'b'.repeat(48),
+    planSha256: 'c'.repeat(64)
+  };
+  const plantOwner = owner => {
+    fs.rmSync(lockDir, { recursive: true, force: true });
+    fs.mkdirSync(lockDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(lockDir, 'owner.json'), JSON.stringify({
+      token: 'dead-token-1234',
+      createdAt: new Date().toISOString(),
+      leaseUntil: new Date(Date.now() + 600000).toISOString(),
+      ...owner
+    }), { mode: 0o600 });
+  };
+
+  // Live current-process owner must fail closed with LIFECYCLE_LOCK_BUSY
+  const liveTicks = processStartTicks(process.pid, fs);
+  plantOwner({ pid: process.pid, start_ticks: liveTicks });
+  const liveAdapter = make(f);
+  await expect(liveAdapter.withOrderedRestoreApplyLocks({
+    terrariumIds: ['alpha'],
+    registryRestoreBinding: binding
+  }, () => 'ok', async () => {})).rejects.toMatchObject({ code: 'LIFECYCLE_LOCK_BUSY' });
+
+  // Dead owner via mismatched start_ticks (PID reuse) is reclaimed cleanly
+  plantOwner({ pid: process.pid, start_ticks: `${liveTicks}9` });
+  await expect(liveAdapter.withOrderedRestoreApplyLocks({
+    terrariumIds: ['alpha'],
+    registryRestoreBinding: binding
+  }, () => 'reclaimed-ticks', async () => {})).resolves.toBe('reclaimed-ticks');
+  expect(fs.existsSync(lockDir)).toBe(false);
+
+  // Dead owner via ENOENT on /proc/<pid>/stat + ESRCH on process.kill(pid, 0) is reclaimed cleanly
+  const killSpy = jest.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+  });
+  try {
+    plantOwner({ pid: 99999999, start_ticks: '12345' });
+    await expect(liveAdapter.withOrderedRestoreApplyLocks({
+      terrariumIds: ['alpha'],
+      registryRestoreBinding: binding
+    }, () => 'reclaimed-dead-pid', async () => {})).resolves.toBe('reclaimed-dead-pid');
+  } finally {
+    killSpy.mockRestore();
+  }
+
+  // Fail-closed cases: invalid owner fields, malformed /proc stat, EACCES on /proc, missing /proc/self/stat, non-ESRCH kill, and live kill
+  const cases = [
+    { owner: { pid: 0, start_ticks: '123' }, readProc: () => '' },
+    { owner: { pid: 4242, start_ticks: 'not-num' }, readProc: () => '' },
+    { owner: { pid: 4242, start_ticks: '123' }, readProc: () => '4242 no-paren-stat' },
+    { owner: { pid: 4242, start_ticks: '123' }, readProc: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } },
+    { owner: { pid: 4242, start_ticks: '123' }, readProc: p => { throw Object.assign(new Error(p), { code: 'ENOENT' }); } },
+    { owner: { pid: 4242, start_ticks: '123' }, readProc: p => (p === '/proc/self/stat' ? '1 (node) S ' + '0 '.repeat(25) : (() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); })()), killErr: Object.assign(new Error('perm'), { code: 'EPERM' }) },
+    { owner: { pid: 4242, start_ticks: '123' }, readProc: p => (p === '/proc/self/stat' ? '1 (node) S ' + '0 '.repeat(25) : (() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); })()), killOk: true }
+  ];
+  for (const item of cases) {
+    plantOwner(item.owner);
+    const wrappedFs = Object.create(fs, {
+      readFileSync: {
+        value(target, ...rest) {
+          if (typeof target === 'string' && target.startsWith('/proc/')) return item.readProc(target);
+          return fs.readFileSync(target, ...rest);
+        }
+      }
+    });
+    const spy = jest.spyOn(process, 'kill').mockImplementation(() => {
+      if (item.killErr) throw item.killErr;
+      return true;
+    });
+    try {
+      const guardAdapter = make(f, { fs: wrappedFs });
+      await expect(guardAdapter.withOrderedRestoreApplyLocks({
+        terrariumIds: ['alpha'],
+        registryRestoreBinding: binding
+      }, () => 'nope', async () => {})).rejects.toMatchObject({ code: 'LIFECYCLE_LOCK_BUSY' });
+    } finally {
+      spy.mockRestore();
+    }
+  }
+  fs.rmSync(lockDir, { recursive: true, force: true });
+});

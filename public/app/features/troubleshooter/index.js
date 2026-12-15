@@ -449,12 +449,17 @@ async function inspectFact(model, factId) {
   const ai = model.ai;
   if (!ai.result || !factId) return;
   if (ai.activeEvidenceId === factId) {
+    ai.evidenceController?.abort();
+    ai.evidenceSerial += 1;
     ai.activeEvidenceId = '';
     renderAiSection(model);
     return;
   }
   ai.activeEvidenceId = factId;
-  if (ai.evidenceCache.has(factId)) {
+  const cached = ai.evidenceCache.get(factId);
+  if (cached && !cached.loading) {
+    ai.evidenceController?.abort();
+    ai.evidenceSerial += 1;
     renderAiSection(model);
     getEl(model.doc, 'troubleshooter-ai-inspector-heading')?.focus?.({ preventScroll: true });
     return;
@@ -467,7 +472,8 @@ async function inspectFact(model, factId) {
     return;
   }
   if (!experimentalFeatureEnabled(model.ctx, 'keeper_ai')) return;
-  ai.evidenceCache.set(factId, { loading: true });
+  const loadingEntry = { loading: true };
+  ai.evidenceCache.set(factId, loadingEntry);
   renderAiSection(model);
 
   ai.evidenceController?.abort();
@@ -483,6 +489,7 @@ async function inspectFact(model, factId) {
     if (model.disposed || serial !== ai.evidenceSerial || err?.name === 'AbortError') return;
     ai.evidenceCache.set(factId, { error: keeperError(err) });
   } finally {
+    if (ai.evidenceCache.get(factId) === loadingEntry) ai.evidenceCache.delete(factId);
     if (ai.evidenceController === controller) ai.evidenceController = null;
     if (!model.disposed && serial === ai.evidenceSerial) {
       renderAiSection(model);
@@ -530,6 +537,8 @@ export function bindTroubleshooter(ctx, ports = {}, { signal } = {}) {
     }
     if (aiAction === 'dismiss-evidence') {
       const prev = model.ai.activeEvidenceId;
+      model.ai.evidenceController?.abort();
+      model.ai.evidenceSerial += 1;
       model.ai.activeEvidenceId = '';
       renderAiSection(model);
       const chip = [...(doc.querySelectorAll('[data-troubleshooter-evidence]') || [])].find(el => el.dataset.troubleshooterEvidence === prev);

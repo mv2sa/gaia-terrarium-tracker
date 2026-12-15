@@ -492,7 +492,7 @@ function createTroubleshooterPorts() {
       const dest = settingsMap[target];
       if (!dest) return false;
       switchTab('tab-settings');
-      activateSettingsSubPage(dest.page, { ...(dest.sectionId ? { sectionId: dest.sectionId } : {}), focusPanel: true, syncUrl: true });
+      activateSettingsSubPage(dest.page, { sectionId: dest.sectionId, focusPanel: true, syncUrl: true });
       return true;
     }
   };
