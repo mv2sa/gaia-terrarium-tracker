@@ -24,6 +24,7 @@ const RELEASE_RESERVATION_V2_WITNESS_KEYS = Object.freeze([
   ...WITNESS_KEYS.slice(0, -2), 'version', 'acceptanceClass', 'evidenceId', ...WITNESS_KEYS.slice(-2)
 ]);
 const RECOVERY_DESCRIPTOR_KEYS = Object.freeze([...PROJECT_CLOSEOUT_V2_DESCRIPTOR_KEYS, 'recoveryWindow']);
+const MAX_CLOSEOUT_RECOVERY_WINDOW_MS = 3600000;
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const SHA = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -104,7 +105,7 @@ function validateDescriptor(value) {
   if (recovery && (!exactKeys(value.recoveryWindow, ['issuedAt', 'expiresAt']) ||
       !Number.isSafeInteger(value.recoveryWindow.issuedAt) || value.recoveryWindow.issuedAt < 0 ||
       !Number.isSafeInteger(value.recoveryWindow.expiresAt) || value.recoveryWindow.expiresAt <= value.recoveryWindow.issuedAt ||
-      value.recoveryWindow.expiresAt - value.recoveryWindow.issuedAt > 900000 ||
+      value.recoveryWindow.expiresAt - value.recoveryWindow.issuedAt > MAX_CLOSEOUT_RECOVERY_WINDOW_MS ||
       value.expectedRemoteOid !== '0'.repeat(value.head.length))) refuse('Invalid closeout recovery hook authority.', 'push');
   return value;
 }

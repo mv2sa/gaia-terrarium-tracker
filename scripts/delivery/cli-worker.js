@@ -33,14 +33,36 @@ function validRecoveryFile(value, limit, uid) {
     /^(?:0|[1-9][0-9]{0,31})$/.test(value.ctimeNs) && /^[a-f0-9]{64}$/.test(value.sha256);
 }
 function validRecoveryOptions(options) {
-  const allowed = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput', 'reviewAssertions'];
-  const expected = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput',
-    ...(Object.hasOwn(options, 'reviewAssertions') ? ['reviewAssertions'] : [])].sort().join(',');
-  return Object.keys(options).every(key => allowed.includes(key)) && Object.keys(options).sort().join(',') === expected &&
-    options.cwd === process.cwd() && options.planPath === options.planInput?.path &&
-    options.approvalPath === options.approvalInput?.path &&
-    validRecoveryFile(options.planInput, 262144, process.getuid()) &&
-    validRecoveryFile(options.approvalInput, 16384, process.getuid());
+  if (!options || typeof options !== 'object' || Array.isArray(options) || options.cwd !== process.cwd()) return false;
+  const keys = Object.keys(options);
+  const uid = process.getuid();
+  const hasReviewAssertions = Object.hasOwn(options, 'reviewAssertions');
+  if (Object.hasOwn(options, 'planPath') || Object.hasOwn(options, 'planInput')) {
+    const hasApproval = Object.hasOwn(options, 'approvalPath') || Object.hasOwn(options, 'approvalInput');
+    const expected = ['cwd', 'planPath', 'planInput',
+      ...(hasApproval ? ['approvalPath', 'approvalInput'] : []),
+      ...(hasReviewAssertions ? ['reviewAssertions'] : [])].sort().join(',');
+    return keys.sort().join(',') === expected &&
+      options.planPath === options.planInput?.path &&
+      validRecoveryFile(options.planInput, 262144, uid) &&
+      (!hasApproval || (options.approvalPath === options.approvalInput?.path &&
+        validRecoveryFile(options.approvalInput, 16384, uid)));
+  }
+  const hasOperationId = Object.hasOwn(options, 'operationId');
+  const hasLocalReview = Object.hasOwn(options, 'localReviewPath') || Object.hasOwn(options, 'localReviewInput');
+  const hasAdminEvidence = Object.hasOwn(options, 'adminEvidence');
+  const expected = ['cwd', 'pinPath', 'pinInput',
+    ...(hasOperationId ? ['operationId'] : []),
+    ...(hasLocalReview ? ['localReviewPath', 'localReviewInput'] : []),
+    ...(hasAdminEvidence ? ['adminEvidence'] : []),
+    ...(hasReviewAssertions ? ['reviewAssertions'] : [])].sort().join(',');
+  return keys.sort().join(',') === expected &&
+    options.pinPath === options.pinInput?.path &&
+    validRecoveryFile(options.pinInput, 65536, uid) &&
+    (!hasOperationId || (typeof options.operationId === 'string' && /^[a-f0-9]{32}$/.test(options.operationId))) &&
+    (!hasLocalReview || (options.localReviewPath === options.localReviewInput?.path &&
+      validRecoveryFile(options.localReviewInput, 65536, uid))) &&
+    (!hasAdminEvidence || (typeof options.adminEvidence === 'string' && /^[a-f0-9]{64}$/.test(options.adminEvidence)));
 }
 
 function closeoutFailureDiagnostic(value) {
@@ -235,7 +257,8 @@ function installWorker(channel = process, dependencies = {}) {
           message.options.acceptanceClass === require('./admin-change-policy').PROJECT_CLOSEOUT_V2_CLASS;
         const failureDiagnostic = closeoutV2
           ? closeoutFailureDiagnostic(error) : null;
-        if (message.action === 'source' && message.method === 'recoverPush') {
+        if (message.action === 'source' && (message.method === 'recoverPush' ||
+            (message.method === 'push' && error?.recovery))) {
           const failure = require('./source-errors').failure(error);
           finish({ ...failure, ...(error?.recovery ? { recovery: error.recovery } : {}) });
           return;

@@ -55,7 +55,7 @@ async function fixture() {
 async function planned(value) {
   const result = await value.plan();
   expect(result).toMatchObject({ exitCode: 0, result: { ok: true, authority: false,
-    approvalRequired: true, journalReadOnly: true } });
+    approvalRequired: false, expiresAt: null, journalReadOnly: true } });
   const bytes = fs.readFileSync(value.planPath);
   const policy = require(path.join(value.checkout, 'scripts/delivery/source-push-recovery-policy'));
   const plan = policy.parsePlan(bytes);
@@ -411,6 +411,70 @@ describe('public CLI and native source-push recovery composition', () => {
     expect(replay.exitCode).not.toBe(0);
     expect(value.attempts()).toHaveLength(attempted ? 1 : 0);
     expect(Boolean(value.executedPush())).toBe(effected);
+    expect(value.predecessorEvidenceUnchanged()).toBe(true);
+    expect(value.oldRefsUnchanged()).toBe(true);
+  });
+
+  test('direct autonomous source recover-push --pin executes without a plan or owner approval file', async () => {
+    const value = await fixture();
+    const result = await value.recoverAutonomous();
+    expect(result).toMatchObject({
+      exitCode: 0,
+      result: {
+        ok: true, outcome: 'verified', lockState: 'released', cleanupUncertain: false,
+        recovery: {
+          mode: 'autonomous', predecessorId: value.predecessorId,
+          approvalConsumed: true, recoveryState: 'verified-released', lockState: 'released', cleanupUncertain: false
+        }
+      }
+    });
+    expect(value.attempts()).toHaveLength(1);
+    expect(value.destination()).toBe(value.pin.head);
+    expect(value.predecessorEvidenceUnchanged()).toBe(true);
+    expect(value.oldRefsUnchanged()).toBe(true);
+    const intentDir = path.join(value.predecessor.journal.registry.path, 'push-recovery-v1', result.result.recovery.intentId);
+    expect(fs.readdirSync(intentDir).sort()).toEqual(['claim.json', 'handoff.json', 'plan.json']);
+    const history = value.history(result.result.recovery.intentId);
+    expect(history.approval).toBeNull();
+    expect(history.claim).toMatchObject({ version: 2, mode: 'autonomous' });
+    expect(history.plan.expiresAt).toBeNull();
+    expect(history.plan.successor.review).toBeNull();
+    expect(history.successor.outcome).toBe('verified');
+    expect(history.reservation).toBeNull();
+  });
+
+  test('seamless source push --pin autonomously recovers from a verified terminated ambiguous push', async () => {
+    const value = await fixture();
+    const result = await value.pushSeamless();
+    expect(result).toMatchObject({
+      exitCode: 0,
+      result: {
+        ok: true, pushed: true, upToDate: false, mutated: true,
+        outcome: 'verified', lockState: 'released',
+        recovery: {
+          mode: 'autonomous', predecessorId: value.predecessorId,
+          approvalConsumed: true, recoveryState: 'verified-released', lockState: 'released'
+        }
+      }
+    });
+    expect(value.attempts()).toHaveLength(1);
+    expect(value.destination()).toBe(value.pin.head);
+    expect(value.predecessorEvidenceUnchanged()).toBe(true);
+    expect(value.oldRefsUnchanged()).toBe(true);
+    const history = value.history(result.result.recovery.intentId);
+    expect(history.approval).toBeNull();
+    expect(history.claim).toMatchObject({ version: 2, mode: 'autonomous' });
+    expect(history.reservation).toBeNull();
+  });
+
+  test('autonomous source recover-push refuses a divergent remote destination commit before claim or transfer', async () => {
+    const value = await fixture();
+    value.addDestinationCanary(value.oldPin.head);
+    const result = await value.recoverAutonomous();
+    expect(result.exitCode).not.toBe(0);
+    expect(value.attempts()).toEqual([]);
+    expect(value.destination()).toBe(value.oldPin.head);
+    expect(fs.existsSync(path.join(value.predecessor.journal.registry.path, 'push-recovery-v1'))).toBe(false);
     expect(value.predecessorEvidenceUnchanged()).toBe(true);
     expect(value.oldRefsUnchanged()).toBe(true);
   });

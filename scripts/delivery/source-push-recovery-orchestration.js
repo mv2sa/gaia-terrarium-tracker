@@ -12,7 +12,6 @@ const { EVIDENCE_ID, PROJECT_CLOSEOUT_V2_CLASS } = require('./source-acceptance'
 
 const ID = /^[a-f0-9]{32}$/;
 const PHASES = new Set(['before-guard', 'under-guard', 'before-intent']);
-const PLAN_TTL_MS = 900000;
 const MIN_PHASE_MS = 10000;
 
 function closeoutTimeRefusal(reason) {
@@ -31,8 +30,9 @@ function monotonicWallClock(now) {
   };
 }
 
-function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, remote, cancelled, capture,
-  acceptance, closeoutEvidence, pinState, now, fail, getSignal, deps = {}, pushLifecycle, verifyRepositoryHook }) {
+function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, gitWithoutLazyFetch, networkGit, remote,
+  cancelled, capture, acceptance, closeoutEvidence, pinState, now, fail, getSignal, deps = {}, pushLifecycle,
+  verifyRepositoryHook }) {
   const same = (left, right) => {
     try { return canonicalBytes(left).equals(canonicalBytes(right)); } catch (_) { return false; }
   };
@@ -139,7 +139,41 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
     try { git(['merge-base', '--is-ancestor', pin.head, pin.baseOid]); return false; }
     catch (error) { if (error?.status === 1) return true; fail('base'); }
   }
+  function exactRemoteOid(output, destination, oidLength) {
+    if (output === '') return '0'.repeat(oidLength);
+    const separator = output.indexOf('\t');
+    if (separator <= 0 || output.indexOf('\t', separator + 1) !== -1 ||
+        output.includes('\n') || output.includes('\r')) fail('remote');
+    const observed = output.slice(0, separator);
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(observed) || observed.length !== oidLength ||
+        /^0+$/.test(observed) || output.slice(separator + 1) !== destination) fail('remote');
+    return observed;
+  }
+  function assertPushAncestry(observedOld, pinnedHead) {
+    const runLocalGit = gitWithoutLazyFetch || git;
+    let objectType;
+    try { objectType = runLocalGit(['cat-file', '-t', observedOld]); }
+    catch (_) { fail('head'); }
+    if (objectType !== 'commit') fail('head');
+    try { runLocalGit(['merge-base', '--is-ancestor', observedOld, pinnedHead]); }
+    catch (error) { fail(error?.status === 1 ? 'head' : 'local-state'); }
+  }
+  function assertSafeRemoteOid(observedOid, pin, typed, conflictCategory = 'push') {
+    const zero = '0'.repeat(pin.head.length);
+    if (observedOid === pin.head) fail(conflictCategory);
+    if (typed && observedOid !== zero) fail(conflictCategory);
+    if (observedOid !== zero) assertPushAncestry(observedOid, pin.head);
+  }
   async function currentRemoteRef(pin, branch, fence = () => {}) {
+    if (typeof networkGit === 'function') {
+      const destination = `refs/heads/${branch}`;
+      let output;
+      try { output = await networkGit(['ls-remote', '--refs', 'origin', destination]); }
+      catch (_) { fail('remote'); }
+      fence();
+      if (typeof output !== 'string') fail('remote');
+      return exactRemoteOid(output, destination, pin.head.length);
+    }
     let response;
     try { response = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(branch)}` }); }
     catch (error) {
@@ -202,7 +236,6 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
     } else if (expected && !same(result, expected)) fail('local-state');
     return result;
   }
-
   function readPredecessor(operationId, typed) {
     try { return checkPredecessor(operationId); }
     catch (error) {
@@ -210,60 +243,105 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
       throw error;
     }
   }
+  function resolveOperationId(pin, explicitOperationId, paths) {
+    if (explicitOperationId !== undefined) {
+      if (!ID.test(explicitOperationId || '')) fail('argument');
+      return explicitOperationId;
+    }
+    if (typeof paths.journal?.inspectScopeCurrentPush !== 'function') fail('local-state');
+    let current;
+    try { current = paths.journal.inspectScopeCurrentPush(pin); }
+    catch (_) { fail('local-state'); }
+    if (!current || !ID.test(current.operation?.operationId || '')) fail('local-state');
+    return current.operation.operationId;
+  }
+  function findRecoverablePushOperationId(pin, adminEvidence) {
+    if (deps.stateDir) return null;
+    let common;
+    try { common = path.resolve(git(['rev-parse', '--path-format=absolute', '--git-common-dir'])); }
+    catch (_) { return null; }
+    const scopeId = crypto.createHash('sha256').update(JSON.stringify([pin.repo.toLowerCase(), pin.base])).digest('hex');
+    try { disk.lstatSync(path.join(common, 'delivery-source-v1', `${scopeId}.lock`)); }
+    catch (_) { return null; }
+    let paths;
+    try { paths = storage(); }
+    catch (_) { return null; }
+    if (typeof paths.journal?.inspectScopeCurrentPush !== 'function') return null;
+    let predecessor;
+    try { predecessor = paths.journal.inspectScopeCurrentPush(pin); }
+    catch (_) { return null; }
+    if (!predecessor || predecessor.operation.pin.repo.toLowerCase() !== pin.repo.toLowerCase() ||
+        predecessor.operation.pin.base !== pin.base || predecessor.operation.pin.branch === pin.branch) return null;
+    if (adminEvidence !== undefined) {
+      try { policy.assertCloseoutAcceptance(predecessor.operation.acceptanceIdentity); }
+      catch (_) { return null; }
+    }
+    return predecessor.operation.operationId;
+  }
+  function readPinAndReviewInputs(store, { pin, pinPath, pinInput, localReviewPath, localReviewInput }) {
+    const inputs = require('./cli-inputs');
+    let pinBound = null, resolvedPin;
+    if (pinPath) {
+      pinBound = store.readPrivateRecoveryInput(pinPath, 'review');
+      assertBound(store, pinBound, 'review', pinInput);
+      try { resolvedPin = inputs.pin(pinBound.value); } catch (_) { fail('argument'); }
+    } else if (pin) {
+      try { resolvedPin = inputs.pin(pin); } catch (_) { fail('argument'); }
+    } else fail('argument');
+    let descriptorBound = null, descriptor = null;
+    if (localReviewPath || localReviewInput) {
+      if (!localReviewPath || !localReviewInput) fail('argument');
+      descriptorBound = store.readPrivateRecoveryInput(localReviewPath, 'review');
+      assertBound(store, descriptorBound, 'review', localReviewInput);
+      try { descriptor = inputs.localReview(descriptorBound.value); } catch (_) { fail('argument'); }
+    }
+    return { pin: resolvedPin, pinBound, descriptor, descriptorBound };
+  }
 
-  async function recoveryPlan({ operationId, pinPath, pinInput, localReviewPath, localReviewInput, output, adminEvidence } = {}) {
-    assertRoot(); cancelled();
+  async function assemblePlan({ operationId, pin, pinBound, pinInput, descriptor, descriptorBound, localReviewInput,
+    adminEvidence, selectionMode, paths, clock }) {
     const typed = adminEvidence !== undefined;
-    if (!ID.test(operationId || '') || !pinPath || !localReviewPath || !output || deps.stateDir ||
-        typed && (typeof adminEvidence !== 'string' || !EVIDENCE_ID.test(adminEvidence))) fail('argument');
-    const clock = typed ? monotonicWallClock(now) : now;
-    const selection = typed ? { mode: 'plan', evidenceId: adminEvidence, clock } : undefined;
+    if (typed && (typeof adminEvidence !== 'string' || !EVIDENCE_ID.test(adminEvidence))) fail('argument');
+    const selection = typed ? { mode: selectionMode, evidenceId: adminEvidence, clock } : undefined;
     if (typed) requireLocalObjects();
-    const paths = storage();
-    const initialNative = readPredecessor(operationId, typed);
-    const predecessor = paths.journal.inspectCurrentPush(operationId);
+    const resolvedOperationId = resolveOperationId(pin, operationId, paths);
+    const initialNative = readPredecessor(resolvedOperationId, typed);
+    const predecessor = paths.journal.inspectCurrentPush(resolvedOperationId);
     if (!same(predecessor, initialNative.predecessor) || predecessor.journal.common.path !== paths.common ||
         predecessor.journal.store.path !== paths.storeDir) fail('local-state');
     if (typed) {
       try { policy.assertCloseoutAcceptance(predecessor.operation.acceptanceIdentity); }
       catch (_) { fail('receipt'); }
     }
-    const store = paths.recoveryStore;
-    const pinBound = store.readPrivateRecoveryInput(pinPath, 'review');
-    assertBound(store, pinBound, 'review', pinInput);
-    const descriptorBound = store.readPrivateRecoveryInput(localReviewPath, 'review');
-    assertBound(store, descriptorBound, 'review', localReviewInput);
-    let pin, descriptor;
-    try {
-      const inputs = require('./cli-inputs');
-      pin = inputs.pin(pinBound.value);
-      descriptor = inputs.localReview(descriptorBound.value);
-    } catch (_) { fail('argument'); }
     if (pin.base !== 'master' || pin.branch === pin.base || pin.repo.toLowerCase() !== predecessor.operation.pin.repo.toLowerCase() ||
         pin.base !== predecessor.operation.pin.base || pin.branch === predecessor.operation.pin.branch) fail('argument');
+    const store = paths.recoveryStore;
     const preparationStarted = typed ? clock() : null;
     const { candidate, accepted } = currentCandidate(pin, undefined, selection);
-    const boundArtifact = store.readPrivateRecoveryInput(descriptor.artifactPath, 'review');
-    if (boundArtifact.file.sha256 !== descriptor.artifactSha256) fail('review');
+    let boundArtifact = null;
+    if (descriptor) {
+      boundArtifact = store.readPrivateRecoveryInput(descriptor.artifactPath, 'review');
+      if (boundArtifact.file.sha256 !== descriptor.artifactSha256) fail('review');
+    }
     const checkLocal = currentOperator => {
       assertRoot(); cancelled();
-      assertBound(store, pinBound, 'review', pinInput);
-      assertBound(store, descriptorBound, 'review', localReviewInput);
-      assertBound(store, boundArtifact, 'review', boundArtifact.file);
+      if (pinBound) assertBound(store, pinBound, 'review', pinInput);
+      if (descriptorBound) assertBound(store, descriptorBound, 'review', localReviewInput);
+      if (boundArtifact) assertBound(store, boundArtifact, 'review', boundArtifact.file);
       if (typed) {
         assertLocalPin(pin);
         if (git(['rev-parse', '--verify', 'origin/master^{commit}']) !== pin.baseOid) fail('base');
       } else currentCandidate(pin, accepted);
-      if (currentOperator) validateReview(pin, accepted, boundArtifact, descriptor, currentOperator);
-      if (!same(readPredecessor(operationId, typed), initialNative)) fail('local-state');
+      if (descriptor && currentOperator) validateReview(pin, accepted, boundArtifact, descriptor, currentOperator);
+      if (!same(readPredecessor(resolvedOperationId, typed), initialNative)) fail('local-state');
     };
     const operatorIdentity = await ownerIdentity(pin, checkLocal);
-    validateReview(pin, accepted, boundArtifact, descriptor, operatorIdentity);
+    if (descriptor) validateReview(pin, accepted, boundArtifact, descriptor, operatorIdentity);
     const remoteBase = await pinState(pin);
     checkLocal(operatorIdentity);
     if (!same(pin, remoteBase)) fail('base');
     const expectedRemoteOid = await currentRemoteRef(pin, pin.branch, () => checkLocal(operatorIdentity));
-    if (expectedRemoteOid === pin.head || typed && expectedRemoteOid !== '0'.repeat(pin.head.length)) fail('push');
+    assertSafeRemoteOid(expectedRemoteOid, pin, typed, 'push');
     const finalBase = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
     checkLocal(operatorIdentity);
     if (finalBase?.object?.sha !== pin.baseOid) fail('base');
@@ -271,19 +349,20 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
     if (finalOwner !== operatorIdentity) fail('review');
     const finalRemoteOid = await currentRemoteRef(pin, pin.branch, () => checkLocal(operatorIdentity));
     if (finalRemoteOid !== expectedRemoteOid) fail('concurrent');
+    assertSafeRemoteOid(finalRemoteOid, pin, typed, 'push');
     if (typed) {
       const finalDefault = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
       if (finalDefault?.object?.sha !== pin.baseOid) fail('base');
     }
-    const finalNative = readPredecessor(operationId, typed);
+    const finalNative = readPredecessor(resolvedOperationId, typed);
     if (!same(finalNative.predecessor.predecessor, initialNative.predecessor.predecessor) ||
         !same(finalNative.predecessor.journal, initialNative.predecessor.journal) ||
         !same(finalNative.proof, initialNative.proof)) fail('local-state');
     checkLocal(operatorIdentity);
     const finalState = currentCandidate(pin, accepted, selection);
-    if (typed) checkLocal(finalOwner);
+    if (typed) checkLocal(operatorIdentity);
     if (!sameCandidate(finalState.candidate, candidate)) fail('receipt');
-    const review = validateReview(pin, accepted, boundArtifact, descriptor, finalOwner);
+    const review = descriptor ? validateReview(pin, accepted, boundArtifact, descriptor, operatorIdentity) : null;
     const implementationInput = { head: finalState.candidate.head, tree: finalState.candidate.candidateTree,
       sourceDigest: finalState.candidate.sourceDigest, policyDigest: finalState.candidate.policyDigest };
     const implementation = { checkout: store.directoryMetadata(cwd),
@@ -291,8 +370,9 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
       sha256: domainHash('source-push-recovery-implementation-v1', implementationInput) };
     const createdAt = clock();
     if (!Number.isSafeInteger(createdAt) || createdAt < 0) fail('local-state');
-    const expiresAt = typed ? Math.min(createdAt + PLAN_TTL_MS, finalState.expiresAt) : createdAt + PLAN_TTL_MS;
-    if (typed && (createdAt < preparationStarted || expiresAt - createdAt <= 7 * MIN_PHASE_MS)) {
+    const expiresAt = typed ? finalState.expiresAt : null;
+    if (typed && (createdAt < preparationStarted || !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= createdAt || expiresAt - createdAt <= 7 * MIN_PHASE_MS)) {
       closeoutTimeRefusal('insufficient-evidence-window');
     }
     const fields = { version: typed ? 2 : 1, kind: 'source-push-recovery-plan',
@@ -304,43 +384,65 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
         expectedRemoteOid, acceptance: accepted, review }, implementation,
       bootstrap: { unmerged: bootstrapState(pin), publicationHead: pin.head }, releasePolicy: 'verified-successor-only' };
     const plan = policy.parsePlan(canonicalBytes({ ...fields, planId: domainHash(`source-push-recovery-plan-v${fields.version}`, fields) }));
-    const outputBytes = canonicalBytes(plan);
-    const toolRoot = validatedToolRoot(finalState.candidate, store);
-    writePlan(output, outputBytes, [cwd, paths.common, paths.registry, paths.storeDir,
-      path.join(paths.common, 'delivery-supervision-v1'), toolRoot,
-      candidate.execution?.node ? path.dirname(candidate.execution.node) : undefined]);
-    return { ok: true, planId: plan.planId, intentId: plan.intentId, expiresAt: plan.expiresAt,
-      authority: false, approvalRequired: true, journalReadOnly: true };
+    return { plan, planBytes: canonicalBytes(plan), candidate: finalState.candidate, boundArtifact };
   }
 
-  async function recoverPush({ planPath, planInput, approvalPath, approvalInput } = {}) {
-    let safeRecovery = { intentId: null, planId: null, predecessorId: null, successorId: null,
-      approvalConsumed: false, recoveryState: 'not-started', lockState: 'unverified', cleanupUncertain: false };
-    try {
+  async function recoveryPlan({ operationId, pinPath, pinInput, localReviewPath, localReviewInput, output, adminEvidence } = {}) {
     assertRoot(); cancelled();
-    if (!planPath || !approvalPath || deps.stateDir) fail('argument');
-    const paths = storage(), store = paths.recoveryStore;
-    const boundPlan = store.readPrivateRecoveryInput(planPath, 'plan');
-    const boundApproval = store.readPrivateRecoveryInput(approvalPath, 'approval');
-    assertBound(store, boundPlan, 'plan', planInput);
-    assertBound(store, boundApproval, 'approval', approvalInput);
-    const plan = policy.parsePlan(boundPlan.bytes), approval = policy.parseApproval(boundApproval.bytes);
-    const typed = policy.isCloseoutRecoveryPlan(plan);
+    const typed = adminEvidence !== undefined;
+    if (!ID.test(operationId || '') || !pinPath || !output || deps.stateDir ||
+        typed && (typeof adminEvidence !== 'string' || !EVIDENCE_ID.test(adminEvidence))) fail('argument');
     const clock = typed ? monotonicWallClock(now) : now;
+    const paths = storage(), store = paths.recoveryStore;
+    const { pin, pinBound, descriptor, descriptorBound } = readPinAndReviewInputs(store,
+      { pinPath, pinInput, localReviewPath, localReviewInput });
+    const assembled = await assemblePlan({ operationId, pin, pinBound, pinInput, descriptor, descriptorBound,
+      localReviewInput, adminEvidence, selectionMode: 'plan', paths, clock });
+    const toolRoot = validatedToolRoot(assembled.candidate, store);
+    writePlan(output, assembled.planBytes, [cwd, paths.common, paths.registry, paths.storeDir,
+      path.join(paths.common, 'delivery-supervision-v1'), toolRoot,
+      assembled.candidate.execution?.node ? path.dirname(assembled.candidate.execution.node) : undefined]);
+    return { ok: true, planId: assembled.plan.planId, intentId: assembled.plan.intentId,
+      expiresAt: assembled.plan.expiresAt, authority: false, approvalRequired: false, journalReadOnly: true };
+  }
+
+  async function executeRecovery({ boundPlan, planInput, boundApproval, approvalInput, plan, approval,
+    pinBound, pinInput, descriptorBound, localReviewInput, boundArtifact, paths, clock, updateSafeRecovery }) {
+    const store = paths.recoveryStore;
+    const typed = policy.isCloseoutRecoveryPlan(plan);
+    const autonomous = approval === null;
+    const hasReview = plan.successor.review !== null;
     const selection = typed ? { mode: 'execute', evidenceId: plan.successor.acceptance.receiptId, clock } : undefined;
+    const planFileSha256 = crypto.createHash('sha256').update(boundPlan.bytes).digest('hex');
     let checksCompleted = 0, slowestCheck = MIN_PHASE_MS;
-    safeRecovery = { ...safeRecovery, intentId: plan.intentId, planId: plan.planId,
-      predecessorId: plan.predecessor.operationId };
+    updateSafeRecovery({ mode: autonomous ? 'autonomous' : 'approved', intentId: plan.intentId,
+      planId: plan.planId, predecessorId: plan.predecessor.operationId });
     if (paths.common !== plan.journal.common.path || paths.registry !== plan.journal.registry.path || paths.storeDir !== plan.journal.store.path ||
-        boundPlan.file.sha256 !== crypto.createHash('sha256').update(boundPlan.bytes).digest('hex') ||
-        boundApproval.file.sha256 !== crypto.createHash('sha256').update(boundApproval.bytes).digest('hex')) fail('local-state');
-    const boundArtifact = store.readPrivateRecoveryInput(plan.successor.review.descriptor.artifactPath, 'review');
-    if (!same(boundArtifact.file, plan.successor.review.file)) fail('review');
-    const pin = plan.successor.pin, descriptor = plan.successor.review.descriptor;
+        (boundPlan.file !== null && boundPlan.file.sha256 !== planFileSha256) ||
+        (!autonomous && boundApproval.file.sha256 !== crypto.createHash('sha256').update(boundApproval.bytes).digest('hex'))) fail('local-state');
+    let artifact = boundArtifact || null;
+    if (hasReview && !artifact) {
+      artifact = store.readPrivateRecoveryInput(plan.successor.review.descriptor.artifactPath, 'review');
+      if (!same(artifact.file, plan.successor.review.file)) fail('review');
+    }
+    const pin = plan.successor.pin, descriptor = hasReview ? plan.successor.review.descriptor : null;
     function checkInputs() {
-      assertBound(store, boundPlan, 'plan', planInput);
-      assertBound(store, boundApproval, 'approval', approvalInput);
-      assertBound(store, boundArtifact, 'review', plan.successor.review.file);
+      if (boundPlan.file !== null) assertBound(store, boundPlan, 'plan', planInput);
+      else store.assertBoundPrivateFile(boundPlan, { kind: 'plan' });
+      if (boundApproval) assertBound(store, boundApproval, 'approval', approvalInput);
+      if (pinBound) assertBound(store, pinBound, 'review', pinInput);
+      if (descriptorBound) assertBound(store, descriptorBound, 'review', localReviewInput);
+      if (artifact) assertBound(store, artifact, 'review', plan.successor.review.file);
+    }
+    function checkAuthority(checkedAt, bootId) {
+      if (autonomous) {
+        if (typed && checkedAt >= plan.expiresAt) closeoutTimeRefusal('evidence-expired');
+        policy.validatePlanTiming(plan, { planFileSha256, now: checkedAt, bootId });
+        return;
+      }
+      if (typed && approval.expiresAt !== null && checkedAt >= approval.expiresAt) closeoutTimeRefusal('approval-expired');
+      if (typed && checkedAt >= plan.expiresAt) closeoutTimeRefusal('evidence-expired');
+      policy.validateApproval(approval, { plan, planFileSha256, now: checkedAt, bootId });
     }
     function checkNative(phase, operationId) {
       if (!PHASES.has(phase)) fail('local-state');
@@ -374,12 +476,12 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
       try { upstreamBase = git(['rev-parse', '--verify', 'origin/master^{commit}']); } catch (_) { fail('base'); }
       if (upstreamBase !== pin.baseOid) fail('base');
       if (bootstrapState(pin) !== plan.bootstrap.unmerged) fail('receipt');
-      const actualReview = validateReview(pin, accepted, boundArtifact, descriptor,
-        plan.successor.review.operatorIdentity, plan.successor.review);
-      if (!same(actualReview, plan.successor.review)) fail('review');
-      const checkedAt = clock();
-      if (typed && checkedAt >= approval.expiresAt) closeoutTimeRefusal('approval-expired');
-      policy.validateApproval(approval, { plan, planFileSha256: boundPlan.file.sha256, now: checkedAt, bootId: proof.bootId });
+      if (hasReview) {
+        const actualReview = validateReview(pin, accepted, artifact, descriptor,
+          plan.successor.review.operatorIdentity, plan.successor.review);
+        if (!same(actualReview, plan.successor.review)) fail('review');
+      }
+      checkAuthority(clock(), proof.bootId);
       return { proof, reviewIdentity: policy.reviewIdentity(plan.successor.review) };
     }
     function completeFence(phase, context) {
@@ -402,7 +504,7 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
       localFence(phase, context, plan.successor.acceptance);
       if (!same(pin, observedPin)) fail('base');
       const operator = await ownerIdentity(pin, () => localFence(phase, context, plan.successor.acceptance));
-      if (operator !== plan.successor.review.operatorIdentity) fail('review');
+      if (hasReview && operator !== plan.successor.review.operatorIdentity) fail('review');
       localFence(phase, context, plan.successor.acceptance);
       const checkBase = async () => {
         const base = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
@@ -412,15 +514,17 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
       if (!typed) await checkBase();
       const remoteOid = await currentRemoteRef(pin, pin.branch, () => localFence(phase, context, plan.successor.acceptance));
       if (remoteOid !== plan.successor.expectedRemoteOid || remoteOid === pin.head) fail('concurrent');
+      assertSafeRemoteOid(remoteOid, pin, typed, 'concurrent');
       if (typed) await checkBase();
       const state = completeFence(phase, context);
       if (typed) {
         const ended = clock();
         if (!Number.isSafeInteger(started) || !Number.isSafeInteger(ended) || ended < started) fail('receipt');
         slowestCheck = Math.max(slowestCheck, ended - started);
-        // Six existing phase checks, then a witnessed Git hook/transport. Fail before spending
-        // one-use authority when observed cost cannot fit; never extend any of the clocks.
-        const remaining = Math.min(plan.expiresAt, approval.expiresAt, state.expiresAt) - ended;
+        const upperBound = approval && approval.expiresAt !== null
+          ? Math.min(plan.expiresAt, approval.expiresAt, state.expiresAt)
+          : Math.min(plan.expiresAt, state.expiresAt);
+        const remaining = upperBound - ended;
         if (remaining <= (7 - ++checksCompleted) * slowestCheck || checksCompleted > 6) {
           closeoutTimeRefusal('insufficient-execution-window');
         }
@@ -429,7 +533,7 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
         ...(typed ? { expiresAt: state.expiresAt } : {}) };
     }
     const checked = await precheck('before-guard');
-    const recovery = { plan: boundPlan, approval: boundApproval,
+    const recovery = { plan: boundPlan, ...(boundApproval ? { approval: boundApproval } : {}),
       ...(typed ? { clock } : {}),
       verifyCurrent: () => native('verifyCurrentPushTermination', { cwd, operationId: plan.predecessor.operationId, signal: getSignal() }),
       verifyTransferred: input => {
@@ -437,18 +541,70 @@ function createSourcePushRecoveryOrchestration({ cwd, moduleRoot, disk, git, rem
           successorOperationId: input.successorOperationId, signal: getSignal() });
         return { proof, ...(typed ? { acceptanceIdentity: paths.journal.read(input.successorOperationId).acceptanceIdentity } : {}) };
       } };
-    safeRecovery = { ...safeRecovery, approvalConsumed: null, recoveryState: 'consumption-uncertain',
-      lockState: 'uncertain', cleanupUncertain: true };
+    updateSafeRecovery({ approvalConsumed: null, recoveryState: 'consumption-uncertain',
+      lockState: 'uncertain', cleanupUncertain: true });
+    const recoveryWindow = typed ? {
+      issuedAt: approval ? approval.createdAt : plan.createdAt,
+      expiresAt: approval && approval.expiresAt !== null
+        ? Math.min(plan.expiresAt, approval.expiresAt, checked.expiresAt)
+        : Math.min(plan.expiresAt, checked.expiresAt)
+    } : undefined;
     return await pushLifecycle({ pin, expectedRemoteOid: plan.successor.expectedRemoteOid,
       admissionCandidate: checked.candidate, admissionAcceptance: checked.acceptanceIdentity,
-      checked, precheck, recovery, ...(typed ? { recoveryWindow: { issuedAt: approval.createdAt,
-        expiresAt: Math.min(plan.expiresAt, approval.expiresAt, checked.expiresAt) }, recoveryClock: clock } : {}) });
+      checked, precheck, recovery, ...(typed ? { recoveryWindow, recoveryClock: clock } : {}) });
+  }
+
+  async function recoverPush(options = {}) {
+    const { planPath, planInput, approvalPath, approvalInput, pin, pinPath, pinInput,
+      operationId, localReviewPath, localReviewInput, adminEvidence } = options;
+    const hasApproval = Boolean(approvalPath || approvalInput);
+    let safeRecovery = { mode: hasApproval ? 'approved' : 'autonomous', intentId: null, planId: null,
+      predecessorId: operationId && ID.test(operationId) ? operationId : null, successorId: null,
+      approvalConsumed: false, recoveryState: 'not-started', lockState: 'unverified', cleanupUncertain: false };
+    const updateSafeRecovery = patch => { safeRecovery = { ...safeRecovery, ...patch }; };
+    try {
+      assertRoot(); cancelled();
+      if (deps.stateDir) fail('argument');
+      const planMode = Boolean(planPath || planInput);
+      const directMode = Boolean(pinPath || pinInput || pin);
+      if (planMode === directMode) fail('argument');
+      const paths = storage(), store = paths.recoveryStore;
+      if (planMode) {
+        if (!planPath || !planInput || operationId !== undefined || localReviewPath || localReviewInput || adminEvidence !== undefined) {
+          fail('argument');
+        }
+        if (Boolean(approvalPath) !== Boolean(approvalInput)) fail('argument');
+        const boundPlan = store.readPrivateRecoveryInput(planPath, 'plan');
+        assertBound(store, boundPlan, 'plan', planInput);
+        const plan = policy.parsePlan(boundPlan.bytes);
+        let boundApproval = null, approval = null;
+        if (approvalPath) {
+          boundApproval = store.readPrivateRecoveryInput(approvalPath, 'approval');
+          assertBound(store, boundApproval, 'approval', approvalInput);
+          approval = policy.parseApproval(boundApproval.bytes);
+        }
+        const clock = policy.isCloseoutRecoveryPlan(plan) ? monotonicWallClock(now) : now;
+        return await executeRecovery({ boundPlan, planInput, boundApproval, approvalInput, plan, approval,
+          paths, clock, updateSafeRecovery });
+      }
+      if (hasApproval) fail('argument');
+      const typed = adminEvidence !== undefined;
+      const clock = typed ? monotonicWallClock(now) : now;
+      const { pin: resolvedPin, pinBound, descriptor, descriptorBound } = readPinAndReviewInputs(store,
+        { pin, pinPath, pinInput, localReviewPath, localReviewInput });
+      const assembled = await assemblePlan({ operationId, pin: resolvedPin, pinBound, pinInput, descriptor, descriptorBound,
+        localReviewInput, adminEvidence, selectionMode: 'execute', paths, clock });
+      const boundPlan = store.bindAutonomousRecoveryPlan(assembled.planBytes);
+      return await executeRecovery({ boundPlan, boundApproval: null, plan: assembled.plan, approval: null,
+        pinBound, pinInput, descriptorBound, localReviewInput, boundArtifact: assembled.boundArtifact,
+        paths, clock, updateSafeRecovery });
     } catch (error) {
       if (error && typeof error === 'object' && !error.recovery) error.recovery = safeRecovery;
       throw error;
     }
   }
-  return Object.freeze({ recoveryPlan, recoverPush });
+
+  return Object.freeze({ recoveryPlan, recoverPush, findRecoverablePushOperationId });
 }
 
 module.exports = { createSourcePushRecoveryOrchestration };

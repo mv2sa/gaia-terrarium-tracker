@@ -392,4 +392,33 @@ describe('source journal push-recovery facade', () => {
       const registry = path.join(common, 'delivery-source-v1');
       expect(fs.existsSync(path.join(registry, `${prepared.record.operationId}.cleanup`))).toBe(shouldRelease);
     });
+
+  test('bindAutonomousRecoveryPlan creates a WeakMap-bound plan capability and readIntentArtifacts accepts 3-file autonomous intents', () => {
+    const registry = path.join(common, 'delivery-source-v1');
+    fs.mkdirSync(registry, { mode: 0o700 });
+    const store = makeStore();
+    const bytes = Buffer.from('{"kind":"source-push-recovery-plan","autonomous":true}');
+    const bound = store.bindAutonomousRecoveryPlan(bytes);
+    expect(bound.file).toBeNull();
+    expect(bound.value).toEqual({ kind: 'source-push-recovery-plan', autonomous: true });
+    expect(() => store.assertBoundPrivateFile(bound, { kind: 'plan' })).not.toThrow();
+    // Copied object or wrong kind or in-place buffer mutation all fail closed.
+    expect(() => store.assertBoundPrivateFile({ ...bound }, { kind: 'plan' })).toThrow();
+    expect(() => store.assertBoundPrivateFile(bound, { kind: 'approval' })).toThrow();
+    bound.bytes[0] = 0x20;
+    expect(() => store.assertBoundPrivateFile(bound, { kind: 'plan' })).toThrow();
+    expect(() => store.bindAutonomousRecoveryPlan(Buffer.alloc(0))).toThrow();
+    expect(() => store.bindAutonomousRecoveryPlan(Buffer.from('not-json'))).toThrow();
+
+    const intentId = 'a'.repeat(32);
+    store.createIntentDirectory(intentId);
+    store.writeIntentArtifact(intentId, 'claim', Buffer.from('{"version":2,"mode":"autonomous"}'));
+    store.writeIntentArtifact(intentId, 'plan', bytes);
+    expect(() => store.readIntentArtifacts(intentId)).toThrow(); // partial residue refuses
+    store.writeIntentArtifact(intentId, 'handoff', Buffer.from('{"version":1}'));
+    const read = store.readIntentArtifacts(intentId);
+    expect(read.approval).toBeNull();
+    expect(read.claim.value).toEqual({ version: 2, mode: 'autonomous' });
+    expect(read.plan.bytes).toEqual(bytes);
+  });
 });

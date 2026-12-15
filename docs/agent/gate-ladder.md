@@ -21,6 +21,10 @@ When the persistent capacity-1 validation queue (`scripts/local-ci/queue/cli.js`
 host, submit full `ci:all` runs through `queue/cli.js submit` and check `status` before running
 `git fetch origin`; see the [persistent capacity-1 validation queue](../features/agent-validation-admission.md#persistent-capacity-1-validation-queue).
 
+For ordinary feature PRs once a passing exact receipt exists, you can push with standard `git push`
+(which runs `.husky/pre-push` to enforce exact full-gate receipt matching) and manage the PR directly
+with `gh pr` rather than routing through `scripts/delivery.js source push`.
+
 ## Before reserving full CI
 
 For markup documentation, run pinned stock `npm run lint:md`; for retained-name edits, run

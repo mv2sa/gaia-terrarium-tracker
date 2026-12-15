@@ -201,10 +201,16 @@ async function runDelivery(args, deps = {}) {
       const command = action.slice('source '.length);
       const method = command === 'recovery-plan' ? 'recoveryPlan' : command === 'recover-push' ? 'recoverPush' : command;
       const inputs = method === 'recoveryPlan' ? { operationId: options.operationId, pinPath: options.pinPath,
-        pinInput: options.pinInput, localReviewPath: options.localReviewPath, localReviewInput: options.localReviewInput,
+        pinInput: options.pinInput,
+        ...(options.localReviewPath ? { localReviewPath: options.localReviewPath, localReviewInput: options.localReviewInput } : {}),
         output: options.output, ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
-        : method === 'recoverPush' ? { planPath: options.planPath, planInput: options.planInput,
-          approvalPath: options.approvalPath, approvalInput: options.approvalInput }
+        : method === 'recoverPush' ? (options.planPath
+          ? { planPath: options.planPath, planInput: options.planInput,
+            ...(options.approvalPath ? { approvalPath: options.approvalPath, approvalInput: options.approvalInput } : {}) }
+          : { pinPath: options.pinPath, pinInput: options.pinInput,
+            ...(options.operationId ? { operationId: options.operationId } : {}),
+            ...(options.localReviewPath ? { localReviewPath: options.localReviewPath, localReviewInput: options.localReviewInput } : {}),
+            ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) })
         : method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}),
           ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
         : method === 'status' ? (options.resumeFile ? { resumeFile: options.resumeFile } : {}) : method === 'reconcile' ? { operationId: options.operationId }

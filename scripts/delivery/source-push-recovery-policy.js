@@ -8,7 +8,8 @@ const { canonicalBytes, domainHash } = require('./source-push-recovery-codec');
 const MAX_PLAN_BYTES = 262144;
 const MAX_APPROVAL_BYTES = 16384;
 const MAX_BOUND_FILE_BYTES = 131072;
-const PLAN_TTL_MS = 900000;
+// Matches MAX_PROJECT_CLOSEOUT_LIFETIME_MS in project-closeout-acceptance.js (1 hour).
+const MAX_CLOSEOUT_EVIDENCE_LIFETIME_MS = 3600000;
 const PLAN_KIND = 'source-push-recovery-plan';
 const APPROVAL_KIND = 'source-push-recovery-approval';
 const SCOPE = 'terminated-ambiguous-push-successor-v1';
@@ -202,9 +203,10 @@ function validatePlanValue(plan) {
   exactKeys(plan, ['version', 'kind', 'scope', 'planId', 'intentId', 'createdAt', 'expiresAt', 'bootId', 'journal',
     'predecessor', 'nativeProof', 'successor', 'implementation', 'bootstrap', 'releasePolicy']);
   if ((!v2 && plan.version !== 1) || plan.kind !== PLAN_KIND || plan.scope !== (v2 ? V2_SCOPE : SCOPE) ||
-      !hash(plan.planId) || !id(plan.intentId) || !safeInteger(plan.createdAt) || !safeInteger(plan.expiresAt) ||
-      (v2 ? plan.expiresAt <= plan.createdAt || plan.expiresAt - plan.createdAt > PLAN_TTL_MS :
-        plan.expiresAt - plan.createdAt !== PLAN_TTL_MS) ||
+      !hash(plan.planId) || !id(plan.intentId) || !safeInteger(plan.createdAt) ||
+      (v2 ? !safeInteger(plan.expiresAt) || plan.expiresAt <= plan.createdAt ||
+        plan.expiresAt - plan.createdAt > MAX_CLOSEOUT_EVIDENCE_LIFETIME_MS
+        : plan.expiresAt !== null && (!safeInteger(plan.expiresAt) || plan.expiresAt <= plan.createdAt)) ||
       !text(plan.bootId) || plan.releasePolicy !== 'verified-successor-only') invalid();
   exactKeys(plan.journal, ['common', 'registry', 'store', 'scopeId']);
   directorySchema(plan.journal.common); directorySchema(plan.journal.registry); directorySchema(plan.journal.store);
@@ -226,7 +228,7 @@ function validatePlanValue(plan) {
   if (!text(acceptance.runId) || !hash(acceptance.fingerprint) || !validOid(acceptance.candidateTree) ||
        !validOid(acceptance.comparisonBase) || acceptance.candidateTree !== pin.tree || acceptance.comparisonBase !== pin.baseOid ||
        (v2 && (acceptance.policy !== CLOSEOUT_POLICY || !hash(acceptance.receiptId)))) invalid();
-  reviewSchema(plan.successor.review);
+  if (plan.successor.review !== null) reviewSchema(plan.successor.review);
   predecessorSchema(plan.predecessor, plan.journal, plan.bootId);
   if (v2 !== Object.hasOwn(plan.predecessor, 'acceptanceIdentity')) invalid();
   nativeProofSchema(plan.nativeProof, plan.journal, plan.predecessor, plan.bootId);
@@ -252,8 +254,9 @@ function validateApprovalValue(approval) {
   if ((!v2 && approval.version !== 1) || approval.kind !== APPROVAL_KIND ||
       approval.scope !== (v2 ? V2_SCOPE : SCOPE) || !hash(approval.planId) ||
       !hash(approval.planFileSha256) || !id(approval.intentId) || !safeInteger(approval.createdAt) ||
-      !safeInteger(approval.expiresAt) || approval.expiresAt <= approval.createdAt ||
-      approval.expiresAt - approval.createdAt > PLAN_TTL_MS) invalid();
+      (v2 ? !safeInteger(approval.expiresAt) || approval.expiresAt <= approval.createdAt ||
+        approval.expiresAt - approval.createdAt > MAX_CLOSEOUT_EVIDENCE_LIFETIME_MS
+        : approval.expiresAt !== null && (!safeInteger(approval.expiresAt) || approval.expiresAt <= approval.createdAt))) invalid();
   exactKeys(approval.owner, ['identity', 'sessionId', 'attested']);
   if (!text(approval.owner.identity) || !text(approval.owner.sessionId) || approval.owner.attested !== true) invalid();
   exactKeys(approval.acknowledgments, ['predecessorOutcome', 'predecessorAttribution', 'predecessorNoEffectProven',
@@ -276,15 +279,23 @@ function parseApproval(input) {
   return deepFreeze(approval);
 }
 
-function validateApproval(approval, { plan, planFileSha256, now, bootId } = {}) {
+function validatePlanTiming(plan, { planFileSha256, now, bootId } = {}) {
   validatePlanValue(plan);
+  if (!hash(planFileSha256) || bootId !== plan.bootId || !safeInteger(now) || now < plan.createdAt ||
+      (plan.expiresAt !== null && now >= plan.expiresAt)) invalid();
+  return deepFreeze(plan);
+}
+
+function validateApproval(approval, { plan, planFileSha256, now, bootId } = {}) {
+  validatePlanTiming(plan, { planFileSha256, now, bootId });
   validateApprovalValue(approval);
-  if (!hash(planFileSha256) || approval.version !== plan.version || approval.scope !== plan.scope ||
+  if (plan.successor.review === null || approval.version !== plan.version || approval.scope !== plan.scope ||
       approval.planId !== plan.planId || approval.planFileSha256 !== planFileSha256 ||
-      approval.intentId !== plan.intentId || bootId !== plan.bootId || !safeInteger(now) ||
-      now < plan.createdAt || now >= plan.expiresAt || approval.createdAt < plan.createdAt ||
-      approval.createdAt > now || approval.createdAt >= plan.expiresAt ||
-      approval.expiresAt > plan.expiresAt || now >= approval.expiresAt ||
+      approval.intentId !== plan.intentId || approval.createdAt < plan.createdAt ||
+      approval.createdAt > now ||
+      (plan.expiresAt !== null && (approval.createdAt >= plan.expiresAt ||
+        approval.expiresAt === null || approval.expiresAt > plan.expiresAt)) ||
+      (approval.expiresAt !== null && now >= approval.expiresAt) ||
       approval.owner.identity !== plan.successor.review.operatorIdentity ||
       approval.owner.sessionId !== plan.successor.review.descriptor.operatorSession ||
       approval.acknowledgments.unmergedBootstrap !== plan.bootstrap.unmerged) invalid();
@@ -300,12 +311,13 @@ function semanticIntent(plan) {
 function isCloseoutRecoveryPlan(plan) { return !!plan && plan.version === 2 && plan.scope === V2_SCOPE; }
 
 function reviewIdentity(review) {
+  if (review === null) return deepFreeze({});
   reviewSchema(review);
   // The complete bound Review, including descriptor, identities and file metadata, is the v1 payload.
   return deepFreeze({ policy: 'local-independent-v1', artifactDigest: review.descriptor.artifactSha256,
     reviewId: domainHash(DOMAINS.review, review) });
 }
 
-module.exports = { MAX_PLAN_BYTES, MAX_APPROVAL_BYTES, MAX_BOUND_FILE_BYTES, canonicalBytes, domainHash,
-  parsePlan, parseApproval, validateApproval, semanticIntent, reviewIdentity, isCloseoutRecoveryPlan,
-  assertCloseoutAcceptance, CLOSEOUT_RECOVERY_SCOPE: V2_SCOPE };
+module.exports = { MAX_PLAN_BYTES, MAX_APPROVAL_BYTES, MAX_BOUND_FILE_BYTES, MAX_CLOSEOUT_EVIDENCE_LIFETIME_MS,
+  canonicalBytes, domainHash, parsePlan, parseApproval, validatePlanTiming, validateApproval, semanticIntent,
+  reviewIdentity, isCloseoutRecoveryPlan, assertCloseoutAcceptance, CLOSEOUT_RECOVERY_SCOPE: V2_SCOPE };

@@ -147,10 +147,23 @@ function createSourcePushRecoveryStore({ fsImpl = fs, pathImpl = path, commonDir
       return bound;
     } catch (_) { fail(); }
   }
+  function bindAutonomousRecoveryPlan(bytes) {
+    if (!Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > MAX_PLAN_BYTES) fail();
+    try {
+      const copy = Buffer.from(bytes);
+      const bound = Object.freeze({ value: freezeJson(parseJson(copy)), file: null, bytes: Buffer.from(copy) });
+      inputBindings.set(bound, { kind: 'autonomous-plan', file: null, bytes: copy });
+      return bound;
+    } catch (_) { fail(); }
+  }
   function assertBoundPrivateFile(boundFile, { kind } = {}) {
     const limit = inputLimit(kind), original = boundFile && inputBindings.get(boundFile);
-    if (!original || original.kind !== kind || !Buffer.isBuffer(boundFile.bytes)
-      || !boundFile.bytes.equals(original.bytes)) fail();
+    if (!original || !Buffer.isBuffer(boundFile.bytes) || !boundFile.bytes.equals(original.bytes)) fail();
+    if (kind === 'plan' && original.kind === 'autonomous-plan') {
+      if (boundFile.file !== null || original.file !== null || original.bytes.length < 1 || original.bytes.length > limit) fail();
+      return;
+    }
+    if (original.kind !== kind) fail();
     let fileMatches = false;
     try { fileMatches = canonicalBytes(boundFile.file).equals(canonicalBytes(original.file)); }
     catch (_) { fail(); }
@@ -254,12 +267,15 @@ function createSourcePushRecoveryStore({ fsImpl = fs, pathImpl = path, commonDir
     if (!ID.test(intentId)) fail();
     const directory = paths.join(pushRecoveryRoot, intentId);
     assertPrivateDirectory(directory);
-    const expectedNames = ['approval.json', 'claim.json', 'handoff.json', 'plan.json'];
+    const legacyNames = ['approval.json', 'claim.json', 'handoff.json', 'plan.json'];
+    const autonomousNames = ['claim.json', 'handoff.json', 'plan.json'];
     const names = disk.readdirSync(directory).sort();
-    if (names.length !== expectedNames.length || names.some((name, index) => name !== expectedNames[index])) fail();
+    const isLegacy = names.length === legacyNames.length && names.every((name, index) => name === legacyNames[index]);
+    const isAutonomous = names.length === autonomousNames.length && names.every((name, index) => name === autonomousNames[index]);
+    if (!isLegacy && !isAutonomous) fail();
     const claim = readArtifact(intentId, 'claim');
     const plan = readArtifact(intentId, 'plan');
-    const approval = readArtifact(intentId, 'approval');
+    const approval = isLegacy ? readArtifact(intentId, 'approval') : null;
     const handoff = readArtifact(intentId, 'handoff');
     return { claim, plan, approval, handoff };
   }
@@ -271,6 +287,7 @@ function createSourcePushRecoveryStore({ fsImpl = fs, pathImpl = path, commonDir
     captureSnapshot,
     compareSnapshots,
     readPrivateRecoveryInput,
+    bindAutonomousRecoveryPlan,
     assertBoundPrivateFile,
     createIntentDirectory,
     writeIntentArtifact,
