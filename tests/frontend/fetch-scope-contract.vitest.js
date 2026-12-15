@@ -164,6 +164,20 @@ describe('terrarium-scoped window.fetch contract', () => {
     }
   });
 
+  it('keeps Smart Plug Sync audit and probe routes install-wide while scoping manual override to the active terrarium', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+    for (const [path, method] of [
+      ['/api/smart-plug-sync/audit?limit=50', 'GET'],
+      ['/api/smart-plug-sync/audit/download?mode=sanitized', 'GET'],
+      ['/api/smart-plug-sync/plugs/probe', 'POST']
+    ]) {
+      await window.fetch(path, { method });
+      expect(fetchMock).toHaveBeenLastCalledWith(path, { method });
+    }
+    await window.fetch('/api/smart-plug-sync/override', { method: 'POST' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/smart-plug-sync/override?terrarium=gaia', { method: 'POST' });
+  });
+
   it('retains explicit enclosure scoping without adding the active enclosure again', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 

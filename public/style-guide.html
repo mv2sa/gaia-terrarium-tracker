@@ -703,22 +703,51 @@
       <p class="smart-plug-bench"><strong>Bench test only.</strong> Connect only a dedicated test bulb that is physically separate from any enclosure.</p>
       <div class="style-guide-grid">
         <div class="smart-plug-inventory">
-          <h3>Registered plugs (2 of 5)</h3>
+          <h3>Registered plugs (2 of 20)</h3>
           <ul class="smart-plug-list">
             <li>
-              <div class="smart-plug-item-meta"><strong>Example bench bulb</strong><span>S4PL-00116US · Reserved (Ventilation) · Stop sync to remove</span></div>
+              <div class="smart-plug-item-meta">
+                <strong>Example bench bulb</strong>
+                <span>S4PL-00116US · Reserved (Ventilation) · Stop sync to remove</span>
+                <div class="smart-plug-telemetry smart-plug-telemetry-inline">
+                  <div class="smart-plug-telemetry-row"><span class="smart-plug-health-pill" data-reachability="reachable">Reachable</span><span class="smart-plug-metric">Relay On</span><span class="smart-plug-metric">14.2 W</span><span class="smart-plug-metric">120.4 V</span><span class="smart-plug-metric">Plug 36.5 °C</span></div>
+                </div>
+              </div>
+              <div class="smart-plug-item-actions"><button type="button" class="btn tertiary small" aria-label="Check health for Example bench bulb">Check now</button></div>
             </li>
             <li>
-              <div class="smart-plug-item-meta"><strong>Example spare bulb</strong><span>S4PL-00116US · Available</span></div>
-              <button type="button" class="btn tertiary small" aria-label="Remove Example spare bulb">Remove</button>
+              <div class="smart-plug-item-meta">
+                <strong>Example spare bulb</strong>
+                <span>S4PL-00116US · Available</span>
+                <div class="smart-plug-telemetry smart-plug-telemetry-inline">
+                  <div class="smart-plug-telemetry-row"><span class="smart-plug-health-pill" data-reachability="unreachable">Unreachable</span><span class="smart-plug-metric-age">Last seen 4m ago</span></div>
+                  <div class="smart-plug-fault-chips"><span class="smart-plug-fault-chip" data-tone="danger">Fault: Overtemp</span></div>
+                </div>
+              </div>
+              <div class="smart-plug-item-actions"><button type="button" class="btn tertiary small" aria-label="Check health for Example spare bulb">Check now</button><button type="button" class="btn tertiary small" aria-label="Remove Example spare bulb">Remove</button></div>
             </li>
           </ul>
+          <p class="smart-plug-telemetry-note">Plug electrical readback only. Does not verify enclosure equipment health or habitat conditions; zero watts may reflect an external thermostat or inline switch.</p>
         </div>
         <div>
           <div class="smart-plug-timing">
             <div class="smart-plug-timing-title"><strong>Ventilation</strong><span>2 daily cycles: 08:00–08:30, 17:30–19:45</span></div>
-            <p class="smart-plug-status" data-state="synced"><strong>Synced</strong><span>Example bench bulb · Schedule verified on the plug. This is not a power reading.</span></p>
+            <p class="smart-plug-status" data-state="override"><strong>Override On</strong><span>Example bench bulb · Temporary manual override On (active on plug).</span></p>
+            <div class="smart-plug-override">
+              <div class="smart-plug-override-active" data-state="active">
+                <div class="smart-plug-override-head"><strong class="smart-plug-override-badge">Manual override · On</strong><span class="smart-plug-override-countdown">14m 20s left (ends 14:45)</span></div>
+                <p class="smart-plug-override-meta">Plug auto-off verified. Gaia checks when to resume the saved settings.</p>
+                <button type="button" class="btn secondary small">Cancel override &amp; resume</button>
+              </div>
+            </div>
             <p class="smart-plug-status" data-state="stop_pending"><strong>Stop pending</strong><span>The plug may still run its last synced schedule. Unplug the test load if you need it to stop now.</span></p>
+          </div>
+          <div class="smart-plug-audit-body">
+            <p class="smart-plug-audit-summary">24h: 2 faults · 1 override · 4 trigger runs · Storage 14.2 KB / 4.00 MB</p>
+            <ul class="smart-plug-audit-list">
+              <li class="smart-plug-audit-item" data-severity="info"><div class="smart-plug-audit-head"><strong class="smart-plug-audit-sev">Info</strong><span class="smart-plug-audit-event">Manual override active on plug</span><time class="smart-plug-audit-time">Dec 14, 14:30:05</time></div><p class="smart-plug-audit-detail">Example bench bulb · relay On · toggle_after 900s · Owner</p></li>
+              <li class="smart-plug-audit-item" data-severity="critical"><div class="smart-plug-audit-head"><strong class="smart-plug-audit-sev">Critical</strong><span class="smart-plug-audit-event">Plug electrical fault detected</span><time class="smart-plug-audit-time">Dec 14, 14:26:10</time></div><p class="smart-plug-audit-detail">Example spare bulb · faults: overtemp · 45.2 W</p></li>
+            </ul>
           </div>
           <details class="smart-plug-setup-guide">
             <summary>Where to find these details</summary>

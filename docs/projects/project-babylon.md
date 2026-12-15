@@ -4,9 +4,9 @@ description: "Local smart-outlet automation, schedule synchronization, and hardw
 status: active
 availability: "optional"
 availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
-current: "Selected Shelly Plug US Gen4; Smart Plug Sync provides one toggle per equipment schedule (lighting, fogger, mister, ventilation) for the isolated bulb pilot."
-next: "Qualify the exact Shelly firmware on an authorized isolated bench; no enclosure equipment or live activation."
-updated: "2026-12-07"
+current: "Added operational audit/fault logging, read-only Shelly electrical/health telemetry, and bounded auto-expiring manual override (v4 store) for the bench pilot."
+next: "Qualify the exact Shelly firmware on an authorized isolated bench (BA-02); no enclosure equipment or live activation."
+updated: "2026-12-14"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
@@ -39,6 +39,52 @@ edit preserves the previous device jobs until reconciliation; a stop preserves t
 owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
 backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
 data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### Operational audit logging, live electrical telemetry, and bounded manual override (2026-12-14)
+
+By explicit Owner decision on top of Gaia 3.23.0 (`d6429ec`), the Smart Plug Sync source pilot adds
+three operational-trust and observability capabilities in one cohesive delivery while preserving
+frozen `lib/authorization.js` (`BW-C20-BABYLON-SOURCE-01`) and zero dependency changes:
+
+- **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
+  `0600` NDJSON log at `NOTES_DIR/auth/smart-plug-sync-audit.jsonl` (rotated to `.1` under a hard
+  `4 MiB` disk cap across two `2 MiB` segments) recording plug lifecycle, schedule cutovers,
+  sensor trigger evaluations/activations/inhibitions, manual overrides, stop/disarm verifications,
+  electrical faults, relay anomalies, RPC/auth/identity errors, and `Needs attention` /
+  `unknown-mutation` transitions. Dedicated non-blocking locking, fail-safe `ENOSPC` handling
+  (never blocking **Stop sync** or **Cancel override**), 15-minute steady-state fault coalescing,
+  strict allowlist serialization, and multi-layer secret redaction prevent credential, IPv4, MAC,
+  device ID, or Digest header leakage. Owners inspect filtered events in **Settings → Setup &
+  Hardware → Smart Plug Sync** (`GET /api/smart-plug-sync/audit`) and export via
+  `GET /api/smart-plug-sync/audit/download` (`mode=sanitized` default anonymizes plug names,
+  enclosure IDs, actor IDs, and sensor labels; `mode=local` retains local labels without secrets).
+- **Read-only live power/load telemetry and plug-health observability:** Extracts Shelly Gen4
+  `Switch.GetStatus` electrical metering (`apower`, `aenergy.total`, `voltage`, `current`, `pf`,
+  `freq`, plug internal `temperature.tC`, and `errors[]` flags) directly from `connect()` and
+  5-second worker readbacks into an in-memory per-plug health cache (zero extra RPCs for linked
+  plugs, zero 5-second SD-card fsyncs; transitions write to the audit log), plus Owner-triggered
+  read-only `POST /api/smart-plug-sync/plugs/probe`. Explicitly framed as plug electrical readback
+  rather than proof of enclosure equipment health or habitat conditions.
+- **Bounded auto-expiring manual override (resolves Open Decision #2 in source, pending BA-02):**
+  Owner-only `POST` / `DELETE /api/smart-plug-sync/override` with mandatory finite expiration
+  (`300s` max ON for mister/fogger, `600s` max ON for pump, `3600s` max for non-water loads and
+  `steady` ON pauses), 95-second schedule-edge guard without mutating on-device schedules, and dual
+  software + Shelly `Switch.Set` `toggle_after` enforcement (always armed for Override ON; armed
+  for Override OFF strictly when post-expiry state is provably ON, never on triggers or OFF
+  windows). Persists `binding.override` and `binding.journal.activeOverride` in the `v4` protected
+  store (lossless `v1`/`v2`/`v3` to `v4` upgrade on read, fail-closed rollback to 3.23.0). Active
+  Shelly electrical faults block Override ON; **Stop sync**, `Needs attention`, and linked baseline
+  edits preempt overrides; physical button shutoffs cancel active overrides without re-energizing.
+- **Unchanged holds:** Physical BA-02 Shelly firmware bench qualification, `bulbOnly: true` pilot
+  boundary, Local Auth Owner-only gate, four-load general release, and live-enclosure actuation
+  and deployment holds remain in force.
+
+Source verification on Gaia 3.23.0 (`d6429ec`): the Owner approved the desktop, mobile, enlarged
+text, and style-guide previews. Forced `npm run ci:all` passed all 44 blocking commands on
+`linux-hellblazer` (run `fc58633c`, 31m 55s wall time, within Roadrunner II's 31m 47s to 32m 24s
+development-host range). The preceding run failed in an existing test-fixture race and passed on
+retry with the same candidate. This receipt covers `d6429ec`; the rebase onto BW-C19 requires
+its own full gate. All device evidence is simulated.
 
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
@@ -298,8 +344,10 @@ The following items are explicitly open and pending owner determination during b
 
 1. **Schedule versus threshold precedence:** Resolution policy when an environmental threshold
    (e.g., low humidity or high temperature) occurs outside the programmed schedule window.
-2. **Manual override behavior:** Expiration timeouts, priority arbitration, and UI indications when
-   a keeper manually toggles an outlet state.
+2. **Manual override behavior:** Source contract implemented (2026-12-14: bounded `300s`/`600s`/`3600s`
+   auto-expiring Owner-only overrides with Shelly `toggle_after`, schedule-edge guards, priority
+   arbitration, and live countdown/Cancel UI); physical firmware behavior on `toggle_after` ON/OFF
+   and wall-button interruption remains pending BA-02 bench qualification.
 3. **Power restoration defaults:** Desired per-load state (OFF, ON, or restored prior state) following
    utility power outages or cold reboots.
 4. **Sensor telemetry contract:** Logical sensor binding, freshness timeout thresholds, hysteresis

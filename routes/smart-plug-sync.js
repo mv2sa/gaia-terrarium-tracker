@@ -34,6 +34,8 @@ function createSmartPlugSyncRouter({ service, authorizeOwner, pinGrantAuthority,
     SMART_PLUG_SYNC_CONFLICT: 409,
     SMART_PLUG_SYNC_PLUG_LIMIT: 409,
     SMART_PLUG_SYNC_TIMING_CHANGED: 409,
+    SMART_PLUG_SYNC_NEAR_EDGE: 409,
+    SMART_PLUG_SYNC_PLUG_FAULT: 409,
     FILE_LOCK_BUSY: 409,
     SMART_PLUG_SYNC_INVALID: 400,
     SMART_PLUG_SYNC_AUTH_REQUIRED: 400,
@@ -60,15 +62,37 @@ function createSmartPlugSyncRouter({ service, authorizeOwner, pinGrantAuthority,
     } catch (error) {
       const code = Object.hasOwn(errors, error?.code) ? error.code : 'SMART_PLUG_SYNC_UNAVAILABLE';
       const status = errors[code];
-      return res.status(status).json({ code, ...(status === 409 && (code === 'FILE_LOCK_BUSY' || code === 'SMART_PLUG_SYNC_BUSY') ? { retryable: true } : {}) });
+      const extra = {};
+      if (status === 409 && (code === 'FILE_LOCK_BUSY' || code === 'SMART_PLUG_SYNC_BUSY')) extra.retryable = true;
+      if (code === 'SMART_PLUG_SYNC_NEAR_EDGE' && Number.isInteger(error?.maxAllowedSec) && error.maxAllowedSec >= 0) {
+        extra.maxAllowedSec = error.maxAllowedSec;
+      }
+      return res.status(status).json({ code, ...extra });
     }
   };
   router.get('/api/smart-plug-sync', owner, handle(() => service.snapshot()));
+  router.get('/api/smart-plug-sync/audit', owner, handle(req => service.readAuditLog(req.query)));
+  router.get('/api/smart-plug-sync/audit/download', owner, async (req, res) => {
+    try {
+      const { mode, ndjson } = await service.exportAuditLog(req.query);
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="smart-plug-sync-audit-${mode}.jsonl"`);
+      return res.send(ndjson);
+    } catch (error) {
+      const code = Object.hasOwn(errors, error?.code) ? error.code : 'SMART_PLUG_SYNC_UNAVAILABLE';
+      return res.status(errors[code]).json({ code });
+    }
+  });
   router.post('/api/smart-plug-sync/plugs', owner, handle(req => service.register(req.body, issuer(req))));
   router.delete('/api/smart-plug-sync/plugs', owner, handle(req => service.remove(req.body, issuer(req))));
+  router.post('/api/smart-plug-sync/plugs/probe', owner, handle(req => service.probePlug(req.body, issuer(req))));
   router.put('/api/smart-plug-sync/binding', owner, scope, handle(req => service.bind(req.tPaths, req.body, issuer(req))));
   router.patch('/api/smart-plug-sync/binding', owner, scope, handle(req => service.setSteadyOutput(req.tPaths, req.body, issuer(req))));
-  router.delete('/api/smart-plug-sync/binding', owner, scope, handle(req => service.stop(req.tPaths, req.body)));
+  router.delete('/api/smart-plug-sync/binding', owner, scope, handle(req => (
+    req.auth?.user?.id ? service.stop(req.tPaths, req.body, req.auth.user.id) : service.stop(req.tPaths, req.body)
+  )));
+  router.post('/api/smart-plug-sync/override', owner, scope, handle(req => service.startOverride(req.tPaths, req.body, issuer(req))));
+  router.delete('/api/smart-plug-sync/override', owner, scope, handle(req => service.cancelOverride(req.tPaths, req.body, issuer(req))));
   return router;
 }
 

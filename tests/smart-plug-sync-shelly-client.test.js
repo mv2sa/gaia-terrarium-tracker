@@ -52,6 +52,26 @@ test('authenticated fixed operations use read-only challenges and strict device 
   expect(() => client.createJob({ enable: true })).toThrow('arguments');
 });
 
+test('a timed override resolves its duration after the challenge and final intent check', async () => {
+  const f = fixture();
+  const client = await f.connect();
+  const before = f.requests.length;
+  const checkIntent = jest.fn(async () => true);
+  const duration = jest.fn(writeBudgetMs => {
+    expect(writeBudgetMs).toBe(5000);
+    expect(f.requests.slice(before)).toHaveLength(1);
+    expect(f.requests.at(-1)).toMatchObject({ frame: { method: 'Switch.GetStatus' }, headers: {} });
+    expect(checkIntent).toHaveBeenCalledTimes(1);
+    return 17;
+  });
+  await client.setOutput(false, checkIntent, { toggleAfterSec: duration });
+  expect(f.requests.at(-1).frame).toMatchObject({ method: 'Switch.Set', params: { id: 0, on: false, toggle_after: 17 } });
+
+  const closed = () => { throw Object.assign(new Error('deadline'), { code: 'aborted' }); };
+  await expect(client.setOutput(true, () => true, { toggleAfterSec: closed })).rejects.toMatchObject({ code: 'aborted' });
+  expect(f.requests.at(-1)).toMatchObject({ frame: { method: 'Switch.GetStatus' }, headers: {} });
+});
+
 test.each([
   ['create', (client, hook) => client.createJob({ enable: false, timespec: '0 0 9 * * *',
     calls: [{ method: 'Switch.Set', params: { id: 0, on: true, tag: 'gaia1234567890abcdef' } }] }, hook)],
