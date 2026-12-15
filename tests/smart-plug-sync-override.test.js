@@ -549,6 +549,19 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       bindingId = relinked.bindings[0].id;
       await svc.runOnce();
 
+      // Interrupt an actual trigger run with an OFF override and keep its cooldown.
+      humidity = 45;
+      await svc.runOnce();
+      expect(swState.output).toBe(true);
+      expect(store.read().bindings[0].triggerState.activeRuleId).toBe(baseline.hardware[0].triggers[0].id);
+      const paused = await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: false, durationSec: 10 }, issuer);
+      await svc.runOnce();
+      expect(swState.output).toBe(false);
+      expect(store.read().bindings[0].triggerState).toMatchObject({ activeRuleId: null, lastEndedMs: now });
+      await svc.cancelOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, overrideId: paused.bindings[0].override.id }, issuer);
+      humidity = 75;
+      await svc.runOnce();
+
       // Restart override ON and let it expire -> applies water-load cooldown (`lastEndedMs`)
       await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
       await svc.runOnce();
@@ -604,7 +617,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
           return {
             deviceId: 'dev-steady', model: 'S4PL-00116US', initialSwitch: { ...steadySw },
             getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' }),
-            listJobs: async () => ({ jobs: [], rev: 1 }),
+            listJobs: async () => {
+              if (failReadback) throw Object.assign(new Error('Schedule read failed'), { code: 'response' });
+              return { jobs: [], rev: 1 };
+            },
             getSwitch: async () => ({ ...steadySw }),
             setOutput: async (on, _b, opts) => {
               steadySw = {
@@ -623,6 +639,14 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       const r2 = await steadySvc.register({ name: 'Steady Plug', address: '192.168.1.31', password: 'pw2' }, issuer);
       const p2 = r2.plugs.find(p => p.name === 'Steady Plug').id;
       const b2 = (await steadySvc.bind(tPaths, { target: `hardware:${steadyCardId}`, plugId: p2, bulbOnly: true, expectedSteady: { output: true } }, issuer)).bindings.find(b => b.plugId === p2).id;
+      failReadback = true;
+      await steadySvc.runOnce();
+      const steadyReadback = (await steadySvc.snapshot()).plugs.find(plug => plug.id === p2);
+      expect(steadyReadback.health).toMatchObject({ reachability: 'unreachable', lastErrorCode: 'response' });
+      expect((await steadySvc.readAuditLog()).events).toContainEqual(expect.objectContaining({
+        event: 'plug_unreachable', plugId: p2, reason: 'response'
+      }));
+      failReadback = false;
       await steadySvc.runOnce();
       await steadySvc.startOverride(tPaths, { target: `hardware:${steadyCardId}`, bindingId: b2, output: false, durationSec: 120 }, issuer);
       // Permanent steady switch clears pending/active override cleanly
@@ -645,7 +669,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       const extraEvents = (await steadySvc.readAuditLog({ limit: 100 })).events.map(e => e.event);
       expect(extraEvents).toEqual(expect.arrayContaining([
         'plug_identity_fault', 'plug_config_fault', 'attention_entered', 'attention_cleared',
-        'steady_output_requested', 'steady_output_verified'
+        'steady_output_requested', 'steady_output_verified', 'binding_stop_deferred'
       ]));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

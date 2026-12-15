@@ -75,6 +75,38 @@ test('snapshot is read-only and corrupt state never becomes an empty snapshot', 
   await expect(f.service.snapshot()).rejects.toMatchObject(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
 });
 
+test('binding and stop records redact a plug credential embedded in its label', async () => {
+  const f = setup();
+  const password = 'Q7';
+  await f.service.register({ name: `Bench ${password} bulb`, address: '192.168.1.5', password });
+  const { id: plugId } = f.store.read().plugs[0];
+  await f.service.bind(f.paths, { plugId, target: 'ventilation', bulbOnly: true });
+  await f.service.stop(f.paths, { target: 'ventilation' });
+  const file = path.join(dir, 'auth', 'smart-plug-sync-audit.jsonl');
+  expect(fs.readFileSync(file, 'utf8')).not.toContain(password);
+  const { ndjson } = await f.service.exportAuditLog({ mode: 'local' });
+  expect(ndjson.trim().split('\n').map(line => JSON.parse(line))).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: 'binding_created', plugId, plugName: '[REDACTED]' }),
+    expect.objectContaining({ event: 'binding_stop_requested', plugId, plugName: '[REDACTED]' })
+  ]));
+});
+
+test('an overdue override remains visible without a verified relay output', async () => {
+  const f = setup({ nowMs: () => 60000 });
+  await bound(f);
+  const state = f.store.read();
+  state.bindings[0].status = 'synced';
+  state.bindings[0].output = true;
+  state.bindings[0].override = {
+    id: 'expired', output: true, durationSec: 30, requestedAtMs: 1, appliedAtMs: 2,
+    expiresAtMs: 30001, state: 'active', hardwareTimerExpected: true
+  };
+  f.store.write(state);
+  const { bindings: [binding] } = await f.service.snapshot();
+  expect(binding).toMatchObject({ status: 'pending', override: { id: 'expired', overdue: true } });
+  expect(binding).not.toHaveProperty('output');
+});
+
 test('private state rejects hard links, incorrect mode and ownership, and a FIFO without blocking', () => {
   const store = createSmartPlugStore({ fs, path, notesDir: dir });
   store.write({ version: 2, plugs: [], bindings: [] });

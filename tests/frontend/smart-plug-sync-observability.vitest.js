@@ -246,13 +246,16 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-error]').textContent).toContain('240 seconds'));
 
     // Second Start Override succeeds -> active override banner + live countdown + Cancel button render
-    document.querySelector('#smart-plug-fan-section [data-plug-override-start]').click();
+    const start = document.querySelector('#smart-plug-fan-section [data-plug-override-start]');
+    start.closest('details').open = true;
+    start.focus();
+    start.click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).not.toBeNull());
     expect(updateVisibleOverrideCountdowns(document.getElementById('tab-settings'))).toBe(true);
 
     // Repainting the same active override leaves the keyboard target in place.
     const cancel = document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]');
-    cancel.focus();
+    expect(document.activeElement).toBe(cancel);
     syncSmartPlugSync(ctx);
     expect(document.activeElement).toBe(cancel);
     const fanPanel = document.getElementById('smart-plug-fan-section');
@@ -265,8 +268,14 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     statusUnavailable = false;
     retry.click();
     await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status]').dataset.state).toBe('override'));
+    activeOverride.overdue = true;
+    retry.click();
+    await vi.waitFor(() => expect(fanPanel.querySelector('[data-plug-status-detail]').textContent).toContain('deadline passed'));
+    expect(fanPanel.querySelector('.smart-plug-override-meta').textContent).toContain('Waiting for the plug to verify');
+    fanPanel.querySelector('[data-plug-override-cancel]').focus();
     fanPanel.querySelector('[data-plug-override-cancel]').click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-cancel]')).toBeNull());
+    expect(document.activeElement).toBe(fanPanel.querySelector('[data-plug-override-disclosure] summary'));
 
     // Custom seconds validation (<10 rejected inline without fetch), plug fault refusal, and invalid refusal
     const durSel = document.querySelector('#smart-plug-fan-section [data-plug-override-duration]');

@@ -85,7 +85,7 @@ export function overrideConfirmCopy({ plugLabel, targetLabel, target, hardwareTy
 function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale) {
   const ov = binding.override;
   const wrap = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-active' });
-  wrap.dataset.state = ov.state === 'active' && !stale ? 'active' : 'pending';
+  wrap.dataset.state = ov.state === 'active' && !ov.overdue && !stale ? 'active' : 'pending';
 
   const head = Object.assign(doc.createElement('div'), { className: 'smart-plug-override-head' });
   const badge = Object.assign(doc.createElement('strong'), {
@@ -94,14 +94,15 @@ function buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, sta
   });
   const countdown = Object.assign(doc.createElement('span'), {
     className: 'smart-plug-override-countdown',
-    textContent: `${formatCountdown(ov.expiresAtMs - nowMs)} left (ends ${formatExpiryClock(ov.expiresAtMs, timezone)})`
+    textContent: ov.overdue ? 'Deadline passed' : `${formatCountdown(ov.expiresAtMs - nowMs)} left (ends ${formatExpiryClock(ov.expiresAtMs, timezone)})`
   });
-  countdown.dataset.plugOverrideCountdown = String(ov.expiresAtMs);
+  if (!ov.overdue) countdown.dataset.plugOverrideCountdown = String(ov.expiresAtMs);
   head.append(badge, countdown);
 
   const meta = Object.assign(doc.createElement('p'), {
     className: 'smart-plug-override-meta',
-    textContent: stale ? 'Override state unverified. Refresh plug status before relying on the countdown.' : ov.state === 'pending'
+    textContent: stale ? 'Override state unverified. Refresh plug status before relying on the countdown.'
+      : ov.overdue ? 'Waiting for the plug to verify that saved settings have resumed.' : ov.state === 'pending'
       ? 'Applying temporary override on the plug…'
       : ov.hardwareTimerExpected
         ? ov.output
@@ -234,6 +235,7 @@ export function renderOverridePanel(container, {
 }) {
   if (!container) return;
   const doc = container.ownerDocument;
+  const hadFocus = container.contains(doc.activeElement);
   if (!binding || binding.status === 'stop_pending') {
     container.hidden = true;
     container.replaceChildren();
@@ -253,25 +255,26 @@ export function renderOverridePanel(container, {
     btn.setAttribute('aria-disabled', String(Boolean(busy)));
     notice.append(btn);
     container.replaceChildren(notice);
+    if (hadFocus) btn.focus({ preventScroll: true });
     return;
   }
 
   if (binding.override) {
-    const { id, output, state, expiresAtMs, hardwareTimerExpected } = binding.override;
-    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, targetLabel, timezone, stale]);
+    const { id, output, state, expiresAtMs, hardwareTimerExpected, overdue } = binding.override;
+    const key = JSON.stringify([binding.id, id, output, state, expiresAtMs, hardwareTimerExpected, overdue, targetLabel, timezone, stale]);
     let active = container.firstElementChild;
-    const hadCancelFocus = active?.contains(doc.activeElement) && doc.activeElement.matches('[data-plug-override-cancel]');
     if (active?.dataset.overrideKey !== key) {
       active = buildActiveOverrideView(doc, binding, targetLabel, timezone, nowMs, stale);
       active.dataset.overrideKey = key;
       container.replaceChildren(active);
-      if (hadCancelFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });
+      if (hadFocus) active.querySelector('[data-plug-override-cancel]').focus({ preventScroll: true });
     }
     active.querySelector('[data-plug-override-cancel]').setAttribute('aria-disabled', String(Boolean(busy || stale)));
     return;
   }
 
   const details = ensureOverrideControls(container, binding, targetLabel, hardwareType);
+  if (hadFocus && !container.contains(doc.activeElement)) details.querySelector('summary').focus({ preventScroll: true });
   const actionSelect = details.querySelector('[data-plug-override-action]');
   const startBtn = details.querySelector('[data-plug-override-start]');
   const errEl = details.querySelector('[data-plug-override-error]');
@@ -303,7 +306,8 @@ export function updateVisibleOverrideCountdowns(root, nowMs = Date.now()) {
     if (!Number.isFinite(expiresAtMs)) continue;
     active = true;
     const suffix = el.textContent.includes('(') ? el.textContent.slice(el.textContent.indexOf('(')) : '';
-    const nextText = `${formatCountdown(expiresAtMs - nowMs)} left${suffix ? ` ${suffix}` : ''}`;
+    const nextText = expiresAtMs <= nowMs ? 'Deadline passed; waiting for verification'
+      : `${formatCountdown(expiresAtMs - nowMs)} left${suffix ? ` ${suffix}` : ''}`;
     if (el.textContent !== nextText) el.textContent = nextText;
   }
   return active;

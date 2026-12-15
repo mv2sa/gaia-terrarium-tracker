@@ -104,6 +104,11 @@ a physical shutoff observed while a save or cancel is in flight. Audit electrica
 from every plug readback and failed override monitoring. Preserve stale and attention guidance,
 audit paging focus, and the saved temperature unit.
 
+Replacement PR #62 review follow-up: apply credential redaction across audit writers and reads;
+record the end of a running trigger when an override replaces it. Report failed device RPCs and
+deferred stop reasons, retain overdue overrides as unverified, and keep keyboard focus as override
+controls change.
+
 ### Multi-target equipment schedule toggles and setup cleanup (2026-12-07)
 
 By explicit Owner decision, Smart Plug Sync now provides one single toggle per equipment schedule

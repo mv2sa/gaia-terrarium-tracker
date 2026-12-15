@@ -127,23 +127,27 @@ the initiating Owner session is still active and outside Demo Mode.
   fences (`Needs attention`, `unknown-mutation`, active Shelly electrical faults for Override ON) >
   **Stop sync** > Owner baseline edit to the linked target > active manual override (pausing Phase 2
   triggers with `inhibitedReason: "manual-override"`) > Phase 2 triggers > saved schedule/steady state.
-  An applied ON override observes the configured trigger cooldown for mister, fogger, and pump cards.
+  An override that interrupts a running trigger records when its verified readback ended the run.
+  An applied ON override also observes the configured cooldown for mister, fogger, and pump cards.
   On cancel, the original deadline bounds recovery because an unreachable plug may finish its timer.
   Expired-before-apply overrides are never replayed. A relay change during an override can leave the
   link in **Needs attention**. A physical shutoff observed during readback takes precedence over a
   concurrent settings save or cancel request. Gaia pauses its relay writes until verified disarm.
   Any saved on-device schedule can still run. Stop sync and verify disarm before changing the linked
   card's load type, even if its timing and rules are unchanged. Stale or unverified status takes
-  precedence over countdown confirmation.
+  precedence over countdown confirmation. After the deadline, an unsettled override stays visible
+  until the worker verifies the next state. Keyboard focus moves between Start and Cancel as the
+  override controls change, returning to the disclosure summary when the override ends.
 - **Durable operational audit and fault log (Owner-only, backup-excluded):** Installation-local
   append-only NDJSON stored at `NOTES_DIR/auth/smart-plug-sync-audit.jsonl` (`0600`) with single-file
   size rotation to `.1` (hard `4 MiB` total ceiling across `2 MiB` x 2 segments), dedicated
   non-blocking lock, fail-safe `ENOSPC` handling (never blocking **Stop sync** or **Cancel
   override**), and 15-minute coalescing (`repeatCount`) for repeated plug faults. Registration,
-  manual probes, and worker readbacks share the same fault and recovery tracking. **Load older
-  events** remains focused while its page loads.
-  Strictly allowlisted serialization plus multi-layer redaction ensures zero passwords, RFC1918
-  IPv4 addresses, MACs, device IDs, or Digest auth headers/nonces/hashes are ever persisted.
+  manual probes, and worker readbacks share fault and recovery tracking, including device RPC
+  failures and deferred stops. **Load older events** remains focused while its page loads.
+  Before recording any event, the audit log redacts known credentials from user-supplied labels
+  and details. Reads also redact currently known credentials from older records. Allowlisted
+  serialization excludes device IDs and Digest internals and redacts private network addresses.
   Owners inspect filtered history via `GET /api/smart-plug-sync/audit` (inside **Settings → Setup &
   Hardware → Smart Plug Sync**) and export via `GET /api/smart-plug-sync/audit/download`
   (`mode=sanitized` by default, anonymizing plug names, enclosure IDs, actor IDs, and sensor labels

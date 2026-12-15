@@ -269,7 +269,8 @@ function statusKey(model, binding) {
 }
 
 function renderBinding(element, model, binding, name, suffix = '') {
-  const key = statusKey(model, binding);
+  const status = statusKey(model, binding);
+  const key = status === 'synced' && binding.override?.overdue ? 'pending' : status;
   const [label, baseDetail] = (binding.kind === 'steady' && STEADY_STATES[key]) ? STEADY_STATES[key] : STATES[key];
   let detail = baseDetail;
   if (binding.kind === 'steady' && key === 'synced' && typeof binding.output === 'boolean') {
@@ -285,7 +286,8 @@ function renderBinding(element, model, binding, name, suffix = '') {
   }
   if (binding.override && (key === 'synced' || key === 'pending')) {
     const ovAction = binding.override.output ? 'On' : 'Off';
-    detail = `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
+    detail = binding.override.overdue ? 'Override deadline passed. Saved settings are not yet verified.'
+      : `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
   }
   element.dataset.state = binding.override && key === 'synced'
     ? 'override'
@@ -610,6 +612,7 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
       steadyToggle.checked = linked.desiredOutput === true;
       steadyToggle.setAttribute('aria-disabled', String(disabledSteady));
       const summaryText = switching ? 'Switching relay…'
+        : linked.override?.overdue ? 'Override deadline passed. Saved relay state is not yet verified.'
         : linked.status === 'synced' && typeof linked.output === 'boolean'
           ? (linked.output ? 'Verified On on the plug (0 schedule jobs).' : 'Verified Off on the plug (0 schedule jobs).')
           : linked.status === 'pending'
