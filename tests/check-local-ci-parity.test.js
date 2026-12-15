@@ -192,9 +192,9 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       expect(result.errors.length).toBeGreaterThan(0);
     });
 
-    it.each(['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml'])('requires %s when scanning workflows', missing => {
+    it.each(['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml', 'pr-review.yml'])('requires %s when scanning workflows', missing => {
       const entries = jest.spyOn(fs, 'readdirSync').mockReturnValue(
-        ['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml'].filter(name => name !== missing));
+        ['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml', 'pr-review.yml'].filter(name => name !== missing));
       try {
         const result = checkParity();
         expect(result.errors).toContain(`Missing required hosted workflow '${missing}'`);
@@ -210,22 +210,26 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
     });
   });
 
-  describe('governed community workflows (pr-intake.yml & issue-triage.yml)', () => {
+  describe('governed community workflows (pr-intake.yml, issue-triage.yml & pr-review.yml)', () => {
     const YAML = require('yaml');
     const prIntakePath = path.join(path.dirname(CI_WORKFLOW_PATH), 'pr-intake.yml');
     const issueTriagePath = path.join(path.dirname(CI_WORKFLOW_PATH), 'issue-triage.yml');
+    const prReviewPath = path.join(path.dirname(CI_WORKFLOW_PATH), 'pr-review.yml');
 
-    it('passes the active on-disk pr-intake.yml and issue-triage.yml workflows', () => {
+    it('passes the active on-disk pr-intake.yml, issue-triage.yml, and pr-review.yml workflows', () => {
       expect(checkParity({ workflowPath: prIntakePath }).ok).toBe(true);
       expect(checkParity({ workflowPath: issueTriagePath }).ok).toBe(true);
+      expect(checkParity({ workflowPath: prReviewPath }).ok).toBe(true);
       expect(checkParity().ok).toBe(true);
     });
 
     it.each([
       ['floating reusable ref', wf => { wf.jobs.intake.uses = 'mv2sa/.github/.github/workflows/pr-intake.yml@main'; }],
       ['contents write', wf => { wf.permissions.contents = 'write'; }],
+      ['checks write', wf => { wf.permissions.checks = 'write'; }],
       ['extra trigger', wf => { wf.on.push = {}; }],
-      ['extra trigger type', wf => { wf.on.pull_request_target.types.push('labeled'); }],
+      ['extra trigger type', wf => { wf.on.pull_request_target.types.push('assigned'); }],
+      ['cancel-in-progress true', wf => { wf.concurrency['cancel-in-progress'] = true; }],
       ['secrets inherit', wf => { wf.jobs.intake.secrets = 'inherit'; }],
       ['secrets context', wf => { wf.jobs.intake.secrets = { TOKEN: '${{ secrets.TOKEN }}' }; }],
       ['vars context', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = '${{ vars.PREFIXES }}'; }],
@@ -254,6 +258,27 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       const workflow = YAML.parse(fs.readFileSync(issueTriagePath, 'utf8'));
       mutate(workflow);
       const result = checkParity({ workflowPath: '/virtual/issue-triage.yml', readFileImpl: () => YAML.stringify(workflow) });
+      expect(result.ok).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['floating reusable ref', wf => { wf.jobs.review.uses = 'mv2sa/.github/.github/workflows/pr-review.yml@main'; }],
+      ['secrets inherit', wf => { wf.jobs.review.secrets = 'inherit'; }],
+      ['unapproved secret', wf => { wf.jobs.review.secrets.DEPLOY_KEY = '${{ secrets.DEPLOY_KEY }}'; }],
+      ['bracket secret access', wf => { wf.jobs.review.secrets.OPENCODE_API_KEY = "${{ secrets['OPENCODE_API_KEY'] }}"; }],
+      ['unapproved var', wf => { wf.jobs.review.with.models = '${{ vars.OTHER_VAR }}'; }],
+      ['weakened trigger condition', wf => { wf.jobs.review.if = 'true'; }],
+      ['contents write', wf => { wf.permissions.contents = 'write'; }],
+      ['pull-requests write', wf => { wf.permissions['pull-requests'] = 'write'; }],
+      ['statuses write', wf => { wf.permissions.statuses = 'write'; }],
+      ['pull_request_target trigger', wf => { wf.on.pull_request_target = {}; }],
+      ['weakened sensitive-path-regex', wf => { wf.jobs.review.with['sensitive-path-regex'] = '^$'; }],
+      ['inline run step', wf => { wf.jobs.review.steps = [{ run: 'echo bad' }]; }]
+    ])('rejects %s in pr-review.yml', (_name, mutate) => {
+      const workflow = YAML.parse(fs.readFileSync(prReviewPath, 'utf8'));
+      mutate(workflow);
+      const result = checkParity({ workflowPath: '/virtual/pr-review.yml', readFileImpl: () => YAML.stringify(workflow) });
       expect(result.ok).toBe(false);
       expect(result.errors.length).toBeGreaterThan(0);
     });
