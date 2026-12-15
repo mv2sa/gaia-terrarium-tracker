@@ -687,4 +687,94 @@ describe('Buzz Track 3: fixed camera frame provenance and photoperiod monitoring
       start, start + 3 * 3600000, 'America/Los_Angeles'
     )).toBeNull();
   });
+
+  test('rejects stale multi-year initial frames before expanding lighting schedules', async () => {
+    const tOld = Date.parse('2023-07-05T14:00:00.000Z');
+    const tNow = Date.parse('2026-07-05T14:00:00.000Z');
+    let clock = tNow;
+    const registry = { terrariums: [{ id: 'fern', name: 'Fern House', has_camera: true, camera_prefix: 'fern' }] };
+    // Use an unresolvable schedule on 2026-03-08: if expansion ran across 2023..2026 it would both
+    // block for ~1,100 days AND return camera_schedule_unavailable instead of rejecting on age first.
+    writeBaseline('fern', { schedules: { main_lights: [{ start_time: '02:30', end_time: '14:30' }] } });
+    writeFrame(timelapseDir, '2023-07-05', 'fern_20230705070000.jpg', tOld);
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      timezone: 'America/Los_Angeles', now: () => clock
+    });
+    f.setClock(clock);
+    let diag = null;
+    const snap = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+    expect(snap.domains.cameras).toBe('partial');
+    expect(diag.cameras).toBeNull();
+    expect(snap.waitingCameras).toEqual([{ terrarium: 'fern', label: 'Camera (fern)' }]);
+  });
+
+  test('distinguishes invalid configured schedules from absent schedules across legacy and hardware-card baselines', async () => {
+    const t0 = Date.parse('2026-07-05T10:00:00.000Z');
+    let clock = t0;
+    let hwEnabled = false;
+    const registry = { terrariums: [{ id: 'fern', name: 'Fern House', has_camera: true, camera_prefix: 'fern' }] };
+    writeFrame(timelapseDir, '2026-07-05', 'fern_20260705100000.jpg', t0);
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      hardwareCardsEnabled: () => hwEnabled, timezone: 'Etc/UTC', now: () => clock
+    });
+    const run = async (mins, baseline) => {
+      writeBaseline('fern', baseline);
+      clock = t0 + mins * 60000;
+      f.setClock(clock);
+      let diag = null;
+      const snap = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) }, (_o, d) => { diag = d; });
+      return { snap, diag };
+    };
+    // Invalid legacy main_lights fails closed as schedule_unavailable instead of 24h unscheduled fallback.
+    expect((await run(0, { schedules: { main_lights: [{ start_time: '25:00', end_time: '18:00' }] } })).diag.cameras).toBe('camera_schedule_unavailable');
+    expect((await run(5, { schedules: { main_lights: '08:00-20:00' } })).diag.cameras).toBe('camera_schedule_unavailable');
+    expect((await run(10, { schedules: 'invalid' })).diag.cameras).toBe('camera_schedule_unavailable');
+    expect((await run(15, [])).diag.cameras).toBe('camera_schedule_unavailable');
+    // Invalid hardware-card light timer also fails closed.
+    hwEnabled = true;
+    expect((await run(20, { hardware: 'bad' })).diag.cameras).toBe('camera_schedule_unavailable');
+    expect((await run(25, { hardware: [{ type: 'light', timers: [{ start_time: '25:00', end_time: '18:00' }] }] })).diag.cameras).toBe('camera_schedule_unavailable');
+    expect((await run(30, { hardware: [{ type: 'light', timers: [{ start_time: '08:00', end_time: '08:00' }] }] })).diag.cameras).toBe('camera_schedule_unavailable');
+    // Absent/empty schedules stay genuinely unscheduled (available).
+    hwEnabled = false;
+    const empty = await run(35, { schedules: { main_lights: [] } });
+    expect(empty.snap.domains.cameras).toBe('available');
+    expect(empty.diag.cameras).toBeNull();
+  });
+
+  test('excludes explicitly disabled cameras (has_camera: false) with retained prefix while preserving legacy entries', async () => {
+    const t0 = Date.parse('2026-07-05T10:00:00.000Z');
+    let clock = t0;
+    let registry = {
+      terrariums: [
+        { id: 'fern', name: 'Fern House', camera_prefix: 'fern' }, // legacy entry omitting has_camera -> monitored
+        { id: 'old', name: 'Old Tank', has_camera: false, camera_prefix: 'old' } // disabled with retained prefix -> excluded
+      ]
+    };
+    writeFrame(timelapseDir, '2026-07-05', 'fern_20260705100000.jpg', t0);
+    writeFrame(timelapseDir, '2026-07-05', 'old_20260705100000.jpg', t0);
+    const acquire = createCameraBuzzAcquisition({
+      fs, path, timelapseDir, loadRegistry: () => registry, getTerrariumPaths: pathsFor,
+      timezone: 'Etc/UTC', now: () => clock
+    });
+    f.setClock(clock);
+    const initial = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) });
+    expect(initial.domains.cameras).toBe('available');
+    expect(initial.assessedCameras).toEqual(['fern']);
+
+    // Disabling fern too (while keeping its historical camera_prefix) retires camera monitoring to unconfigured.
+    registry = {
+      terrariums: [
+        { id: 'fern', name: 'Fern House', has_camera: false, camera_prefix: 'fern' },
+        { id: 'old', name: 'Old Tank', has_camera: false, camera_prefix: 'old' }
+      ]
+    };
+    clock = t0 + 5 * 60000;
+    f.setClock(clock);
+    const disabled = f.store.observe({ at: clock, status: 'unconfigured', hub: '', probes: [], cameras: await acquire(new AbortController().signal) });
+    expect(disabled.domains.cameras).toBe('unconfigured');
+    expect(disabled.assessedCameras).toEqual([]);
+  });
 });

@@ -304,6 +304,9 @@ describe('Buzz Track 3: server sensor-history delivery', () => {
     }
     const opened = f.store.snapshot().episodes[0];
     expect(opened).toMatchObject({ revision: 1, affected: [{ terrarium: 'Fern House', label: 'Canopy' }] });
+    // Keeper reviews the initial Canopy-only delivery incident before Floor stalls.
+    const reviewed = f.store.review({ id: opened.id, revision: opened.revision }, 'Keeper');
+    expect(reviewed.episodes[0]).toMatchObject({ reviewedAt: at(40), reviewedBy: 'Keeper', alertEligible: false });
 
     // Canopy catches up at minute 45 while Floor stalls starting at minute 45 (stuck at seq=41) through minute 80 (>30m).
     for (let m = 45; m <= 80; m += 5) {
@@ -322,12 +325,23 @@ describe('Buzz Track 3: server sensor-history delivery', () => {
     expect(expanded.id).toBe(opened.id);
     expect(expanded.revision).toBe(2);
     expect(expanded.recoveredAt).toBeNull();
+    // Adding Floor clears prior review state so the expanded incident returns to Needs Review,
+    // while keeping the original review event in the timeline audit trail.
+    expect(expanded.reviewedAt).toBeNull();
+    expect(expanded.reviewedBy).toBeNull();
+    expect(expanded.alertEligible).toBe(true);
     expect(expanded.affected).toEqual([
       { terrarium: 'Fern House', label: 'Canopy' },
       { terrarium: 'Cloud Room', label: 'Floor' }
     ]);
+    expect(expanded.events.some(ev => ev.text === 'Reviewed by Keeper.')).toBe(true);
     expect(expanded.events.at(-1).text).toContain('Cloud Room / Floor');
-
+    // Keeper can mark the expanded incident reviewed at revision 2.
+    const reReviewed = f.store.review({ id: expanded.id, revision: 2 }, 'Owner');
+    expect(reReviewed.episodes[0]).toMatchObject({ reviewedAt: at(80), reviewedBy: 'Owner' });
+    // Muting a delivery rule keeps alertEligible false even if another probe later stalls.
+    f.store.mute({ id: expanded.id }, 'Owner');
+    expect(f.store.snapshot().episodes[0].alertEligible).toBe(false);
     // Recovery waits until Floor delivers a post-opening reading.
     const healed = f.check(85, 'ok', [canopyAuth(85, { sequence: 86 }), floor(85, { sequence: 86 })], {
       senderEnabled: true,
