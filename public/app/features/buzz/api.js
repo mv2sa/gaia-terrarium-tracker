@@ -3,22 +3,39 @@ const string = value => typeof value === 'string' && value.length > 0;
 const source = item => item && string(item.terrarium) && string(item.label);
 const REQUEST_TIMEOUT_MS = 10000;
 
+const COVERAGE_STATES = ['available', 'partial', 'unknown', 'unconfigured'];
+
 function validEpisode(ep) {
-  return ep && [ep.id, ep.rule, ep.source].every(string) && ['hub', 'probe'].includes(ep.kind)
+  return ep && [ep.id, ep.rule, ep.source].every(string)
+    && ['hub', 'probe', 'history_delivery', 'camera'].includes(ep.kind)
     && Number.isSafeInteger(ep.revision) && date(ep.openedAt)
     && [ep.retiredAt, ep.reviewedAt, ep.recoveredAt].every(at => at == null || date(at))
     && Array.isArray(ep.affected) && ep.affected.every(source)
     && Array.isArray(ep.events) && ep.events.every(event => event && date(event.at) && string(event.text));
 }
 
+function validDomains(domains) {
+  return !domains || (typeof domains === 'object' && !Array.isArray(domains)
+    && ['sensors', 'historyDelivery', 'cameras'].every(key => COVERAGE_STATES.includes(domains[key])));
+}
+
+function validDomainReasons(reasons) {
+  return reasons == null || (typeof reasons === 'object' && !Array.isArray(reasons)
+    && Object.values(reasons).every(value => typeof value === 'string'));
+}
+
 function validSnapshot(snapshot) {
   return snapshot && typeof snapshot.monitoring === 'boolean' && string(snapshot.timezone)
-    && ['available', 'partial', 'unknown', 'unconfigured'].includes(snapshot.coverage)
+    && COVERAGE_STATES.includes(snapshot.coverage)
     && (snapshot.coverageReason == null || typeof snapshot.coverageReason === 'string')
+    && validDomains(snapshot.domains)
+    && validDomainReasons(snapshot.domainReasons)
     && (snapshot.checkedAt === null || date(snapshot.checkedAt))
     && Array.isArray(snapshot.episodes) && snapshot.episodes.every(validEpisode)
     && Array.isArray(snapshot.mutes) && snapshot.mutes.every(mute => mute && string(mute.rule) && string(mute.source) && date(mute.at))
-    && (!snapshot.waiting || (Array.isArray(snapshot.waiting) && snapshot.waiting.every(source)));
+    && (!snapshot.waiting || (Array.isArray(snapshot.waiting) && snapshot.waiting.every(source)))
+    && (!snapshot.waitingCameras || (Array.isArray(snapshot.waitingCameras) && snapshot.waitingCameras.every(source)))
+    && (!snapshot.assessedCameras || (Array.isArray(snapshot.assessedCameras) && snapshot.assessedCameras.every(string)));
 }
 
 export async function requestBuzz(model, path = '', body) {

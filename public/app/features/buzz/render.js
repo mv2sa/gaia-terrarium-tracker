@@ -53,9 +53,9 @@ function settings(model, available) {
     ? 'Monitoring is enabled, but status is currently unavailable.' + (reason ? ' ' + reason + '.' : '')
     : snapshot.coverage === 'partial'
       ? 'Monitoring is enabled, but coverage is currently partial.' + (reason ? ' ' + reason + '.' : '')
-    : 'Gaia checks sensor sources, including while the dashboard is closed.'
-    : snapshot.everStarted ? 'Monitoring is paused. Resume to check sensor sources again.'
-      : 'Start checks to record sensor incidents across all enclosures. An Owner can pause monitoring at any time.';
+    : 'Gaia checks configured sensor and camera sources, including while the dashboard is closed.'
+    : snapshot.everStarted ? 'Monitoring is paused. Resume to check monitoring sources again.'
+      : 'Start checks to record monitoring incidents across all enclosures. An Owner can pause monitoring at any time.';
   text(get(model, 'buzz-monitoring-status'), explanation);
 }
 

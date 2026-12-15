@@ -185,7 +185,8 @@ def buzz_scopes(conn, assignments, scopes, pi_map_path):
     for scope, binding in bindings.items():
         channel, terrarium, label = scope
         assignment = authority.get((terrarium, label))
-        identity = _digest([assignment["producer_id"], assignment["generation_id"], assignment["fence"]]) if assignment else None
+        authority_identity = _digest([assignment["producer_id"], assignment["generation_id"], assignment["fence"]]) if assignment else None
+        identity = authority_identity
         capture = capture_binding(scope, assignment, "pi" if pi_map_path else "server", binding)
         stamp, sequence = mapped_sample(conn, assignment, capture) if capture else (None, None)
         try:
@@ -193,7 +194,8 @@ def buzz_scopes(conn, assignments, scopes, pi_map_path):
         except (ValueError, TypeError, OverflowError):
             stamp = None
         if binding is not None:
-            identity = _digest([scope, binding, identity])
+            identity = _digest([scope, binding, authority_identity])
         result.append({"channel": channel, "terrarium_id": terrarium, "label": label,
-                       "assignment_identity": identity, "latest_sample_timestamp": stamp, "latest_sample_sequence": sequence})
+                       "assignment_identity": identity, "authority_identity": authority_identity,
+                       "latest_sample_timestamp": stamp, "latest_sample_sequence": sequence})
     return result

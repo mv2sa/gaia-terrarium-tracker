@@ -131,7 +131,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
       const list = receipts(win, id);
       list.push({ id: episodeId, at: Date.now() });
       win.localStorage.setItem(key(id, 'receipts'), JSON.stringify(list));
-      await registration.showNotification('Gaia · Monitoring incident', { body: 'A sensor source needs review. Open Gaia for details.',
+      await registration.showNotification('Gaia · Monitoring incident', { body: 'A monitoring source needs review. Open Gaia for details.',
         tag: `gaia-buzz-${episodeId}`, data: { id: episodeId } });
     });
   }

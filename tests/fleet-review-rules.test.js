@@ -594,6 +594,72 @@ test('basking reference and metadata_unavailable emit tier-1 faults and restored
   expect(restored.checks.basking_probes).toHaveLength(2);
 });
 
+test('Buzz Track 3 projects history_delivery and camera episodes cleanly and suppresses duplicate camera staleness', async () => {
+  const open = { recoveredAt: null, retiredAt: null, reviewedAt: null, reviewedBy: null, openedAt: 100, revision: 1 };
+  const deliveryEp = {
+    ...open, id: 'deliv-1', kind: 'history_delivery', rule: 'r-deliv', source: 'Sensor hub',
+    affected: [{ terrarium: 't', label: 'ambient' }]
+  };
+  const cameraEp = {
+    ...open, id: 'cam-1', kind: 'camera', rule: 'r-cam', source: 't / Camera (t)',
+    affected: [{ terrarium: 't', label: 'Camera (t)' }]
+  };
+  const mutedCamEp = {
+    ...open, id: 'cam-muted', kind: 'camera', rule: 'r-muted', source: 'u / Camera (u)',
+    affected: [{ terrarium: 'u', label: 'Camera (u)' }]
+  };
+  const projected = rules.projectBuzzEpisodes({
+    monitoring: true, coverage: 'available', checkedAt: NOW,
+    domains: { sensors: 'available', historyDelivery: 'available', cameras: 'partial' },
+    episodes: [deliveryEp, cameraEp, mutedCamEp],
+    mutes: [{ rule: 'r-muted' }]
+  }, new Map([['t', { name: 'Fern House' }], ['u', { name: 'Cloud Room' }]]));
+
+  expect(projected.coveredHub).toBe(false);
+  expect(projected.coveredProbes.size).toBe(0);
+  expect(projected.coveredCameras).toEqual(new Set(['t', 'u']));
+  expect(projected.mutedActiveCount).toBe(1);
+  expect(projected.items).toEqual([
+    expect.objectContaining({
+      issue_key: 'buzz:deliv-1', rank_group: '1a', issue_type: 'buzz_history_delivery_stalled',
+      domain: 'sensor_source', terrarium_id: null, probe_label: null, enclosure_name: 'Sensor hub'
+    }),
+    expect.objectContaining({
+      issue_key: 'buzz:cam-1', rank_group: '1c', issue_type: 'buzz_camera_frames_missing',
+      domain: 'camera', terrarium_id: 't', probe_label: null, enclosure_name: 'Fern House'
+    })
+  ]);
+
+  // Sensor coverage uses domains.sensors when present so a partial camera domain never degrades sensor coverage.
+  expect(rules.isBuzzFullyCovering({
+    monitoring: true, coverage: 'partial', checkedAt: NOW,
+    domains: { sensors: 'available', historyDelivery: 'available', cameras: 'partial' }
+  }, NOW)).toBe(true);
+  expect(rules.isBuzzCameraCovered({
+    monitoring: true, coverage: 'partial', checkedAt: NOW, assessedCameras: ['v']
+  }, NOW, 'v', new Set())).toBe(true);
+  expect(rules.isBuzzCameraCovered({ monitoring: false, checkedAt: NOW, assessedCameras: ['v'] }, NOW, 'v', new Set(['t']))).toBe(false);
+  expect(rules.isBuzzCameraCovered({ monitoring: false, checkedAt: NOW, assessedCameras: ['v'] }, NOW, 't', new Set(['t']))).toBe(true);
+
+  // When Buzz covers a camera, KA-04 suppresses camera_stale and camera_missing and excludes camera from evaluatedDomains.
+  const input = fixture();
+  input.terrarium = { id: 't', name: 'Fern House', has_camera: true };
+  input.camera = { status: 'stale', mtimeMs: NOW - 2 * 86400000 };
+  input.buzzCameraCovered = true;
+  const suppressed = await rules.evaluateEnclosureTriage(input);
+  expect(suppressed.checks.camera).toEqual({ status: 'available', basis: 'buzz' });
+  expect(suppressed.conditionStates['ka04:t:camera_stale']).toBe('unknown');
+  expect(suppressed.conditionStates['ka04:t:camera_missing']).toBe('unknown');
+  expect(suppressed.items.some(item => item.issue_type.startsWith('camera_'))).toBe(false);
+  expect(suppressed.evaluatedDomains).not.toContain('camera');
+
+  // Archive infrastructure faults (camera_unavailable) still surface honestly.
+  input.camera = { status: 'unavailable' };
+  const brokenArchive = await rules.evaluateEnclosureTriage(input);
+  expect(brokenArchive.checks.camera).toEqual({ status: 'camera_unavailable' });
+  expect(brokenArchive.items.some(item => item.issue_type === 'camera_unavailable')).toBe(true);
+});
+
 test('dense history O(N) cohort sweep and AbortSignal cancellation', async () => {
   const controller = new AbortController();
   const input = fixture({ labels: ['a', 'b'], values: { a: { temp: 30 }, b: { temp: 30 } },

@@ -11,7 +11,18 @@ const COVERAGE_REASON_COPY = {
   pi_unreachable: 'Sensor hub could not be reached for verification',
   pi_url_invalid: 'Configured Pi sensor URL is invalid for monitoring',
   pi_transition_pending: 'Waiting for a sensor configuration change on the hub to finish',
-  pi_inventory_invalid: 'Sensor hub reported an incomplete or conflicting probe inventory'
+  pi_inventory_invalid: 'Sensor hub reported an incomplete or conflicting probe inventory',
+  server_delivery_maintenance: 'Server sensor-history authority is paused for maintenance',
+  server_delivery_unavailable: 'Server sensor-history authority could not be checked',
+  delivery_lineage_unverified: 'Active probe lineage could not be matched to server history authority',
+  camera_registry_invalid: 'Enclosure registry could not be verified for camera monitoring',
+  camera_archive_unavailable: 'Camera frame storage could not be read',
+  camera_prefix_ambiguous: 'Multiple camera enclosures need unique camera prefixes before monitoring can verify frames',
+  camera_timestamp_future: 'Latest camera frame carries a future filename or storage timestamp',
+  camera_timestamp_skew: 'Camera filename timestamp disagrees with storage time; check the camera clock or timezone',
+  camera_timestamp_unverified: 'Camera frame timestamp could not be verified',
+  camera_schedule_unavailable: 'Enclosure lighting schedule could not be read for camera monitoring',
+  restore_in_progress: 'Backup restore is in progress; monitoring checks are paused'
 };
 
 export function coverageReasonText(snapshot) {
@@ -21,12 +32,18 @@ export function coverageReasonText(snapshot) {
 }
 
 export function condition(kind) {
-  return kind === 'hub' ? 'Sensor hub unreachable' : 'Probe readings overdue';
+  if (kind === 'hub') return 'Sensor hub unreachable';
+  if (kind === 'history_delivery') return 'Server sensor-history delivery stalled';
+  if (kind === 'camera') return 'Expected camera frames missing';
+  return 'Probe readings overdue';
 }
 
 function title(episode) {
   if (!episode.recoveredAt) return condition(episode.kind);
-  return episode.kind === 'hub' ? 'Sensor hub responded' : 'Probe readings resumed';
+  if (episode.kind === 'hub') return 'Sensor hub responded';
+  if (episode.kind === 'history_delivery') return 'Server sensor-history delivery resumed';
+  if (episode.kind === 'camera') return 'Camera frames resumed';
+  return 'Probe readings resumed';
 }
 
 function stamp(at, snapshot) {
@@ -93,7 +110,7 @@ function scopes(affected, names) {
 export function queueContext(episode, names) {
   if (!episode) return '';
   const assignments = scopes(episode.affected, names);
-  if (episode.kind === 'probe') return assignments[0]?.join(' · ') || episode.source;
+  if (episode.kind === 'probe' || episode.kind === 'camera') return assignments[0]?.join(' · ') || episode.source;
   if (!assignments.length) return episode.source;
   return `${assignments.map(([name]) => name).join(', ')} · ${countText(episode.affected.length, 'probe', 'probes')}`;
 }
@@ -148,11 +165,16 @@ function episodeDetail(episode, view) {
   let muteButton = '';
   if (muted) muteButton = actionButton('rule', 'View muted condition', episode.rule, 'btn secondary');
   else if (owner && !episode.retiredAt) muteButton = actionButton('mute', 'Mute repeats…', episode.id, 'btn secondary');
+  const groupedCopy = episode.kind === 'history_delivery'
+    ? 'The hub is unreachable. This server history delivery incident remains in its history.'
+    : 'The hub is unreachable. This probe’s last confirmed gap remains in its history.';
+  const affectedHeading = episode.kind === 'camera' ? 'Affected camera' : 'Affected probes';
+  const affectedEmpty = episode.kind === 'camera' ? 'No verified camera source.' : 'No verified probe assignments.';
   return `${back}<p class="${status}">${e(stateLabel(episode))} · ${review}</p><h3 id="buzz-detail-heading" tabindex="-1">${e(title(episode))}</h3>
     <p>${e(episode.source)} · Opened ${time(episode.openedAt, snapshot)}</p>
     ${muted ? '<p>Muted for everyone on this installation.</p>' : ''}
-    ${episode.grouped ? '<p>The hub is unreachable. This probe’s last confirmed gap remains in its history.</p>' : ''}
-    <h4>Affected probes</h4>${scopeRows ? `<ul class="buzz-affected">${scopeRows}</ul>` : '<p>No verified probe assignments.</p>'}
+    ${episode.grouped ? `<p>${groupedCopy}</p>` : ''}
+    <h4>${affectedHeading}</h4>${scopeRows ? `<ul class="buzz-affected">${scopeRows}</ul>` : `<p>${affectedEmpty}</p>`}
     <h4>Evidence · ${e(snapshot.timezone)}</h4><ol class="buzz-evidence">${evidence}</ol>
     <div class="buzz-detail-actions">${reviewButton}${muteButton}</div>`;
 }
@@ -173,6 +195,21 @@ export function detailMarkup(view) {
 
 export function coverageText(snapshot, names) {
   const waiting = snapshot.waiting?.map(probe => [names.get(probe.terrarium) || probe.terrarium, probe.label].join(' / ')) || [];
+  const waitingCameras = snapshot.waitingCameras?.map(cam => [names.get(cam.terrarium) || cam.terrarium, cam.label].join(' / ')) || [];
+  const primaryReason = coverageReasonText(snapshot);
+  const extraReasons = snapshot.monitoring === true && (snapshot.coverage === 'unknown' || snapshot.coverage === 'partial')
+    && snapshot.domainReasons && typeof snapshot.domainReasons === 'object'
+    ? [...new Set(Object.values(snapshot.domainReasons))]
+      .filter(code => code !== snapshot.coverageReason && Object.hasOwn(COVERAGE_REASON_COPY, code))
+      .map(code => COVERAGE_REASON_COPY[code])
+    : [];
   const checked = snapshot.checkedAt ? `Last check · ${stamp(snapshot.checkedAt, snapshot)} (${snapshot.timezone})` : 'No completed check recorded';
-  return [coverageLabel(snapshot), coverageReasonText(snapshot), checked, waiting.length && `Waiting for a verified reading from ${waiting.join(', ')}`].filter(Boolean).join('. ');
+  return [
+    coverageLabel(snapshot),
+    primaryReason,
+    ...extraReasons,
+    checked,
+    waiting.length && `Waiting for a verified reading from ${waiting.join(', ')}`,
+    waitingCameras.length && `Waiting for a verified camera frame from ${waitingCameras.join(', ')}`
+  ].filter(Boolean).join('. ');
 }

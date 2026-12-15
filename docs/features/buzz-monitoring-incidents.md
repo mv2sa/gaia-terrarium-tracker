@@ -30,7 +30,9 @@ conditions retain an inspectable history.
 | --- | --- | --- |
 | Sensor hub unreachable | The configured hub repeatedly fails distinct reachability checks while Gaia’s evaluator is operating. Group known assignments under one hub incident. | A fresh, valid response from the same hub establishes contact. Evaluate each assigned probe on its own evidence. |
 | Assigned probe overdue | A reachable hub supplies trustworthy assignment and sampling evidence. A previously reporting probe is overdue for its expected cadence. | A newer, valid reading for the same logical probe proves sampling resumed. An unrelated sample or cached payload cannot close it. |
-| Coverage unknown | A suspended evaluator, invalid clock, unreadable assignment inventory, or unusable response leaves the assessment unknown. An HTTP response with an application error is evidence the endpoint answered. | A successful evaluation restores visibility. The detector then evaluates any open incident using its own recovery criterion. |
+| Server sensor-history delivery stalled | A reachable hub reports `sender_enabled: true` and fresh local readings while `SENSOR_AUTHORITY_ENABLED=1` is active, and server watermarks for one or more cryptographically matched generations fail to advance for more than 30 minutes of continuous observation. Active backfill progress resets the wait. | Every matched active probe catches up in `sensor_events` and at least one fresh reading is received after the episode opened. |
+| Expected camera frames missing | A configured, unambiguous fixed camera with a verified baseline stops producing newer frames whose canonical `YYYYMMDDHHMMSS` filename timestamp and storage `mtime` agree within 15 minutes, for more than 2 hours of scheduled lights-on time (or 24 hours continuously when no lighting schedule is configured). Lights-off hours pause miss counting. | A newer owned frame with verified filename and storage timestamps after the episode opened arrives in storage, including during lights-off. |
+| Coverage unknown | A suspended evaluator, invalid clock, unreadable assignment inventory, unreadable camera archive/registry, or unusable response leaves the affected domain unknown. An HTTP response with an application error is evidence the endpoint answered. | A successful evaluation restores visibility for that domain. Each detector then evaluates any open incident using its own recovery criterion. |
 
 Display the last successful response or reading, first observed miss, time the persistence rule
 was met, and latest check. The actual loss of contact can fall between two checks. Show the
@@ -66,14 +68,42 @@ the active producer, generation and assignment fence, excluding heater cycles. A
 unattributable sample leaves coverage unverified. The hub and probe detectors use elapsed time
 and source evidence independently of temperature or humidity values.
 
-For `unknown` or `partial` coverage, Gaia classifies the latest in-process acquisition failure
-with a closed set of sanitized reasons: `pi_upgrade_required`, `pi_cached_response`,
+For `unknown` or `partial` coverage, Gaia classifies the latest in-process acquisition or evaluator
+limitation with a closed set of sanitized reasons: `pi_upgrade_required`, `pi_cached_response`,
 `pi_node_id_missing`, `pi_invalid_response`, `pi_http_error`, `pi_redirect_rejected`,
-`pi_unreachable`, `pi_url_invalid`, `pi_transition_pending`, and `pi_inventory_invalid`.
-The server logs deduplicated sanitized transition warnings; Reports' incident inbox and Settings
-show plain-language guidance. Overview stays silent for non-incident `unknown` or `partial`
-coverage. Reasons are not persisted in the v2 incident ledger, and URLs, hostnames and raw errors
-are not exposed.
+`pi_unreachable`, `pi_url_invalid`, `pi_transition_pending`, `pi_inventory_invalid`,
+`server_delivery_maintenance`, `server_delivery_unavailable`, `delivery_lineage_unverified`,
+`camera_registry_invalid`, `camera_archive_unavailable`, `camera_prefix_ambiguous`,
+`camera_timestamp_future`, `camera_timestamp_skew`, `camera_timestamp_unverified`,
+`camera_schedule_unavailable`, and `restore_in_progress`.
+Each source domain (`sensors`, `historyDelivery`, `cameras`) evaluates independently and rolls up
+to the overall coverage status, so camera-only installations without a sensor hub remain
+`available` when cameras are verified. The server logs deduplicated sanitized transition warnings;
+Reports' incident inbox and Settings show plain-language guidance. Overview stays silent for
+non-incident `unknown` or `partial` coverage. Reasons are not persisted in the v3 incident ledger,
+and URLs, hostnames, filesystem paths, and raw errors are not exposed.
+
+Expected server sensor-history delivery monitors canonical BW-07 outbox delivery only when both
+server authority (`SENSOR_AUTHORITY_ENABLED=1`) and Pi `sender_enabled` are active. Legacy
+`SENSOR_HISTORY_SOURCE=pi` nightly cache sync without server authority stays unconfigured. Buzz
+compares Pi capture sequences against indexed O(log N) `sensor_events` / `sensor_gap_markers`
+watermarks bound by `sha256([producer_id, generation_id, fence])`. Active backfill advances the
+server watermark and resets the observed wait; server maintenance locks and active backup restores
+fail closed to partial coverage; restart downtime resets pending waits. If the hub goes
+unreachable, an already-open delivery episode groups under the hub outage until contact returns.
+
+Fixed camera monitoring inspects real, non-reference, non-demo camera-capable enclosures via
+`loadRegistry({ strict: true })` and bounded symlink-rejecting archive traversal under
+`TIMELAPSE_DIR/YYYY/MM/DD/*.jpg`, keyed by logical identity `(terrariumId, mode, normalizedPrefix)`.
+Camera-less enclosures never generate alerts, and camera frame checks never infer animal
+visibility or welfare. Frame timing requires both canonical filename wall time in the installation
+timezone (with DST fall-back disambiguated by storage `mtime`) and storage `mtime` to be
+non-future (at most 5 minutes skew) and agree within 15 minutes. Future frames are quarantined
+across restarts; skewed or touched old files fail closed to `camera_timestamp_skew`; enclosures
+with a configured photoperiod pause miss counting during lights-off and open after 2 hours of
+observed lights-on time (24 hours continuously when unscheduled). The private `buzz-incidents.json`
+ledger uses schema v3 and upgrades v1 and v2 ledgers atomically on read; rolling back to Gaia
+3.23.0 fails closed safely while preserving independent `buzz-monitoring.json` pause controls.
 
 In both server-managed and Pi-managed modes the daemon reads the channel selection and its
 assignment identity together before sampling. It records the authority, physical assignment
@@ -139,7 +169,7 @@ An unreadable experimental setting at startup requires an Owner to resume after 
 **Browser notifications** are optional per signed-in account and browser. Request browser
 permission from **Enable on this browser**. While an eligible Gaia tab can receive updates,
 display one notification per new, unmuted opening on that browser across all its tabs. A generic
-preview reads “Gaia · Monitoring incident” and “A sensor source needs review. Open Gaia for details.”
+preview reads “Gaia · Monitoring incident” and “A monitoring source needs review. Open Gaia for details.”
 Open the authorized incident on click and recheck access. Keep raw readings, keeper notes and
 enclosure names inside Gaia. Recovery, repeated checks and a backlog seen on return stay quiet.
 Gaia verifies the signed-in account and the experiment after the permission prompt and again
@@ -172,9 +202,9 @@ transport options. [Notifications API](https://developer.mozilla.org/en-US/docs/
   on re-enable. Exercise native permission and notification click on supported real devices.
 - Exercise keyboard navigation, focus return after confirmation, screen-reader announcements,
   320px reflow at 200% text, and visible active/recovered/unknown labels without color.
-- Next candidates from #243 are a fresh Pi with stalled **expected** server history delivery,
-  and missing expected camera frames with timestamp provenance. Validate these detectors
-  independently. Later climate review can reuse Reports’ sustained excursions, rapid changes
-  and slower drift. Calibrate interruptions with field evidence and consider a digest for drift.
-  Comparable light-on frames could suggest a lighting check. Provider availability would need
-  evidence from actual requested calls. [Reports climate evidence](reports-workspace.md#temperature-and-humidity-drift)
+- Track 3 implemented independent detectors for stalled expected server sensor-history delivery
+  and missing expected camera frames with canonical filename/storage timestamp provenance.
+  Later climate review can reuse Reports’ sustained excursions, rapid changes and slower drift.
+  Calibrate interruptions with field evidence and consider a digest for drift. Comparable light-on
+  frames could suggest a lighting check. Provider availability would need evidence from actual
+  requested calls. [Reports climate evidence](reports-workspace.md#temperature-and-humidity-drift)

@@ -44,11 +44,19 @@ returns to the active queue after recurrence, escalation, changed target, condit
 or material worsening: at least 1 C, 5 humidity percentage points, or 20 percentage points of
 out-of-target supported time. Reviewed state is not an acknowledgment of animal health.
 
-Buzz suppresses fallback connectivity checks only for the hub and probes it covers. Partial or stale
-coverage falls back to telemetry freshness after ten minutes. Muted active Buzz episodes are counted.
-Conditions reconcile independently per evaluated domain, including conditions that disappear.
-Generation and epoch fences protect reviews and invalidations during a scan. An occurrence generation is included in evidence
-fingerprints, so an earlier occurrence cannot acknowledge a recurrence.
+Buzz suppresses fallback connectivity checks only for the hub, probes, and cameras it covers.
+Per-domain Buzz coverage evaluates sensors and cameras independently so a partial camera domain
+does not degrade sensor coverage; stale or partial domain coverage falls back after ten minutes.
+Active Buzz `history_delivery` episodes project as Tier 1a (`buzz_history_delivery_stalled`) in
+`sensor_source` without suppressing live probe or basking inventory checks. Active or muted Buzz
+`camera` episodes and freshly Buzz-assessed cameras project as Tier 1c (`buzz_camera_frames_missing`)
+in `camera` and suppress KA-04 `camera_stale` and `camera_missing` fallbacks (excluding `camera`
+from `evaluatedDomains` to preserve prior KA-04 review state), while `camera_unavailable` archive
+faults and cameras still waiting for a first Buzz baseline continue surfacing through KA-04.
+Muted active Buzz episodes are counted. Conditions reconcile independently per evaluated domain,
+including conditions that disappear. Generation and epoch fences protect reviews and invalidations
+during a scan. An occurrence generation is included in evidence fingerprints, so an earlier
+occurrence cannot acknowledge a recurrence.
 
 `GET /api/fleet-review` rejects query parameters and returns a no-store snapshot with its canonical
 64-character hex `fleet_snapshot_hash`. Active Keepers and Owners may read; installations without
