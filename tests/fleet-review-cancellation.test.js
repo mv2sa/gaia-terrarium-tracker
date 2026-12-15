@@ -6,6 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { createFleetReviewService } = require('../lib/services/fleet-review');
 const { createFleetReviewStore } = require('../lib/fleet-review-store');
+const { mountFleetReviewRoutes } = require('../lib/route-wiring/fleet-review-routes');
+const { createSensorsService } = require('../lib/services/sensors');
+const { createPiClient } = require('../lib/pi-fetch');
 
 function createFixture(overrides = {}) {
   const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cancel-'));
@@ -187,5 +190,144 @@ describe('Fleet Review getSnapshot cancellation and shared-scan isolation', () =
     acBlocked.abort();
     await expect(blockedPending).rejects.toMatchObject({ code: 'FLEET_REVIEW_ABORTED', name: 'AbortError' });
     expect(blockedSignal.aborted).toBe(true);
+  });
+
+  test('production wiring propagates Fleet Review cancellation through fleet-review-routes and sensorsService to piClient while isolating shared callers', async () => {
+    const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-prod-cancel-'));
+    tempDirs.push(notesDir);
+    fs.mkdirSync(path.join(notesDir, 'canopy'), { recursive: true });
+    fs.writeFileSync(path.join(notesDir, 'canopy', 'enclosure_baseline.json'), '{}');
+
+    const httpSignals = [];
+    const resolvers = [];
+    const fetchImpl = jest.fn((_url, init) => new Promise((resolve, reject) => {
+      httpSignals.push(init?.signal || null);
+      const onAbort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      init?.signal?.addEventListener('abort', onAbort, { once: true });
+      resolvers.push(payload => {
+        init?.signal?.removeEventListener('abort', onAbort);
+        resolve({ ok: true, status: 200, json: async () => payload });
+      });
+    }));
+
+    const piClient = createPiClient({ baseUrl: 'http://127.0.0.1:8080', fetchImpl });
+    const sensorsService = createSensorsService({
+      selectedSource: 'pi',
+      piClient,
+      latestCacheTtlMs: 30000,
+      loadSensorHistoryWindow: async () => ({ probe_series: [], rows: [] })
+    });
+
+    const fleetService = mountFleetReviewRoutes({
+      core: { fs, path, crypto },
+      paths: { NOTES_DIR: notesDir },
+      constants: { INSTALLATION_TIMEZONE: 'Etc/UTC' },
+      registry: {
+        loadRegistry: () => ({ terrariums: [{ id: 'canopy', name: 'Canopy', has_sensors: true, has_camera: false }] }),
+        getRegistryTerrariums: reg => reg.terrariums,
+        isReferenceZone: () => false,
+        getTerrariumPaths: id => ({
+          terrariumId: id,
+          demo: false,
+          baselineJsonFile: path.join(notesDir, id, 'enclosure_baseline.json'),
+          configFile: path.join(notesDir, id, 'config.json')
+        })
+      },
+      helpers: { loadConfig: () => ({}) },
+      services: { sensorsService },
+      timelapse: { findLatestImage: () => null },
+      buzz: { snapshot: () => null },
+      hardwareCardsEnabled: () => false,
+      restoreBlocked: () => false,
+      restoredInstallationContext: { enabled: false },
+      auth: { localAuthEnabled: () => false },
+      createFleetReviewService,
+      createFleetReviewRouter: () => () => {},
+      routeRuntime: {}
+    }, () => {});
+
+    // 1. Sole Fleet Review waiter cancels -> real HTTP fetch to /api/sensors/latest is aborted immediately
+    const acSolo = new AbortController();
+    const soloSnap = fleetService.getSnapshot({ readOnly: true, signal: acSolo.signal });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(httpSignals).toHaveLength(1);
+    expect(httpSignals[0]).toBeTruthy();
+    expect(httpSignals[0].aborted).toBe(false);
+
+    acSolo.abort();
+    await expect(soloSnap).rejects.toMatchObject({ code: 'FLEET_REVIEW_ABORTED', name: 'AbortError' });
+    expect(httpSignals[0].aborted).toBe(true);
+
+    // 2. Shared latest-sensor request: Fleet Review waiter cancels, but direct sensorsService caller keeps HTTP fetch alive!
+    const acFleet = new AbortController();
+    const sharedSnap = fleetService.getSnapshot({ readOnly: true, signal: acFleet.signal });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(httpSignals).toHaveLength(2);
+    const directLatest = sensorsService.fetchLatest(
+      { id: 'canopy', name: 'Canopy', has_sensors: true, has_camera: false },
+      { format: 'v2', timeoutMs: 4000 }
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    acFleet.abort();
+    await expect(sharedSnap).rejects.toMatchObject({ code: 'FLEET_REVIEW_ABORTED', name: 'AbortError' });
+    expect(httpSignals[1].aborted).toBe(false);
+
+    resolvers[1]({
+      timestamp: '2026-12-14T11:55:00Z',
+      probes: { Warm: { temp_c: 26.5, humidity_pct: 60 } }
+    });
+    const latestPayload = await directLatest;
+    expect(latestPayload.contract_version).toBe('sensor-telemetry-v2');
+    expect(latestPayload.probe_series).toHaveLength(1);
+
+    // 3. Direct sensorsService.fetchLatest edge cases: pre-aborted signal, bypassCache with signal, non-aborted signal error & resolve
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(sensorsService.fetchLatest('canopy', { format: 'v2', signal: preAborted.signal }))
+      .rejects.toMatchObject({ name: 'AbortError', code: 'SENSOR_REQUEST_ABORTED' });
+
+    const acBypass = new AbortController();
+    const bypassPromise = sensorsService.fetchLatest('other-zone', { format: 'v2', noCache: true, signal: acBypass.signal });
+    expect(httpSignals).toHaveLength(3);
+    acBypass.abort();
+    await expect(bypassPromise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(httpSignals[2].aborted).toBe(true);
+
+    // Non-aborted signalled fetchLatest that resolves after another signalled caller cancels, plus error path
+    const acKeep = new AbortController();
+    const acDrop = new AbortController();
+    const keepPromise = sensorsService.fetchLatest('third-zone', { format: 'v2', signal: acKeep.signal });
+    const dropPromise = sensorsService.fetchLatest('third-zone', { format: 'v2', signal: acDrop.signal });
+    expect(httpSignals).toHaveLength(4);
+    acDrop.abort();
+    await expect(dropPromise).rejects.toMatchObject({ name: 'AbortError', code: 'SENSOR_REQUEST_ABORTED' });
+    expect(httpSignals[3].aborted).toBe(false);
+    resolvers[3]({ timestamp: '2026-12-14T11:56:00Z', probes: { Cool: { temp_c: 22 } } });
+    const thirdResult = await keepPromise;
+    expect(thirdResult.probe_series).toHaveLength(1);
+
+    // Signalled fetchLatest whose underlying piClient rejects cleanly evicts cache and rejects waiter
+    const errClient = { getJson: jest.fn(async () => { throw new Error('pi down'); }) };
+    const errSensors = createSensorsService({ selectedSource: 'pi', piClient: errClient, latestCacheTtlMs: 30000 });
+    await expect(errSensors.fetchLatest('err-zone', { signal: new AbortController().signal })).rejects.toThrow('pi down');
+    expect(errClient.getJson).toHaveBeenCalledTimes(1);
+
+    // Sole signalled caller cancels while piClient ignores signal and resolves later -> must not poison cache
+    let resolveIgnored;
+    const ignoreClient = {
+      getJson: jest.fn(() => new Promise(resolve => { resolveIgnored = resolve; }))
+    };
+    const ignoreSensors = createSensorsService({ selectedSource: 'pi', piClient: ignoreClient, latestCacheTtlMs: 30000 });
+    const acIgnore = new AbortController();
+    const ignoredCall = ignoreSensors.fetchLatest('late-zone', { signal: acIgnore.signal });
+    acIgnore.abort();
+    await expect(ignoredCall).rejects.toMatchObject({ name: 'AbortError', code: 'SENSOR_REQUEST_ABORTED' });
+    resolveIgnored({ timestamp: '2026-12-14T11:50:00Z', probes: {} });
+    await new Promise(resolve => setImmediate(resolve));
+    ignoreClient.getJson.mockResolvedValueOnce({ timestamp: '2026-12-14T11:59:00Z', probes: {} });
+    const freshAfterCancel = await ignoreSensors.fetchLatest('late-zone');
+    expect(freshAfterCancel.timestamp).toBe('2026-12-14T11:59:00Z');
+    expect(ignoreClient.getJson).toHaveBeenCalledTimes(2);
   });
 });
