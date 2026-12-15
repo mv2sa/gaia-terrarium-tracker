@@ -41,7 +41,7 @@ const PR_INTAKE_SCHEMA = {
     },
     workflow_dispatch: {
       inputs: {
-        'pr-number': { description: 'Pull request number to refresh', required: true, type: 'number' },
+        'pr-number': { description: 'Pull request number to refresh', required: true, type: 'string' },
         'invalidate-approval': {
           description: 'Revoke existing review:approved before a re-review', required: false, type: 'boolean', default: false
         }
@@ -53,8 +53,8 @@ const PR_INTAKE_SCHEMA = {
   jobs: { intake: {
     uses: `mv2sa/.github/.github/workflows/pr-intake.yml@${PINNED_GOVERNANCE_SHA}`,
     with: {
-      'pr-number': '${{ github.event.pull_request.number || inputs.pr-number }}',
-      'invalidate-approval': '${{ inputs.invalidate-approval == true }}',
+      'pr-number': "${{ fromJSON(format('{0}', github.event.pull_request.number || inputs.pr-number)) }}",
+      'invalidate-approval': "${{ inputs.invalidate-approval == true || inputs.invalidate-approval == 'true' }}",
       'allowed-media-prefixes': 'docs/assets/product/,public/demo/arcadia/,tests/visual/,tests/arcadia-browser/,tests/evergreen-browser/,tests/smoke/,vision/fixtures/,vision/tests/fixtures/'
     },
     permissions: { contents: 'read', 'pull-requests': 'write', issues: 'write', statuses: 'write' }
