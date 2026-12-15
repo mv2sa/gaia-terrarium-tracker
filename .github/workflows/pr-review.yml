@@ -1,0 +1,35 @@
+name: PR review
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  review:
+    if: >-
+      github.event.issue.pull_request &&
+      (github.event.comment.body == '/review' || startsWith(github.event.comment.body, '/review '))
+    uses: mv2sa/.github/.github/workflows/pr-review.yml@ab0582ae0791d8317fd889be0725894003382e4c
+    with:
+      pr-number: ${{ github.event.issue.number }}
+      commenter: ${{ github.event.comment.user.login }}
+      author-association: ${{ github.event.comment.author_association }}
+      comment-body: ${{ github.event.comment.body }}
+      models: ${{ vars.PR_REVIEW_MODELS || vars.ISSUE_TRIAGE_MODELS }}
+      sensitive-path-regex: "(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^(CONTRIBUTING\\.md$|\\.github/workflows/|\\.github/PULL_REQUEST_TEMPLATE\\.md$|\\.github/copilot-instructions\\.md$|\\.github/instructions/|\\.github/local-merge-policy\\.json$|\\.opencode/agent/|docs/agent/review-planning-guide\\.md$|docs/agent/label-workflow\\.md$|scripts/check-local-ci-parity\\.js$|scripts/local-ci/public-pr-workflow-guard\\.js$)"
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
+      AZURE_RESOURCE_NAME: ${{ secrets.AZURE_RESOURCE_NAME }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: write

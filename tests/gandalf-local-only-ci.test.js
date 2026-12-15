@@ -437,7 +437,7 @@ describe('Gandalf GD-07: Local-only authority and portable receipt verification'
 
     it('rejects rogue extra workflow files in .github/workflows directory via checkParity and main', () => {
       const testWorkflowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workflows-test-'));
-      for (const name of ['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml']) {
+      for (const name of ['ci.yml', 'public-pr.yml', 'pr-intake.yml', 'issue-triage.yml', 'pr-review.yml']) {
         fs.copyFileSync(path.join(path.dirname(CI_WORKFLOW_PATH), name), path.join(testWorkflowDir, name));
       }
 

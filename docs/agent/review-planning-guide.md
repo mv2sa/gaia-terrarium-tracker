@@ -114,4 +114,5 @@ check, then broaden only when risk or integration requires it.
 ---
 
 Report only material findings, identify their affected contract, and separate must-fix issues from
-follow-ups.
+follow-ups. For PR/issue label transitions, plain-English `human:tradeoff-review` summaries, and
+agent authority boundaries, follow [`docs/agent/label-workflow.md`](label-workflow.md).
