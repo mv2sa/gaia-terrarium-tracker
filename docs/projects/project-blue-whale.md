@@ -3,13 +3,30 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C14, C15-a, C17, C18, C20 (F+I) merged (C10 default-off); C15-b/C16 apply, C10-activation, live camera, and deploy holds remain."
-current: "BW-C15-a read-only retention preview and pre-C15-b hardening implemented after BW-C18 (#44, a07140d)."
-next: "Complete BW-C19 failure matrix; keep C10-activation, C15-b/C16 apply, live camera, and deploy holds."
-updated: "2026-12-13"
+availability_note: "C02-C14, C15-a, C17-C19, C20 (F+I) merged (C10 default-off); C15-b/C16 apply, C10-activation, live camera, and deploy holds remain."
+current: "BW-C19 failure matrix (C19-a, C19-b, C19-c) implemented on top of BW-C18 (#44) and pre-C15-b hardening (#52)."
+next: "Hold for C15-b/C16 destructive retention authorization; keep C10-activation, live camera, and deploy holds."
+updated: "2026-12-14"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C19 comprehensive failure matrix and reconciliation (2026-12-14)
+
+Automated integrated negative disaster recovery drills (`C19-a` capture crash, missing/substituted
+destination, disk-full, and missing source roots; `C19-b` real `server.js` `SIGKILL`/restart
+plain and encrypted restore resume, stale terminal lock recovery, disk-full, external drift/abort,
+scheduler fencing, and C14 camera restore faults; `C19-c` invalid/hostile archives, bad key
+material and confirmation-grant binding/replay, populated-host terrarium/role/camera-prefix/
+live-observation conflicts, disjoint additive control, and C14 4-way merge conflicts) are
+implemented under `tools/blue-whale/bw-c19-failure-matrix/` and
+`tests/blue-whale-bw-c19{a,b,c}-*.test.js`, documented with the full 14-row `BW-C01` Section 9
+fault-matrix reconciliation in
+[`docs/features/blue-whale-bw-c19-failure-matrix.md`](../features/blue-whale-bw-c19-failure-matrix.md).
+Drills reuse the `BW-C18` harness and real `server.js`, `BW-C09`, `BW-C10`, `BW-C11`, and
+`raw_camera_backup` seams with `package.json`, `lib/authorization.js`, and all frozen `BW-C20`
+pins untouched. `C19-c` completes `BW-C19` only; final Blue Whale project closeout waits on held
+`BW-C15-b` and `BW-C16`, and all C10-activation, live camera, and deploy holds remain in force.
 
 ## BW-C15-a pre-C15-b retention inventory hardening (2026-12-13)
 

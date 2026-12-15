@@ -446,6 +446,11 @@ async function runEncryptedCleanHostDrill(options = {}) {
 
 module.exports = {
   ALL_SIX_CATEGORIES,
+  bootGaiaServer,
+  snapshotCleanHostState,
+  provisionManagedKeyAndRecoveryFile,
+  buildRecoveryConfirmation,
+  exportFromPopulatedSource,
   runPlainCleanHostDrill,
   runEncryptedCleanHostDrill
 };
