@@ -4,9 +4,9 @@ description: "Local smart-outlet automation, schedule synchronization, and hardw
 status: active
 availability: "optional"
 availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
-current: "Added operational audit/fault logging, read-only Shelly electrical/health telemetry, and bounded auto-expiring manual override (v4 store) for the bench pilot."
-next: "Qualify the exact Shelly firmware on an authorized isolated bench (BA-02); no enclosure equipment or live activation."
-updated: "2026-12-14"
+current: "Added BA-02 isolated-bulb Shelly bench qualification CLI harness and redacted report generator (simulated loopback tests only)."
+next: "Run physical BA-02 qualification against an authorized isolated Shelly Plug US Gen4 test bulb; no enclosure equipment or live activation."
+updated: "2026-12-15"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
@@ -39,6 +39,39 @@ edit preserves the previous device jobs until reconciliation; a stop preserves t
 owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
 backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
 data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### BA-02 operator-assisted isolated-bulb bench qualification harness (2026-12-15)
+
+Delivered the turnkey operator CLI (`tools/babylon/ba02-bench-harness/cli.js`) and modular check
+runners to execute the BA-02 isolated-bulb Shelly Plug US Gen4 (`S4PL-00116US`) bench
+qualification checklist directly against Gaia's production `lib/smart-plug-sync/` client,
+reconciler, override, telemetry, audit-log, and `createSmartPlugSyncService` modules (see
+[BA-02 Bench Qualification Harness](../features/babylon-ba02-bench-harness.md)):
+
+- **Safety-first CLI boundary:** Defaults to `--dry-run` (prints the 9-check plan and safety
+  checklist with zero network traffic). Live execution requires `--apply
+  --confirm-isolated-test-bulb`, an RFC1918 private IPv4 `--host`, a private mode `0700`
+  `--output-dir`, and local credentials strictly via `SHELLY_BENCH_PASSWORD`, `--password-stdin`,
+  or hidden TTY prompt (all CLI password flags are refused without echoing values).
+- **Complete 9-check bench coverage and guaranteed `finally` disarm:** Exercises identity/safety
+  preflight and firmware capture, single-cycle and multi-cycle schedule sync with wire-level edit
+  cutover ordering proof (old ON disabled and relay OFF before new ON enabled), Gaia-offline
+  autonomy checkpoint, cold-boot `time: null` fail-closed inhibition, overnight and DST transition
+  screening, bounded `toggle_after` manual override cancel/expiry/physical-shutoff detection,
+  electrical telemetry and mode `0600` audit redaction, offline-stop to reconnect verified disarm,
+  and negative wrong-device/wrong-auth refusal with zero actuation. A guaranteed `finally` handler
+  disarms session-created `gaia*` jobs (preserving disabled foreign jobs) and deletes temporary
+  scratch storage so no credentials persist on disk.
+- **Redacted tracker-ready evidence:** Emits mode `0600` `ba02-qualification-report.json` and
+  `ba02-qualification-report.md` recording only model, firmware, regional listing input, expected
+  vs observed results, and verdict while scrubbing IPv4/IPv6 addresses, MAC addresses, serial
+  numbers, Shelly device IDs, local paths, Digest headers, and passwords with a fail-closed canary
+  leak check.
+- **Unchanged holds (simulated evidence only):** Automated Jest suites
+  (`tests/babylon-ba02-bench-harness*.test.js`) run strictly against deterministic local loopback
+  (`127.0.0.1`) mock Shelly Gen4 HTTP servers. Physical BA-02 qualification has **not** yet been
+  run; `bulbOnly: true`, Local Auth Owner-only gating, the four-load release hold, and live
+  enclosure actuation holds remain fully in force.
 
 ### Operational audit logging, live electrical telemetry, and bounded manual override (2026-12-14)
 
