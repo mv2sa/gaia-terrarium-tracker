@@ -365,6 +365,8 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
       expect(fs.statSync(res.files.jsonPath).mode & 0o777).toBe(0o600);
       expect(fs.statSync(res.files.markdownPath).mode & 0o777).toBe(0o600);
       expect(streams.getStdout()).toContain('verdict: DRY-RUN');
+      expect(streams.getStdout()).toContain('Pre-bench safety checklist:');
+      expect(streams.getStdout()).toContain('WAN traffic blocked');
 
       const helpStreams = captureStreams();
       const helpRes = await runCli(['--help'], { stdout: helpStreams.stdout, stderr: helpStreams.stderr });
@@ -472,6 +474,33 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
       });
       expect(res.exitCode).toBe(2);
       expect(streams.getStderr()).toContain('Password required');
+      expect(requestSpy).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('refuses --apply --password-stdin without a controlling TTY unless --skip-manual-checkpoints is passed', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-notty-'));
+    const outDir = path.join(tempRoot, 'out');
+    const streams = captureStreams();
+    const requestSpy = jest.fn();
+    const stdinStream = Object.assign(new PassThrough(), { isTTY: false });
+    stdinStream.end(`${CANARY_PASSWORD}\n`);
+    try {
+      const res = await runCli([
+        '--apply', '--confirm-isolated-test-bulb', '--host', CANARY_HOST, '--output-dir', outDir, '--password-stdin'
+      ], {
+        env: {},
+        stdin: stdinStream,
+        stdout: streams.stdout,
+        stderr: streams.stderr,
+        openTtyInput: () => null,
+        request: requestSpy
+      });
+      expect(res.exitCode).toBe(2);
+      expect(streams.getStderr()).toContain('controlling TTY');
+      expect(streams.getStderr()).not.toContain(CANARY_PASSWORD);
       expect(requestSpy).not.toHaveBeenCalled();
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });

@@ -13,6 +13,7 @@ const { isValidIanaTimezone } = require('../../../lib/trend-window');
 const { createRedactor } = require('./redaction');
 const { isPrivateRfc1918Ipv4, defaultHttpRequest, createInstrumentedTransport } = require('./transport');
 const {
+  sessionOwnedTags,
   makeCheckResult,
   runPreflightCheck,
   runScheduleSyncAndCutoverCheck,
@@ -98,9 +99,26 @@ const SAFETY_CHECKLIST = Object.freeze([
   'Physical BA-02 holds remain in effect until an Owner reviews the redacted lab evidence.'
 ]);
 
-function makeDefaultOperatorHooks({ skipManualCheckpoints = false, sleepFn = null } = {}) {
+function waitAbortable(ms, abortSignal, sleepFn = null) {
+  if (abortSignal?.aborted) {
+    return Promise.reject(Object.assign(new Error('Operation aborted.'), { code: 'BA02_ABORTED' }));
+  }
+  if (sleepFn) return sleepFn(ms, abortSignal);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error('Operation aborted.'), { code: 'BA02_ABORTED' }));
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function makeDefaultOperatorHooks({ skipManualCheckpoints = false, abortSignal = null, sleepFn = null } = {}) {
   const skipped = async () => ({ status: 'skipped', note: 'manual-checkpoint-skipped' });
-  const wait = sleepFn || (ms => new Promise(resolve => setTimeout(resolve, ms)));
   return {
     autonomyCheckpoint: skipManualCheckpoints ? skipped : skipped,
     coldBootCheckpoint: skipManualCheckpoints ? skipped : skipped,
@@ -108,10 +126,13 @@ function makeDefaultOperatorHooks({ skipManualCheckpoints = false, sleepFn = nul
     physicalShutoffCheckpoint: skipManualCheckpoints ? skipped : skipped,
     offlineCheckpoint: skipManualCheckpoints ? skipped : skipped,
     reconnectCheckpoint: skipManualCheckpoints ? skipped : skipped,
-    waitForOverrideExpiry: async ({ expiresAtMs, durationSec }) => {
-      const remainingMs = Math.max(0, expiresAtMs - Date.now()) + 1500;
+    waitForOverrideExpiry: async ({ expiresAtMs, durationSec, hardwareToggleAfterSec, timerStartedAt }) => {
+      const targetMs = Number.isFinite(timerStartedAt) && Number.isInteger(hardwareToggleAfterSec)
+        ? Math.max(expiresAtMs + 1000, (timerStartedAt + hardwareToggleAfterSec) * 1000 + 2000)
+        : expiresAtMs + 1500;
+      const remainingMs = Math.max(0, targetMs - Date.now());
       const boundedMs = Math.min(remainingMs, (durationSec + 5) * 1000);
-      if (boundedMs > 0) await wait(boundedMs);
+      if (boundedMs > 0) await waitAbortable(boundedMs, abortSignal, sleepFn);
     }
   };
 }
@@ -152,29 +173,8 @@ function buildDryRunPlan(options = {}) {
   return { report, redactor };
 }
 
-function collectOwnedTagsForDisarm(ctx) {
-  const tags = new Set(ctx.state.ownedJobTags);
-  if (typeof ctx.transport?.getCreatedGaiaTags === 'function') {
-    for (const tag of ctx.transport.getCreatedGaiaTags()) tags.add(tag);
-  }
-  if (ctx.store) {
-    try {
-      for (const b of ctx.store.read().bindings) {
-        for (const job of b.journal?.jobs || []) {
-          if (job?.tag) tags.add(job.tag);
-        }
-        for (const ret of b.journal?.retired || []) {
-          if (ret?.tag) tags.add(ret.tag);
-        }
-        if (b.journal?.inFlight?.job?.tag) tags.add(b.journal.inFlight.job.tag);
-      }
-    } catch (_) { /* best effort */ }
-  }
-  return tags;
-}
-
 async function performSafeDisarm(ctx) {
-  const ownedTags = collectOwnedTagsForDisarm(ctx);
+  const ownedTags = sessionOwnedTags(ctx);
   const hasOwnedState = ctx.state.mutated || ownedTags.size > 0 || Boolean(ctx.state.bindingId);
   if (!hasOwnedState) {
     return { attempted: false, status: 'not-needed', remainingOwnedJobs: 0, relayVerifiedOff: null, reason: null };
@@ -368,7 +368,10 @@ async function runBenchQualification(rawOptions = {}) {
   });
 
   const operatorHooks = {
-    ...makeDefaultOperatorHooks({ skipManualCheckpoints: options.skipManualCheckpoints }),
+    ...makeDefaultOperatorHooks({
+      skipManualCheckpoints: options.skipManualCheckpoints,
+      abortSignal: options.abortSignal
+    }),
     ...(options.operator || {})
   };
 
@@ -444,7 +447,6 @@ async function runBenchQualification(rawOptions = {}) {
       foreignJobsBaseline: [],
       plugId: null,
       bindingId: null,
-      ownedJobTags: new Set(),
       schedules: null,
       mutated: false,
       auditSummary: null
@@ -538,12 +540,21 @@ async function runBenchQualification(rawOptions = {}) {
     redactor
   });
 
-  const files = writeQualificationReports({
-    fsImpl: options.fsImpl,
-    outputDir: resolvedOutputDir,
-    report,
-    redactor
-  });
+  let files;
+  try {
+    files = writeQualificationReports({
+      fsImpl: options.fsImpl,
+      outputDir: resolvedOutputDir,
+      report,
+      redactor
+    });
+  } catch (err) {
+    if (err && typeof err === 'object') {
+      err.disarm = disarm;
+      err.report = report;
+    }
+    throw err;
+  }
 
   return { mode: 'bench-apply', report, files };
 }

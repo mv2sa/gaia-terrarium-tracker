@@ -68,10 +68,10 @@ reconciler, override, telemetry, audit-log, and `createSmartPlugSyncService` mod
   numbers, Shelly device IDs, local paths, Digest headers, and passwords with a fail-closed canary
   leak check.
 - **Unchanged holds (simulated evidence only):** Automated Jest suites
-  (`tests/babylon-ba02-bench-harness.test.js`, `tests/babylon-ba02-bench-harness-failures.test.js`)
-  run strictly against deterministic local loopback (`127.0.0.1`) mock Shelly Gen4 HTTP servers.
-  Physical BA-02 qualification has **not** yet been run; `bulbOnly: true`, Local Auth Owner-only
-  gating, the four-load release hold, and live enclosure actuation holds remain fully in force.
+  (`tests/babylon-ba02-bench-harness*.test.js`) run strictly against deterministic local loopback
+  (`127.0.0.1`) mock Shelly Gen4 HTTP servers. Physical BA-02 qualification has **not** yet been
+  run; `bulbOnly: true`, Local Auth Owner-only gating, the four-load release hold, and live
+  enclosure actuation holds remain fully in force.
 
 ### Operational audit logging, live electrical telemetry, and bounded manual override (2026-12-14)
 

@@ -54,10 +54,12 @@ SHELLY_BENCH_PASSWORD='<local-device-password>' \
     --output-dir ~/.cache/ba02-bench-evidence
 ```
 
-Alternatively, pipe the password over stdin (`--password-stdin`) or omit both in an interactive
-terminal to enter the password via the hidden TTY prompt. Pass `--wrong-device-host <rfc1918-ipv4>`
-to exercise Check 9 against a second incompatible or auth-disabled bench device (using a synthetic
-probe password, never the real plug's credential).
+Alternatively, pipe the password over stdin (`--password-stdin`) from an interactive terminal
+(interactive physical checkpoints automatically read from `/dev/tty`), or omit both in an
+interactive terminal to enter the password via the hidden TTY prompt. Running `--apply` without a
+controlling TTY requires `--skip-manual-checkpoints` and refuses to contact the plug otherwise.
+Pass `--wrong-device-host <rfc1918-ipv4>` to exercise Check 9 against a second incompatible or
+auth-disabled bench device (using a synthetic probe password, never the real plug's credential).
 
 Passing `--skip-manual-checkpoints` runs only the automated checks and records skipped physical
 checkpoints honestly as `skipped`, producing an overall `incomplete` verdict (never `pass`).
@@ -91,8 +93,7 @@ headers, and passwords, and runs a fail-closed canary leak check (`BA02_REDACTIO
 
 ## Automated test evidence
 
-Focused Jest suites (`tests/babylon-ba02-bench-harness.test.js` and
-`tests/babylon-ba02-bench-harness-failures.test.js`) exercise every CLI guard, all 9 checks, fault
-paths, `finally` disarm recovery, and canary redaction against deterministic local loopback
-(`127.0.0.1`) mock Shelly Gen4 HTTP servers enforcing SHA-256 Digest authentication. Automated
-tests never contact a live LAN device and are not physical BA-02 qualification evidence.
+Focused Jest suites (`tests/babylon-ba02-bench-harness*.test.js`) exercise every CLI guard, all 9
+checks, fault paths, `finally` disarm recovery, and canary redaction against deterministic local
+loopback (`127.0.0.1`) mock Shelly Gen4 HTTP servers enforcing SHA-256 Digest authentication.
+Automated tests never contact a live LAN device and are not physical BA-02 qualification evidence.

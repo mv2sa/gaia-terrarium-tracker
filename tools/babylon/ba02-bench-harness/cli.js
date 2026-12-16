@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+const fs = require('node:fs');
 const readline = require('node:readline');
 const { isPrivateRfc1918Ipv4 } = require('./transport');
 const { createRedactor } = require('./redaction');
@@ -189,10 +190,18 @@ function parseCliArgs(argv) {
   return opts;
 }
 
-function readPasswordFromStream(stdin, maxBytes = 256) {
+function readPasswordFromStream(stdin, maxBytes = 256, abortSignal = null) {
   return new Promise((resolve, reject) => {
+    if (abortSignal?.aborted) {
+      reject(Object.assign(new Error('Password entry aborted.'), { code: 'BA02_ABORTED' }));
+      return;
+    }
     let total = 0;
     const chunks = [];
+    const onAbort = () => {
+      cleanup();
+      reject(Object.assign(new Error('Password entry aborted.'), { code: 'BA02_ABORTED' }));
+    };
     const onData = chunk => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
       total += buf.length;
@@ -218,23 +227,34 @@ function readPasswordFromStream(stdin, maxBytes = 256) {
       stdin.off('data', onData);
       stdin.off('end', onEnd);
       stdin.off('error', onError);
+      abortSignal?.removeEventListener('abort', onAbort);
     };
     stdin.on('data', onData);
     stdin.on('end', onEnd);
     stdin.on('error', onError);
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
-function readHiddenTtyPassword(stdin, stderr) {
+function readHiddenTtyPassword(stdin, stderr, abortSignal = null) {
   return new Promise((resolve, reject) => {
+    if (abortSignal?.aborted) {
+      reject(Object.assign(new Error('Password entry aborted.'), { code: 'BA02_ABORTED' }));
+      return;
+    }
     stderr.write('Shelly local device password (input hidden): ');
     let password = '';
+    let settled = false;
     const wasRaw = Boolean(stdin.isRaw);
     if (typeof stdin.setRawMode === 'function') stdin.setRawMode(true);
     stdin.resume();
 
     const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
       stdin.off('data', onData);
+      stdin.off('end', onEnd);
+      abortSignal?.removeEventListener('abort', onAbort);
       if (typeof stdin.setRawMode === 'function') stdin.setRawMode(wasRaw);
       stdin.pause();
       stderr.write('\n');
@@ -242,6 +262,8 @@ function readHiddenTtyPassword(stdin, stderr) {
       else resolve(value);
     };
 
+    const onAbort = () => finish(Object.assign(new Error('Password entry aborted.'), { code: 'BA02_ABORTED' }));
+    const onEnd = () => finish(Object.assign(new Error('Terminal closed during password entry.'), { code: 'BA02_ABORTED' }));
     const onData = chunk => {
       const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
       for (const ch of text) {
@@ -263,12 +285,14 @@ function readHiddenTtyPassword(stdin, stderr) {
       }
     };
     stdin.on('data', onData);
+    stdin.once('end', onEnd);
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
-async function resolvePassword({ passwordStdin, env, stdin, stderr }) {
+async function resolvePassword({ passwordStdin, env, stdin, stderr, abortSignal = null }) {
   if (passwordStdin) {
-    const value = await readPasswordFromStream(stdin);
+    const value = await readPasswordFromStream(stdin, 256, abortSignal);
     if (!value) {
       const err = new Error('Empty password received from stdin.');
       err.code = 'BA02_PASSWORD_REQUIRED';
@@ -280,7 +304,7 @@ async function resolvePassword({ passwordStdin, env, stdin, stderr }) {
     return env.SHELLY_BENCH_PASSWORD;
   }
   if (stdin?.isTTY) {
-    return readHiddenTtyPassword(stdin, stderr);
+    return readHiddenTtyPassword(stdin, stderr, abortSignal);
   }
   const err = new Error(
     'Password required for --apply. Set SHELLY_BENCH_PASSWORD, pass --password-stdin, or run in an interactive TTY.'
@@ -289,23 +313,73 @@ async function resolvePassword({ passwordStdin, env, stdin, stderr }) {
   throw err;
 }
 
-function createInteractiveOperatorHooks({ stdin, stdout, skipManualCheckpoints = false, sleepFn = null }) {
-  if (skipManualCheckpoints || !stdin?.isTTY) return null;
-  const wait = sleepFn || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+function waitInterruptible(ms, abortSignal, sleepFn = null) {
+  if (abortSignal?.aborted) return Promise.resolve({ aborted: true });
+  if (sleepFn) return Promise.resolve(sleepFn(ms, abortSignal)).then(() => ({ aborted: Boolean(abortSignal?.aborted) }));
+  return new Promise(resolve => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve({ aborted: true });
+    };
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener('abort', onAbort);
+      resolve({ aborted: false });
+    }, ms);
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function defaultOpenTtyInput({ stdout, stderr }) {
+  if (!stdout?.isTTY && !stderr?.isTTY) return null;
+  let fd;
+  try {
+    fd = fs.openSync('/dev/tty', fs.constants.O_RDONLY);
+    const stream = fs.createReadStream(null, { fd, autoClose: true });
+    return {
+      stream,
+      close: () => {
+        try { stream.destroy(); } catch (_) { /* ignore */ }
+      }
+    };
+  } catch (_) {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch (_2) { /* ignore */ }
+    }
+    return null;
+  }
+}
+
+function createInteractiveOperatorHooks({ input, stdout, skipManualCheckpoints = false, abortSignal = null, sleepFn = null }) {
+  if (skipManualCheckpoints || !input) return null;
 
   async function askCheckpoint(promptText) {
-    const rl = readline.createInterface({ input: stdin, output: stdout });
-    try {
-      const answer = await new Promise(resolve => {
-        rl.question(`${promptText} [y=confirm / s=skip / f=fail]: `, resolve);
+    if (abortSignal?.aborted) return { status: 'failed', note: 'aborted' };
+    const rl = readline.createInterface({ input, output: stdout });
+    return new Promise(resolve => {
+      let settled = false;
+      const done = result => {
+        if (settled) return;
+        settled = true;
+        abortSignal?.removeEventListener('abort', onAbort);
+        input.off?.('end', onClosed);
+        input.off?.('close', onClosed);
+        rl.off('close', onClosed);
+        try { rl.close(); } catch (_) { /* ignore */ }
+        resolve(result);
+      };
+      const onAbort = () => done({ status: 'failed', note: 'aborted' });
+      const onClosed = () => done({ status: 'failed', note: 'stdin-closed' });
+      abortSignal?.addEventListener('abort', onAbort, { once: true });
+      rl.once('close', onClosed);
+      input.once?.('end', onClosed);
+      input.once?.('close', onClosed);
+      rl.question(`${promptText} [y=confirm / s=skip / f=fail]: `, answer => {
+        const norm = String(answer || '').trim().toLowerCase();
+        if (norm === 'y' || norm === 'yes') done({ status: 'confirmed' });
+        else if (norm === 's' || norm === 'skip') done({ status: 'skipped' });
+        else done({ status: 'failed' });
       });
-      const norm = String(answer || '').trim().toLowerCase();
-      if (norm === 'y' || norm === 'yes') return { status: 'confirmed' };
-      if (norm === 's' || norm === 'skip') return { status: 'skipped' };
-      return { status: 'failed' };
-    } finally {
-      rl.close();
-    }
+    });
   }
 
   return {
@@ -313,7 +387,8 @@ function createInteractiveOperatorHooks({ stdin, stdout, skipManualCheckpoints =
       stdout.write('\n[Check 3] Gaia worker is now silent. Confirm the isolated plug holds/runs its schedule with WAN blocked.\n');
       if (autonomyWindowSec > 0) {
         stdout.write(`Waiting ${autonomyWindowSec}s autonomy observation window...\n`);
-        await wait(autonomyWindowSec * 1000);
+        const waited = await waitInterruptible(autonomyWindowSec * 1000, abortSignal, sleepFn);
+        if (waited.aborted) return { status: 'failed', note: 'aborted' };
       }
       return askCheckpoint('Did the plug maintain its verified schedule independently?');
     },
@@ -350,6 +425,12 @@ function formatHumanSummary({ report, files }) {
   for (const check of report.checks) {
     lines.push(`  [${check.status.toUpperCase()}] #${check.number} ${check.title}: ${check.observed}`);
   }
+  if (Array.isArray(report.safetyChecklist) && report.safetyChecklist.length > 0) {
+    lines.push('', 'Pre-bench safety checklist:');
+    for (const item of report.safetyChecklist) {
+      lines.push(`  [ ] ${item}`);
+    }
+  }
   lines.push('');
   lines.push(`Safe disarm: status=${report.disarm.status}, attempted=${report.disarm.attempted}`);
   lines.push(`Hold notice: ${report.holds.qualificationNote}`);
@@ -359,11 +440,14 @@ function formatHumanSummary({ report, files }) {
   return `${lines.join('\n')}\n`;
 }
 
+const FAILED_DISARM_WARNING = 'WARNING: Best-effort safe disarm did not confirm relay OFF. Physically disconnect the isolated test bulb and inspect the plug locally.\n';
+
 async function runCli(argv, deps = {}) {
   const env = deps.env || process.env;
   const stdin = deps.stdin || process.stdin;
   const stdout = deps.stdout || process.stdout;
   const stderr = deps.stderr || process.stderr;
+  const openTtyInput = deps.openTtyInput || defaultOpenTtyInput;
   const redactor = createRedactor();
   if (typeof env?.SHELLY_BENCH_PASSWORD === 'string' && env.SHELLY_BENCH_PASSWORD) {
     redactor.addSensitive(env.SHELLY_BENCH_PASSWORD, 'password');
@@ -386,23 +470,43 @@ async function runCli(argv, deps = {}) {
   if (parsed.wrongDeviceHost) redactor.addSensitive(parsed.wrongDeviceHost, 'ip');
 
   let password = '';
+  let openedTty = null;
   try {
+    let operator = deps.operator || null;
     if (parsed.apply) {
       password = await resolvePassword({
         passwordStdin: parsed.passwordStdin,
         env,
         stdin,
-        stderr
+        stderr,
+        abortSignal: deps.abortSignal || null
       });
       redactor.addSensitive(password, 'password');
-    }
 
-    const operator = deps.operator || createInteractiveOperatorHooks({
-      stdin,
-      stdout,
-      skipManualCheckpoints: parsed.skipManualCheckpoints,
-      sleepFn: deps.sleepFn
-    });
+      if (!operator && !parsed.skipManualCheckpoints) {
+        let checkpointInput = null;
+        if (!parsed.passwordStdin && stdin?.isTTY) {
+          checkpointInput = stdin;
+        } else {
+          openedTty = openTtyInput({ stdout, stderr });
+          checkpointInput = openedTty?.stream || null;
+        }
+        if (!checkpointInput) {
+          const err = new Error(
+            'Refused: interactive physical checkpoints require a controlling TTY. Run from an interactive terminal or pass --skip-manual-checkpoints for an incomplete automated-only run.'
+          );
+          err.code = 'BA02_TTY_REQUIRED';
+          throw err;
+        }
+        operator = createInteractiveOperatorHooks({
+          input: checkpointInput,
+          stdout,
+          skipManualCheckpoints: false,
+          abortSignal: deps.abortSignal || null,
+          sleepFn: deps.sleepFn
+        });
+      }
+    }
 
     const result = await runBenchQualification({
       apply: parsed.apply,
@@ -431,17 +535,21 @@ async function runCli(argv, deps = {}) {
     stdout.write(redactor.redactMultilineText(output));
 
     if (result.report.disarm?.status === 'failed') {
-      stderr.write('WARNING: Best-effort safe disarm did not confirm relay OFF. Physically disconnect the isolated test bulb and inspect the plug locally.\n');
+      stderr.write(FAILED_DISARM_WARNING);
     }
 
     const exitCode = result.report.verdict === 'pass' || result.report.verdict === 'dry-run' ? 0 : 1;
     return { exitCode, report: result.report, files: result.files };
   } catch (err) {
+    if (err?.disarm?.status === 'failed') {
+      stderr.write(FAILED_DISARM_WARNING);
+    }
     stderr.write(`${redactor.redactMultilineText(err?.message || 'BA-02 harness failed.')}\n`);
     const code = err?.code && String(err.code).startsWith('BA02_') ? 2 : 1;
-    return { exitCode: code, report: null, files: null };
+    return { exitCode: code, report: err?.report || null, files: null };
   } finally {
     password = '';
+    if (openedTty?.close) openedTty.close();
   }
 }
 
@@ -466,6 +574,7 @@ module.exports = {
   USAGE_TEXT,
   parseCliArgs,
   resolvePassword,
+  createInteractiveOperatorHooks,
   formatHumanSummary,
   runCli
 };

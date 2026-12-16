@@ -183,17 +183,35 @@ function verifyCutoverTraceOrder({ trace, previousOnJobIds, newOffJobIds, newOnJ
   };
 }
 
+function refineOffsetTransitionInstant(loMs, hiMs, fromOffsetMin, timezone) {
+  let lo = loMs;
+  let hi = hiMs;
+  while (hi - lo > 60000) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (getUtcOffsetMinutes(mid, timezone) === fromOffsetMin) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
 function findDstTransitions(timezone, year) {
   let springForward = null;
   let fallBack = null;
-  let prevOffset = getUtcOffsetMinutes(Date.UTC(year, 0, 1, 12, 0, 0), timezone);
+  let prevDayMs = Date.UTC(year, 0, 1, 12, 0, 0);
+  let prevOffset = getUtcOffsetMinutes(prevDayMs, timezone);
   for (let dayMs = Date.UTC(year, 0, 2, 12, 0, 0), endMs = Date.UTC(year + 1, 0, 1, 12, 0, 0); dayMs < endMs; dayMs += 86400000) {
     const offset = getUtcOffsetMinutes(dayMs, timezone);
-    if (offset > prevOffset && !springForward) {
-      springForward = { date: civilDate(dayMs, timezone), fromOffsetMin: prevOffset, toOffsetMin: offset };
-    } else if (offset < prevOffset && !fallBack) {
-      fallBack = { date: civilDate(dayMs, timezone), fromOffsetMin: prevOffset, toOffsetMin: offset };
+    if (offset !== prevOffset) {
+      const exactMs = refineOffsetTransitionInstant(prevDayMs, dayMs, prevOffset, timezone);
+      // Use the local civil date at the exact minute before/at the transition instant.
+      const localDate = civilDate(exactMs, timezone);
+      if (offset > prevOffset && !springForward) {
+        springForward = { date: localDate, fromOffsetMin: prevOffset, toOffsetMin: offset };
+      } else if (offset < prevOffset && !fallBack) {
+        fallBack = { date: localDate, fromOffsetMin: prevOffset, toOffsetMin: offset };
+      }
     }
+    prevDayMs = dayMs;
     prevOffset = offset;
   }
   return { springForward, fallBack };
@@ -203,15 +221,15 @@ function findUnsafeDstClocks(timezone, transitions) {
   let nonexistentClock = null;
   let ambiguousClock = null;
   if (transitions.springForward) {
-    for (let h = 0; h < 24 && !nonexistentClock; h++) {
-      const clock = `${String(h).padStart(2, '0')}:30`;
+    for (let totalMin = 0; totalMin < 1440 && !nonexistentClock; totalMin++) {
+      const clock = formatMinutes(totalMin);
       const instant = zonedWallTimeToInstant(transitions.springForward.date, clock, timezone);
       if (!Number.isFinite(instant)) nonexistentClock = clock;
     }
   }
   if (transitions.fallBack) {
-    for (let h = 0; h < 24 && !ambiguousClock; h++) {
-      const clock = `${String(h).padStart(2, '0')}:30`;
+    for (let totalMin = 0; totalMin < 1440 && !ambiguousClock; totalMin++) {
+      const clock = formatMinutes(totalMin);
       const early = zonedWallTimeToInstant(transitions.fallBack.date, clock, timezone, { disambiguation: 'earlier' });
       const late = zonedWallTimeToInstant(transitions.fallBack.date, clock, timezone, { disambiguation: 'later' });
       if (Number.isFinite(early) && Number.isFinite(late) && early !== late) ambiguousClock = clock;

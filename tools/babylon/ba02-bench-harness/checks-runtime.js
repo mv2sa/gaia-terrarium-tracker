@@ -9,8 +9,7 @@ const { createInstrumentedTransport } = require('./transport');
 const {
   WRITE_METHODS,
   foreignJobsPreserved,
-  ownedGaiaJobs,
-  recordOwnedTags,
+  sessionOwnedJobs,
   makeCheckResult
 } = require('./checks-core');
 
@@ -84,8 +83,21 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
 
     await ctx.operator.waitForOverrideExpiry({
       expiresAtMs: expiryOverride.expiresAtMs,
-      durationSec: expiryDurationSec
+      durationSec: expiryDurationSec,
+      hardwareToggleAfterSec: armedExpiry.toggleAfterSent,
+      timerStartedAt: armedExpiry.sw.timer_started_at
     });
+    // Read relay state directly BEFORE reconciliation to prove the plug's hardware toggle_after
+    // actually turned the relay OFF rather than relying on Gaia's software_deadline fallback.
+    const outletBeforeReconcile = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
+    const swBeforeReconcile = await outletBeforeReconcile.getSwitch();
+    const naturalTimerSource = swBeforeReconcile.source == null ||
+      ['timer', 'toggle_after'].includes(swBeforeReconcile.source);
+    const naturalHardwareExpiryObserved = swBeforeReconcile.output === false &&
+      swBeforeReconcile.timer_duration == null &&
+      swBeforeReconcile.timer_started_at == null &&
+      naturalTimerSource;
+
     const afterExpiryRes = await ctx.service.runOnce();
     const outletAfterExpiry = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const swAfterExpiry = await outletAfterExpiry.getSwitch();
@@ -95,12 +107,16 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     subchecks.expiry = {
       ok: applyExpiryRes.results?.[0]?.status === 'synced' &&
         armedExpiry.ok &&
+        naturalHardwareExpiryObserved &&
         afterExpiryRes.results?.[0]?.status === 'synced' &&
         afterExpiryRes.results?.[0]?.output === false &&
         swAfterExpiry.output === false &&
         swAfterExpiry.timer_duration == null &&
-        Boolean(expiryAudit),
+        expiryAudit?.details?.expiredCause === 'device_timer_completed',
       toggleAfterSent: armedExpiry.toggleAfterSent,
+      naturalHardwareExpiryObserved,
+      relayBeforeReconcile: swBeforeReconcile.output,
+      sourceBeforeReconcile: swBeforeReconcile.source ?? null,
       expiredCause: expiryAudit?.details?.expiredCause || null,
       relayAfterExpiry: swAfterExpiry.output
     };
@@ -180,8 +196,6 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     }, ctx.issuer);
     ctx.state.bindingId = rebound.bindings[0]?.id;
     const rebindRes = await ctx.service.runOnce();
-    const outletAfterRebind = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
-    recordOwnedTags(ctx, (await outletAfterRebind.listJobs()).jobs);
 
     subchecks.physicalShutoff = {
       ok: applyShutoffRes.results?.[0]?.status === 'synced' &&
@@ -241,6 +255,9 @@ async function runTelemetryAndAuditRedactionCheck(ctx, meta) {
     if (!telemetry || typeof telemetry.output !== 'boolean' || !Array.isArray(telemetry.errors)) {
       telemetryFailures.push('telemetry-missing');
     } else {
+      if (!Number.isFinite(telemetry.apowerW)) telemetryFailures.push('missing-telemetry:apower');
+      if (!Number.isFinite(telemetry.voltageV)) telemetryFailures.push('missing-telemetry:voltage');
+      if (!Number.isFinite(telemetry.internalTempC)) telemetryFailures.push('missing-telemetry:temperature');
       if (telemetry.errors.length > 0) telemetryFailures.push(`electrical-faults:${telemetry.errors.join(',')}`);
       if (telemetry.output === false && telemetry.apowerW !== null && telemetry.apowerW > POWER_WHILE_OFF_THRESHOLD_W) {
         telemetryFailures.push(`power-while-off:${telemetry.apowerW}W`);
@@ -376,12 +393,7 @@ async function runOfflineStopReconnectDisarmCheck(ctx, meta) {
     const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsAfter = (await outlet.listJobs()).jobs;
     const swAfter = await outlet.getSwitch();
-    const allCreatedTags = new Set([
-      ...ctx.state.ownedJobTags,
-      ...(typeof ctx.transport.getCreatedGaiaTags === 'function' ? ctx.transport.getCreatedGaiaTags() : [])
-    ]);
-    const remainingOwned = jobsAfter.filter(job => Array.isArray(job.calls) &&
-      job.calls.some(call => allCreatedTags.has(call?.params?.tag)));
+    const remainingOwned = sessionOwnedJobs(ctx, jobsAfter);
     const foreignPreserved = foreignJobsPreserved(jobsAfter, ctx.state.foreignJobsBaseline);
 
     const disarmedOk = reconnectRun.results?.[0]?.status === 'stopped' &&

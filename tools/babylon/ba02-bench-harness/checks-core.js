@@ -33,19 +33,32 @@ function foreignJobsPreserved(currentJobs, baselineFingerprints) {
   return true;
 }
 
-function ownedGaiaJobs(jobs) {
-  return jobs.filter(job => Array.isArray(job.calls) &&
-    job.calls.some(call => /^gaia[0-9a-f]{16}$/.test(call?.params?.tag || '')));
+function sessionOwnedTags(ctx) {
+  const tags = new Set();
+  if (typeof ctx.transport?.getCreatedGaiaTags === 'function') {
+    for (const tag of ctx.transport.getCreatedGaiaTags()) tags.add(tag);
+  }
+  if (ctx.store) {
+    try {
+      for (const b of ctx.store.read().bindings) {
+        for (const job of b.journal?.jobs || []) {
+          if (job?.tag) tags.add(job.tag);
+        }
+        for (const ret of b.journal?.retired || []) {
+          if (ret?.tag) tags.add(ret.tag);
+        }
+        if (b.journal?.inFlight?.job?.tag) tags.add(b.journal.inFlight.job.tag);
+      }
+    } catch (_) { /* best effort */ }
+  }
+  return tags;
 }
 
-function recordOwnedTags(ctx, jobs) {
-  for (const job of ownedGaiaJobs(jobs)) {
-    for (const call of job.calls || []) {
-      if (/^gaia[0-9a-f]{16}$/.test(call?.params?.tag || '')) {
-        ctx.state.ownedJobTags.add(call.params.tag);
-      }
-    }
-  }
+function sessionOwnedJobs(ctx, jobs) {
+  const tags = sessionOwnedTags(ctx);
+  if (tags.size === 0) return [];
+  return jobs.filter(job => Array.isArray(job.calls) &&
+    job.calls.some(call => tags.has(call?.params?.tag)));
 }
 
 function formatClockInZone(unixSec, timezone) {
@@ -124,6 +137,10 @@ async function runPreflightCheck(ctx, meta) {
   const failures = [];
   if (info?.model !== 'S4PL-00116US' || info?.gen !== 4 || info?.authEnabled !== true) {
     failures.push('device-identity-or-auth-mismatch');
+  }
+  if (typeof info?.firmwareVersion !== 'string' || !info.firmwareVersion.trim() ||
+      typeof info?.firmwareId !== 'string' || !info.firmwareId.trim()) {
+    failures.push('missing-firmware-metadata');
   }
   if (config.initial_state !== 'off') failures.push(`initial_state=${config.initial_state}`);
   if (config.auto_on !== false) failures.push('auto_on=true');
@@ -235,8 +252,7 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
     const outlet1 = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsAfterSingle = (await outlet1.listJobs()).jobs;
     const swAfterSingle = await outlet1.getSwitch();
-    recordOwnedTags(ctx, jobsAfterSingle);
-    const ownedSingle = ownedGaiaJobs(jobsAfterSingle);
+    const ownedSingle = sessionOwnedJobs(ctx, jobsAfterSingle);
     const prevOnIds = ownedSingle.filter(j => j.calls[0]?.params?.on === true).map(j => j.id);
     const singleOk = firstResult?.status === 'synced' &&
       firstResult?.output === true &&
@@ -270,9 +286,8 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
     const outlet2 = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsAfterMulti = (await outlet2.listJobs()).jobs;
     const swAfterMulti = await outlet2.getSwitch();
-    recordOwnedTags(ctx, jobsAfterMulti);
 
-    const ownedMulti = ownedGaiaJobs(jobsAfterMulti);
+    const ownedMulti = sessionOwnedJobs(ctx, jobsAfterMulti);
     const newOffIds = ownedMulti.filter(j => j.calls[0]?.params?.on === false).map(j => j.id);
     const newOnIds = ownedMulti.filter(j => j.calls[0]?.params?.on === true).map(j => j.id);
     const oldJobIdsStillPresent = ownedSingle.some(oldJob => jobsAfterMulti.some(j => j.id === oldJob.id));
@@ -328,7 +343,7 @@ async function runOfflineAutonomyCheck(ctx, meta) {
   try {
     const outletBefore = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsBefore = (await outletBefore.listJobs()).jobs;
-    const expectedOwned = ownedGaiaJobs(jobsBefore).map(j => ({
+    const expectedOwned = sessionOwnedJobs(ctx, jobsBefore).map(j => ({
       id: j.id,
       enable: j.enable,
       timespec: j.timespec,
@@ -541,8 +556,7 @@ async function runOvernightAndDstCheck(ctx, meta) {
     const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobs = (await outlet.listJobs()).jobs;
     const sw = await outlet.getSwitch();
-    recordOwnedTags(ctx, jobs);
-    const owned = ownedGaiaJobs(jobs);
+    const owned = sessionOwnedJobs(ctx, jobs);
     const overnightSynced = overnightResult?.status === 'synced' &&
       overnightResult?.output === overnightCycle.inWindow &&
       sw.output === overnightCycle.inWindow &&
@@ -596,8 +610,8 @@ module.exports = {
   WRITE_METHODS,
   fingerprintJob,
   foreignJobsPreserved,
-  ownedGaiaJobs,
-  recordOwnedTags,
+  sessionOwnedTags,
+  sessionOwnedJobs,
   makeCheckResult,
   runPreflightCheck,
   runScheduleSyncAndCutoverCheck,
