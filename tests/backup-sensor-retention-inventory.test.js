@@ -972,5 +972,21 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     const badProdScope = baseExtracted();
     badProdScope.sensor_producers[0].label = 'other';
     await expect(buildLineagesFromVerifiedTables(badProdScope, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
+
+    // Duplicate event identity (same producer_id, generation_id, sequence across distinct rowids) must fail closed
+    const dupEvent = baseExtracted();
+    dupEvent.sensor_events.push({ ...dupEvent.sensor_events[0] });
+    await expect(buildLineagesFromVerifiedTables(dupEvent, comp)).rejects.toMatchObject({ proofReason: 'dla_chunk_tampered' });
+
+    // Duplicate membership producer_id across distinct series must fail closed
+    const dupMem = baseExtracted();
+    dupMem.sensor_logical_series.push({ series_id: 's2', terrarium_id: 't1', recorded_label: 'hum', status: 'active' });
+    dupMem.sensor_logical_memberships.push({ series_id: 's2', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'hum', reason: 'v9_seed', linked_at_ms: 100n });
+    await expect(buildLineagesFromVerifiedTables(dupMem, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
+
+    // Duplicate logical series (terrarium_id, recorded_label) scope must fail closed
+    const dupSeriesScope = baseExtracted();
+    dupSeriesScope.sensor_logical_series.push({ series_id: 's2', terrarium_id: 't1', recorded_label: 'temp', status: 'retired' });
+    await expect(buildLineagesFromVerifiedTables(dupSeriesScope, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
   });
 });
