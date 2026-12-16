@@ -43,7 +43,7 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     }
   });
 
-  test('verifies real DLA backup archive proof end-to-end with zero DB byte mutation (including WAL)', async () => {
+  test('verifies real DLA backup archive proof end-to-end with zero DB byte mutation', async () => {
     const fixture = track(createSensorRetentionFixture({ walMode: true }));
     const exported = await exportVerifiedProofArchive(fixture, { destinationId: 'dest-a', scheduled: true });
 
@@ -161,6 +161,11 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
       expect(fs.existsSync(shmPath)).toBe(true);
       expect(fs.statSync(walPath).size).toBeGreaterThan(0);
 
+      const liveFiles = [fixture.dbPath, walPath, shmPath];
+      const beforeMeta = liveFiles.map(file => ({
+        mode: fs.statSync(file).mode & 0o777,
+        mtimeMs: fs.statSync(file).mtimeMs
+      }));
       const beforeHashes = snapshotDirectoryHashes(fixture.authorityDir);
       expect(Object.keys(beforeHashes)).toEqual(
         expect.arrayContaining(['sensor-authority.db', 'sensor-authority.db-wal', 'sensor-authority.db-shm'])
@@ -175,8 +180,12 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
       const north = authority.series.find(s => s.terrarium_id === 'paludarium-north');
       expect(north.generations[0].events.map(e => e.sequence)).toContain(11);
 
-      // All three live files (.db, -wal, -shm) must remain byte-for-byte identical
+      // All three live files (.db, -wal, -shm) must remain byte-for-byte, mode, and mtime identical
       expect(snapshotDirectoryHashes(fixture.authorityDir)).toEqual(beforeHashes);
+      liveFiles.forEach((file, idx) => {
+        expect(fs.statSync(file).mode & 0o777).toBe(beforeMeta[idx].mode);
+        expect(fs.statSync(file).mtimeMs).toBe(beforeMeta[idx].mtimeMs);
+      });
     } finally {
       writer.close();
     }
@@ -355,6 +364,102 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     }));
     const mismatchedScopeAuth = inspectSensorAuthorityInventoryReadOnly({ dbPath: mismatchedScopeFix.dbPath, Database });
     expect(mismatchedScopeAuth.fail_closed_reason).toBe('authority_schema_invalid');
+
+    // 8. Live DB non-heater producer missing sensor_logical_memberships fails closed (never infers series_id by scope)
+    const missingLiveMemFix = track(createSensorRetentionFixture());
+    const dbMissingMem = new Database(missingLiveMemFix.dbPath);
+    try {
+      dbMissingMem.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)')
+        .run('prod-orphan', 'node-1', 'paludarium-north', 'canopy-temp', 300);
+      dbMissingMem.prepare('INSERT INTO sensor_generations VALUES (?,?,?,?,?,?,?,?)')
+        .run('prod-orphan', 'gen-orphan', 'paludarium-north', 'canopy-temp', 2, 'retired', 'capture', 300);
+      insertReadingEvent(dbMissingMem, {
+        producerId: 'prod-orphan', generationId: 'gen-orphan', sequence: 1,
+        terrariumId: 'paludarium-north', label: 'canopy-temp',
+        configRevId: 'cfg-north-1', calRevId: 'cal-north-old',
+        observedAtUtc: '2025-01-01T00:00:00.000Z'
+      });
+    } finally {
+      dbMissingMem.close();
+    }
+    fs.chmodSync(missingLiveMemFix.dbPath, 0o600);
+    expect(inspectSensorAuthorityInventoryReadOnly({ dbPath: missingLiveMemFix.dbPath, Database }).fail_closed_reason)
+      .toBe('authority_schema_invalid');
+
+    // 9. Live DB sensor_logical_memberships with scope mismatch against sensor_producers fails closed
+    const badLiveMemFix = track(createSensorRetentionFixture());
+    const dbBadMem = new Database(badLiveMemFix.dbPath);
+    try {
+      const northSeriesId = dbBadMem.prepare("SELECT series_id FROM sensor_logical_series WHERE recorded_label='canopy-temp'").get().series_id;
+      dbBadMem.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)')
+        .run('prod-mismatch', 'node-1', 'paludarium-north', 'different-label', 300);
+      dbBadMem.prepare('INSERT INTO sensor_logical_memberships VALUES (?,?,?,?,?,?)')
+        .run(northSeriesId, 'prod-mismatch', 'paludarium-north', 'canopy-temp', 'restore', 300);
+    } finally {
+      dbBadMem.close();
+    }
+    fs.chmodSync(badLiveMemFix.dbPath, 0o600);
+    expect(inspectSensorAuthorityInventoryReadOnly({ dbPath: badLiveMemFix.dbPath, Database }).fail_closed_reason)
+      .toBe('authority_schema_invalid');
+
+    // 9b. Live DB sensor_logical_memberships with scope mismatch against sensor_logical_series fails closed
+    const badSeriesMemFix = track(createSensorRetentionFixture());
+    const dbBadSeriesMem = new Database(badSeriesMemFix.dbPath);
+    try {
+      const northSeriesId = dbBadSeriesMem.prepare("SELECT series_id FROM sensor_logical_series WHERE recorded_label='canopy-temp'").get().series_id;
+      dbBadSeriesMem.prepare('INSERT INTO sensor_logical_memberships VALUES (?,?,?,?,?,?)')
+        .run(northSeriesId, 'prod-mismatched-series', 'paludarium-north', 'wrong-label', 'restore', 300);
+    } finally {
+      dbBadSeriesMem.close();
+    }
+    fs.chmodSync(badSeriesMemFix.dbPath, 0o600);
+    expect(inspectSensorAuthorityInventoryReadOnly({ dbPath: badSeriesMemFix.dbPath, Database }).fail_closed_reason)
+      .toBe('authority_schema_invalid');
+
+    // 10. Heater series (series_id: null) and a second retired producer bound by sensor_logical_memberships both load cleanly
+    const heaterAndRetiredFix = track(createSensorRetentionFixture({
+      customizeDb: db => {
+        const northSeriesId = db.prepare("SELECT series_id FROM sensor_logical_series WHERE recorded_label='canopy-temp'").get().series_id;
+        db.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)')
+          .run('prod-north-old', 'node-1', 'paludarium-north', 'canopy-temp', 50);
+        db.prepare('INSERT INTO sensor_generations VALUES (?,?,?,?,?,?,?,?)')
+          .run('prod-north-old', 'gen-north-old', 'paludarium-north', 'canopy-temp', 1, 'retired', 'capture', 50);
+        db.prepare('INSERT INTO sensor_logical_memberships VALUES (?,?,?,?,?,?)')
+          .run(northSeriesId, 'prod-north-old', 'paludarium-north', 'canopy-temp', 'v9_seed', 50);
+        insertReadingEvent(db, {
+          producerId: 'prod-north-old', generationId: 'gen-north-old', sequence: 1,
+          terrariumId: 'paludarium-north', label: 'canopy-temp',
+          configRevId: 'cfg-north-1', calRevId: 'cal-north-old',
+          observedAtUtc: '2024-06-01T00:00:00.000Z'
+        });
+
+        const hCfg = Buffer.from(JSON.stringify({ channel: 7, terrarium: 'paludarium-north', label: 'heater' }));
+        const hCal = Buffer.from(JSON.stringify({ temp_offset_c: 0, humidity_offset_pct: 0 }));
+        const hCfgHash = crypto.createHash('sha256').update(hCfg).digest('hex');
+        const hCalHash = crypto.createHash('sha256').update(hCal).digest('hex');
+        db.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)')
+          .run('prod-heater-1', 'node-1', 'paludarium-north', 'heater', 60);
+        db.prepare('INSERT INTO sensor_config_revisions VALUES (?,?,?,?,?,?)')
+          .run('cfg-heater-1', 'paludarium-north', 'heater', hCfg.toString(), hCfgHash, 60);
+        db.prepare('INSERT INTO sensor_calibration_revisions VALUES (?,?,?,?,?,?)')
+          .run('cal-heater-1', 'paludarium-north', 'heater', hCal.toString(), hCalHash, 60);
+        db.prepare('INSERT INTO sensor_generations VALUES (?,?,?,?,?,?,?,?)')
+          .run('prod-heater-1', 'gen-heater-1', 'paludarium-north', 'heater', 1, 'active', 'capture', 60);
+        insertReadingEvent(db, {
+          producerId: 'prod-heater-1', generationId: 'gen-heater-1', sequence: 1,
+          terrariumId: 'paludarium-north', label: 'heater', eventType: 'heater_marker',
+          configRevId: 'cfg-heater-1', calRevId: 'cal-heater-1',
+          observedAtUtc: '2025-12-31T23:00:00.000Z', heaterState: 'on', heaterReason: 'below_target'
+        });
+      }
+    }));
+    const hrAuth = inspectSensorAuthorityInventoryReadOnly({ dbPath: heaterAndRetiredFix.dbPath, Database });
+    expect(hrAuth.status).toBe('ok');
+    const northTemp = hrAuth.series.find(s => s.terrarium_id === 'paludarium-north' && s.label === 'canopy-temp');
+    expect(northTemp.generations.map(g => g.producer_id).sort()).toEqual(['prod-north-1', 'prod-north-old']);
+    const northHeater = hrAuth.series.find(s => s.terrarium_id === 'paludarium-north' && s.label === 'heater');
+    expect(northHeater).toMatchObject({ series_id: null, series_status: 'heater' });
+    expect(northHeater.generations.map(g => g.producer_id)).toEqual(['prod-heater-1']);
   });
 
   test('enforces scan row/archive/deadline budgets and yields cleanly during async inspection', async () => {
@@ -857,5 +962,15 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     const noMembership = baseExtracted();
     noMembership.sensor_logical_memberships = [];
     await expect(buildLineagesFromVerifiedTables(noMembership, { memberships: [] })).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
+
+    // Empty sensor_producers must fail closed even when all other tables match
+    const emptyProducers = baseExtracted();
+    emptyProducers.sensor_producers = [];
+    await expect(buildLineagesFromVerifiedTables(emptyProducers, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
+
+    // Producer scope mismatch against membership must fail closed
+    const badProdScope = baseExtracted();
+    badProdScope.sensor_producers[0].label = 'other';
+    await expect(buildLineagesFromVerifiedTables(badProdScope, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
   });
 });
