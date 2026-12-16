@@ -22,7 +22,6 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     fixture = makeFixture({ fullTree: true, nativeRuntime: true });
     fixture.commitReservation();
     const fullReceiptPath = path.join(fixture.gitDir, 'ex02-full-gate', 'current.json');
-    const fullReceiptBefore = fs.existsSync(fullReceiptPath) ? fs.readFileSync(fullReceiptPath) : null;
     const result = await validateReleaseReservationV2(fixture.baseOptions({
       captureCandidateImpl: fixture.captureCandidateImpl,
       snapshotImpl: undefined,
@@ -56,11 +55,13 @@ describe('inactive release-reservation-v2 fresh validation', () => {
     // below, this disclosed fixture seam recaptures real Git bytes and policy digests while
     // pinning toolset digests to that just-issued evidence; verifier, operation checks and hook
     // remain production code.
+    const captureCandidateImpl = makeEvidenceBoundCapture(fixture.cwd, evidence);
+    require('./helpers/native-push-receipt').seedPushReceipt(fixture.cwd, captureCandidateImpl());
     const composition = await admitReservationThroughSource({
       fixture,
       evidence,
-      rootReceiptBefore: fullReceiptBefore,
-      captureCandidateImpl: makeEvidenceBoundCapture(fixture.cwd, evidence)
+      rootReceiptBefore: fs.readFileSync(fullReceiptPath),
+      captureCandidateImpl
     });
     expect(composition.inspected.acceptance).toMatchObject({
       policy: 'release-reservation-v2', receiptId: evidence.evidenceId, candidateTree: evidence.tree

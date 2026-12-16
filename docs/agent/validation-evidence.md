@@ -6,7 +6,7 @@ below are reference detail.
 
 ## Overview: what each kind of check proves
 
-- **Full gate.** `npm run ci:all` is the complete pre-merge gate, and the pre-push hook uses the same
+- **Full gate.** `npm run ci:all` is the complete pre-merge gate, and strict pushes use the same
   coordinator. It runs every blocking structure, lint, Node, frontend, Python, browser and visual
   command. Advisory public PR feedback never replaces this pre-merge check.
 - **Receipt.** A successful full run leaves a private local receipt. It is reusable only for the
@@ -99,7 +99,10 @@ reusable. Whitespace/design changes compare `base` to the outgoing commit; conte
 docs are read from that commit. Baselines compare against both `base` and `comparisonBase`.
 An empty staged diff after committing is not evidence that these checks are unnecessary.
 
-Only then does pre-push call `ensureFullGate({cwd, force:false})`. The hook requires
+Ordinary non-master branch pushes run `structure lint` after these checks. Before and after,
+the outgoing tree must match the index and working bytes and the pinned base must still match.
+These diagnostics never grant or revoke receipt authority. For strict pushes the hook uses
+`ensureFullGate({cwd, force:false})` with fresh context validation. The hook requires
 `success:true` and matching `candidateTree`, and compares captured candidate identity again after
 validation. `captureCandidate({cwd})` supplies `candidateTree` and `fingerprint`; coordinator
 internals and the serialized receipt schema remain subject to isolation/security review.
@@ -236,7 +239,7 @@ fail rather than truncate. This is not an unrestricted hash of the developer's h
 
 ## Full-gate evidence boundary under integration review
 
-`npm run ci:all` and pre-push use the same coordinator. Pre-merge full-gate acceptance is still
+`npm run ci:all` and strict pre-push use the same coordinator. Pre-merge full-gate acceptance is still
 mandatory; reuse means verifying prior exact acceptance, not removing assurance. Use
 `npm run ci:all -- --force` to request a fresh full run, never to bypass a failing check. Focused
 stage commands are diagnostic and do not establish a full-gate receipt. The manifest remains the

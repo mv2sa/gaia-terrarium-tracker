@@ -62,6 +62,80 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
     expect(context).not.toHaveBeenCalled();
     expect(captureCandidateImpl).not.toHaveBeenCalled();
   });
+
+  describe('ordinary Git feature pushes', () => {
+    let stages;
+    beforeEach(() => {
+      stages = jest.fn(async () => true);
+      options = { ...options, featurePush: true, stages };
+    });
+
+    it('runs both diagnostics once after every outgoing context including a forced update', async () => {
+      const old = git('commit-tree', tree, '-p', head, '-m', 'old remote tip');
+      const input = update() + `HEAD ${head} refs/heads/forced ${old}\n`;
+      expect(await runPrePush({ ...options, input })).toEqual({ ok: true, tree, diagnostic: 'structure-lint' });
+      expect(context.mock.calls[0][0].contexts.map(item => item.base)).toEqual([head, old]);
+      expect(stages).toHaveBeenCalledTimes(1);
+      expect(stages).toHaveBeenCalledWith(expect.objectContaining({ comparisonBase: head }));
+      expect(gate).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(cwd, '.git/ex02-full-gate'))).toBe(false);
+    });
+
+    it.each(['refs/heads/master', 'refs/tags/v1', 'refs/other/topic'])('escalates mixed destinations including %s', async ref => {
+      await runPrePush({ ...options, input: update() + `refs/heads/topic ${head} ${ref} ${head}\n` });
+      expect(gate).toHaveBeenCalledTimes(1);
+      expect(stages).not.toHaveBeenCalled();
+    });
+
+    it('escalates a mixed tag deletion or supervised invocation', async () => {
+      await runPrePush({ ...options, input: update() + `(delete) ${zero} refs/tags/v1 ${head}\n` });
+      await runPrePush({ ...options, supervision: { run: run => run(), signal: new AbortController().signal } });
+      expect(gate).toHaveBeenCalledTimes(2);
+      expect(stages).not.toHaveBeenCalled();
+    });
+
+    it('refuses stage failures, interruption, source drift and tracking-base drift', async () => {
+      stages.mockResolvedValueOnce(false);
+      await expect(runPrePush(options)).rejects.toThrow(/lint/);
+      const controller = new AbortController();
+      stages.mockImplementationOnce(() => { controller.abort(); return true; });
+      await expect(runPrePush({ ...options, signal: controller.signal })).rejects.toThrow(/interrupted/);
+      stages.mockImplementationOnce(() => {
+        git('update-ref', 'refs/remotes/origin/master', git('commit-tree', tree, '-m', 'new base'));
+        return true;
+      });
+      await expect(runPrePush(options)).rejects.toThrow(/comparison base/);
+      git('update-ref', 'refs/remotes/origin/master', head);
+      stages.mockImplementationOnce(() => { fs.appendFileSync(path.join(cwd, 'source.js'), 'drift'); return true; });
+      await expect(runPrePush(options)).rejects.toThrow(/Index and working/);
+      expect(gate).not.toHaveBeenCalled();
+    });
+
+    it('uses the real Git hook entry and sanitized stage argv, while strict pushes need full acceptance', () => {
+      const remote = path.join(cwd, '.git/remote.git');
+      git('init', '--bare', remote);
+      fs.mkdirSync(path.join(cwd, 'docs/projects'), { recursive: true });
+      fs.writeFileSync(path.join(cwd, 'docs/projects/README.md'), `${renderProjectTable([])}\n`);
+      fs.mkdirSync(path.join(cwd, 'scripts'));
+      fs.writeFileSync(path.join(cwd, 'scripts/local-ci.js'), `
+        if (process.argv.slice(2).join(' ') !== 'structure lint' ||
+            process.env.LOCAL_CI_COMPARISON_BASE !== '${head}' ||
+            process.env.npm_config_script_shell !== '/bin/sh' || process.env.GH_TOKEN) process.exit(1);
+      `.trimEnd() + '\n');
+      git('add', 'scripts', 'docs');
+      git('commit', '-m', 'fixture runner');
+      expect(git('diff', '--check', head, 'HEAD', '--')).toBe('');
+      const hook = path.join(cwd, '.git/hooks/pre-push');
+      fs.writeFileSync(hook, `#!/bin/sh\nexec "${process.execPath}" "${require.resolve('../scripts/local-ci/pre-push')}"\n`, { mode: 0o700 });
+      const push = extra => spawnSync('git', ['push', remote, 'HEAD:refs/heads/topic'], {
+        cwd, encoding: 'utf8', env: { ...identity, GH_TOKEN: 'must-not-leak', npm_config_script_shell: '/bin/false', ...extra }
+      });
+      expect(push({ GAIA_PRE_PUSH_STRICT: '1' }).status).toBe(1);
+      const result = push({});
+      expect({ status: result.status, error: result.status ? result.stderr : null }).toEqual({ status: 0, error: null });
+      expect(git('ls-remote', remote, 'refs/heads/topic')).toBe(`${git('rev-parse', 'HEAD')}\trefs/heads/topic`);
+    });
+  });
   it('validates a mixed deletion/update and passes only cwd/force to the gate', async () => {
     const result = await runPrePush({ ...options, input: update(zero) + update() });
     expect(result.ok).toBe(true);
