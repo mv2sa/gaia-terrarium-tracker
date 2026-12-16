@@ -67,7 +67,24 @@ function parseIntegerOption(name, raw, min, max) {
   return value;
 }
 
+function assertNoForbiddenPasswordFlags(argv) {
+  for (const token of argv) {
+    if (typeof token !== 'string') continue;
+    const eqIndex = token.indexOf('=');
+    const flag = eqIndex >= 0 ? token.slice(0, eqIndex) : token;
+    if (FORBIDDEN_PASSWORD_FLAGS.has(flag.toLowerCase()) || /^-p.+$/i.test(flag)) {
+      const displayFlag = /^-p.+$/i.test(flag) ? '-p' : flag;
+      const err = new Error(
+        `Refused: password must not be passed as a CLI flag (${displayFlag}). Use SHELLY_BENCH_PASSWORD, --password-stdin, or the hidden TTY prompt.`
+      );
+      err.code = 'BA02_PASSWORD_CLI_FORBIDDEN';
+      throw err;
+    }
+  }
+}
+
 function parseCliArgs(argv) {
+  assertNoForbiddenPasswordFlags(argv);
   const opts = {
     help: false,
     dryRun: false,
@@ -103,7 +120,7 @@ function parseCliArgs(argv) {
 
     const nextValue = () => {
       if (inlineVal !== null) return inlineVal;
-      if (i + 1 >= argv.length) {
+      if (i + 1 >= argv.length || String(argv[i + 1]).startsWith('-')) {
         const err = new Error(`Missing value for option ${flag}.`);
         err.code = 'BA02_CLI_INVALID';
         throw err;

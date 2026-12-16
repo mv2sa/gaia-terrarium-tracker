@@ -182,7 +182,8 @@ async function performSafeDisarm(ctx) {
   }
 
   // 1. Prefer Gaia's own verified stop/disarm workflow when scratch state is readable.
-  // Isolate every scratch-store failure so direct transport-tag disarm always runs next.
+  // Only invoke runOnce() if EVERY remaining binding is durably marked stopping=true so the worker
+  // can never apply an ON override or enable schedules during shutdown cleanup.
   if (ctx.service && ctx.store) {
     try {
       const currentState = ctx.store.read();
@@ -193,13 +194,17 @@ async function performSafeDisarm(ctx) {
           } catch (_) { /* continue to direct disarm */ }
         }
       }
-      if (currentState.bindings.length > 0) {
+      const afterStop = ctx.store.read();
+      if (afterStop.bindings.length > 0 && afterStop.bindings.every(b => b.stopping === true)) {
         try {
           await ctx.service.runOnce();
         } catch (_) { /* continue to direct disarm */ }
       }
     } catch (_) { /* corrupted/unreadable scratch store must never bypass direct disarm */ }
   }
+
+  // Re-collect session-owned tags after Phase 1 so direct disarm covers every tag ever created.
+  const finalOwnedTags = sessionOwnedTags(ctx);
 
   // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
   // Isolate every individual RPC failure so schedule-enumeration or status-read errors never skip setOutput(false).
@@ -226,7 +231,7 @@ async function performSafeDisarm(ctx) {
       }
     }
     const isOwnedByRun = job => Array.isArray(job.calls) &&
-      job.calls.some(call => ownedTags.has(call?.params?.tag));
+      job.calls.some(call => finalOwnedTags.has(call?.params?.tag));
 
     let ownedJobs = [];
     let listBeforeFailed = false;

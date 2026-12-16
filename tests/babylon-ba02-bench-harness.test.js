@@ -411,6 +411,7 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
     [[`--password=${CANARY_PASSWORD}`]],
     [['-p', CANARY_PASSWORD]],
     [[`-p${CANARY_PASSWORD}`]],
+    [['--regional-listing', `-p${CANARY_PASSWORD}`]],
     [[`--pass=${CANARY_PASSWORD}`]],
     [['--secret', CANARY_PASSWORD]],
     [['--shelly-password', CANARY_PASSWORD]],

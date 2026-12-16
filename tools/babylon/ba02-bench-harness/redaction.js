@@ -13,7 +13,7 @@ const REDACTED_MAC = '<REDACTED_MAC>';
 const REDACTED_DEVICE_ID = '<REDACTED_DEVICE_ID>';
 
 const IPV4_GLOBAL_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g;
-const IPV6_TOKEN_RE = /(^|[\s(["'=])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4})(?=$|[\s)\]"',;])/gi;
+const IPV6_TOKEN_RE = /(^|[\s(["'=])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[A-Za-z0-9_.-]+)?)(?=$|[\s)\]"',;])/gi;
 const MAC_DELIMITED_GLOBAL_RE = /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi;
 const SHELLY_DEVICE_ID_GLOBAL_RE = /\bshelly[a-z0-9]*-[0-9a-f]{6,24}\b/gi;
 const DIGEST_HEADER_GLOBAL_RE = /\bDigest\s+[^\r\n]+/gi;
@@ -31,6 +31,11 @@ function normalizeMacVariants(raw) {
   const dashLower = lower.match(/.{2}/g).join('-');
   const dashUpper = upper.match(/.{2}/g).join('-');
   return [...new Set([raw.trim(), lower, upper, colonLower, colonUpper, dashLower, dashUpper])];
+}
+
+function looksLikeIpv6Token(addr) {
+  const base = String(addr || '').split('%')[0];
+  return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').length >= 4;
 }
 
 function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
@@ -101,10 +106,7 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
       .replace(MAC_DELIMITED_GLOBAL_RE, REDACTED_MAC)
       .replace(SHELLY_DEVICE_ID_GLOBAL_RE, REDACTED_DEVICE_ID)
       .replace(IPV4_GLOBAL_RE, REDACTED_IP)
-      .replace(IPV6_TOKEN_RE, (full, prefix, addr) => {
-        const looksIpv6 = (addr.includes('::') && /[0-9a-f]/i.test(addr)) || addr.split(':').length >= 4;
-        return looksIpv6 ? `${prefix}${REDACTED_IP}` : full;
-      });
+      .replace(IPV6_TOKEN_RE, (full, prefix, addr) => (looksLikeIpv6Token(addr) ? `${prefix}${REDACTED_IP}` : full));
     out = redactPrivatePaths(out, pathReplacements);
     return redactNetworkIdentifiers(out);
   }
@@ -151,6 +153,12 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
       if (found) leaks.push(`known-sensitive:${entry.replacement}`);
     }
     if (new RegExp(IPV4_GLOBAL_RE.source).test(text)) leaks.push('pattern:ipv4');
+    for (const match of text.matchAll(new RegExp(IPV6_TOKEN_RE.source, 'gi'))) {
+      if (looksLikeIpv6Token(match[2])) {
+        leaks.push('pattern:ipv6');
+        break;
+      }
+    }
     if (new RegExp(MAC_DELIMITED_GLOBAL_RE.source, 'i').test(text)) leaks.push('pattern:mac');
     if (new RegExp(SHELLY_DEVICE_ID_GLOBAL_RE.source, 'i').test(text)) leaks.push('pattern:shelly-device-id');
     if (DIGEST_UNREDACTED_RE.test(text)) leaks.push('pattern:digest-header');

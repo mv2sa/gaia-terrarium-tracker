@@ -868,15 +868,18 @@ describe('BA-02 output directory hardening and redaction leak guard', () => {
         { value: 'S3cr3t+Pass$!', kind: 'password' }
       ]
     });
-    const sample = 'Time 2026-12-15T10:00:00.000Z fw 1.5.0 host 192.168.50.10 v6 fe80::1 mac aabbcc112233 id shellyplugusg4-aabbcc112233 pw S3cr3t+Pass$!';
+    const sample = 'Time 2026-12-15T10:00:00.000Z fw 1.5.0 host 192.168.50.10 v6 fe80::1 scoped fe80::abcd%eth0 mac aabbcc112233 id shellyplugusg4-aabbcc112233 pw S3cr3t+Pass$!';
     const cleaned = redactor.redactText(sample);
     expect(cleaned).toContain('2026-12-15T10:00:00.000Z');
     expect(cleaned).toContain('1.5.0');
     expect(cleaned).not.toContain('192.168.50.10');
     expect(cleaned).not.toContain('fe80::1');
+    expect(cleaned).not.toContain('fe80::abcd');
+    expect(cleaned).not.toContain('eth0');
     expect(cleaned).not.toContain('aabbcc112233');
     expect(cleaned).not.toContain('S3cr3t+Pass$!');
     expect(redactor.findSensitiveLeaks(cleaned)).toEqual([]);
     expect(() => redactor.assertNoSensitiveLeaks('Leaked 10.0.0.1 here', 'test')).toThrow(/BA02|unredacted/);
+    expect(() => redactor.assertNoSensitiveLeaks('Leaked fe80::abcd%eth0 here', 'test')).toThrow(/BA02|unredacted/);
   });
 });
