@@ -75,6 +75,7 @@ function buildQualificationReport({
   deviceInfo = null,
   checks = [],
   disarm = { attempted: false, status: 'not-needed', remainingOwnedJobs: null, relayVerifiedOff: null, reason: null },
+  scratchCleanup = { status: 'not-needed', reason: null },
   auditSummary = null,
   safetyChecklist = [],
   startedAtIso,
@@ -119,6 +120,7 @@ function buildQualificationReport({
     },
     summary: counts,
     disarm,
+    scratchCleanup,
     auditSummary: auditSummary || {
       auditEventCount: 0,
       canaryLeakCheckPassed: true
@@ -183,6 +185,7 @@ function renderMarkdownReport(report) {
     `| Disarm status | \`${escapeCell(report.disarm.status)}\` |`,
     `| Remaining owned jobs | ${escapeCell(report.disarm.remainingOwnedJobs ?? 'n/a')} |`,
     `| Relay verified OFF | ${escapeCell(report.disarm.relayVerifiedOff === null ? 'n/a' : report.disarm.relayVerifiedOff ? 'yes' : 'no')} |`,
+    `| Scratch credential cleanup | \`${escapeCell(report.scratchCleanup?.status || 'not-needed')}\` |`,
     `| Audit events verified | ${escapeCell(report.auditSummary?.auditEventCount ?? 0)} |`,
     `| Redaction canary check | ${report.auditSummary?.canaryLeakCheckPassed ? 'pass' : 'fail'} |`
   );
@@ -212,13 +215,16 @@ function writeQualificationReports({ fsImpl = fs, outputDir, report, redactor })
   assertSafeTargetFile(fsImpl, jsonPath);
   assertSafeTargetFile(fsImpl, markdownPath);
 
-  const rawJson = `${JSON.stringify(report, null, 2)}\n`;
-  const rawMarkdown = renderMarkdownReport(report);
-  const jsonText = redactor ? redactor.redactMultilineText(rawJson) : rawJson;
-  const markdownText = redactor ? redactor.redactMultilineText(rawMarkdown) : rawMarkdown;
-
+  // Redact structured values BEFORE JSON serialization so regex replacements never corrupt JSON syntax.
+  const safeReport = redactor ? redactor.redactValue(report) : report;
   if (redactor) {
-    redactor.assertNoSensitiveLeaks(jsonText, 'JSON qualification report');
+    redactor.assertNoSensitiveValueLeaks(safeReport, 'JSON qualification report');
+  }
+  const jsonText = `${JSON.stringify(safeReport, null, 2)}\n`;
+
+  const rawMarkdown = renderMarkdownReport(safeReport);
+  const markdownText = redactor ? redactor.redactMultilineText(rawMarkdown) : rawMarkdown;
+  if (redactor) {
     redactor.assertNoSensitiveLeaks(markdownText, 'Markdown qualification report');
   }
 

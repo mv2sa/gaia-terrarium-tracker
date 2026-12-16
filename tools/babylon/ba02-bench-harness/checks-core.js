@@ -338,8 +338,14 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
   }
 }
 
+function validObservedClock(value) {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+}
+
 async function runOfflineAutonomyCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
+  const intervals = ctx.state.schedules.multiCycleEdit.intervals;
+  const firstInterval = intervals[0];
   try {
     const outletBefore = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsBefore = (await outletBefore.listJobs()).jobs;
@@ -353,7 +359,9 @@ async function runOfflineAutonomyCheck(ctx, meta) {
 
     const silentMark = ctx.transport.markTrace();
     const checkpoint = await ctx.operator.autonomyCheckpoint({
-      intervals: ctx.state.schedules.multiCycleEdit.intervals,
+      intervals,
+      expectedOnTime: firstInterval?.start || null,
+      expectedOffTime: firstInterval?.end || null,
       timezone: ctx.timezone,
       autonomyWindowSec: ctx.options.autonomyWindowSec
     });
@@ -366,7 +374,7 @@ async function runOfflineAutonomyCheck(ctx, meta) {
         'Operator skipped manual Gaia-offline schedule autonomy checkpoint; physical autonomy not verified.',
         startedMs,
         ctx.nowMs,
-        { rpcsDuringWindow, operatorStatus: 'skipped' }
+        { expectedIntervals: intervals, rpcsDuringWindow, operatorStatus: 'skipped' }
       );
     }
     if (checkpoint?.status !== 'confirmed') {
@@ -376,7 +384,26 @@ async function runOfflineAutonomyCheck(ctx, meta) {
         'Operator reported Gaia-offline schedule autonomy check failed.',
         startedMs,
         ctx.nowMs,
-        { rpcsDuringWindow, operatorStatus: checkpoint?.status || 'failed', note: checkpoint?.note || null }
+        { expectedIntervals: intervals, rpcsDuringWindow, operatorStatus: checkpoint?.status || 'failed', note: checkpoint?.note || null }
+      );
+    }
+
+    const observedOnTime = typeof checkpoint.observedOnTime === 'string' ? checkpoint.observedOnTime.trim() : null;
+    const observedOffTime = typeof checkpoint.observedOffTime === 'string' ? checkpoint.observedOffTime.trim() : null;
+    if (!validObservedClock(observedOnTime) || !validObservedClock(observedOffTime)) {
+      return makeCheckResult(
+        meta,
+        'skipped',
+        'Gaia-offline autonomy check requires recorded observed ON and OFF switching times (HH:MM) across scheduled edges; qualification remains incomplete.',
+        startedMs,
+        ctx.nowMs,
+        {
+          expectedIntervals: intervals,
+          rpcsDuringWindow,
+          observedOnTime,
+          observedOffTime,
+          operatorStatus: 'missing-edge-observations'
+        }
       );
     }
 
@@ -390,11 +417,14 @@ async function runOfflineAutonomyCheck(ctx, meta) {
       meta,
       ok ? 'pass' : 'fail',
       ok
-        ? `Confirmed device-resident schedule autonomy with Gaia silent (${rpcsDuringWindow} RPCs during window) and intact post-window readback (${expectedOwned.length} owned jobs).`
+        ? `Confirmed autonomous schedule execution with Gaia silent (${rpcsDuringWindow} RPCs; expected ${firstInterval.start}->${firstInterval.end}, observed ON ${observedOnTime} / OFF ${observedOffTime}) and intact readback (${expectedOwned.length} owned jobs).`
         : `Offline autonomy verification failed (rpcsDuringWindow=${rpcsDuringWindow}, allOwnedIntact=${allOwnedIntact}, foreignIntact=${foreignIntact}).`,
       startedMs,
       ctx.nowMs,
       {
+        expectedIntervals: intervals,
+        observedOnTime,
+        observedOffTime,
         rpcsDuringWindow,
         ownedJobsVerified: expectedOwned.length,
         allOwnedIntact,

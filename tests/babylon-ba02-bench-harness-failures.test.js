@@ -346,7 +346,11 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
           nowMs: plug.getNowMs,
           request: plug.request,
           operator: {
-            autonomyCheckpoint: async () => ({ status: 'confirmed' }),
+            autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
+              status: 'confirmed',
+              observedOnTime: expectedOnTime,
+              observedOffTime: expectedOffTime
+            }),
             coldBootCheckpoint: async () => {
               plug.state.output = false;
               plug.state.clockSynced = false;
@@ -406,7 +410,11 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
         nowMs: plug.getNowMs,
         request: plug.request,
         operator: {
-          autonomyCheckpoint: async () => ({ status: 'confirmed' }),
+          autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
+            status: 'confirmed',
+            observedOnTime: expectedOnTime,
+            observedOffTime: expectedOffTime
+          }),
           // Clock stays synced after reboot -> Check 4 must fail honestly!
           coldBootCheckpoint: async () => {
             plug.state.output = false;

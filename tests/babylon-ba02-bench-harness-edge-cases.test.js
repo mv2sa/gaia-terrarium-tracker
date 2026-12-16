@@ -224,7 +224,11 @@ function createEdgeMockPlug(overrides = {}) {
 
 function makeHappyOperator(plug) {
   return {
-    autonomyCheckpoint: async () => ({ status: 'confirmed' }),
+    autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
+      status: 'confirmed',
+      observedOnTime: expectedOnTime,
+      observedOffTime: expectedOffTime
+    }),
     coldBootCheckpoint: async () => {
       plug.state.output = false;
       plug.state.clockSynced = false;
@@ -514,4 +518,179 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
     expect(lordHowe.springRejected).toBe(true);
     expect(lordHowe.fallRejected).toBe(true);
   });
+
+  test('leaves Check 3 incomplete when scheduled ON/OFF edge observations are not recorded', async () => {
+    const plug = createEdgeMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-noedge-'));
+    await plug.start();
+    try {
+      const res = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: path.join(tempRoot, 'out'),
+        nowMs: plug.getNowMs,
+        request: plug.request,
+        operator: {
+          ...makeHappyOperator(plug),
+          autonomyCheckpoint: async () => ({ status: 'confirmed' })
+        }
+      });
+      const check3 = res.report.checks.find(c => c.id === 'gaia-offline-autonomy');
+      expect(check3.status).toBe('skipped');
+      expect(res.report.verdict).toBe('incomplete');
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  test('produces valid redacted JSON on disk and --json stdout with password "true" and listing ending in "token=fixture"', async () => {
+    const plug = createEdgeMockPlug();
+    plug.state.password = 'true';
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-jsonsafe-'));
+    const outDir = path.join(tempRoot, 'out');
+    let stdoutText = '';
+    let stderrText = '';
+    await plug.start();
+    try {
+      const res = await runCli([
+        '--apply', '--confirm-isolated-test-bulb', '--host', HOST,
+        '--regional-listing', 'UL label token=fixture',
+        '--output-dir', outDir, '--json'
+      ], {
+        env: { SHELLY_BENCH_PASSWORD: 'true' },
+        stdout: { write: s => { stdoutText += s; } },
+        stderr: { write: s => { stderrText += s; } },
+        nowMs: plug.getNowMs,
+        request: plug.request,
+        operator: makeHappyOperator(plug)
+      });
+      expect(res.exitCode).toBe(0);
+      const parsedStdout = JSON.parse(stdoutText);
+      const parsedDisk = JSON.parse(fs.readFileSync(res.files.jsonPath, 'utf8'));
+      expect(parsedStdout.verdict).toBe('pass');
+      expect(parsedDisk.holds.isolatedTestBulbOnly).toBe(true);
+      expect(parsedDisk.device.regionalListing).toBe('UL label token=[REDACTED]');
+      expect(stderrText).toBe('');
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  test('keeps interactive prompts on stderr so --apply --json stdout remains valid JSON', async () => {
+    const plug = createEdgeMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-jsonprompt-'));
+    const stdinStream = Object.assign(new PassThrough(), { isTTY: false });
+    stdinStream.end(`${PASSWORD}\n`);
+    const ttyStream = new PassThrough();
+    const abortForRun = new AbortController();
+    let stdoutText = '';
+    let stderrText = '';
+    await plug.start();
+    try {
+      const res = await runCli([
+        '--apply', '--confirm-isolated-test-bulb', '--host', HOST,
+        '--output-dir', path.join(tempRoot, 'out'), '--password-stdin', '--json'
+      ], {
+        env: {},
+        stdin: stdinStream,
+        stdout: { write: s => { stdoutText += s; } },
+        stderr: {
+          write: s => {
+            stderrText += s;
+            if (stderrText.includes('[Check 3]')) abortForRun.abort();
+          }
+        },
+        openTtyInput: () => ({ stream: ttyStream, close: () => ttyStream.destroy() }),
+        abortSignal: abortForRun.signal,
+        nowMs: plug.getNowMs,
+        request: plug.request
+      });
+      expect(res.exitCode).toBe(1);
+      expect(stderrText).toContain('[Check 3]');
+      const parsed = JSON.parse(stdoutText);
+      expect(parsed.mode).toBe('bench-apply');
+      expect(parsed.disarm.status).toBe('verified-off');
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  test('completes direct transport-tag disarm after scratch-store corruption and individual job failure, and surfaces rmSync cleanup errors', async () => {
+    const plug = createEdgeMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-disarm-hard-'));
+    const outDir = path.join(tempRoot, 'out');
+    const scratchParent = path.join(tempRoot, 'scratch');
+    fs.mkdirSync(scratchParent, { mode: 0o700 });
+    const controller = new AbortController();
+    let stderrText = '';
+    let blockRm = true;
+    let failFirstDisarmUpdate = false;
+
+    const wrappedRequest = async args => {
+      const frame = JSON.parse(args.body);
+      if (failFirstDisarmUpdate && frame.method === 'Schedule.Update' && args.headers?.authorization) {
+        failFirstDisarmUpdate = false;
+        throw new Error('injected-job-update-error');
+      }
+      return plug.request(args);
+    };
+
+    const guardedFs = {
+      ...fs,
+      rmSync(target, opts) {
+        if (blockRm && String(target).startsWith(scratchParent)) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return fs.rmSync(target, opts);
+      }
+    };
+
+    await plug.start();
+    try {
+      const res = await runCli([
+        '--apply', '--confirm-isolated-test-bulb', '--host', HOST, '--output-dir', outDir
+      ], {
+        env: { SHELLY_BENCH_PASSWORD: PASSWORD },
+        stdout: { write: () => {} },
+        stderr: { write: s => { stderrText += s; } },
+        fsImpl: guardedFs,
+        scratchParent,
+        abortSignal: controller.signal,
+        nowMs: plug.getNowMs,
+        request: wrappedRequest,
+        operator: {
+          autonomyCheckpoint: async () => {
+            // Corrupt scratch store so Phase 1 store.read() fails, force relay ON, and fail first disarm Schedule.Update.
+            const dirs = fs.readdirSync(scratchParent);
+            const stateFile = path.join(scratchParent, dirs[0], 'auth', 'smart-plug-sync.json');
+            fs.writeFileSync(stateFile, '{corrupted', { mode: 0o600 });
+            plug.state.output = true;
+            failFirstDisarmUpdate = true;
+            controller.abort();
+            return { status: 'failed' };
+          }
+        }
+      });
+      expect(res.exitCode).toBe(1);
+      // Relay MUST be turned OFF and all session-created jobs deleted despite corrupted store + first Schedule.Update error!
+      expect(plug.state.output).toBe(false);
+      expect(plug.state.jobs).toHaveLength(1);
+      expect(plug.state.jobs[0].id).toBe(901);
+      expect(res.report.disarm.status).toBe('verified-off');
+      // Scratch cleanup failure MUST be surfaced in report and stderr without leaking password or paths!
+      expect(res.report.scratchCleanup).toEqual({ status: 'failed', reason: 'EACCES' });
+      expect(stderrText).toContain('Temporary scratch credential cleanup failed (code=EACCES)');
+      expect(stderrText).not.toContain(PASSWORD);
+      expect(stderrText).not.toContain(scratchParent);
+    } finally {
+      blockRm = false;
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
 });

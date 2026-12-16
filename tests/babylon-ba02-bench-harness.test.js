@@ -554,7 +554,12 @@ describe('BA-02 full 9-check qualification suite over real loopback mock Shelly 
         request,
         scratchParent,
         operator: {
-          autonomyCheckpoint: async () => ({ status: 'confirmed', note: 'Bulb followed device schedule while Gaia silent.' }),
+          autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
+            status: 'confirmed',
+            observedOnTime: expectedOnTime,
+            observedOffTime: expectedOffTime,
+            note: 'Bulb followed device schedule while Gaia silent.'
+          }),
           coldBootCheckpoint: async () => {
             primary.simulateColdBoot();
             return { status: 'confirmed' };

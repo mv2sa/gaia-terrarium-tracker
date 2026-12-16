@@ -3,6 +3,7 @@
 
 const fs = require('node:fs');
 const readline = require('node:readline');
+const tty = require('node:tty');
 const { isPrivateRfc1918Ipv4 } = require('./transport');
 const { createRedactor } = require('./redaction');
 const { runBenchQualification } = require('./runner');
@@ -333,12 +334,16 @@ function defaultOpenTtyInput({ stdout, stderr }) {
   if (!stdout?.isTTY && !stderr?.isTTY) return null;
   let fd;
   try {
-    fd = fs.openSync('/dev/tty', fs.constants.O_RDONLY);
-    const stream = fs.createReadStream(null, { fd, autoClose: true });
+    // Use tty.ReadStream (non-blocking event-loop TTY handle) rather than fs.createReadStream
+    // so close()/destroy() cancels pending terminal reads immediately on SIGINT/SIGTERM.
+    fd = fs.openSync('/dev/tty', fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const stream = new tty.ReadStream(fd);
     return {
       stream,
       close: () => {
+        try { stream.pause(); } catch (_) { /* ignore */ }
         try { stream.destroy(); } catch (_) { /* ignore */ }
+        try { stream.unref?.(); } catch (_) { /* ignore */ }
       }
     };
   } catch (_) {
@@ -349,12 +354,13 @@ function defaultOpenTtyInput({ stdout, stderr }) {
   }
 }
 
-function createInteractiveOperatorHooks({ input, stdout, skipManualCheckpoints = false, abortSignal = null, sleepFn = null }) {
+function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheckpoints = false, abortSignal = null, sleepFn = null }) {
+  const promptOut = output || stdout;
   if (skipManualCheckpoints || !input) return null;
 
-  async function askCheckpoint(promptText) {
-    if (abortSignal?.aborted) return { status: 'failed', note: 'aborted' };
-    const rl = readline.createInterface({ input, output: stdout });
+  async function askLine(promptText) {
+    if (abortSignal?.aborted) return { status: 'aborted', value: '' };
+    const rl = readline.createInterface({ input, output: promptOut });
     return new Promise(resolve => {
       let settled = false;
       const done = result => {
@@ -364,52 +370,79 @@ function createInteractiveOperatorHooks({ input, stdout, skipManualCheckpoints =
         input.off?.('end', onClosed);
         input.off?.('close', onClosed);
         rl.off('close', onClosed);
+        rl.off('SIGINT', onSigint);
         try { rl.close(); } catch (_) { /* ignore */ }
+        try { input.pause?.(); } catch (_) { /* ignore */ }
         resolve(result);
       };
-      const onAbort = () => done({ status: 'failed', note: 'aborted' });
-      const onClosed = () => done({ status: 'failed', note: 'stdin-closed' });
+      const onAbort = () => done({ status: 'aborted', value: '' });
+      const onSigint = () => done({ status: 'aborted', value: '' });
+      const onClosed = () => done({ status: 'closed', value: '' });
       abortSignal?.addEventListener('abort', onAbort, { once: true });
       rl.once('close', onClosed);
+      rl.once('SIGINT', onSigint);
       input.once?.('end', onClosed);
       input.once?.('close', onClosed);
-      rl.question(`${promptText} [y=confirm / s=skip / f=fail]: `, answer => {
-        const norm = String(answer || '').trim().toLowerCase();
-        if (norm === 'y' || norm === 'yes') done({ status: 'confirmed' });
-        else if (norm === 's' || norm === 'skip') done({ status: 'skipped' });
-        else done({ status: 'failed' });
+      rl.question(promptText, answer => {
+        done({ status: 'answered', value: String(answer || '').trim() });
       });
     });
   }
 
+  async function askCheckpoint(promptText) {
+    const reply = await askLine(`${promptText} [y=confirm / s=skip / f=fail]: `);
+    if (reply.status === 'aborted') return { status: 'failed', note: 'aborted' };
+    if (reply.status === 'closed') return { status: 'failed', note: 'stdin-closed' };
+    const norm = reply.value.toLowerCase();
+    if (norm === 'y' || norm === 'yes') return { status: 'confirmed' };
+    if (norm === 's' || norm === 'skip') return { status: 'skipped' };
+    return { status: 'failed' };
+  }
+
   return {
-    autonomyCheckpoint: async ({ autonomyWindowSec }) => {
-      stdout.write('\n[Check 3] Gaia worker is now silent. Confirm the isolated plug holds/runs its schedule with WAN blocked.\n');
+    autonomyCheckpoint: async ({ intervals = [], timezone, autonomyWindowSec }) => {
+      const scheduleSummary = intervals.map(item => `${item.start}->${item.end}`).join(', ') || 'none';
+      promptOut.write(`\n[Check 3] Gaia worker is now silent. Expected on-device schedule (${timezone || 'device TZ'}): ${scheduleSummary}.\n`);
+      promptOut.write('Observe at least one scheduled ON and OFF transition with WAN blocked.\n');
       if (autonomyWindowSec > 0) {
-        stdout.write(`Waiting ${autonomyWindowSec}s autonomy observation window...\n`);
+        promptOut.write(`Waiting ${autonomyWindowSec}s autonomy observation window...\n`);
         const waited = await waitInterruptible(autonomyWindowSec * 1000, abortSignal, sleepFn);
         if (waited.aborted) return { status: 'failed', note: 'aborted' };
       }
-      return askCheckpoint('Did the plug maintain its verified schedule independently?');
+      const onReply = await askLine('Observed scheduled ON time (HH:MM, s=skip, f=fail): ');
+      if (onReply.status === 'aborted') return { status: 'failed', note: 'aborted' };
+      if (onReply.status === 'closed') return { status: 'failed', note: 'stdin-closed' };
+      const onNorm = onReply.value.toLowerCase();
+      if (onNorm === 's' || onNorm === 'skip') return { status: 'skipped' };
+      if (onNorm === 'f' || onNorm === 'fail') return { status: 'failed' };
+
+      const offReply = await askLine('Observed scheduled OFF time (HH:MM, s=skip, f=fail): ');
+      if (offReply.status === 'aborted') return { status: 'failed', note: 'aborted' };
+      if (offReply.status === 'closed') return { status: 'failed', note: 'stdin-closed' };
+      const offNorm = offReply.value.toLowerCase();
+      if (offNorm === 's' || offNorm === 'skip') return { status: 'skipped' };
+      if (offNorm === 'f' || offNorm === 'fail') return { status: 'failed' };
+
+      return { status: 'confirmed', observedOnTime: onReply.value, observedOffTime: offReply.value };
     },
     coldBootCheckpoint: async () => {
-      stdout.write('\n[Check 4] Disable local NTP on the isolated bench LAN, power-cycle the plug, wait for LAN link, and confirm bulb stays OFF.\n');
+      promptOut.write('\n[Check 4] Disable local NTP on the isolated bench LAN, power-cycle the plug, wait for LAN link, and confirm bulb stays OFF.\n');
       return askCheckpoint('Power-cycle completed with NTP blocked and isolated lamp OFF?');
     },
     restoreClockCheckpoint: async () => {
-      stdout.write('\n[Check 4] Re-enable local NTP so the plug synchronizes its clock before Check 5.\n');
+      promptOut.write('\n[Check 4] Re-enable local NTP so the plug synchronizes its clock before Check 5.\n');
       return askCheckpoint('Local NTP restored and plug clock synchronized?');
     },
     physicalShutoffCheckpoint: async ({ overrideDurationSec }) => {
-      stdout.write(`\n[Check 6c] Bounded Override ON is armed (${overrideDurationSec}s). Press the physical button on the Shelly plug now.\n`);
+      promptOut.write(`\n[Check 6c] Bounded Override ON is armed (${overrideDurationSec}s). Press the physical button on the Shelly plug now.\n`);
       return askCheckpoint('Physical button pressed and isolated lamp turned OFF?');
     },
     offlineCheckpoint: async () => {
-      stdout.write('\n[Check 8] Disconnect or block LAN access to the Shelly plug to verify stop_pending deferral.\n');
+      promptOut.write('\n[Check 8] Disconnect or block LAN access to the Shelly plug to verify stop_pending deferral.\n');
       return askCheckpoint('Is the plug currently unreachable from Gaia?');
     },
     reconnectCheckpoint: async () => {
-      stdout.write('\n[Check 8] Restore LAN reachability to the Shelly plug for verified disarm.\n');
+      promptOut.write('\n[Check 8] Restore LAN reachability to the Shelly plug for verified disarm.\n');
       return askCheckpoint('Is the plug reachable again?');
     }
   };
@@ -441,6 +474,11 @@ function formatHumanSummary({ report, files }) {
 }
 
 const FAILED_DISARM_WARNING = 'WARNING: Best-effort safe disarm did not confirm relay OFF. Physically disconnect the isolated test bulb and inspect the plug locally.\n';
+
+function formatScratchCleanupWarning(scratchCleanup) {
+  const reason = typeof scratchCleanup?.reason === 'string' && scratchCleanup.reason ? scratchCleanup.reason : 'cleanup-error';
+  return `WARNING: Temporary scratch credential cleanup failed (code=${reason}). Inspect and delete leftover temporary gaia-ba02-scratch-* directories manually.\n`;
+}
 
 async function runCli(argv, deps = {}) {
   const env = deps.env || process.env;
@@ -500,7 +538,7 @@ async function runCli(argv, deps = {}) {
         }
         operator = createInteractiveOperatorHooks({
           input: checkpointInput,
-          stdout,
+          output: parsed.json ? stderr : stdout,
           skipManualCheckpoints: false,
           abortSignal: deps.abortSignal || null,
           sleepFn: deps.sleepFn
@@ -529,13 +567,19 @@ async function runCli(argv, deps = {}) {
       operator
     });
 
-    const output = parsed.json
-      ? `${JSON.stringify(result.report, null, 2)}\n`
-      : formatHumanSummary(result);
-    stdout.write(redactor.redactMultilineText(output));
+    if (parsed.json) {
+      const safeJsonReport = redactor.redactValue(result.report);
+      redactor.assertNoSensitiveValueLeaks(safeJsonReport, 'CLI JSON output');
+      stdout.write(`${JSON.stringify(safeJsonReport, null, 2)}\n`);
+    } else {
+      stdout.write(redactor.redactMultilineText(formatHumanSummary(result)));
+    }
 
     if (result.report.disarm?.status === 'failed') {
       stderr.write(FAILED_DISARM_WARNING);
+    }
+    if (result.report.scratchCleanup?.status === 'failed') {
+      stderr.write(formatScratchCleanupWarning(result.report.scratchCleanup));
     }
 
     const exitCode = result.report.verdict === 'pass' || result.report.verdict === 'dry-run' ? 0 : 1;
@@ -543,6 +587,9 @@ async function runCli(argv, deps = {}) {
   } catch (err) {
     if (err?.disarm?.status === 'failed') {
       stderr.write(FAILED_DISARM_WARNING);
+    }
+    if (err?.scratchCleanup?.status === 'failed') {
+      stderr.write(formatScratchCleanupWarning(err.scratchCleanup));
     }
     stderr.write(`${redactor.redactMultilineText(err?.message || 'BA-02 harness failed.')}\n`);
     const code = err?.code && String(err.code).startsWith('BA02_') ? 2 : 1;

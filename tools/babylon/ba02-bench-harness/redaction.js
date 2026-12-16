@@ -166,13 +166,48 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
     }
   }
 
+  function findSensitiveLeaksInValue(value, pathPrefix = '$', depth = 0) {
+    if (depth > 16 || value === null || value === undefined) return [];
+    if (typeof value === 'string') {
+      return findSensitiveLeaks(value).map(leak => `${pathPrefix}:${leak}`);
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') return [];
+    if (Array.isArray(value)) {
+      const leaks = [];
+      for (let i = 0; i < value.length; i++) {
+        leaks.push(...findSensitiveLeaksInValue(value[i], `${pathPrefix}[${i}]`, depth + 1));
+      }
+      return leaks;
+    }
+    if (typeof value === 'object') {
+      const leaks = [];
+      for (const [key, val] of Object.entries(value)) {
+        if (SENSITIVE_KEY_RE.test(key)) leaks.push(`${pathPrefix}.${key}:sensitive-key`);
+        leaks.push(...findSensitiveLeaksInValue(val, `${pathPrefix}.${key}`, depth + 1));
+      }
+      return leaks;
+    }
+    return [];
+  }
+
+  function assertNoSensitiveValueLeaks(value, label = 'output') {
+    const leaks = [...new Set(findSensitiveLeaksInValue(value))];
+    if (leaks.length > 0) {
+      const err = new Error(`Refused to emit unredacted ${label} (${leaks.slice(0, 6).join(', ')}).`);
+      err.code = 'BA02_REDACTION_LEAK';
+      throw err;
+    }
+  }
+
   return Object.freeze({
     addSensitive,
     redactText,
     redactMultilineText,
     redactValue,
     findSensitiveLeaks,
-    assertNoSensitiveLeaks
+    findSensitiveLeaksInValue,
+    assertNoSensitiveLeaks,
+    assertNoSensitiveValueLeaks
   });
 }
 

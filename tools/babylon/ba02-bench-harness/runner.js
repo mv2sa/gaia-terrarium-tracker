@@ -180,25 +180,30 @@ async function performSafeDisarm(ctx) {
     return { attempted: false, status: 'not-needed', remainingOwnedJobs: 0, relayVerifiedOff: null, reason: null };
   }
 
-  try {
-    // 1. Prefer Gaia's own verified stop/disarm workflow when a binding is still active in scratch state.
-    if (ctx.service && ctx.store) {
+  // 1. Prefer Gaia's own verified stop/disarm workflow when scratch state is readable.
+  // Isolate every scratch-store failure so direct transport-tag disarm always runs next.
+  if (ctx.service && ctx.store) {
+    try {
       const currentState = ctx.store.read();
       for (const binding of currentState.bindings) {
         if (!binding.stopping) {
           try {
             await ctx.service.stop(ctx.tPaths, { target: binding.target, bindingId: binding.id }, 'ba02-finally-disarm');
-          } catch (_) { /* fall through to direct disarm */ }
+          } catch (_) { /* continue to direct disarm */ }
         }
       }
       if (currentState.bindings.length > 0) {
         try {
           await ctx.service.runOnce();
-        } catch (_) { /* fall through to direct disarm */ }
+        } catch (_) { /* continue to direct disarm */ }
       }
-    }
+    } catch (_) { /* corrupted/unreadable scratch store must never bypass direct disarm */ }
+  }
 
-    // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
+  // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
+  // Isolate every individual RPC failure so one job error never prevents setOutput(false) or remaining deletions.
+  const stepErrors = [];
+  try {
     const outlet = await ctx.client.connect({
       address: ctx.host,
       password: ctx.password,
@@ -211,18 +216,25 @@ async function performSafeDisarm(ctx) {
 
     for (const job of ownedJobs) {
       if (job.enable && job.calls[0]?.params?.on === true) {
-        await outlet.updateJob(job.id, false);
+        try { await outlet.updateJob(job.id, false); }
+        catch (err) { stepErrors.push(err?.code || 'disable-on-failed'); }
       }
     }
-    const swBefore = await outlet.getSwitch();
-    if (swBefore.output || swBefore.timer_started_at != null || swBefore.timer_duration != null) {
-      await outlet.setOutput(false);
+    try {
+      const swBefore = await outlet.getSwitch();
+      if (swBefore.output || swBefore.timer_started_at != null || swBefore.timer_duration != null) {
+        await outlet.setOutput(false);
+      }
+    } catch (err) {
+      stepErrors.push(err?.code || 'set-off-failed');
     }
     for (const job of ownedJobs) {
       if (job.enable && job.calls[0]?.params?.on !== true) {
-        await outlet.updateJob(job.id, false);
+        try { await outlet.updateJob(job.id, false); }
+        catch (err) { stepErrors.push(err?.code || 'disable-off-failed'); }
       }
-      await outlet.deleteJob(job.id);
+      try { await outlet.deleteJob(job.id); }
+      catch (err) { stepErrors.push(err?.code || 'delete-job-failed'); }
     }
 
     const listAfter = (await outlet.listJobs()).jobs;
@@ -246,7 +258,7 @@ async function performSafeDisarm(ctx) {
       status: verified ? 'verified-off' : 'failed',
       remainingOwnedJobs: remainingOwned,
       relayVerifiedOff,
-      reason: verified ? null : 'disarm-verification-incomplete'
+      reason: verified ? null : (stepErrors[0] || 'disarm-verification-incomplete')
     };
   } catch (err) {
     return {
@@ -254,7 +266,7 @@ async function performSafeDisarm(ctx) {
       status: 'failed',
       remainingOwnedJobs: null,
       relayVerifiedOff: null,
-      reason: err?.code || 'disarm-error'
+      reason: err?.code || stepErrors[0] || 'disarm-error'
     };
   }
 }
@@ -455,6 +467,7 @@ async function runBenchQualification(rawOptions = {}) {
 
   const checks = [];
   let disarm = { attempted: false, status: 'not-needed', remainingOwnedJobs: null, relayVerifiedOff: null, reason: null };
+  let scratchCleanup = { status: 'cleaned', reason: null };
 
   const checkRunners = [
     runPreflightCheck,
@@ -523,7 +536,22 @@ async function runBenchQualification(rawOptions = {}) {
       options.password = '';
       try {
         options.fsImpl.rmSync(scratchDir, { recursive: true, force: true });
-      } catch (_) { /* best-effort scratch cleanup */ }
+        if (options.fsImpl.existsSync(scratchDir)) {
+          scratchCleanup = { status: 'failed', reason: 'scratch-still-present' };
+        }
+      } catch (cleanupErr) {
+        // Attempt direct unlink of the protected credential store before reporting failure.
+        try {
+          const credFile = path.join(scratchDir, 'auth', 'smart-plug-sync.json');
+          if (options.fsImpl.existsSync(credFile)) options.fsImpl.unlinkSync(credFile);
+        } catch (_) { /* surfaced below via scratchCleanup */ }
+        scratchCleanup = {
+          status: 'failed',
+          reason: typeof cleanupErr?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(cleanupErr.code)
+            ? cleanupErr.code
+            : 'cleanup-error'
+        };
+      }
     }
   }
 
@@ -534,6 +562,7 @@ async function runBenchQualification(rawOptions = {}) {
     deviceInfo: ctx.state.deviceInfo,
     checks,
     disarm,
+    scratchCleanup,
     auditSummary: ctx.state.auditSummary || { auditEventCount: 0, canaryLeakCheckPassed: true },
     startedAtIso,
     completedAtIso: new Date(options.nowMs()).toISOString(),
@@ -551,6 +580,7 @@ async function runBenchQualification(rawOptions = {}) {
   } catch (err) {
     if (err && typeof err === 'object') {
       err.disarm = disarm;
+      err.scratchCleanup = scratchCleanup;
       err.report = report;
     }
     throw err;

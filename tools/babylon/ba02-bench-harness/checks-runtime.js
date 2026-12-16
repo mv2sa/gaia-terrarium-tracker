@@ -240,6 +240,19 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
   }
 }
 
+function findAuditNdjsonLeaks(redactor, ndjsonText) {
+  const leaks = [];
+  for (const line of String(ndjsonText || '').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      leaks.push(...redactor.findSensitiveLeaksInValue(JSON.parse(line)));
+    } catch (_) {
+      leaks.push(...redactor.findSensitiveLeaks(line));
+    }
+  }
+  return [...new Set(leaks)];
+}
+
 async function runTelemetryAndAuditRedactionCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
   try {
@@ -273,10 +286,10 @@ async function runTelemetryAndAuditRedactionCheck(ctx, meta) {
     const auditFileModeOk = (auditStat.mode & 0o777) === 0o600;
     const rawAuditDiskText = fs.readFileSync(auditFilePath, 'utf8');
 
-    const leaksInQuery = ctx.redactor.findSensitiveLeaks(JSON.stringify(auditQuery));
-    const leaksInSanitized = ctx.redactor.findSensitiveLeaks(sanitizedExport.ndjson);
-    const leaksInLocal = ctx.redactor.findSensitiveLeaks(localExport.ndjson);
-    const leaksInDisk = ctx.redactor.findSensitiveLeaks(rawAuditDiskText);
+    const leaksInQuery = ctx.redactor.findSensitiveLeaksInValue(auditQuery);
+    const leaksInSanitized = findAuditNdjsonLeaks(ctx.redactor, sanitizedExport.ndjson);
+    const leaksInLocal = findAuditNdjsonLeaks(ctx.redactor, localExport.ndjson);
+    const leaksInDisk = findAuditNdjsonLeaks(ctx.redactor, rawAuditDiskText);
 
     const sanitizedAnonymized = !sanitizedExport.ndjson.includes('BA-02 Isolated Test Bulb') &&
       !sanitizedExport.ndjson.includes(ctx.tPaths.terrariumId);
