@@ -216,26 +216,113 @@ describe('browser notification consent and display', () => {
     expect(f.alerts.status().on).toBe(false);
   });
 
-  it('uses a display-only worker and routes an opaque click to an app tab or a new window', async () => {
-    let click;
+  it('suppresses duplicate open-tab display only for a recent correlated push and still alerts when an old push stays undismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = Date.UTC(2026, 11, 15, 16, 0, 0);
+    vi.setSystemTime(now);
+    const recentOpening = { ...opening, id: 'recent-ep', openedAt: now - 5_000 };
+    const recentEmpty = { ...empty, checkedAt: now - 10_000 };
+    const recentActive = { ...empty, checkedAt: now, episodes: [recentOpening] };
+
+    const f = browser();
+    f.registration.getNotifications = vi.fn(async () => []);
+    f.fresh.mockResolvedValue(recentActive);
+    await f.alerts.toggle();
+    await f.alerts.observe(recentEmpty);
+    f.alerts.notePushDisplayed(now - 2_000);
+    await f.alerts.observe(recentActive);
+    expect(f.showNotification).not.toHaveBeenCalled();
+    expect(notificationReceipt(f.win, accountId, 'recent-ep')).toBe(true);
+
+    localStorage.clear();
+    const second = browser();
+    second.registration.getNotifications = vi.fn(async () => [{ tag: 'gaia-buzz-incident', data: { source: 'push', displayedAt: now - 3_000 } }]);
+    await second.alerts.toggle();
+    await second.alerts.observe(recentEmpty);
+    const nextEp = { ...opening, id: 'push-active-ep', openedAt: now - 4_000 };
+    const nextSnap = { ...empty, checkedAt: now, episodes: [nextEp] };
+    second.fresh.mockResolvedValueOnce(nextSnap);
+    await second.alerts.observe(nextSnap);
+    expect(second.showNotification).not.toHaveBeenCalled();
+    expect(notificationReceipt(second.win, accountId, 'push-active-ep')).toBe(true);
+
+    // An undismissed push notification from 10 minutes earlier MUST NOT suppress a brand-new incident!
+    localStorage.clear();
+    const third = browser();
+    third.registration.getNotifications = vi.fn(async () => [{ tag: 'gaia-buzz-incident', data: { source: 'push', displayedAt: now - 10 * 60_000 } }]);
+    await third.alerts.toggle();
+    await third.alerts.observe(recentEmpty);
+    const laterEp = { ...opening, id: 'later-ep', openedAt: now };
+    const laterSnap = { ...empty, checkedAt: now, episodes: [laterEp] };
+    third.fresh.mockResolvedValueOnce(laterSnap);
+    await third.alerts.observe(laterSnap);
+    expect(third.showNotification).toHaveBeenCalledTimes(1);
+    expect(third.showNotification.mock.calls[0][1].data.id).toBe('later-ep');
+  });
+
+  it('handles payloadless push events, coordinates with visible/hidden tabs, and routes clicks safely', async () => {
+    const listeners = {};
     const clients = { matchAll: vi.fn(), openWindow: vi.fn() };
-    const self = { clients, addEventListener: vi.fn((name, fn) => { click = fn; }) };
-    runInNewContext(readFileSync('public/buzz-notifications.js', 'utf8'), { self, URL, encodeURIComponent });
-    expect(self.addEventListener.mock.calls.map(([name]) => name)).toEqual(['notificationclick']);
-    const trigger = async id => {
+    const registration = { showNotification: vi.fn(async () => {}) };
+    const self = { clients, registration, addEventListener: vi.fn((name, fn) => { listeners[name] = fn; }) };
+    runInNewContext(readFileSync('public/buzz-notifications.js', 'utf8'), { self, URL, encodeURIComponent, Date });
+    expect(self.addEventListener.mock.calls.map(([name]) => name)).toEqual(['push', 'notificationclick']);
+
+    const firePush = async () => {
       let pending;
-      click({ notification: { close: vi.fn(), data: { id } }, waitUntil: task => { pending = task; } });
+      listeners.push({ waitUntil: task => { pending = task; } });
       await pending;
     };
-    await trigger(null);
-    expect(clients.matchAll).not.toHaveBeenCalled();
+    const trigger = async data => {
+      let pending;
+      listeners.notificationclick({ notification: { close: vi.fn(), data }, waitUntil: task => { pending = task; } });
+      await pending;
+    };
+
+    // Push with all tabs closed -> displays generic privacy-safe notification with deduplicating tag.
+    clients.matchAll.mockResolvedValueOnce([]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledExactlyOnceWith('Gaia · Monitoring incident', {
+      body: 'A monitoring source needs review. Open Gaia for details.',
+      tag: 'gaia-buzz-incident',
+      renotify: false,
+      data: { source: 'push', displayedAt: expect.any(Number) }
+    });
+
+    // Push with a visible Gaia tab open -> wakes tab without double-notifying.
+    const visibleTab = { url: 'https://gaia.test/?tab=tab-overview', visibilityState: 'visible', postMessage: vi.fn(), focus: vi.fn() };
+    clients.matchAll.mockResolvedValueOnce([visibleTab]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledTimes(1);
+    expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push' });
+
+    // Push with only a hidden background Gaia tab -> displays ONE push alert and informs background tab.
+    const hiddenTab = { url: 'https://gaia.test/?tab=tab-reports', visibilityState: 'hidden', postMessage: vi.fn(), focus: vi.fn() };
+    clients.matchAll.mockResolvedValueOnce([hiddenTab]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledTimes(2);
+    expect(hiddenTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
+
+    // Notification clicks: empty data ignored; episode ID focuses or opens episode; push source opens inbox.
+    await trigger({ id: null });
+    expect(clients.matchAll).toHaveBeenCalledTimes(3);
+
     const app = { url: 'https://gaia.test/?tab=tab-overview', focus: vi.fn(), postMessage: vi.fn() };
     clients.matchAll.mockResolvedValueOnce([app]);
-    await trigger(opening.id);
+    await trigger({ id: opening.id });
     expect(app.focus).toHaveBeenCalled();
     expect(app.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-open', id: opening.id });
+
     clients.matchAll.mockResolvedValueOnce([{ url: 'https://gaia.test/style-guide' }]);
-    await trigger('opaque#id');
+    await trigger({ id: 'opaque#id' });
     expect(clients.openWindow).toHaveBeenCalledWith('/?tab=tab-reports#buzz=opaque%23id');
+
+    clients.matchAll.mockResolvedValueOnce([app]);
+    await trigger({ source: 'push' });
+    expect(app.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-open', source: 'push' });
+
+    clients.matchAll.mockResolvedValueOnce([]);
+    await trigger({ source: 'push' });
+    expect(clients.openWindow).toHaveBeenCalledWith('/?tab=tab-reports#buzz-inbox=1');
   });
 });

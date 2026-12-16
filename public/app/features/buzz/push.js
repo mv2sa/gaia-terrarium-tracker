@@ -1,0 +1,276 @@
+import { SCOPE, activeRegistration } from './notifications.js';
+
+function pushUnavailableReason(win) {
+  if (!win?.isSecureContext) {
+    return 'Open Gaia over HTTPS or localhost to enable closed-tab Web Push.';
+  }
+  if (!win.Notification?.requestPermission || !win.navigator?.serviceWorker?.register || !('PushManager' in win)) {
+    return 'This browser does not support closed-tab Web Push. Incidents remain saved in Gaia. On iPhone or iPad, add Gaia to your Home Screen first.';
+  }
+  return '';
+}
+
+function supportsWebPush(win) {
+  return pushUnavailableReason(win) === '';
+}
+
+export function base64UrlToUint8Array(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+export function uint8ArrayToBase64Url(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function sha256Hex(win, value) {
+  const subtle = win?.crypto?.subtle;
+  if (typeof subtle?.digest !== 'function' || typeof TextEncoder !== 'function') return null;
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function existingBrowserSubscription(win) {
+  const sw = win?.navigator?.serviceWorker;
+  if (typeof sw?.getRegistration !== 'function') return null;
+  const registration = await sw.getRegistration(SCOPE);
+  if (typeof registration?.pushManager?.getSubscription !== 'function') return null;
+  return registration.pushManager.getSubscription();
+}
+
+export function createPushController({ win, account, authorized, requestPush, repaint }) {
+  let generation = 0;
+  let pending = false;
+  let error = '';
+  let serverStatus = null;
+  let localSubscribed = false;
+
+  function reset() {
+    generation += 1;
+    pending = false;
+    error = '';
+    serverStatus = null;
+    localSubscribed = false;
+  }
+
+  function status(monitoring) {
+    const count = serverStatus?.subscriptionCount || 0;
+    const reason = pushUnavailableReason(win);
+    if (reason) {
+      return {
+        label: 'Unavailable',
+        meta: 'Unavailable',
+        on: false,
+        disabled: true,
+        help: reason,
+        showClear: false,
+        clearDisabled: true
+      };
+    }
+    if (win.Notification.permission === 'denied') {
+      return {
+        label: 'Blocked',
+        meta: 'Blocked',
+        on: false,
+        disabled: true,
+        help: 'Notifications are blocked. Allow notifications for Gaia in your browser settings to enable closed-tab Web Push.',
+        showClear: count > 0,
+        clearDisabled: pending
+      };
+    }
+    const on = Boolean(localSubscribed && win.Notification.permission === 'granted');
+    let label = 'Off';
+    let meta = '';
+    if (on) {
+      label = count > 1 ? `On · ${count} browsers` : 'On';
+      if (count > 1) meta = `Active on ${count} browsers`;
+    } else if (count === 1) {
+      label = 'Off · 1 other browser';
+      meta = '1 other browser subscribed';
+    } else if (count > 1) {
+      label = `Off · ${count} other browsers`;
+      meta = `${count} other browsers subscribed`;
+    }
+    let help = error;
+    if (!help && monitoring === false) {
+      help = on
+        ? 'Subscribed on this browser. Push delivery stays quiet while incident monitoring is paused.'
+        : 'Monitoring is paused. Alerts send only after an Owner starts monitoring.';
+    }
+    return {
+      label,
+      meta,
+      on,
+      disabled: pending,
+      help,
+      showClear: count > 1 || (!on && count > 0),
+      clearDisabled: pending
+    };
+  }
+
+  async function sync() {
+    const id = account();
+    if (!id || !authorized(id) || !supportsWebPush(win)) return;
+    const ticket = generation;
+    try {
+      const data = await requestPush('');
+      if (ticket !== generation || !authorized(id)) return;
+      const sub = await existingBrowserSubscription(win);
+      if (ticket !== generation || !authorized(id)) return;
+      const hash = sub?.endpoint ? await sha256Hex(win, sub.endpoint) : null;
+      if (ticket !== generation || !authorized(id)) return;
+      serverStatus = data;
+      localSubscribed = Boolean(
+        sub?.endpoint &&
+        win.Notification.permission === 'granted' &&
+        (hash ? data.endpointHashes.includes(hash) : data.subscriptionCount > 0)
+      );
+      error = '';
+    } catch {
+      if (ticket !== generation) return;
+      localSubscribed = false;
+    } finally {
+      if (ticket === generation) repaint();
+    }
+  }
+
+  async function subscribeFlow(id, ticket) {
+    // Request notification permission directly in the click gesture before any async fetch.
+    const permission = await win.Notification.requestPermission();
+    const stillValid = () => authorized(id) && ticket === generation && win.Notification.permission === 'granted';
+    if (permission !== 'granted' || !stillValid()) return;
+    const meta = await requestPush('');
+    if (!stillValid() || !meta?.publicKey) return;
+    const registration = await activeRegistration(win);
+    if (!stillValid() || typeof registration?.pushManager?.subscribe !== 'function') {
+      throw new Error('Push manager unavailable');
+    }
+    const existing = typeof registration.pushManager.getSubscription === 'function'
+      ? await registration.pushManager.getSubscription()
+      : null;
+    if (!stillValid()) return;
+    const existingKey = existing?.options?.applicationServerKey
+      ? uint8ArrayToBase64Url(new Uint8Array(existing.options.applicationServerKey))
+      : null;
+    const reusable = Boolean(existing && (!existingKey || existingKey === meta.publicKey));
+    if (existing && !reusable && typeof existing.unsubscribe === 'function') {
+      await existing.unsubscribe();
+    }
+    const sub = reusable
+      ? existing
+      : await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToUint8Array(meta.publicKey)
+      });
+    const json = sub?.toJSON?.();
+    if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
+      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+      throw new Error('Invalid browser push subscription');
+    }
+    if (!stillValid()) {
+      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+      return;
+    }
+    let saved;
+    try {
+      saved = await requestPush('/subscribe', {
+        method: 'POST',
+        body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }
+      });
+    } catch (saveError) {
+      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+      throw saveError;
+    }
+    if (ticket !== generation || !authorized(id)) return;
+    serverStatus = saved;
+    localSubscribed = true;
+  }
+
+  async function unsubscribeFlow(id, ticket) {
+    const sub = await existingBrowserSubscription(win);
+    if (ticket !== generation || !authorized(id)) return;
+    if (sub?.endpoint) {
+      // Rely on server-side account-scoped revocation; avoid browser-level sub.unsubscribe()
+      // so a concurrent account handoff on a shared device cannot lose its browser endpoint.
+      const saved = await requestPush('/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+      if (ticket !== generation || !authorized(id)) return;
+      serverStatus = saved;
+      localSubscribed = false;
+      return;
+    }
+    const saved = await requestPush('');
+    if (ticket !== generation || !authorized(id)) return;
+    serverStatus = saved;
+    localSubscribed = false;
+  }
+
+  async function toggle() {
+    const id = account();
+    const current = status();
+    if (!authorized(id) || current.disabled) return;
+    const ticket = ++generation;
+    error = '';
+    pending = true;
+    repaint();
+    try {
+      if (current.on) await unsubscribeFlow(id, ticket);
+      else await subscribeFlow(id, ticket);
+    } catch (err) {
+      if (ticket === generation) {
+        if (err?.code === 'BUZZ_PUSH_LIMIT') {
+          error = 'Push subscription limit reached. Remove an unused browser before enabling closed-tab push here.';
+        } else {
+          error = current.on
+            ? 'Gaia could not disable closed-tab Web Push on this browser. Try again.'
+            : 'Gaia could not enable closed-tab Web Push on this browser. Check site permissions and try again.';
+        }
+      }
+    } finally {
+      if (ticket === generation) {
+        pending = false;
+        repaint();
+      }
+    }
+  }
+
+  async function clearAll() {
+    const id = account();
+    if (!authorized(id) || pending) return;
+    const ticket = ++generation;
+    error = '';
+    pending = true;
+    repaint();
+    try {
+      if (ticket !== generation || !authorized(id)) return;
+      // Revoke strictly on the server for the verified account; leave the shared browser
+      // PushSubscription intact so another account on this device is never invalidated.
+      const saved = await requestPush('/subscriptions', { method: 'DELETE' });
+      if (ticket !== generation || !authorized(id)) return;
+      serverStatus = saved;
+      localSubscribed = false;
+    } catch {
+      if (ticket === generation) {
+        error = 'Gaia could not remove saved push subscriptions. Try again.';
+      }
+    } finally {
+      if (ticket === generation) {
+        pending = false;
+        repaint();
+      }
+    }
+  }
+
+  return {
+    supported: () => supportsWebPush(win),
+    status,
+    sync,
+    toggle,
+    clearAll,
+    reset
+  };
+}

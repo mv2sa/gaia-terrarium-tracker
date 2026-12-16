@@ -1,0 +1,360 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
+import { createPushController, base64UrlToUint8Array, uint8ArrayToBase64Url } from '../../public/app/features/buzz/push.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
+
+const reportHtml = readFileSync('public/html/06-tab-report.html', 'utf8');
+const settingsHtml = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+const accountId = 'synthetic owner';
+const at = Date.UTC(2026, 11, 15, 15, 0);
+const byId = id => document.getElementById(id);
+const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex');
+
+const VALID_PUBLIC_KEY = Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 7)]).toString('base64url');
+const OTHER_PUBLIC_KEY = Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 9)]).toString('base64url');
+const VALID_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/browser-token-1';
+const VALID_KEYS = {
+  p256dh: Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 3)]).toString('base64url'),
+  auth: Buffer.alloc(16, 5).toString('base64url')
+};
+
+function makeSubscription(endpoint = VALID_ENDPOINT, appKey = VALID_PUBLIC_KEY) {
+  const unsubscribe = vi.fn(async () => true);
+  return {
+    endpoint,
+    options: { applicationServerKey: base64UrlToUint8Array(appKey).buffer },
+    toJSON: () => ({ endpoint, keys: { ...VALID_KEYS } }),
+    unsubscribe
+  };
+}
+
+let cleanups = [];
+afterEach(() => {
+  cleanups.forEach(fn => fn());
+  cleanups = [];
+  localStorage.clear();
+  vi.useRealTimers();
+  window.history.replaceState(null, '', '/');
+});
+
+function installPushBrowser({ secure = true, pushManagerSupport = true, permission = 'granted', existingSub = null } = {}) {
+  let activeSub = existingSub;
+  const showNotification = vi.fn(async () => {});
+  const pushManager = {
+    getSubscription: vi.fn(async () => activeSub),
+    subscribe: vi.fn(async ({ applicationServerKey }) => {
+      activeSub = makeSubscription(VALID_ENDPOINT, uint8ArrayToBase64Url(new Uint8Array(applicationServerKey)));
+      return activeSub;
+    })
+  };
+  const registration = {
+    active: {},
+    showNotification,
+    getNotifications: vi.fn(async () => []),
+    pushManager
+  };
+  const serviceWorker = new EventTarget();
+  serviceWorker.register = vi.fn(async () => registration);
+  serviceWorker.getRegistration = vi.fn(async () => registration);
+  const notificationApi = {
+    permission,
+    requestPermission: vi.fn(async () => notificationApi.permission)
+  };
+  const patches = [
+    [window, 'isSecureContext', secure],
+    [window, 'Notification', notificationApi],
+    [navigator, 'locks', { request: (_k, fn) => fn() }],
+    [navigator, 'serviceWorker', serviceWorker]
+  ];
+  if (pushManagerSupport) {
+    patches.push([window, 'PushManager', function MockPushManager() {}]);
+  } else {
+    const had = Object.getOwnPropertyDescriptor(window, 'PushManager');
+    delete window.PushManager;
+    cleanups.push(() => { if (had) Object.defineProperty(window, 'PushManager', had); });
+  }
+  for (const [target, name, value] of patches) {
+    const original = Object.getOwnPropertyDescriptor(target, name);
+    Object.defineProperty(target, name, { value, configurable: true });
+    cleanups.push(() => (original ? Object.defineProperty(target, name, original) : delete target[name]));
+  }
+  return {
+    serviceWorker,
+    registration,
+    pushManager,
+    notificationApi,
+    showNotification,
+    setSub: next => { activeSub = next; }
+  };
+}
+
+function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [] } = {}) {
+  document.body.innerHTML = reportHtml + settingsHtml;
+  const serverSubs = [...pushSubs];
+  const snapshot = {
+    accountId,
+    timezone: 'America/Chicago',
+    monitoring,
+    everStarted: true,
+    epoch: 'ep-1',
+    coverage: 'available',
+    checkedAt: at,
+    episodes: [],
+    waiting: [],
+    mutes: []
+  };
+  const pushReply = (extra = {}) => ({
+    accountId,
+    timezone: 'America/Chicago',
+    publicKey: VALID_PUBLIC_KEY,
+    subscriptionCount: serverSubs.length,
+    maxPerUser: 8,
+    endpointHashes: serverSubs.map(ep => sha256(ep)),
+    monitoring: snapshot.monitoring,
+    ...extra
+  });
+  const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+  const fetchMock = vi.fn(async (url, options = {}) => {
+    if (url === '/api/buzz') return reply(snapshot);
+    if (url === '/api/buzz/push') return reply(pushReply());
+    if (url === '/api/buzz/push/subscribe') {
+      const body = JSON.parse(options.body);
+      if (!serverSubs.includes(body.endpoint)) serverSubs.push(body.endpoint);
+      return reply(pushReply({ subscribed: true }));
+    }
+    if (url === '/api/buzz/push/unsubscribe') {
+      const body = JSON.parse(options.body);
+      const idx = serverSubs.indexOf(body.endpoint);
+      if (idx >= 0) serverSubs.splice(idx, 1);
+      return reply(pushReply({ subscribed: false }));
+    }
+    if (url === '/api/buzz/push/subscriptions' && options.method === 'DELETE') {
+      serverSubs.length = 0;
+      return reply(pushReply({ subscribed: false }));
+    }
+    return reply(snapshot);
+  });
+  const openReports = vi.fn(async () => { byId('tab-reports').classList.add('active'); return true; });
+  const ctx = {
+    deps: { window, document, fetch: fetchMock, showConfirmDialog: vi.fn(async () => true) },
+    state: {
+      auth: { enabled: true, authenticated: true, role, userId: accountId },
+      demoModeActive: false,
+      terrariumsRegistry: [{ id: 'fern', name: 'Fern House' }],
+      experimentalFeatures: { features: { monitoring_incidents: true }, authorityVerified: true }
+    }
+  };
+  ctx.state.experimentalFeatures.identity = experimentalIdentityKey(ctx);
+  const lifecycle = new AbortController();
+  cleanups.push(() => lifecycle.abort());
+  return {
+    ctx,
+    fetchMock,
+    snapshot,
+    serverSubs,
+    openReports,
+    bind: () => bindBuzz(ctx, { openReports }, { signal: lifecycle.signal })
+  };
+}
+
+describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it('round-trips base64url VAPID keys cleanly', () => {
+    const bytes = base64UrlToUint8Array(VALID_PUBLIC_KEY);
+    expect(bytes.length).toBe(65);
+    expect(bytes[0]).toBe(0x04);
+    expect(uint8ArrayToBase64Url(bytes)).toBe(VALID_PUBLIC_KEY);
+  });
+
+  it('shows HTTPS and iOS Home Screen guidance when insecure or PushManager is absent', async () => {
+    installPushBrowser({ secure: false });
+    const f1 = makeIntegratedFixture();
+    await f1.bind();
+    expect(byId('buzz-settings-push-state').textContent).toBe('Unavailable');
+    expect(byId('buzz-settings-push-help').textContent).toContain('HTTPS or localhost');
+    expect(byId('buzz-settings-push-toggle').disabled).toBe(true);
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+
+    cleanups.forEach(fn => fn());
+    cleanups = [];
+    installPushBrowser({ secure: true, pushManagerSupport: false });
+    const f2 = makeIntegratedFixture();
+    await f2.bind();
+    expect(byId('buzz-settings-push-state').textContent).toBe('Unavailable');
+    expect(byId('buzz-settings-push-help').textContent).toContain('Home Screen');
+    expect(byId('buzz-push-toggle').disabled).toBe(true);
+    expect(byId('buzz-push-toggle').checked).toBe(false);
+  });
+
+  it('subscribes and unsubscribes cleanly in sync across Settings and Reports Inbox', async () => {
+    const env = installPushBrowser();
+    const f = makeIntegratedFixture();
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').disabled).toBe(false));
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+    expect(byId('buzz-push-toggle').checked).toBe(false);
+    expect(byId('buzz-settings-push-state').hidden).toBe(true);
+
+    // Enable from Settings native switch.
+    byId('buzz-settings-push-toggle').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    expect(byId('buzz-push-toggle').checked).toBe(true);
+    expect(byId('buzz-settings-push-state').hidden).toBe(true);
+    expect(env.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    const subCall = f.fetchMock.mock.calls.find(([url]) => url === '/api/buzz/push/subscribe');
+    expect(subCall[1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+    expect(JSON.parse(subCall[1].body)).toEqual({ endpoint: VALID_ENDPOINT, keys: VALID_KEYS });
+
+    // Disable from Reports Inbox disclosure native switch.
+    byId('buzz-push-toggle').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(false));
+    expect(byId('buzz-push-toggle').checked).toBe(false);
+    expect(f.serverSubs).toEqual([]);
+  });
+
+  it('replaces mismatched VAPID key subscription and rolls back on server 409 limit', async () => {
+    const oldSub = makeSubscription('https://fcm.googleapis.com/fcm/send/old-key', OTHER_PUBLIC_KEY);
+    const env = installPushBrowser({ existingSub: oldSub });
+    const f = makeIntegratedFixture();
+    f.fetchMock.mockImplementation(async url => {
+      if (url === '/api/buzz') return { ok: true, status: 200, json: async () => f.snapshot };
+      if (url === '/api/buzz/push') {
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
+            subscriptionCount: 8, maxPerUser: 8, endpointHashes: []
+          })
+        };
+      }
+      if (url === '/api/buzz/push/subscribe') {
+        return { ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_LIMIT' }) };
+      }
+      return { ok: true, status: 200, json: async () => f.snapshot };
+    });
+
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-state').textContent).toBe('8 other browsers subscribed'));
+    expect(byId('buzz-settings-push-clear').hidden).toBe(false);
+
+    byId('buzz-settings-push-toggle').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-help').textContent).toContain('limit reached'));
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+    expect(oldSub.unsubscribe).toHaveBeenCalledTimes(1);
+    const createdSub = await env.pushManager.subscribe.mock.results[0].value;
+    expect(createdSub.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows blocked state, paused note, multi-browser clear action, and handles cold push clicks with auth check', async () => {
+    const existing = makeSubscription(VALID_ENDPOINT, VALID_PUBLIC_KEY);
+    const env = installPushBrowser({ existingSub: existing });
+    window.history.replaceState(null, '', '/?tab=tab-reports#buzz-inbox=1');
+    const f = makeIntegratedFixture({
+      monitoring: false,
+      pushSubs: [VALID_ENDPOINT, 'https://web.push.apple.com/other-phone']
+    });
+    await f.bind();
+
+    // Cold push click opened inbox after live auth check and stripped the hash.
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+    expect(window.location.hash).toBe('');
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    expect(byId('buzz-settings-push-state').textContent).toBe('Active on 2 browsers');
+    expect(byId('buzz-settings-push-help').textContent).toContain('monitoring is paused');
+    expect(byId('buzz-settings-push-clear').hidden).toBe(false);
+
+    // Remove all browsers revokes server subscriptions without invalidating shared-browser PushSubscription.
+    byId('buzz-settings-push-clear').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(false));
+    expect(byId('buzz-settings-push-state').hidden).toBe(true);
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
+    expect(byId('buzz-settings-push-clear').hidden).toBe(true);
+
+    // Blocked permission shows browser-settings guidance.
+    env.notificationApi.permission = 'denied';
+    await syncBuzz(f.ctx);
+    f.ctx.state.auth.userId = 'temp';
+    await syncBuzz(f.ctx);
+    f.ctx.state.auth.userId = accountId;
+    await syncBuzz(f.ctx);
+    expect(byId('buzz-settings-push-state').textContent).toBe('Blocked');
+    expect(byId('buzz-settings-push-help').textContent).toContain('browser settings');
+    expect(byId('buzz-settings-push-toggle').disabled).toBe(true);
+  });
+
+  it('cancels subscription if account switches mid-permission prompt and handles SW push messages', async () => {
+    const env = installPushBrowser();
+    let resolvePerm;
+    env.notificationApi.requestPermission.mockReturnValueOnce(new Promise(resolve => { resolvePerm = resolve; }));
+    let currentAccount = 'acct-1';
+    const requestPush = vi.fn();
+    const repaint = vi.fn();
+    const controller = createPushController({
+      win: window,
+      account: () => currentAccount,
+      authorized: id => id === currentAccount,
+      requestPush,
+      repaint
+    });
+
+    const enabling = controller.toggle();
+    currentAccount = 'acct-2';
+    resolvePerm('granted');
+    await enabling;
+    expect(requestPush).not.toHaveBeenCalled();
+    expect(controller.status().on).toBe(false);
+
+    // Live SW messages refresh inbox and suppress duplicate open-tab display.
+    const f = makeIntegratedFixture();
+    await f.bind();
+    const beforeCalls = f.fetchMock.mock.calls.length;
+    env.serviceWorker.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'gaia-buzz-push' }
+    }));
+    await vi.waitFor(() => expect(f.fetchMock.mock.calls.length).toBeGreaterThan(beforeCalls));
+
+    env.serviceWorker.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'gaia-buzz-open', source: 'push' }
+    }));
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+  });
+
+  it('keeps browser-level PushSubscription intact on account-scoped removal and aborts clearAll on account switch', async () => {
+    const sharedSub = makeSubscription(VALID_ENDPOINT, VALID_PUBLIC_KEY);
+    installPushBrowser({ existingSub: sharedSub });
+    const f = makeIntegratedFixture({
+      pushSubs: [VALID_ENDPOINT, 'https://web.push.apple.com/my-own-phone']
+    });
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    expect(byId('buzz-settings-push-state').textContent).toBe('Active on 2 browsers');
+
+    // Single-browser unsubscribe removes only server record, leaving shared browser endpoint reusable.
+    byId('buzz-push-toggle').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(false));
+    expect(byId('buzz-settings-push-state').textContent).toBe('1 other browser subscribed');
+    expect(sharedSub.unsubscribe).not.toHaveBeenCalled();
+
+    // Remove all my browsers removes remaining server records and leaves shared browser untouched.
+    byId('buzz-settings-push-clear').click();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-state').hidden).toBe(true));
+    expect(f.serverSubs).toEqual([]);
+    expect(sharedSub.unsubscribe).not.toHaveBeenCalled();
+
+    // Account switch immediately before DELETE prevents revoking the new account.
+    let currentAccount = 'acct-a';
+    const requestPush = vi.fn();
+    const controller = createPushController({
+      win: window,
+      account: () => currentAccount,
+      authorized: id => id === currentAccount,
+      requestPush,
+      repaint: () => { currentAccount = 'acct-b'; }
+    });
+    await controller.clearAll();
+    expect(requestPush).not.toHaveBeenCalled();
+  });
+});

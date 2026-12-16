@@ -71,3 +71,49 @@ export async function requestBuzz(model, path = '', body) {
     model.win.clearTimeout(timer);
   }
 }
+
+function validPushStatus(payload) {
+  return Boolean(
+    payload &&
+    (payload.publicKey === null || string(payload.publicKey)) &&
+    Number.isSafeInteger(payload.subscriptionCount) && payload.subscriptionCount >= 0 &&
+    Number.isSafeInteger(payload.maxPerUser) && payload.maxPerUser > 0 &&
+    Array.isArray(payload.endpointHashes) && payload.endpointHashes.every(item => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item))
+  );
+}
+
+export async function requestBuzzPush(model, path = '', { method = 'GET', body } = {}) {
+  const lifetime = model.lifetime.signal;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  lifetime.addEventListener('abort', abort, { once: true });
+  const started = Date.now();
+  const timer = model.win.setTimeout(abort, REQUEST_TIMEOUT_MS);
+  try {
+    const options = {
+      method,
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { 'X-Gaia-Buzz-Account': encodeURIComponent(model.account) }
+    };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    const response = await model.ctx.deps.fetch('/api/buzz/push' + path, options);
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code });
+    }
+    const data = await response.json();
+    if (data?.accountId !== model.account) throw Object.assign(new Error('Account changed'), { status: 403 });
+    const elapsed = Date.now() - started;
+    if (!validPushStatus(data) || controller.signal.aborted || elapsed < 0 || elapsed > REQUEST_TIMEOUT_MS) {
+      throw new Error('Push status unavailable');
+    }
+    return data;
+  } finally {
+    lifetime.removeEventListener('abort', abort);
+    model.win.clearTimeout(timer);
+  }
+}

@@ -2,9 +2,9 @@
 project: "Buzz"
 description: "Keeper review and optional browser notifications for recurring monitoring incidents."
 status: active
-current: "Track 3 adds server sensor-history delivery stall and fixed camera frame monitoring with timestamp provenance and KA-04 projection."
-next: "Qualify physical browsers, Pi outbox/heater cadences, and camera photoperiod windows against field evidence."
-updated: "2026-12-14"
+current: "Track 4 adds zero-dependency self-hosted VAPID closed-tab Web Push with payloadless privacy firewall, SSRF guards, and Settings/Inbox opt-in."
+next: "Qualify physical browsers (including iOS Home Screen push), Pi outbox/heater cadences, and camera photoperiod windows against field evidence."
+updated: "2026-12-15"
 availability: "optional"
 availability_note: "Default-off experiment for signed-in Keepers and Owners. An Owner starts monitoring and each browser opts into notifications."
 ---
@@ -50,6 +50,7 @@ already supplies deterministic climate drift and rapid-change evidence to Report
 | In-app monitoring and team controls | Implemented | One server evaluator retains episodes without a browser. Signed-in Keepers and Owners share review. An Owner starts or pauses checks and mutes or unmutes one recurring condition for everyone. |
 | Browser notification delivery | Implemented, physical qualification pending | An opted-in running browser checks fresh authority, permission, mute and episode eligibility before display. See the browser and device qualification limits below. |
 | Additional signals | Track 3 implemented (synthetic fixtures) | Server sensor-history outbox delivery stall (>30 min observed lag) and fixed camera missing frames with filename/storage provenance and photoperiod quiet hours; field calibration pending. |
+| Closed-tab Web Push | Track 4 implemented (synthetic fixtures) | Zero-dependency Node `node:crypto` P-256 VAPID ES256 JWT + payloadless RFC 8030 tickle pushes, private `NOTES_DIR/auth/` storage, SSRF guards, account/pause suppression, 404/410 pruning, SW coordination, and Settings/Inbox UI; physical mobile push qualification pending. |
 
 The previews reuse Gaia’s stylesheet, icon font, mark and two committed Arcadia illustrations.
 The desktop captures use a 1280px viewport and phone captures use 390px. Sample times illustrate
@@ -149,3 +150,33 @@ Implements two independent source-health domains on top of Gaia 3.23.0 without m
   details." KA-04 projects `buzz_history_delivery_stalled` (1a) and `buzz_camera_frames_missing`
   (1c) cleanly while suppressing duplicate `camera_stale` / `camera_missing` fallbacks when Buzz
   covers a camera.
+
+## Track 4: closed-tab self-hosted Web Push (VAPID) (2026-12-15)
+
+Adds zero-dependency self-hosted closed-tab Web Push on top of Gaia 3.24.0 without modifying
+`package.json`, `package-lock.json`, or `lib/authorization.js`:
+
+- **Private VAPID keypair and subscription storage (`lib/buzz-push-vapid.js`, `lib/buzz-push-store.js`, `lib/buzz-push-validation.js`)**:
+  uses Node 22 built-in `node:crypto` P-256 key generation and RFC 8292 ES256 IEEE-P1363 JWT
+  signing. Persists `buzz-push-vapid.json` and `buzz-push-subscriptions.json` under anchored
+  `NOTES_DIR/auth/` (`0600` files in `0700` dir), automatically excluded from backups and refused
+  on restore. Generates VAPID keys lazily only when Monitoring incidents is enabled in real Local
+  Auth mode, never in Demo Mode or when the feature flag is off. Enforces caps of 8 browsers per
+  account and 64 per installation, plus strict HTTPS port-443 public-hostname endpoint validation
+  and P-256 `p256dh`/`auth` validation.
+- **Privacy-safe payloadless push sender (`lib/buzz-push-sender.js`, `lib/services/buzz.js`, `routes/buzz.js`)**:
+  dispatches strictly payloadless RFC 8030 + RFC 8292 tickle pushes (zero enclosure names, raw
+  readings, keeper notes, or secrets) only on newly eligible, unmuted incident openings. Resolves
+  and rejects private, loopback, link-local, CGNAT/Tailscale, multicast, and reserved IPv4/IPv6
+  targets before outbound `fetch` with `redirect: "error"`. Suppresses and aborts delivery
+  immediately when Buzz is paused or disabled, reconciles and revokes subscriptions on account
+  disable, deletion, or role loss, prunes `404`/`410` expired subscriptions, bounds timeouts and
+  concurrency, and emits only deduplicated sanitized failure categories without secrets or
+  endpoints.
+- **Service worker and UI (`public/buzz-notifications.js`, `public/app/features/buzz/*`)**:
+  extends the dedicated worker with a `push` listener showing the generic preview (`tag:
+  "gaia-buzz-incident"`), coordinates with visible and background tabs to avoid double
+  notifications, and rechecks live auth on click before opening the inbox. Exposes open-tab and
+  closed-tab push opt-in, status, HTTPS/iOS Home Screen/blocked guidance, and unsubscribe/revoke
+  controls in both Settings (`#buzz-monitoring-controls`) and Reports' Browser notifications
+  disclosure, synchronized with `/style-guide` and `DESIGN.md`.

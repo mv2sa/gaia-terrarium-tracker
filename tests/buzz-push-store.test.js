@@ -1,0 +1,238 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  VAPID_FILENAME,
+  SUBSCRIPTIONS_FILENAME,
+  createBuzzPushStore
+} = require('../lib/buzz-push-store');
+const {
+  isAuthProtectedPath,
+  filterAuthProtectedPaths,
+  assertNotAuthProtectedPath,
+  AuthProtectedPathError
+} = require('../lib/auth-data-protection');
+
+function makeKeys() {
+  const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  return {
+    p256dh: Buffer.concat([
+      Buffer.from([0x04]),
+      Buffer.from(jwk.x, 'base64url'),
+      Buffer.from(jwk.y, 'base64url')
+    ]).toString('base64url'),
+    auth: crypto.randomBytes(16).toString('base64url')
+  };
+}
+
+function makeFixture(options = {}) {
+  const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-buzz-push-store-'));
+  let clock = Date.UTC(2026, 11, 15, 10, 0, 0);
+  const open = (overrides = {}) => createBuzzPushStore({
+    fs,
+    path,
+    notesDir,
+    now: () => clock,
+    ...options,
+    ...overrides
+  });
+  return {
+    notesDir,
+    authDir: path.join(notesDir, 'auth'),
+    vapidPath: path.join(notesDir, 'auth', VAPID_FILENAME),
+    subsPath: path.join(notesDir, 'auth', SUBSCRIPTIONS_FILENAME),
+    store: open(),
+    open,
+    advance: ms => { clock += ms; },
+    setClock: value => { clock = value; },
+    close: () => fs.rmSync(notesDir, { recursive: true, force: true })
+  };
+}
+
+describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test('stores VAPID keypair and subscriptions under NOTES_DIR/auth with 0700/0600 modes and backup exclusion', () => {
+    const f = makeFixture();
+    try {
+      expect(f.store.readVapidKeypair()).toBeNull();
+      expect(fs.existsSync(f.authDir)).toBe(false);
+
+      const first = f.store.ensureVapidKeypair();
+      expect(first.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+      expect(fs.statSync(f.authDir).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(f.vapidPath).mode & 0o777).toBe(0o600);
+
+      // Re-reading from a fresh store instance returns the exact same keypair.
+      const reopened = f.open().ensureVapidKeypair();
+      expect(reopened.publicKey).toBe(first.publicKey);
+      expect(reopened.createdAt).toBe(first.createdAt);
+
+      const sub = f.store.subscribe('owner-1', {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/browser-1',
+        keys: makeKeys()
+      });
+      expect(sub.subscriptionCount).toBe(1);
+      expect(fs.statSync(f.subsPath).mode & 0o777).toBe(0o600);
+
+      // Both files are automatically protected from backup export and restore overwrite.
+      for (const file of [f.vapidPath, f.subsPath]) {
+        expect(isAuthProtectedPath(f.notesDir, file)).toBe(true);
+        expect(() => assertNotAuthProtectedPath(f.notesDir, file)).toThrow(AuthProtectedPathError);
+      }
+      expect(filterAuthProtectedPaths(f.notesDir, [f.vapidPath, f.subsPath, path.join(f.notesDir, 'fern', 'config.json')]))
+        .toEqual([path.join(f.notesDir, 'fern', 'config.json')]);
+    } finally {
+      f.close();
+    }
+  });
+
+  test('supports per-user upsert, shared-browser handoff, caps, scoped unsubscribe, revoke, and pruning', () => {
+    const f = makeFixture({ maxPerUser: 2, maxTotal: 3 });
+    try {
+      const k1 = makeKeys();
+      const k2 = makeKeys();
+      const ep1 = 'https://fcm.googleapis.com/fcm/send/dev-1';
+      const ep2 = 'https://updates.push.services.mozilla.com/wpush/v2/dev-2';
+      const ep3 = 'https://web.push.apple.com/dev-3';
+      const ep4 = 'https://web.push.apple.com/dev-4';
+
+      const s1 = f.store.subscribe('user-a', { endpoint: ep1, keys: k1 });
+      expect(s1.subscriptionCount).toBe(1);
+      expect(s1.endpointHashes).toHaveLength(1);
+
+      // Upserting the same user + endpoint updates keys in place without consuming a slot.
+      f.advance(5000);
+      const s1Updated = f.store.subscribe('user-a', { endpoint: ep1, keys: k2 });
+      expect(s1Updated.subscriptionCount).toBe(1);
+      expect(f.store.listSubscriptions()[0].keys).toEqual(k2);
+
+      // Second browser for user-a hits maxPerUser=2; third throws BUZZ_PUSH_LIMIT (409).
+      f.store.subscribe('user-a', { endpoint: ep2, keys: makeKeys() });
+      expect(() => f.store.subscribe('user-a', { endpoint: ep3, keys: makeKeys() }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_LIMIT', status: 409 }));
+
+      // Second user gets slot 3 (reaches maxTotal=3); fourth fails with BUZZ_PUSH_LIMIT.
+      f.store.subscribe('user-b', { endpoint: ep3, keys: makeKeys() });
+      expect(() => f.store.subscribe('user-c', { endpoint: ep4, keys: makeKeys() }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_LIMIT', status: 409 }));
+
+      // Shared browser handoff: user-b subscribing with ep1 replaces user-a's record for ep1.
+      const handedOff = f.store.subscribe('user-b', { endpoint: ep1, keys: makeKeys() });
+      expect(handedOff.subscriptionCount).toBe(2);
+      expect(f.store.statusForUser('user-a').subscriptionCount).toBe(1);
+
+      // Unsubscribe is scoped strictly to the caller's own userId.
+      expect(f.store.unsubscribe('user-a', ep1).subscriptionCount).toBe(1);
+      expect(f.store.statusForUser('user-b').subscriptionCount).toBe(2);
+      expect(f.store.unsubscribe('user-a', ep2).subscriptionCount).toBe(0);
+      // Idempotent unsubscribe of absent endpoint does not fail.
+      expect(f.store.unsubscribe('user-a', ep2).subscriptionCount).toBe(0);
+
+      // Prune by IDs removes specific gone subscription; pruneIneligibleUsers revokes removed users.
+      const allSubs = f.store.listSubscriptions();
+      expect(f.store.pruneByIds([allSubs[0].id])).toBe(1);
+      expect(f.store.pruneByIds([])).toBe(0);
+      expect(f.store.pruneIneligibleUsers('not-a-set')).toBe(0);
+
+      f.store.subscribe('user-a', { endpoint: ep2, keys: makeKeys() });
+      expect(f.store.pruneIneligibleUsers(new Set(['user-a']))).toBe(1);
+      expect(f.store.statusForUser('user-b').subscriptionCount).toBe(0);
+      expect(f.store.statusForUser('user-a').subscriptionCount).toBe(1);
+
+      // revokeUser removes all subscriptions for that user.
+      const revoked = f.store.revokeUser('user-a');
+      expect(revoked).toMatchObject({ removed: 1, subscriptionCount: 0, endpointHashes: [] });
+      expect(f.store.revokeUser('user-a').removed).toBe(0);
+    } finally {
+      f.close();
+    }
+  });
+
+  test('fails closed on invalid inputs, corrupt files, tampered hashes, and unsafe permissions', () => {
+    const f = makeFixture();
+    try {
+      expect(() => f.store.statusForUser('')).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.revokeUser('')).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.subscribe('', { endpoint: 'https://fcm.googleapis.com/a', keys: makeKeys() }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.subscribe('user-a', { endpoint: 'http://127.0.0.1/a', keys: makeKeys() }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.subscribe('user-a', { endpoint: 'https://fcm.googleapis.com/a', keys: {} }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.unsubscribe('user-a', '')).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => f.store.unsubscribe('', 'https://fcm.googleapis.com/a'))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+
+      // Invalid clock fails closed.
+      f.setClock(-1);
+      expect(() => f.store.subscribe('user-a', { endpoint: 'https://fcm.googleapis.com/a', keys: makeKeys() }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+      f.setClock(Date.UTC(2026, 11, 15, 10, 0, 0));
+
+      // Corrupt VAPID JSON fails closed.
+      f.store.ensureVapidKeypair();
+      fs.writeFileSync(f.vapidPath, '{not-json', { mode: 0o600 });
+      expect(() => f.store.readVapidKeypair()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+      // Unsafe permissions on VAPID file fail closed.
+      fs.chmodSync(f.vapidPath, 0o644);
+      expect(() => f.store.readVapidKeypair()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+      // Corrupt or tampered subscriptions file fails closed.
+      f.store.subscribe('user-a', { endpoint: 'https://fcm.googleapis.com/a', keys: makeKeys() });
+      const raw = JSON.parse(fs.readFileSync(f.subsPath, 'utf8'));
+      fs.writeFileSync(f.subsPath, 'bad-json', { mode: 0o600 });
+      expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+      fs.writeFileSync(f.subsPath, JSON.stringify({ version: 2, subscriptions: [] }), { mode: 0o600 });
+      expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+      raw.subscriptions[0].endpointHash = '0'.repeat(64);
+      fs.writeFileSync(f.subsPath, JSON.stringify(raw), { mode: 0o600 });
+      expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+      raw.subscriptions[0].endpoint = 'https://127.0.0.1/ssrf';
+      fs.writeFileSync(f.subsPath, JSON.stringify(raw), { mode: 0o600 });
+      expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+    // Non-URL raw string in unsubscribe still exercises fallback safely when file is valid.
+      fs.rmSync(f.subsPath);
+      expect(f.store.unsubscribe('user-a', 'not-a-valid-url').subscriptionCount).toBe(0);
+    } finally {
+      f.close();
+    }
+  });
+
+  test('covers malformed subscription records, non-array pruneByIds, and storage failure propagation', () => {
+    const f = makeFixture();
+    try {
+      const ep = 'https://fcm.googleapis.com/fcm/send/edge-sub';
+      f.store.subscribe('user-a', { endpoint: ep, keys: makeKeys() });
+      const base = JSON.parse(fs.readFileSync(f.subsPath, 'utf8'));
+      const sub = base.subscriptions[0];
+
+      for (const badDoc of [
+        [],
+        null,
+        { version: 1, subscriptions: [null] },
+        { version: 1, subscriptions: [{ ...sub, id: '' }] },
+        { version: 1, subscriptions: [{ ...sub, createdAt: -1 }] },
+        { version: 1, subscriptions: [{ ...sub, keys: { p256dh: 'x', auth: 'y' } }] },
+        { version: 1, subscriptions: [sub, { ...sub, id: 'dup-hash' }] }
+      ]) {
+        fs.writeFileSync(f.subsPath, JSON.stringify(badDoc), { mode: 0o600 });
+        expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+      }
+      fs.writeFileSync(f.subsPath, JSON.stringify(base), { mode: 0o600 });
+      expect(f.store.pruneByIds('not-array')).toBe(0);
+      expect(f.store.hasActiveSubscription('', 'user-a')).toBe(false);
+      expect(f.store.hasActiveSubscription(sub.id, 'user-a', sub.endpointHash)).toBe(true);
+      expect(f.store.hasActiveSubscription(sub.id, 'user-a', '0'.repeat(64))).toBe(false);
+    } finally {
+      f.close();
+    }
+  });
+});

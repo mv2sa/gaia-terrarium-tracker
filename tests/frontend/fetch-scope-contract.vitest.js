@@ -87,9 +87,19 @@ describe('terrarium-scoped window.fetch contract', () => {
 
   it('keeps every shared incident operation installation-wide with a selected enclosure', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
-    for (const suffix of ['', '/monitoring', '/review', '/mute', '/unmute']) {
+    for (const [suffix, method] of [
+      ['', 'GET'],
+      ['/monitoring', 'POST'],
+      ['/review', 'POST'],
+      ['/mute', 'POST'],
+      ['/unmute', 'POST'],
+      ['/push', 'GET'],
+      ['/push/subscribe', 'POST'],
+      ['/push/unsubscribe', 'POST'],
+      ['/push/subscriptions', 'DELETE']
+    ]) {
       const url = '/api/buzz' + suffix;
-      const options = { method: suffix ? 'POST' : 'GET' };
+      const options = { method };
       await window.fetch(url, options);
       expect(fetchMock).toHaveBeenLastCalledWith(url, options);
     }

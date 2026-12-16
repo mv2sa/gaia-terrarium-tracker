@@ -112,7 +112,80 @@ describe('authorization server integration', () => {
     const demo = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-06-18' });
     expect(demo.status).toBe(201);
     expect((await inbox()).status).toBe(403);
+    expect((await request(app).get('/api/buzz/push').set('Cookie', cookie)).status).toBe(403);
     expect((await setFlag(false)).status).toBe(403);
+  }, 15000);
+
+  test('Buzz Web Push routes enforce auth, Demo isolation, SSRF rejection, and Keeper/Owner subscription lifecycle', async () => {
+    const crypto = require('node:crypto');
+    const { app, root, notesDir } = makeApp();
+    const ownerCookie = await setupUser(app, root, 'admin');
+
+    // Feature off: push endpoints fail closed and never create VAPID files.
+    expect((await request(app).get('/api/buzz/push').set('Cookie', ownerCookie)).status).toBe(404);
+    expect(fs.existsSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json'))).toBe(false);
+
+    // Reveal Monitoring incidents -> lazily generates VAPID keypair in private auth dir.
+    await request(app).put('/api/experimental-features').set('Cookie', ownerCookie)
+      .send({ feature: 'monitoring_incidents', enabled: true }).expect(200);
+    const pushMeta = await request(app).get('/api/buzz/push').set('Cookie', ownerCookie).expect(200);
+    expect(pushMeta.body.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(pushMeta.body.subscriptionCount).toBe(0);
+    expect(fs.statSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json')).mode & 0o777).toBe(0o600);
+
+    const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const jwk = publicKey.export({ format: 'jwk' });
+    const keys = {
+      p256dh: Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url'),
+      auth: crypto.randomBytes(16).toString('base64url')
+    };
+    const accountPin = encodeURIComponent(pushMeta.body.accountId);
+
+    // Reject SSRF endpoint.
+    await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
+      .set('X-Gaia-Buzz-Account', accountPin)
+      .send({ endpoint: 'https://127.0.0.1/ssrf', keys }).expect(400);
+
+    // Valid Owner subscribe + unsubscribe.
+    const subEndpoint = 'https://fcm.googleapis.com/fcm/send/owner-int-sub';
+    const sub = await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
+      .set('X-Gaia-Buzz-Account', accountPin)
+      .send({ endpoint: subEndpoint, keys }).expect(200);
+    expect(sub.body.subscriptionCount).toBe(1);
+    expect(fs.statSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json')).mode & 0o777).toBe(0o600);
+
+    // Keeper can subscribe their own browser, then disabling Keeper revokes their subscription on reconciliation.
+    const { createUser, loadState, saveState } = require('../lib/local-auth');
+    const stateFile = path.join(notesDir, 'auth', 'local-auth.json');
+    const updated = createUser(loadState(stateFile), { username: 'pushkeeper', email: 'pushkeeper@example.com', password: 'long-enough-password' });
+    const keeper = updated.state.users.find(u => u.username === 'pushkeeper');
+    keeper.role = 'keeper';
+    saveState(stateFile, updated.state);
+    const login = await request(app).post('/api/auth/login')
+      .send({ email: 'pushkeeper@example.com', password: 'long-enough-password' }).expect(200);
+    const keeperCookie = login.headers['set-cookie'][0];
+    const keeperPin = encodeURIComponent(keeper.id);
+    const keeperSub = await request(app).post('/api/buzz/push/subscribe').set('Cookie', keeperCookie)
+      .set('X-Gaia-Buzz-Account', keeperPin)
+      .send({ endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/keeper-int', keys }).expect(200);
+    expect(keeperSub.body.subscriptionCount).toBe(1);
+
+    // Disable keeper account via Owner account management route.
+    await request(app).patch(`/api/auth/accounts/${keeper.id}`).set('Cookie', ownerCookie)
+      .send({ disabled: true }).expect(200);
+    // Disabled keeper loses session (401) and Owner's pushStatus reconciles away disabled keeper's subscription from disk.
+    await request(app).get('/api/buzz/push').set('Cookie', keeperCookie).expect(401);
+    await request(app).get('/api/buzz/push').set('Cookie', ownerCookie).expect(200);
+    const persistedSubs = JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'), 'utf8'));
+    expect(persistedSubs.subscriptions.map(item => item.userId)).toEqual([pushMeta.body.accountId]);
+
+    // Owner clean unsubscribe and delete all.
+    const unsub = await request(app).post('/api/buzz/push/unsubscribe').set('Cookie', ownerCookie)
+      .set('X-Gaia-Buzz-Account', accountPin)
+      .send({ endpoint: subEndpoint }).expect(200);
+    expect(unsub.body.subscriptionCount).toBe(0);
+    await request(app).delete('/api/buzz/push/subscriptions').set('Cookie', ownerCookie)
+      .set('X-Gaia-Buzz-Account', accountPin).expect(200);
   }, 15000);
 
   test('a verified Owner can save Pause while history is missing and the original history remains private', async () => {

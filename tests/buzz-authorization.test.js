@@ -7,7 +7,12 @@ const check = (method, path, extra = {}) => decideApplicationAccess({
   method, path, user, role: user.role, localAuthEnabled: true, ...extra
 });
 
-test.each([['GET', '/api/buzz'], ['HEAD', '/api/buzz'], ['POST', '/api/buzz/review']])(
+test.each([
+  ['GET', '/api/buzz'], ['HEAD', '/api/buzz'], ['POST', '/api/buzz/review'],
+  ['GET', '/api/buzz/push'], ['HEAD', '/api/buzz/push'],
+  ['POST', '/api/buzz/push/subscribe'], ['POST', '/api/buzz/push/unsubscribe'],
+  ['DELETE', '/api/buzz/push/subscriptions']
+])(
   '%s %s permits active real Keepers and Owners', (method, path) => {
     expect(check(method, path)).toMatchObject({ allowed: true, classification: 'keeper' });
     expect(check(method, path, { user: { ...user, role: 'owner' } }).allowed).toBe(true);

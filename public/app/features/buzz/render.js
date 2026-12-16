@@ -24,14 +24,44 @@ function html(model, id, markup) {
   (match || get(model, prior.id) || get(model, 'buzz-detail-heading') || get(model, 'buzz-heading')).focus();
 }
 
+function applyDeliveryControls(model, prefix, state, enabled, summaryState = false) {
+  const stateEl = get(model, `${prefix}-state`);
+  if (stateEl) {
+    const display = summaryState ? state.label : (state.meta || '');
+    text(stateEl, display);
+    if (!summaryState) stateEl.hidden = !display;
+    stateEl.dataset.state = state.on ? 'on' : state.label === 'Blocked' ? 'blocked' : state.label === 'Unavailable' ? 'unavailable' : 'off';
+  }
+  text(get(model, `${prefix}-help`), state.help);
+  const toggle = get(model, `${prefix}-toggle`);
+  if (toggle) {
+    const isSwitch = toggle.tagName === 'INPUT' && toggle.type === 'checkbox';
+    toggle.disabled = state.disabled || !enabled;
+    if (isSwitch) {
+      toggle.checked = Boolean(state.on);
+      toggle.setAttribute('aria-disabled', String(toggle.disabled));
+    } else {
+      text(toggle, state.buttonLabel || (state.on ? 'Disable on this browser' : 'Enable on this browser'));
+    }
+  }
+  const clear = get(model, `${prefix}-clear`);
+  if (clear) {
+    clear.hidden = !state.showClear;
+    clear.disabled = state.clearDisabled || !enabled;
+  }
+}
+
 export function renderDelivery(model) {
   if (!model.account) return;
-  const state = model.alerts.status();
-  text(get(model, 'buzz-delivery-state'), state.label);
-  text(get(model, 'buzz-delivery-help'), state.help);
-  const toggle = get(model, 'buzz-delivery-toggle');
-  toggle.disabled = state.disabled || !model.snapshot;
-  text(toggle, state.on ? 'Disable on this browser' : 'Enable on this browser');
+  const ready = Boolean(model.snapshot);
+  const alertState = model.alerts.status();
+  applyDeliveryControls(model, 'buzz-delivery', alertState, ready, true);
+  applyDeliveryControls(model, 'buzz-settings-delivery', alertState, ready);
+  if (model.push) {
+    const pushState = model.push.status(model.snapshot?.monitoring);
+    applyDeliveryControls(model, 'buzz-push', pushState, ready);
+    applyDeliveryControls(model, 'buzz-settings-push', pushState, ready);
+  }
 }
 
 function settings(model, available) {
@@ -45,6 +75,7 @@ function settings(model, available) {
   if (!snapshot) {
     text(toggle, 'Pause monitoring');
     text(get(model, 'buzz-monitoring-status'), model.pauseFeedback || model.error || 'Checking monitoring status…');
+    renderDelivery(model);
     return;
   }
   text(toggle, snapshot.monitoring ? 'Pause monitoring' : snapshot.everStarted ? 'Resume monitoring' : 'Start monitoring');

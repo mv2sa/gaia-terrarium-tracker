@@ -784,3 +784,330 @@ test('rechecks restoreBlocked and restoreEpoch before applying observations and 
     expect(service.snapshot().domains.cameras).toBe('available');
   } finally { service.stop(); data.close(); }
 });
+
+test('closed-tab Web Push lazily initializes VAPID, fires only on newly eligible unmuted openings, prunes 404/410, and enforces account and pause revocation', async () => {
+  const crypto = require('node:crypto');
+  const { verifyVapidJwt } = require('../lib/buzz-push-vapid');
+  const makeKeys = () => {
+    const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const jwk = publicKey.export({ format: 'jwk' });
+    return {
+      p256dh: Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url'),
+      auth: crypto.randomBytes(16).toString('base64url')
+    };
+  };
+
+  const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-buzz-push-service-'));
+  let enabledFlag = false;
+  let clock = at(0);
+  let offline = false;
+  let tick = null;
+  let eligibleUsers = new Set(['owner-1', 'keeper-1']);
+  let authVerified = true;
+  const pushCalls = [];
+  const nextStatusByUrl = new Map();
+  const logger = { warn: jest.fn(), info: jest.fn() };
+
+  const fetchImpl = jest.fn(async (url, init) => {
+    pushCalls.push({ url, init });
+    const handler = nextStatusByUrl.get(url);
+    if (typeof handler === 'function') return handler(url, init);
+    return { status: handler ?? 201 };
+  });
+  const getJson = jest.fn(async resource => {
+    if (offline) throw Object.assign(new Error('connection failed'), { code: 'ECONNREFUSED' });
+    return {
+      buzz_check: new URL(resource, 'http://fixture').searchParams.get('check'), node_id: 'hubPush',
+      config_source: 'pi', config_sync_enabled: false, sender_enabled: true,
+      transition: { available: true, unresolved_count: 0 }, active_scopes: [
+        { terrarium_id: 'fern', label: 'Canopy', channel: 0, assignment_identity: 'a'.repeat(64),
+          latest_sample_sequence: 1 + Math.floor((clock - at(0)) / CHECK_INTERVAL_MS), latest_sample_timestamp: new Date(clock).toISOString() }
+      ]
+    };
+  });
+  const open = () => createBuzzService({
+    fs, path, notesDir, now: () => clock, logger,
+    featureEnabled: () => enabledFlag,
+    readPushEligibleUsers: () => ({ verified: authVerified, eligibleIds: new Set(eligibleUsers) }),
+    fetch: fetchImpl,
+    resolvePushHost: async () => [{ address: '142.250.185.78', family: 4 }],
+    piClient: { baseUrl: 'http://fixture.invalid', getJson },
+    setIntervalFn: fn => { tick = fn; return 1; },
+    clearIntervalFn: jest.fn()
+  });
+
+  try {
+    let service = open();
+    service.start();
+    // Default-off: zero files in NOTES_DIR, push endpoints return BUZZ_DISABLED.
+    expect(fs.readdirSync(notesDir)).toEqual([]);
+    expect(() => service.pushStatus('owner-1')).toThrow(expect.objectContaining({ code: 'BUZZ_DISABLED' }));
+
+    // Revealing experimental flag lazily initializes VAPID keypair (0600 inside 0700 auth/).
+    service.withFlagMutation(true, () => { enabledFlag = true; return true; });
+    const vapidPath = path.join(notesDir, 'auth', 'buzz-push-vapid.json');
+    expect(fs.existsSync(vapidPath)).toBe(true);
+    expect(fs.statSync(vapidPath).mode & 0o777).toBe(0o600);
+
+    const status = service.pushStatus('owner-1');
+    expect(status).toMatchObject({ publicKey: expect.any(String), subscriptionCount: 0, maxPerUser: 8, monitoring: false });
+
+    const ownerEp = 'https://fcm.googleapis.com/fcm/send/owner-browser';
+    const keeperEp = 'https://updates.push.services.mozilla.com/wpush/v2/keeper-browser';
+    const goneEp = 'https://web.push.apple.com/stale-browser';
+    service.subscribePush('owner-1', { endpoint: ownerEp, keys: makeKeys() });
+    service.subscribePush('owner-1', { endpoint: goneEp, keys: makeKeys() });
+    service.subscribePush('keeper-1', { endpoint: keeperEp, keys: makeKeys() });
+    nextStatusByUrl.set(goneEp, 410);
+
+    service.setMonitoring(true);
+    service.stop();
+    service = open();
+    service.start();
+    await settle();
+    expect(pushCalls).toHaveLength(0);
+
+    // Trigger hub outage: 1st timeout stays quiet, 2nd opens incident -> pushes fire ONCE per valid sub, 410 pruned!
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(pushCalls).toHaveLength(0);
+    clock += CHECK_INTERVAL_MS; await tick(); await settle(); await settle();
+    expect(pushCalls).toHaveLength(3);
+    expect(pushCalls.every(call => call.init.body === undefined && call.init.headers['Content-Length'] === '0')).toBe(true);
+    const ownerCall = pushCalls.find(call => call.url === ownerEp);
+    const vapidMatch = /^vapid t=([^,]+), k=(.+)$/.exec(ownerCall.init.headers.Authorization);
+    expect(verifyVapidJwt(vapidMatch[1], vapidMatch[2], { audience: 'https://fcm.googleapis.com', nowMs: clock }).valid).toBe(true);
+    expect(service.pushStatus('owner-1').subscriptionCount).toBe(1);
+
+    // Repeated check while incident remains open -> QUIET!
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(pushCalls).toHaveLength(3);
+
+    // Restart with open incident backlog -> QUIET!
+    service.stop();
+    service = open();
+    service.start();
+    await settle();
+    expect(pushCalls).toHaveLength(3);
+
+    // Recovery -> QUIET!
+    offline = false;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(pushCalls).toHaveLength(3);
+
+    // Disable keeper-1 (account disabled / deleted / role lost): next tick revokes keeper-1 subscriptions and never pushes to keeper-1!
+    eligibleUsers.delete('keeper-1');
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(service.pushStatus('owner-1').subscriptionCount).toBe(1);
+    const subsOnDisk = JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'), 'utf8'));
+    expect(subsOnDisk.subscriptions.map(item => item.userId)).toEqual(['owner-1']);
+    clock += CHECK_INTERVAL_MS; await tick(); await settle(); await settle();
+    expect(pushCalls).toHaveLength(4);
+    expect(pushCalls[3].url).toBe(ownerEp);
+
+    // Mute hub rule -> recover -> next hub outage opens muted -> QUIET!
+    const activeHub = service.snapshot().episodes[0];
+    service.mute({ id: activeHub.id }, 'Owner');
+    offline = false;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(pushCalls).toHaveLength(4);
+
+    // Unmute -> recover -> unverified auth fails closed without deleting valid subscriptions!
+    service.unmute({ rule: activeHub.rule }, 'Owner');
+    offline = false;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    authVerified = false;
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(pushCalls).toHaveLength(4);
+    expect(JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'), 'utf8')).subscriptions).toHaveLength(1);
+    expect(() => service.subscribePush('owner-1', { endpoint: ownerEp, keys: makeKeys() }))
+      .toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+
+    // Re-verify auth -> hanging push does NOT block the next monitoring tick, and pausing aborts it immediately!
+    authVerified = true;
+    offline = false;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    let abortedSignal = null;
+    nextStatusByUrl.set(ownerEp, (_url, { signal }) => new Promise((_resolve, reject) => {
+      abortedSignal = signal;
+      signal.addEventListener('abort', () => reject(new Error('paused')), { once: true });
+    }));
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(abortedSignal).not.toBeNull();
+    expect(abortedSignal.aborted).toBe(false);
+    // Subsequent monitoring tick runs immediately even while the previous push is still hanging.
+    const callsBeforeNextTick = getJson.mock.calls.length;
+    clock += CHECK_INTERVAL_MS; await tick();
+    expect(getJson.mock.calls.length).toBe(callsBeforeNextTick + 1);
+    // Pausing aborts the still-hanging background push immediately.
+    service.setMonitoring(false);
+    expect(abortedSignal.aborted).toBe(true);
+
+    // Mid-batch subscription removal/reassignment revalidation skips queued sends!
+    service.setMonitoring(true);
+    await settle();
+    const epFirst = 'https://fcm.googleapis.com/fcm/send/batch-first';
+    const epSecond = 'https://updates.push.services.mozilla.com/wpush/v2/batch-second';
+    service.revokeUserPush('owner-1');
+    service.subscribePush('owner-1', { endpoint: epFirst, keys: makeKeys() });
+    service.subscribePush('owner-1', { endpoint: epSecond, keys: makeKeys() });
+    let releaseFirst;
+    const sentUrls = [];
+    const serialService = createBuzzService({
+      fs, path, notesDir, now: () => clock, logger,
+      featureEnabled: () => enabledFlag,
+      readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['owner-1']) }),
+      pushSender: require('../lib/buzz-push-sender').createBuzzPushSender({
+        concurrency: 1,
+        resolveHost: async () => [{ address: '142.250.185.78', family: 4 }],
+        now: () => clock,
+        logger,
+        fetchImpl: async url => {
+          sentUrls.push(url);
+          if (url === epFirst) {
+            await new Promise(resolve => { releaseFirst = resolve; });
+          }
+          return { status: 201 };
+        }
+      }),
+      piClient: { baseUrl: 'http://fixture.invalid', getJson },
+      setIntervalFn: fn => { tick = fn; return 1; },
+      clearIntervalFn: jest.fn()
+    });
+    service.stop();
+    offline = false;
+    serialService.start();
+    await settle();
+    offline = true;
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    clock += CHECK_INTERVAL_MS; await tick(); await settle();
+    expect(sentUrls).toEqual([epFirst]);
+    // Remove epSecond while epFirst is still in flight -> epSecond MUST NOT be sent!
+    serialService.unsubscribePush('owner-1', { endpoint: epSecond });
+    releaseFirst();
+    await settle(); await settle();
+    expect(sentUrls).toEqual([epFirst]);
+    service = serialService;
+
+    // Clean unsubscribe and revokeUserPush.
+    expect(service.unsubscribePush('owner-1', { endpoint: epFirst }).subscriptionCount).toBe(0);
+    service.subscribePush('owner-1', { endpoint: ownerEp, keys: makeKeys() });
+    expect(service.revokeUserPush('owner-1').subscriptionCount).toBe(0);
+
+    // Ineligible user rejected by subscribePush with BUZZ_FORBIDDEN.
+    expect(() => service.subscribePush('keeper-1', { endpoint: keeperEp, keys: makeKeys() }))
+      .toThrow(expect.objectContaining({ code: 'BUZZ_FORBIDDEN' }));
+
+    service.stop();
+  } finally {
+    fs.rmSync(notesDir, { recursive: true, force: true });
+  }
+});
+
+test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent, and push errors never break monitoring', async () => {
+  const f = fixture();
+  expect(() => f.service.pushStatus('owner')).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+  expect(() => f.service.subscribePush('owner', {})).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+  expect(() => f.service.unsubscribePush('owner', {})).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+  expect(() => f.service.revokeUserPush('owner')).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+  expect(f.service.reconcilePushSubscriptions()).toBe(0);
+
+  // Failing pushStore during flag reveal, start, reconcile, and dispatch logs sanitized warnings without throwing.
+  const warn = jest.fn();
+  const brokenPushStore = {
+    ensureVapidKeypair: jest.fn(() => { throw new Error('disk full'); }),
+    pruneIneligibleUsers: jest.fn(() => { throw new Error('disk full'); }),
+    listSubscriptions: jest.fn(() => [{ id: 's1', userId: 'owner', endpoint: 'https://fcm.googleapis.com/a', keys: {} }])
+  };
+  let tick;
+  const openEp = {
+    id: 'ep-new', rule: 'r1', kind: 'hub', source: 'Sensor hub', affected: [],
+    openedAt: 100, recoveredAt: null, retiredAt: null, reviewedAt: null, reviewedBy: null,
+    revision: 1, historyOnly: false, alertEligible: true, grouped: false, events: []
+  };
+  let episodes = [];
+  const store = {
+    snapshot: () => ({ monitoring: true, coverage: 'available', episodes, mutes: [] }),
+    setMonitoring: () => ({ monitoring: true, coverage: 'available', episodes, mutes: [] }),
+    interrupt: jest.fn(),
+    observe: () => {
+      episodes = [openEp];
+      return { monitoring: true, coverage: 'available', episodes, mutes: [] };
+    }
+  };
+  const svc = createBuzzService({
+    store,
+    pushStore: brokenPushStore,
+    pushSender: { sendBatch: jest.fn(), resetLogState: jest.fn() },
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['owner']) }),
+    acquire: async () => ({ status: 'ok', at: 100 }),
+    featureEnabled: () => true,
+    logger: { warn },
+    setIntervalFn: fn => { tick = fn; return 1; },
+    clearIntervalFn: jest.fn()
+  });
+  svc.withFlagMutation(true, () => true);
+  svc.setMonitoring(true);
+  svc.start();
+  await settle();
+  expect(svc.reconcilePushSubscriptions()).toBe(0);
+  expect(warn).toHaveBeenCalledWith('[buzz-push] Could not initialize Web Push VAPID keys.');
+  expect(warn).toHaveBeenCalledWith('[buzz-push] Closed-tab push dispatch unavailable.');
+  svc.stop();
+
+  // Coalesced follow-up dispatch when a second incident opens while pushInFlight is active,
+  // plus fail-closed when hasActiveSubscription throws.
+  let finishBatch;
+  const sendBatch = jest.fn()
+    .mockImplementationOnce((subs, _v, opts) => {
+      expect(opts.canSend(subs[0])).toBe(false);
+      return new Promise(resolve => { finishBatch = () => resolve({ sent: 0, failed: 0, skipped: 1, goneIds: [], categories: [] }); });
+    })
+    .mockResolvedValue({ sent: 1, failed: 0, skipped: 0, goneIds: [], categories: [] });
+  let count = 0;
+  let eps = [];
+  let coalesceTick;
+  const coalesceStore = {
+    snapshot: () => ({ monitoring: true, coverage: 'available', episodes: eps, mutes: [] }),
+    setMonitoring: () => ({ monitoring: true, coverage: 'available', episodes: eps, mutes: [] }),
+    interrupt: jest.fn(),
+    observe: () => {
+      count += 1;
+      eps = [...eps, { ...openEp, id: `ep-${count}` }];
+      return { monitoring: true, coverage: 'available', episodes: eps, mutes: [] };
+    }
+  };
+  const coalesceSvc = createBuzzService({
+    store: coalesceStore,
+    pushStore: {
+      ensureVapidKeypair: () => ({ publicKey: 'k', privateKey: {} }),
+      pruneIneligibleUsers: () => 0,
+      listSubscriptions: () => [{ id: 's1', userId: 'owner', endpoint: 'https://fcm.googleapis.com/a', endpointHash: 'a'.repeat(64), keys: {} }],
+      hasActiveSubscription: () => { throw new Error('read failure'); }
+    },
+    pushSender: { sendBatch, resetLogState: jest.fn() },
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['owner']) }),
+    acquire: async () => ({ status: 'ok', at: 100 }),
+    featureEnabled: () => true,
+    logger: { warn: jest.fn(), info: jest.fn() },
+    setIntervalFn: fn => { coalesceTick = fn; return 1; },
+    clearIntervalFn: jest.fn()
+  });
+  coalesceSvc.start();
+  await settle();
+  // Second incident opens while batch #1 is in flight -> sets pushPending = true and runs coalesced batch #2 after finishBatch!
+  await coalesceTick();
+  expect(sendBatch).toHaveBeenCalledTimes(1);
+  finishBatch();
+  await settle(); await settle();
+  expect(sendBatch).toHaveBeenCalledTimes(2);
+  coalesceSvc.stop();
+});

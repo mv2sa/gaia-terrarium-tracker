@@ -1,6 +1,7 @@
 // The worker displays notifications on mobile. The signed-in tab owns consent, polling and admission.
 const WORKER = '/buzz-notifications.js';
-const SCOPE = '/buzz-notifications/';
+export const SCOPE = '/buzz-notifications/';
+const PUSH_TAG = 'gaia-buzz-incident';
 // Hidden, running tabs can poll on a one-minute timer. A queued display has its own,
 // shorter lifetime, even when the next poll would still be continuous.
 const MAX_POLL_GAP = 75_000;
@@ -29,7 +30,7 @@ export function notificationReceipt(win, account, id) {
   catch { return false; }
 }
 
-async function activeRegistration(win) {
+export async function activeRegistration(win) {
   const registration = await win.navigator.serviceWorker.register(WORKER, { scope: SCOPE });
   if (typeof registration?.showNotification !== 'function') throw new Error('Notifications unavailable');
   if (registration.active) return registration;
@@ -63,12 +64,18 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
   let generation = 0;
   let error = '';
   let pending = false;
+  let lastPushDisplayedAt = null;
 
   function reset() {
     generation++;
     baseline = null;
     error = '';
     pending = false;
+    lastPushDisplayedAt = null;
+  }
+
+  function notePushDisplayed(at = Date.now()) {
+    if (Number.isFinite(at)) lastPushDisplayedAt = at;
   }
 
   function status() {
@@ -128,9 +135,19 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
       const episode = latest?.episodes.find(item => item.id === episodeId);
       if (!current() || latest?.accountId !== id || latest.epoch !== epoch || !episode || !eligible(latest, episode)) return;
       // Claim before display. A tab which closes mid-display cannot cause a second tab to replay the same alert.
+      const now = Date.now();
       const list = receipts(win, id);
-      list.push({ id: episodeId, at: Date.now() });
+      list.push({ id: episodeId, at: now });
       win.localStorage.setItem(key(id, 'receipts'), JSON.stringify(list));
+      // Deduplicate only against a recent, correlated closed-tab Web Push delivery,
+      // never an older undismissed push notification from an earlier incident.
+      const correlatedPush = ts => Number.isFinite(ts) && now >= ts && now - ts <= MAX_POLL_GAP &&
+        ts >= episode.openedAt - MAX_POLL_GAP;
+      if (correlatedPush(lastPushDisplayedAt)) return;
+      if (typeof registration.getNotifications === 'function') {
+        const activePush = await registration.getNotifications({ tag: PUSH_TAG });
+        if (Array.isArray(activePush) && activePush.some(item => correlatedPush(item?.data?.displayedAt))) return;
+      }
       await registration.showNotification('Gaia · Monitoring incident', { body: 'A monitoring source needs review. Open Gaia for details.',
         tag: `gaia-buzz-${episodeId}`, data: { id: episodeId } });
     });
@@ -165,6 +182,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
     }
   }
 
-  return { status, toggle, observation, observe, reset, cancelDelivery: () => { generation++; pending = false; },
+  return { status, toggle, observation, observe, reset, notePushDisplayed,
+    cancelDelivery: () => { generation++; pending = false; },
     changed: event => event.key === null || event.key === key(account(), 'grant') };
 }

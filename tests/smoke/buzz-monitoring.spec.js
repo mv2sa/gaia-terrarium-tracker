@@ -51,11 +51,40 @@ async function install(page, started = false) {
       monitoring_incidents: flag } } });
   });
   const writes = [];
+  const pushSubs = [];
+  const validPubKey = Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 7)]).toString('base64url');
+  const hashHex = value => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex');
   await page.route(url => url.pathname.startsWith('/api/buzz'), async route => {
     const req = route.request(), url = new URL(req.url());
     expect(flag).toBe(true);
     expect(url.search).toBe('');
     expect(req.headers()['x-gaia-buzz-account']).toBe(accountId);
+    if (url.pathname.startsWith('/api/buzz/push')) {
+      if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
+        const body = req.postDataJSON();
+        writes.push({ path: url.pathname, body });
+        if (!pushSubs.includes(body.endpoint)) pushSubs.push(body.endpoint);
+      } else if (url.pathname === '/api/buzz/push/unsubscribe' && req.method() === 'POST') {
+        const body = req.postDataJSON();
+        writes.push({ path: url.pathname, body });
+        const idx = pushSubs.indexOf(body.endpoint);
+        if (idx >= 0) pushSubs.splice(idx, 1);
+      } else if (url.pathname === '/api/buzz/push/subscriptions' && req.method() === 'DELETE') {
+        writes.push({ path: url.pathname, body: null });
+        pushSubs.length = 0;
+      }
+      return route.fulfill({
+        json: {
+          accountId,
+          timezone: snapshot.timezone,
+          publicKey: validPubKey,
+          subscriptionCount: pushSubs.length,
+          maxPerUser: 8,
+          endpointHashes: pushSubs.map(hashHex),
+          monitoring: snapshot.monitoring
+        }
+      });
+    }
     if (req.method() === 'GET') reads++;
     if (req.method() === 'POST') {
       const body = req.postDataJSON();
@@ -69,7 +98,7 @@ async function install(page, started = false) {
     }
     return route.fulfill({ json: snapshot });
   });
-  return { writes, snapshot, reads: () => reads, ...logs };
+  return { writes, snapshot, pushSubs, reads: () => reads, ...logs };
 }
 
 async function capture(info, locator, name) {
@@ -246,15 +275,18 @@ test('an opted-in running Chromium tab displays a new opening through the native
   const options = page.locator('#buzz-delivery');
   await options.locator(':scope > summary').click();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('Off');
+  const deliverySwitch = options.getByRole('switch', { name: 'Browser notifications', exact: true });
+  await expect(deliverySwitch).not.toBeChecked();
+  const switchLabelBox = await deliverySwitch.locator('xpath=ancestor::label').boundingBox();
   const copy = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
-  const toggleBox = await page.locator('#buzz-delivery-toggle').boundingBox();
   const previewBox = await options.locator('.buzz-preview').boundingBox();
-  expect(toggleBox.y - (copy.y + copy.height)).toBeGreaterThanOrEqual(10);
-  expect(toggleBox.y - (copy.y + copy.height)).toBeLessThanOrEqual(16);
-  expect(previewBox.y - (toggleBox.y + toggleBox.height)).toBeGreaterThanOrEqual(10);
+  expect(switchLabelBox.height).toBeGreaterThanOrEqual(44);
+  expect(copy.y - (switchLabelBox.y + switchLabelBox.height)).toBeGreaterThanOrEqual(8);
+  expect(previewBox.y - (copy.y + copy.height)).toBeGreaterThanOrEqual(10);
   expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(items => items.length))).toBe(0);
   const initialReads = f.reads();
-  await options.getByRole('button', { name: 'Enable on this browser' }).click();
+  await deliverySwitch.click();
+  await expect(deliverySwitch).toBeChecked();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('On');
   await expect.poll(f.reads).toBeGreaterThan(initialReads);
   Object.assign(f.snapshot, { episodes: [{ ...active, openedAt: at + 1000 }], checkedAt: at + 1000 });
@@ -266,7 +298,8 @@ test('an opted-in running Chromium tab displays a new opening through the native
   await expect.poll(notices).toEqual([{ title: 'Gaia · Monitoring incident', body: 'A monitoring source needs review. Open Gaia for details.', id: 'hub-out' }]);
   await page.clock.fastForward(15000);
   await expect.poll(notices).toHaveLength(1);
-  await options.getByRole('button', { name: 'Disable on this browser' }).click();
+  await deliverySwitch.click();
+  await expect(deliverySwitch).not.toBeChecked();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('Off');
   await page.setViewportSize({ width: 320, height: 800 });
   const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
@@ -305,12 +338,11 @@ test('browser notifications toggles by keyboard and updates live help spacing in
     return { live: node.getAttribute('aria-live'), display: getComputedStyle(node).display, text: node.textContent };
   });
   expect(before).toEqual({ live: 'polite', display: 'block', text: '' });
-  const introEmpty = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
-  const toggleEmpty = await page.locator('#buzz-delivery-toggle').boundingBox();
-  expect(toggleEmpty.y - (introEmpty.y + introEmpty.height)).toBeGreaterThanOrEqual(10);
-  expect(toggleEmpty.y - (introEmpty.y + introEmpty.height)).toBeLessThanOrEqual(16);
-  await page.locator('#buzz-delivery-toggle').click();
+  await page.locator('#buzz-delivery-toggle').focus();
+  await page.keyboard.press('Space');
   await expect(page.locator('#buzz-delivery-state')).toHaveText('Blocked');
+  await expect(page.locator('#buzz-delivery-toggle')).not.toBeChecked();
+  await expect(page.locator('#buzz-delivery-toggle')).toBeDisabled();
   const after = await page.evaluate(() => {
     const node = document.getElementById('buzz-delivery-help');
     return { sameNode: node === window.__buzzHelpNode, display: getComputedStyle(node).display, text: node.textContent };
@@ -320,12 +352,10 @@ test('browser notifications toggles by keyboard and updates live help spacing in
   expect(after.text).toContain('Notifications are blocked.');
   const intro = await options.locator('.buzz-disclosure-copy > p').first().boundingBox();
   const help = await page.locator('#buzz-delivery-help').boundingBox();
-  const toggle = await page.locator('#buzz-delivery-toggle').boundingBox();
   const preview = await options.locator('.buzz-preview').boundingBox();
   expect(help.height).toBeGreaterThan(0);
   expect(help.y - (intro.y + intro.height)).toBeGreaterThanOrEqual(6);
-  expect(toggle.y - (help.y + help.height)).toBeGreaterThanOrEqual(10);
-  expect(preview.y - (toggle.y + toggle.height)).toBeGreaterThanOrEqual(10);
+  expect(preview.y - (help.y + help.height)).toBeGreaterThanOrEqual(10);
 });
 
 test('renders server history-delivery and fixed camera incidents cleanly across desktop, mobile and 320px 200% text', async ({ page }, info) => {
@@ -384,4 +414,86 @@ test('renders server history-delivery and fixed camera incidents cleanly across 
   expect(width.scroll).toBeLessThanOrEqual(width.box + 1);
   expect(width.box).toBeLessThanOrEqual(width.viewport);
   await scale.evaluate(el => el.remove());
+});
+
+test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
+  await context.grantPermissions(['notifications']);
+  await page.addInitScript(() => {
+    let activeSub = null;
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/smoke-browser-token';
+    const keys = {
+      p256dh: 'BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
+      auth: 'BQUFBQUFBQUFBQUFBQUFBQ'
+    };
+    const makeSub = appKey => ({
+      endpoint,
+      options: { applicationServerKey: appKey },
+      toJSON: () => ({ endpoint, keys }),
+      unsubscribe: async () => { activeSub = null; return true; }
+    });
+    Object.defineProperty(PushManager.prototype, 'getSubscription', {
+      configurable: true,
+      value: async () => activeSub
+    });
+    Object.defineProperty(PushManager.prototype, 'subscribe', {
+      configurable: true,
+      value: async ({ applicationServerKey }) => {
+        activeSub = makeSub(applicationServerKey);
+        return activeSub;
+      }
+    });
+  });
+
+  const f = await install(page, true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?tab=tab-settings&settings=setup-hardware');
+  const controls = page.locator('#buzz-monitoring-controls');
+  await expect(controls).toBeVisible();
+  const settingsPushSwitch = controls.getByRole('switch', { name: 'Closed-tab Web Push', exact: true });
+  await expect(settingsPushSwitch).not.toBeChecked();
+  await expect(settingsPushSwitch).toBeEnabled();
+
+  await settingsPushSwitch.click();
+  await expect(settingsPushSwitch).toBeChecked();
+  expect(f.writes).toContainEqual({
+    path: '/api/buzz/push/subscribe',
+    body: expect.objectContaining({ endpoint: 'https://fcm.googleapis.com/fcm/send/smoke-browser-token' })
+  });
+  await capture(info, controls, 'buzz-track4-settings-desktop');
+
+  // Verify synced state in Reports -> Monitoring incidents -> Browser notifications disclosure.
+  await page.locator('#buzz-open-inbox').click();
+  const delivery = page.locator('#buzz-delivery');
+  await delivery.locator(':scope > summary').click();
+  const inboxPushSwitch = delivery.getByRole('switch', { name: 'Closed-tab Web Push', exact: true });
+  await expect(inboxPushSwitch).toBeChecked();
+  await capture(info, delivery, 'buzz-track4-inbox-delivery-desktop');
+
+  // Mobile 390px layout & touch targets.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await inboxPushSwitch.locator('xpath=ancestor::label').boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await capture(info, delivery, 'buzz-track4-inbox-delivery-mobile');
+
+  // Clean unsubscribe from Reports disclosure updates Settings too.
+  await inboxPushSwitch.click();
+  await expect(inboxPushSwitch).not.toBeChecked();
+  expect(f.writes).toContainEqual({
+    path: '/api/buzz/push/unsubscribe',
+    body: { endpoint: 'https://fcm.googleapis.com/fcm/send/smoke-browser-token' }
+  });
+
+  // Return to Settings on mobile + 320px at 200% text with zero overflow.
+  await page.goto('/?tab=tab-settings&settings=setup-hardware');
+  await expect(settingsPushSwitch).not.toBeChecked();
+  await expect.poll(async () => (await settingsPushSwitch.locator('xpath=ancestor::label').boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await capture(info, controls, 'buzz-track4-settings-mobile');
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  const scale = await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const reflow = await controls.evaluate(el => ({ box: el.clientWidth, scroll: el.scrollWidth, viewport: innerWidth }));
+  expect(reflow.scroll).toBeLessThanOrEqual(reflow.box + 1);
+  expect(reflow.box).toBeLessThanOrEqual(reflow.viewport);
+  await scale.evaluate(el => el.remove());
+  expect(f.errors).toEqual([]);
 });

@@ -1,6 +1,7 @@
 import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
-import { requestBuzz } from './api.js';
+import { requestBuzz, requestBuzzPush } from './api.js';
 import { createBrowserAlerts, notificationReceipt } from './notifications.js';
+import { createPushController } from './push.js';
 import { condition } from './presentation.js';
 import { get, renderBuzz, renderDelivery } from './render.js';
 
@@ -22,6 +23,7 @@ function unavailable(model, error = {}) {
   model.snapshot = null;
   model.error = 'Monitoring status unavailable. Retry to check the installation.';
   if (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED') {
+    model.push?.reset();
     model.blocked = true;
     model.inbox = false;
     model.win.clearInterval(model.timer);
@@ -47,6 +49,9 @@ async function refresh(model) {
       const id = model.pendingClick;
       model.pendingClick = null;
       if (notificationReceipt(model.win, model.account, id) && snapshot.episodes.some(ep => ep.id === id)) void openInbox(model, id);
+    } else if (model.pendingPushOpen) {
+      model.pendingPushOpen = false;
+      void openInbox(model);
     }
   } catch (error) {
     if (current(model, lifetime) && serial === model.serial) {
@@ -170,6 +175,8 @@ function handle(model, button) {
   }
   if (!snapshot) return;
   if (action === 'delivery') return model.alerts.toggle().then(() => refreshConsent(model));
+  if (action === 'push') return model.push?.toggle();
+  if (action === 'push-clear') return model.push?.clearAll();
   if (action === 'list') {
     model.showDetail = false;
     renderBuzz(model);
@@ -203,6 +210,7 @@ export function syncBuzz(ctx) {
   model.lifetime?.abort();
   cancelConfirmation(model);
   model.alerts.reset();
+  model.push?.reset();
   model.win.clearInterval(model.timer);
   if (ctx.state.auth?.userId !== model.lastAccount || ctx.state.experimentalFeatures?.features?.monitoring_incidents === false) {
     model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
@@ -215,6 +223,7 @@ export function syncBuzz(ctx) {
   if (!next) return;
   model.lifetime = new AbortController();
   model.timer = model.win.setInterval(() => void refresh(model), INTERVAL);
+  if (model.push?.supported()) void model.push.sync();
   return refresh(model);
 }
 
@@ -223,13 +232,25 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   if (signal?.aborted || bindings.has(ctx) || !doc?.getElementById('buzz-inbox')) return;
   const model = { ctx, doc, win, openReports, markup: new Map(), serial: 0 };
   bindings.set(ctx, model);
+  const authorized = id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.busy && !model.frozen);
   model.alerts = createBrowserAlerts({ win, account: () => model.account, repaint: () => renderDelivery(model),
-    authorized: id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.busy && !model.frozen),
+    authorized,
     fresh: () => requestBuzz(model) });
+  model.push = createPushController({
+    win,
+    account: () => model.account,
+    authorized,
+    requestPush: (path, options) => requestBuzzPush(model, path, options),
+    repaint: () => renderDelivery(model)
+  });
   const events = signal ? { signal } : undefined;
   doc.addEventListener('click', event => {
     const button = event.target.closest?.('button[data-buzz-action], #buzz-open-inbox, #buzz-monitoring-toggle');
     if (button && !button.disabled) void handle(model, button);
+  }, events);
+  doc.addEventListener('change', event => {
+    const toggle = event.target.closest?.('input[type="checkbox"][data-buzz-action]');
+    if (toggle && !toggle.disabled) void handle(model, toggle);
   }, events);
   win.addEventListener('storage', event => {
     if (model.account && model.alerts.changed(event)) {
@@ -248,6 +269,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     if (!model.frozen) return;
     model.frozen = false;
     void refresh(model);
+    if (model.push?.supported()) void model.push.sync();
   };
   win.addEventListener('pagehide', suspend, events);
   win.addEventListener('pageshow', resume, events);
@@ -257,11 +279,30 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   if (requested.has('buzz')) {
     model.pendingClick = requested.get('buzz');
     win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+  } else if (requested.has('buzz-inbox')) {
+    model.pendingPushOpen = true;
+    win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   }
   win.navigator.serviceWorker?.addEventListener('message', event => {
-    if (event.origin !== win.location.origin || event.data?.type !== 'gaia-buzz-open' || typeof event.data.id !== 'string') return;
-    model.pendingClick = event.data.id;
-    void refresh(model);
+    if (event.origin !== win.location.origin) return;
+    const type = event.data?.type;
+    if (type === 'gaia-buzz-push') {
+      void refresh(model);
+      return;
+    }
+    if (type === 'gaia-buzz-push-displayed') {
+      model.alerts.notePushDisplayed(event.data?.at);
+      void refresh(model);
+      return;
+    }
+    if (type !== 'gaia-buzz-open') return;
+    if (typeof event.data.id === 'string' && event.data.id) {
+      model.pendingClick = event.data.id;
+      void refresh(model);
+    } else if (event.data.source === 'push') {
+      model.pendingPushOpen = true;
+      void refresh(model);
+    }
   }, events);
   const observer = new win.MutationObserver(() => {
     if (model.inbox && !get(model, 'tab-reports').classList.contains('active')) {
@@ -274,6 +315,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     model.lifetime?.abort();
     cancelConfirmation(model);
     model.alerts.reset();
+    model.push?.reset();
     model.account = null;
     model.snapshot = null;
     model.feedback = '';
