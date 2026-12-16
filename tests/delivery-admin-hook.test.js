@@ -57,7 +57,7 @@ describe('administrative pre-push adapter', () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  test.each(CLASSES)('validates %s against one outgoing context without invoking or reading the full gate receipt', async acceptanceClass => {
+  test.each(CLASSES)('refuses %s after context checks without replacing the root receipt', async acceptanceClass => {
     const receiptRead = jest.fn(() => { throw new Error('admin path must not read receipt'); });
     const receiptStoreImpl = jest.fn(() => ({ read: receiptRead }));
     const contextChecksImpl = jest.fn(() => ({ ok: true }));
@@ -66,16 +66,12 @@ describe('administrative pre-push adapter', () => {
       validateCandidate(candidate);
       return evidenceFor(repo, acceptanceClass);
     });
-    const pin = { repo: 'owner/repo', head: repo.head, tree: repo.tree, branch: 'topic', base: 'master', baseOid: repo.base };
-    const result = await runPrePush({ cwd: repo.cwd,
+    await expect(runPrePush({ cwd: repo.cwd,
       input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
       captureCandidateImpl: () => candidate(repo), contextChecksImpl, ensureFullGateImpl,
       receiptStoreImpl, verifyAdminAcceptanceImpl,
-      acceptanceSelection: { kind: 'admin', acceptanceClass, evidenceId: EVIDENCE_ID } });
-    expect(result).toMatchObject({ ok: true, tree: repo.tree, gate: { success: true, fullRun: false,
-      receiptPublished: false, acceptanceClass, evidenceId: EVIDENCE_ID } });
-    expect(result.gate.verifiedCandidate).toMatchObject({ head: pin.head, candidateTree: pin.tree,
-      comparisonBase: pin.baseOid });
+      acceptanceSelection: { kind: 'admin', acceptanceClass, evidenceId: EVIDENCE_ID } }))
+      .rejects.toThrow(/ordinary full-gated delivery/);
     expect(contextChecksImpl).toHaveBeenCalledTimes(1);
     expect(contextChecksImpl.mock.calls[0][0].contexts).toEqual([{ commit: repo.head, base: repo.base,
       comparisonBase: repo.base, remoteRef: 'refs/heads/topic' }]);
@@ -285,13 +281,16 @@ describe('administrative pre-push adapter', () => {
           head: repo.head, tree: repo.tree, comparisonBase: repo.base, fingerprint: 'f'.repeat(64) },
         verifiedCandidate: candidate(repo) };
     });
-    const result = await runPrePush({ cwd: repo.cwd,
+    const push = () => runPrePush({ cwd: repo.cwd,
       input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
       captureCandidateImpl: () => candidate(repo), contextChecksImpl: () => ({ ok: true }),
       acceptanceSelection: selection, operationId: inFlight.operationId, verifyReleaseReservationV2Impl });
+    await expect(push()).rejects.toThrow(/current full receipt/);
+    require('./helpers/native-push-receipt').seedPushReceipt(repo.cwd, candidate(repo));
+    const result = await push();
     expect(result.gate).toMatchObject({ fullRun: false, receiptPublished: false,
       acceptanceClass: RELEASE_RESERVATION_V2_CLASS, evidenceId: EVIDENCE_ID });
-    expect(verifyReleaseReservationV2Impl).toHaveBeenCalledTimes(1);
+    expect(verifyReleaseReservationV2Impl).toHaveBeenCalledTimes(2);
     await expect(runPrePush({ cwd: repo.cwd, input: `refs/heads/topic ${repo.head} refs/heads/topic ${repo.base}\n`,
       acceptanceSelection: selection, captureCandidateImpl: () => candidate(repo),
       contextChecksImpl: () => ({ ok: true }), verifyReleaseReservationV2Impl })).rejects.toThrow();

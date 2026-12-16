@@ -34,6 +34,10 @@ Gaia uses the shared `@mv2sa` label taxonomy and reusable governance workflows d
   writes serialize through one concurrency group). Passes only when `review:approved` is valid for
   the exact current `pr.head.sha` and zero blocking labels (`review:needed`, `review:needs-changes`,
   `human:tradeoff-review`, `needs:issue`) are present.
+- **`gaia/full-ci`**: independent Commit Status for the pushed PR head. After review corrections,
+  [publish verified local acceptance](../operations/testing.md#publish-full-ci). No label, queue
+  result or hosted workflow publishes it. A new SHA needs its own success. Strict required checks
+  also require an up-to-date base. Recheck all three contexts before merge.
 
 ## Plain-English trade-off summary (`human:tradeoff-review`)
 

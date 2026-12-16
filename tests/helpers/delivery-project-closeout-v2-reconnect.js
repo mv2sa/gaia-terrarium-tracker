@@ -37,7 +37,7 @@ function packageFixtureReview({ fixture, pin, evidence }) {
   return JSON.parse(fs.readFileSync(path.join(workspace, 'review-descriptor.json'), 'utf8'));
 }
 
-async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies }) {
+async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies, pushReceiptBytes }) {
   const cwd = fixture.repoDir, home = fixture.rootDir;
   const log = path.join(home, 'fixture-git-effects');
   const reviewPath = path.join(home, 'recovery-review.json');
@@ -190,7 +190,7 @@ async function exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review
     expect(await runStock(['source', 'status', '--resume-file', confirmedLocator])).toMatchObject({ resume: {
       state: 'confirmed', hasIntent: true, outcome: 'verified', cleanupState: 'released'
     } });
-    expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(fixture.rootReceiptBytes);
+    expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(pushReceiptBytes);
   } catch (error) {
     exerciseError = error;
     throw error;

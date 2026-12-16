@@ -135,7 +135,7 @@ Any edit to `package.json` changes `careContractDigest` for selections `v7`, `v8
 
 1. Run independent read-only architecture and security reviews before the final full gate, and renew
    review on any post-review code delta.
-2. Push using the matching `DESIGN_REVIEWED` environment and a disk-backed `0700` `TMPDIR` so
-   pre-push reuses the exact full-gate receipt instead of repeating validation.
+2. Use `GAIA_PRE_PUSH_STRICT=1 git push` with matching `DESIGN_REVIEWED` and a disk-backed `0700`
+   `TMPDIR` for exact receipt reuse. [Publish full CI](testing.md#publish-full-ci) on the PR head.
 3. After GitHub checks pass and the PR merges, close superseded Dependabot PRs, fast-forward local
    `master` only while no CI queue run is active, and remove merged branches and temporary scratch.

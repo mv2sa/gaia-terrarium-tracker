@@ -227,6 +227,12 @@ function createSourceDelivery(deps = {}) {
     return lifecycle.run({ kind: 'push', pin, method: 'PUSH', destination: `${pin.repo}:${remoteRef}`,
       afterOperationId, checked, precheck, ...(recovery ? { recovery, recoveryCleanup: cleanupHook } : {}),
       beforeIntent: ({ operationId, requestIdentity }) => {
+        if (admissionAcceptance.policy) {
+          if (![PROJECT_CLOSEOUT_V2_CLASS, RELEASE_RESERVATION_V2_CLASS].includes(admissionAcceptance.policy)) fail('receipt');
+          // Typed evidence keeps its own witness identity. Independently require native acceptance,
+          // including for recovered pushes, before recording any intent.
+          acceptance(admissionCandidate);
+        }
         hookSetup = (deps.preparePrivateHookImpl || preparePrivateHook)({ cwd, stateDir: deps.stateDir, pin,
           acceptanceIdentity: admissionAcceptance, operationId, requestIdentity, expectedRemoteOid,
           designReviewed, fsImpl: disk, execFileSyncImpl: exec, nodePath: admissionCandidate.execution?.node,
