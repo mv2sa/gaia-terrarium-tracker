@@ -569,6 +569,128 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   }, 15000);
+
+  test('attempts relay OFF unconditionally during finally disarm even when Schedule.List fails', async () => {
+    const plug = createMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-listfail-disarm-'));
+    const outDir = path.join(tempRoot, 'out');
+    const scratchParent = path.join(tempRoot, 'scratch');
+    fs.mkdirSync(scratchParent, { mode: 0o700 });
+    const controller = new AbortController();
+    let failScheduleList = false;
+
+    const wrappedRequest = async args => {
+      const frame = JSON.parse(args.body);
+      if (failScheduleList && frame.method === 'Schedule.List' && args.headers?.authorization) {
+        throw new Error('injected-schedule-list-error');
+      }
+      return plug.request(args);
+    };
+
+    await plug.start();
+    try {
+      const res = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: outDir,
+        scratchParent,
+        abortSignal: controller.signal,
+        nowMs: plug.getNowMs,
+        request: wrappedRequest,
+        operator: {
+          autonomyCheckpoint: async () => {
+            plug.state.output = true;
+            failScheduleList = true;
+            controller.abort();
+            return { status: 'failed' };
+          }
+        }
+      });
+      // Relay MUST be turned OFF best-effort even though Schedule.List failed, while disarm honestly reports failed.
+      expect(plug.state.output).toBe(false);
+      expect(res.report.disarm.status).toBe('failed');
+      expect(res.report.disarm.relayVerifiedOff).toBe(true);
+      expect(res.report.verdict).toBe('fail');
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  test('fails overall verdict when all 9 checks pass but scratch credential cleanup fails', async () => {
+    const plug = createMockPlug({ initialNowMs: Date.parse('2026-06-18T20:00:00Z') });
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-cleanup-fail-verdict-'));
+    const outDir = path.join(tempRoot, 'out');
+    const scratchParent = path.join(tempRoot, 'scratch');
+    fs.mkdirSync(scratchParent, { mode: 0o700 });
+    let blockRm = true;
+    const guardedFs = {
+      ...fs,
+      rmSync(target, opts) {
+        if (blockRm && String(target).startsWith(scratchParent)) {
+          throw Object.assign(new Error('EROFS'), { code: 'EROFS' });
+        }
+        return fs.rmSync(target, opts);
+      }
+    };
+    await plug.start();
+    try {
+      const res = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: outDir,
+        scratchParent,
+        fsImpl: guardedFs,
+        nowMs: plug.getNowMs,
+        request: plug.request,
+        operator: {
+          // Also advance clock by 5 hours during Check 3 (20:00 -> 01:00 UTC) to verify Check 5 rebuilds overnight/Check 6 schedules!
+          autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
+            plug.advanceMs(5 * 3600 * 1000);
+            return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
+          },
+          coldBootCheckpoint: async () => {
+            plug.state.output = false;
+            plug.state.clockSynced = false;
+            return { status: 'confirmed' };
+          },
+          restoreClockCheckpoint: async () => {
+            plug.state.clockSynced = true;
+            return { status: 'confirmed' };
+          },
+          waitForOverrideExpiry: async ({ expiresAtMs }) => {
+            plug.advanceMs(Math.max(1000, expiresAtMs - plug.getNowMs() + 1000));
+          },
+          physicalShutoffCheckpoint: async () => {
+            plug.state.output = false;
+            plug.state.timerDuration = null;
+            plug.state.timerStartedAt = null;
+            plug.state.source = 'button';
+            return { status: 'confirmed' };
+          },
+          offlineCheckpoint: async () => {
+            plug.state.online = false;
+            return { status: 'confirmed' };
+          },
+          reconnectCheckpoint: async () => {
+            plug.state.online = true;
+            return { status: 'confirmed' };
+          }
+        }
+      });
+      expect(res.report.summary.passed).toBe(9);
+      expect(res.report.scratchCleanup).toEqual({ status: 'failed', reason: 'EROFS' });
+      expect(res.report.verdict).toBe('fail');
+    } finally {
+      blockRm = false;
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
 });
 
 describe('BA-02 output directory hardening and redaction leak guard', () => {

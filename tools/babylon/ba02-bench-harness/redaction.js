@@ -183,6 +183,7 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
       const leaks = [];
       for (const [key, val] of Object.entries(value)) {
         if (SENSITIVE_KEY_RE.test(key)) leaks.push(`${pathPrefix}.${key}:sensitive-key`);
+        for (const keyLeak of findSensitiveLeaks(key)) leaks.push(`${pathPrefix}.${key}:key:${keyLeak}`);
         leaks.push(...findSensitiveLeaksInValue(val, `${pathPrefix}.${key}`, depth + 1));
       }
       return leaks;

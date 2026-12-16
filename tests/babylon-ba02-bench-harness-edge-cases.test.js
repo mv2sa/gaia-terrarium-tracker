@@ -693,4 +693,42 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   }, 15000);
+
+  test('propagates interactive checkpoint Ctrl+C (SIGINT) to run-wide abort so later checks do not run', async () => {
+    const plug = createEdgeMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-ctrlc-'));
+    const stdinStream = Object.assign(new PassThrough(), { isTTY: false });
+    stdinStream.end(`${PASSWORD}\n`);
+    const ttyStream = Object.assign(new PassThrough(), { isTTY: true });
+    const stdoutStream = new PassThrough();
+    let sentCtrlC = false;
+    stdoutStream.on('data', chunk => {
+      if (!sentCtrlC && String(chunk).includes('Observed scheduled ON time')) {
+        sentCtrlC = true;
+        ttyStream.write('\u0003');
+      }
+    });
+    await plug.start();
+    try {
+      const res = await runCli([
+        '--apply', '--confirm-isolated-test-bulb', '--host', HOST,
+        '--output-dir', path.join(tempRoot, 'out'), '--password-stdin'
+      ], {
+        env: {},
+        stdin: stdinStream,
+        stdout: stdoutStream,
+        stderr: { write: () => {} },
+        openTtyInput: () => ({ stream: ttyStream, close: () => ttyStream.destroy() }),
+        nowMs: plug.getNowMs,
+        request: plug.request
+      });
+      expect(res.exitCode).toBe(1);
+      expect(res.report.checks.slice(3).every(c => c.status === 'skipped')).toBe(true);
+      expect(res.report.disarm.status).toBe('verified-off');
+      expect(plug.state.output).toBe(false);
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
 });

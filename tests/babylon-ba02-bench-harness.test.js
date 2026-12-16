@@ -410,6 +410,7 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
     [['--password', CANARY_PASSWORD]],
     [[`--password=${CANARY_PASSWORD}`]],
     [['-p', CANARY_PASSWORD]],
+    [[`-p${CANARY_PASSWORD}`]],
     [[`--pass=${CANARY_PASSWORD}`]],
     [['--secret', CANARY_PASSWORD]],
     [['--shelly-password', CANARY_PASSWORD]],
@@ -453,7 +454,8 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
       expect(streams.getStderr()).not.toContain(CANARY_PASSWORD);
     }
     expect(requestSpy).not.toHaveBeenCalled();
-    expect(() => parseCliArgs(['--unknown-flag'])).toThrow(/Unknown CLI option/);
+    expect(() => parseCliArgs([`--unknown-typo-${CANARY_PASSWORD}`])).toThrow(/Unknown CLI option/);
+    expect(() => parseCliArgs([`--unknown-typo-${CANARY_PASSWORD}`])).not.toThrow(CANARY_PASSWORD);
     expect(() => parseCliArgs(['unexpected-positional'])).toThrow(/Unexpected positional/);
   });
 

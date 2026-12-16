@@ -572,6 +572,9 @@ async function runColdBootFailClosedCheck(ctx, meta) {
 
 async function runOvernightAndDstCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
+  // Rebuild schedules at the current clock because Check 3's autonomy window may have advanced
+  // local wall time by hours since Check 1 preflight.
+  ctx.state.schedules = buildSafeBenchSchedules({ nowMs: startedMs, timezone: ctx.timezone });
   const { overnightCycle, multiCycleEdit } = ctx.state.schedules;
   try {
     const overnightBaseline = makeVentilationBaseline(overnightCycle.intervals);

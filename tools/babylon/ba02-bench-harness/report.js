@@ -58,9 +58,10 @@ function assertSafeTargetFile(fsImpl, filePath) {
   }
 }
 
-function computeVerdict({ mode, checks, disarm, expectedCheckCount = 9 }) {
+function computeVerdict({ mode, checks, disarm, scratchCleanup, expectedCheckCount = 9 }) {
   if (mode === 'dry-run') return 'dry-run';
   if (disarm?.status === 'failed') return 'fail';
+  if (scratchCleanup?.status === 'failed') return 'fail';
   if (checks.some(check => check.status === 'fail')) return 'fail';
   if (checks.length < expectedCheckCount || checks.some(check => check.status !== 'pass')) {
     return 'incomplete';
@@ -82,7 +83,7 @@ function buildQualificationReport({
   completedAtIso,
   redactor
 }) {
-  const verdict = computeVerdict({ mode, checks, disarm });
+  const verdict = computeVerdict({ mode, checks, disarm, scratchCleanup });
   const counts = {
     total: checks.length,
     passed: checks.filter(c => c.status === 'pass').length,

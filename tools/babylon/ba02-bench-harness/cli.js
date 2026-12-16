@@ -92,9 +92,10 @@ function parseCliArgs(argv) {
     const flag = eqIndex >= 0 ? token.slice(0, eqIndex) : token;
     const inlineVal = eqIndex >= 0 ? token.slice(eqIndex + 1) : null;
 
-    if (FORBIDDEN_PASSWORD_FLAGS.has(flag.toLowerCase())) {
+    if (FORBIDDEN_PASSWORD_FLAGS.has(flag.toLowerCase()) || /^-p.+$/i.test(flag)) {
+      const displayFlag = /^-p.+$/i.test(flag) ? '-p' : flag;
       const err = new Error(
-        `Refused: password must not be passed as a CLI flag (${flag}). Use SHELLY_BENCH_PASSWORD, --password-stdin, or the hidden TTY prompt.`
+        `Refused: password must not be passed as a CLI flag (${displayFlag}). Use SHELLY_BENCH_PASSWORD, --password-stdin, or the hidden TTY prompt.`
       );
       err.code = 'BA02_PASSWORD_CLI_FORBIDDEN';
       throw err;
@@ -159,9 +160,10 @@ function parseCliArgs(argv) {
         opts.json = true;
         break;
       default: {
+        // Never echo raw unknown option tokens in case an operator passed an attached credential typo.
         const err = new Error(
           token.startsWith('-')
-            ? `Unknown CLI option: ${flag}. Run with --help for usage.`
+            ? 'Unknown CLI option. Run with --help for usage.'
             : 'Unexpected positional argument. Run with --help for usage.'
         );
         err.code = 'BA02_CLI_INVALID';
@@ -354,13 +356,17 @@ function defaultOpenTtyInput({ stdout, stderr }) {
   }
 }
 
-function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheckpoints = false, abortSignal = null, sleepFn = null }) {
+function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheckpoints = false, abortSignal = null, onInterrupt = null, sleepFn = null }) {
   const promptOut = output || stdout;
   if (skipManualCheckpoints || !input) return null;
 
   async function askLine(promptText) {
     if (abortSignal?.aborted) return { status: 'aborted', value: '' };
-    const rl = readline.createInterface({ input, output: promptOut });
+    const rl = readline.createInterface({
+      input,
+      output: promptOut,
+      terminal: Boolean(input?.isTTY && typeof promptOut?.on === 'function')
+    });
     return new Promise(resolve => {
       let settled = false;
       const done = result => {
@@ -376,7 +382,10 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
         resolve(result);
       };
       const onAbort = () => done({ status: 'aborted', value: '' });
-      const onSigint = () => done({ status: 'aborted', value: '' });
+      const onSigint = () => {
+        try { onInterrupt?.(); } catch (_) { /* ignore */ }
+        done({ status: 'aborted', value: '' });
+      };
       const onClosed = () => done({ status: 'closed', value: '' });
       abortSignal?.addEventListener('abort', onAbort, { once: true });
       rl.once('close', onClosed);
@@ -509,6 +518,12 @@ async function runCli(argv, deps = {}) {
 
   let password = '';
   let openedTty = null;
+  const runAbortController = new AbortController();
+  const forwardAbort = () => runAbortController.abort();
+  if (deps.abortSignal) {
+    if (deps.abortSignal.aborted) runAbortController.abort();
+    else deps.abortSignal.addEventListener('abort', forwardAbort, { once: true });
+  }
   try {
     let operator = deps.operator || null;
     if (parsed.apply) {
@@ -517,7 +532,7 @@ async function runCli(argv, deps = {}) {
         env,
         stdin,
         stderr,
-        abortSignal: deps.abortSignal || null
+        abortSignal: runAbortController.signal
       });
       redactor.addSensitive(password, 'password');
 
@@ -540,7 +555,8 @@ async function runCli(argv, deps = {}) {
           input: checkpointInput,
           output: parsed.json ? stderr : stdout,
           skipManualCheckpoints: false,
-          abortSignal: deps.abortSignal || null,
+          abortSignal: runAbortController.signal,
+          onInterrupt: () => runAbortController.abort(),
           sleepFn: deps.sleepFn
         });
       }
@@ -563,7 +579,7 @@ async function runCli(argv, deps = {}) {
       request: deps.request,
       fsImpl: deps.fsImpl,
       scratchParent: deps.scratchParent,
-      abortSignal: deps.abortSignal,
+      abortSignal: runAbortController.signal,
       operator
     });
 
@@ -596,6 +612,7 @@ async function runCli(argv, deps = {}) {
     return { exitCode: code, report: err?.report || null, files: null };
   } finally {
     password = '';
+    deps.abortSignal?.removeEventListener('abort', forwardAbort);
     if (openedTty?.close) openedTty.close();
   }
 }

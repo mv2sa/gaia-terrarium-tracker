@@ -201,7 +201,7 @@ async function performSafeDisarm(ctx) {
   }
 
   // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
-  // Isolate every individual RPC failure so one job error never prevents setOutput(false) or remaining deletions.
+  // Isolate every individual RPC failure so schedule-enumeration or preliminary-status errors never skip setOutput(false).
   const stepErrors = [];
   try {
     const outlet = await ctx.client.connect({
@@ -209,10 +209,18 @@ async function performSafeDisarm(ctx) {
       password: ctx.password,
       ...(ctx.state.deviceId ? { deviceId: ctx.state.deviceId } : {})
     });
-    const listBefore = (await outlet.listJobs()).jobs;
     const isOwnedByRun = job => Array.isArray(job.calls) &&
       job.calls.some(call => ownedTags.has(call?.params?.tag));
-    const ownedJobs = listBefore.filter(isOwnedByRun);
+
+    let ownedJobs = [];
+    let listBeforeFailed = false;
+    try {
+      const listBefore = (await outlet.listJobs()).jobs;
+      ownedJobs = listBefore.filter(isOwnedByRun);
+    } catch (err) {
+      listBeforeFailed = true;
+      stepErrors.push(err?.code || 'list-jobs-failed');
+    }
 
     for (const job of ownedJobs) {
       if (job.enable && job.calls[0]?.params?.on === true) {
@@ -220,14 +228,15 @@ async function performSafeDisarm(ctx) {
         catch (err) { stepErrors.push(err?.code || 'disable-on-failed'); }
       }
     }
+
+    // Command relay OFF unconditionally once connected to the verified device so a failed
+    // Schedule.List or preliminary Switch.GetStatus never leaves the isolated test lamp energized.
     try {
-      const swBefore = await outlet.getSwitch();
-      if (swBefore.output || swBefore.timer_started_at != null || swBefore.timer_duration != null) {
-        await outlet.setOutput(false);
-      }
+      await outlet.setOutput(false);
     } catch (err) {
       stepErrors.push(err?.code || 'set-off-failed');
     }
+
     for (const job of ownedJobs) {
       if (job.enable && job.calls[0]?.params?.on !== true) {
         try { await outlet.updateJob(job.id, false); }
@@ -237,14 +246,25 @@ async function performSafeDisarm(ctx) {
       catch (err) { stepErrors.push(err?.code || 'delete-job-failed'); }
     }
 
-    const listAfter = (await outlet.listJobs()).jobs;
-    const remainingOwned = listAfter.filter(isOwnedByRun).length;
-    const swAfter = await outlet.getSwitch();
-    const relayVerifiedOff = swAfter.output === false &&
-      swAfter.timer_started_at == null &&
-      swAfter.timer_duration == null;
+    let remainingOwned = null;
+    try {
+      const listAfter = (await outlet.listJobs()).jobs;
+      remainingOwned = listAfter.filter(isOwnedByRun).length;
+    } catch (err) {
+      stepErrors.push(err?.code || 'list-jobs-verify-failed');
+    }
 
-    if (ctx.service && ctx.state.plugId && remainingOwned === 0 && relayVerifiedOff) {
+    let relayVerifiedOff = null;
+    try {
+      const swAfter = await outlet.getSwitch();
+      relayVerifiedOff = swAfter.output === false &&
+        swAfter.timer_started_at == null &&
+        swAfter.timer_duration == null;
+    } catch (err) {
+      stepErrors.push(err?.code || 'switch-verify-failed');
+    }
+
+    if (ctx.service && ctx.state.plugId && remainingOwned === 0 && relayVerifiedOff === true) {
       try {
         if (ctx.store.read().bindings.length === 0) {
           await ctx.service.remove({ plugId: ctx.state.plugId }, ctx.issuer);
@@ -252,7 +272,7 @@ async function performSafeDisarm(ctx) {
       } catch (_) { /* scratch store will be deleted next */ }
     }
 
-    const verified = remainingOwned === 0 && relayVerifiedOff;
+    const verified = !listBeforeFailed && remainingOwned === 0 && relayVerifiedOff === true;
     return {
       attempted: true,
       status: verified ? 'verified-off' : 'failed',
