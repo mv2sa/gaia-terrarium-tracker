@@ -140,3 +140,28 @@ can execute backticks and expand the description into command output.
 Before pushing or opening a PR, inspect `git diff origin/master...HEAD --stat` and
 `git diff origin/master...HEAD`, not only `git status` or the latest commit. This cumulative review
 must catch accidental tracked-fixture or generated-artifact changes introduced by test cleanup.
+
+## Pre-PR deep review, sibling sweeps, and Copilot review-effort cost guard
+
+For milestone PRs (`>1,500` LOC) or safety-critical diffs, run both `@reviewer` and
+`@security-reviewer` locally (using parallel per-module fan-out on `4k+` LOC milestones) and
+optionally run a local Copilot CLI pre-push pass when `/usr/local/bin/copilot` is installed:
+
+```sh
+copilot -p '/review the changes on this branch compared to origin/master. Apply .github/instructions/ and .github/skills/code-review/SKILL.md. Report all high and medium blocking defects with exact file:line.' \
+  -s --allow-tool='shell(git:*)'
+```
+
+On fix rounds, apply the **fix-round sibling sweep** in
+[`docs/agent/review-planning-guide.md`](review-planning-guide.md) before pushing so every sibling
+instance of a reported defect class is resolved in one commit.
+
+Repository Copilot Code Review defaults to `adaptive` effort (capped at `Max`). Because GitHub
+inherits a PR's prior review effort on plain re-requests, if Round 1 ran at `Max` and Round 2 is a
+small fix commit, re-request Copilot explicitly at `balanced` to avoid paying `Max` on a tiny diff:
+
+```sh
+gh api --method POST repos/mv2sa/gaia-terrarium-tracker/pulls/<PR>/copilot-code-review \
+  -H "X-GitHub-Api-Version: 2026-03-10" \
+  -f review_effort=balanced
+```

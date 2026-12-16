@@ -80,6 +80,19 @@ Use the repository contracts in [`AGENTS.md`](../../AGENTS.md) and task-specific
 [`docs/README.md`](../README.md). Verify changed behavior with the narrowest meaningful existing
 check, then broaden only when risk or integration requires it.
 
+### Pre-PR deep review & fix-round sibling sweep
+
+- **Milestone PRs (`>1,500` LOC or safety-critical changes):** Before opening or pushing a PR for
+  review, run **both** `@reviewer` and `@security-reviewer` (or parallel per-module review fan-out
+  across disjoint modules on `4k+` LOC diffs), applying `.github/skills/code-review/SKILL.md` and
+  all matching `.github/instructions/*.instructions.md`. Optionally run the local `copilot` CLI
+  `/review` pass documented in [`docs/agent/gate-ladder.md`](gate-ladder.md) before pushing.
+- **Fix-round sibling sweep (keep milestone PRs intact):** When addressing review findings, classify
+  each defect by bug class (e.g., abort/EOF guard, pre-serialization redaction, flag parsing,
+  restore-verifier parity), grep/audit every sibling path in the PR diff before editing, trace
+  cross-stage interactions introduced by the fix, add regression tests for both the reported bug
+  and its siblings, and run a focused local review on the fix commit before re-requesting Copilot.
+
 ### Scope control and follow-up todos
 
 - Do not silently absorb every adjacent issue found during review, rubber-ducking, or

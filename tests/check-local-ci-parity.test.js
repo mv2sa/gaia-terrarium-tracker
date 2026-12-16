@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { checkParity, main, CI_WORKFLOW_PATH } = require('../scripts/check-local-ci-parity');
 const { manifestCommandLines, commandsForStage } = require('../scripts/local-ci/command-manifest');
-const { PINNED_CHECKOUT_ACTION } = require('../scripts/local-ci/public-pr-workflow-guard');
+const { PINNED_CHECKOUT_ACTION, GAIA_SENSITIVE_PATH_REGEX } = require('../scripts/local-ci/public-pr-workflow-guard');
 
 describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', () => {
   describe('against the real .github/workflows/ci.yml on disk', () => {
@@ -274,6 +274,7 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['statuses write', wf => { wf.permissions.statuses = 'write'; }],
       ['pull_request_target trigger', wf => { wf.on.pull_request_target = {}; }],
       ['weakened sensitive-path-regex', wf => { wf.jobs.review.with['sensitive-path-regex'] = '^$'; }],
+      ['sensitive-path-regex missing .github/skills/', wf => { wf.jobs.review.with['sensitive-path-regex'] = wf.jobs.review.with['sensitive-path-regex'].replace('\\.github/skills/|', ''); }],
       ['inline run step', wf => { wf.jobs.review.steps = [{ run: 'echo bad' }]; }]
     ])('rejects %s in pr-review.yml', (_name, mutate) => {
       const workflow = YAML.parse(fs.readFileSync(prReviewPath, 'utf8'));
@@ -281,6 +282,13 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       const result = checkParity({ workflowPath: '/virtual/pr-review.yml', readFileImpl: () => YAML.stringify(workflow) });
       expect(result.ok).toBe(false);
       expect(result.errors.length).toBeGreaterThan(0);
+    });
+
+    it('matches .github/skills/ files in GAIA_SENSITIVE_PATH_REGEX', () => {
+      const pattern = new RegExp(GAIA_SENSITIVE_PATH_REGEX);
+      expect(pattern.test('.github/skills/code-review/SKILL.md')).toBe(true);
+      expect(pattern.test('.github/instructions/tools-and-cli.instructions.md')).toBe(true);
+      expect(pattern.test('lib/services/sensors.js')).toBe(false);
     });
   });
 
