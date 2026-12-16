@@ -174,6 +174,7 @@ function buildDryRunPlan(options = {}) {
 }
 
 async function performSafeDisarm(ctx) {
+  ctx.state.disarming = true;
   const ownedTags = sessionOwnedTags(ctx);
   const hasOwnedState = ctx.state.mutated || ownedTags.size > 0 || Boolean(ctx.state.bindingId);
   if (!hasOwnedState) {
@@ -407,6 +408,7 @@ async function runBenchQualification(rawOptions = {}) {
     ...(options.operator || {})
   };
 
+  const aborted = () => Boolean(options.abortSignal?.aborted);
   let currentBaseline = null;
   const ctx = {
     host: options.host,
@@ -415,6 +417,7 @@ async function runBenchQualification(rawOptions = {}) {
     expectedTimezone: options.timezone,
     timezone: options.timezone,
     nowMs: options.nowMs,
+    isAborted: aborted,
     baseRequest: options.request,
     transport,
     client,
@@ -432,7 +435,7 @@ async function runBenchQualification(rawOptions = {}) {
     },
     issuer: {
       userId: 'ba02-operator',
-      isLive: () => true,
+      isLive: () => ctx.state.disarming || !aborted(),
       run: fn => fn()
     },
     writeBaseline(baseline) {
@@ -453,7 +456,7 @@ async function runBenchQualification(rawOptions = {}) {
         hostMode: 'allowlist',
         featureEnabled: () => true,
         hardwareCardsEnabled: () => true,
-        canRun: () => true,
+        canRun: () => ctx.state.disarming || !aborted(),
         connect: ctx.client.connect,
         reconcile: reconcileShelly,
         store: ctx.store,
@@ -481,6 +484,7 @@ async function runBenchQualification(rawOptions = {}) {
       bindingId: null,
       schedules: null,
       mutated: false,
+      disarming: false,
       auditSummary: null
     }
   };
@@ -501,10 +505,25 @@ async function runBenchQualification(rawOptions = {}) {
     runNegativeWrongDeviceAndAuthCheck
   ];
 
-  const aborted = () => Boolean(options.abortSignal?.aborted);
+  async function executeCheckSafely(runnerFn, meta) {
+    const startedMs = options.nowMs();
+    try {
+      return await runnerFn(ctx, meta);
+    } catch (err) {
+      const code = typeof err?.code === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(err.code) ? err.code : 'unexpected-error';
+      return makeCheckResult(
+        meta,
+        'fail',
+        `Check failed with unexpected sanitized error "${code}".`,
+        startedMs,
+        options.nowMs,
+        { errorCode: code }
+      );
+    }
+  }
 
   try {
-    const preflightResult = await checkRunners[0](ctx, QUALIFICATION_CHECKS[0]);
+    const preflightResult = await executeCheckSafely(checkRunners[0], QUALIFICATION_CHECKS[0]);
     checks.push(preflightResult);
 
     if (preflightResult.status !== 'pass') {
@@ -518,7 +537,7 @@ async function runBenchQualification(rawOptions = {}) {
         ));
       }
       if (!aborted()) {
-        checks.push(await checkRunners[8](ctx, QUALIFICATION_CHECKS[8]));
+        checks.push(await executeCheckSafely(checkRunners[8], QUALIFICATION_CHECKS[8]));
       }
     } else {
       let scheduleEstablished = false;
@@ -543,7 +562,7 @@ async function runBenchQualification(rawOptions = {}) {
           ));
           continue;
         }
-        const res = await checkRunners[i](ctx, QUALIFICATION_CHECKS[i]);
+        const res = await executeCheckSafely(checkRunners[i], QUALIFICATION_CHECKS[i]);
         checks.push(res);
         if (i === 1 && res.status === 'pass') scheduleEstablished = true;
       }

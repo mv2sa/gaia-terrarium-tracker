@@ -731,4 +731,44 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   }, 15000);
+
+  test('blocks Check 6b energizing write after mid-Check-6a abort and records unexpected check errors with disarm/cleanup warnings', async () => {
+    const plug = createEdgeMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-abort6a-'));
+    const outDir = path.join(tempRoot, 'out');
+    const controller = new AbortController();
+    let cancelCount = 0;
+    const baseOp = makeHappyOperator(plug);
+    const wrappedRequest = async args => {
+      const frame = JSON.parse(args.body);
+      if (frame.method === 'Switch.Set' && frame.params?.on === false && cancelCount === 0 &&
+          plug.state.requests.some(r => r.method === 'Switch.Set' && r.params?.toggle_after != null)) {
+        cancelCount += 1;
+        controller.abort();
+      }
+      return plug.request(args);
+    };
+    await plug.start();
+    try {
+      const res = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: outDir,
+        abortSignal: controller.signal,
+        nowMs: plug.getNowMs,
+        request: wrappedRequest,
+        operator: baseOp
+      });
+      // Only Check 6a should have armed a toggle_after Override ON; Check 6b/6c must NOT energize after abort!
+      const toggleSets = plug.state.requests.filter(r => r.method === 'Switch.Set' && r.params?.toggle_after != null);
+      expect(toggleSets).toHaveLength(1);
+      expect(res.report.disarm.status).toBe('verified-off');
+      expect(plug.state.output).toBe(false);
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
 });

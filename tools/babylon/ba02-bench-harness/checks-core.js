@@ -272,6 +272,10 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
       );
     }
 
+    if (ctx.isAborted?.()) {
+      return makeCheckResult(meta, 'fail', 'Schedule sync/cutover aborted by operator.', startedMs, ctx.nowMs, { aborted: true });
+    }
+
     const cutoverMark = ctx.transport.markTrace();
     const editedBaseline = makeVentilationBaseline(multiCycleEdit.intervals);
     await ctx.service.mutateBaseline({
@@ -470,16 +474,16 @@ async function verifyReconcileFailClosedOnNullClock(outlet, desired, journal, no
 
 async function runColdBootFailClosedCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
-  const binding = ctx.store.read().bindings.find(b => b.id === ctx.state.bindingId);
-  const desired = binding?.desired || {
-    kind: 'schedule',
-    intervals: ctx.state.schedules.multiCycleEdit.intervals,
-    timezone: ctx.timezone,
-    generation: 'ba02-cold-boot-check'
-  };
-  const journal = binding?.journal || null;
-
   try {
+    const binding = ctx.store.read().bindings.find(b => b.id === ctx.state.bindingId);
+    const desired = binding?.desired || {
+      kind: 'schedule',
+      intervals: ctx.state.schedules.multiCycleEdit.intervals,
+      timezone: ctx.timezone,
+      generation: 'ba02-cold-boot-check'
+    };
+    const journal = binding?.journal || null;
+
     const checkpoint = await ctx.operator.coldBootCheckpoint();
     if (checkpoint?.status === 'skipped') {
       const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });

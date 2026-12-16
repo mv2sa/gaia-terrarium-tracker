@@ -69,6 +69,10 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
       relayAfterCancel: swAfterCancel.output
     };
 
+    if (ctx.isAborted?.()) {
+      return makeCheckResult(meta, 'fail', 'Manual override check aborted by operator.', startedMs, ctx.nowMs, { aborted: true, subchecks });
+    }
+
     // 6b. Override ON + natural timer expiry.
     const expiryMark = ctx.transport.markTrace();
     const startedExpiry = await ctx.service.startOverride(ctx.tPaths, {
@@ -120,6 +124,10 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
       expiredCause: expiryAudit?.details?.expiredCause || null,
       relayAfterExpiry: swAfterExpiry.output
     };
+
+    if (ctx.isAborted?.()) {
+      return makeCheckResult(meta, 'fail', 'Manual override check aborted by operator.', startedMs, ctx.nowMs, { aborted: true, subchecks });
+    }
 
     // 6c. Physical button shutoff detection during active Override ON.
     const shutoffMark = ctx.transport.markTrace();
