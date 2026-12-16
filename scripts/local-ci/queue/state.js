@@ -1,9 +1,14 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { bootId } = require('../gate-receipt');
 const { safeArgument } = require('../ae02/profile');
 
-const ID = /^[a-f0-9]{32}$/;
+const LEGACY_ID = /^[a-f0-9]{32}$/;
+const READABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,50}-[a-f0-9]{12}$/;
+const ID = /^(?:[a-f0-9]{32}|[A-Za-z0-9][A-Za-z0-9_-]{0,50}-[a-f0-9]{12})$/;
+const PR_NUMBER = /^[1-9]\d{0,6}$/;
+const LABEL_PATTERN = /^[A-Za-z0-9._:/-]{1,120}$/;
 const SHA40 = /^[a-f0-9]{40}$/;
 const HEX64 = /^[a-f0-9]{64}$/;
 const HEX40_64 = /^[a-f0-9]{40,64}$/;
@@ -107,7 +112,7 @@ function validateRequest(r, nextSeq) {
     'stopRequestedAt', 'dequeue', 'terminalAt', 'reason', 'result']) ||
       !text(r.id, ID) || !integer(r.sequence) || r.sequence < 1 || r.sequence >= nextSeq ||
       !KINDS.includes(r.kind) || !argument(r.checkout) || r.checkout.length > MAX_PATH_LEN ||
-      !nullable(r.label, value => text(value, /^[A-Za-z0-9._:/-]{1,120}$/)) ||
+      !nullable(r.label, value => text(value, LABEL_PATTERN)) ||
       !BASE_MODES.includes(r.baseMode) || !text(r.expectedBase, SHA40) ||
       typeof r.force !== 'boolean' || typeof r.designReviewed !== 'boolean' || !PHASES.includes(r.phase) ||
       typeof r.consumed !== 'boolean' || ![r.createdAt, r.createdMono, r.deadlineAt, r.deadlineMono, r.runtimeMs].every(integer) ||
@@ -191,9 +196,60 @@ function projection(state, id) {
     active, requests };
 }
 
-module.exports = { ID, SHA40, HEX64, HEX40_64, KINDS, BASE_MODES, PHASES, TERMINAL, ACTIVE_EXEC,
-  CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS, DEFAULT_MAX_WAIT_MS, MIN_MAX_WAIT_MS, MAX_MAX_WAIT_MS,
-  DEFAULT_RUNTIME_MS, MIN_RUNTIME_MS, MAX_RUNTIME_MS, RETAIN_MS, LIMIT, STATE_MAX_BYTES, MAX_PATH_LEN,
-  PER_PENDING_HEADROOM_BYTES, BASE_RESERVE_HEADROOM_BYTES, fail, now, sample,
+function extractPrNumber(value) {
+  if (typeof value !== 'string') return null;
+  const match = value.match(/^pr[-_]?([1-9]\d{0,6})(?:$|[-_./:])/i);
+  return match ? Number(match[1]) : null;
+}
+function sanitizeBranchLabel(branch) {
+  if (typeof branch !== 'string') return null;
+  const trimmed = branch.trim();
+  if (!trimmed || trimmed === 'HEAD') return null;
+  const cleaned = trimmed.replace(/[^A-Za-z0-9._:/-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120).replace(/-+$/g, '');
+  return cleaned && LABEL_PATTERN.test(cleaned) ? cleaned : null;
+}
+function sanitizeRunSlug(value, maxLen = 51) {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/-+/g, '-').replace(/^[-_]+|[-_]+$/g, '');
+  const bounded = cleaned.slice(0, maxLen).replace(/[-_]+$/g, '');
+  return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(bounded) ? bounded : '';
+}
+function composeLabel({ pr = null, label = null, branch = null } = {}) {
+  const validPr = Number.isSafeInteger(pr) && pr >= 1 && pr <= 9999999 ? pr : null;
+  const explicit = typeof label === 'string' && LABEL_PATTERN.test(label) ? label : null;
+  const cleanBranch = sanitizeBranchLabel(branch);
+  const base = explicit || (validPr && cleanBranch && !['master', 'main'].includes(cleanBranch) ? cleanBranch : null);
+  if (validPr) {
+    if (!base) return `pr${validPr}`;
+    if (extractPrNumber(base) === validPr) return base;
+    return `pr${validPr}-${base}`.slice(0, 120).replace(/-+$/g, '');
+  }
+  return explicit || cleanBranch;
+}
+function buildRequestId({ pr = null, label = null, branch = null, randomBytes = crypto.randomBytes } = {}) {
+  const effectiveLabel = composeLabel({ pr, label, branch });
+  const slug = sanitizeRunSlug(effectiveLabel, 51);
+  if (!slug) return randomBytes(16).toString('hex');
+  const id = `${slug}-${randomBytes(6).toString('hex')}`;
+  if (!ID.test(id)) fail('ID_INVALID');
+  return id;
+}
+function buildDaguLabels({ pr = null, label = null } = {}) {
+  const labels = [];
+  const resolvedPr = (Number.isSafeInteger(pr) && pr >= 1 && pr <= 9999999 ? pr : null) ?? extractPrNumber(label);
+  if (resolvedPr !== null) labels.push(`pr=${resolvedPr}`);
+  if (typeof label === 'string') {
+    const value = label.toLowerCase().replace(/[^a-z0-9_./-]+/g, '-').replace(/-+/g, '-')
+      .replace(/^[^a-z0-9]+|[-_./]+$/g, '').slice(0, 120).replace(/[-_./]+$/g, '');
+    if (/^[a-z0-9][a-z0-9_./-]{0,119}$/.test(value)) labels.push(`label=${value}`);
+  }
+  return labels;
+}
+
+module.exports = { ID, LEGACY_ID, READABLE_ID, PR_NUMBER, LABEL_PATTERN, SHA40, HEX64, HEX40_64, KINDS, BASE_MODES,
+  PHASES, TERMINAL, ACTIVE_EXEC, CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS, DEFAULT_MAX_WAIT_MS, MIN_MAX_WAIT_MS,
+  MAX_MAX_WAIT_MS, DEFAULT_RUNTIME_MS, MIN_RUNTIME_MS, MAX_RUNTIME_MS, RETAIN_MS, LIMIT, STATE_MAX_BYTES,
+  MAX_PATH_LEN, PER_PENDING_HEADROOM_BYTES, BASE_RESERVE_HEADROOM_BYTES, fail, now, sample,
+  extractPrNumber, sanitizeRunSlug, composeLabel, buildRequestId, buildDaguLabels,
   validateSourcePin, validateCandidatePin, validateToolsetSpec, validateWorkerIdentity, validateResult,
   validateBlocked, validateRequest, validateState, fenceReboot, prune, projection };

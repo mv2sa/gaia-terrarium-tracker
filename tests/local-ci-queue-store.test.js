@@ -214,3 +214,43 @@ test('reservation headroom rejects excess while admitted work can settle', () =>
   store.finishExecution(id(1), { phase: 'completed', result, worker });
   expect(store.getRequest(id(1)).phase).toBe('completed');
 });
+
+test('mixed-version cutover keeps legacy 32-hex IDs while any legacy run is non-terminal, then enables readable IDs after drain', () => {
+  const readable1 = `pr60-live-cutover-${'a'.repeat(12)}`;
+  const readable2 = `pr61-post-drain-${'b'.repeat(12)}`;
+  const fallback = 'e'.repeat(32);
+
+  // Active legacy 32-hex worker is executing id(1).
+  store.reserve(spec(1));
+  store.confirm(id(1));
+  expect(store.beginExecution(id(1), { worker }).status).toBe('claimed');
+
+  // Direct readable reservation without a legacy fallback fails closed; invalid fallback is rejected.
+  expect(() => store.reserve({ ...spec(2), id: readable1, label: 'pr60-live-cutover' }))
+    .toThrow('GAIA_QUEUE_LEGACY_RUN_ACTIVE');
+  expect(() => store.reserve({ ...spec(2), id: readable1, fallbackId: 'not-legacy' }))
+    .toThrow('GAIA_QUEUE_ID_INVALID');
+
+  // With a 32-hex fallbackId, reserve atomically selects the legacy ID so the running legacy worker's
+  // 32-hex-only validator can still read and finish state.json without rejecting the store.
+  const reserved = store.reserve({ ...spec(2), id: readable1, fallbackId: fallback, label: 'pr60-live-cutover' });
+  expect(reserved.requests[0]).toMatchObject({ id: fallback, label: 'pr60-live-cutover', phase: 'submitting' });
+  const rawDuringCutover = JSON.parse(fs.readFileSync(path.join(store.directory, 'state.json'), 'utf8'));
+  expect(rawDuringCutover.requests.every(r => s.LEGACY_ID.test(r.id))).toBe(true);
+  store.confirm(fallback);
+
+  // Active legacy worker settles id(1), then queued fallback settles too.
+  store.finishExecution(id(1), { phase: 'completed', result, worker });
+  expect(store.beginExecution(fallback, { worker }).status).toBe('claimed');
+  // While fallback (still a non-terminal legacy ID) is active, another readable request still falls back.
+  expect(() => store.reserve({ ...spec(3), id: readable2 })).toThrow('GAIA_QUEUE_LEGACY_RUN_ACTIVE');
+  store.finishExecution(fallback, { phase: 'completed', result, worker });
+
+  // Once all legacy requests are terminal, readable IDs are admitted even with terminal legacy history retained.
+  const afterDrain = store.reserve({ ...spec(3), id: readable2, fallbackId: 'd'.repeat(32), label: 'pr61-post-drain' });
+  expect(afterDrain.requests[0]).toMatchObject({ id: readable2, label: 'pr61-post-drain', phase: 'submitting' });
+  store.confirm(readable2);
+  expect(store.beginExecution(readable2, { worker }).status).toBe('claimed');
+  store.finishExecution(readable2, { phase: 'completed', result, worker });
+  expect(store.getRequest(readable2).phase).toBe('completed');
+});

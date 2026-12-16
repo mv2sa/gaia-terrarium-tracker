@@ -270,7 +270,13 @@ mobile and desktop browsers (avoiding silent HTTP Basic Auth `401` failures on A
 while keeping APIs, metrics, and SSE streams authenticated and mutations/admin APIs denied. The
 single `ci-all.yaml` workflow passes only `DAG_RUN_ID` to
 `/usr/bin/node <serviceCheckout>/scripts/local-ci/queue/cli.js worker`; neither Dagu nor browser
-requests can choose commands, checkouts, or flags.
+requests can choose commands, checkouts, or flags. `submit` supports `--pr NUMBER` and
+`--label SLUG` (falling back to the local Git branch name when omitted), embeds the sanitized slug
+into the bounded Dagu `DAG_RUN_ID` (`<slug>-<12-hex>`, up to 64 chars, falling back to legacy
+32-char hex when `serviceCheckout` has not yet fast-forwarded, any non-terminal legacy 32-char hex
+request is still active/queued in `state.json`, or HEAD is detached), and passes
+validated Dagu `--labels` (`pr=<NUMBER>`, `label=<value>`) for filtering in the Dagu UI. Fast-forward
+`serviceCheckout` only while the queue is idle.
 
 Gaia's private owner-only store at `<git-common>/gaia-ci-queue-v1/` (bound to
 `<git-common>/gaia-ci-queue-v1-anchor/binding.json`) owns queue state, strict FIFO admission,
@@ -289,7 +295,9 @@ exact committed candidate pins, crash blocks, and reboot fencing:
   `ensureFullGate()`, this preserves full 180-second
   graceful teardown on `stop`/shutdown, streams stage logs to Dagu History, records the worker's
   exact `(pid, startTicks)` in the native lease, supports feature worktrees with or without
-  `node_modules`, and avoids modifying `lib/source-ownership.js` or `package.json`.
+  `node_modules`, and avoids spawning a separate `npm` child or modifying `package.json` (the
+  queue's thin Dagu CLI transport `scripts/local-ci/queue/transport.js` is explicitly inventoried
+  in `lib/source-ownership.js` alongside AE-03).
 - **Queued operations (`--kind`):** `validate` (default; fresh `force: true` run unless
   `--allow-reuse`), `toolset-prepare` (worktree toolset provisioning), and `prepare-and-validate`
   (`--prepare-toolset` single FIFO ticket preparing `ex02-toolset` then running `ci:all`).
@@ -317,7 +325,7 @@ exact committed candidate pins, crash blocks, and reboot fencing:
 
 ```sh
 node scripts/local-ci/queue/cli.js profile-migrate [--apply]
-node scripts/local-ci/queue/cli.js submit [--prepare-toolset --node-distribution FILE] [--base-mode live-master|pinned-base --expected-base SHA] [--allow-reuse] [--design-reviewed] [--label SLUG]
+node scripts/local-ci/queue/cli.js submit [--prepare-toolset --node-distribution FILE] [--base-mode live-master|pinned-base --expected-base SHA] [--allow-reuse] [--design-reviewed] [--pr NUMBER] [--label SLUG]
 node scripts/local-ci/queue/cli.js status [REQUEST_ID] [--check-base] [--json]
 node scripts/local-ci/queue/cli.js wait REQUEST_ID [--no-cancel-on-stale-base] [--poll-sec 30] [--check-base-sec 120]
 node scripts/local-ci/queue/cli.js cancel REQUEST_ID

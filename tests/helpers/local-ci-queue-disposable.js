@@ -372,7 +372,8 @@ async function scenario(binary, root, mode) {
       assert.equal((await api(port, token, 'GET', '/api/v1/queues')).status, '200');
       assert.equal((await api(port, null, 'GET', `/api/v1/events/stream?token=${encodeURIComponent(token)}`)).status, '200');
       stage = 'fifo-submit';
-      const id1 = submit(f.wtA, '--kind', 'validate', '--base-mode', 'live-master', '--label', 'wt-a');
+      const id1 = submit(f.wtA, '--kind', 'validate', '--base-mode', 'live-master', '--pr', '42', '--label', 'wt-a');
+      assert(/^pr42-wt-a-[a-f0-9]{12}$/.test(id1), `expected readable PR run ID, got ${id1}`);
       stage = 'fifo-submit-second';
       const { systemTool } = require(path.join(f.checkout, 'scripts/local-ci/toolset-profile'));
       const optionalTools = [];
@@ -385,6 +386,7 @@ async function scenario(binary, root, mode) {
       }
       const id2 = submit(f.wtB, '--kind', 'prepare-and-validate', '--base-mode', 'pinned-base',
         '--expected-base', f.sha, '--node-distribution', path.join(f.scratch, 'archive'), '--label', 'wt-b', ...optionalTools);
+      assert(/^wt-b-[a-f0-9]{12}$/.test(id2), `expected readable label run ID, got ${id2}`);
       stage = 'fifo-http-dequeue';
       assert.equal((await api(port, token, 'GET', `/api/v1/dag-runs/ci-all/${id2}/dequeue`)).status, '403');
       stage = 'fifo-http-create';
@@ -417,12 +419,24 @@ async function scenario(binary, root, mode) {
       assert.deepEqual(events.filter(e => e.event !== 'prepare').map(e => [e.event, e.cwd]),
         [['start', f.wtA], ['end', f.wtA], ['start', f.wtB], ['end', f.wtB]]);
       assert(events.some(e => e.event === 'prepare' && e.umaskOk));
+      stage = 'fifo-http-readable-ids-and-labels';
+      const runsRes = await api(port, token, 'GET', '/api/v1/dag-runs');
+      assert.equal(runsRes.status, '200');
+      const runs = JSON.parse(runsRes.body).dagRuns || [];
+      const run1 = runs.find(r => r.dagRunId === id1);
+      const run2 = runs.find(r => r.dagRunId === id2);
+      assert(run1 && Array.isArray(run1.labels) && run1.labels.includes('pr=42') && run1.labels.includes('label=pr42-wt-a'));
+      assert(run2 && Array.isArray(run2.labels) && run2.labels.includes('label=wt-b'));
       await verifyMigrationStartupInhibition(binary, f);
     } else if (mode === 'cancel-stop') {
       stage = 'cancel-submit';
-      const id1 = submit(f.wtA, '--kind', 'validate');
+      const id1 = submit(f.wtA, '--kind', 'validate', '--pr', '77', '--label', 'stop-me');
+      assert(/^pr77-stop-me-[a-f0-9]{12}$/.test(id1));
       await waitFor(() => status(id1).phase === 'running' && fs.existsSync(lease), 'active lease');
-      const id2 = submit(f.wtB, '--kind', 'validate'), id3 = submit(f.wtB, '--kind', 'validate');
+      const id2 = submit(f.wtB, '--kind', 'validate', '--label', 'cancel-me');
+      const id3 = submit(f.wtB, '--kind', 'validate');
+      assert(/^cancel-me-[a-f0-9]{12}$/.test(id2));
+      assert(/^[a-f0-9]{32}$/.test(id3));
       const cancelled = parsed(cli('cancel', id2)).requests[0];
       assert.equal(cancelled.phase, 'cancelled'); assert.equal(cancelled.dequeue, 'confirmed');
       write(path.join(f.scratch, 'remote-master.txt'), 'b'.repeat(40));

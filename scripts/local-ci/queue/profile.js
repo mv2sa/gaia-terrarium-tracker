@@ -10,7 +10,7 @@ const { PIN_UPGRADE_JOURNAL_NAME, upgradeBuiltinProfilePin } = require('./pin-up
 const { trustedDirectory } = require('../../delivery/admin-store-private');
 const { withSourceDirectoryLock } = require('../../delivery/source-native-directory-lock');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../../lib/atomic-write');
-const { createTransport } = require('../ae03/transport');
+const { createQueueTransport } = require('./transport');
 const { identity } = require('../delivery-supervision');
 const { TERMINAL } = require('./state');
 const { hashPassword, verifyPassword } = require('./bcrypt');
@@ -764,21 +764,15 @@ async function migrateProfile({ store, apply = false, verifyBinary = validateBin
     activeRun: false, blocked: false, serviceCheckoutReady: true };
 }
 
-function createQueueTransport({ store, profile, execute } = {}) {
-  const selected = { binary: profile.binary, dir: profile.dir, config: profile.config, workflow: profile.workflow };
-  const mutatingTransport = createTransport({ execute, store: { transportProfile(id, phase) {
-    const req = store.getRequest(id);
-    const allowed = { submitting: ['submitting'], cancelled: ['cancelled', 'stale-base'],
-      claimed: ['preparing-toolset', 'running'] };
-    if (!req || !allowed[phase]?.includes(req.phase)) throw new Error('GAIA_QUEUE_TRANSPORT_PHASE');
-    return selected;
-  } } });
-  const statusTransport = createTransport({ execute, store: { transportProfile(id) {
-    if (!store.getRequest(id)) throw new Error('GAIA_QUEUE_TRANSPORT_PHASE');
-    return selected;
-  } } });
-  return { submit: id => mutatingTransport.submit(id), dequeue: id => mutatingTransport.dequeue(id),
-    stop: id => mutatingTransport.stop(id), status: id => statusTransport.status(id) };
+function serviceCheckoutSupportsReadableId(serviceCheckout) {
+  try {
+    const file = path.join(serviceCheckout, 'scripts/local-ci/queue/state.js');
+    const st = checkEntry(file, false, false);
+    if (st.uid !== process.getuid()) return false;
+    const expected = crypto.createHash('sha256')
+      .update(fs.readFileSync(path.join(__dirname, 'state.js'))).digest('hex');
+    return readChecked(file, 256 * 1024, false) === expected;
+  } catch (_) { return false; }
 }
 
 function probeDaemon({ host = '127.0.0.1', port, timeoutMs = 1500 } = {}) {
@@ -795,4 +789,4 @@ function probeDaemon({ host = '127.0.0.1', port, timeoutMs = 1500 } = {}) {
 module.exports = { DEFAULT_PORT, DEFAULT_TAILSCALE_PORT, QUEUE_NAME, DAG_NAME, PASSWORD_FILE_NAME,
   LEGACY_PASSWORD_FILE_NAME, TOKEN_SECRET_FILE_NAME, validateProfileSchema, templates, loadProfile,
   renderSystemdUnit, initProfile, migrateProfile, scanProfileProcesses: defaultScanProfileProcesses,
-  createQueueTransport, probeDaemon };
+  serviceCheckoutSupportsReadableId, createQueueTransport, probeDaemon };

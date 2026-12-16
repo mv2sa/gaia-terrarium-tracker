@@ -138,18 +138,27 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
     return structuredClone(request(state, id));
   }
   function reserve(spec) {
-    const { id, kind, checkout, label = null, baseMode = 'live-master', expectedBase, force = true,
+    const { id, fallbackId = null, kind, checkout, label = null, baseMode = 'live-master', expectedBase, force = true,
       designReviewed = false, toolset = null, sourcePin, candidatePin = null,
       maxWaitMs = s.DEFAULT_MAX_WAIT_MS, runtimeMs = s.DEFAULT_RUNTIME_MS, allowWhileBlocked = false } = spec;
+    if (typeof id !== 'string' || !s.ID.test(id)) s.fail('ID_INVALID');
+    if (fallbackId !== null && (typeof fallbackId !== 'string' || !s.LEGACY_ID.test(fallbackId))) s.fail('ID_INVALID');
     if (!Number.isSafeInteger(maxWaitMs) || maxWaitMs < s.MIN_MAX_WAIT_MS || maxWaitMs > s.MAX_MAX_WAIT_MS ||
         !Number.isSafeInteger(runtimeMs) || runtimeMs < s.MIN_RUNTIME_MS || runtimeMs > s.MAX_RUNTIME_MS) s.fail('SPEC_INVALID');
     return tx((state, time) => {
       if (state.blocked && !allowWhileBlocked) s.fail('QUEUE_BLOCKED');
-      if (state.requests.some(r => r.id === id)) s.fail('ID_EXISTS');
+      const hasPendingLegacy = state.requests.some(r => !s.TERMINAL.has(r.phase) && s.LEGACY_ID.test(r.id)) ||
+        Boolean(state.blocked && s.LEGACY_ID.test(state.blocked.requestId));
+      let chosenId = id;
+      if (!s.LEGACY_ID.test(id) && hasPendingLegacy) {
+        if (!fallbackId) s.fail('LEGACY_RUN_ACTIVE');
+        chosenId = fallbackId;
+      }
+      if (state.requests.some(r => r.id === chosenId)) s.fail('ID_EXISTS');
       if (state.requests.some(r => r.phase === 'submitting')) s.fail('SUBMISSION_UNRESOLVED');
       s.prune(state, time);
       if (state.requests.length >= s.LIMIT || state.next >= Number.MAX_SAFE_INTEGER) s.fail('STATE_LIMIT');
-      state.requests.push({ id, sequence: state.next++, kind, checkout, label, baseMode, expectedBase, force,
+      state.requests.push({ id: chosenId, sequence: state.next++, kind, checkout, label, baseMode, expectedBase, force,
         designReviewed, toolset, sourcePin, candidatePin, phase: 'submitting', consumed: false,
         createdAt: time.wall, createdMono: time.monotonic, deadlineAt: time.wall + maxWaitMs,
         deadlineMono: time.monotonic + maxWaitMs, runtimeMs, boot: time.boot, claimedAt: null,
@@ -157,7 +166,7 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
       const pendingCount = state.requests.filter(r => !s.TERMINAL.has(r.phase)).length;
       if (Buffer.byteLength(JSON.stringify(state)) + pendingCount * s.PER_PENDING_HEADROOM_BYTES +
           s.BASE_RESERVE_HEADROOM_BYTES > s.STATE_MAX_BYTES) s.fail('STATE_LIMIT');
-      return { write: true, value: s.projection(state, id) };
+      return { write: true, value: s.projection(state, chosenId) };
     }, { allowInitialize: true });
   }
   function change(id, action) {

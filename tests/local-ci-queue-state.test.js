@@ -49,3 +49,39 @@ test('enforces terminal outcomes and completed cleanup', () => {
     expect(() => s.validateToolsetSpec({ ...toolset, ...change })).toThrow('GAIA_QUEUE_STATE_INVALID');
   }
 });
+
+test('validates readable and legacy run IDs and builds bounded slugs and Dagu labels', () => {
+  const hex12 = 'a1b2c3d4e5f6';
+  const fixedRandom = size => Buffer.from((size === 6 ? hex12 : 'ab'.repeat(size)).slice(0, size * 2), 'hex');
+  expect(s.ID.test('1'.repeat(32))).toBe(true);
+  expect(s.ID.test(`pr60-sensor-prune-final-${hex12}`)).toBe(true);
+  expect(s.ID.test(`${'x'.repeat(51)}-${hex12}`)).toBe(true);
+  expect(s.ID.test(`${'x'.repeat(52)}-${hex12}`)).toBe(false);
+  for (const invalid of ['', 'latest', 'bad', `-leading-${hex12}`, `pr60:bad-${hex12}`, `pr60/bad-${hex12}`, `pr60.bad-${hex12}`, 'a'.repeat(31)]) {
+    expect(s.ID.test(invalid)).toBe(false);
+  }
+  expect(s.extractPrNumber('pr60-fix')).toBe(60);
+  expect(s.extractPrNumber('PR-123_test')).toBe(123);
+  expect(s.extractPrNumber('pr_7/check')).toBe(7);
+  expect(s.extractPrNumber('pr60')).toBe(60);
+  expect(s.extractPrNumber('pr1vacy')).toBeNull();
+  expect(s.extractPrNumber('pr0-bad')).toBeNull();
+  expect(s.composeLabel({ pr: 60, label: 'sensor-prune-final' })).toBe('pr60-sensor-prune-final');
+  expect(s.composeLabel({ pr: 60, label: 'pr-60-sensor-prune' })).toBe('pr-60-sensor-prune');
+  expect(s.composeLabel({ pr: 60, label: 'pr-59-old' })).toBe('pr60-pr-59-old');
+  expect(s.composeLabel({ pr: 60, branch: 'feat/sensor-prune' })).toBe('pr60-feat/sensor-prune');
+  expect(s.composeLabel({ pr: 60, branch: 'master' })).toBe('pr60');
+  expect(s.composeLabel({ branch: 'feat/my+branch@2' })).toBe('feat/my-branch-2');
+  expect(s.composeLabel({ branch: 'master' })).toBe('master');
+  expect(s.composeLabel({ branch: 'HEAD' })).toBeNull();
+  expect(s.composeLabel({ pr: 60, label: 'a'.repeat(120) })).toHaveLength(120);
+  expect(s.buildRequestId({ pr: 60, label: 'v3.25:check', randomBytes: fixedRandom })).toBe(`pr60-v3-25-check-${hex12}`);
+  expect(s.buildRequestId({ label: 'x'.repeat(80), randomBytes: fixedRandom })).toBe(`${'x'.repeat(51)}-${hex12}`);
+  expect(s.buildRequestId({ label: 'latest', randomBytes: fixedRandom })).toBe(`latest-${hex12}`);
+  expect(s.buildRequestId({ label: '...', randomBytes: fixedRandom })).toBe('ab'.repeat(16));
+  expect(s.buildRequestId({ randomBytes: fixedRandom })).toBe('ab'.repeat(16));
+  expect(s.buildDaguLabels({ label: 'pr60-v3.25:Check/Final' })).toEqual(['pr=60', 'label=pr60-v3.25-check/final']);
+  expect(s.buildDaguLabels({ pr: 42, label: 'wt-a' })).toEqual(['pr=42', 'label=wt-a']);
+  expect(s.buildDaguLabels({ label: '...' })).toEqual([]);
+  expect(s.buildDaguLabels({})).toEqual([]);
+});

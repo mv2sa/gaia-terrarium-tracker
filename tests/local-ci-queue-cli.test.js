@@ -173,3 +173,47 @@ test('worker validates ID and forwards signals, removing listeners', async () =>
   expect(await f.main(['worker'], { DAG_RUN_ID: id })).toBe(7);
   expect(f.deps.signals.listenerCount('SIGTERM')).toBe(0);
 });
+
+test('submit validates --pr, composes readable run IDs with branch fallback, and falls back to 32-hex when serviceCheckout is older', async () => {
+  expect(parseArgs(['submit', '--pr', '60', '--label', 'sensor-prune']).options).toMatchObject({ pr: 60, label: 'sensor-prune' });
+  for (const args of [['submit', '--pr', '0'], ['submit', '--pr', '-5'], ['submit', '--pr', 'abc'],
+    ['submit', '--pr', '10000000'], ['submit', '--pr=60']]) {
+    expect(() => parseArgs(args)).toThrow('GAIA_QUEUE_USAGE');
+  }
+  const f = fixture();
+  delete f.deps.randomId;
+  f.deps.serviceCheckoutSupportsReadableId = () => true;
+  f.deps.inspectCandidateForSubmit.mockReturnValue({
+    checkout: '/checkout', branch: 'feat/sensor-prune', expectedBase: sha, toolset: null, sourcePin: {}, candidatePin: {}
+  });
+  expect(await f.main(['submit', '--pr', '60', '--label', 'final'])).toBe(0);
+  const firstReserve = f.store.reserve.mock.calls[0][0];
+  expect(firstReserve.label).toBe('pr60-final');
+  expect(firstReserve.id).toMatch(/^pr60-final-[a-f0-9]{12}$/);
+
+  expect(await f.main(['submit'])).toBe(0);
+  const secondReserve = f.store.reserve.mock.calls[1][0];
+  expect(secondReserve.label).toBe('feat/sensor-prune');
+  expect(secondReserve.id).toMatch(/^feat-sensor-prune-[a-f0-9]{12}$/);
+
+  f.deps.serviceCheckoutSupportsReadableId = () => false;
+  expect(await f.main(['submit', '--pr', '60', '--label', 'compat'])).toBe(0);
+  const thirdReserve = f.store.reserve.mock.calls[2][0];
+  expect(thirdReserve.label).toBe('pr60-compat');
+  expect(thirdReserve.id).toMatch(/^[a-f0-9]{32}$/);
+  expect(thirdReserve.fallbackId).toBeUndefined();
+
+  // When store.reserve atomically selects fallbackId (active legacy worker), submit/confirm/output all use fallbackId.
+  f.deps.serviceCheckoutSupportsReadableId = () => true;
+  f.store.reserve.mockImplementationOnce(spec => {
+    expect(spec.id).toMatch(/^pr60-cutover-[a-f0-9]{12}$/);
+    expect(spec.fallbackId).toMatch(/^[a-f0-9]{32}$/);
+    f.setRequest({ ...spec, id: spec.fallbackId, phase: 'submitting' });
+    return { requests: [{ ...spec, id: spec.fallbackId, phase: 'submitting' }] };
+  });
+  expect(await f.main(['submit', '--pr', '60', '--label', 'cutover'])).toBe(0);
+  const chosenFallback = f.store.reserve.mock.calls[3][0].fallbackId;
+  expect(f.transport.submit).toHaveBeenLastCalledWith(chosenFallback);
+  expect(f.store.confirm).toHaveBeenLastCalledWith(chosenFallback);
+  expect(f.output().id).toBe(chosenFallback);
+});

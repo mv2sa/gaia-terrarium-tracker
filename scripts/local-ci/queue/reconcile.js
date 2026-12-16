@@ -128,6 +128,13 @@ function readLocalBase(cwd) {
   return git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}'], { noLazyFetch: true }).trim();
 }
 
+function readLocalBranch(cwd) {
+  try {
+    const name = git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { noLazyFetch: true }).trim();
+    return name && name !== 'HEAD' ? name : null;
+  } catch (_) { return null; }
+}
+
 function readSourcePin(cwd, comparisonBase) {
   const source = sourceIdentity(cwd, undefined, true);
   const head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}'], { noLazyFetch: true }).trim();
@@ -241,6 +248,7 @@ async function inspectCandidateForSubmit({ checkout, kind = 'validate', baseMode
     if (remote.sha !== localBase) throw Object.assign(new Error('GAIA_QUEUE_LIVE_BASE_STALE'),
       { code: 'GAIA_QUEUE_LIVE_BASE_STALE', observedRemoteMaster: remote.sha, expectedBase: localBase });
   }
+  const branch = (deps.readLocalBranch || readLocalBranch)(canonical);
   const toolRoot = kind === 'prepare-and-validate' ? (deps.defaultToolRoot || defaultToolRoot)(canonical) : null;
   const ready = Boolean(toolRoot && fs.existsSync(path.join(toolRoot, 'ready.json')));
   let verifiedReady = null;
@@ -258,11 +266,11 @@ async function inspectCandidateForSubmit({ checkout, kind = 'validate', baseMode
       }
     }
     const project = keys => Object.fromEntries(keys.map(key => [key, cand[key]]));
-    return { checkout: canonical, expectedBase: localBase, sourcePin: project(SOURCE_PIN_KEYS),
+    return { checkout: canonical, branch, expectedBase: localBase, sourcePin: project(SOURCE_PIN_KEYS),
       candidatePin: project(CANDIDATE_PIN_KEYS), toolset: verifiedReady ? verifiedReady.spec : null };
   }
   const sourcePin = (deps.readSourcePin || readSourcePin)(canonical, localBase);
-  return { checkout: canonical, expectedBase: localBase, sourcePin, candidatePin: null,
+  return { checkout: canonical, branch, expectedBase: localBase, sourcePin, candidatePin: null,
     toolset: toolsetForSubmit(canonical, kind, toolset, deps) };
 }
 
@@ -575,5 +583,5 @@ function reconcileQueue({ store, requestId = null, apply = false, quarantineLeas
   }, beforeCommit });
   return { ok: true, dryRun: false, targetId, reconciled: true, quarantinedTo, status };
 }
-module.exports = { COORDINATOR_FILES, discoverCoordinatorClosure, checkCoordinatorParity, checkCheckout, readLocalBase, readSourcePin,
+module.exports = { COORDINATOR_FILES, discoverCoordinatorClosure, checkCoordinatorParity, checkCheckout, readLocalBase, readLocalBranch, readSourcePin,
   readRemoteMaster, currentWorkerIdentity, inspectCandidateForSubmit, inspectWorktreeLock, scanWorktreeProcesses, reconcileQueue };

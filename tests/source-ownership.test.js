@@ -50,7 +50,8 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery/release-preview.js': ['exec'],
   'scripts/local-ci/admin-profile.js': ['spawn'],
   'scripts/local-ci/ae02/transport.js': ['execute'],
-  'scripts/local-ci/ae03/transport.js': ['execute']
+  'scripts/local-ci/ae03/transport.js': ['execute'],
+  'scripts/local-ci/queue/transport.js': ['execute']
 });
 
 function tempDir() {
