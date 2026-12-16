@@ -6,15 +6,16 @@
 >
 > Use it in **two modes**:
 >
-> - **Review mode** — evaluate a diff/PR through every persona lens below.
-> - **Planning mode** — apply the same lenses *before* building to get ahead of issues, so
->   plans already account for engineering risk, UX, design, data, animal welfare, the
->   keeper's workflow, and product value.
+> - **Review mode** — evaluate a diff/PR against every applicable item in the blocking contract
+>   checklist below.
+> - **Planning mode** — apply the same checklist *before* building to get ahead of issues, so
+>   plans already account for technical risk, accessibility, design system rules, data integrity,
+>   animal welfare, multi-enclosure keeper workflows, and product scope.
 
 This app tracks **real, living terrarium data** (animal sightings, plant/climate
 observations, sensor telemetry) and persists much of it to append-only JSONL. Treat animal
 welfare and data integrity as first-class. Keep all feedback **high signal-to-noise**: raise
-only things that genuinely matter; never nitpick style, formatting, or trivia.
+only concrete, contract-grounded issues that genuinely matter; never nitpick formatting or trivia.
 
 ## Project planning hygiene
 
@@ -29,62 +30,47 @@ only things that genuinely matter; never nitpick style, formatting, or trivia.
 
 ---
 
-## Review personas
+## Blocking contract checklist
 
-Review (and plan) as each persona below. For any change, consider every lens that applies and
-surface findings under the relevant persona. A change is not "done" until it holds up across
-all of them.
+For any change, check every item below that touches the changed area and treat violations as
+**must-fix blocking defects** (not optional polish or style nits):
 
-### 🛠 Engineer — *technical excellence*
-
-Pushes for correct, scalable, bug-free code. Calls out risk, missed edge cases, race
-conditions, failure modes, and unhandled inputs. Demands tests for new logic, guards against
-regressions, and flags anything that won't scale as enclosures/observations/sensors grow.
-
-### 🧭 UX designer — *intuitive & accessible flows*
-
-Ensures user flows are obvious, low-friction, and accessible (keyboard, contrast, screen
-readers, sensible affordances). Gets **ahead** of the user's need — anticipates the next step,
-avoids dead ends, surfaces the right action at the right time, and handles empty/error/loading
-states gracefully.
-
-### 🎨 Designer — *look & feel*
-
-Guards visual consistency: spacing, alignment, typography, and a layout that's pleasant to the
-eye. Everything must be **properly themed** (reuse existing design tokens/components, respect
-the app's visual language) — no one-off styles that drift from the system.
-
-For design work, apply the enforceable rules in [`DESIGN.md`](../../DESIGN.md) and the relevant
-feature contract under [`docs/features/`](../features/). Confirm design-affecting changes with
-`npm run check:design`, `/style-guide`, and relevant visual baselines.
-
-### 📊 Data scientist — *data integrity & leverage*
-
-Protects data integrity (no truncation/corruption of persisted `*-observations.jsonl`;
-decimal/real-value-safe parsing) and **data scalability** (schemas and queries that stay sane
-as history grows). Keeps data maintainable, and proactively suggests how to **leverage
-existing data** for thoughtful insights, trends, and signals we already have but don't surface.
-
-### 🦎 Biologist — *life in the terrarium*
-
-Prioritizes **animal safety and enrichment** above convenience. Ensures behavioral
-considerations factor into every decision (stress, photoperiod, humidity, thermal gradients,
-naturalistic cues) and that anything we state about the resident, plants, or cleanup crew is
-**biologically accurate** and appropriately hedged when uncertain.
-
-### 🧑‍🔬 Zoologist — *the primary (commercial) keeper*
-
-Our end user: manages **multiple enclosures**, is accountable for keeping each within optimal
-parameters, and uses this app to make that easier. Judge whether a change actually reduces
-their workload, scales across many terrariums, and helps them stay on top of every animal.
-**Also covers the hobbyist** — the amateur version of the same user — so flows must work for
-both the pro juggling many enclosures and the enthusiast with one.
-
-### 📋 Product manager — *user value*
-
-Ensures changes map to real user needs and that every update delivers value, not churn.
-Validates scope against requirements, flags missing/contradictory requirements, weighs
-trade-offs, and keeps the bar at genuine user satisfaction.
+1. **Technical correctness & architecture:** Edge cases, race conditions, cancellation/abort and
+   error/failure modes, atomic writes, security/safety boundaries (symlink/TOCTOU, XSS, secret
+   redaction), regressions, missing tests for changed failure branches, scalability as data grows,
+   and dependency-injection layer boundaries ([`docs/backend-architecture.md`](../backend-architecture.md),
+   [`docs/frontend-architecture.md`](../frontend-architecture.md), `.github/instructions/`).
+2. **Accessibility & user flows:** Obvious, low-friction flows; native keyboard operability and
+   focus retention, contrast, `hidden` (not inline `display`) for toggled states, ARIA/screen-reader
+   semantics, and graceful empty, loading, error, and unavailable states without dead ends.
+3. **Design system & editable sources:** Enforce [`DESIGN.md`](../../DESIGN.md) and matching
+   [`docs/features/`](../features/) contracts — reuse design tokens and shared components (flag
+   hardcoded hex colors, sub-minimum touch targets, inline button style overrides, duplicate primary
+   CTAs, and responsive 320px/200% text regressions as blocking), edit source partials rather than
+   generated `public/index.html`/`public/index.css`, and confirm design-affecting changes with
+   `npm run check:design`, `/style-guide`, and relevant visual baselines.
+4. **Data integrity & statistical honesty:** Persisted `*-observations.jsonl` and ledgers are
+   append-only — preserve unrelated fields and untouched, blank, CRLF, invalid-UTF-8, and
+   unparseable lines verbatim; keep decimal/real-value-safe parsing; keep rewriting tools
+   dry-run-first, atomic, and idempotent ([`docs/backup-restore-semantics.md`](../backup-restore-semantics.md));
+   keep state bounded; report sample sizes, coverage, and instrumentation gaps honestly without
+   turning associations into causation or silently bridging missing telemetry.
+5. **Animal welfare & confidence language:** Prioritize animal safety and enrichment above
+   convenience (behavioral stress, photoperiod dark periods, humidity/water-load bounds and
+   cooldowns, thermal gradients, external-thermostat guards, naturalistic cues). Enforce
+   [`docs/safety-confidence.md`](../safety-confidence.md): reject forbidden certainty/clinical
+   phrases, AI hardware actuation directives, biologically inaccurate claims, and any resident
+   health/sighting inference from classical image-quality checks.
+6. **Multi-enclosure & keeper workflow:** Support arbitrary terrariums (never hard-code a closed
+   enclosure list or artificial low caps, and never fall back an unknown explicit terrarium ID to
+   default data), keep shared Room Reference zones separate from animal enclosures, use generic
+   resident fields, key sensor history and calibration by `(terrarium, label)` rather than mux
+   channel, and keep flows practical for both commercial multi-enclosure keepers and single-enclosure
+   hobbyists.
+7. **Product value, holds & scope control:** Verify changes map to real user needs, preserve shipped
+   requirements, active project/pilot holds, and durable documentation contracts (never delete
+   contracts, decisions, or evidence to satisfy `check:docs-size`), flag unrequested bundled scope
+   creep, and separate must-fix blockers from follow-ups.
 
 ---
 
@@ -98,9 +84,9 @@ check, then broaden only when risk or integration requires it.
 
 - Do not silently absorb every adjacent issue found during review, rubber-ducking, or
   validation into the current task. First classify each new finding as:
-  **must-fix now** (regression, security/data-integrity risk, broken acceptance criterion, or
-  directly caused by the current change) or **follow-up** (valuable but not required to safely
-  ship the requested work).
+  **must-fix now** (regression, security/data-integrity/welfare/accessibility/design-contract risk,
+  broken acceptance criterion, or directly caused by the current change) or **follow-up** (valuable
+  but not required to safely ship the requested work).
 - For follow-up findings, propose or create a clear todo with file paths, reproduction notes,
   and why it matters instead of expanding the current PR/commit by default. Ask for approval
   before switching into autopilot on that extra scope.
