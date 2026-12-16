@@ -667,6 +667,66 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
     }
   }, 15000);
 
+  test('refuses device swap after preflight before service.register and blocks energizing Switch.Set(true) when aborted mid-reconcile', async () => {
+    const plug = createMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-swap-abort-'));
+    let preflightInfoSeen = false;
+    const swapRequest = async args => {
+      const frame = JSON.parse(args.body);
+      if (frame.method === 'Shelly.GetDeviceInfo') {
+        if (preflightInfoSeen) {
+          plug.state.deviceId = 'shellyplugusg4-999999999999';
+        }
+        preflightInfoSeen = true;
+      }
+      return plug.request(args);
+    };
+    await plug.start();
+    try {
+      const swapRes = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: path.join(tempRoot, 'out-swap'),
+        nowMs: plug.getNowMs,
+        request: swapRequest
+      });
+      expect(swapRes.report.checks[0].status).toBe('pass');
+      expect(swapRes.report.checks[1].status).toBe('fail');
+      expect(plug.state.requests.filter(r => WRITE_METHODS.has(r.method))).toEqual([]);
+
+      // Restore original deviceId and abort immediately after Schedule.Create so Switch.Set(true) is never sent.
+      plug.state.deviceId = DEVICE_ID;
+      plug.state.requests.length = 0;
+      const controller = new AbortController();
+      const abortRequest = async args => {
+        const frame = JSON.parse(args.body);
+        const reply = await plug.request(args);
+        if (frame.method === 'Schedule.Create' && args.headers?.authorization && !controller.signal.aborted) {
+          controller.abort();
+        }
+        return reply;
+      };
+      const abortRes = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: path.join(tempRoot, 'out-abortwrite'),
+        abortSignal: controller.signal,
+        nowMs: plug.getNowMs,
+        request: abortRequest
+      });
+      expect(plug.state.requests.filter(r => r.method === 'Switch.Set' && r.params?.on === true)).toEqual([]);
+      expect(abortRes.report.disarm.status).toBe('verified-off');
+      expect(plug.state.output).toBe(false);
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
   test('fails overall verdict when all 9 checks pass but scratch credential cleanup fails', async () => {
     const plug = createMockPlug({ initialNowMs: Date.parse('2026-06-18T20:00:00Z') });
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-cleanup-fail-verdict-'));

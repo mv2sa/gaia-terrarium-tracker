@@ -414,10 +414,28 @@ async function runBenchQualification(rawOptions = {}) {
     request: transport.request,
     nowMs: options.nowMs
   });
+  const aborted = () => Boolean(options.abortSignal?.aborted);
+  function wrapOutletForAbort(outlet) {
+    const canDispatchWrite = () => ctx.state.disarming || !aborted();
+    const composeBeforeSend = beforeSend => async () => {
+      if (!canDispatchWrite()) return false;
+      return typeof beforeSend === 'function' ? await beforeSend() : true;
+    };
+    return Object.freeze({
+      ...outlet,
+      createJob: (job, beforeSend) => outlet.createJob(job, composeBeforeSend(beforeSend)),
+      updateJob: (jobId, enable, beforeSend) => outlet.updateJob(jobId, enable, composeBeforeSend(beforeSend)),
+      deleteJob: (jobId, beforeSend) => outlet.deleteJob(jobId, composeBeforeSend(beforeSend)),
+      setOutput: (on, beforeSend, opts) => outlet.setOutput(on, composeBeforeSend(beforeSend), opts)
+    });
+  }
   const client = Object.freeze({
     connect: async args => {
-      const outlet = await rawClient.connect(args);
-      if (args?.address === options.host && outlet?.deviceId &&
+      const boundArgs = args?.address === options.host && args?.deviceId === undefined && ctx.state.deviceId
+        ? { ...args, deviceId: ctx.state.deviceId }
+        : args;
+      const outlet = wrapOutletForAbort(await rawClient.connect(boundArgs));
+      if (boundArgs?.address === options.host && outlet?.deviceId &&
           (!ctx.state.deviceId || outlet.deviceId === ctx.state.deviceId)) {
         ctx.state.lastVerifiedOutlet = outlet;
       }
@@ -433,7 +451,6 @@ async function runBenchQualification(rawOptions = {}) {
     ...(options.operator || {})
   };
 
-  const aborted = () => Boolean(options.abortSignal?.aborted);
   let currentBaseline = null;
   const ctx = {
     host: options.host,
