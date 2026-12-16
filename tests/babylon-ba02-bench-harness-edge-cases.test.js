@@ -271,6 +271,7 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
         confirmIsolatedTestBulb: true,
         host: HOST,
         password: PASSWORD,
+        regionalListing: 'UL 120V 15A label inspected',
         outputDir: outDir,
         nowMs: plug.getNowMs,
         request: plug.request,
@@ -524,17 +525,18 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
     expect(lordHowe.fallRejected).toBe(true);
   });
 
-  test('leaves Check 3 incomplete when scheduled ON/OFF edge observations are not recorded', async () => {
+  test('leaves Check 3 incomplete when edge observations are absent, fails Check 3 on mismatched times, and keeps verdict incomplete without --regional-listing', async () => {
     const plug = createEdgeMockPlug();
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-noedge-'));
     await plug.start();
     try {
-      const res = await runBenchQualification({
+      const noEdgeRes = await runBenchQualification({
         apply: true,
         confirmIsolatedTestBulb: true,
         host: HOST,
         password: PASSWORD,
-        outputDir: path.join(tempRoot, 'out'),
+        regionalListing: 'UL 120V 15A label inspected',
+        outputDir: path.join(tempRoot, 'out-noedge'),
         nowMs: plug.getNowMs,
         request: plug.request,
         operator: {
@@ -542,9 +544,38 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
           autonomyCheckpoint: async () => ({ status: 'confirmed' })
         }
       });
-      const check3 = res.report.checks.find(c => c.id === 'gaia-offline-autonomy');
-      expect(check3.status).toBe('skipped');
-      expect(res.report.verdict).toBe('incomplete');
+      expect(noEdgeRes.report.checks.find(c => c.id === 'gaia-offline-autonomy').status).toBe('skipped');
+      expect(noEdgeRes.report.verdict).toBe('incomplete');
+
+      const mismatchRes = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        regionalListing: 'UL 120V 15A label inspected',
+        outputDir: path.join(tempRoot, 'out-mismatch'),
+        nowMs: plug.getNowMs,
+        request: plug.request,
+        operator: {
+          ...makeHappyOperator(plug),
+          autonomyCheckpoint: async () => ({ status: 'confirmed', observedOnTime: '00:01', observedOffTime: '00:02' })
+        }
+      });
+      expect(mismatchRes.report.checks.find(c => c.id === 'gaia-offline-autonomy').status).toBe('fail');
+      expect(mismatchRes.report.verdict).toBe('fail');
+
+      const noListingRes = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: path.join(tempRoot, 'out-nolisting'),
+        nowMs: plug.getNowMs,
+        request: plug.request,
+        operator: makeHappyOperator(plug)
+      });
+      expect(noListingRes.report.summary.passed).toBe(9);
+      expect(noListingRes.report.verdict).toBe('incomplete');
     } finally {
       await plug.stop();
       fs.rmSync(tempRoot, { recursive: true, force: true });

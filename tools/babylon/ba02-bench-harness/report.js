@@ -24,8 +24,8 @@ function ensurePrivateOutputDir(fsImpl, outputDir) {
       err.code = 'BA02_OUTPUT_DIR_UNSAFE';
       throw err;
     }
-    if ((stat.mode & 0o077) !== 0 || (typeof process.getuid === 'function' && stat.uid !== process.getuid())) {
-      const err = new Error('Existing output directory must be caller-owned with mode 0700 (no group or world permissions).');
+    if ((stat.mode & 0o777) !== 0o700 || (typeof process.getuid === 'function' && stat.uid !== process.getuid())) {
+      const err = new Error('Existing output directory must be caller-owned with exact mode 0700 (owner read/write/execute only).');
       err.code = 'BA02_OUTPUT_DIR_UNSAFE';
       throw err;
     }
@@ -36,7 +36,7 @@ function ensurePrivateOutputDir(fsImpl, outputDir) {
     fsImpl.mkdirSync(resolved, { recursive: true, mode: 0o700 });
     fsImpl.chmodSync(resolved, 0o700);
     const createdStat = fsImpl.lstatSync(resolved);
-    if (createdStat.isSymbolicLink() || !createdStat.isDirectory() || (createdStat.mode & 0o077) !== 0) {
+    if (createdStat.isSymbolicLink() || !createdStat.isDirectory() || (createdStat.mode & 0o777) !== 0o700) {
       const err = new Error('Created output directory failed 0700 safety verification.');
       err.code = 'BA02_OUTPUT_DIR_UNSAFE';
       throw err;
@@ -58,12 +58,21 @@ function assertSafeTargetFile(fsImpl, filePath) {
   }
 }
 
-function computeVerdict({ mode, checks, disarm, scratchCleanup, expectedCheckCount = 9 }) {
+function hasPhysicalListingRecord(regionalListing) {
+  if (typeof regionalListing !== 'string') return false;
+  const trimmed = regionalListing.trim();
+  return trimmed.length > 0 && trimmed.toLowerCase() !== 'not-recorded';
+}
+
+function computeVerdict({ mode, checks, disarm, scratchCleanup, regionalListing, expectedCheckCount = 9 }) {
   if (mode === 'dry-run') return 'dry-run';
   if (disarm?.status === 'failed') return 'fail';
   if (scratchCleanup?.status === 'failed') return 'fail';
   if (checks.some(check => check.status === 'fail')) return 'fail';
   if (checks.length < expectedCheckCount || checks.some(check => check.status !== 'pass')) {
+    return 'incomplete';
+  }
+  if (!hasPhysicalListingRecord(regionalListing)) {
     return 'incomplete';
   }
   return 'pass';
@@ -83,7 +92,7 @@ function buildQualificationReport({
   completedAtIso,
   redactor
 }) {
-  const verdict = computeVerdict({ mode, checks, disarm, scratchCleanup });
+  const verdict = computeVerdict({ mode, checks, disarm, scratchCleanup, regionalListing });
   const counts = {
     total: checks.length,
     passed: checks.filter(c => c.status === 'pass').length,

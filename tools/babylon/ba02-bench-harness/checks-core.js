@@ -411,24 +411,30 @@ async function runOfflineAutonomyCheck(ctx, meta) {
       );
     }
 
+    const matchedInterval = intervals.find(
+      item => item.start === observedOnTime && item.end === observedOffTime
+    );
     const outletAfter = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsAfter = (await outletAfter.listJobs()).jobs;
     const allOwnedIntact = expectedOwned.every(exp => sameJob(jobsAfter.find(j => j.id === exp.id), exp));
     const foreignIntact = foreignJobsPreserved(jobsAfter, ctx.state.foreignJobsBaseline);
-    const ok = rpcsDuringWindow === 0 && allOwnedIntact && foreignIntact;
+    const ok = rpcsDuringWindow === 0 && Boolean(matchedInterval) && allOwnedIntact && foreignIntact;
 
     return makeCheckResult(
       meta,
       ok ? 'pass' : 'fail',
       ok
-        ? `Confirmed autonomous schedule execution with Gaia silent (${rpcsDuringWindow} RPCs; expected ${firstInterval.start}->${firstInterval.end}, observed ON ${observedOnTime} / OFF ${observedOffTime}) and intact readback (${expectedOwned.length} owned jobs).`
-        : `Offline autonomy verification failed (rpcsDuringWindow=${rpcsDuringWindow}, allOwnedIntact=${allOwnedIntact}, foreignIntact=${foreignIntact}).`,
+        ? `Confirmed autonomous schedule execution with Gaia silent (${rpcsDuringWindow} RPCs; expected ${matchedInterval.start}->${matchedInterval.end}, observed ON ${observedOnTime} / OFF ${observedOffTime}) and intact readback (${expectedOwned.length} owned jobs).`
+        : !matchedInterval
+          ? `Observed autonomous switching (ON ${observedOnTime} / OFF ${observedOffTime}) did not match any installed schedule interval (${intervals.map(i => `${i.start}->${i.end}`).join(', ')}).`
+          : `Offline autonomy verification failed (rpcsDuringWindow=${rpcsDuringWindow}, allOwnedIntact=${allOwnedIntact}, foreignIntact=${foreignIntact}).`,
       startedMs,
       ctx.nowMs,
       {
         expectedIntervals: intervals,
         observedOnTime,
         observedOffTime,
+        matchedInterval: matchedInterval || null,
         rpcsDuringWindow,
         ownedJobsVerified: expectedOwned.length,
         allOwnedIntact,

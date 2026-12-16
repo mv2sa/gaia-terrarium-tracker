@@ -699,10 +699,13 @@ describe('BA-02 output directory hardening and redaction leak guard', () => {
     const realDir = path.join(tempRoot, 'real');
     const linkDir = path.join(tempRoot, 'link');
     const wideDir = path.join(tempRoot, 'wide');
+    const roDir = path.join(tempRoot, 'readonly');
     fs.mkdirSync(realDir, { mode: 0o700 });
     fs.symlinkSync(realDir, linkDir);
     fs.mkdirSync(wideDir, { mode: 0o755 });
     fs.chmodSync(wideDir, 0o755);
+    fs.mkdirSync(roDir, { mode: 0o700 });
+    fs.chmodSync(roDir, 0o500);
     const requestSpy = jest.fn();
 
     try {
@@ -724,6 +727,15 @@ describe('BA-02 output directory hardening and redaction leak guard', () => {
         request: requestSpy
       })).rejects.toMatchObject({ code: 'BA02_OUTPUT_DIR_UNSAFE' });
 
+      await expect(runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: roDir,
+        request: requestSpy
+      })).rejects.toMatchObject({ code: 'BA02_OUTPUT_DIR_UNSAFE' });
+
       const decoyTarget = path.join(tempRoot, 'decoy.txt');
       fs.writeFileSync(decoyTarget, 'keep');
       fs.symlinkSync(decoyTarget, path.join(realDir, 'ba02-qualification-report.json'));
@@ -734,6 +746,7 @@ describe('BA-02 output directory hardening and redaction leak guard', () => {
 
       expect(requestSpy).not.toHaveBeenCalled();
     } finally {
+      try { fs.chmodSync(roDir, 0o700); } catch (_) { /* ignore */ }
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
