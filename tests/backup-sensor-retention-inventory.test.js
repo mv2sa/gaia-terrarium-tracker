@@ -140,6 +140,48 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(afterHashes).toEqual(beforeHashes);
   }, 15000);
 
+  test('copies active uncheckpointed WAL + SHM sidecars from an open writer with zero byte mutation on all three files', async () => {
+    const fixture = track(createSensorRetentionFixture({ walMode: true }));
+    // Hold a live WAL writer open with auto-checkpointing disabled so uncheckpointed data stays in -wal
+    const writer = new Database(fixture.dbPath);
+    try {
+      writer.pragma('journal_mode = WAL');
+      writer.pragma('wal_autocheckpoint = 0');
+      insertReadingEvent(writer, {
+        producerId: 'prod-north-1', generationId: 'gen-north-1', sequence: 11,
+        terrariumId: 'paludarium-north', label: 'canopy-temp',
+        configRevId: 'cfg-north-1', calRevId: 'cal-north-new',
+        observedAtUtc: '2025-12-31T23:00:00.000Z', rawValue: 25.2, calibratedValue: 25.3
+      });
+      const walPath = `${fixture.dbPath}-wal`;
+      const shmPath = `${fixture.dbPath}-shm`;
+      fs.chmodSync(walPath, 0o600);
+      fs.chmodSync(shmPath, 0o600);
+      expect(fs.existsSync(walPath)).toBe(true);
+      expect(fs.existsSync(shmPath)).toBe(true);
+      expect(fs.statSync(walPath).size).toBeGreaterThan(0);
+
+      const beforeHashes = snapshotDirectoryHashes(fixture.authorityDir);
+      expect(Object.keys(beforeHashes)).toEqual(
+        expect.arrayContaining(['sensor-authority.db', 'sensor-authority.db-wal', 'sensor-authority.db-shm'])
+      );
+
+      const authority = await inspectSensorAuthorityInventoryReadOnlyAsync({
+        dbPath: fixture.dbPath,
+        Database,
+        registeredTerrariumIds: fixture.registry.terrariums.map(t => t.id)
+      });
+      expect(authority.status).toBe('ok');
+      const north = authority.series.find(s => s.terrarium_id === 'paludarium-north');
+      expect(north.generations[0].events.map(e => e.sequence)).toContain(11);
+
+      // All three live files (.db, -wal, -shm) must remain byte-for-byte identical
+      expect(snapshotDirectoryHashes(fixture.authorityDir)).toEqual(beforeHashes);
+    } finally {
+      writer.close();
+    }
+  });
+
   test('fails closed when backup archive is tampered, corrupt, encrypted, missing sensor_authority, or lineage-mismatched', async () => {
     const fixture = track(createSensorRetentionFixture());
     const exported = await exportVerifiedProofArchive(fixture, { destinationId: 'dest-a', scheduled: false });
@@ -696,17 +738,20 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(() => openPrivateDirRoot({ root: 'relative', fs, path, uid: process.getuid() })).toThrow();
     expect(() => openPrivateDirRoot({ root: '/tmp/../tmp', fs, path, uid: process.getuid() })).toThrow();
 
-    // parseTableChunkRows rejects non-LF, non-canonical JSON, bad order
-    expect(() => parseTableChunkRows('sensor_producers', Buffer.from('no-newline'), null))
-      .toThrow(expect.objectContaining({ proofReason: 'dla_chunk_tampered' }));
-    expect(() => parseTableChunkRows('sensor_producers', Buffer.from(' [1]\n'), null))
-      .toThrow(expect.objectContaining({ proofReason: 'dla_chunk_tampered' }));
+    // parseTableChunkRows rejects non-LF, non-canonical JSON, bad order, and yields cooperatively per row
+    await expect(parseTableChunkRows('sensor_producers', Buffer.from('no-newline'), null))
+      .rejects.toMatchObject({ proofReason: 'dla_chunk_tampered' });
+    await expect(parseTableChunkRows('sensor_producers', Buffer.from(' [1]\n'), null))
+      .rejects.toMatchObject({ proofReason: 'dla_chunk_tampered' });
     const r1 = JSON.stringify([['T', Buffer.from('p2').toString('base64')], ['T', Buffer.from('n1').toString('base64')], ['T', Buffer.from('t1').toString('base64')], ['T', Buffer.from('temp').toString('base64')], ['I', '1']]);
     const r2 = JSON.stringify([['T', Buffer.from('p1').toString('base64')], ['T', Buffer.from('n1').toString('base64')], ['T', Buffer.from('t1').toString('base64')], ['T', Buffer.from('temp').toString('base64')], ['I', '1']]);
-    expect(() => parseTableChunkRows('sensor_producers', Buffer.from(`${r1}\n${r2}\n`), null))
-      .toThrow(expect.objectContaining({ proofReason: 'dla_chunk_tampered' }));
+    await expect(parseTableChunkRows('sensor_producers', Buffer.from(`${r1}\n${r2}\n`), null))
+      .rejects.toMatchObject({ proofReason: 'dla_chunk_tampered' });
+    let parseSteps = 0;
+    await parseTableChunkRows('sensor_producers', Buffer.from(`${r2}\n${r1}\n`), null, { step: async () => { parseSteps++; } });
+    expect(parseSteps).toBe(2);
 
-    // buildLineagesFromVerifiedTables rejects bad membership, companion mismatch, bad calibration hash, bad event hash, orphan gap, and enforces deadline/yields
+    // buildLineagesFromVerifiedTables rejects bad membership, missing/mismatched companion memberships, bad calibration/event hashes, orphan gaps, and enforces deadline/yields
     const calJson = '{"temp_offset_c":0,"humidity_offset_pct":0}';
     const calHash = crypto.createHash('sha256').update(calJson).digest('hex');
     const baseExtracted = () => {
@@ -719,7 +764,9 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
       };
       return {
         sensor_logical_series: [{ series_id: 's1', terrarium_id: 't1', recorded_label: 'temp', status: 'active' }],
-        sensor_logical_memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp' }],
+        sensor_logical_memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp', reason: 'v9_seed', linked_at_ms: 100n }],
+        sensor_assignment_entries: [],
+        sensor_assignment_operations: [],
         sensor_calibration_revisions: [{ revision_id: 'cal1', terrarium_id: 't1', label: 'temp', payload_json: calJson, payload_hash: calHash }],
         sensor_generations: [{ producer_id: 'p1', generation_id: 'g1', terrarium_id: 't1', label: 'temp', fence: 1n, purpose: 'capture', state: 'active' }],
         sensor_gap_markers: [],
@@ -732,11 +779,20 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
         }]
       };
     };
-    const comp = { memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp' }] };
+    const comp = { memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp', reason: 'v9_seed', linked_at_ms: 100 }] };
     let lineageSteps = 0;
     const yieldCtrl = { step: async () => { lineageSteps++; } };
     expect(await buildLineagesFromVerifiedTables(baseExtracted(), comp, null, yieldCtrl)).toHaveLength(1);
     expect(lineageSteps).toBeGreaterThanOrEqual(6);
+
+    // Companion omitting an exported v9_seed membership must fail closed (unrestorable archive parity)
+    await expect(buildLineagesFromVerifiedTables(baseExtracted(), { memberships: [] }))
+      .rejects.toMatchObject({ proofReason: 'dla_companion_invalid' });
+
+    // Companion with mismatched retained field (linked_at_ms / reason) must fail closed
+    await expect(buildLineagesFromVerifiedTables(baseExtracted(), {
+      memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp', reason: 'v9_seed', linked_at_ms: 999 }]
+    })).rejects.toMatchObject({ proofReason: 'dla_companion_invalid' });
 
     const expiredBudget = { entries: 0, maxEntries: 10, archives: 0, maxArchives: 10, bytes: 0, maxBytes: 10, rows: 0, maxRows: 10, deadlineMs: 0, nowFn: () => 1 };
     await expect(buildLineagesFromVerifiedTables(baseExtracted(), comp, expiredBudget, null))
@@ -747,7 +803,7 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     await expect(buildLineagesFromVerifiedTables(badMem, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
 
     await expect(buildLineagesFromVerifiedTables(baseExtracted(), {
-      memberships: [{ series_id: 'wrong', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp' }]
+      memberships: [{ series_id: 'wrong', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp', reason: 'v9_seed', linked_at_ms: 100 }]
     })).rejects.toMatchObject({ proofReason: 'dla_companion_invalid' });
 
     const badCal = baseExtracted();

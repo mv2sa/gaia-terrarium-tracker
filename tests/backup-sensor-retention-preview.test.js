@@ -469,6 +469,23 @@ describe('proof-bound sensor retention evaluation', () => {
       sequence_start: 1, sequence_end: 5, row_count: 3, gap_marker_count: 1
     });
 
+    // Missing sequence 1 (unacknowledged tail starting at seq 2) fails closed as unresolved_gap_window
+    const missingSeq1 = makeSeries({
+      events: [
+        makeEvent(2, '2025-01-01T00:00:00.000Z', { calibration_revision_id: 'cal-old' }),
+        makeEvent(3, '2026-01-09T12:00:00.000Z', { calibration_revision_id: 'cal-new' })
+      ]
+    });
+    const seq1Res = evaluateSensorRetentionPreview({
+      request: { policy: { older_than_iso: CUTOFF } },
+      authority: { status: 'ok', schema_version: 10, series: [missingSeq1] },
+      proofs: [makeProofFromSeries([missingSeq1])],
+      nowMs: NOW_MS
+    });
+    expect(seq1Res.status).toBe('fail_closed');
+    expect(seq1Res.series[0].fail_closed_reason).toBe('unresolved_gap_window');
+    expect(seq1Res.totals.candidate_events).toBe(0);
+
     // Unrecorded sequence hole (seq 1 -> seq 3 without gap_marker) fails closed
     const withHole = makeSeries({
       events: [
