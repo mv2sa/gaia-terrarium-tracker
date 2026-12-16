@@ -191,6 +191,21 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     }
   });
 
+  test('rejects live authority snapshot when a rollback journal file is present without mutating live files', async () => {
+    const fixture = track(createSensorRetentionFixture({ walMode: false }));
+    const journalPath = `${fixture.dbPath}-journal`;
+    fs.writeFileSync(journalPath, Buffer.from('rollback-journal-sentinel'), { mode: 0o600 });
+    const beforeHashes = snapshotDirectoryHashes(fixture.authorityDir);
+
+    const authority = await inspectSensorAuthorityInventoryReadOnlyAsync({
+      dbPath: fixture.dbPath,
+      Database,
+      registeredTerrariumIds: fixture.registry.terrariums.map(t => t.id)
+    });
+    expect(authority.fail_closed_reason).toBe('authority_db_changed');
+    expect(snapshotDirectoryHashes(fixture.authorityDir)).toEqual(beforeHashes);
+  });
+
   test('fails closed when backup archive is tampered, corrupt, encrypted, missing sensor_authority, or lineage-mismatched', async () => {
     const fixture = track(createSensorRetentionFixture());
     const exported = await exportVerifiedProofArchive(fixture, { destinationId: 'dest-a', scheduled: false });
@@ -464,7 +479,7 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
 
   test('enforces scan row/archive/deadline budgets and yields cleanly during async inspection', async () => {
     const fixture = track(createSensorRetentionFixture());
-    await exportVerifiedProofArchive(fixture, { destinationId: 'dest-a' });
+    const exported = await exportVerifiedProofArchive(fixture, { destinationId: 'dest-a' });
 
     // Row budget overflow on DB scan
     const rowOverflow = await inspectSensorAuthorityInventoryReadOnlyAsync({
@@ -511,6 +526,21 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
       maxArchives: 0
     });
     expect(proofArchiveOverflow.destination.fail_closed_reason).toBe('inventory_budget_exceeded');
+
+    // Proof byte budget must reject BEFORE allocating the archive buffer
+    const archiveSize = fs.statSync(exported.archivePath).size;
+    const allocSpy = jest.spyOn(Buffer, 'alloc');
+    try {
+      const proofByteOverflow = await inspectSensorBackupProofDestinationAsync({
+        destination: { id: 'dest-a', label: 'NAS', root: fixture.destDir },
+        allowReadOnlyRoot: true,
+        maxBytes: Math.max(1, archiveSize - 1)
+      });
+      expect(proofByteOverflow.destination.fail_closed_reason).toBe('inventory_budget_exceeded');
+      expect(allocSpy.mock.calls.some(([sz]) => sz === archiveSize)).toBe(false);
+    } finally {
+      allocSpy.mockRestore();
+    }
 
     let proofYields = 0;
     const yieldedProof = await inspectSensorBackupProofDestinationAsync({
