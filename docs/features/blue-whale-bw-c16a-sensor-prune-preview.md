@@ -42,7 +42,10 @@ Authority (`sensor_authority`) evidence:
   timestamp bounds, per-event `payload_hash` and revision IDs, gap marker fields, and calibration
   revision `payload_hash`.
 - Missing, unreadable, tampered, unverified, or lineage-mismatched proofs fail closed with
-  `fail_closed_unproven`, `proof_unverified`, or `proof_lineage_mismatch` and emit zero candidates.
+  `fail_closed_unproven`, `proof_unverified`, or `proof_lineage_mismatch` and emit zero candidates
+  for the affected series (retracting any partial prefix candidates in that series while keeping
+  unaffected series intact). Live `sensor_events` canonical `payload_hash` values are recomputed
+  before accepting backup coverage, failing closed on any live content mismatch.
 
 ## Mandatory protection fences
 

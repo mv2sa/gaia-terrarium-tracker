@@ -291,8 +291,18 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(stageAuth.series.find(s => s.terrarium_id === 'paludarium-north').unresolved_transition).toBe(true);
 
     // 5. inspectMigrationState handles multiple operations safely
-    const fakeDb = { prepare: () => ({ all: () => [{ operation_id: 'a' }, { operation_id: 'b' }] }) };
+    const fakeDb = { prepare: () => ({ iterate: () => [{ operation_id: 'a' }, { operation_id: 'b' }][Symbol.iterator]() }) };
     expect(inspectMigrationState(fakeDb)).toBe('incomplete');
+
+    // 6. Live DB event whose canonical contents no longer match its stored payload_hash fails closed
+    const tamperedLiveFix = track(createSensorRetentionFixture({
+      customizeDb: db => {
+        db.prepare('UPDATE sensor_events SET calibrated_value = calibrated_value + 5.0 WHERE producer_id=? AND sequence=1')
+          .run('prod-north-1');
+      }
+    }));
+    const tamperedLiveAuth = inspectSensorAuthorityInventoryReadOnly({ dbPath: tamperedLiveFix.dbPath, Database });
+    expect(tamperedLiveAuth.fail_closed_reason).toBe('authority_schema_invalid');
   });
 
   test('enforces scan row/archive/deadline budgets and yields cleanly during async inspection', async () => {
@@ -504,12 +514,12 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     const wm = [{ producer_id: 'p1', generation_id: 'g1', final_sequence: 10 }];
     const mockMigDb = ({ cps = fullCps, actWm = wm, epWm = wm, gateWm = wm } = {}) => ({
       prepare: sql => ({
-        all: () => {
-          if (sql.includes('DISTINCT operation_id')) return [{ operation_id: 'op1' }];
-          if (sql.includes('FROM sensor_migration_checkpoints')) return cps;
-          if (sql.includes('sensor_activation_old_watermarks')) return actWm;
-          if (sql.includes("phase='epoch-transitioned'")) return epWm;
-          return gateWm;
+        iterate: () => {
+          if (sql.includes('DISTINCT operation_id')) return [{ operation_id: 'op1' }][Symbol.iterator]();
+          if (sql.includes('FROM sensor_migration_checkpoints')) return cps[Symbol.iterator]();
+          if (sql.includes('sensor_activation_old_watermarks')) return actWm[Symbol.iterator]();
+          if (sql.includes("phase='epoch-transitioned'")) return epWm[Symbol.iterator]();
+          return gateWm[Symbol.iterator]();
         }
       })
     });
@@ -518,17 +528,17 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(inspectMigrationState(mockMigDb({ cps: [...fullCps.slice(0, 4), makeCp('gate3c-verified', 'import-complete', 'gate3c_verification', { snapshot_sha256: 'b'.repeat(64) })] }))).toBe('incomplete');
     expect(inspectMigrationState(mockMigDb({ gateWm: [] }))).toBe('incomplete');
 
-    // 5. Direct unit proof of inspectTransitionFences & inspectWatermarkGaps
+    // 5. Direct unit proof of inspectTransitionFences & inspectWatermarkGaps (including recovered retired gen)
     const mockTransDb = {
       prepare: sql => ({
-        all: () => {
-          if (sql.includes('sensor_assignment_operations')) return [{ operation_id: 'op-u', node_id: 'node-u' }];
-          if (sql.includes('sensor_assignment_entries')) return [{ terrarium: 't1', label: 'temp' }];
-          if (sql.includes('sensor_assignment_request_probes')) return [{ terrarium: 't2', label: 'hum' }];
-          if (sql.includes('sensor_assignment_request_resets')) return [{ terrarium: 't3', label: 'co2' }];
-          if (sql.includes('sensor_assignment_scope_reservations')) return [{ terrarium: 't4', label: 'lux' }];
-          if (sql.includes('sensor_generations')) return [{ terrarium_id: 't5', label: 'soil' }];
-          return [{ terrarium_id: 't6', recorded_label: 'water' }];
+        iterate: () => {
+          if (sql.includes('sensor_assignment_operations')) return [{ operation_id: 'op-u', node_id: 'node-u' }][Symbol.iterator]();
+          if (sql.includes('sensor_assignment_entries')) return [{ terrarium: 't1', label: 'temp' }][Symbol.iterator]();
+          if (sql.includes('sensor_assignment_request_probes')) return [{ terrarium: 't2', label: 'hum' }][Symbol.iterator]();
+          if (sql.includes('sensor_assignment_request_resets')) return [{ terrarium: 't3', label: 'co2' }][Symbol.iterator]();
+          if (sql.includes('sensor_assignment_scope_reservations')) return [{ terrarium: 't4', label: 'lux' }][Symbol.iterator]();
+          if (sql.includes('sensor_generations')) return [{ terrarium_id: 't5', label: 'soil' }][Symbol.iterator]();
+          return [{ terrarium_id: 't6', recorded_label: 'water' }][Symbol.iterator]();
         }
       })
     };
@@ -538,17 +548,21 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
 
     const mockWmDb = {
       prepare: sql => ({
-        get: () => ({ val: 5 }),
-        all: () => {
+        get: (producerId) => ({ val: producerId === 'p-recovered' ? 10 : 5 }),
+        iterate: () => {
           if (sql.includes('sensor_assignment_closing_watermarks')) {
-            return [{ producer_id: 'p1', generation_id: 'g1', server_max_sequence: 5, final_sequence: 10 }];
+            return [
+              { producer_id: 'p1', generation_id: 'g1', server_max_sequence: 5, final_sequence: 10 },
+              { producer_id: 'p-recovered', generation_id: 'g-rec', server_max_sequence: 5, final_sequence: 10 }
+            ][Symbol.iterator]();
           }
-          return [{ producer_id: 'p2', generation_id: 'g2', final_sequence: 8 }];
+          return [{ producer_id: 'p2', generation_id: 'g2', final_sequence: 8 }][Symbol.iterator]();
         }
       })
     };
     const gapped = inspectWatermarkGaps(mockWmDb);
     expect(gapped.has('p1\0g1')).toBe(true);
+    expect(gapped.has('p-recovered\0g-rec')).toBe(false);
     expect(gapped.has('p2\0g2')).toBe(true);
 
     // 6. Tampered DLA inner manifest, companion, and chunk NDJSON inside a re-packed ZIP archive
@@ -677,7 +691,7 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(closeFail.verifiedProofs).toEqual([]);
   }, 15000);
 
-  test('covers parseTableChunkRows, buildLineagesFromVerifiedTables, and openPrivateDirRoot negative defenses', () => {
+  test('covers parseTableChunkRows, buildLineagesFromVerifiedTables, and openPrivateDirRoot negative defenses', async () => {
     // openPrivateDirRoot rejects relative / non-canonical / unsafe root
     expect(() => openPrivateDirRoot({ root: 'relative', fs, path, uid: process.getuid() })).toThrow();
     expect(() => openPrivateDirRoot({ root: '/tmp/../tmp', fs, path, uid: process.getuid() })).toThrow();
@@ -692,7 +706,7 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     expect(() => parseTableChunkRows('sensor_producers', Buffer.from(`${r1}\n${r2}\n`), null))
       .toThrow(expect.objectContaining({ proofReason: 'dla_chunk_tampered' }));
 
-    // buildLineagesFromVerifiedTables rejects bad membership, companion mismatch, bad calibration hash, bad event hash, and orphan gap
+    // buildLineagesFromVerifiedTables rejects bad membership, companion mismatch, bad calibration hash, bad event hash, orphan gap, and enforces deadline/yields
     const calJson = '{"temp_offset_c":0,"humidity_offset_pct":0}';
     const calHash = crypto.createHash('sha256').update(calJson).digest('hex');
     const baseExtracted = () => {
@@ -719,42 +733,49 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
       };
     };
     const comp = { memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp' }] };
-    expect(buildLineagesFromVerifiedTables(baseExtracted(), comp)).toHaveLength(1);
+    let lineageSteps = 0;
+    const yieldCtrl = { step: async () => { lineageSteps++; } };
+    expect(await buildLineagesFromVerifiedTables(baseExtracted(), comp, null, yieldCtrl)).toHaveLength(1);
+    expect(lineageSteps).toBeGreaterThanOrEqual(6);
+
+    const expiredBudget = { entries: 0, maxEntries: 10, archives: 0, maxArchives: 10, bytes: 0, maxBytes: 10, rows: 0, maxRows: 10, deadlineMs: 0, nowFn: () => 1 };
+    await expect(buildLineagesFromVerifiedTables(baseExtracted(), comp, expiredBudget, null))
+      .rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
 
     const badMem = baseExtracted();
     badMem.sensor_logical_memberships[0].recorded_label = 'other';
-    expect(() => buildLineagesFromVerifiedTables(badMem, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_lineage_invalid' }));
+    await expect(buildLineagesFromVerifiedTables(badMem, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
 
-    expect(() => buildLineagesFromVerifiedTables(baseExtracted(), {
+    await expect(buildLineagesFromVerifiedTables(baseExtracted(), {
       memberships: [{ series_id: 'wrong', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp' }]
-    })).toThrow(expect.objectContaining({ proofReason: 'dla_companion_invalid' }));
+    })).rejects.toMatchObject({ proofReason: 'dla_companion_invalid' });
 
     const badCal = baseExtracted();
     badCal.sensor_calibration_revisions[0].payload_hash = '0'.repeat(64);
-    expect(() => buildLineagesFromVerifiedTables(badCal, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_content_hash_mismatch' }));
+    await expect(buildLineagesFromVerifiedTables(badCal, comp)).rejects.toMatchObject({ proofReason: 'dla_content_hash_mismatch' });
 
     const badGen = baseExtracted();
     badGen.sensor_generations[0].label = 'wrong';
-    expect(() => buildLineagesFromVerifiedTables(badGen, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_lineage_invalid' }));
+    await expect(buildLineagesFromVerifiedTables(badGen, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
 
     const missingCal = baseExtracted();
     missingCal.sensor_events[0].calibration_revision_id = 'missing';
-    expect(() => buildLineagesFromVerifiedTables(missingCal, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_lineage_invalid' }));
+    await expect(buildLineagesFromVerifiedTables(missingCal, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
 
     const badEvHash = baseExtracted();
     badEvHash.sensor_events[0].payload_hash = '0'.repeat(64);
-    expect(() => buildLineagesFromVerifiedTables(badEvHash, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_content_hash_mismatch' }));
+    await expect(buildLineagesFromVerifiedTables(badEvHash, comp)).rejects.toMatchObject({ proofReason: 'dla_content_hash_mismatch' });
 
     const orphanGap = baseExtracted();
     orphanGap.sensor_gap_markers.push({ producer_id: 'p1', generation_id: 'g1', sequence: 9n, range_end: 10n, reason: 'orphan' });
-    expect(() => buildLineagesFromVerifiedTables(orphanGap, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_gap_marker_mismatch' }));
+    await expect(buildLineagesFromVerifiedTables(orphanGap, comp)).rejects.toMatchObject({ proofReason: 'dla_gap_marker_mismatch' });
 
     const unmatchedGapEv = baseExtracted();
     unmatchedGapEv.sensor_events[0].event_type = 'gap_marker';
-    expect(() => buildLineagesFromVerifiedTables(unmatchedGapEv, comp)).toThrow(expect.objectContaining({ proofReason: 'dla_gap_marker_mismatch' }));
+    await expect(buildLineagesFromVerifiedTables(unmatchedGapEv, comp)).rejects.toMatchObject({ proofReason: 'dla_gap_marker_mismatch' });
 
     const noMembership = baseExtracted();
     noMembership.sensor_logical_memberships = [];
-    expect(() => buildLineagesFromVerifiedTables(noMembership, { memberships: [] })).toThrow(expect.objectContaining({ proofReason: 'dla_lineage_invalid' }));
+    await expect(buildLineagesFromVerifiedTables(noMembership, { memberships: [] })).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
   });
 });

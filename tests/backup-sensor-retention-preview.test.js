@@ -354,6 +354,50 @@ describe('proof-bound sensor retention evaluation', () => {
     // Sequence 2 is also fenced by contiguous_prefix_fence because sequence 1 was unproven!
     expect(hashFail.series[0].protection_reasons).toContain('contiguous_prefix_fence');
 
+    // Partial proof covering seq 1 but NOT seq 2 must retract seq 1 so a fail_closed series emits ZERO candidates,
+    // retains seq 1's calibration revision, and does not disturb an unaffected sibling series.
+    const partialSeries = makeSeries({
+      events: [
+        makeEvent(1, '2025-01-01T00:00:00.000Z', { calibration_revision_id: 'cal-old' }),
+        makeEvent(2, '2025-02-01T00:00:00.000Z', { calibration_revision_id: 'cal-old' }),
+        makeEvent(3, '2026-01-09T12:00:00.000Z', { calibration_revision_id: 'cal-new' })
+      ]
+    });
+    const healthySibling = makeSeries({
+      terrarium_id: 'vivarium-west',
+      label: 'floor-humidity',
+      series_id: 'series-west-hum',
+      events: [
+        makeEvent(1, '2025-01-01T00:00:00.000Z', { calibration_revision_id: 'cal-old' }),
+        makeEvent(2, '2026-01-09T12:00:00.000Z', { calibration_revision_id: 'cal-new' })
+      ]
+    });
+    const partialProof = makeProofFromSeries([partialSeries, healthySibling]);
+    partialProof.lineages[0].events_by_sequence.delete('2');
+    const partialRetracted = evaluateSensorRetentionPreview({
+      request: { policy: { older_than_iso: CUTOFF } },
+      authority: { status: 'ok', schema_version: 10, series: [partialSeries, healthySibling] },
+      proofs: [partialProof],
+      nowMs: NOW_MS
+    });
+    expect(partialRetracted.status).toBe('partial_fail_closed');
+    const failedNorth = partialRetracted.series.find(x => x.terrarium_id === 'paludarium-north');
+    expect(failedNorth).toMatchObject({
+      status: 'fail_closed',
+      fail_closed_reason: 'fail_closed_unproven',
+      candidates: [],
+      candidate_events_count: 0,
+      protected_events_count: 3
+    });
+    expect(failedNorth.calibration_revisions).toEqual({
+      protected_ids: ['cal-new', 'cal-old'],
+      unreferenced_after_prune_ids: [],
+      prune_eligible: false
+    });
+    const healthyWest = partialRetracted.series.find(x => x.terrarium_id === 'vivarium-west');
+    expect(healthyWest).toMatchObject({ status: 'ok', candidate_events_count: 1 });
+    expect(partialRetracted.totals.candidate_events).toBe(1);
+
     // Calibration hash mismatch in proof fails closed
     const badCalProof = makeProofFromSeries([s]);
     badCalProof.lineages[0].calibration_revisions['cal-old'] = H5;

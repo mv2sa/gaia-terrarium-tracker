@@ -195,6 +195,12 @@ describe('backup sensor retention service', () => {
     expect((await createBackupSensorRetentionService(baseDeps({
       inspectScheduleAndDeliveryAnchorsFn: () => ({ scheduleActiveRunUnresolved: true })
     })).previewDirect(BODY)).fail_closed_reason).toBe('active_scheduled_run_in_progress');
+    expect((await createBackupSensorRetentionService(baseDeps({
+      inspectScheduleAndDeliveryAnchorsFn: () => ({ deliveryAnchors: ['attempt-1'], scheduleActiveRunUnresolved: false })
+    })).previewDirect(BODY)).fail_closed_reason).toBe('active_delivery_in_progress');
+    expect((await createBackupSensorRetentionService(baseDeps({
+      inspectScheduleAndDeliveryAnchorsFn: () => ({ scheduleAppAnchors: ['cycle-1'], scheduleActiveRunUnresolved: false })
+    })).previewDirect(BODY)).fail_closed_reason).toBe('active_scheduled_run_in_progress');
   });
 });
 
