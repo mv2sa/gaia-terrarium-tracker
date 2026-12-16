@@ -12,8 +12,9 @@ file and do not duplicate them here.
 - Before named-project work, read [`docs/projects/README.md`](../docs/projects/README.md) and the
   linked canonical tracker.
 - Use [`docs/README.md`](../docs/README.md) to load only the documentation relevant to the task.
-- Use the backend, frontend/design, Python, and project-document instructions when working on
-  their matching paths.
+- Use the backend, frontend/design, Python, tools/CLI, backup-integrity, and project-document
+  instructions under `.github/instructions/` (plus `.github/skills/code-review/SKILL.md` on PR
+  reviews) when working on their matching paths.
 
 ## Harness workflow
 

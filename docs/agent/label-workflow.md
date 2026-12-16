@@ -67,7 +67,7 @@ _To accept this approach, apply `human:tradeoff-approved` (clears `human:tradeof
 - **Trust-boundary escalation:** Hosted `/review` (`pr-review.yml`) refuses to self-approve PRs
   modifying `.github/workflows/`, `AGENTS.md` (including nested scoped guides), `CLAUDE.md`,
   `CONTRIBUTING.md`, `.github/copilot-instructions.md`, `.github/instructions/`,
-  `docs/agent/review-planning-guide.md`, `docs/agent/label-workflow.md`,
+  `.github/skills/`, `docs/agent/review-planning-guide.md`, `docs/agent/label-workflow.md`,
   `scripts/check-local-ci-parity.js`, `scripts/local-ci/public-pr-workflow-guard.js`, or
   `.github/local-merge-policy.json`, and automatically flags `human:tradeoff-review` for direct
   owner review.

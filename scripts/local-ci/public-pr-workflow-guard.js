@@ -12,7 +12,7 @@ const PR_REVIEW_WORKFLOW_NAME = 'pr-review.yml';
 const ALLOWED_AI_SECRETS = new Set(['OPENCODE_API_KEY', 'AZURE_API_KEY', 'AZURE_RESOURCE_NAME', 'OPENAI_API_KEY']);
 const ALLOWED_TRIAGE_VARS = new Set(['ISSUE_TRIAGE_MODELS']);
 const ALLOWED_REVIEW_VARS = new Set(['PR_REVIEW_MODELS', 'ISSUE_TRIAGE_MODELS']);
-const GAIA_SENSITIVE_PATH_REGEX = '(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^(CONTRIBUTING\\.md$|\\.github/workflows/|\\.github/PULL_REQUEST_TEMPLATE\\.md$|\\.github/copilot-instructions\\.md$|\\.github/instructions/|\\.github/local-merge-policy\\.json$|\\.opencode/agent/|docs/agent/review-planning-guide\\.md$|docs/agent/label-workflow\\.md$|scripts/check-local-ci-parity\\.js$|scripts/local-ci/public-pr-workflow-guard\\.js$)';
+const GAIA_SENSITIVE_PATH_REGEX = '(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^(CONTRIBUTING\\.md$|\\.github/workflows/|\\.github/PULL_REQUEST_TEMPLATE\\.md$|\\.github/copilot-instructions\\.md$|\\.github/instructions/|\\.github/skills/|\\.github/local-merge-policy\\.json$|\\.opencode/agent/|docs/agent/review-planning-guide\\.md$|docs/agent/label-workflow\\.md$|scripts/check-local-ci-parity\\.js$|scripts/local-ci/public-pr-workflow-guard\\.js$)';
 
 const PUBLIC_PR_SCHEMA = {
   name: 'Public PR Feedback',
@@ -171,6 +171,7 @@ module.exports = {
   ISSUE_TRIAGE_WORKFLOW_NAME,
   PR_REVIEW_WORKFLOW_NAME,
   PUBLIC_PR_SCHEMA,
+  GAIA_SENSITIVE_PATH_REGEX,
   checkPublicPrWorkflowStructure,
   checkPrIntakeWorkflowStructure,
   checkIssueTriageWorkflowStructure,
