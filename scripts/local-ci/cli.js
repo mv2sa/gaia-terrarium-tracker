@@ -26,6 +26,7 @@ const COMMANDS_BY_ID = new Map(ALL_STAGE_COMMANDS.map(command => [command.id, co
 function helpText() {
   return [
     'Local validation (authoritative): npm run ci:all [-- --force --scratch-parent /private/disk]',
+    'Publish verified gaia/full-ci after push: node scripts/local-ci.js publish-status --pr <number>',
     `Diagnostic stage: npm run ci:<stage> (${STAGE_ORDER.join(', ')})`,
     'Focused Jest diagnostic: npm test -- tests/<file>.test.js',
     'Bounded flake diagnostic: node scripts/detect-flaky-tests.js --runs=3 --seed=42 <test-files>',
@@ -486,6 +487,9 @@ function main({
     logger.log(helpText());
     exit(0);
     return;
+  }
+  if (argv[0] === 'publish-status') {
+    return require('./publish-ci-status').publishCommand({ argv, cwd, logger, exit });
   }
   const reportFailure = createFailureReporter({
     logger,

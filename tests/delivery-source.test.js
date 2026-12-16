@@ -861,7 +861,16 @@ describe('release-reservation-v2 source operation fencing', () => {
     merge: mutationCount(f.remote) }).toEqual({
       push: kind === 'push' ? 1 : 0, pr: kind === 'pr' ? 1 : 0, merge: kind === 'merge' ? 1 : 0
     });
-    expect(receiptRead).not.toHaveBeenCalled();
+    expect(receiptRead).toHaveBeenCalledTimes(kind === 'push' ? 1 : 0);
+  });
+
+  test('a typed push without native acceptance stops before intent and transport', async () => {
+    const { f, receiptRead } = prepareV2();
+    receiptRead.mockReturnValue(null);
+    expect(await runOperation(f, 'push')).toMatchObject({ ok: false });
+    expect(receiptRead).toHaveBeenCalled();
+    expect(f.deps.preparePrivateHookImpl).not.toHaveBeenCalled();
+    expect(f.state.pushEffects).toBeUndefined();
   });
 
   test.each(['push', 'pr', 'merge'])('%s observer refusal is durably rejected before intent and mutation', async kind => {

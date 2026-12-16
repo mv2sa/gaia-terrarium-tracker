@@ -93,9 +93,11 @@ after the originating context disappears.
 
 Administrative evidence has its own class, evidence/run IDs, anchor/predecessor, exact head/tree/base,
 candidate/component identities, check-policy tokens, outcomes, times/expiry and boot. It is not a
-full-gate receipt and does not claim that all 43 application commands ran on the administrative tree.
+full-gate receipt and does not claim the application suite ran on the administrative tree.
 
-Full acceptance remains the default for ordinary source commands and plain Git pre-push. Explicit
+V1 selections cannot authorize pushes: their original receipt cannot also cover the new candidate.
+Preserve that checkout and use ordinary full-gated delivery elsewhere or eligible V2 delivery.
+V2 pushes require independent current-candidate full acceptance alongside typed evidence. Explicit
 administrative selection references a locally registered evidence ID, not arbitrary JSON or an
 environment bypass. Source and actual-hook admission use the same closed acceptance adapter.
 The private hook descriptor/witness binds the evidence class/ID, operation, destination, outgoing

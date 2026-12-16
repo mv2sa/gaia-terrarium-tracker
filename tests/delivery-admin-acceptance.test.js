@@ -525,7 +525,7 @@ describe('delivery-admin-acceptance', () => {
     expect(observed).toBe(primary);
   });
 
-  test.each([RELEASE_RESERVATION_CLASS, PROJECT_CLOSEOUT_CLASS])('the actual %s engine/verifier composes with fresh outgoing Git context checks', async acceptanceClass => {
+  test.each([RELEASE_RESERVATION_CLASS, PROJECT_CLOSEOUT_CLASS])('%s refuses push after fresh context checks and preserves the original anchor', async acceptanceClass => {
     if (acceptanceClass === RELEASE_RESERVATION_CLASS) commitReleaseCandidate(fixture);
     else commitCloseoutCandidate(fixture, fixture.sourceCommit);
     const issued = await validateAdminCandidate(fixture.baseOptions({ acceptanceClass }));
@@ -535,13 +535,11 @@ describe('delivery-admin-acceptance', () => {
     const contexts = jest.fn(input => runCommitChecks(input));
     const ensureFullGateImpl = jest.fn(() => { throw new Error('Administrative selection must not execute the full gate.'); });
     const verifier = jest.fn(options => verifyAdminAcceptance({ ...options, bootIdImpl: () => fixture.bootId }));
-    const result = await runPrePush({ cwd: fixture.repoDir,
+    await expect(runPrePush({ cwd: fixture.repoDir,
       input: `refs/heads/admin ${captured.head} refs/heads/admin ${'0'.repeat(40)}\n`,
       captureCandidateImpl: fixture.captureCandidateImpl, contextChecksImpl: contexts, ensureFullGateImpl,
-      verifyAdminAcceptanceImpl: verifier, acceptanceSelection: { kind: 'admin', acceptanceClass, evidenceId: issued.evidenceId } });
-    expect(result).toMatchObject({ ok: true, tree: captured.candidateTree, gate: { success: true,
-      fullRun: false, receiptPublished: false, acceptanceClass, evidenceId: issued.evidenceId,
-      verifiedCandidate: captured } });
+      verifyAdminAcceptanceImpl: verifier, acceptanceSelection: { kind: 'admin', acceptanceClass, evidenceId: issued.evidenceId } }))
+      .rejects.toThrow(/ordinary full-gated delivery/);
     expect(contexts).toHaveBeenCalledTimes(1);
     expect(verifier).toHaveBeenCalledTimes(1);
     expect(ensureFullGateImpl).not.toHaveBeenCalled();

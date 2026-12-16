@@ -12,18 +12,19 @@ for bounded repeat/shuffle diagnostics, and `npm run ci:all` for authoritative a
 See [testing operations](../operations/testing.md) for prerequisites and evidence limits.
 
 `npm run ci:all` remains the sole complete pre-merge gate. Fork-safe public PR feedback is advisory;
-manual `ci.yml` verifies receipts. The local candidate policy (EX-02) uses the same coordinator for this command and
-pre-push: only verified exact full-gate success can be reused. Run it before the first commit when
-practical; `--force` reruns, while identical-tree commits alone do not invalidate evidence. See
+manual `ci.yml` verifies receipts. Finalize review changes and update the branch with current
+`master` before reserving full CI. Only verified exact full-gate success can be reused.
+`--force` reruns, while identical-tree commits alone do not invalidate evidence. See
 [validation evidence](validation-evidence.md) for toolset preparation, bound Python imports and evidence limits.
 
 When the persistent capacity-1 validation queue (`scripts/local-ci/queue/cli.js`) is installed on a
 host, submit full `ci:all` runs through `queue/cli.js submit` and check `status` before running
 `git fetch origin`; see the [persistent capacity-1 validation queue](../features/agent-validation-admission.md#persistent-capacity-1-validation-queue).
 
-For ordinary feature PRs once a passing exact receipt exists, you can push with standard `git push`
-(which runs `.husky/pre-push` to enforce exact full-gate receipt matching) and manage the PR directly
-with `gh pr` rather than routing through `scripts/delivery.js source push`.
+Use `git push` and `gh pr` for ordinary feature iterations. On the final pushed PR head run
+`npm run ci:all` (or use the queue), then `node scripts/local-ci.js publish-status --pr NUMBER`
+from the same clean checkout. Verify `gaia/full-ci`, public feedback and `mv2sa/review-gate`
+on the current SHA before squash merge. See [publication](../operations/testing.md#publish-full-ci).
 
 ## Before reserving full CI
 
@@ -38,9 +39,11 @@ success as a future measurement, not an achieved metric.
 ## Budget real time for commit and push
 
 Local commit checks are cheap and staged-aware: whitespace, project docs, design review and baseline
-freeze via direct Node checkers. Pre-push checks each actual outgoing commit/base context and then
-requires full-gate acceptance, including all four blocking visual commands. Budget time for a complete
-run on a receipt miss; short timeouts can interrupt validation. Focused checks are not full proof.
+freeze via direct Node checkers. Ordinary feature pushes check each outgoing context, then run
+structure and lint once per tree. Use `GAIA_PRE_PUSH_STRICT=1 git push` for full verification.
+Master, tags, mixed protected updates and ordinary delivery pushes require the full gate, including
+all four visual commands. Allow time for a complete run on a receipt miss. Typed delivery
+[requires separate proof](../operations/delivery.md#explicit-administrative-acceptance).
 
 ## `DESIGN_REVIEWED=1` is correct for non-visual edits to design-affecting files
 

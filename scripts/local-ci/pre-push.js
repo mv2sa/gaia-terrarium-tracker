@@ -8,6 +8,9 @@ const { connectSupervision, bridgeFromEnvironment } = require('./delivery-superv
 const { validateAdminSelection, verifyAdminEvidence } = require('../delivery/source-acceptance');
 const { RELEASE_RESERVATION_V2_CLASS } = require('../delivery/admin-change-policy');
 const { resolveExactTrackingBase, resolveInitialPushContext } = require('./initial-comparison-base');
+const { fastPush, runFastStages } = require('./fast-push');
+const { readOnlyReceiptStore, reusableReceipt, bootId } = require('./gate-receipt');
+const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 
 function parseUpdates(input) {
   const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
@@ -84,11 +87,11 @@ async function runPrePush({
   cwd = process.cwd(), input = fs.readFileSync(0, 'utf8'), execImpl = execFileSync,
   captureCandidateImpl = defaultCaptureCandidate, contextChecksImpl = runCommitChecks,
   ensureFullGateImpl = defaultEnsureFullGate, signal, supervision, acceptanceSelection, verifyAdminAcceptanceImpl,
-  verifyReleaseReservationV2Impl, operationId
+  verifyReleaseReservationV2Impl, operationId, featurePush = false, stages = runFastStages
 } = {}) {
   if (supervision) return supervision.run(() => runPrePush({ cwd, input, execImpl, captureCandidateImpl,
     contextChecksImpl, ensureFullGateImpl, signal: supervision.signal, acceptanceSelection, verifyAdminAcceptanceImpl,
-    verifyReleaseReservationV2Impl, operationId }));
+    verifyReleaseReservationV2Impl, operationId, stages }));
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (acceptanceSelection !== undefined) validateAdminSelection(acceptanceSelection);
   const reservationV2 = acceptanceSelection?.acceptanceClass === RELEASE_RESERVATION_V2_CLASS;
@@ -104,7 +107,7 @@ async function runPrePush({
   }
 
   if (acceptanceSelection) {
-    if (commits.length !== 1) throw new Error('Administrative evidence requires exactly one outgoing commit.');
+    if (updates.length !== 1) throw new Error('Administrative evidence requires exactly one outgoing commit.');
     const candidate = captureCandidateImpl({ cwd });
     if (candidate?.comparisonBaseBinding) throw new Error('Administrative evidence is not permitted in initial migration mode.');
     if (signal?.aborted) throw new Error('Pre-push interrupted.');
@@ -112,6 +115,7 @@ async function runPrePush({
         !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.comparisonBase || '')) {
       throw new Error('Administrative outgoing commit does not match the captured candidate.');
     }
+    let fullVerified = false;
     const validateCandidate = fresh => {
       if (signal?.aborted || fresh?.head !== commits[0].commit || fresh.candidateTree !== tree) {
         throw new Error('Administrative outgoing candidate changed.');
@@ -124,16 +128,29 @@ async function runPrePush({
       }
       const context = contextChecksImpl({ cwd, contexts });
       if (context?.then || context?.ok !== true || signal?.aborted) throw new Error('Fresh synchronous outgoing context checks did not pass.');
+      // The typed verifier already owns the non-reclaiming receipt lock.
+      if (acceptanceSelection.kind !== 'admin') {
+        fullVerified = reusableReceipt(readOnlyReceiptStore(cwd).read(), fresh,
+          { now: Date.now(), boot: bootId(), commands: ALL_STAGE_COMMANDS.map(commandIdentity) });
+      }
     };
     const verified = verifyAdminEvidence({ cwd, candidate, evidenceId: acceptanceSelection.evidenceId,
       expectedClass: acceptanceSelection.acceptanceClass, fsImpl: fs, verifyAdminAcceptanceImpl,
       captureCandidateImpl, validateCandidate, signal, verifyReleaseReservationV2Impl,
       ...(reservationV2 ? { inFlight: { operationId, evidenceId: acceptanceSelection.evidenceId } } : {}) });
     if (signal?.aborted) throw new Error('Pre-push interrupted.');
+    if (!fullVerified) throw new Error('Use ordinary full-gated delivery or eligible V2 evidence with a current full receipt.');
     const acceptance = verified.acceptanceIdentity;
     return { ok: true, tree, gate: { success: true, candidateTree: acceptance.candidateTree,
       fingerprint: acceptance.fingerprint, runId: acceptance.runId, verifiedCandidate: verified.candidate,
       fullRun: false, receiptPublished: false, acceptanceClass: acceptance.policy, evidenceId: acceptance.receiptId } };
+  }
+
+  if (featurePush === true && process.env.GAIA_PRE_PUSH_STRICT === undefined &&
+      updates.every(({ remoteRef }) => remoteRef.startsWith('refs/heads/') && remoteRef !== 'refs/heads/master')) {
+    for (const { remoteRef } of updates) safeExec('git', ['check-ref-format', remoteRef], { cwd });
+    return fastPush({ cwd, tree, contexts: pushContexts(commits, { cwd, execImpl: safeExec }),
+      contextChecksImpl, stages, signal });
   }
 
   const isBuiltin = ensureFullGateImpl === defaultEnsureFullGate && captureCandidateImpl === defaultCaptureCandidate;
@@ -194,7 +211,7 @@ if (require.main === module) {
   Promise.resolve().then(async () => {
     const control = bridgeFromEnvironment();
     if (control) supervision = await connectSupervision(control, { signal: controller.signal });
-    return runPrePush({ signal: supervision?.signal || controller.signal, supervision });
+    return runPrePush({ signal: supervision?.signal || controller.signal, supervision, featurePush: !control });
   }).catch(error => {
     console.error(`Pre-push gate failed: ${error.message}`);
     process.exitCode = 1;

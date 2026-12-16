@@ -295,9 +295,12 @@ offline copy against the [registered-history policy](../features/delivery-qualif
 before seeking explicit owner authorization for recovery. Unknown ownership or incomplete records
 remain blocking. Manual export still requires the original qualified checkout and unexpired receipt.
 
-The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64. Use the
-returned evidence ID explicitly on each administrative `source push/pr/merge` and `artifact
-review-package` command. Ordinary Git pushes and unselected source commands remain full-gated. A
+The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64.
+V1 evidence cannot authorize a push because its originating receipt must remain byte-identical.
+Use ordinary full-gated delivery in a separate checkout or eligible V2 delivery. For V2 run full
+CI on the administrative candidate before typed validation, then pass the evidence ID explicitly
+to `source push/pr/merge` and `artifact review-package`. Push and recovery require both proofs
+before intent and in the private hook. [Publish full CI](testing.md#publish-full-ci) separately. A
 closeout following a merged reservation also names `--predecessor-operation` with that exact source
 merge operation, not an evidence ID. A validation attempt is not a consumed merged transition.
 
@@ -331,7 +334,7 @@ Base advancement or documentation-evidence expiry requires a newly checked candi
 Use the returned evidence ID on each source and review-package command, as above. Exact-head
 independent content review and all ordinary publication safeguards still apply. V2 is not application
 acceptance, release-reservation authority, permission to deploy, an old-guard reclaim mechanism, or a
-general documentation exemption. Plain Git/unselected source commands remain full-gated.
+general documentation exemption. Unselected source delivery remains full-gated.
 
 For reconnectable documentation pushes, keep the exact pin, evidence ID and packaged independent
 review in a private workspace outside the checkout. Use a new locator in that same workspace:

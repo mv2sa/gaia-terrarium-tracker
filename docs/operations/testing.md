@@ -17,6 +17,7 @@ The executable local command manifest remains the source of truth for blocking c
 | Controlled native cohort | `npm run delivery -- delivery ready --cohort native --scratch-parent /absolute/private/ssd-scratch` | Existing four-file native profile, exact public positive, Babel instrumentation and four-worker policy; diagnostic only |
 | Controlled browser cohort | `npm run delivery -- delivery ready --cohort browser --scratch-parent /absolute/private/ssd-scratch` | Six first-paint/idle cases, frontend prerequisites and all four canonical visual commands; not the complete smoke corpus or a receipt |
 | Complete local acceptance | `npm run ci:all` | Exact snapshot, all blocking commands including browser/visual, final integrity checks and reusable private receipt |
+| Publish full CI | `node scripts/local-ci.js publish-status --pr NUMBER` | Verify a native receipt and publish `gaia/full-ci` on the pushed SHA |
 | Force fresh complete run | `npm run ci:all -- --force` | Invalidates reuse, never bypasses a gate |
 | Schema policy | `npm run check:schema-versions` | Static registry/window check; not live data migration or proof of complete retirement |
 | Data version inventory | `npm run report:data-versions -- --help` | Discover read-only metadata options; never writes or emits care records |
@@ -238,6 +239,36 @@ remain required. Do not improvise one by pointing a second server at live roots.
 required before production deployment of a user-facing slice. Exact local gates, independent review,
 merge and existing operational holds still apply. Deploy once the acceptance chain is satisfied,
 verify revision/health and retain rollback evidence. A healthy deployment is not owner acceptance.
+
+## Publish full CI
+
+1. Iterate with `git push` on feature branches. Structure and lint require checkout dependencies
+   (`npm ci`) plus Ruff, yamllint, ShellCheck and Hadolint on PATH or in the prepared toolset.
+   `--force-with-lease` still checks the actual remote old commit. Set `GAIA_PRE_PUSH_STRICT=1`
+   to request full acceptance instead. Deletion-only pushes have no outgoing product tree.
+2. Resolve review feedback, update the branch with current `origin/master` and push. Check queue
+   status before fetching shared refs. Run `npm run ci:all` or submit through the installed queue
+   and wait for clean completion. A passing queue result alone cannot authorize publication.
+3. On the same host, boot and clean checkout, with the same design assertion, run
+   `node scripts/local-ci.js publish-status --pr NUMBER` immediately before merge. It verifies the
+   native ordered 44-command receipt, toolset, local and live base, ancestry, open upstream PR
+   and pushed head before posting success. It never runs CI. On missing or expired proof, rerun
+   full CI. On uncertain publication, inspect the SHA's statuses before retrying.
+4. Require all three checks and an up-to-date branch. A different SHA needs a separate status
+   even if its tree can reuse a receipt. If `master` advances, update, validate and publish again.
+   GitHub can retain success for an old SHA beyond the local 24-hour lifetime. Reverify after delays.
+
+Use trusted maintainer code and the system `gh` identity with upstream status-write access. Any
+authorized status writer can assert this unbound context. Never expose credentials to fork code.
+Review and isolate external contributions, then integrate approved changes on an upstream branch
+and validate its new PR head. Direct fork publication is refused. Neither worker credentials nor
+portable reports are publication authority.
+
+For rollout, seed a verified optional success on the implementation PR before merging. Hold further
+merges while the owner syncs the idle queue's `serviceCheckout` and verifies coordinator parity.
+Then require `gaia/full-ci` with strict freshness in `Protect master` alongside the existing checks.
+Verify effective rules and a blocked unvalidated PR. Preserve the previous ruleset for rollback;
+restore strict local pushes before ever removing the required status.
 
 ## Hosted evidence
 

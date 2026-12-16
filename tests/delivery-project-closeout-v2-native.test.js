@@ -283,8 +283,12 @@ describe('project-closeout-v2 native public and hook composition', () => {
       const pin = { repo: evidence.repository, branch: 'master', head: candidate.head, tree: candidate.tree,
         base: 'master', baseOid: candidate.base };
       const review = packageFixtureReview({ fixture, pin, evidence });
+      expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(fixture.rootReceiptBytes);
+      require('./helpers/native-push-receipt').seedPushReceipt(fixture.repoDir,
+        makeEvidenceBoundCapture(fixture.repoDir, evidence)());
+      const pushReceiptBytes = fs.readFileSync(fixture.rootReceiptPath);
       isolation.phase('transport-review');
-      await exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies: tools.dependencyRoot });
+      await exerciseDisconnectedCloseout({ fixture, evidence, bareDir, review, dependencies: tools.dependencyRoot, pushReceiptBytes });
     }));
 
   test('public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport', async () =>
@@ -493,6 +497,8 @@ describe('project-closeout-v2 native public and hook composition', () => {
         return verifyHookWitness(options);
       }
     });
+    require('./helpers/native-push-receipt').seedPushReceipt(fixture.repoDir, captureCandidateImpl());
+    const pushReceiptBytes = fs.readFileSync(fixture.rootReceiptPath);
     process.stderr.write('[native-closeout] starting local-bare witnessed source push\n');
     isolation.phase('transport-review');
     const pushed = await source.push({ pin, adminEvidence: evidence.evidenceId });
@@ -512,7 +518,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
     expect(operation).toMatchObject({ kind: 'push', outcome: 'verified', acceptanceIdentity: {
       policy: ACCEPTANCE_CLASS, receiptId: evidence.evidenceId, runId: evidence.validationRunId
     } });
-    expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(rootReceiptBefore);
+    expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(pushReceiptBytes);
 
     function localReview(head) {
       const reviewDirectory = path.join(fixture.rootDir, 'local-review');
