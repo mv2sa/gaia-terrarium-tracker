@@ -8,7 +8,7 @@ file and do not duplicate them here.
 
 - Before a code review or substantial implementation plan, read
   [`docs/agent/review-planning-guide.md`](../docs/agent/review-planning-guide.md) and apply every
-  relevant persona.
+  relevant item of the blocking contract checklist.
 - Before named-project work, read [`docs/projects/README.md`](../docs/projects/README.md) and the
   linked canonical tracker.
 - Use [`docs/README.md`](../docs/README.md) to load only the documentation relevant to the task.
