@@ -345,6 +345,16 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     }));
     const tamperedLiveAuth = inspectSensorAuthorityInventoryReadOnly({ dbPath: tamperedLiveFix.dbPath, Database });
     expect(tamperedLiveAuth.fail_closed_reason).toBe('authority_schema_invalid');
+
+    // 7. Live DB event whose (terrarium_id, label) scope mismatches its generation fails closed instead of being silently dropped
+    const mismatchedScopeFix = track(createSensorRetentionFixture({
+      customizeDb: db => {
+        db.prepare('UPDATE sensor_events SET label = ? WHERE producer_id=? AND sequence=10')
+          .run('mismatched-label', 'prod-north-1');
+      }
+    }));
+    const mismatchedScopeAuth = inspectSensorAuthorityInventoryReadOnly({ dbPath: mismatchedScopeFix.dbPath, Database });
+    expect(mismatchedScopeAuth.fail_closed_reason).toBe('authority_schema_invalid');
   });
 
   test('enforces scan row/archive/deadline budgets and yields cleanly during async inspection', async () => {
@@ -751,7 +761,9 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     await parseTableChunkRows('sensor_producers', Buffer.from(`${r2}\n${r1}\n`), null, { step: async () => { parseSteps++; } });
     expect(parseSteps).toBe(2);
 
-    // buildLineagesFromVerifiedTables rejects bad membership, missing/mismatched companion memberships, bad calibration/event hashes, orphan gaps, and enforces deadline/yields
+    // buildLineagesFromVerifiedTables rejects bad membership, missing/mismatched companion memberships, bad config/calibration/event hashes, orphan gaps, and enforces deadline/yields
+    const cfgJson = '{"channel":0,"terrarium":"t1","label":"temp"}';
+    const cfgHash = crypto.createHash('sha256').update(cfgJson).digest('hex');
     const calJson = '{"temp_offset_c":0,"humidity_offset_pct":0}';
     const calHash = crypto.createHash('sha256').update(calJson).digest('hex');
     const baseExtracted = () => {
@@ -763,12 +775,15 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
         heater_state: null, heater_reason: null, gap_range_end: null, gap_reason: null
       };
       return {
+        sensor_producers: [{ producer_id: 'p1', node_id: 'n1', terrarium_id: 't1', label: 'temp', created_at_ms: 100n }],
         sensor_logical_series: [{ series_id: 's1', terrarium_id: 't1', recorded_label: 'temp', status: 'active' }],
         sensor_logical_memberships: [{ series_id: 's1', producer_id: 'p1', terrarium_id: 't1', recorded_label: 'temp', reason: 'v9_seed', linked_at_ms: 100n }],
         sensor_assignment_entries: [],
         sensor_assignment_operations: [],
+        sensor_config_revisions: [{ revision_id: 'c1', terrarium_id: 't1', label: 'temp', payload_json: cfgJson, payload_hash: cfgHash }],
         sensor_calibration_revisions: [{ revision_id: 'cal1', terrarium_id: 't1', label: 'temp', payload_json: calJson, payload_hash: calHash }],
         sensor_generations: [{ producer_id: 'p1', generation_id: 'g1', terrarium_id: 't1', label: 'temp', fence: 1n, purpose: 'capture', state: 'active' }],
+        sensor_generation_revisions: [{ producer_id: 'p1', generation_id: 'g1', config_revision_id: 'c1', calibration_revision_id: 'cal1', created_at_ms: 100n }],
         sensor_gap_markers: [],
         sensor_events: [{
           producer_id: 'p1', generation_id: 'g1', sequence: 1n, payload_hash: hashSensorPayload(evPayload),
@@ -783,7 +798,16 @@ describe('real V10 read-only sensor authority inventory and cryptographic DLA pr
     let lineageSteps = 0;
     const yieldCtrl = { step: async () => { lineageSteps++; } };
     expect(await buildLineagesFromVerifiedTables(baseExtracted(), comp, null, yieldCtrl)).toHaveLength(1);
-    expect(lineageSteps).toBeGreaterThanOrEqual(6);
+    expect(lineageSteps).toBeGreaterThanOrEqual(8);
+
+    // Missing or tampered config revision fails closed
+    const badCfgHash = baseExtracted();
+    badCfgHash.sensor_config_revisions[0].payload_hash = '0'.repeat(64);
+    await expect(buildLineagesFromVerifiedTables(badCfgHash, comp)).rejects.toMatchObject({ proofReason: 'dla_content_hash_mismatch' });
+
+    const missingCfg = baseExtracted();
+    missingCfg.sensor_config_revisions = [];
+    await expect(buildLineagesFromVerifiedTables(missingCfg, comp)).rejects.toMatchObject({ proofReason: 'dla_lineage_invalid' });
 
     // Companion omitting an exported v9_seed membership must fail closed (unrestorable archive parity)
     await expect(buildLineagesFromVerifiedTables(baseExtracted(), { memberships: [] }))
