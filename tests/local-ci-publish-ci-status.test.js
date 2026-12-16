@@ -110,10 +110,24 @@ test('does not reclaim or remove an existing lock', async () => {
   } finally { unlock(); }
 });
 
+test('refuses a pushed commit whose actual tree is hidden by a Git replacement', async () => {
+  const validated = head;
+  head = git('commit-tree', `${base}^{tree}`, '-p', base, '-m', 'unvalidated tree');
+  git('update-ref', 'HEAD', head);
+  git('replace', head, validated);
+  pull.head.sha = head;
+  expect(observe({ cwd }).fingerprint).toBe(receipt.fingerprint);
+  expect(git('--no-replace-objects', 'rev-parse', 'HEAD^{tree}')).not.toBe(receipt.candidateTree);
+  await expect(run()).rejects.toThrow(/gaia\/full-ci/);
+  expect(posts).toEqual([]);
+});
+
 test.each([
   ['remote base', () => { master.object.sha = other; }],
   ['local metadata', () => git('commit', '--allow-empty', '-qm', 'race')],
   ['receipt', () => store.invalidate()],
+  ['dependencies', () => observe.mockImplementation(options => observeCommittedCandidate({ ...options,
+    toolchain: () => ({ digest: 'tools' }), dependencies: () => 'changed', env: { PATH: '/usr/bin' } }))],
   ['working tree', () => fs.appendFileSync(path.join(cwd, 'file'), 'race')]
 ])('detects a late change to %s', async (_label, change) => {
   command.git.mockResolvedValueOnce(`${head}\trefs/pull/42/head`).mockImplementationOnce(async () => {

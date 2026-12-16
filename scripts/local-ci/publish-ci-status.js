@@ -2,8 +2,7 @@
 
 const { createSourceCommand } = require('../delivery/source-command');
 const { repository } = require('../delivery/source-state');
-const { git, observeCommittedCandidate, sourceIdentity } = require('./candidate-inputs');
-const { resolveExactTrackingBase } = require('./initial-comparison-base');
+const { git, observeCommittedCandidate } = require('./candidate-inputs');
 const { receiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 
@@ -53,13 +52,18 @@ async function remoteHead({ command, api, pr, candidate }) {
     master.object.sha === candidate.comparisonBase);
 }
 
-function finalCheck({ cwd, store, candidate, receipt, signal }) {
+function finalCheck({ cwd, store, candidate, receipt, signal, observe }) {
+  // The last remote read may have outlived any local input, including the toolset.
+  const fresh = observe({ cwd });
+  check(fresh.head === candidate.head && fresh.fingerprint === candidate.fingerprint);
   checkOrigin(cwd);
-  const source = sourceIdentity(cwd, undefined, true);
-  check(source.sourceDigest === candidate.sourceDigest && source.candidateTree === candidate.candidateTree &&
-    git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim() === candidate.head &&
-    resolveExactTrackingBase(cwd, git) === candidate.comparisonBase &&
-    JSON.stringify(evidence(store, candidate)) === JSON.stringify(receipt) && !signal?.aborted);
+  // GitHub receives the original objects, never the local refs/replace view.
+  const read = args => git(cwd, ['--no-replace-objects', ...args], { noLazyFetch: true }).trim();
+  check(read(['rev-parse', '--verify', `${candidate.head}^{tree}`]) === fresh.candidateTree);
+  read(['diff-index', '--cached', '--quiet', '--no-ext-diff', candidate.head, '--']);
+  check(read(['rev-parse', '--verify', 'HEAD^{commit}']) === candidate.head &&
+    read(['rev-parse', '--verify', 'refs/remotes/origin/master^{commit}']) === candidate.comparisonBase &&
+    JSON.stringify(evidence(store, fresh)) === JSON.stringify(receipt) && !signal?.aborted);
 }
 
 async function publishStatus({ cwd, pr, signal, command = createSourceCommand({ cwd, signal }),
@@ -95,11 +99,9 @@ async function publishStatus({ cwd, pr, signal, command = createSourceCommand({ 
       const remote = { command, api, pr, candidate };
       await remoteHead(remote);
       phase = 'candidate or receipt changed';
-      const fresh = observe({ cwd });
-      check(fresh.head === candidate.head && fresh.fingerprint === candidate.fingerprint);
       const previous = await latest();
       await remoteHead(remote);
-      finalCheck({ cwd, store, candidate, receipt, signal });
+      finalCheck({ cwd, store, candidate, receipt, signal, observe });
       phase = 'publication unconfirmed; inspect the SHA status before retrying';
       let statusId = previous?.id;
       if (!matches(previous)) {
