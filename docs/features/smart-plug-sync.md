@@ -199,6 +199,9 @@ regional listing, expected and observed switching times, and sanitized outcome. 
 ON/OFF across single and multi-cycle schedules, retained execution with Gaia stopped, cold boot
 without synchronized local time, representable overnight and daylight-saving transitions, and stop
 requested while a plug is offline followed by removal and OFF readback after reconnection. Repeat
-absence of actuation for the wrong device. Seconds-level misting pulse safety, firmware auto-off
-bounds, and humidity/thermal threshold rules remain required before any live enclosure equipment
-use. The native API and simulated test harness are not physical qualification.
+absence of actuation for the wrong device. Use the operator-assisted
+[BA-02 Bench Qualification Harness](babylon-ba02-bench-harness.md)
+(`tools/babylon/ba02-bench-harness/cli.js`, dry-run by default) to execute these checks and
+generate redacted JSON and Markdown lab reports. Seconds-level misting pulse safety, firmware
+auto-off bounds, and humidity/thermal threshold rules remain required before any live enclosure
+equipment use. The native API and simulated test harness are not physical qualification.
