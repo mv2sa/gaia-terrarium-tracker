@@ -112,18 +112,30 @@ function parseCliArgs(argv) {
       return argv[i];
     };
 
+    const rejectInlineValue = () => {
+      if (inlineVal !== null) {
+        const err = new Error(`Option ${flag} does not accept a value.`);
+        err.code = 'BA02_CLI_INVALID';
+        throw err;
+      }
+    };
+
     switch (flag) {
       case '-h':
       case '--help':
+        rejectInlineValue();
         opts.help = true;
         break;
       case '--dry-run':
+        rejectInlineValue();
         opts.dryRun = true;
         break;
       case '--apply':
+        rejectInlineValue();
         opts.apply = true;
         break;
       case '--confirm-isolated-test-bulb':
+        rejectInlineValue();
         opts.confirmIsolatedTestBulb = true;
         break;
       case '--host':
@@ -142,6 +154,7 @@ function parseCliArgs(argv) {
         opts.outputDir = nextValue();
         break;
       case '--password-stdin':
+        rejectInlineValue();
         opts.passwordStdin = true;
         break;
       case '--override-duration-sec':
@@ -154,9 +167,11 @@ function parseCliArgs(argv) {
         opts.autonomyWindowSec = parseIntegerOption(flag, nextValue(), 0, 3600);
         break;
       case '--skip-manual-checkpoints':
+        rejectInlineValue();
         opts.skipManualCheckpoints = true;
         break;
       case '--json':
+        rejectInlineValue();
         opts.json = true;
         break;
       default: {
@@ -362,6 +377,10 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
 
   async function askLine(promptText) {
     if (abortSignal?.aborted) return { status: 'aborted', value: '' };
+    if (input.readableEnded || input.destroyed) {
+      try { onInterrupt?.(); } catch (_) { /* ignore */ }
+      return { status: 'closed', value: '' };
+    }
     const rl = readline.createInterface({
       input,
       output: promptOut,
@@ -383,10 +402,15 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
       };
       const onAbort = () => done({ status: 'aborted', value: '' });
       const onSigint = () => {
+        if (settled) return;
         try { onInterrupt?.(); } catch (_) { /* ignore */ }
         done({ status: 'aborted', value: '' });
       };
-      const onClosed = () => done({ status: 'closed', value: '' });
+      const onClosed = () => {
+        if (settled) return;
+        try { onInterrupt?.(); } catch (_) { /* ignore */ }
+        done({ status: 'closed', value: '' });
+      };
       abortSignal?.addEventListener('abort', onAbort, { once: true });
       rl.once('close', onClosed);
       rl.once('SIGINT', onSigint);

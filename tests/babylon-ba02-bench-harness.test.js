@@ -434,6 +434,8 @@ describe('BA-02 bench qualification CLI guards and dry-run defaults', () => {
     const requestSpy = jest.fn();
     const cases = [
       ['--apply', '--host', CANARY_HOST],
+      ['--apply=false', '--confirm-isolated-test-bulb=false', '--host', CANARY_HOST],
+      ['--apply', '--confirm-isolated-test-bulb=false', '--host', CANARY_HOST],
       ['--apply', '--dry-run', '--confirm-isolated-test-bulb', '--host', CANARY_HOST],
       ['--apply', '--confirm-isolated-test-bulb', '--host', '127.0.0.1'],
       ['--apply', '--confirm-isolated-test-bulb', '--host', '8.8.8.8'],

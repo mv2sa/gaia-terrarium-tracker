@@ -401,15 +401,20 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
     controller.abort();
     expect(await pendingAbort).toEqual({ status: 'failed', note: 'aborted' });
 
-    // 2. Closed stdin (EOF) while waiting on question prompt settles instead of hanging.
+    // 2. Closed stdin (EOF) while waiting on question prompt settles and triggers run-wide interrupt.
     const eofInput = new PassThrough();
+    const interruptSpy = jest.fn();
     const hooksEof = createInteractiveOperatorHooks({
       input: eofInput,
-      stdout: { write: () => {} }
+      stdout: { write: () => {} },
+      onInterrupt: interruptSpy
     });
     const pendingEof = hooksEof.offlineCheckpoint();
     eofInput.end();
     expect(await pendingEof).toEqual({ status: 'failed', note: 'stdin-closed' });
+    expect(interruptSpy).toHaveBeenCalledTimes(1);
+    // Calling another checkpoint on the already-ended stream returns immediately without hanging.
+    expect(await hooksEof.reconnectCheckpoint()).toEqual({ status: 'failed', note: 'stdin-closed' });
 
     // 3. --password-stdin opens controlling TTY for checkpoints and closes it in finally.
     const plug = createEdgeMockPlug();
