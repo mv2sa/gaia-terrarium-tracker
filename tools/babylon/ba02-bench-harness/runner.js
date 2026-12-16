@@ -202,14 +202,29 @@ async function performSafeDisarm(ctx) {
   }
 
   // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
-  // Isolate every individual RPC failure so schedule-enumeration or preliminary-status errors never skip setOutput(false).
+  // Isolate every individual RPC failure so schedule-enumeration or status-read errors never skip setOutput(false).
   const stepErrors = [];
+  const IDENTITY_OR_AUTH_REFUSAL = new Set(['identity', 'model', 'auth-disabled', 'auth', 'challenge', 'address']);
   try {
-    const outlet = await ctx.client.connect({
-      address: ctx.host,
-      password: ctx.password,
-      ...(ctx.state.deviceId ? { deviceId: ctx.state.deviceId } : {})
-    });
+    let outlet = null;
+    try {
+      outlet = await ctx.client.connect({
+        address: ctx.host,
+        password: ctx.password,
+        ...(ctx.state.deviceId ? { deviceId: ctx.state.deviceId } : {})
+      });
+    } catch (connectErr) {
+      const code = connectErr?.code || 'connect-failed';
+      stepErrors.push(code);
+      if (!IDENTITY_OR_AUTH_REFUSAL.has(code) && ctx.state.lastVerifiedOutlet &&
+          (!ctx.state.deviceId || ctx.state.lastVerifiedOutlet.deviceId === ctx.state.deviceId)) {
+        // Reuse the identity-bound outlet handle (whose rpc() still requires a fresh realm-matched
+        // Digest challenge and src === deviceId) when authenticated Switch.GetStatus inside connect() fails.
+        outlet = ctx.state.lastVerifiedOutlet;
+      } else {
+        throw connectErr;
+      }
+    }
     const isOwnedByRun = job => Array.isArray(job.calls) &&
       job.calls.some(call => ownedTags.has(call?.params?.tag));
 
@@ -394,10 +409,20 @@ async function runBenchQualification(rawOptions = {}) {
   });
 
   const transport = createInstrumentedTransport({ baseRequest: options.request, redactor });
-  const client = createShellyClient({
+  const rawClient = createShellyClient({
     allowedHosts: [options.host],
     request: transport.request,
     nowMs: options.nowMs
+  });
+  const client = Object.freeze({
+    connect: async args => {
+      const outlet = await rawClient.connect(args);
+      if (args?.address === options.host && outlet?.deviceId &&
+          (!ctx.state.deviceId || outlet.deviceId === ctx.state.deviceId)) {
+        ctx.state.lastVerifiedOutlet = outlet;
+      }
+      return outlet;
+    }
   });
 
   const operatorHooks = {
@@ -479,6 +504,7 @@ async function runBenchQualification(rawOptions = {}) {
     state: {
       deviceId: null,
       deviceInfo: null,
+      lastVerifiedOutlet: null,
       foreignJobsBaseline: [],
       plugId: null,
       bindingId: null,

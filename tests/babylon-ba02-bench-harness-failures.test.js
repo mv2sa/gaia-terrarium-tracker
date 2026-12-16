@@ -619,6 +619,54 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
     }
   }, 15000);
 
+  test('attempts relay OFF via preserved identity-bound outlet even when authenticated Switch.GetStatus fails during finally disarm', async () => {
+    const plug = createMockPlug();
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-statusfail-disarm-'));
+    const outDir = path.join(tempRoot, 'out');
+    const controller = new AbortController();
+    let failAuthStatus = false;
+
+    const wrappedRequest = async args => {
+      const frame = JSON.parse(args.body);
+      // Fail authenticated Switch.GetStatus (so connect() fails), while unauthenticated 401 challenge + Switch.Set still work.
+      if (failAuthStatus && frame.method === 'Switch.GetStatus' && args.headers?.authorization) {
+        return { status: 500, headers: {}, body: 'status-read-error' };
+      }
+      return plug.request(args);
+    };
+
+    await plug.start();
+    try {
+      const res = await runBenchQualification({
+        apply: true,
+        confirmIsolatedTestBulb: true,
+        host: HOST,
+        password: PASSWORD,
+        outputDir: outDir,
+        abortSignal: controller.signal,
+        nowMs: plug.getNowMs,
+        request: wrappedRequest,
+        operator: {
+          autonomyCheckpoint: async () => {
+            plug.state.output = true;
+            failAuthStatus = true;
+            controller.abort();
+            return { status: 'failed' };
+          }
+        }
+      });
+      // Relay MUST be turned OFF and owned jobs deleted despite connect()'s authenticated Switch.GetStatus failing!
+      expect(plug.state.output).toBe(false);
+      expect(plug.state.jobs).toHaveLength(1);
+      expect(plug.state.jobs[0].id).toBe(900);
+      expect(res.report.disarm.status).toBe('failed');
+      expect(res.report.verdict).toBe('fail');
+    } finally {
+      await plug.stop();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  }, 15000);
+
   test('fails overall verdict when all 9 checks pass but scratch credential cleanup fails', async () => {
     const plug = createMockPlug({ initialNowMs: Date.parse('2026-06-18T20:00:00Z') });
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-cleanup-fail-verdict-'));
