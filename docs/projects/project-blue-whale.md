@@ -3,13 +3,32 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C14, C15-a, C17-C19, C20 (F+I) merged (C10 default-off); C15-b/C16 apply, C10-activation, live camera, and deploy holds remain."
-current: "BW-C19 failure matrix (C19-a, C19-b, C19-c) implemented on top of BW-C18 (#44) and pre-C15-b hardening (#52)."
-next: "Hold for C15-b/C16 destructive retention authorization; keep C10-activation, live camera, and deploy holds."
-updated: "2026-12-14"
+availability_note: "C02-C14, C15-a, C16-a, C17-C19, C20 (F+I) merged (C10 default-off); C15-b/C16-b apply, C10-activation, live camera, and deploy holds remain."
+current: "BW-C16-a proof-bound read-only sensor prune preview implemented on top of BW-C19 and BW-C15-a."
+next: "Hold for C15-b/C16-b destructive retention authorization; keep C10-activation, live camera, and deploy holds."
+updated: "2026-12-15"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C16-a proof-bound read-only sensor prune preview (2026-12-15)
+
+Strictly read-only, proof-bound canonical sensor-authority retention preview
+(`lib/backup-sensor-retention-preview.js`, `lib/backup-sensor-retention-proof.js`,
+`lib/backup-sensor-retention-inventory.js`, `lib/services/backup-sensor-retention.js`,
+`routes/backup-sensor-retention.js`, and operator CLI `tools/blue-whale/sensor-retention-preview.js`)
+is implemented and documented in
+[`docs/features/blue-whale-bw-c16a-sensor-prune-preview.md`](../features/blue-whale-bw-c16a-sensor-prune-preview.md).
+The preview requires explicit caller-supplied retention bounds, cryptographically verifies
+selective-v2 DLA backup proofs against exact `(terrarium, label)` logical series, lineage
+(`producer_id`, `generation_id`, `fence`), sequence/timestamp bounds, and event/calibration hashes,
+enforces mandatory protection fences (protected recent tail, latest series readings, retained
+calibration revisions, maintenance/migration/restore anchors, and unresolved gap/transition
+windows), reads V10 SQLite strictly read-only without mutating live DB or WAL/SHM bytes, emits a
+deterministic canonical `preview_digest`, and has zero deletion or apply paths (`read_only: true`,
+`apply_supported: false`). `package.json`, `lib/authorization.js`, `lib/services/sensor-authority.js`,
+and all frozen `BW-C20` pins remain untouched. C10-activation, C15-b/C16-b destructive apply,
+live camera, and deploy holds remain in force.
 
 ## BW-C19 comprehensive failure matrix and reconciliation (2026-12-14)
 
