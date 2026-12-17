@@ -793,4 +793,116 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     expect(sessionClosed).toBe(1);
     expect(journalUpdated).toBe(0);
   });
+
+  test('rejects incomplete or unbound retiring_point journals and waits for SIGKILL child close before reconciling rename', async () => {
+    const { EventEmitter } = require('node:events');
+    const { unlinkPinnedArchivePointAsync } = require('../lib/backup-retention-apply');
+    const { renameAt2NoReplaceAsync } = require('../lib/backup-retention-fences');
+
+    // 1. Tampered retiring_point journals missing sha256, missing timestamp_ms, mismatched slot leaf, or missing scheduled cycle_id fail closed!
+    const dirJ = mkPrivateDir('tampered-journal');
+    const restJ = mkPrivateDir('tampered-rest');
+    const schedJ = mkPrivateDir('tampered-sched');
+    const audJ = mkPrivateDir('tampered-aud');
+    const ptOld = writeValidArchive(dirJ, ID_OLD, 'j-old', '2026-01-01T00:00:00.000Z');
+    const ptSurv = writeValidArchive(dirJ, ID_SURV, 'j-surv', '2026-01-10T00:00:00.000Z');
+    const qDirName = `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'4'.repeat(32)}.d`;
+    const qDirPath = path.join(dirJ, qDirName);
+    fs.mkdirSync(qDirPath, { mode: 0o700 });
+    fs.chmodSync(qDirPath, 0o700);
+    const qIno = String(fs.lstatSync(qDirPath, { bigint: true }).ino);
+    const recSt = fs.lstatSync(ptOld.recPath, { bigint: true });
+    const zipSt = fs.lstatSync(ptOld.zipPath, { bigint: true });
+    const survZipSt = fs.lstatSync(ptSurv.zipPath, { bigint: true });
+    fs.unlinkSync(ptOld.recPath);
+    const baseJournal = {
+      version: 1, state: 'retiring_point', apply_id: 'apply-1',
+      quarantine_dir: qDirName, quarantine_dir_ino: qIno,
+      point_id: ID_OLD, archive_prefix: 'backup-delivery',
+      sha256: ptOld.sha256, source_job_id: ptOld.source_job_id, cycle_id: null,
+      timestamp_ms: ptOld.timestamp_ms,
+      receipt: {
+        leaf: `backup-delivery-${ID_OLD}.receipt.json`, dev: String(recSt.dev), ino: String(recSt.ino),
+        size: Number(recSt.size), mtime_ns: String(recSt.mtimeNs), status: 'unlinked', quarantine_entry: null
+      },
+      archive: {
+        leaf: `backup-delivery-${ID_OLD}.zip`, dev: String(zipSt.dev), ino: String(zipSt.ino),
+        size: Number(zipSt.size), mtime_ns: String(zipSt.mtimeNs), status: 'live', quarantine_entry: null
+      }
+    };
+    const badVariants = [
+      { ...baseJournal, sha256: null },
+      { ...baseJournal, timestamp_ms: null },
+      { ...baseJournal, archive: { ...baseJournal.archive, leaf: `backup-delivery-${ID_SURV}.zip`, ino: String(survZipSt.ino), size: Number(survZipSt.size), mtime_ns: String(survZipSt.mtimeNs) } },
+      { ...baseJournal, archive_prefix: 'scheduled-backup', cycle_id: null, receipt: { ...baseJournal.receipt, leaf: `scheduled-backup-${ID_OLD}.receipt.json` }, archive: { ...baseJournal.archive, leaf: `scheduled-backup-${ID_OLD}.zip` } }
+    ];
+    const audStore = createBackupRetentionAuditStore({ auditDir: audJ });
+    for (const variant of badVariants) {
+      fs.writeFileSync(path.join(dirJ, ARCHIVE_JOURNAL_LEAF), JSON.stringify(variant), { mode: 0o600 });
+      await expect(recoverArchiveQuarantine({
+        destination: { id: 'dest-q', root: dirJ }, openDestination: openDirHandle(dirJ), apply: true,
+        restoreStagingDir: restJ, scheduleStateDir: schedJ, auditStore: audStore
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+      expect(fs.existsSync(ptOld.zipPath)).toBe(true);
+      expect(fs.existsSync(ptSurv.zipPath)).toBe(true);
+    }
+
+    // 2. renameAt2NoReplaceAsync on timeout AND abort waits for child 'close' after SIGKILL before settling!
+    const dirKill = mkPrivateDir('kill-wait-close');
+    const ptKill = writeValidArchive(dirKill, ID_OLD, 'k-old', '2026-01-01T00:00:00.000Z');
+    const sessKill = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dirKill }, openDestination: openDirHandle(dirKill) });
+    try {
+      // 2a. Abort path: sends SIGKILL, stays pending until 'close' fires!
+      const abortChild = new EventEmitter();
+      let abortKilled = false;
+      abortChild.kill = sig => { abortKilled = sig === 'SIGKILL'; return true; };
+      const ac = new AbortController();
+      let abortSettled = false;
+      const abortPromise = renameAt2NoReplaceAsync({
+        srcDirFd: sessKill.fd, srcLeaf: 'a', dstDirFd: sessKill.fd, dstLeaf: 'b',
+        spawn: () => abortChild, signal: ac.signal
+      }).catch(err => { abortSettled = true; return err; });
+      ac.abort();
+      await Promise.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(abortKilled).toBe(true);
+      expect(abortSettled).toBe(false);
+      abortChild.emit('close', null, 'SIGKILL');
+      const abortErr = await abortPromise;
+      expect(abortErr).toMatchObject({ code: 'EIO' });
+
+      // 2b. Timeout path during unlinkPinnedArchivePointAsync: in-flight rename finishes before child emits 'close';
+      //     reconciliation runs AFTER 'close' and accurately observes mutationUncertain + fileQuarantined!
+      let killChildRef = null;
+      let capturedArgs = null;
+      let onKilledResolve;
+      const onKilled = new Promise(resolve => { onKilledResolve = resolve; });
+      let unlinkSettled = false;
+      const unlinkPromise = unlinkPinnedArchivePointAsync({
+        fs, session: sessKill, rootDev: sessKill.dev, point: ptKill, uid: process.getuid(),
+        renameNoReplaceAsyncFn: opts => renameAt2NoReplaceAsync({
+          ...opts,
+          timeoutMs: 1,
+          spawn: (_cmd, args, spawnOpts) => {
+            capturedArgs = { srcLeaf: args[5], dstLeaf: args[6], srcDirFd: spawnOpts.stdio[3], dstDirFd: spawnOpts.stdio[4] };
+            killChildRef = new EventEmitter();
+            killChildRef.kill = () => { onKilledResolve(); return true; };
+            return killChildRef;
+          }
+        })
+      }).catch(err => { unlinkSettled = true; return err; });
+      await onKilled;
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unlinkSettled).toBe(false);
+      // In-flight kernel rename completes before child exits and emits 'close'
+      renameAt2NoReplaceSync(capturedArgs);
+      killChildRef.emit('close', null, 'SIGKILL');
+      const unlinkErr = await unlinkPromise;
+      expect(unlinkErr.mutationUncertain).toBe(true);
+      expect(unlinkErr.fileQuarantined).toBe(true);
+      expect(fs.existsSync(path.join(dirKill, ARCHIVE_JOURNAL_LEAF))).toBe(true);
+    } finally {
+      sessKill.close();
+    }
+  });
 });

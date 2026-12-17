@@ -376,7 +376,7 @@ function checkMutableRoots({
   }
   const scheduleStateDirectory = configuredEnvironment.BACKUP_SCHEDULE_STATE_DIR;
   if (scheduleStateDirectory || declaredVolumes.has('/data/backup-scheduler-state')) {
-    mountRoles.push({ role: 'backup-scheduler-state', fallback: '/data/backup-scheduler-state' });
+    mountRoles.push({ role: 'backup-scheduler-state', envKey: 'BACKUP_SCHEDULE_STATE_DIR', fallback: '/data/backup-scheduler-state' });
   }
 
   for (const item of mountRoles) {

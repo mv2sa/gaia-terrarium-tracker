@@ -347,16 +347,57 @@ function pathsOverlap(a, b) {
   return inside(a, b) || inside(b, a);
 }
 
+const POSIX_ACL_CHECK_SCRIPT = [
+  'import errno, os, stat, sys',
+  'p = sys.argv[1]',
+  'fd = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)',
+  'try:',
+  '    st1 = os.fstat(fd)',
+  '    if (not stat.S_ISDIR(st1.st_mode) or (st1.st_mode & 0o7777) != 0o700 or',
+  '        str(st1.st_dev) != sys.argv[2] or str(st1.st_ino) != sys.argv[3] or',
+  '        str(st1.st_uid) != sys.argv[4] or str(st1.st_gid) != sys.argv[5]):',
+  '        sys.exit(2)',
+  '    proc_path = f"/proc/self/fd/{fd}"',
+  '    pst1 = os.stat(proc_path)',
+  '    if (pst1.st_dev, pst1.st_ino) != (st1.st_dev, st1.st_ino):',
+  '        sys.exit(2)',
+  '    for attr in ("system.posix_acl_access", "system.posix_acl_default"):',
+  '        try:',
+  '            os.getxattr(proc_path, attr)',
+  '            sys.exit(3)',
+  '        except OSError as e:',
+  '            if e.errno != errno.ENODATA:',
+  '                sys.exit(2)',
+  '    st2 = os.fstat(fd)',
+  '    if (st1.st_dev, st1.st_ino, st1.st_uid, st1.st_gid, st1.st_mode) != (',
+  '        st2.st_dev, st2.st_ino, st2.st_uid, st2.st_gid, st2.st_mode):',
+  '        sys.exit(2)',
+  'finally:',
+  '    os.close(fd)'
+].join('\n');
+
+function assertNoPosixAcls({ source, stat, uid, gid, execFile = execFileSync }) {
+  execFile('/usr/bin/python3', [
+    '-I', '-S', '-B', '-c', POSIX_ACL_CHECK_SCRIPT,
+    source, String(stat.dev), String(stat.ino), String(uid), String(gid)
+  ], { env: { LC_ALL: 'C' }, stdio: 'ignore', timeout: 5000 });
+}
+
 function validateStrictPrivateBindMount({
   cwd, envContent, composeConfig, hostEnvKey, dirEnvKey, target, defaultHostRel, label,
-  legacyDirValues = [undefined], lstatSync = fs.lstatSync, realpathSync = fs.realpathSync
+  legacyDirValues = [undefined], lstatSync = fs.lstatSync, realpathSync = fs.realpathSync,
+  checkPosixAcls = assertNoPosixAcls
 }) {
   const app = composeConfig?.services?.app || {};
   const env = app.environment || {};
   const host = parseEnvValue(envContent, hostEnvKey);
+  const configuredDir = parseEnvValue(envContent, dirEnvKey);
   const volumes = app.volumes || [];
   const matches = volumes.filter(v => v?.target === target);
-  if (!host && !matches.length && legacyDirValues.includes(env[dirEnvKey])) return false;
+  if (!host && !configuredDir && !matches.length && legacyDirValues.includes(env[dirEnvKey])) return false;
+  if (configuredDir && configuredDir !== target) {
+    throw new Error(`Compose preflight failed: ${label} ${dirEnvKey} differs from ${target}; migrate or explicitly reconcile existing state before switching to the reviewed bind.`);
+  }
   const source = path.resolve(cwd, host || defaultHostRel);
   const volume = matches[0];
   if (!volume || matches.length !== 1 || env[dirEnvKey] !== target ||
@@ -367,11 +408,14 @@ function validateStrictPrivateBindMount({
   let stat;
   const [uid, gid] = String(app.user).split(':').map(Number);
   try {
-    stat = lstatSync(source);
+    stat = lstatSync === fs.lstatSync ? fs.lstatSync(source, { bigint: true }) : lstatSync(source);
     if (!stat.isDirectory() || realpathSync(source) !== source ||
-        (stat.mode & 0o7777) !== 0o700 || stat.uid !== uid || stat.gid !== gid) throw new Error('invalid');
+        (Number(stat.mode) & 0o7777) !== 0o700 || Number(stat.uid) !== uid || Number(stat.gid) !== gid) {
+      throw new Error('invalid');
+    }
+    checkPosixAcls({ source, stat, uid, gid });
   } catch (_) {
-    throw new Error(`Compose preflight failed: ${label} host directory must exist, be canonical, non-symlink, 0700, and owned by rendered app uid:gid; preflight never provisions it.`);
+    throw new Error(`Compose preflight failed: ${label} host directory must exist, be canonical, non-symlink, 0700, owned by rendered app uid:gid, and have no POSIX access or default ACLs; preflight never provisions it.`);
   }
   for (const other of volumes) {
     if (other === volume) continue;
@@ -380,9 +424,12 @@ function validateStrictPrivateBindMount({
     }
     if (other.type !== 'bind') continue;
     let otherReal, otherStat;
-    try { otherReal = realpathSync(other.source); otherStat = lstatSync(otherReal); }
-    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    if (pathsOverlap(source, otherReal) || (stat.dev === otherStat.dev && stat.ino === otherStat.ino)) {
+    try {
+      otherReal = realpathSync(other.source);
+      otherStat = lstatSync === fs.lstatSync ? fs.lstatSync(otherReal, { bigint: true }) : lstatSync(otherReal);
+    } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    if (pathsOverlap(source, otherReal) ||
+        (String(stat.dev) === String(otherStat.dev) && String(stat.ino) === String(otherStat.ino))) {
       throw new Error(`Compose preflight failed: ${label} aliases another data mount.`);
     }
   }
@@ -414,7 +461,7 @@ function validateRetentionAuditMount(opts) {
 }
 
 function validateScheduleStateMount(opts) {
-  return validateStrictPrivateBindMount({
+  const active = validateStrictPrivateBindMount({
     ...opts,
     hostEnvKey: 'BACKUP_SCHEDULE_STATE_HOST_DIR',
     dirEnvKey: 'BACKUP_SCHEDULE_STATE_DIR',
@@ -423,6 +470,18 @@ function validateScheduleStateMount(opts) {
     label: 'backup scheduler state',
     legacyDirValues: [undefined]
   });
+  if (active) {
+    const env = opts.composeConfig?.services?.app?.environment || {};
+    const scheduleEnabled = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
+      env.BACKUP_SCHEDULE_ENABLED === '1';
+    const notesDir = env.NOTES_DIR || parseEnvValue(opts.envContent, 'NOTES_DIR') || '/data/notes';
+    const explicitStateDir = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_DIR');
+    if (scheduleEnabled && path.dirname(path.resolve(notesDir)) !== '/data' &&
+        explicitStateDir !== '/data/backup-scheduler-state') {
+      throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and confirm BACKUP_SCHEDULE_STATE_DIR=/data/backup-scheduler-state.');
+    }
+  }
+  return active;
 }
 
 function validateReleaseMetadataOverrides(envContent) {
@@ -542,6 +601,7 @@ function run({
   existsSync = fs.existsSync,
   lstatSync = fs.lstatSync,
   realpathSync = fs.realpathSync,
+  checkPosixAcls = assertNoPosixAcls,
   execFile = execFileSync,
   logger = console
 } = {}) {
@@ -583,9 +643,9 @@ function run({
     throw new Error('Compose preflight failed: non-internal runtime must not publish multiple app ports.');
   }
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
-  const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
-  const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync });
-  const scheduleState = validateScheduleStateMount({ cwd, envContent, composeConfig, lstatSync, realpathSync });
+  const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const scheduleState = validateScheduleStateMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
   if (imageMode === 'internal') {
     validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit, scheduleState });
     validateInternalSources({ cwd, envContent, composeConfig, sensorRecoveryProfile });

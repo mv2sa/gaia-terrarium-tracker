@@ -526,4 +526,133 @@ describe('Compose environment preflight', () => {
       expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync })).not.toThrow();
     });
   });
+
+  describe('Strict private backup bind mounts (POSIX ACL and schedule state migration)', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { spawnSync } = require('node:child_process');
+    const { validateRetentionAuditMount, validateScheduleStateMount } = require('../scripts/check-compose-env');
+
+    test('preserves existing BACKUP_SCHEDULE_STATE_DIR from .env in base and internal Compose overlays and refuses unmigrated switch', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-sched-migrate-'));
+      try {
+        for (const name of ['docker-compose.yml', 'docker-compose.internal.yml']) {
+          fs.copyFileSync(path.resolve(__dirname, '..', name), path.join(scratch, name));
+        }
+        fs.mkdirSync(path.join(scratch, 'docker-config'));
+        fs.writeFileSync(path.join(scratch, '.env'), 'PORT=3197\nBACKUP_SCHEDULE_STATE_DIR=/legacy/sched-state\n');
+        const render = files => {
+          const res = spawnSync('/usr/bin/docker', [
+            'compose', '--project-name', 'sched-migrate', '--project-directory', scratch,
+            '--env-file', path.join(scratch, '.env'),
+            ...files.flatMap(f => ['-f', path.join(scratch, f)]),
+            'config', '--format', 'json'
+          ], {
+            encoding: 'utf8',
+            timeout: 10000,
+            maxBuffer: 1024 * 1024,
+            env: {
+              PATH: '/usr/bin:/bin', LC_ALL: 'C', HOME: scratch,
+              DOCKER_CONFIG: path.join(scratch, 'docker-config'),
+              DOCKER_HOST: 'unix:///dev/null/no-docker.sock'
+            }
+          });
+          expect(res.status).toBe(0);
+          return JSON.parse(res.stdout);
+        };
+        const baseCfg = render(['docker-compose.yml']);
+        const internalCfg = render(['docker-compose.yml', 'docker-compose.internal.yml']);
+        expect(baseCfg.services.app.environment.BACKUP_SCHEDULE_STATE_DIR).toBe('/legacy/sched-state');
+        expect(internalCfg.services.app.environment.BACKUP_SCHEDULE_STATE_DIR).toBe('/legacy/sched-state');
+
+        const schedHost = path.join(scratch, 'data', 'backup-scheduler-state');
+        fs.mkdirSync(schedHost, { recursive: true, mode: 0o700 });
+        fs.chmodSync(schedHost, 0o700);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_DIR=/legacy/sched-state\n`,
+          composeConfig: developmentComposeConfig({
+            user: `${process.getuid()}:${process.getgid()}`,
+            environment: { BACKUP_SCHEDULE_STATE_DIR: '/legacy/sched-state' },
+            volumes: [{ type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
+          })
+        })).toThrow(/migrate or explicitly reconcile/);
+
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=1\nNOTES_DIR=/srv/gaia/notes\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: developmentComposeConfig({
+            user: `${process.getuid()}:${process.getgid()}`,
+            environment: { NOTES_DIR: '/srv/gaia/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+            volumes: [{ type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
+          })
+        })).toThrow(/migrate or explicitly reconcile/);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
+    test('rejects 0700 audit and scheduler host directories with POSIX access or default ACLs or inspection errors', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-acl-check-'));
+      try {
+        const auditHost = path.join(scratch, 'audit');
+        const schedHost = path.join(scratch, 'sched');
+        fs.mkdirSync(auditHost, { mode: 0o700 });
+        fs.chmodSync(auditHost, 0o700);
+        fs.mkdirSync(schedHost, { mode: 0o700 });
+        fs.chmodSync(schedHost, 0o700);
+        const mkCfg = (dirKey, target, src) => developmentComposeConfig({
+          user: `${process.getuid()}:${process.getgid()}`,
+          environment: { [dirKey]: target },
+          volumes: [{ type: 'bind', source: src, target, bind: { create_host_path: false } }]
+        });
+        expect(validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${auditHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', auditHost)
+        })).toBe(true);
+        expect(validateScheduleStateMount({
+          cwd: scratch, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: mkCfg('BACKUP_SCHEDULE_STATE_DIR', '/data/backup-scheduler-state', schedHost)
+        })).toBe(true);
+
+        // Set a real POSIX default ACL on 0700 auditHost and a masked extended access ACL on 0700 schedHost
+        const aclScript = [
+          'import os, struct, sys',
+          'def acl(entries):',
+          '    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", t, p, i) for t, p, i in entries)',
+          'u = os.getuid()',
+          'os.setxattr(sys.argv[1], "system.posix_acl_default", acl([(1,7,0xffffffff),(4,0,0xffffffff),(32,0,0xffffffff)]), follow_symlinks=False)',
+          'os.setxattr(sys.argv[2], "system.posix_acl_access", acl([(1,7,0xffffffff),(2,7,u),(4,0,0xffffffff),(16,0,0xffffffff),(32,0,0xffffffff)]), follow_symlinks=False)'
+        ].join('\n');
+        const setRes = spawnSync('/usr/bin/python3', ['-I', '-S', '-B', '-c', aclScript, auditHost, schedHost], {
+          encoding: 'utf8', env: { LC_ALL: 'C' }
+        });
+        expect(setRes.status).toBe(0);
+        // Both dirs remain mode 0700, yet ACL inspection fails closed!
+        expect(fs.lstatSync(auditHost).mode & 0o7777).toBe(0o700);
+        expect(fs.lstatSync(schedHost).mode & 0o7777).toBe(0o700);
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${auditHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', auditHost)
+        })).toThrow(/POSIX access or default ACLs/);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: mkCfg('BACKUP_SCHEDULE_STATE_DIR', '/data/backup-scheduler-state', schedHost)
+        })).toThrow(/POSIX access or default ACLs/);
+
+        // Inspection failure (non-ENODATA / error) also fails closed!
+        const cleanHost = path.join(scratch, 'clean');
+        fs.mkdirSync(cleanHost, { mode: 0o700 });
+        fs.chmodSync(cleanHost, 0o700);
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${cleanHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
+          checkPosixAcls: () => { throw new Error('EOPNOTSUPP'); }
+        })).toThrow(/POSIX access or default ACLs/);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+  });
 });

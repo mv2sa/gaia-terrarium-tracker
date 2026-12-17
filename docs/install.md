@@ -337,8 +337,16 @@ other mount or data root. Native deployments can select a dedicated absolute pat
 `BACKUP_SCHEDULE_STATE_DIR`.
 
 On an existing guarded deployment, adding the scheduler state bind is a topology change, not an
-image-only update. Provision the empty private `0700` `10001:10001` host directory and authorize a
-same-image baseline with the new bind before running the normal image-only release.
+image-only update. If `BW-C10` has never run, provision an empty private `0700` `10001:10001`
+host directory with no POSIX ACLs and authorize a same-image baseline with the new bind before
+running the normal image-only release. If an existing installation already has `BW-C10` schedule
+state under a prior `BACKUP_SCHEDULE_STATE_DIR` override or previous mount, stop scheduled runs,
+migrate or explicitly reconcile all existing schedule journals (including interrupted cycles and the
+latest verified recovery pair) into `BACKUP_SCHEDULE_STATE_HOST_DIR` while preserving `0700`/`0600`
+ownership and ACL-free permissions, and remove or update the legacy `BACKUP_SCHEDULE_STATE_DIR`
+override in `.env` before starting Compose or running retention apply. Compose preserves any
+explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and preflight refuses to switch until old state
+is migrated or reconciled.
 
 ### Timelapse quality cache
 
