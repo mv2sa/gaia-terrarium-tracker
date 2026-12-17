@@ -947,4 +947,78 @@ describe('router and authorization', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('orchestrator final sync survivor witness catches older required scheduled archive mutation during post-rename contention scan', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ret-sched-witness-race-'));
+    fs.chmodSync(root, 0o700);
+    try {
+      const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+      const archDir = path.join(root, 'arch');
+      const restDir = path.join(root, 'rest');
+      const audDir = path.join(root, 'aud');
+      for (const d of [archDir, restDir, audDir]) { fs.mkdirSync(d, { mode: 0o700 }); fs.chmodSync(d, 0o700); }
+      const ID1 = '11111111-1111-4111-8111-111111111111';
+      const ID2 = '22222222-2222-4222-8222-222222222222';
+      const ID3 = '33333333-3333-4333-8333-333333333333';
+      const writePt = (id, prefix, at) => {
+        const buf = buildValidSelectiveArchiveSync(id, { payload: id });
+        const sha = crypto.createHash('sha256').update(buf).digest('hex');
+        fs.writeFileSync(path.join(archDir, `${prefix}-${id}.zip`), buf, { mode: 0o600 });
+        fs.writeFileSync(path.join(archDir, `${prefix}-${id}.receipt.json`), JSON.stringify({
+          version: 1, attempt_id: id,
+          ...(prefix === 'scheduled-backup' ? { kind: 'scheduled_backup_app_archive', cycle_id: id } : {}),
+          destination: { id: 'dest-a' },
+          source: { sha256: sha, bytes: buf.length, archive_version: 2, encryption: 'plain' },
+          verification: { outcome: 'verified', verified_at: at }
+        }), { mode: 0o600 });
+      };
+      // ID1 oldest manual (candidate), ID2 middle scheduled (required latest pair), ID3 newest manual!
+      writePt(ID1, 'backup-delivery', '2025-01-01T00:00:00.000Z');
+      writePt(ID2, 'scheduled-backup', '2025-01-05T00:00:00.000Z');
+      writePt(ID3, 'backup-delivery', '2025-01-10T00:00:00.000Z');
+
+      let restoreInspectCount = 0;
+      let mutated = false;
+      const svc = createBackupRetentionService({
+        getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+        destinationConfig: {
+          snapshot: () => ({
+            enabled: true, state: 'available', revision: 'f'.repeat(64),
+            destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: archDir }]
+          }),
+          openDestination: () => {
+            const fd = fs.openSync(archDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+            return { fd, close: () => fs.closeSync(fd) };
+          }
+        },
+        inspectScheduleStatus: () => ({
+          schedule_enabled: true, state: 'ready', history_visibility: 'inspected', active_run: null,
+          latest_verified_cycle: { attempt_id: ID2, track1: { destination_id: 'dest-a' } }
+        }),
+        inspectActiveRestoreAnchorsFn: async () => {
+          restoreInspectCount++;
+          // During post-rename contention scan (receipt already quarantined, AFTER async survivor check passed!),
+          // mutate the older required scheduled archive ID2 while newest manual ID3 stays untouched!
+          if (!mutated && !fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.receipt.json`))) {
+            mutated = true;
+            fs.appendFileSync(path.join(archDir, `scheduled-backup-${ID2}.zip`), 'X');
+          }
+          return { appAnchors: [], cameraAnchors: [], appFailClosedReason: null, cameraFailClosedReason: null };
+        },
+        restoreStagingDir: restDir, auditDir: audDir, repoRoot: path.resolve(__dirname, '..')
+      });
+      const prev = await svc.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['application_archives'] });
+      expect(prev.scopes[0].candidates.map(c => c.point_id)).toEqual([ID1]);
+      await expect(svc.apply({ user: OWNER }, {
+        policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: prev.preview_digest
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+      expect(mutated).toBe(true);
+      expect(restoreInspectCount).toBeGreaterThanOrEqual(4);
+      // Candidate ID1 was NOT unlinked (receipt rolled back cleanly, archive untouched)!
+      expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.receipt.json`))).toBe(true);
+      expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
