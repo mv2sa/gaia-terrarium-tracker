@@ -6,7 +6,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { createQueueTransport } = require('../scripts/local-ci/queue/transport');
 const { serviceCheckoutSupportsReadableId } = require('../scripts/local-ci/queue/profile');
-const { readLocalBranch } = require('../scripts/local-ci/queue/reconcile');
+const { readLocalBranch, scanQueueClientProcesses, enableReadableIds } = require('../scripts/local-ci/queue/reconcile');
+const { createQueueStore } = require('../scripts/local-ci/queue/store');
 
 const QUEUE_SRC_DIR = path.resolve(__dirname, '../scripts/local-ci/queue');
 
@@ -98,4 +99,94 @@ test('readLocalBranch returns the checked-out branch name and null on detached H
   expect(readLocalBranch(repo)).toBe('feat/dagu-readable-run-ids');
   git('checkout', '-q', '--detach', 'HEAD');
   expect(readLocalBranch(repo)).toBeNull();
+});
+
+test('scanQueueClientProcesses ignores dagu daemon, detects live queue readers, and fails closed on unreadable proc', () => {
+  const procRoot = path.join(root, 'proc');
+  const mkProc = (pid, comm, cmdline, cwdTarget = root) => {
+    const dir = path.join(procRoot, String(pid));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'comm'), `${comm}\n`);
+    fs.writeFileSync(path.join(dir, 'cmdline'), cmdline);
+    fs.symlinkSync(cwdTarget, path.join(dir, 'cwd'));
+  };
+  const uid = process.getuid();
+  const idFn = pid => ({ pid, parent: 1, start: '100', state: 'S' });
+  mkProc(200, 'dagu', '/tools/dagu\0start-all\0--config\0/profile/config.yaml\0');
+  mkProc(201, 'node', '/usr/bin/node\0/other/app.js\0');
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'clear', matchedPids: [] });
+
+  mkProc(202, 'node', '/usr/bin/node\0/repo/scripts/local-ci/queue/cli.js\0wait\0' + 'a'.repeat(32) + '\0');
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [202] });
+  fs.rmSync(path.join(procRoot, '202'), { recursive: true, force: true });
+
+  const relQueueDir = path.join(root, 'scripts/local-ci/queue');
+  fs.mkdirSync(relQueueDir, { recursive: true, mode: 0o700 });
+  mkProc(203, 'node', '/usr/bin/node\0cli.js\0cancel\0' + 'a'.repeat(32) + '\0', relQueueDir);
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [203] });
+  fs.rmSync(path.join(procRoot, '203'), { recursive: true, force: true });
+
+  fs.chmodSync(path.join(procRoot, '201', 'cmdline'), 0o000);
+  try {
+    expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn }).status).toBe('unknown');
+  } finally {
+    fs.chmodSync(path.join(procRoot, '201', 'cmdline'), 0o600);
+  }
+});
+
+test('enableReadableIds verifies service checkout parity, idle store, and clear readers before committing', () => {
+  const common = path.join(root, 'common');
+  fs.mkdirSync(common, { mode: 0o700 });
+  const store = createQueueStore({ commonDir: common, clock: () => ({ boot: 'boot-1', monotonic: 10, wall: 1000 }) });
+  const sha = 'a'.repeat(40);
+  const sourcePin = { head: sha, candidateTree: sha, comparisonBase: sha, sourceDigest: sha, policyDigest: sha };
+  const candidatePin = { ...sourcePin, dependencyDigest: sha, toolchainDigest: sha, environmentDigest: sha, fingerprint: sha };
+  const legacyId = '1'.repeat(32);
+  store.reserve({ id: legacyId, kind: 'validate', checkout: '/checkout', expectedBase: sha, sourcePin, candidatePin });
+  store.confirm(legacyId);
+  store.cancel(legacyId, { reason: 'cancelled' });
+  store.noteDequeue(legacyId, 'confirmed');
+
+  const profile = { serviceCheckout: '/service' };
+  const outdated = enableReadableIds({
+    store, profile, apply: false, supportsReadableId: () => false,
+    scanQueueClients: () => ({ status: 'clear', matchedPids: [] })
+  });
+  expect(outdated).toMatchObject({ ok: true, dryRun: true, canEnable: false, serviceCheckoutReady: false, readersClear: true });
+  expect(() => enableReadableIds({
+    store, profile, apply: true, supportsReadableId: () => false,
+    scanQueueClients: () => ({ status: 'clear', matchedPids: [] })
+  })).toThrow('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+
+  expect(() => enableReadableIds({
+    store, profile, apply: true, supportsReadableId: () => true,
+    scanQueueClients: () => ({ status: 'active', matchedPids: [42] })
+  })).toThrow('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
+
+  // Re-checked inside the store lock: a racing reader detected in beforeCommit still refuses cutover.
+  let scanCount = 0;
+  expect(() => enableReadableIds({
+    store, profile, apply: true, supportsReadableId: () => true,
+    scanQueueClients: () => (++scanCount === 1 ? { status: 'clear', matchedPids: [] } : { status: 'active', matchedPids: [77] })
+  })).toThrow('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
+  expect(store.readableIdsEnabled()).toBe(false);
+
+  const dry = enableReadableIds({
+    store, profile, apply: false, supportsReadableId: () => true,
+    scanQueueClients: () => ({ status: 'clear', matchedPids: [] })
+  });
+  expect(dry).toMatchObject({ ok: true, dryRun: true, canEnable: true, alreadyEnabled: false });
+
+  const applied = enableReadableIds({
+    store, profile, apply: true, supportsReadableId: () => true,
+    scanQueueClients: () => ({ status: 'clear', matchedPids: [] })
+  });
+  expect(applied).toMatchObject({ ok: true, dryRun: false, alreadyEnabled: false, enabled: true });
+  expect(store.readableIdsEnabled()).toBe(true);
+
+  const idempotent = enableReadableIds({
+    store, profile, apply: true, supportsReadableId: () => true,
+    scanQueueClients: () => ({ status: 'clear', matchedPids: [] })
+  });
+  expect(idempotent).toMatchObject({ ok: true, dryRun: false, alreadyEnabled: true, enabled: true });
 });

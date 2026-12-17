@@ -3,12 +3,13 @@
 const path = require('node:path');
 const { ID, LEGACY_ID, PR_NUMBER, LABEL_PATTERN, SHA40, KINDS, BASE_MODES, TERMINAL, composeLabel, buildRequestId } = require('./state');
 
-const HELP = 'Usage: queue <help|profile-init|profile-verify|profile-migrate|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
+const HELP = 'Usage: queue <help|profile-init|profile-verify|profile-migrate|readable-ids-enable|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
   'Budget >= 180s timeout for submit on prepared toolsets. Do not run git fetch origin while a run is active.\n';
 const definitions = {
   'profile-init': { binary: 'value', 'service-checkout': 'value', 'scratch-parent': 'value', port: 'port', 'tailscale-port': 'port', json: 'bool' },
   'profile-verify': { json: 'bool' },
   'profile-migrate': { apply: 'bool', json: 'bool' },
+  'readable-ids-enable': { apply: 'bool', json: 'bool' },
   submit: { cwd: 'value', kind: 'kind', 'prepare-toolset': 'bool', 'toolset-only': 'bool',
     'node-distribution': 'value', shellcheck: 'value', hadolint: 'value', 'base-mode': 'base',
     'expected-base': 'sha', 'allow-reuse': 'bool', 'design-reviewed': 'bool', label: 'label', pr: 'pr',
@@ -184,6 +185,13 @@ function createCli(deps = {}) {
       const view = Object.fromEntries(allowed.filter(k => result[k] !== undefined).map(k => [k, result[k]]));
       write(view);
       return result.ok ? 0 : 1;
+    }
+    if (command === 'readable-ids-enable') {
+      const result = deps.enableReadableIds({
+        store, profile: await profile(), apply: !!o.apply,
+        supportsReadableId: deps.serviceCheckoutSupportsReadableId
+      });
+      write(result); return result.ok ? 0 : 1;
     }
     if (command === 'submit') return submit(o);
     if (command === 'status') return status(id, o);

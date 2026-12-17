@@ -233,14 +233,14 @@ describe('executable source ownership', () => {
     const discovered = javascriptExecutionCalls(absolute, `${source}\n${injected};\n`);
     expect(discovered).toHaveLength(baseline.length + 1);
     expect(discovered.at(-1)).toBe(injected);
-    expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === file && injected.startsWith(item.invocation))).toEqual([]);
+    expect(APPLICATION_EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === file && injected.startsWith(item.invocation))).toEqual([]);
   });
   test.each(Object.keys(DELIVERY_EXECUTION_ALIASES).filter(file => !['scripts/delivery.js', 'scripts/delivery/delivery-hook-entry.js'].includes(file)))
   ('detects a duplicated existing transport in %s rather than accepting its shared prefix', file => {
     const absolute = path.join(ROOT, file);
     const source = fs.readFileSync(absolute, 'utf8');
     const original = javascriptExecutionCalls(absolute, source)[0];
-    const entry = EXECUTION_SOURCE_INVENTORY.find(item => item.callsite === file && original.startsWith(item.invocation));
+    const entry = APPLICATION_EXECUTION_SOURCE_INVENTORY.find(item => item.callsite === file && original.startsWith(item.invocation));
     expect(entry).toBeDefined();
     const discovered = javascriptExecutionCalls(absolute, `${source}\n${original};\n`);
     expect(discovered.filter(call => call.startsWith(entry.invocation))).toHaveLength(2);

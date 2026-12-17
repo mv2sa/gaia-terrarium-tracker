@@ -35,6 +35,7 @@ read-only diagnostic below, and never runs on any live or request path.
 | Dev-tooling path | Platform executable | Source or target ownership |
 | --- | --- | --- |
 | Feature-branch push | `node` | `scripts/local-ci/fast-push.js` runs `scripts/local-ci.js structure lint`, registered in `lib/application-source-ownership.js` |
+| Persistent local-CI queue transport | `dagu` | `scripts/local-ci/queue/transport.js` invokes the SHA-256-pinned local Dagu client with validated run IDs and labels, registered in `lib/application-source-ownership.js` |
 | External lint tool presence check | `which` | Repository file `scripts/local-ci/preflight.js`; read-only PATH probe, never installs or executes the probed tool |
 | Playwright cache dry-run check | `npx` | Repository file `scripts/local-ci/preflight.js`; `npx --no-install ... --dry-run`, never installs |
 | Local-CI command dispatch | `npm`, `npx`, `pip`, or `python3` | Repository file `scripts/local-ci/command-manifest.js`, the fixed command manifest mirrored against `.github/workflows/ci.yml` |

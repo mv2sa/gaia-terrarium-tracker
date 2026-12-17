@@ -500,10 +500,22 @@ async function scenario(binary, root, mode) {
         claimedAt: null, worker: null, terminalAt: null, reason: null, result: null });
       state.boot = 'prior-boot-id'; state.requests.push(old); write(stateFile, JSON.stringify(state));
       assert.equal(status(idOld).phase, 'fenced-reboot');
-      const id2 = submit(f.wtB, '--kind', 'validate');
+      const id2 = submit(f.wtB, '--kind', 'validate', '--pr', '88', '--label', 'pre-cutover');
+      assert(/^[a-f0-9]{32}$/.test(id2), `expected legacy 32-hex before cutover, got ${id2}`);
       parsed(cli('wait', id2, '--poll-sec', '1'));
       assert.equal(status(id2).phase, 'completed');
       assert.equal(status(idOld).phase, 'fenced-reboot');
+      stage = 'readable-ids-cutover';
+      const cutoverDry = parsed(cli('readable-ids-enable'));
+      assert.equal(cutoverDry.dryRun, true); assert.equal(cutoverDry.canEnable, true);
+      const cutoverApply = parsed(cli('readable-ids-enable', '--apply'));
+      assert.equal(cutoverApply.enabled, true); assert.equal(cutoverApply.alreadyEnabled, false);
+      const cutoverAgain = parsed(cli('readable-ids-enable', '--apply'));
+      assert.equal(cutoverAgain.enabled, true); assert.equal(cutoverAgain.alreadyEnabled, true);
+      const id3 = submit(f.wtB, '--kind', 'validate', '--pr', '88', '--label', 'post-cutover');
+      assert(/^pr88-post-cutover-[a-f0-9]{12}$/.test(id3), `expected readable ID after cutover, got ${id3}`);
+      parsed(cli('wait', id3, '--poll-sec', '1'));
+      assert.equal(status(id3).phase, 'completed');
     }
     assert.equal(fs.existsSync(lease), false);
     assert.equal(overflow, false);

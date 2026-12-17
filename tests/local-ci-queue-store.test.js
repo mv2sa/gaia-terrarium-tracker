@@ -215,7 +215,7 @@ test('reservation headroom rejects excess while admitted work can settle', () =>
   expect(store.getRequest(id(1)).phase).toBe('completed');
 });
 
-test('mixed-version cutover keeps legacy 32-hex IDs while any legacy run is non-terminal, then enables readable IDs after drain', () => {
+test('mixed-version cutover gates readable writes on verified drain and preserves legacy readers until enabled', () => {
   const readable1 = `pr60-live-cutover-${'a'.repeat(12)}`;
   const readable2 = `pr61-post-drain-${'b'.repeat(12)}`;
   const fallback = 'e'.repeat(32);
@@ -224,12 +224,15 @@ test('mixed-version cutover keeps legacy 32-hex IDs while any legacy run is non-
   store.reserve(spec(1));
   store.confirm(id(1));
   expect(store.beginExecution(id(1), { worker }).status).toBe('claimed');
+  expect(store.readableIdsEnabled()).toBe(false);
 
   // Direct readable reservation without a legacy fallback fails closed; invalid fallback is rejected.
   expect(() => store.reserve({ ...spec(2), id: readable1, label: 'pr60-live-cutover' }))
     .toThrow('GAIA_QUEUE_LEGACY_RUN_ACTIVE');
   expect(() => store.reserve({ ...spec(2), id: readable1, fallbackId: 'not-legacy' }))
     .toThrow('GAIA_QUEUE_ID_INVALID');
+  // Cutover refuses while a run is active.
+  expect(() => store.enableReadableIds()).toThrow('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
 
   // With a 32-hex fallbackId, reserve atomically selects the legacy ID so the running legacy worker's
   // 32-hex-only validator can still read and finish state.json without rejecting the store.
@@ -239,18 +242,46 @@ test('mixed-version cutover keeps legacy 32-hex IDs while any legacy run is non-
   expect(rawDuringCutover.requests.every(r => s.LEGACY_ID.test(r.id))).toBe(true);
   store.confirm(fallback);
 
-  // Active legacy worker settles id(1), then queued fallback settles too.
+  // Active legacy worker settles id(1); cancel leaves dequeue='pending' which STILL blocks cutover & readable writes.
   store.finishExecution(id(1), { phase: 'completed', result, worker });
-  expect(store.beginExecution(fallback, { worker }).status).toBe('claimed');
-  // While fallback (still a non-terminal legacy ID) is active, another readable request still falls back.
+  store.cancel(fallback, { reason: 'cancelled' });
+  expect(() => store.enableReadableIds()).toThrow('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
   expect(() => store.reserve({ ...spec(3), id: readable2 })).toThrow('GAIA_QUEUE_LEGACY_RUN_ACTIVE');
-  store.finishExecution(fallback, { phase: 'completed', result, worker });
+  store.noteDequeue(fallback, 'confirmed');
 
-  // Once all legacy requests are terminal, readable IDs are admitted even with terminal legacy history retained.
-  const afterDrain = store.reserve({ ...spec(3), id: readable2, fallbackId: 'd'.repeat(32), label: 'pr61-post-drain' });
+  // Even after all legacy requests are terminal and dequeued, legacy readers (wait/status) may still be polling
+  // until explicit verified cutover enables readable IDs.
+  expect(() => store.reserve({ ...spec(3), id: readable2 })).toThrow('GAIA_QUEUE_READABLE_IDS_NOT_ENABLED');
+  const preCutoverFallback = 'c'.repeat(32);
+  expect(store.reserve({ ...spec(3), id: readable2, fallbackId: preCutoverFallback }).requests[0].id).toBe(preCutoverFallback);
+  store.cancel(preCutoverFallback, { reason: 'cancelled' });
+  store.noteDequeue(preCutoverFallback, 'confirmed');
+
+  // Explicit verified cutover fails closed if beforeCommit rejects, then succeeds atomically and is idempotent.
+  expect(() => store.enableReadableIds({ beforeCommit: () => { throw new Error('READER_ALIVE'); } })).toThrow('READER_ALIVE');
+  expect(store.readableIdsEnabled()).toBe(false);
+  expect(store.enableReadableIds()).toMatchObject({ alreadyEnabled: false, enabled: true });
+  expect(store.readableIdsEnabled()).toBe(true);
+  expect(store.enableReadableIds()).toMatchObject({ alreadyEnabled: true, enabled: true });
+
+  // After cutover, readable IDs are admitted even with terminal legacy history retained.
+  const afterDrain = store.reserve({ ...spec(4), id: readable2, fallbackId: 'd'.repeat(32), label: 'pr61-post-drain' });
   expect(afterDrain.requests[0]).toMatchObject({ id: readable2, label: 'pr61-post-drain', phase: 'submitting' });
   store.confirm(readable2);
   expect(store.beginExecution(readable2, { worker }).status).toBe('claimed');
   store.finishExecution(readable2, { phase: 'completed', result, worker });
   expect(store.getRequest(readable2).phase).toBe('completed');
+
+  // Tampered cutover marker fails closed.
+  fs.writeFileSync(path.join(store.directory, 'readable-ids-cutover.json'), JSON.stringify({
+    version: 1, enabledAt: 1, scope: { device: 0, inode: 0 }
+  }), { mode: 0o600 });
+  expect(() => store.readableIdsEnabled()).toThrow('GAIA_QUEUE_STATE_INVALID');
+});
+
+test('brand-new empty store auto-enables readable IDs on first readable reservation', () => {
+  const readable = `pr99-fresh-${'f'.repeat(12)}`;
+  const reserved = store.reserve({ ...spec(1), id: readable, fallbackId: '1'.repeat(32), label: 'pr99-fresh' });
+  expect(reserved.requests[0].id).toBe(readable);
+  expect(store.readableIdsEnabled()).toBe(true);
 });

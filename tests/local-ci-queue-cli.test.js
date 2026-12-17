@@ -217,3 +217,17 @@ test('submit validates --pr, composes readable run IDs with branch fallback, and
   expect(f.store.confirm).toHaveBeenLastCalledWith(chosenFallback);
   expect(f.output().id).toBe(chosenFallback);
 });
+
+test('readable-ids-enable defaults to dry run, supports apply, and rejects invalid arguments', async () => {
+  expect(() => parseArgs(['readable-ids-enable', id])).toThrow('GAIA_QUEUE_USAGE');
+  expect(() => parseArgs(['readable-ids-enable', '--apply=false'])).toThrow('GAIA_QUEUE_USAGE');
+  const f = fixture();
+  f.deps.serviceCheckoutSupportsReadableId = jest.fn(() => true);
+  f.deps.enableReadableIds = jest.fn(({ apply }) => ({ ok: true, dryRun: !apply, enabled: apply, canEnable: !apply }));
+  expect(await f.main(['readable-ids-enable'])).toBe(0);
+  expect(f.deps.enableReadableIds.mock.calls[0][0]).toMatchObject({ apply: false });
+  expect(f.output()).toMatchObject({ ok: true, dryRun: true, canEnable: true });
+  expect(await f.main(['readable-ids-enable', '--apply'])).toBe(0);
+  expect(f.deps.enableReadableIds.mock.calls[1][0]).toMatchObject({ apply: true });
+  expect(f.output()).toMatchObject({ ok: true, dryRun: false, enabled: true });
+});
