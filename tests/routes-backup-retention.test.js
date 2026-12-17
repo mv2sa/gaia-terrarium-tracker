@@ -691,51 +691,55 @@ describe('router and authorization', () => {
       });
       expect(disabledScheduler.inspectStatus().schedule_enabled).toBe(false);
       expect(fs.existsSync(compSched)).toBe(false);
-      const compRouter = buildBackupRetentionComposition({
-        deps: {
-          core: { fs, path, crypto, spawn: require('node:child_process').spawn },
-          paths: { NOTES_DIR: compNotes },
-          rootDir: path.resolve(__dirname, '..'),
-          restoreStagingDir: compRestore,
-          constants: { EVERGREEN_CUTOVER: { baseline_migration: true }, INSTALLATION_TIMEZONE: 'Etc/UTC' },
-          auth: {
-            localAuthEnabled: () => true,
-            getLocalAuthService: () => ({
-              humanAuthAvailable: () => true,
-              sessionFromRequest: () => ({
-                user: { id: ACTOR.userId, role: 'owner', status: 'active' },
-                session: { id: ACTOR.sessionId }
+      const mountComp = envObj => {
+        const router = buildBackupRetentionComposition({
+          deps: {
+            core: { fs, path, crypto, spawn: require('node:child_process').spawn },
+            paths: { NOTES_DIR: compNotes },
+            rootDir: path.resolve(__dirname, '..'),
+            restoreStagingDir: compRestore,
+            constants: { EVERGREEN_CUTOVER: { baseline_migration: true }, INSTALLATION_TIMEZONE: 'Etc/UTC' },
+            auth: {
+              localAuthEnabled: () => true,
+              getLocalAuthService: () => ({
+                humanAuthAvailable: () => true,
+                sessionFromRequest: () => ({
+                  user: { id: ACTOR.userId, role: 'owner', status: 'active' },
+                  session: { id: ACTOR.sessionId }
+                }),
+                getAuthorityRevision: () => ACTOR.authorityRevision,
+                isLiveActiveOwnerSession: () => true
+              })
+            },
+            routeRuntime: {}
+          },
+          destinationRuntime: {
+            destinationConfig: {
+              snapshot: () => ({
+                enabled: true, state: 'available', revision: 'e'.repeat(64),
+                destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: compArch }]
               }),
-              getAuthorityRevision: () => ACTOR.authorityRevision,
-              isLiveActiveOwnerSession: () => true
-            })
+              openDestination: () => {
+                const fd = fs.openSync(compArch, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+                return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+              }
+            },
+            destinationJournal: null,
+            excludedRoots: []
           },
-          routeRuntime: {}
-        },
-        destinationRuntime: {
-          destinationConfig: {
-            snapshot: () => ({
-              enabled: true, state: 'available', revision: 'e'.repeat(64),
-              destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: compArch }]
-            }),
-            openDestination: () => {
-              const fd = fs.openSync(compArch, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
-              return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
-            }
-          },
-          destinationJournal: null,
-          excludedRoots: []
-        },
-        backupScheduler: disabledScheduler,
-        getCameraDestRoot: () => null,
-        getCameraConfigState: () => 'disabled',
-        getCameraTargetConfig: () => null,
-        env: compEnv,
-        installationTimezone: 'Etc/UTC'
-      });
-      const compApp = express();
-      compApp.use(express.json());
-      compApp.use(compRouter);
+          backupScheduler: disabledScheduler,
+          getCameraDestRoot: () => null,
+          getCameraConfigState: () => 'disabled',
+          getCameraTargetConfig: () => null,
+          env: envObj,
+          installationTimezone: 'Etc/UTC'
+        });
+        const mounted = express();
+        mounted.use(express.json());
+        mounted.use(router);
+        return mounted;
+      };
+      const compApp = mountComp(compEnv);
       const compPrev = await request(compApp).post('/api/backup/retention/preview')
         .send({ policy: { keep_last: 1 }, categories: ['application_archives'] });
       expect(compPrev.status).toBe(200);
@@ -771,56 +775,20 @@ describe('router and authorization', () => {
       fs.unlinkSync(fenceMarkerPath);
 
       // Invalid BACKUP_SCHEDULE_STATE_DIR with C10 disabled fails closed on apply instead of skipping the fence!
-      const badSchedEnv = { ...compEnv, BACKUP_SCHEDULE_STATE_DIR: 'relative/invalid-sched-dir' };
-      const badRouter = buildBackupRetentionComposition({
-        deps: {
-          core: { fs, path, crypto, spawn: require('node:child_process').spawn },
-          paths: { NOTES_DIR: compNotes },
-          rootDir: path.resolve(__dirname, '..'),
-          restoreStagingDir: compRestore,
-          constants: { EVERGREEN_CUTOVER: { baseline_migration: true }, INSTALLATION_TIMEZONE: 'Etc/UTC' },
-          auth: {
-            localAuthEnabled: () => true,
-            getLocalAuthService: () => ({
-              humanAuthAvailable: () => true,
-              sessionFromRequest: () => ({
-                user: { id: ACTOR.userId, role: 'owner', status: 'active' },
-                session: { id: ACTOR.sessionId }
-              }),
-              getAuthorityRevision: () => ACTOR.authorityRevision,
-              isLiveActiveOwnerSession: () => true
-            })
-          },
-          routeRuntime: {}
-        },
-        destinationRuntime: {
-          destinationConfig: {
-            snapshot: () => ({
-              enabled: true, state: 'available', revision: 'e'.repeat(64),
-              destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: compArch }]
-            }),
-            openDestination: () => {
-              const fd = fs.openSync(compArch, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
-              return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
-            }
-          },
-          destinationJournal: null,
-          excludedRoots: []
-        },
-        backupScheduler: disabledScheduler,
-        getCameraDestRoot: () => null,
-        getCameraConfigState: () => 'disabled',
-        getCameraTargetConfig: () => null,
-        env: badSchedEnv,
-        installationTimezone: 'Etc/UTC'
-      });
-      const badApp = express();
-      badApp.use(express.json());
-      badApp.use(badRouter);
+      const badApp = mountComp({ ...compEnv, BACKUP_SCHEDULE_STATE_DIR: 'relative/invalid-sched-dir' });
       const badApply = await request(badApp).post('/api/backup/retention/apply')
         .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: 'a'.repeat(64) });
       expect(badApply.status).toBe(409);
       expect(badApply.body.code).toBe('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+
+      // Disabled C10 with BACKUP_SCHEDULE_STATE_DIR overlapping an archive destination fails closed on apply
+      // with 409 SCOPE_FAIL_CLOSED (never self-deadlocking with LOCK_HELD or creating directories inside dest)!
+      const overlapApp = mountComp({ ...compEnv, BACKUP_SCHEDULE_STATE_DIR: path.join(compArch, 'nested-sched') });
+      const overlapApply = await request(overlapApp).post('/api/backup/retention/apply')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: 'a'.repeat(64) });
+      expect(overlapApply.status).toBe(409);
+      expect(overlapApply.body.code).toBe('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      expect(fs.existsSync(path.join(compArch, 'nested-sched'))).toBe(false);
 
       // Standalone BACKUP_CAMERA_STATUS_JSON dest root is excluded from auditExcludedRoots without filesystem I/O!
       const { buildBackupDestinationComposition } = require('../lib/route-wiring/backup-diagnostics-routes');
