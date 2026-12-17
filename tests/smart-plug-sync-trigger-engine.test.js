@@ -23,9 +23,82 @@ const RULE_MIST = {
 };
 
 describe('Phase 2 Babylon safe sensor-trigger engine', () => {
+  test('logical labels never fall back to display aliases, case variants or duplicate readings', () => {
+    const readings = extractLogicalReadings({
+      timestamp: new Date(NOW).toISOString(),
+      probe_series: [{ recorded_label: 'Canopy Upper', series_id: 'a' },
+        { recorded_label: 'canopy upper', display_name: 'Canopy Upper', series_id: 'b' }],
+      readings: { a: { fault: true }, b: { humidity_pct: 30 } }
+    });
+    for (const rows of [readings, [...readings].reverse(), [...readings, { ...readings[1], label: RULE_MIST.sensor_label }]]) {
+      expect(evaluateTriggerRules({ triggers: [RULE_MIST], readings: rows, nowMs: NOW }).action).toBe('off');
+    }
+  });
+
+  test.each(['absent', 'partial', 'wrong-duration', 'wrong-type', 'lost', 'lost-off-failed', 'active-fault',
+    'stale', 'expired', 'fault', 'after-fault'])(
+    'fails closed on %s countdown or dispatch evidence', async scenario => {
+      let now = NOW;
+      let sw = { output: false, errors: scenario === 'fault' ? ['overtemp'] : [] };
+      let journal, storedTrigger;
+      const writes = [];
+      const reads = [];
+      const outlet = {
+        deviceId: 'fixture', getSwitch: async () => {
+          reads.push(sw.output);
+          if (writes.at(-1) === false) now += 30000;
+          return sw;
+        }, listJobs: async () => ({ jobs: [] }),
+        getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false }),
+        setOutput: async (on, before, opts) => {
+          if (!on) {
+            writes.push(false);
+            if (scenario !== 'lost-off-failed') sw = { output: false, apower: 0 };
+            return;
+          }
+          if (scenario === 'stale') now += 7500;
+          if (scenario === 'expired') now += 121000;
+          const duration = opts.toggleAfterSec(5000);
+          writes.push(duration);
+          sw = { output: on, timer_started_at: now / 1000, timer_duration: duration };
+          if (scenario === 'absent') sw = { output: on };
+          if (scenario === 'partial') delete sw.timer_started_at;
+          if (scenario === 'wrong-duration') sw.timer_duration++;
+          if (scenario === 'wrong-type') sw.timer_type = 'auto_on';
+          if (scenario === 'after-fault') sw.errors = ['overcurrent'];
+        }
+      };
+      const args = {
+        outlet, nowMs: () => now, persist: async (next, trigger) => { journal = next; storedTrigger = trigger; },
+        desired: { kind: 'trigger', generation: 'one', triggers: [{ ...RULE_MIST, max_stale_sec: 60 }] },
+        readTelemetry: async () => [{ label: RULE_MIST.sensor_label, humidity_pct: 30, capturedAtMs: NOW - (scenario === 'stale' ? 59000 : 0) }]
+      };
+      const result = await reconcileTriggerShelly(args);
+      if (['stale', 'expired', 'fault'].includes(scenario)) {
+        expect(writes).toEqual([]);
+        expect(result.status).not.toBe('synced');
+        expect(journal?.inFlight).toBeFalsy();
+      } else if (['lost', 'lost-off-failed', 'active-fault'].includes(scenario)) {
+        expect(result.status).toBe('synced');
+        sw = scenario === 'active-fault' ? { ...sw, errors: ['overtemp'] } : { output: true };
+        expect(await reconcileTriggerShelly({ ...args, journal, triggerState: result.triggerState }))
+          .toMatchObject({ status: 'attention', reason: { lost: 'timer', 'lost-off-failed': 'unknown-mutation', 'active-fault': 'plug-fault' }[scenario] });
+        expect(writes).toEqual([115, false]);
+        expect(reads).toEqual([false, true, true, scenario === 'lost-off-failed']);
+        expect(journal.inFlight).toEqual(scenario === 'lost-off-failed' ? { action: 'output', on: false } : null);
+        expect(storedTrigger?.lastEndedMs).toBe(scenario === 'lost-off-failed' ? undefined : NOW + 30000);
+      } else {
+        expect(result).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
+        expect(journal.inFlight.action).toBe('trigger_on');
+        const foreign = scenario.startsWith('wrong-');
+        expect(writes).toEqual(foreign ? [115] : [115, false]);
+        expect(reads).toEqual(foreign ? [false, true] : [false, true, false]);
+      }
+    });
+
   test('keyed by logical (terrarium, label) probe, fires with toggle_after, latches hysteresis, enforces cooldown and 24h cap', () => {
     const freshReading = (humidity, tsMs = NOW - 30_000) => [
-      { label: '  canopy upper ', humidity_pct: humidity, temperature_c: 24, capturedAtMs: tsMs }
+      { label: 'Canopy Upper', humidity_pct: humidity, temperature_c: 24, capturedAtMs: tsMs }
     ];
 
     // Below threshold -> triggers ON with hardware toggle_after=120
@@ -133,13 +206,16 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     let journal = null;
     let output = false;
     const setOutputCalls = [];
+    let timer = null;
     const outlet = {
       deviceId: 'dev-trigger',
       listJobs: jest.fn(async () => ({ jobs: [], rev: 1 })),
       getConfig: jest.fn(async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' })),
-      getSwitch: jest.fn(async () => ({ id: 0, output })),
+      getSwitch: jest.fn(async () => ({ id: 0, output, apower: output ? 8 : 0, ...(output && timer) })),
       setOutput: jest.fn(async (on, _beforeSend, opts) => {
-        setOutputCalls.push({ on, opts });
+        const duration = opts?.toggleAfterSec(5000);
+        timer = duration ? { timer_started_at: NOW / 1000, timer_duration: duration } : null;
+        setOutputCalls.push({ on, duration });
         const was_on = output;
         output = on;
         return { was_on };
@@ -154,7 +230,7 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     });
     expect(fired.status).toBe('synced');
     expect(fired.output).toBe(true);
-    expect(setOutputCalls[0]).toEqual({ on: true, opts: { toggleAfterSec: 120 } });
+    expect(setOutputCalls[0]).toEqual({ on: true, duration: 115 });
 
     // Hardware countdown finishes -> settles state cleanly
     output = false;
@@ -168,6 +244,7 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     expect(settled.triggerState.activeRuleId).toBeNull();
 
     // Turns relay OFF when switch is ON and trigger decision is off
+    timer = null;
     output = true;
     const turnedOff = await reconcileTriggerShelly({
       outlet, desired, journal, persist, nowMs: () => NOW + 20_000, terrariumId: 't1',
@@ -216,7 +293,7 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
       listJobs: jest.fn(async () => ({ jobs: structuredClone(jobs), rev: 1 })),
       getConfig: jest.fn(async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' })),
       getClock: jest.fn(async () => ({ time: '12:00', unixtime: NOW / 1000 })),
-      getSwitch: jest.fn(async () => ({ id: 0, output })),
+      getSwitch: jest.fn(async () => ({ id: 0, output, apower: output ? 8 : 0 })),
       createJob: jest.fn(async spec => { const id = nextId++; jobs.push({ ...structuredClone(spec), id }); return { id, rev: 1 }; }),
       updateJob: jest.fn(async (id, enable) => { jobs.find(j => j.id === id).enable = enable; return { rev: 1 }; }),
       deleteJob: jest.fn(async id => { jobs = jobs.filter(j => j.id !== id); return { rev: 1 }; }),
@@ -235,6 +312,29 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     });
     expect(inside).toMatchObject({ status: 'synced', output: true });
     expect(jobs).toHaveLength(2);
+
+    // The device has reached its ON window while the server is still outside.
+    const edge = Date.parse('2026-07-01T08:00:00Z');
+    let now = edge - 30000;
+    const correct = () => reconcileTriggerShelly({
+      outlet, desired: hybrid, journal, persist, nowMs: () => now,
+      readTelemetry: async () => [{ label: 'Canopy Upper', humidity_pct: 80, capturedAtMs: now }]
+    });
+    outlet.getClock.mockResolvedValue({ time: '08:00', unixtime: edge / 1000 });
+    expect(await correct()).toMatchObject({ status: 'pending', reason: 'clock-or-edge' });
+    expect(outlet.setOutput).toHaveBeenCalledTimes(1);
+
+    // The ordinary correction starts safely, then loses its dispatch margin.
+    now = edge - 101000;
+    outlet.getClock.mockResolvedValue({ time: '07:58', unixtime: now / 1000 });
+    outlet.setOutput.mockImplementationOnce(async (_on, beforeSend) => {
+      now += 3000;
+      if (!await beforeSend()) throw Object.assign(new Error(), { code: 'aborted' });
+      output = false;
+    });
+    expect(await correct()).toMatchObject({ status: 'pending', reason: 'clock-or-edge' });
+    expect(journal.inFlight).toBeNull();
+    expect(output).toBe(true);
 
     // Outside scheduled window (06:00 UTC) when humidity is fine -> re-syncs schedule (OFF)
     const earlyNow = Date.parse('2026-07-01T06:00:00Z');
@@ -316,9 +416,8 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
       probe_series: [{ series_id: 's1', recorded_label: 'canopy', display_name: 'Canopy Upper' }],
       readings: { s1: { temp_c: 25.4, humidity_pct: 72 } }
     });
-    expect(v2).toHaveLength(2);
+    expect(v2).toHaveLength(1);
     expect(v2[0]).toMatchObject({ label: 'canopy', temperature_c: 25.4, humidity_pct: 72 });
-    expect(v2[1]).toMatchObject({ label: 'Canopy Upper', temperature_c: 25.4, humidity_pct: 72 });
 
     const legacy = extractLogicalReadings({
       timestamp: '2026-07-01T11:59:30Z',
@@ -370,10 +469,10 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
       deviceId: 'dev-safe',
       listJobs: jest.fn(async () => ({ jobs: [], rev: 1 })),
       getConfig: jest.fn(async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' })),
-      getSwitch: jest.fn(async () => ({ ...sw })),
+      getSwitch: jest.fn(async () => ({ apower: sw.output ? 8 : 0, ...sw })),
       setOutput: jest.fn(async (on, _before, opts) => {
         sw = on
-          ? { id: 0, output: true, timer_started_at: Math.floor(NOW / 1000), timer_duration: opts?.toggleAfterSec }
+          ? { id: 0, output: true, timer_started_at: Math.floor(NOW / 1000), timer_duration: opts?.toggleAfterSec(0) }
           : { id: 0, output: false };
         return { was_on: !on };
       }),
@@ -468,7 +567,7 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
       deleteJob: jest.fn(async id => { jobs = jobs.filter(j => j.id !== id); return { rev: 1 }; }),
       setOutput: jest.fn(async (on, _before, opts) => {
         sw = on
-          ? { id: 0, output: true, timer_started_at: Math.floor(earlyNow / 1000), timer_duration: opts?.toggleAfterSec }
+          ? { id: 0, output: true, timer_started_at: Math.floor(earlyNow / 1000), timer_duration: opts?.toggleAfterSec(0) }
           : { id: 0, output: false };
         return { was_on: !on };
       })
@@ -516,5 +615,21 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     });
     expect(missingOffJob).toMatchObject({ status: 'attention', reason: 'ownership' });
     jobs = savedJobs;
+
+    const activeJournal = structuredClone(journal);
+    const activeState = structuredClone(triggerState);
+    outlet.getClock.mockClear().mockRejectedValue(new Error('clock unavailable'));
+    for (const cause of ['expiry', 'stale']) {
+      sw = { id: 0, output: true }; // Hardware lost the timer; the journal still owns the run.
+      const now = cause === 'expiry' ? activeState.activeUntilMs + 1000 : earlyNow + 5000;
+      const result = await reconcileTriggerShelly({
+        outlet, desired: hybrid, journal: activeJournal, triggerState: activeState, persist, nowMs: () => now,
+        readTelemetry: cause === 'expiry' ? dryTelemetry : async () => null
+      });
+      expect(result).toMatchObject({ status: 'synced', output: false });
+      expect(sw.output).toBe(false);
+      expect(journal.activeTrigger).toBeNull();
+      expect(outlet.getClock).not.toHaveBeenCalled();
+    }
   });
 });

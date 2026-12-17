@@ -103,13 +103,15 @@ the initiating Owner session is still active and outside Demo Mode.
   `undervoltage`, `overcurrent`). Live telemetry is retained strictly in memory so 5-second metering
   jitter never fsync-thrashes SD/SSD storage; only health/fault transitions write to the audit log.
   Owners can also trigger a read-only on-demand health check (`POST /api/smart-plug-sync/plugs/probe`)
-  for any registered plug. An offline plug's last-seen time comes from its last successful read;
+  for registered plugs under the current host policy. A binding blocked by a host-policy change
+  also blocks manual probes. An offline plug's last-seen time comes from its last successful read;
   failed probes never make an old sample look new. Refreshes update the readings while preserving
   focus on the plug's controls. Plug temperature uses the saved Settings unit. UI copy frames
   metrics as **plug electrical readback only**:
   `0.0 W` while ON may reflect an open downstream thermostat or inline switch, and nonzero watts
   never prove enclosure equipment health or habitat conditions. Power draw above `2.0 W` while the
-  relay reports OFF logs a `relay_anomaly_detected` (`power-while-off`) caution.
+  relay reports OFF logs a `relay_anomaly_detected` (`power-while-off`) caution. This anomaly
+  and active or malformed fault flags inhibit energization and enabling new automatic ON jobs.
 - **Bounded auto-expiring manual override (Owner-only):** Authenticated Owners can issue temporary
   ON/OFF overrides (`POST /api/smart-plug-sync/override?terrarium=<id>`) with mandatory finite
   expiration (`10s` to `300s` for mister/fogger ON, `10s` to `600s` for pump ON, `10s` to `3600s`
@@ -129,6 +131,10 @@ the initiating Owner session is still active and outside Demo Mode.
   triggers with `inhibitedReason: "manual-override"`) > Phase 2 triggers > saved schedule/steady state.
   An override that interrupts a running trigger records when its verified readback ended the run.
   An applied ON override also observes the configured cooldown for mister, fogger, and pump cards.
+  A new water ON request waits for the longest configured cooldown and cannot extend a running
+  trigger. A cooldown refusal leaves the current status visible. The worker rechecks the load
+  and cooldown before dispatch. Both sides of a schedule edge are guarded at admission. During resume, Gaia clears
+  a verified automatic ON timer before waiting for a safe schedule edit window.
   Cancel and edits to saved settings keep a potentially applied override in a cancelling state
   until the worker checks the relay and timer. The original deadline bounds the cooldown because an
   unreachable plug may finish its timer. A never-dispatched override can be removed immediately.
@@ -164,10 +170,20 @@ the initiating Owner session is still active and outside Demo Mode.
 
 ## Stop and rollback
 
+Stop work has priority and can run independently of a slow plug. An **unknown mutation** means
+the device might still execute a command. Unplug the test bulb and inspect the relay, timers and
+schedules locally. Automated writes stay paused even after requesting Stop.
+
+If an acknowledged ON reports an electrical fault or loses its required countdown, Gaia attempts
+an immediate OFF and checks relay, timer and power. It does not cancel an unrelated timer.
+Protective shutdown does not clear uncertainty about the original ON command.
+
 Turn off sync for every linked schedule before emptying a linked table, removing an enclosure, or
 hiding the experiment. Gaia first records the stop, cancelling any active manual override. For a
-link with a device journal, Gaia verifies removal of the jobs it owns and an OFF relay before
-releasing the assignment. A link without a journal is released locally and its relay is not checked.
+link with a device journal, Gaia removes owned ON jobs first. Before retiring OFF protection and
+releasing the assignment, it checks the relay is OFF, power is within tolerance, no countdown or
+electrical fault is present, and power restoration is OFF with auto-on and auto-off disabled.
+A link without a journal is released locally and its relay is not checked.
 **Stop pending** means the plug may still switch according to its prior schedule or an armed
 countdown; the assignment stays reserved. Disconnect the test lamp if you need it to stop
 immediately. Do not power an enclosure device through this plug.

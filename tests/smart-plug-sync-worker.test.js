@@ -69,6 +69,102 @@ test('identity failures and unexpected reconciliation errors fail closed without
   expect(await one(t)).toEqual({ status: 'attention', reason: 'unavailable' });
 });
 
+test.each(['mister', 'pump', 'fan'])('worker rechecks an active run and recent cooldown for pending %s ON', async type => {
+  const id = 'hw_33333333-3333-4333-8333-333333333333';
+  const rule = {
+    id: 'tr_11111111-1111-4111-8111-111111111111', sensor_label: 'Canopy', metric: 'humidity_pct',
+    direction: 'below', threshold: 60, release_deadband: 5, max_duration_sec: 60, cooldown_sec: 300,
+    max_runs_per_24h: 8, max_stale_sec: 600
+  };
+  for (const triggerState of [{ activeRuleId: rule.id }, { lastEndedMs: Date.parse('2026-06-30T23:59:30Z') }]) {
+    let sw = { output: false, apower: 0 };
+    const outlet = {
+      deviceId: 'device', getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false }),
+      listJobs: async () => ({ jobs: [] }), getSwitch: async () => sw,
+      setOutput: jest.fn(async (output, beforeSend, opts) => {
+        sw = { output, apower: 8, timer_duration: opts.toggleAfterSec(0), timer_started_at: t.deps.nowMs() / 1000 };
+      })
+    };
+    const t = setup({ connect: async () => outlet,
+      readBaseline: () => ({ hardware: [{ id, type, mode: 'trigger', triggers: [rule], timers: [] }] }) });
+    const now = t.deps.nowMs();
+    Object.assign(t.state().bindings[0], {
+      target: `hardware:${id}`, triggerState,
+      desired: { kind: 'trigger', triggers: [rule], timezone: 'UTC', generation: '1' },
+      override: { id: 'ov-1', output: true, state: 'pending', hardwareTimerExpected: true,
+        requestedAtMs: now, expiresAtMs: now + 30000, durationSec: 30 }
+    });
+    expect(await one(t)).toMatchObject(type === 'fan' ? { status: 'synced', output: true } : { status: 'attention', reason: 'cooldown' });
+    expect(outlet.setOutput).toHaveBeenCalledTimes(type === 'fan' ? 1 : 0);
+  }
+});
+
+test('urgent stops drain and periodic ticks retry a busy plug while the ordinary pass is blocked', async () => {
+  let wake, releaseOrdinary, releaseStop, cleanup;
+  const interval = jest.spyOn(global, 'setInterval');
+  const runOnce = jest.fn()
+    .mockImplementationOnce(() => new Promise(resolve => { releaseOrdinary = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { releaseStop = resolve; }))
+    .mockResolvedValueOnce({ results: [{ status: 'stop_pending', reason: 'unavailable' }] })
+    .mockResolvedValue({ results: [{ status: 'stopped' }] });
+  const lifecycle = {
+    isAccepting: () => true,
+    run: (_label, callback) => callback(),
+    registerProducer: (_label, cancel) => { cleanup = cancel; }
+  };
+  jest.isolateModules(() => {
+    jest.spyOn(require('../lib/services/smart-plug-sync'), 'createSmartPlugSyncService')
+      .mockImplementation(deps => { wake = deps.onWakeWorker; return { runOnce }; });
+    jest.spyOn(require('../lib/services/buzz'), 'createBuzzService').mockReturnValue({});
+    const { createSettingsComposition } = require('../lib/route-wiring/demo-config-routes');
+    createSettingsComposition({
+      core: { fs: require('node:fs'), path: require('node:path') }, paths: { NOTES_DIR: 'unused' },
+      constants: {}, auth: { localAuthEnabled: () => true }, services: {}, runtimeLifecycle: lifecycle
+    }).startSmartPlugSync();
+  });
+  try {
+    wake(true);
+    wake(true);
+    expect(runOnce).toHaveBeenCalledTimes(2);
+    releaseStop();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(runOnce.mock.calls).toEqual([[], [{ stopsOnly: true }], [{ stopsOnly: true }]]);
+    const [tick, delay] = interval.mock.calls.find(([, ms]) => ms === 5000);
+    expect(delay).toBe(5000);
+    tick();
+    expect(runOnce).toHaveBeenCalledTimes(4);
+    expect(runOnce).toHaveBeenLastCalledWith({ stopsOnly: true });
+  } finally {
+    cleanup();
+    releaseOrdinary();
+    jest.restoreAllMocks();
+  }
+});
+
+test('a blocked plug cannot serialize another plug behind its transport', async () => {
+  const t = setup();
+  const { plugs, bindings } = t.state();
+  plugs.push({ ...plugs[0], id: 'other', deviceId: 'other' });
+  bindings.push({ ...bindings[0], id: 'b2', plugId: 'other', terrariumId: 'other' });
+  const order = [];
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  t.deps.connect.mockImplementation(async ({ deviceId }) => {
+    order.push(deviceId);
+    if (deviceId === 'device') await wait;
+    else release();
+    return { deviceId };
+  });
+  expect((await t.worker.runOnce()).results.map(item => item.status)).toEqual(['synced', 'synced']);
+  expect(order).toEqual(['device', 'other']);
+  const current = t.state().bindings[1];
+  current.stopping = true;
+  current.journal = { jobs: [] };
+  t.deps.reconcile.mockResolvedValueOnce({ status: 'stopped', output: false });
+  expect((await t.worker.runOnce({ stopsOnly: true })).results).toMatchObject([{ id: 'b2', status: 'stopped' }]);
+  expect(order).toEqual(['device', 'other', 'other']);
+});
+
 test('private-LAN mode inhibits legacy or allowlist bindings without contacting the plug', async () => {
   const t = setup({ hostMode: 'private-lan' });
   expect(await one(t)).toEqual({ status: 'attention', reason: 'host-policy' });

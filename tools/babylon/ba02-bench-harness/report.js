@@ -133,7 +133,7 @@ function buildQualificationReport({
     scratchCleanup,
     auditSummary: auditSummary || {
       auditEventCount: 0,
-      canaryLeakCheckPassed: true
+      canaryLeakCheckPassed: null
     },
     ...(safetyChecklist.length ? { safetyChecklist } : {}),
     checks
@@ -197,7 +197,7 @@ function renderMarkdownReport(report) {
     `| Relay verified OFF | ${escapeCell(report.disarm.relayVerifiedOff === null ? 'n/a' : report.disarm.relayVerifiedOff ? 'yes' : 'no')} |`,
     `| Scratch credential cleanup | \`${escapeCell(report.scratchCleanup?.status || 'not-needed')}\` |`,
     `| Audit events verified | ${escapeCell(report.auditSummary?.auditEventCount ?? 0)} |`,
-    `| Redaction canary check | ${report.auditSummary?.canaryLeakCheckPassed ? 'pass' : 'fail'} |`
+    `| Redaction canary check | ${report.auditSummary?.canaryLeakCheckPassed == null ? 'not-run' : report.auditSummary.canaryLeakCheckPassed ? 'pass' : 'fail'} |`
   );
 
   if (Array.isArray(report.safetyChecklist) && report.safetyChecklist.length > 0) {

@@ -224,11 +224,10 @@ function createEdgeMockPlug(overrides = {}) {
 
 function makeHappyOperator(plug) {
   return {
-    autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
-      status: 'confirmed',
-      observedOnTime: expectedOnTime,
-      observedOffTime: expectedOffTime
-    }),
+    autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
+      plug.advanceMs(6 * 3600 * 1000);
+      return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
+    },
     coldBootCheckpoint: async () => {
       plug.state.output = false;
       plug.state.clockSynced = false;
@@ -353,18 +352,20 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
       const check6 = res.report.checks.find(c => c.id === 'manual-override-lifecycle');
       expect(res.report.verdict).toBe('fail');
       expect(check6.status).toBe('fail');
-      expect(check6.details.subchecks.expiry.ok).toBe(false);
-      expect(check6.details.subchecks.expiry.naturalHardwareExpiryObserved).toBe(false);
-      expect(check6.details.subchecks.expiry.expiredCause).toBe('software_deadline');
+      expect(check6.observed).toContain('Hardware timer expiry was not verified');
+      expect(check6.details.subchecks.physicalShutoff).toBeUndefined();
+      expect(plug.state.output).toBe(false);
     } finally {
       await plug.stop();
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   }, 15000);
 
-  test('fails Check 7 when electrical telemetry fields (apower, voltage, temperature) are omitted', async () => {
-    const plug = createEdgeMockPlug({ omitMetering: true });
+  test.each([6, 7])('fails Check %i when electrical telemetry fields are omitted', async check => {
+    const plug = createEdgeMockPlug();
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-nometer-'));
+    let afterButton = false;
+    let rebound = false;
     await plug.start();
     try {
       const res = await runBenchQualification({
@@ -374,15 +375,34 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
         password: PASSWORD,
         outputDir: path.join(tempRoot, 'out'),
         nowMs: plug.getNowMs,
-        request: plug.request,
-        operator: makeHappyOperator(plug)
+        request: async args => {
+          const { method } = JSON.parse(args.body);
+          if (afterButton && method === 'Schedule.Create') rebound = true;
+          if (rebound && method === 'Shelly.GetDeviceInfo') plug.state.omitMetering = true;
+          return plug.request(args);
+        },
+        operator: {
+          ...makeHappyOperator(plug),
+          physicalShutoffCheckpoint: async () => {
+            afterButton = true;
+            plug.state.omitMetering = check === 6;
+            return makeHappyOperator(plug).physicalShutoffCheckpoint();
+          }
+        }
       });
       const check7 = res.report.checks.find(c => c.id === 'telemetry-and-audit-redaction');
       expect(res.report.verdict).toBe('fail');
-      expect(check7.status).toBe('fail');
-      expect(check7.details.telemetryFailures).toEqual(
-        expect.arrayContaining(['missing-telemetry:apower', 'missing-telemetry:voltage', 'missing-telemetry:temperature'])
-      );
+      if (check === 6) {
+        expect(res.report.checks[5].observed).toContain('Physical OFF');
+        expect(check7.status).toBe('skipped');
+        expect(rebound).toBe(false);
+      } else {
+        expect(rebound).toBe(true);
+        expect(check7.status).toBe('fail');
+        expect(check7.details.telemetryFailures).toEqual(
+          expect.arrayContaining(['missing-telemetry:apower', 'missing-telemetry:voltage', 'missing-telemetry:temperature'])
+        );
+      }
     } finally {
       await plug.stop();
       fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -713,11 +733,12 @@ describe('BA-02 review-hardened safety and correctness invariants', () => {
         }
       });
       expect(res.exitCode).toBe(1);
-      // Relay MUST be turned OFF and all session-created jobs deleted despite corrupted store + first Schedule.Update error!
+      // Remove ON jobs, preserve OFF protection and report the lost journal.
       expect(plug.state.output).toBe(false);
-      expect(plug.state.jobs).toHaveLength(1);
+      expect(plug.state.jobs).toHaveLength(3);
       expect(plug.state.jobs[0].id).toBe(901);
-      expect(res.report.disarm.status).toBe('verified-off');
+      expect(plug.state.jobs.slice(1).every(j => j.enable && !j.calls[0].params.on)).toBe(true);
+      expect(res.report.disarm.status).toBe('failed');
       // Scratch cleanup failure MUST be surfaced in report and stderr without leaking password or paths!
       expect(res.report.scratchCleanup).toEqual({ status: 'failed', reason: 'EACCES' });
       expect(stderrText).toContain('Temporary scratch credential cleanup failed (code=EACCES)');
