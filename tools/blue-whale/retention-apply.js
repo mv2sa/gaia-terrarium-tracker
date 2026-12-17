@@ -55,9 +55,14 @@ const SENSITIVE_LEAK_PATTERNS = [
   /(?:^|[^0-9A-Za-z:])::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})(?:%[A-Za-z0-9._-]+)?(?=$|[^0-9A-Za-z:])/i,
   /\b[a-z0-9-]+\.local\b/i,
   /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/i,
+  /(?<![\w-])[0-9a-f]{12}(?![\w-])/i,
+  /\b(?:shelly[a-z0-9]*|esp[0-9a-z]*|tasmota|sonoff|kasa|tapo|hw)[-_][0-9a-f]{6,24}\b/i,
+  /\b(?:s\/?n|serial(?:[_\s-]*number)?)(?:\s*[:=#-]\s*|\s+)[A-Za-z0-9][A-Za-z0-9._-]{3,}\b/i,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
   /\b(?:Bearer\s+[A-Za-z0-9._~+/-]+|Basic\s+[A-Za-z0-9+/=]{8,}|Digest\s+(?:username|realm|nonce|uri|response)\s*=|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{12,}|(?:password|passwd|passphrase|secret|token|api_?key)\s*[:=]\s*\S+)/i
 ];
+
+const DEST_ID_UNSEPARATED_MAC_RE = /(?:^|[-_:.])[0-9a-f]{12}(?:$|[-_:.])/i;
 
 function cliError(code) {
   return Object.assign(new Error(code), { code });
@@ -413,19 +418,65 @@ function redactDiagnosticLeaf(leaf) {
   return KNOWN_SAFE_ARTIFACT_LEAF_RE.test(leaf) ? leaf : '<REDACTED_LEAF>';
 }
 
+function redactDestinationIdentifier(value) {
+  if (typeof value !== 'string' || !value) return value;
+  if (UUID_RE.test(value)) return value;
+  if (DEST_ID_UNSEPARATED_MAC_RE.test(value) || SENSITIVE_LEAK_PATTERNS.some(p => p.test(value))) {
+    return '<REDACTED_DEST_ID>';
+  }
+  return value;
+}
+
+function redactScopeId(scopeId, destinationId) {
+  if (typeof scopeId !== 'string' || !scopeId) return scopeId;
+  if (scopeId.startsWith('dest:')) {
+    const raw = scopeId.slice('dest:'.length);
+    const safe = redactDestinationIdentifier(raw);
+    return `dest:${safe}`;
+  }
+  if (scopeId.startsWith('archive:')) {
+    const raw = scopeId.slice('archive:'.length);
+    const safe = redactDestinationIdentifier(raw);
+    return `archive:${safe}`;
+  }
+  const safeDest = redactDestinationIdentifier(destinationId);
+  if (safeDest === '<REDACTED_DEST_ID>' && destinationId && scopeId.includes(destinationId)) {
+    return scopeId.split(destinationId).join('<REDACTED_DEST_ID>');
+  }
+  return redactDestinationIdentifier(scopeId) === '<REDACTED_DEST_ID>' ? '<REDACTED_SCOPE_ID>' : scopeId;
+}
+
+function redactReportScopes(report) {
+  if (!report || typeof report !== 'object' || !Array.isArray(report.scopes)) return report;
+  return {
+    ...report,
+    scopes: report.scopes.map(scope => {
+      const safeDestId = scope.destination_id ? redactDestinationIdentifier(scope.destination_id) : scope.destination_id;
+      const safeScopeId = redactScopeId(scope.scope_id, scope.destination_id);
+      const next = {
+        ...scope,
+        scope_id: safeScopeId,
+        destination_id: safeDestId
+      };
+      if (Object.hasOwn(scope, 'destination_label')) {
+        next.destination_label = safeDestId ||
+          (scope.category === 'raw_camera_media' ? 'camera' : 'application_archives');
+      }
+      if (Array.isArray(scope.unverified_entries)) {
+        next.unverified_entries = scope.unverified_entries.map(entry => (
+          Object.hasOwn(entry, 'leaf')
+            ? { ...entry, leaf: redactDiagnosticLeaf(entry.leaf) }
+            : entry
+        ));
+      }
+      return next;
+    })
+  };
+}
+
 function redactDryRunReport(preview) {
   return {
-    ...preview,
-    scopes: (preview.scopes || []).map(scope => ({
-      ...scope,
-      destination_label: scope.destination_id ||
-        (scope.category === 'raw_camera_media' ? 'camera' : 'application_archives'),
-      unverified_entries: (scope.unverified_entries || []).map(entry => (
-        Object.hasOwn(entry, 'leaf')
-          ? { ...entry, leaf: redactDiagnosticLeaf(entry.leaf) }
-          : entry
-      ))
-    })),
+    ...redactReportScopes(preview),
     dry_run: true
   };
 }
@@ -616,6 +667,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
     if (options.reconcileInterrupted) {
       const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir, fs, path, effectiveUid });
       if (!options.apply) {
+        if (controller.signal.aborted) throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
         const interrupted = auditStore.listInterrupted();
         const filtered = options.reconcileApplyId
           ? interrupted.filter(r => r.apply_id === options.reconcileApplyId) : interrupted;
@@ -629,7 +681,10 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
         return 0;
       }
       const outcome = await auditStore.reconcileInterrupted({
-        applyId: options.reconcileApplyId, actorId: null, interfaceKind: 'cli', nowFn: now
+        applyId: options.reconcileApplyId, actorId: null, interfaceKind: 'cli', nowFn: now,
+        beforeWrite: () => {
+          if (controller.signal.aborted) throw cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE');
+        }
       });
       const out = canonicalJson({
         ok: true, dry_run: false, reconcile_interrupted: true,
@@ -722,7 +777,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       },
       auditStore
     });
-    const encoded = canonicalJson(result);
+    const encoded = canonicalJson(redactReportScopes(result));
     if (hasSensitiveLeak(encoded, configuredPaths)) {
       const ref = buildValidatedAuditReference(result);
       const leakErr = cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE');
@@ -736,7 +791,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       ? error.code : 'BACKUP_RETENTION_APPLY_UNAVAILABLE';
     const payload = { code, ok: false };
     if (error?.auditReference) payload.audit_reference = error.auditReference;
-    if (error?.partialApply) payload.partial_apply = error.partialApply;
+    if (error?.partialApply) payload.partial_apply = redactReportScopes(error.partialApply);
     let encoded = canonicalJson(payload);
     if (hasSensitiveLeak(encoded, configuredPaths)) {
       const ref = error?.auditReference || buildValidatedAuditReference(error?.partialApply);

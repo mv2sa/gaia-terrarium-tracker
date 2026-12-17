@@ -658,5 +658,47 @@ describe('tools/blue-whale/retention-apply.js', () => {
       reconciled: [expect.objectContaining({ apply_id: ID1, status: 'partial_failure', error_code: 'BACKUP_RETENTION_APPLY_INTERRUPTED' })]
     });
     expect(recStore.listInterrupted()).toEqual([]);
+
+    // Pass 5 regressions:
+    // (a) Redacts hardware device IDs (shellyplugus-...), unseparated 12-hex MACs, and serial numbers in reports + canary!
+    const { redactDryRunReport, hasSensitiveLeak } = require('../tools/blue-whale/retention-apply');
+    expect(hasSensitiveLeak('{"id":"shellyplugus-AABBCCDDEEFF"}', [])).toBe(true);
+    expect(hasSensitiveLeak('{"id":"dest:AABBCCDDEEFF"}', [])).toBe(true);
+    expect(hasSensitiveLeak('{"id":"SN:12345678"}', [])).toBe(true);
+    expect(hasSensitiveLeak(`{"apply_id":"${ID1}","sha":"${'a'.repeat(64)}"}`, [])).toBe(false);
+    const redactedDev = redactDryRunReport({
+      scopes: [
+        { category: 'application_archives', scope_id: 'dest:shellyplugus-AABBCCDDEEFF', destination_id: 'shellyplugus-AABBCCDDEEFF', destination_label: 'Plug' },
+        { category: 'application_archives', scope_id: 'dest:AABBCCDDEEFF', destination_id: 'AABBCCDDEEFF', destination_label: 'MAC' },
+        { category: 'application_archives', scope_id: 'dest:nas-serial-98765432', destination_id: 'nas-serial-98765432', destination_label: 'SN' }
+      ]
+    });
+    const redJson = JSON.stringify(redactedDev);
+    expect(redJson).not.toContain('shellyplugus-AABBCCDDEEFF');
+    expect(redJson).not.toContain('AABBCCDDEEFF');
+    expect(redJson).not.toContain('98765432');
+    expect(hasSensitiveLeak(redJson, [])).toBe(false);
+
+    // (b) SIGINT during --reconcile-interrupted --apply aborts inside beforeWrite without mutating ledger!
+    await recStore.recordIntent({
+      apply_id: ID2, started_at: NOW, preview_digest: dig, interface_kind: 'cli',
+      policy: { keep_last: 1 }, totals: { scopes_applied: 0, deleted_points: 0 }, scopes: []
+    });
+    const fakeProc = {
+      handlers: {},
+      on(ev, fn) { this.handlers[ev] = fn; fn(); },
+      off(ev) { delete this.handlers[ev]; }
+    };
+    let sigOut = '', sigErr = '';
+    const sigCode = await runRetentionApplyCli({
+      args: ['--reconcile-interrupted', '--audit-dir', recAudit, '--apply'],
+      stdout: { write: s => { sigOut += s; } },
+      stderr: { write: s => { sigErr += s; } },
+      proc: fakeProc
+    });
+    expect(sigCode).toBe(1);
+    expect(sigOut).toBe('');
+    expect(JSON.parse(sigErr)).toEqual({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', ok: false });
+    expect(recStore.listInterrupted().map(r => r.apply_id)).toEqual([ID2]);
   });
 });

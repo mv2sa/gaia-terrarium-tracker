@@ -1113,6 +1113,28 @@ class PruneTests(unittest.TestCase):
         p15_frame.write_bytes(p15_orig)
         os.chmod(p15_frame, 0o600)
 
+        # 15. Exact integer millisecond ISO parsing (no IEEE-754 float rounding off-by-1ms on 2004-09-18T13:12:28.120Z)
+        #     and shared LOCK_SH on dest_root during status & verify scans!
+        self.assertEqual(prune.parse_canonical_iso_ms("2004-09-18T13:12:28.120Z"), 1095513148120)
+        dest_ex = subprocess.Popen(
+            [sys.executable, "-c",
+             "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY); "
+             "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); print('locked', flush=True); sys.stdin.read()",
+             str(self.dest)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            self.assertEqual(dest_ex.stdout.readline().strip(), "locked")
+            _, err_st = self.call("status", "--dest", str(self.dest), success=False)
+            self.assertEqual(err_st["code"], "DESTINATION_BUSY")
+            _, err_vf = self.call("verify", "--dest", str(self.dest), "--all", success=False)
+            self.assertEqual(err_vf["code"], "DESTINATION_BUSY")
+        finally:
+            dest_ex.stdin.close()
+            dest_ex.wait(timeout=5)
+            dest_ex.stdout.close()
+            dest_ex.stderr.close()
+
 
 if __name__ == "__main__":
     unittest.main()

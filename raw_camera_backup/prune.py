@@ -68,6 +68,9 @@ def _defer_cancel():
             raise PruneError("CANCELLED")
 
 
+_EPOCH_UTC = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+
+
 def parse_canonical_iso_ms(value):
     if not isinstance(value, str):
         raise PruneError("INVALID_POLICY")
@@ -82,7 +85,8 @@ def parse_canonical_iso_ms(value):
         raise PruneError("INVALID_POLICY") from exc
     if dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{milli:03d}Z" != value:
         raise PruneError("INVALID_POLICY")
-    ms = int(dt.timestamp() * 1000)
+    delta = dt - _EPOCH_UTC
+    ms = ((delta.days * 86400 + delta.seconds) * 1000) + milli
     if ms < 0:
         raise PruneError("INVALID_POLICY")
     return ms
@@ -795,7 +799,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         caller_pins = _validate_id_list(pins)
         caller_anchors = _validate_id_list(active_anchors)
         with admission.DestinationGuard(
-                dest_root, lock=bool(apply_changes), min_free_bytes=0, min_free_inodes=0,
+                dest_root, lock=True if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
             return recover_retiring_points(
                 guard, apply_changes=bool(apply_changes),
@@ -856,7 +860,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         raise PruneError("ORCHESTRATOR_REQUIRED")
 
     with admission.DestinationGuard(
-            dest_root, lock=needs_confirm, min_free_bytes=0, min_free_inodes=0,
+            dest_root, lock=True if needs_confirm else "shared", min_free_bytes=0, min_free_inodes=0,
             deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard, (
             AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
             if apply_changes else contextlib.nullcontext(None)) as coordinator:

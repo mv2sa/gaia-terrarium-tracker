@@ -385,7 +385,7 @@ def _backup_impl(args):
 
 
 def _readonly_guard(args):
-    return admission.DestinationGuard(args.dest, lock=False, min_free_bytes=0, min_free_inodes=0,
+    return admission.DestinationGuard(args.dest, lock="shared", min_free_bytes=0, min_free_inodes=0,
                                       require_private_root=True)
 
 
