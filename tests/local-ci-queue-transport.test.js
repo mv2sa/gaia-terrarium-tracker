@@ -121,10 +121,25 @@ test('scanQueueClientProcesses ignores dagu daemon, detects live queue readers, 
   fs.rmSync(path.join(procRoot, '202'), { recursive: true, force: true });
 
   const relQueueDir = path.join(root, 'scripts/local-ci/queue');
+  const parentLocalCiDir = path.join(root, 'scripts/local-ci');
+  const siblingAe03Dir = path.join(root, 'scripts/local-ci/ae03');
   fs.mkdirSync(relQueueDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(siblingAe03Dir, { recursive: true, mode: 0o700 });
   mkProc(203, 'node', '/usr/bin/node\0cli.js\0cancel\0' + 'a'.repeat(32) + '\0', relQueueDir);
   expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [203] });
   fs.rmSync(path.join(procRoot, '203'), { recursive: true, force: true });
+
+  mkProc(204, 'node', '/usr/bin/node\0queue/cli.js\0wait\0' + 'a'.repeat(32) + '\0', parentLocalCiDir);
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [204] });
+  fs.rmSync(path.join(procRoot, '204'), { recursive: true, force: true });
+
+  mkProc(205, 'node', '/usr/bin/node\0../queue/cli.js\0wait\0' + 'a'.repeat(32) + '\0', siblingAe03Dir);
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [205] });
+  fs.rmSync(path.join(procRoot, '205'), { recursive: true, force: true });
+
+  mkProc(206, 'node', '/usr/bin/node\0--require=./queue/store.js\0other.js\0', parentLocalCiDir);
+  expect(scanQueueClientProcesses({ procRoot, uid, currentPid: 999, identity: idFn })).toEqual({ status: 'active', matchedPids: [206] });
+  fs.rmSync(path.join(procRoot, '206'), { recursive: true, force: true });
 
   fs.chmodSync(path.join(procRoot, '201', 'cmdline'), 0o000);
   try {

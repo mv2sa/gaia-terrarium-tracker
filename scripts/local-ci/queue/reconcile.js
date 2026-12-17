@@ -583,6 +583,16 @@ function reconcileQueue({ store, requestId = null, apply = false, quarantineLeas
   }, beforeCommit });
   return { ok: true, dryRun: false, targetId, reconciled: true, quarantinedTo, status };
 }
+const QUEUE_PATH_RE = /(?:^|\/)scripts\/local-ci\/queue(?:\/|$)/;
+const QUEUE_REL_RE = /(?:^|\/)local-ci\/queue(?:\/|$)/;
+function matchesQueueArg(arg, cwd) {
+  if (!arg) return false;
+  if (QUEUE_PATH_RE.test(arg) || QUEUE_REL_RE.test(arg)) return true;
+  if (!cwd || !path.isAbsolute(cwd)) return false;
+  const candidates = arg.includes('=') ? [arg, arg.slice(arg.indexOf('=') + 1)] : [arg];
+  return candidates.some(candidate => candidate && QUEUE_PATH_RE.test(path.resolve(cwd, candidate)));
+}
+
 function scanQueueClientProcesses(deps = {}) {
   const procRoot = deps.procRoot || '/proc', uid = deps.uid ?? process.getuid();
   const idFn = deps.identity || identity, ignored = ancestorPids(deps.currentPid ?? process.pid, idFn);
@@ -607,14 +617,15 @@ function scanQueueClientProcesses(deps = {}) {
     if (!commRead.ok) return { status: 'unknown', matchedPids };
     if (commRead.exited) continue;
     const cmdline = cmdRead.value, comm = commRead.value;
-    if (cmdline.includes('scripts/local-ci/queue/') || cmdline.includes('local-ci/queue/')) {
+    const argv = cmdline.split('\0').filter(Boolean);
+    if (argv.some(arg => matchesQueueArg(arg, null))) {
       matchedPids.push(pid); continue;
     }
-    if (comm === 'node' || cmdline.includes('node')) {
+    if (comm === 'node' || cmdline.includes('node') || cmdline.includes('queue')) {
       const cwdRead = readProcField(() => fs.readlinkSync(path.join(procRoot, entry, 'cwd')), pid, idFn);
       if (!cwdRead.ok) return { status: 'unknown', matchedPids };
-      if (!cwdRead.exited && (cwdRead.value.endsWith('/scripts/local-ci/queue') ||
-          cwdRead.value.includes('/scripts/local-ci/queue/'))) {
+      if (!cwdRead.exited && (QUEUE_PATH_RE.test(cwdRead.value) ||
+          argv.slice(1).some(arg => matchesQueueArg(arg, cwdRead.value)))) {
         matchedPids.push(pid);
       }
     }
