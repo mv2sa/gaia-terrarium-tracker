@@ -635,7 +635,7 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
       },
       rootDir: path.resolve(__dirname, '..'),
       restoreStagingDir: wireRestore,
-      persistentRoots: [wireNotes, wireAudit, wireSched, wireExport, wireRestore],
+      persistentRoots: [wireNotes, wireAudit, wireExport, wireRestore],
       auth: { localAuthEnabled: () => false },
       routeRuntime: {},
       registry: { loadRegistry: () => ({ terrariums: [] }) },
@@ -663,6 +663,90 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
       state: 'invalid-configuration',
       destinations: []
     });
+    // Pointing BACKUP_SCHEDULE_STATE_DIR at BACKUP_RETENTION_AUDIT_DIR is REJECTED with BACKUP_SCHEDULE_PATH_OVERLAP!
+    const collidingEnv = { ...wireEnv, BACKUP_SCHEDULE_STATE_DIR: wireAudit };
+    const collidingDestRt = buildBackupDestinationComposition(fakeDeps, new Map(), collidingEnv);
+    const collidingSchedSvc = buildBackupSchedulerComposition({
+      deps: fakeDeps, destinationRuntime: collidingDestRt, backupExportState: { activeJobId: null },
+      env: collidingEnv, installationTimezone: 'Etc/UTC'
+    });
+    expect(collidingSchedSvc.config.state).toBe('invalid-configuration');
+    expect(collidingSchedSvc.config.code).toBe('BACKUP_SCHEDULE_PATH_OVERLAP');
+
+    // 2b. Quarantine dir fsync runs before journal slot advances AND recovery intent pre-populates planned_candidates!
+    const dirSync = mkPrivateDir('qfd-fsync-order');
+    const restSync = mkPrivateDir('qfd-fsync-rest');
+    const schedSync = mkPrivateDir('qfd-fsync-sched');
+    const audSync = mkPrivateDir('qfd-fsync-aud');
+    const ptSync = writeValidArchive(dirSync, ID_OLD, 'sync-old', '2026-01-01T00:00:00.000Z');
+    writeValidArchive(dirSync, ID_SURV, 'sync-surv', '2026-01-10T00:00:00.000Z');
+    const orderEvents = [];
+    const sessSync = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dirSync }, openDestination: openDirHandle(dirSync) });
+    const traceFs = fsOverrides({
+      fsyncSync: fd => {
+        if (fd !== sessSync.fd && fs.fstatSync(fd).isDirectory()) orderEvents.push('fsync_qdir');
+        return fs.fsyncSync(fd);
+      },
+      renameSync: (src, dst) => {
+        if (String(dst).endsWith(ARCHIVE_JOURNAL_LEAF)) {
+          const doc = JSON.parse(fs.readFileSync(src, 'utf8'));
+          orderEvents.push(`journal:${doc.state}:${doc.receipt?.status || ''}:${doc.archive?.status || ''}`);
+        }
+        return fs.renameSync(src, dst);
+      }
+    });
+    try {
+      await unlinkPinnedArchivePointAsync({
+        fs: traceFs, session: sessSync, rootDev: sessSync.dev, point: ptSync, uid: process.getuid()
+      });
+    } finally { sessSync.close(); }
+    expect(orderEvents.indexOf('fsync_qdir')).toBeGreaterThan(-1);
+    expect(orderEvents.indexOf('fsync_qdir')).toBeLessThan(orderEvents.indexOf('journal:retiring_point:unlinked:live'));
+
+    // Recovery intent includes pre-built scopes & planned_candidates AND fsyncs qFd before journal update!
+    const ptRecSync = writeValidArchive(dirSync, ID_OLD, 'rec-sync', '2026-01-01T00:00:00.000Z');
+    const sessRecSync = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dirSync }, openDestination: openDirHandle(dirSync) });
+    try {
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: sessRecSync, rootDev: sessRecSync.dev, point: ptRecSync, uid: process.getuid(),
+        renameNoReplaceFn: opts => { renameAt2NoReplaceSync(opts); throw Object.assign(new Error('timeout'), { code: 'EIO' }); }
+      })).toThrow();
+    } finally { sessRecSync.close(); }
+    let capturedIntent = null;
+    const realAudSync = createBackupRetentionAuditStore({ auditDir: audSync });
+    const spyAudSync = {
+      auditDir: realAudSync.auditDir,
+      acquireRunLockAsync: id => realAudSync.acquireRunLockAsync(id),
+      recordIntent: (rec, opts) => { capturedIntent = rec; return realAudSync.recordIntent(rec, opts); },
+      recordProgress: (id, rec) => realAudSync.recordProgress(id, rec),
+      recordOutcome: (id, rec) => realAudSync.recordOutcome(id, rec)
+    };
+    const recEvents = [];
+    const recTraceFs = fsOverrides({
+      fsyncSync: fd => {
+        try {
+          if (fs.fstatSync(fd).isDirectory() && fs.realpathSync(`/proc/self/fd/${fd}`).includes(ARCHIVE_QUARANTINE_DIR_PREFIX)) {
+            recEvents.push('rec_fsync_qdir');
+          }
+        } catch (_) { /* ignore */ }
+        return fs.fsyncSync(fd);
+      },
+      renameSync: (src, dst) => {
+        if (String(dst).endsWith(ARCHIVE_JOURNAL_LEAF)) {
+          const doc = JSON.parse(fs.readFileSync(src, 'utf8'));
+          recEvents.push(`rec_journal:${doc.receipt?.status || ''}:${doc.archive?.status || ''}`);
+        }
+        return fs.renameSync(src, dst);
+      }
+    });
+    await recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dirSync }, openDestination: openDirHandle(dirSync), apply: true,
+      restoreStagingDir: restSync, scheduleStateDir: schedSync, auditStore: spyAudSync, fs: recTraceFs
+    });
+    expect(capturedIntent.scopes).toHaveLength(1);
+    expect(capturedIntent.scopes[0].planned_candidates).toEqual([expect.objectContaining({ point_id: ID_OLD })]);
+    expect(recEvents.indexOf('rec_fsync_qdir')).toBeGreaterThan(-1);
+    expect(recEvents.indexOf('rec_fsync_qdir')).toBeLessThan(recEvents.indexOf('rec_journal:unlinked:live'));
 
     // 3. Revoked Owner during async rootForAttempt in reconcileExisting closes session and rejects without mutating!
     const dRoot = mkPrivateDir('dest-auth-race');

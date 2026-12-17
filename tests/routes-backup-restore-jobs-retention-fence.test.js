@@ -190,6 +190,27 @@ describe('Restore job routes retention staging fence', () => {
       } finally {
         clearInterval(okDone.registered.restoreJobCleanupTimer);
       }
+
+      // Client disconnect (res 'close') while async multipart parser is still pending holds fence until parser settles!
+      let closedAfterDisconnect = 0;
+      let finishMultipart;
+      const multipartPending = new Promise(resolve => { finishMultipart = resolve; });
+      const discMount = mountDirectRestoreJobRoutes(restDir, {
+        acquireRestoreFenceFn: () => ({ close() { closedAfterDisconnect++; } }),
+        parseRestoreJobUpload: () => multipartPending
+      });
+      try {
+        const res = createResponseMock();
+        const op = discMount.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {});
+        await new Promise(resolve => setImmediate(resolve));
+        res.emit('close');
+        expect(closedAfterDisconnect).toBe(0);
+        finishMultipart();
+        await op;
+        expect(closedAfterDisconnect).toBe(1);
+      } finally {
+        clearInterval(discMount.registered.restoreJobCleanupTimer);
+      }
     } finally {
       fs.rmSync(restDir, { recursive: true, force: true });
     }
