@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import os
 import re
+import secrets
 import stat
 import sys
 import time
@@ -357,7 +358,36 @@ def _scrub_surviving_points(guard, protected_points):
     mount_id = guard._mount_id
     for point in protected_points:
         guard.revalidate()
-        rst = os.stat(point["receipt_name"], dir_fd=guard._dest_fd, follow_symlinks=False)
+        try:
+            raw_receipt, rst = read_private_file(guard._dest_fd, point["receipt_name"], 65536)
+            rlst = os.stat(point["receipt_name"], dir_fd=guard._dest_fd, follow_symlinks=False)
+            if (rst.st_dev != guard.dest_key[0]
+                    or receiver.object_key(rst) != receiver.object_key(rlst)):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            rec_obj = framing.parse_strict_json(raw_receipt)
+            if (not isinstance(rec_obj, dict)
+                    or rec_obj.get("status") not in admission.VERIFIED_RECEIPT_STATUSES
+                    or rec_obj.get("run_id") != point["run_id"]
+                    or rec_obj.get("manifest_sha256") != point["manifest_sha256"]
+                    or rec_obj.get("inventory_ns") != point["inventory_ns"]
+                    or rec_obj.get("files") != point["files"]
+                    or rec_obj.get("bytes") != point["bytes"]):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            rec_has_index = not (rec_obj.get("status") == "VERIFIED_AS_FOUND"
+                                 and "source_index_sha256" not in rec_obj)
+            if rec_has_index != point["has_source_index"]:
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            if point["has_source_index"] and rec_obj.get("source_index_sha256") != point["source_index_sha256"]:
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            rec_pub_ns = rec_obj.get("published_ns")
+            resolved_pub_ns = rec_pub_ns if (type(rec_pub_ns) is int and rec_pub_ns > 0) else rst.st_mtime_ns
+            if (resolved_pub_ns != point["published_ns"]
+                    or rec_obj.get("published_seq", 0) != point["published_seq"]):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+        except PruneError:
+            raise
+        except (OSError, ValueError, framing.FramingError) as exc:
+            raise PruneError("SURVIVING_POINT_CORRUPT") from exc
         pfd = os.open(point["point_name"], _DIR_FLAGS, dir_fd=guard._dest_fd)
         frames_fd = None
         try:
@@ -370,6 +400,10 @@ def _scrub_surviving_points(guard, protected_points):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
             manifest = framing.parse_strict_json(raw_expected)
             expected_map = receiver._manifest(manifest, point["run_id"])
+            if (manifest.get("inventory_ns") != point["inventory_ns"]
+                    or len(expected_map) != point["files"]
+                    or sum(item["size"] for item in expected_map.values()) != point["bytes"]):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
             source_index_key = None
             if point["has_source_index"]:
                 raw_index, ist = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
@@ -511,6 +545,9 @@ def _write_prune_journal(dest_fd, record):
 def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                         require_nlink_one=True, progress=None, unlinked_inodes=None):
     fd = os.open(leaf, _FILE_FLAGS, dir_fd=dir_fd)
+    qname = None
+    qfd = None
+    retain_quarantine = False
     try:
         st = os.fstat(fd)
         lst = os.stat(leaf, dir_fd=dir_fd, follow_symlinks=False)
@@ -523,10 +560,30 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
             raise PruneError("UNSAFE_ENTRY")
         before_nlink, size = st.st_nlink, st.st_size
         ikey = (st.st_dev, st.st_ino)
+        qname = f".c15-q-{secrets.token_hex(8)}"
+        os.mkdir(qname, 0o700, dir_fd=dir_fd)
+        qfd = os.open(qname, _DIR_FLAGS, dir_fd=dir_fd)
+        qdst = os.fstat(qfd)
+        if (qdst.st_uid != os.geteuid() or qdst.st_dev != dest_dev
+                or stat.S_IMODE(qdst.st_mode) != 0o700
+                or admission.fd_mount_id(qfd) != mount_id):
+            raise PruneError("UNSAFE_ENTRY")
+        os.rename(leaf, leaf, src_dir_fd=dir_fd, dst_dir_fd=qfd)
+        fd_after = os.fstat(fd)
+        qst = os.stat(leaf, dir_fd=qfd, follow_symlinks=False)
+        same_identity = (
+            qst.st_dev == st.st_dev and qst.st_ino == st.st_ino
+            and qst.st_uid == st.st_uid and qst.st_mode == st.st_mode
+            and qst.st_size == st.st_size and qst.st_mtime_ns == st.st_mtime_ns
+        )
+        if not same_identity or receiver.object_key(qst) != receiver.object_key(fd_after):
+            # Racing writer replaced leaf before quarantine rename: preserve for recovery!
+            retain_quarantine = True
+            raise PruneError("UNSAFE_ENTRY")
         accounted = False
         try:
             with _defer_cancel():
-                os.unlink(leaf, dir_fd=dir_fd)
+                os.unlink(leaf, dir_fd=qfd)
                 freed = size if before_nlink == 1 else 0
                 shared = 1 if before_nlink > 1 else 0
                 if shared and unlinked_inodes is not None:
@@ -546,8 +603,13 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                             progress["reclaimed_bytes"] += (size if before_nlink == 1 else 0)
                             progress["preserved_shared_links"] += (1 if before_nlink > 1 else 0)
                             progress["files_unlinked"] += 1
+                    else:
+                        try:
+                            os.rename(leaf, leaf, src_dir_fd=qfd, dst_dir_fd=dir_fd)
+                        except OSError:
+                            retain_quarantine = True
                 except OSError:
-                    pass
+                    retain_quarantine = True
             raise
         if os.fstat(fd).st_nlink != before_nlink - 1:
             raise PruneError("UNSAFE_ENTRY")
@@ -557,6 +619,13 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
     except OSError as exc:
         raise PruneError(map_os_error(exc)) from exc
     finally:
+        if qfd is not None:
+            os.close(qfd)
+        if qname is not None and not retain_quarantine:
+            try:
+                os.rmdir(qname, dir_fd=dir_fd)
+            except OSError:
+                pass
         os.close(fd)
 
 

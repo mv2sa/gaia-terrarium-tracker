@@ -217,6 +217,62 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertTrue((self.dest / f"retiring-point-{p1}").exists())
         self.assertTrue((self.dest / f"point-{p3}").exists())
 
+        # 7. Pass 8 regressions:
+        #    (a) Quarantine-and-verify in _unlink_file_pinned preserves a racing replacement WITHOUT unlinking!
+        qtest = self.root / "qtest"
+        qtest.mkdir(mode=0o700)
+        qleaf = "target.jpg"
+        (qtest / qleaf).write_bytes(b"original-data")
+        os.chmod(qtest / qleaf, 0o600)
+        qdir_fd = os.open(str(qtest), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            qst = os.fstat(qdir_fd)
+            qmnt = cli.admission.fd_mount_id(qdir_fd)
+            orig_rename = os.rename
+
+            def swap_before_rename(src, dst, **kw):
+                (qtest / qleaf).unlink()
+                (qtest / qleaf).write_bytes(b"RACING_REPLACEMENT_MUST_SURVIVE")
+                os.chmod(qtest / qleaf, 0o600)
+                return orig_rename(src, dst, **kw)
+
+            prog = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0}
+            with patch.object(prune.os, "rename", side_effect=swap_before_rename):
+                with self.assertRaises(prune.PruneError) as cm_q:
+                    prune._unlink_file_pinned(qdir_fd, qleaf, qst.st_dev, qmnt, progress=prog)
+            self.assertEqual(cm_q.exception.code, "UNSAFE_ENTRY")
+            self.assertEqual(prog["files_unlinked"], 0)
+            qdirs = [n for n in os.listdir(qtest) if n.startswith(".c15-q-")]
+            self.assertEqual(len(qdirs), 1)
+            self.assertEqual((qtest / qdirs[0] / qleaf).read_bytes(), b"RACING_REPLACEMENT_MUST_SURVIVE")
+        finally:
+            os.close(qdir_fd)
+
+        #    (b) _scrub_surviving_points rejects receipt replaced after inspect_points() AND manifest/receipt field mismatch!
+        with cli.admission.DestinationGuard(str(self.dest), lock=False, min_free_bytes=0,
+                                             min_free_inodes=0, require_private_root=True) as guard:
+            inspected = guard.inspect_points()
+            p4_rec = next(p for p in inspected["verified"] if p["run_id"] == p4)
+            rpath = self.dest / p4_rec["receipt_name"]
+            orig_rbytes = rpath.read_bytes()
+            # Tamper receipt on disk AFTER inspect_points()!
+            rpath.write_bytes(b"{corrupt")
+            os.chmod(rpath, 0o600)
+            with self.assertRaises(prune.PruneError) as cm_rc:
+                prune._scrub_surviving_points(guard, [p4_rec])
+            self.assertEqual(cm_rc.exception.code, "SURVIVING_POINT_CORRUPT")
+            # Receipt with mismatched files/bytes vs expected.json!
+            bad_obj = json.loads(orig_rbytes)
+            bad_obj["bytes"] = bad_obj["bytes"] + 999
+            rpath.write_bytes(framing.canonical_json(bad_obj))
+            os.chmod(rpath, 0o600)
+            bad_point = {**p4_rec, "bytes": bad_obj["bytes"]}
+            with self.assertRaises(prune.PruneError) as cm_mm:
+                prune._scrub_surviving_points(guard, [bad_point])
+            self.assertEqual(cm_mm.exception.code, "SURVIVING_POINT_CORRUPT")
+            rpath.write_bytes(orig_rbytes)
+            os.chmod(rpath, 0o600)
+
 
 if __name__ == "__main__":
     unittest.main()

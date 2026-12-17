@@ -582,12 +582,13 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       expect(() => unlinkPinnedArchivePoint({ fs: lstatEioFs, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
 
-      const expectedPt3Bytes = Number(pt3.receipt_stat.size + pt3.archive_stat.size);
+      const ptEnospc = writeArchive(dir, '66666666-6666-4666-8666-666666666666', 'enospc-fsync-test');
+      const expectedPtEnospcBytes = Number(ptEnospc.receipt_stat.size + ptEnospc.archive_stat.size);
       const enospcFsync = fsOverrides({ fsyncSync: () => { throw Object.assign(new Error('nospace'), { code: 'ENOSPC' }); } });
-      expect(() => unlinkPinnedArchivePoint({ fs: enospcFsync, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
+      expect(() => unlinkPinnedArchivePoint({ fs: enospcFsync, session, rootDev: session.dev, point: ptEnospc, uid: process.getuid() }))
         .toThrow(expect.objectContaining({
           code: 'BACKUP_RETENTION_DISK_FULL', status: 507,
-          partialUnlink: true, receiptUnlinked: true, archiveUnlinked: true, reclaimedBytes: expectedPt3Bytes
+          partialUnlink: true, receiptUnlinked: true, archiveUnlinked: true, reclaimedBytes: expectedPtEnospcBytes
         }));
 
       // closeSync failure AFTER unlinkSync succeeded still preserves partialUnlink + reclaimedBytes!
@@ -846,5 +847,43 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
 
     // computeCameraPrunePlanSha256 handles empty/null scopes safely
     expect(computeCameraPrunePlanSha256(null)).toMatch(/^[0-9a-f]{64}$/);
+
+    // Pass 8 Finding 1: Quarantine-and-verify preserves a racing replacement file WITHOUT unlinking it!
+    const qDir = path.join(root, 'quarantine-arch');
+    fs.mkdirSync(qDir, { mode: 0o700 });
+    const qId = '99999999-9999-4999-8999-999999999999';
+    const qRec = path.join(qDir, `backup-delivery-${qId}.receipt.json`);
+    const qZip = path.join(qDir, `backup-delivery-${qId}.zip`);
+    fs.writeFileSync(qRec, '{}', { mode: 0o600 });
+    fs.writeFileSync(qZip, 'orig', { mode: 0o600 });
+    const qSession = openApplyDestinationRoot({
+      destination: { id: 'q', root: qDir },
+      openDestination: () => ({ fd: fs.openSync(qDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY), close() {} })
+    });
+    try {
+      const swapFs = fsOverrides({
+        renameSync: (src, dst) => {
+          // Simulate a racing writer replacing qRec right before renameSync!
+          if (String(src).endsWith('.receipt.json')) {
+            fs.unlinkSync(qRec);
+            fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
+          }
+          return fs.renameSync(src, dst);
+        }
+      });
+      expect(() => unlinkPinnedArchivePoint({
+        fs: swapFs, session: qSession, rootDev: qSession.dev,
+        point: { point_id: qId, source_kind: 'delivery', archive_prefix: 'backup-delivery' },
+        uid: process.getuid()
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
+      // Racing replacement MUST be preserved inside quarantine dir, NEVER unlinked!
+      const qSubdirs = fs.readdirSync(qDir).filter(n => n.startsWith('.retention-unlink-'));
+      expect(qSubdirs).toHaveLength(1);
+      expect(fs.readFileSync(path.join(qDir, qSubdirs[0], `backup-delivery-${qId}.receipt.json`), 'utf8'))
+        .toBe('{"replacement":true}');
+      expect(fs.existsSync(qZip)).toBe(true);
+    } finally {
+      qSession.close();
+    }
   });
 });
