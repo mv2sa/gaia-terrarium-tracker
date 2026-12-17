@@ -1137,5 +1137,34 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     expect(fs.existsSync(ptOld.zipPath)).toBe(false);
     expect(fs.existsSync(jPath)).toBe(false);
     expect(fs.existsSync(qPath)).toBe(false);
+
+    // 5. Hardlink created during awaited post-rename check fails closed BEFORE unlinking quarantined file!
+    const { unlinkPinnedArchivePointAsync } = require('../lib/backup-retention-apply');
+    const hlDir = mkPrivateDir('hardlink-race-dir');
+    const hlOther = mkPrivateDir('hardlink-race-other');
+    const ptHl = writeValidArchive(hlDir, ID_OLD, 'hl-old', '2026-01-01T00:00:00.000Z');
+    const sessHl = openApplyDestinationRoot({ destination: { id: 'dest-q', root: hlDir }, openDestination: openDirHandle(hlDir) });
+    const extraLink = path.join(hlOther, 'external-link');
+    try {
+      let errHl = null;
+      try {
+        await unlinkPinnedArchivePointAsync({
+          fs, session: sessHl, rootDev: sessHl.dev, point: ptHl, uid: process.getuid(),
+          asyncPostRenameCheck: async () => {
+            const qd = fs.readdirSync(hlDir).find(n => n.startsWith(ARCHIVE_QUARANTINE_DIR_PREFIX));
+            const qe = fs.readdirSync(path.join(hlDir, qd))[0];
+            fs.linkSync(path.join(hlDir, qd, qe), extraLink);
+          }
+        });
+      } catch (e) { errHl = e; }
+      expect(errHl).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503, mutationUncertain: true });
+      expect(errHl.reclaimedBytes || 0).toBe(0);
+      const qdAfter = fs.readdirSync(hlDir).find(n => n.startsWith(ARCHIVE_QUARANTINE_DIR_PREFIX));
+      expect(fs.readdirSync(path.join(hlDir, qdAfter))).toHaveLength(1);
+      expect(fs.existsSync(ptHl.zipPath)).toBe(true);
+    } finally {
+      sessHl.close();
+      if (fs.existsSync(extraLink)) fs.unlinkSync(extraLink);
+    }
   });
 });
