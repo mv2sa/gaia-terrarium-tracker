@@ -231,6 +231,7 @@ class AuditCoordinatorBinding:
         return scopes
 
     def verify_point_authorized(self, run_id, manifest_sha256):
+        self.assert_schedule_fence_safe(run_id)
         for scope in self._load_active_scopes():
             if not isinstance(scope, dict) or scope.get("category") != "raw_camera_media":
                 continue

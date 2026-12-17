@@ -1115,5 +1115,48 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const cancelRecords = createBackupRetentionAuditStore({ auditDir: cancelAud }).readRecords();
     expect(cancelRecords[0].totals.deleted_points).toBe(1);
     expect(cancelRecords[0].scopes[0].deleted_points[0].point_id).toBe(camP1);
+
+    // Normal --apply forwards injected fs and effectiveUid to executeRetentionApplyFn!
+    const diDir = mkSubDir('di-apply-dest');
+    const diRest = mkSubDir('di-apply-rest');
+    const diSched = mkSubDir('di-apply-sched');
+    const diExport = mkSubDir('di-apply-export');
+    const diAud = mkSubDir('di-apply-aud');
+    const diId1 = '11111111-1111-4111-8111-111111111111';
+    const diId2 = '22222222-2222-4222-8222-222222222222';
+    writeArchive(diDir, diId1, 'di-old', '2026-01-01T00:00:00.000Z', { destId: 'di-a' });
+    writeArchive(diDir, diId2, 'di-new', '2026-01-10T00:00:00.000Z', { destId: 'di-a' });
+    const diCfg = writeDestinationsFile('di-apply', [{ id: 'di-a', label: 'DI A', root: diDir }]);
+    const diDry = await runCli([
+      '--archive-destinations-file', diCfg, '--restore-staging-dir', diRest,
+      '--schedule-state-dir', diSched, '--export-staging-dir', diExport, '--keep-last', '1'
+    ]);
+    expect(diDry.code).toBe(0);
+    const diDigest = JSON.parse(diDry.stdout).preview_digest;
+    const customFs = new Proxy(fs, {});
+    const customUid = () => process.getuid();
+    let capturedApplyArgs = null;
+    const diRc = await runRetentionApplyCli({
+      args: [
+        '--archive-destinations-file', diCfg, '--restore-staging-dir', diRest,
+        '--schedule-state-dir', diSched, '--export-staging-dir', diExport, '--keep-last', '1',
+        '--apply', '--confirm-preview-digest', diDigest, '--audit-dir', diAud
+      ],
+      fs: customFs, effectiveUid: customUid,
+      stdout: { write() {} }, stderr: { write() {} },
+      executeRetentionApplyFn: async callArgs => {
+        capturedApplyArgs = callArgs;
+        return {
+          contract_version: 1, apply_id: diId1, read_only: false, automatic_deletion_enabled: false,
+          status: 'noop', preview_digest: diDigest, audit_persisted: true,
+          started_at: '2026-01-10T00:00:00.000Z', completed_at: '2026-01-10T00:00:01.000Z',
+          policy: { keep_last: 1 }, totals: { scopes_applied: 0, deleted_points: 0, preserved_points: 0, failed_points: 0, reclaimed_bytes: 0, surviving_verified: 1, preserved_shared_links: 0 },
+          scopes: []
+        };
+      }
+    });
+    expect(diRc).toBe(0);
+    expect(capturedApplyArgs.fs).toBe(customFs);
+    expect(capturedApplyArgs.effectiveUid).toBe(customUid);
   });
 });

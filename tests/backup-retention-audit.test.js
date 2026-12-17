@@ -870,5 +870,28 @@ describe('createBackupRetentionAuditStore', () => {
       await expect(midResStore.recordProgress(id5, sampleRecord(id5)))
         .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
     } finally { lk5.close({ unlink: false }); }
+
+    // Stale retention-audit.json.<uuid>.tmp files are swept under exclusive lock and ledger reads use async fs.read!
+    const sweepDir = path.join(root, 'stale-tmp-audit');
+    const id6 = '66666666-6666-4666-8666-666666666666';
+    const id7 = '77777777-7777-4777-8777-777777777777';
+    let asyncReads = 0;
+    const asyncReadFs = fsOverrides({
+      read: (...args) => { asyncReads++; return fs.read(...args); }
+    });
+    const sweepStore = createBackupRetentionAuditStore({ auditDir: sweepDir, fs: asyncReadFs });
+    const lk6 = sweepStore.acquireRunLock(id6);
+    try {
+      await sweepStore.recordIntent(sampleRecord(id6));
+      await sweepStore.recordOutcome(id6, sampleRecord(id6, { status: 'applied' }));
+    } finally { lk6.close({ unlink: true }); }
+    const staleTmp = path.join(sweepDir, `retention-audit.json.${id7}.tmp`);
+    fs.writeFileSync(staleTmp, '{"stale":true}', { mode: 0o600 });
+    const lk7 = sweepStore.acquireRunLock(id7);
+    try {
+      await sweepStore.recordIntent(sampleRecord(id7));
+      expect(fs.existsSync(staleTmp)).toBe(false);
+      expect(asyncReads).toBeGreaterThan(0);
+    } finally { lk7.close({ unlink: true }); }
   });
 });

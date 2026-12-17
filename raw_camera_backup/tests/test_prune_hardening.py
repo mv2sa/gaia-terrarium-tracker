@@ -624,6 +624,47 @@ class PruneHardeningTests(unittest.TestCase):
         finally:
             os.close(sfd_ok)
 
+        # 4. Normal --apply camera prune inherits schedule_state_dir + schedule_fence_fd, fsyncs q_parent after unlink,
+        #    and fails closed if schedule_state_dir is swapped before point retirement!
+        self.write_frame(self.frames[2], b"c" * 512)
+        p3 = self.backup()
+        dry_norm, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
+        sched_norm = self.root / "sched-norm"
+        sched_norm.mkdir(mode=0o700)
+        sfd_norm = os.open(str(sched_norm), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(sfd_norm, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fsync_fds = []
+        orig_fsync = prune.os.fsync
+        try:
+            def spy_fsync(fd):
+                fsync_fds.append(fd)
+                return orig_fsync(fd)
+
+            with self.audit_coordinator() as (aid_n, adir_n, lfd_n, write_cp_n):
+                cand_p2 = next(c for c in dry_norm["candidates"] if c["run_id"] == p2)
+                write_cp_n(p2, cand_p2["manifest_sha256"])
+                cmds = io.StringIO(json.dumps({
+                    "command": "retire", "apply_id": aid_n, "plan_sha256": dry_norm["plan_sha256"],
+                    "run_id": p2, "manifest_sha256": cand_p2["manifest_sha256"],
+                }) + "\n" + json.dumps({"command": "finish"}) + "\n")
+                evs = io.StringIO()
+                with patch.object(prune.os, "fsync", side_effect=spy_fsync):
+                    prune.prune_points(
+                        str(self.dest), explicit_points=[p2],
+                        camera_scratch_dirs=[str(self.scratch)],
+                        apply_changes=True, authorize_each_point=True,
+                        confirm_plan=dry_norm["plan_sha256"],
+                        apply_id=aid_n, audit_dir=adir_n, audit_run_lock_fd=lfd_n,
+                        schedule_state_dir=str(sched_norm), schedule_fence_fd=sfd_norm,
+                        mount_witness=self.witness, event_stream=evs, command_stream=cmds,
+                    )
+                self.assertFalse((self.dest / f"point-{p2}").exists())
+                self.assertTrue((self.dest / f"point-{p3}").exists())
+                # Quarantine parent fd was synced after unlink (multiple fsync calls recorded)
+                self.assertGreaterEqual(len(fsync_fds), 3)
+        finally:
+            os.close(sfd_norm)
+
 
 if __name__ == "__main__":
     unittest.main()

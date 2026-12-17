@@ -184,3 +184,41 @@ test('safely resumes fresh-install publication after a crash between app-data-fo
   // Once both publications are complete, a subsequent run still refuses!
   expect(() => run(options)).toThrow();
 });
+
+test('recovers interrupted fresh-install temp-only and temp-plus-journal crash artifacts on disk', () => {
+  const { JOURNAL_FILE, JOURNAL_VERSION, validateState } = require('../lib/backup-schedule-journal-schema');
+  const uid = process.getuid(), gid = process.getgid();
+  const stateDir = path.join(root, 'data', 'evergreen-installation-state');
+  const schedDir = path.join(root, 'data', 'backup-scheduler-state');
+
+  // Seed committed fresh_source_install marker + leave .fresh-schedule-<32hex>.tmp (temp-only crash!)
+  const marker = {
+    schema_version: 1, app_data_format_version: 2,
+    initialized_from: 'fresh_source_install', initialized_at: '2026-01-01T00:00:00.000Z'
+  };
+  fs.writeFileSync(path.join(stateDir, 'app-data-format.json'), `${JSON.stringify(marker)}\n`, { mode: 0o600 });
+  const schedStat = fs.lstatSync(schedDir);
+  const expectedJournal = `${JSON.stringify(validateState({
+    version: JOURNAL_VERSION,
+    rootIdentity: { dev: schedStat.dev, ino: schedStat.ino, uid: schedStat.uid, mode: schedStat.mode & 0o7777 },
+    latestVerifiedCycle: null, activeCycle: null, retryState: null,
+    reconciliationLatched: null, restoreFenced: false, runs: []
+  }, uid))}\n`;
+  const tempLeaf1 = `.fresh-schedule-${'a'.repeat(32)}.tmp`;
+  fs.writeFileSync(path.join(schedDir, tempLeaf1), expectedJournal.slice(0, 20), { mode: 0o600 });
+  const res1 = run(options);
+  expect(res1).toEqual(marker);
+  expect(fs.readdirSync(schedDir)).toEqual([JOURNAL_FILE]);
+  expect(fs.statSync(path.join(schedDir, JOURNAL_FILE)).nlink).toBe(1);
+
+  // Simulate crash between linkSync and unlinkSync (temp + hardlinked journal, nlink === 2)!
+  const tempLeaf2 = `.fresh-schedule-${'b'.repeat(32)}.tmp`;
+  fs.linkSync(path.join(schedDir, JOURNAL_FILE), path.join(schedDir, tempLeaf2));
+  expect(fs.statSync(path.join(schedDir, JOURNAL_FILE)).nlink).toBe(2);
+  const res2 = run(options);
+  expect(res2).toEqual(marker);
+  expect(fs.readdirSync(schedDir)).toEqual([JOURNAL_FILE]);
+  expect(fs.statSync(path.join(schedDir, JOURNAL_FILE)).nlink).toBe(1);
+  expect(uid).toBe(process.getuid());
+  expect(gid).toBe(process.getgid());
+});

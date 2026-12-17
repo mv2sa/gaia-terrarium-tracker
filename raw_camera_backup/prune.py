@@ -600,6 +600,7 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
             raise
         if os.fstat(fd).st_nlink != before_nlink - 1:
             raise PruneError("UNSAFE_ENTRY")
+        os.fsync(q_parent)
         return freed, shared
     except PruneError:
         raise
@@ -901,9 +902,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         raise PruneError("INVALID_ARGUMENT")
     if authorize_each_point and not apply_changes:
         raise PruneError("INVALID_ARGUMENT")
-    if schedule_state_dir is not None or schedule_fence_fd is not None:
-        raise PruneError("INVALID_ARGUMENT")
-    if not apply_changes and any(x is not None for x in (apply_id, audit_dir, audit_run_lock_fd)):
+    if not apply_changes and any(x is not None for x in (
+            apply_id, audit_dir, audit_run_lock_fd, schedule_state_dir, schedule_fence_fd)):
         raise PruneError("INVALID_ARGUMENT")
     if apply_changes and not authorize_each_point:
         raise PruneError("ORCHESTRATOR_REQUIRED")
@@ -948,7 +948,9 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
     with admission.DestinationGuard(
             dest_root, lock="exclusive" if needs_confirm else "shared", min_free_bytes=0, min_free_inodes=0,
             deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard, (
-            AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
+            AuditCoordinatorBinding(
+                audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2],
+                schedule_state_dir=schedule_state_dir, schedule_fence_fd=schedule_fence_fd)
             if apply_changes else contextlib.nullcontext(None)) as coordinator:
         names = set(os.listdir(guard._dest_fd))
         if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names or PRUNE_JOURNAL_STAGE in names

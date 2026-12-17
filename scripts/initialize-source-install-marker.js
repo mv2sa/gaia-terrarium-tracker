@@ -103,7 +103,9 @@ function readResumableFreshMarker(stateDir, uid, gid) {
   }
 }
 
-function inspectRoots({ data, names }, uid, gid, allowedStateEntry = null) {
+const FRESH_SCHEDULE_TEMP_RE = /^\.fresh-schedule-[0-9a-f]{32}\.tmp$/;
+
+function inspectRoots({ data, names }, uid, gid, allowedStateEntry = null, allowScheduleArtifacts = false) {
   const dirs = [data, ...names.map(name => path.join(data, name))];
   const identities = dirs.map(dir => {
     const stat = fs.lstatSync(dir);
@@ -118,6 +120,13 @@ function inspectRoots({ data, names }, uid, gid, allowedStateEntry = null) {
     const entriesInDir = fs.readdirSync(path.join(data, name));
     if (name === STATE_ROOT && allowedStateEntry) {
       if (entriesInDir.length !== 1 || entriesInDir[0] !== allowedStateEntry) refuse();
+    } else if (name === 'backup-scheduler-state' && allowScheduleArtifacts) {
+      const okEmpty = entriesInDir.length === 0;
+      const okTempOnly = entriesInDir.length === 1 && FRESH_SCHEDULE_TEMP_RE.test(entriesInDir[0]);
+      const okTempAndJournal = entriesInDir.length === 2 &&
+        entriesInDir.includes(JOURNAL_FILE) &&
+        entriesInDir.some(e => FRESH_SCHEDULE_TEMP_RE.test(e));
+      if (!okEmpty && !okTempOnly && !okTempAndJournal) refuse();
     } else if (entriesInDir.length) refuse();
   }
   return identities;
@@ -155,7 +164,7 @@ function nativeLayout(environment, uid, gid) {
   return { data, names: Object.values(NATIVE_ROOTS) };
 }
 
-function publishFreshScheduleJournal(schedDir, uid, gid) {
+function buildExpectedFreshScheduleBytes(schedDir, uid, gid) {
   const dirStat = fs.lstatSync(schedDir);
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || fs.realpathSync(schedDir) !== schedDir ||
       (dirStat.mode & 0o7777) !== 0o700 || dirStat.uid !== uid || dirStat.gid !== gid) refuse();
@@ -166,7 +175,55 @@ function publishFreshScheduleJournal(schedDir, uid, gid) {
     reconciliationLatched: null, restoreFenced: false, runs: []
   }, uid);
   if (!initialState) refuse();
-  const bytes = Buffer.from(`${JSON.stringify(initialState)}\n`, 'utf8');
+  return { rootIdentity, bytes: Buffer.from(`${JSON.stringify(initialState)}\n`, 'utf8') };
+}
+
+function recoverInterruptedScheduleState(schedDir, uid, gid) {
+  const { rootIdentity, bytes: expectedBytes } = buildExpectedFreshScheduleBytes(schedDir, uid, gid);
+  const entries = fs.readdirSync(schedDir);
+  if (entries.length === 0) return false;
+  const tempName = entries.find(e => FRESH_SCHEDULE_TEMP_RE.test(e));
+  if (!tempName) refuse();
+  const tempPath = path.join(schedDir, tempName);
+  const journalPath = path.join(schedDir, JOURNAL_FILE);
+  const readOwned = (p, expectedNlink) => {
+    const lst = fs.lstatSync(p);
+    if (!lst.isFile() || lst.isSymbolicLink() || lst.uid !== uid || lst.gid !== gid ||
+        (lst.mode & 0o7777) !== 0o600 || lst.nlink !== expectedNlink || lst.size > MAX_JOURNAL_BYTES) refuse();
+    const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    try {
+      const fst = fs.fstatSync(fd);
+      if (fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.nlink !== expectedNlink) refuse();
+      return { stat: fst, bytes: fs.readFileSync(fd) };
+    } finally { fs.closeSync(fd); }
+  };
+  if (entries.length === 1) {
+    // Interrupted after creating temp (before linkSync): allow empty/truncated OR matching expected bytes owned by uid:gid
+    const { bytes } = readOwned(tempPath, 1);
+    if (bytes.length > expectedBytes.length || !expectedBytes.subarray(0, bytes.length).equals(bytes)) refuse();
+    fs.unlinkSync(tempPath);
+    fsyncDirectory(fs, schedDir);
+    return false;
+  }
+  if (entries.length === 2 && entries.includes(JOURNAL_FILE)) {
+    // Interrupted after linkSync and before unlinkSync(temp): both names must share the exact same inode and expected bytes!
+    const t = readOwned(tempPath, 2);
+    const j = readOwned(journalPath, 2);
+    if (t.stat.dev !== j.stat.dev || t.stat.ino !== j.stat.ino || !j.bytes.equals(expectedBytes)) refuse();
+    fs.unlinkSync(tempPath);
+    fsyncDirectory(fs, schedDir);
+    const { bytes: verifiedBytes } = readExactPrivateFile(
+      fs, journalPath, uid, MAX_JOURNAL_BYTES, 'BACKUP_SCHEDULE_JOURNAL_UNAVAILABLE'
+    );
+    const verified = validateState(JSON.parse(verifiedBytes.toString('utf8')), uid);
+    if (!verified || !sameRootIdentity(verified.rootIdentity, rootIdentity) || !verifiedBytes.equals(expectedBytes)) refuse();
+    return true;
+  }
+  refuse();
+}
+
+function publishFreshScheduleJournal(schedDir, uid, gid) {
+  const { rootIdentity, bytes } = buildExpectedFreshScheduleBytes(schedDir, uid, gid);
   const tempName = `.fresh-schedule-${crypto.randomBytes(16).toString('hex')}.tmp`;
   const temp = path.join(schedDir, tempName);
   let owned = false;
@@ -212,10 +269,12 @@ function publishMarker(layout, uid, gid, now) {
   // committed with fresh_source_install provenance before backup-scheduler-state was initialized,
   // while every other root remains strictly empty and verified against its exact identity.
   if (needsScheduleJournal && existingStateEntries.length === 1 && existingStateEntries[0] === FILE) {
-    const identities = inspectRoots(layout, uid, gid, FILE);
+    const identities = inspectRoots(layout, uid, gid, FILE, true);
     const resumed = readResumableFreshMarker(state, uid, gid);
     if (!resumed) refuse();
-    publishFreshScheduleJournal(path.join(layout.data, 'backup-scheduler-state'), uid, gid);
+    const schedDir = path.join(layout.data, 'backup-scheduler-state');
+    const alreadyPublished = recoverInterruptedScheduleState(schedDir, uid, gid);
+    if (!alreadyPublished) publishFreshScheduleJournal(schedDir, uid, gid);
     const afterDirs = [layout.data, ...layout.names.map(name => path.join(layout.data, name))];
     const afterIds = afterDirs.map(dir => {
       const st = fs.lstatSync(dir);

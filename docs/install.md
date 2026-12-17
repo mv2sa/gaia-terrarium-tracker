@@ -342,14 +342,18 @@ other mount or data root. Native deployments can select a dedicated absolute pat
 On an existing guarded deployment, adding the scheduler state bind is a topology change, not an
 image-only update. Regardless of `NOTES_DIR` or whether `BW-C10` scheduling is currently enabled,
 check for any prior `BW-C10` schedule state (under `/data/backup-scheduler-state`, a prior
-`BACKUP_SCHEDULE_STATE_DIR` override, or a previous container/mount). Stop scheduled runs, migrate
-or explicitly reconcile all existing schedule journals (including interrupted cycles and the latest
-verified recovery pair) into `BACKUP_SCHEDULE_STATE_HOST_DIR` while preserving `0700`/`0600`
-ownership and ACL-free permissions, remove or update any legacy `BACKUP_SCHEDULE_STATE_DIR`
-override in `.env`, and when `BACKUP_SCHEDULE_STATE_HOST_DIR` does not yet hold a validated
-root-bound `.backup-schedule-journal.json` (or when moving away from a non-`/data` `NOTES_DIR`
-sibling state path), set `BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting
-Compose or authorizing a same-image baseline. Fresh installs initialized via
+`BACKUP_SCHEDULE_STATE_DIR` override, or a previous container/mount). Because
+`.backup-schedule-journal.json` is bound to its directory's `(dev, ino, uid, mode)` `rootIdentity`,
+copying the file into a newly created directory invalidates that binding and causes scheduler and
+retention readers to fail closed. Stop scheduled runs and either retain and bind-mount the original
+scheduler state directory directly as `BACKUP_SCHEDULE_STATE_HOST_DIR` (preserving its directory
+device, inode, `0700`/`0600` ownership, and ACL-free permissions) or explicitly reconcile all
+interrupted cycles and latest verified recovery-pair pins before switching to a new directory.
+Remove or update any legacy `BACKUP_SCHEDULE_STATE_DIR` override in `.env`, and when
+`BACKUP_SCHEDULE_STATE_HOST_DIR` does not yet hold a validated root-bound
+`.backup-schedule-journal.json` (or when moving away from a non-`/data` `NOTES_DIR` sibling state
+path), set `BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting Compose or
+authorizing a same-image baseline. Fresh installs initialized via
 `scripts/initialize-source-install-marker.js --apply` record validated initial scheduler lineage
 automatically. Compose preserves any explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and
 preflight refuses to switch an existing installation without validated lineage or acknowledgment.

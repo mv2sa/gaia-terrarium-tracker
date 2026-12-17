@@ -1117,7 +1117,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       active_restore_anchors: options.anchors
     }, nowMs);
 
-    const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir });
+    const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir, ...ioOpts });
     const archiveTargets = buildArchiveApplyTargets(options, archiveLoaded, applyRequest.previewRequest, ioOpts);
     const cameraTarget = options.cameraDestination ? {
       configState: 'idle',
@@ -1138,6 +1138,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
     } : { configState: null, destRoot: null, targetConfig: null };
 
     const result = await executeRetentionApplyFn({
+      ...ioOpts,
       applyRequest, nowMs, nowFn: now, interfaceKind: 'cli', actorId: null,
       archiveTargets, cameraTarget,
       authorityEnabled,
