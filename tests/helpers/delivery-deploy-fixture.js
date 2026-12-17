@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { createImageDeployment } = require('../../scripts/delivery/deploy-image');
+const { assertNoPosixAcls } = require('../../scripts/check-compose-env');
 const { hash } = require('../../scripts/delivery/deploy-policy');
 
 const digest = value => `sha256:${hash(value)}`;
@@ -185,7 +186,14 @@ function fixture(options = {}) {
   }
   const deps = { run, home, now: () => time, sleep: async ms => { time += ms; },
     fetchVersion: async () => ({ version: state.apiWrong ? 'wrong' : running.version, revision: running.revision, appDataFormatVersion: 2 }),
-    ...(options.realCompose ? { fs: state.injectedFs } : {}),
+    ...(options.realCompose ? {
+      fs: state.injectedFs,
+      checkPosixAcls: ({ source }) => {
+        // Real filesystem ACL inspection with actual host uid:gid for synthetic 10001:10001 fixture dirs.
+        const realStat = fs.lstatSync(source, { bigint: true });
+        return assertNoPosixAcls({ source, stat: realStat, uid: Number(realStat.uid), gid: Number(realStat.gid) });
+      }
+    } : {}),
     ...(options.defaultProbe ? {} : { probeInstallation }) };
   const api = createImageDeployment(deps);
   const key = plan => ({ stateDir, planHash: plan.planHash });

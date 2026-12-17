@@ -571,6 +571,13 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
         accounted = False
         try:
             with _defer_cancel():
+                fd_pre = os.fstat(fd)
+                qst_pre = os.stat(q_leaf, dir_fd=q_parent, follow_symlinks=False)
+                if (fd_pre.st_dev != st.st_dev or fd_pre.st_ino != st.st_ino
+                        or fd_pre.st_nlink != before_nlink
+                        or (require_nlink_one and fd_pre.st_nlink != 1)
+                        or receiver.object_key(fd_pre) != receiver.object_key(qst_pre)):
+                    raise PruneError("UNSAFE_ENTRY")
                 os.unlink(q_leaf, dir_fd=q_parent)
                 freed = size if before_nlink == 1 else 0
                 shared = 1 if before_nlink > 1 else 0
@@ -873,7 +880,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             raise PruneError("INVALID_ARGUMENT")
         if apply_changes and mount_witness is None:
             raise PruneError("MOUNT_WITNESS_REQUIRED")
-        if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None):
+        if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None
+                              or schedule_state_dir is None or schedule_fence_fd is None):
             raise PruneError("ORCHESTRATOR_REQUIRED")
         caller_pins = _validate_id_list(pins)
         caller_anchors = _validate_id_list(active_anchors)
@@ -909,7 +917,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         raise PruneError("ORCHESTRATOR_REQUIRED")
     if apply_changes and mount_witness is None:
         raise PruneError("MOUNT_WITNESS_REQUIRED")
-    if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None):
+    if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None
+                          or schedule_state_dir is None or schedule_fence_fd is None):
         raise PruneError("ORCHESTRATOR_REQUIRED")
     if explicit_points is not None:
         if any(x is not None for x in (keep_last, keep_days, older_than)):

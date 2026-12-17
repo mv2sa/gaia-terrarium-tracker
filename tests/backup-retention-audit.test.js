@@ -893,5 +893,43 @@ describe('createBackupRetentionAuditStore', () => {
       expect(fs.existsSync(staleTmp)).toBe(false);
       expect(asyncReads).toBeGreaterThan(0);
     } finally { lk7.close({ unlink: true }); }
+
+    // Bound run_lock_identity prevents reconciliation when original run-lock is missing or replaced by a different inode!
+    const lockBindDir = path.join(root, 'reconcile-lock-bind');
+    const lockBindStore = createBackupRetentionAuditStore({ auditDir: lockBindDir });
+    const id8 = '88888888-8888-4888-8888-888888888888';
+    const lk8 = lockBindStore.acquireRunLock(id8);
+    await lockBindStore.recordIntent(sampleRecord(id8));
+    lk8.close({ unlink: false });
+    const lk8Path = path.join(lockBindDir, `.retention-apply-${id8}.lock`);
+    fs.unlinkSync(lk8Path);
+    // Missing bound lock fails closed
+    await expect(lockBindStore.reconcileInterrupted({ applyId: id8 }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    // Replaced unlocked inode also fails closed!
+    fs.writeFileSync(lk8Path, '', { mode: 0o600 });
+    await expect(lockBindStore.reconcileInterrupted({ applyId: id8 }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+
+    // Post-spawn child error waits for 'close' before settling in awaitChildStatus!
+    const { renameAt2NoReplaceAsync } = require('../lib/backup-retention-fences');
+    const postErrDir = path.join(root, 'post-spawn-err-dir');
+    fs.mkdirSync(postErrDir, { mode: 0o700 });
+    const pfd = fs.openSync(postErrDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+    try {
+      const ee = new EventEmitter();
+      ee.pid = 99999;
+      ee.kill = () => true;
+      let settled = false;
+      const p = renameAt2NoReplaceAsync({
+        srcDirFd: pfd, srcLeaf: 'a', dstDirFd: pfd, dstLeaf: 'b', spawn: () => ee
+      }).catch(err => { settled = true; return err; });
+      ee.emit('error', new Error('EPERM kill'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(settled).toBe(false);
+      ee.emit('close', null, 'SIGKILL');
+      const err = await p;
+      expect(err).toMatchObject({ code: 'EIO' });
+    } finally { fs.closeSync(pfd); }
   });
 });

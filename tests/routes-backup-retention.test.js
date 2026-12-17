@@ -799,6 +799,118 @@ describe('router and authorization', () => {
         .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: 'a'.repeat(64) });
       expect(badApply.status).toBe(409);
       expect(badApply.body.code).toBe('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+
+      // Standalone BACKUP_CAMERA_STATUS_JSON dest root is excluded from auditExcludedRoots without filesystem I/O!
+      const { buildBackupDestinationComposition } = require('../lib/route-wiring/backup-diagnostics-routes');
+      const standaloneCamDest = path.join(root, 'standalone-camera-dest');
+      const destComp = buildBackupDestinationComposition({
+        core: { fs, path, crypto },
+        paths: { NOTES_DIR: compNotes, PUBLIC_DIR: path.join(root, 'pub'), TIMELAPSE_DIR: path.join(root, 'tl') },
+        rootDir: path.resolve(__dirname, '..'),
+        restoreStagingDir: compRestore,
+        auth: { localAuthEnabled: () => false },
+        routeRuntime: {}
+      }, new Map(), {
+        ...compEnv,
+        BACKUP_CAMERA_STATUS_JSON: JSON.stringify({ version: 1, dest: standaloneCamDest })
+      });
+      expect(destComp.auditExcludedRoots).toContain(path.resolve(standaloneCamDest));
+      expect(fs.existsSync(standaloneCamDest)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('readDestinationJournalAsync bounds pending read by AbortSignal with deferred close, rechecks .tmp after yield, and fails closed on close error', async () => {
+    const { readDestinationJournalAsync } = require('../lib/services/backup-retention');
+    const { INDEX_FILE, TEMP_FILE, validateIndex } = require('../lib/backup-destination-journal');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ret-dest-j-async-'));
+    fs.chmodSync(root, 0o700);
+    try {
+      const stage = path.join(root, 'stage');
+      fs.mkdirSync(stage, { mode: 0o700 });
+      fs.chmodSync(stage, 0o700);
+      const st = fs.lstatSync(stage);
+      const state = validateIndex({
+        version: 1,
+        rootIdentity: { dev: st.dev, ino: st.ino, uid: st.uid, mode: st.mode & 0o7777 },
+        attempts: []
+      });
+      fs.writeFileSync(path.join(stage, INDEX_FILE), `${JSON.stringify(state)}\n`, { mode: 0o600 });
+      // 1. Aborted signal rejects immediately while fs.read is pending, deferring closeSync until callback settles!
+      let heldCb = null;
+      let readFd = null;
+      const closedFds = [];
+      const hangFs = Object.create(fs);
+      hangFs.read = (fd, _buf, _off, _len, _pos, cb) => { closedFds.length = 0; readFd = fd; heldCb = cb; };
+      hangFs.closeSync = targetFd => { closedFds.push(targetFd); return fs.closeSync(targetFd); };
+      const ac = new AbortController();
+      const pAbort = readDestinationJournalAsync({ stagingDir: stage, fs: hangFs, path, signal: ac.signal });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(typeof heldCb).toBe('function');
+      ac.abort();
+      await expect(pAbort).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ABORTED' });
+      expect(closedFds).not.toContain(readFd);
+      heldCb(null, 0);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(closedFds).toContain(readFd);
+
+      // 1b. Happy path, deadline expiry, missing staging dir, missing index, and pre-existing .tmp!
+      const okSnap = await readDestinationJournalAsync({ stagingDir: stage, fs, path, deadlineMs: Date.now() + 5000 });
+      expect(okSnap).toMatchObject({ blocked: false, pending: [] });
+      await expect(readDestinationJournalAsync({ stagingDir: stage, fs, path, deadlineMs: 1, nowFn: () => 100 }))
+        .rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
+      expect(await readDestinationJournalAsync({ stagingDir: path.join(root, 'absent-stage'), fs, path }))
+        .toMatchObject({ blocked: false, stagingIdentity: null, pending: [] });
+      const emptyStage = path.join(root, 'empty-stage');
+      fs.mkdirSync(emptyStage, { mode: 0o700 });
+      expect(await readDestinationJournalAsync({ stagingDir: emptyStage, fs, path }))
+        .toMatchObject({ blocked: false, pending: [] });
+      fs.writeFileSync(path.join(emptyStage, TEMP_FILE), '{}', { mode: 0o600 });
+      expect(await readDestinationJournalAsync({ stagingDir: emptyStage, fs, path }))
+        .toMatchObject({ blocked: true, preserveAll: true });
+
+      // 2. Temp file appearing during async read fails closed!
+      const raceFs = Object.create(fs);
+      raceFs.read = (fd, buf, off, len, pos, cb) => {
+        fs.writeFileSync(path.join(stage, TEMP_FILE), '{}', { mode: 0o600 });
+        fs.read(fd, buf, off, len, pos, cb);
+      };
+      await expect(readDestinationJournalAsync({ stagingDir: stage, fs: raceFs, path }))
+        .rejects.toThrow(/temp appeared/);
+      fs.unlinkSync(path.join(stage, TEMP_FILE));
+
+      // 3. Close error on normal path fails closed instead of swallowing!
+      const closeErrFs = Object.create(fs);
+      let afterRead = false;
+      closeErrFs.read = (fd, buf, off, len, pos, cb) => {
+        afterRead = true;
+        fs.read(fd, buf, off, len, pos, cb);
+      };
+      closeErrFs.closeSync = targetFd => {
+        fs.closeSync(targetFd);
+        if (afterRead) { afterRead = false; throw Object.assign(new Error('EIO'), { code: 'EIO' }); }
+      };
+      await expect(readDestinationJournalAsync({ stagingDir: stage, fs: closeErrFs, path }))
+        .rejects.toMatchObject({ code: 'EIO' });
+
+      // 4. Route attachDisconnectAbort immediately aborts signal when req.aborted is already true!
+      const { EventEmitter } = require('node:events');
+      let seenAborted = null;
+      const preAbortRouter = createBackupRetentionRouter({
+        service: {
+          preview: async (_req, _body, opts) => { seenAborted = opts.signal.aborted; return { ok: true }; }
+        }
+      });
+      const previewLayer = preAbortRouter.stack.find(l => l.route?.path === '/api/backup/retention/preview');
+      const handler = previewLayer.route.stack.at(-1).handle;
+      const fakeReq = Object.assign(new EventEmitter(), { aborted: true, body: {} });
+      const fakeRes = Object.assign(new EventEmitter(), {
+        destroyed: false, writableEnded: false, headersSent: false,
+        setHeader() {}, status() { return this; }, json() { return this; }
+      });
+      await handler(fakeReq, fakeRes);
+      expect(seenAborted).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

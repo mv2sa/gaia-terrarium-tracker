@@ -10,7 +10,7 @@ import re
 import secrets
 import stat
 
-from . import admission, framing, receiver
+from . import admission, framing, receiver, restore_merge, restore_stage
 from .prune_coordinator import (
     AUDIT_LEDGER_FILENAME,
     MAX_AUDIT_LEDGER_BYTES,
@@ -151,7 +151,7 @@ def _open_scratch_lock_fd(dir_fd, dir_dev, dir_mount_id, *, create_lock):
         raise PruneError("ACTIVE_RESTORE_LOCK") from exc
 
 
-def _verify_completed_scratch_records(dir_fd):
+def _verify_completed_scratch_records(dir_fd, dir_stat):
     try:
         receipt_raw, receipt_stat = read_private_file(
             dir_fd, "restore-receipt.json", 65536, allow_readonly_mode=True)
@@ -161,17 +161,16 @@ def _verify_completed_scratch_records(dir_fd):
         journal = framing.parse_strict_json(journal_raw)
     except (OSError, ValueError, framing.FramingError) as exc:
         raise PruneError("ACTIVE_RESTORE_LOCK") from exc
-    if (not isinstance(receipt, dict) or not isinstance(receipt.get("run_id"), str)
-            or not isinstance(receipt.get("manifest_sha256"), str)
-            or not admission.SHA256_RE.fullmatch(receipt["manifest_sha256"])
-            or not isinstance(journal, dict) or journal.get("status") != "completed"
-            or (journal.get("run_id") is not None and journal.get("run_id") != receipt["run_id"])
-            or (journal.get("manifest_sha256") is not None
-                and journal.get("manifest_sha256") != receipt["manifest_sha256"])
-            or (journal.get("completed_mask") is not None
-                and (not isinstance(journal["completed_mask"], str)
-                     or not re.fullmatch(r"1*", journal["completed_mask"])))
-            or journal.get("last_error") is not None):
+    if (not restore_stage._valid_receipt(receipt)
+            or not restore_merge._valid_journal(journal)
+            or journal["status"] != "completed"
+            or journal["run_id"] != receipt["run_id"]
+            or journal["restore_id"] != receipt["restore_id"]
+            or journal["manifest_sha256"] != receipt["manifest_sha256"]
+            or "0" in journal["completed_mask"]
+            or journal["last_error"] is not None
+            or journal["scratch_identity"]["dev"] != dir_stat.st_dev
+            or journal["scratch_identity"]["ino"] != dir_stat.st_ino):
         raise PruneError("ACTIVE_RESTORE_LOCK")
     return receipt_stat, journal_stat
 
@@ -203,7 +202,7 @@ def verify_one_scratch(scratch_path, *, hold_locks=False, expected_lock_key=None
             if any(name == ".c14-journal.tmp" or name.startswith("pending-restore-")
                    for name in non_lock_entries):
                 raise PruneError("ACTIVE_RESTORE_LOCK")
-            receipt_stat, journal_stat = _verify_completed_scratch_records(dir_fd)
+            receipt_stat, journal_stat = _verify_completed_scratch_records(dir_fd, dir_stat)
             checks = (("restore-receipt.json", receipt_stat), ("merge-journal.json", journal_stat))
         else:
             checks = ()
@@ -819,12 +818,25 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             raise PruneError("INTEGRITY")
         if has_live_point and has_any_ret_receipt:
             raise PruneError("INTEGRITY")
+        if has_quarantined and not quarantined_is_receipt:
+            if not (has_ret_point and has_ret_receipt and not has_live_receipt):
+                raise PruneError("INTEGRITY")
+            if not guard._has_absent_source_leaf(retiring_point, journal, quarantined_ino):
+                raise PruneError("INTEGRITY")
+        if quarantined_is_receipt and has_ret_point:
+            raise PruneError("INTEGRITY")
 
         if has_live_point:
             if not has_live_receipt:
                 raise PruneError("INTEGRITY")
             _stat_private_match(dest_fd, point_name, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
             _stat_private_match(dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
+            try:
+                live_info = guard.validate_live_point(run_id, pending=False)
+            except (OSError, ValueError, TypeError) as exc:
+                raise PruneError("INTEGRITY") from exc
+            if live_info["manifest_sha256"] != journal["manifest_sha256"]:
+                raise PruneError("INTEGRITY")
             if not apply_changes:
                 return {
                     "ok": True, "dry_run": True, "recover_retiring": True,
@@ -837,14 +849,15 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                     _unlink_stale_stage_if_present(dest_fd, dest_dev)
                 if has_tmp:
                     if q_dir_fd is not None:
-                        unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
-                                       require_nlink_one=True, quarantine_dir_fd=q_dir_fd,
-                                       quarantine_dir_ino=q_dir_ino)
-                    else:
-                        q_arg = (orphan_q_name, orphan_q_fd, orphan_q_ino) if orphan_q_fd is not None else None
+                        q_arg = (q_dir_name, q_dir_fd, q_dir_ino)
+                        q_dir_fd, has_q_dir = None, False
+                    elif orphan_q_fd is not None:
+                        q_arg = (orphan_q_name, orphan_q_fd, orphan_q_ino)
                         orphan_q_name, orphan_q_fd, orphan_q_ino = None, None, None
-                        _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
-                                                     unlink_journal_fn, existing_q=q_arg)
+                    else:
+                        q_arg = None
+                    _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
+                                                 unlink_journal_fn, existing_q=q_arg)
                 if q_dir_fd is not None:
                     os.close(q_dir_fd)
                     q_dir_fd = None
@@ -1005,9 +1018,10 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                                    progress=progress, quarantine_dir_fd=active_qfd,
                                    quarantine_dir_ino=active_qino)
                 if has_tmp:
-                    unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
-                                   require_nlink_one=True, quarantine_dir_fd=active_qfd,
-                                   quarantine_dir_ino=active_qino)
+                    q_arg = (q_dir_name, q_dir_fd, active_qino) if q_dir_fd is not None else None
+                    q_dir_fd, has_q_dir = None, False
+                    _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
+                                                 unlink_journal_fn, existing_q=q_arg)
                 if q_dir_fd is not None:
                     os.close(q_dir_fd)
                     q_dir_fd = None

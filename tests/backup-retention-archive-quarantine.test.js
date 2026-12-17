@@ -1065,4 +1065,77 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     expect(fs.existsSync(normJournalPath)).toBe(false);
     expect(fs.existsSync(qNormPath)).toBe(false);
   });
+
+  test('recovers recreated quarantine_dir_ino: null intent, isolates archive prefixes by (prefix, id), and enforces latest scheduled survivor', async () => {
+    const dir = mkPrivateDir('slice2-hardening');
+    const rest = mkPrivateDir('slice2-rest');
+    const sched = mkPrivateDir('slice2-sched');
+    const aud = mkPrivateDir('slice2-aud');
+    const ptOld = writeValidArchive(dir, ID_OLD, 's2-old', '2026-01-01T00:00:00.000Z');
+    writeValidArchive(dir, ID_SURV, 's2-surv', '2026-01-10T00:00:00.000Z');
+    const qName = `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'c'.repeat(32)}.d`;
+    const qPath = path.join(dir, qName);
+    const rSt = fs.lstatSync(ptOld.recPath, { bigint: true });
+    const zSt = fs.lstatSync(ptOld.zipPath, { bigint: true });
+    fs.unlinkSync(ptOld.recPath);
+    // Journal with quarantine_dir_ino: null (crashed right after recreation intent + mkdir before inode bind)
+    fs.mkdirSync(qPath, { mode: 0o700 });
+    fs.chmodSync(qPath, 0o700);
+    const jPath = path.join(dir, ARCHIVE_JOURNAL_LEAF);
+    fs.writeFileSync(jPath, JSON.stringify({
+      version: 1, state: 'retiring_point', apply_id: 'apply-s2',
+      quarantine_dir: qName, quarantine_dir_ino: null,
+      point_id: ID_OLD, archive_prefix: 'backup-delivery',
+      sha256: ptOld.sha256, source_job_id: ptOld.source_job_id, cycle_id: null,
+      timestamp_ms: ptOld.timestamp_ms,
+      receipt: {
+        leaf: `backup-delivery-${ID_OLD}.receipt.json`, dev: String(rSt.dev), ino: String(rSt.ino),
+        size: Number(rSt.size), mtime_ns: String(rSt.mtimeNs), status: 'unlinked', quarantine_entry: null
+      },
+      archive: {
+        leaf: `backup-delivery-${ID_OLD}.zip`, dev: String(zSt.dev), ino: String(zSt.ino),
+        size: Number(zSt.size), mtime_ns: String(zSt.mtimeNs), status: 'live', quarantine_entry: null
+      }
+    }), { mode: 0o600 });
+    const auditStore = createBackupRetentionAuditStore({ auditDir: aud });
+
+    // 1. Sibling scheduled-backup orphan with SAME point_id MUST NOT be exempted when retiring backup-delivery!
+    const siblingZip = path.join(dir, `scheduled-backup-${ID_OLD}.zip`);
+    fs.writeFileSync(siblingZip, Buffer.from('orphan'), { mode: 0o600 });
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    fs.unlinkSync(siblingZip);
+
+    // 2. Missing latest scheduled backup survivor MUST fail closed!
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore,
+      inspectScheduleStatus: () => ({
+        state: 'available', active_run: null,
+        latest_verified_cycle: { attempt_id: ID_SURV, track1: { destination_id: 'dest-q' } }
+      })
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+
+    // 3. Non-empty recreated quarantine dir with quarantine_dir_ino: null MUST fail closed!
+    const strayFile = path.join(qPath, 'stray');
+    fs.writeFileSync(strayFile, 'x', { mode: 0o600 });
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    fs.unlinkSync(strayFile);
+
+    // 4. Empty recreated quarantine dir with quarantine_dir_ino: null recovers cleanly!
+    const res = await recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    });
+    expect(res.ok).toBe(true);
+    expect(res.destinations[0]).toMatchObject({ state: 'recovered', point_id: ID_OLD, surviving_verified: 1 });
+    expect(fs.existsSync(ptOld.zipPath)).toBe(false);
+    expect(fs.existsSync(jPath)).toBe(false);
+    expect(fs.existsSync(qPath)).toBe(false);
+  });
 });

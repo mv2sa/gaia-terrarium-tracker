@@ -104,6 +104,7 @@ function attachDisconnectAbort(req, res) {
   const onClose = () => { if (!res.writableEnded) controller.abort(); };
   if (typeof req?.on === 'function') req.on('aborted', onAbort);
   if (typeof res?.on === 'function') res.on('close', onClose);
+  if (req?.aborted || (res?.destroyed && !res?.writableEnded)) controller.abort();
   const detach = () => {
     if (typeof req?.removeListener === 'function') req.removeListener('aborted', onAbort);
     if (typeof res?.removeListener === 'function') res.removeListener('close', onClose);

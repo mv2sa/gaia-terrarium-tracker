@@ -600,7 +600,8 @@ function createBackupRouter(deps) {
       if (detected.kind === 'selective') return res.status(409).json({ error: 'Selective v2 backup archives require an upload-once restore job.', code: 'SELECTIVE_RESTORE_JOB_REQUIRED' });
       /* istanbul ignore next -- unsupported classification always carries its strict validator error code. */
       if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
-    const existingLock = readRestoreLock(restoreLockPath(restoreStagingDir));
+    const readRestoreLockImpl = typeof deps.readRestoreLockFn === 'function' ? deps.readRestoreLockFn : readRestoreLock;
+    const existingLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
     const heldBy = restoreLockState.activeJobId || existingLock?.jobId;
     if (heldBy) {
       return res.status(409).json({
@@ -624,9 +625,14 @@ function createBackupRouter(deps) {
       return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
     }
     let postFenceLock;
-    try { postFenceLock = readRestoreLock(restoreLockPath(restoreStagingDir)); }
-    catch (lockReadErr) {
+    try {
+      stagingFence.assertPlacement?.();
+      postFenceLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
+    } catch (lockReadErr) {
       try { stagingFence.close(); } catch (_) { /* best effort */ }
+      if (lockReadErr?.code === 'RESTORE_FENCE_UNAVAILABLE') {
+        return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
+      }
       throw lockReadErr;
     }
     const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;

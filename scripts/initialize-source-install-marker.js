@@ -190,10 +190,11 @@ function recoverInterruptedScheduleState(schedDir, uid, gid) {
     const lst = fs.lstatSync(p);
     if (!lst.isFile() || lst.isSymbolicLink() || lst.uid !== uid || lst.gid !== gid ||
         (lst.mode & 0o7777) !== 0o600 || lst.nlink !== expectedNlink || lst.size > MAX_JOURNAL_BYTES) refuse();
-    const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) |
+      (fs.constants.O_CLOEXEC || 0) | (fs.constants.O_NONBLOCK || 0));
     try {
       const fst = fs.fstatSync(fd);
-      if (fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.nlink !== expectedNlink) refuse();
+      if (!fst.isFile() || fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.nlink !== expectedNlink) refuse();
       return { stat: fst, bytes: fs.readFileSync(fd) };
     } finally { fs.closeSync(fd); }
   };

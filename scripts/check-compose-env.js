@@ -398,9 +398,14 @@ function assertNoPosixAcls({ source, stat, uid, gid, execFile = execFileSync }) 
   }
 }
 
+function hasUnsafeMountSourceChars(value) {
+  return typeof value !== 'string' || !value || /[,\r\n\0]/.test(value);
+}
+
 function validateStrictPrivateBindMount({
   cwd, envContent, composeConfig, hostEnvKey, dirEnvKey, target, defaultHostRel, label,
-  legacyDirValues = [undefined], lstatSync = fs.lstatSync, realpathSync = fs.realpathSync,
+  legacyDirValues = [undefined], requireConfigured = false,
+  lstatSync = fs.lstatSync, realpathSync = fs.realpathSync,
   checkPosixAcls = assertNoPosixAcls
 }) {
   const app = composeConfig?.services?.app || {};
@@ -409,11 +414,19 @@ function validateStrictPrivateBindMount({
   const configuredDir = parseEnvValue(envContent, dirEnvKey);
   const volumes = app.volumes || [];
   const matches = volumes.filter(v => v?.target === target);
-  if (!host && !configuredDir && !matches.length && legacyDirValues.includes(env[dirEnvKey])) return false;
+  if (!host && !configuredDir && !matches.length && legacyDirValues.includes(env[dirEnvKey])) {
+    if (requireConfigured) {
+      throw new Error(`Compose preflight failed: ${label} mount is required for this backup-enabled configuration.`);
+    }
+    return false;
+  }
   if (configuredDir && configuredDir !== target) {
     throw new Error(`Compose preflight failed: ${label} ${dirEnvKey} differs from ${target}; migrate or explicitly reconcile existing state before switching to the reviewed bind.`);
   }
   const source = path.resolve(cwd, host || defaultHostRel);
+  if (hasUnsafeMountSourceChars(source)) {
+    throw new Error(`Compose preflight failed: ${label} host path contains characters disallowed in Docker bind mount specifications.`);
+  }
   const volume = matches[0];
   if (!volume || matches.length !== 1 || env[dirEnvKey] !== target ||
       volume.type !== 'bind' || volume.source !== source ||
@@ -467,6 +480,11 @@ function validateMediaQualityCache(opts) {
 }
 
 function validateRetentionAuditMount(opts) {
+  const appEnv = opts.composeConfig?.services?.app?.environment || {};
+  const requireConfigured = parseEnvValue(opts.envContent, 'BACKUP_DESTINATIONS_ENABLED') === '1' ||
+    parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
+    String(appEnv.BACKUP_DESTINATIONS_ENABLED || '') === '1' ||
+    String(appEnv.BACKUP_SCHEDULE_ENABLED || '') === '1';
   return validateStrictPrivateBindMount({
     ...opts,
     hostEnvKey: 'BACKUP_RETENTION_AUDIT_HOST_DIR',
@@ -474,7 +492,8 @@ function validateRetentionAuditMount(opts) {
     target: '/data/backup-retention-audit',
     defaultHostRel: './data/backup-retention-audit',
     label: 'backup retention audit',
-    legacyDirValues: [undefined]
+    legacyDirValues: [undefined],
+    requireConfigured
   });
 }
 
@@ -526,10 +545,10 @@ const RUNTIME_SCHEDULE_READ_SCRIPT = [
   'const p = path.join(dir, ".backup-schedule-journal.json");',
   'const lst = fs.lstatSync(p);',
   'if (!lst.isFile() || lst.uid !== expectedUid || (lst.mode & 0o7777) !== 0o600 || lst.nlink !== 1 || lst.size <= 0 || lst.size > maxBytes) process.exit(2);',
-  'const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_CLOEXEC);',
+  'const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_CLOEXEC | (fs.constants.O_NONBLOCK || 0));',
   'try {',
   '  const fst = fs.fstatSync(fd);',
-  '  if (fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.uid !== lst.uid || fst.mode !== lst.mode) process.exit(2);',
+  '  if (!fst.isFile() || fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.uid !== lst.uid || fst.mode !== lst.mode) process.exit(2);',
   '  const buf = fs.readFileSync(fd);',
   '  if (buf.length !== fst.size) process.exit(2);',
   '  process.stdout.write(buf);',
@@ -546,10 +565,13 @@ function validateScheduleJournalBytes(bytes, uid, dirIdentity) {
   );
 }
 
-function defaultInspectRuntimeScheduleLineage({ source, uid, gid, image, execFile = execFileSync }) {
-  if (typeof image !== 'string' || !image || !Number.isInteger(uid) || !Number.isInteger(gid)) return null;
+function inspectRuntimeScheduleLineage({ source, uid, gid, image, context = null, execFile = execFileSync }) {
+  if (typeof image !== 'string' || !image || !Number.isInteger(uid) || !Number.isInteger(gid) ||
+      hasUnsafeMountSourceChars(source)) return null;
+  const prefix = typeof context === 'string' && context ? ['--context', context] : [];
   try {
     return execFile('docker', [
+      ...prefix,
       'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
       '--user', `${uid}:${gid}`,
@@ -568,7 +590,7 @@ function defaultInspectRuntimeScheduleLineage({ source, uid, gid, image, execFil
 
 function hasValidatedScheduleStateLineage({
   source, uid, gid, image, lstatSync = fs.lstatSync,
-  inspectRuntimeLineage = defaultInspectRuntimeScheduleLineage
+  inspectRuntimeLineage = null
 }) {
   let dirIdentity;
   try {
@@ -594,7 +616,7 @@ function hasValidatedScheduleStateLineage({
     );
     return validateScheduleJournalBytes(bytes, uid, dirIdentity);
   } catch (error) {
-    if (error?.code === 'EACCES' || error?.code === 'EPERM') {
+    if ((error?.code === 'EACCES' || error?.code === 'EPERM') && typeof inspectRuntimeLineage === 'function') {
       try {
         const raw = inspectRuntimeLineage({ source, uid, gid, image, dirIdentity });
         if (!raw) return false;
@@ -610,6 +632,9 @@ function hasValidatedScheduleStateLineage({
 }
 
 function validateScheduleStateMount(opts) {
+  const appEnv = opts.composeConfig?.services?.app?.environment || {};
+  const requireConfigured = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
+    String(appEnv.BACKUP_SCHEDULE_ENABLED || '') === '1';
   const active = validateStrictPrivateBindMount({
     ...opts,
     hostEnvKey: 'BACKUP_SCHEDULE_STATE_HOST_DIR',
@@ -617,7 +642,8 @@ function validateScheduleStateMount(opts) {
     target: '/data/backup-scheduler-state',
     defaultHostRel: './data/backup-scheduler-state',
     label: 'backup scheduler state',
-    legacyDirValues: [undefined]
+    legacyDirValues: [undefined],
+    requireConfigured
   });
   if (active) {
     const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
@@ -767,6 +793,7 @@ function run({
   lstatSync = fs.lstatSync,
   realpathSync = fs.realpathSync,
   checkPosixAcls = assertNoPosixAcls,
+  inspectRuntimeLineage = null,
   execFile = execFileSync,
   logger = console
 } = {}) {
@@ -810,7 +837,10 @@ function run({
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
   const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
-  const scheduleState = validateScheduleStateMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const scheduleState = validateScheduleStateMount({
+    cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls,
+    ...(typeof inspectRuntimeLineage === 'function' ? { inspectRuntimeLineage } : {})
+  });
   if (imageMode === 'internal') {
     validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit, scheduleState });
     validateInternalSources({ cwd, envContent, composeConfig, sensorRecoveryProfile });
@@ -894,4 +924,5 @@ module.exports = {
   ,validateRetentionAuditMount
   ,validateScheduleStateMount
   ,assertNoPosixAcls
+  ,inspectRuntimeScheduleLineage
 };

@@ -5,7 +5,7 @@ const YAML = require('yaml');
 const composePolicy = require('../check-compose-env');
 const { hash, fail, canonical } = require('./deploy-policy');
 
-function createCompose({ storage, docker }) {
+function createCompose({ storage, docker, checkPosixAcls = undefined }) {
   const { fs } = storage;
   function args(request, files, envFile) {
     return ['compose', '--project-directory', request.installation, '--project-name', request.projectName,
@@ -49,6 +49,7 @@ function createCompose({ storage, docker }) {
         argv: request.composeFiles.flatMap(file => ['--compose-file', file]),
         readFileSync: (file, encoding) => path.resolve(file) === path.join(request.installation, '.env') ? bytes.toString('utf8') : storage.read(file).toString(encoding || 'utf8'),
         existsSync: fs.existsSync.bind(fs), lstatSync: fs.lstatSync.bind(fs), realpathSync: fs.realpathSync.bind(fs),
+        ...(typeof checkPosixAcls === 'function' ? { checkPosixAcls } : {}),
         execFile: (_command, requested) => {
           // The third-file policy also renders the two-file baseline. It must not
           // accidentally validate the recovery overlay against itself.

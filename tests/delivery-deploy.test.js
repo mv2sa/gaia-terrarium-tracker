@@ -695,3 +695,19 @@ test('real three-file Compose render reuses the closed recovery-overlay prefligh
   expect(value.calls.filter(call => call.argv.includes('config') && call.argv.filter(arg => arg === '-f').length === 2).length).toBeGreaterThan(0);
   expect(value.calls.some(call => call.argv.includes('up'))).toBe(false);
 });
+
+test('backup-schedule-journal-schema.js drift invalidates deployment approval with DEPLOY_DRIFT', async () => {
+  const value = fixture();
+  const input = await prepared(value);
+  const schemaPath = fs.realpathSync(path.resolve(__dirname, '..', 'lib', 'backup-schedule-journal-schema.js'));
+  const driftedFs = Object.create(fs);
+  driftedFs.readFileSync = (file, ...args) => {
+    if (path.resolve(String(file)) === schemaPath) {
+      return Buffer.concat([fs.readFileSync(file), Buffer.from('\n// drifted\n')]);
+    }
+    return fs.readFileSync(file, ...args);
+  };
+  const driftedApi = createImageDeployment({ ...value.deps, fs: driftedFs });
+  expect(await driftedApi.apply(input)).toMatchObject({ ok: false, code: 'DEPLOY_DRIFT' });
+  expect(fs.readFileSync(value.envFile)).toEqual(value.before);
+});

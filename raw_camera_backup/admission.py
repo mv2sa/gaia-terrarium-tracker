@@ -524,16 +524,60 @@ class DestinationGuard:
             if qfd is not None:
                 os.close(qfd)
 
+    def _has_absent_source_leaf(self, ret_point_name, journal, target_ino):
+        rel_paths = [
+            rel for rel, ident in (journal.get("entry_identities") or {}).items()
+            if isinstance(ident, dict) and not ident.get("is_dir") and ident.get("ino") == target_ino
+        ]
+        if not rel_paths:
+            return False
+        root_fd = None
+        try:
+            root_fd = os.open(ret_point_name, _DIR_FLAGS, dir_fd=self._dest_fd)
+            rst = os.fstat(root_fd)
+            if (rst.st_uid != os.geteuid() or rst.st_dev != self._dest_key[0]
+                    or stat.S_IMODE(rst.st_mode) != 0o700 or rst.st_ino != journal["point_ino"]):
+                return False
+            for rel in rel_paths:
+                parts = rel.split("/")
+                cur_fd = root_fd
+                opened = []
+                try:
+                    missing = False
+                    for seg in parts[:-1]:
+                        try:
+                            nxt = os.open(seg, _DIR_FLAGS, dir_fd=cur_fd)
+                        except FileNotFoundError:
+                            missing = True
+                            break
+                        opened.append(nxt)
+                        cur_fd = nxt
+                    if missing:
+                        return True
+                    try:
+                        os.stat(parts[-1], dir_fd=cur_fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        return True
+                finally:
+                    for fd in reversed(opened):
+                        os.close(fd)
+            return False
+        except OSError:
+            return False
+        finally:
+            if root_fd is not None:
+                os.close(root_fd)
+
     def _inspect_quarantine_dir(self, journal, q_dirs):
         if not q_dirs:
-            return None
+            return None, None
         q_name = journal.get("quarantine_dir")
         q_ino = journal.get("quarantine_dir_ino")
         if not q_name or q_dirs != {q_name}:
             if (len(q_dirs) == 1 and (not q_name or q_name not in q_dirs)
                     and self._is_empty_prepared_quarantine_dir(next(iter(q_dirs)))):
-                return "EMPTY"
-            return "INVALID"
+                return "EMPTY", None
+            return "INVALID", None
         qfd = None
         try:
             qfd = os.open(q_name, _DIR_FLAGS, dir_fd=self._dest_fd)
@@ -541,29 +585,29 @@ class DestinationGuard:
             if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
                     or qdst.st_dev != self._dest_key[0] or stat.S_IMODE(qdst.st_mode) != 0o700
                     or qdst.st_nlink not in (1, 2) or qdst.st_ino != q_ino):
-                return "INVALID"
+                return "INVALID", None
             entries = os.listdir(qfd)
             if not entries:
-                return "EMPTY"
+                return "EMPTY", None
             if len(entries) != 1:
-                return "INVALID"
+                return "INVALID", None
             entry = entries[0]
             qst = os.stat(entry, dir_fd=qfd, follow_symlinks=False)
             if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
                     or qst.st_dev != self._dest_key[0] or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
-                return "INVALID"
+                return "INVALID", None
             if qst.st_ino == journal["receipt_ino"]:
                 if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
-                    return "INVALID"
+                    return "INVALID", None
                 rec = _strict_json(self._read_private(qfd, entry, 65536))
                 if (not isinstance(rec, dict) or rec.get("run_id") != journal["run_id"]
                         or rec.get("manifest_sha256") != journal["manifest_sha256"]):
-                    return "INVALID"
-                return "RECEIPT"
+                    return "INVALID", None
+                return "RECEIPT", qst.st_ino
             file_inos = {v["ino"] for v in journal.get("entry_identities", {}).values() if not v["is_dir"]}
-            return "FILE" if qst.st_ino in file_inos else "INVALID"
+            return ("FILE", qst.st_ino) if qst.st_ino in file_inos else ("INVALID", None)
         except (OSError, ValueError, TypeError, UnicodeError):
-            return "INVALID"
+            return "INVALID", None
         finally:
             if qfd is not None:
                 os.close(qfd)
@@ -578,7 +622,7 @@ class DestinationGuard:
         has_live_point, has_live_receipt = point_name in names, receipt_name in names
         has_ret_point, has_ret_receipt = ret_point in names, ret_receipt in names
         q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
-        q_kind = self._inspect_quarantine_dir(journal, q_dirs)
+        q_kind, q_ino = self._inspect_quarantine_dir(journal, q_dirs)
         if q_kind == "INVALID":
             return False
         has_any_ret_receipt = has_ret_receipt or q_kind == "RECEIPT"
@@ -594,9 +638,20 @@ class DestinationGuard:
                 return False
             if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
                 return False
-            if not has_ret_point and not has_any_ret_receipt and q_kind not in ("FILE", "EMPTY"):
+            if q_kind == "FILE":
+                if not (has_ret_point and has_ret_receipt and not has_live_receipt):
+                    return False
+                if not self._has_absent_source_leaf(ret_point, journal, q_ino):
+                    return False
+            if q_kind == "RECEIPT" and has_ret_point:
+                return False
+            if not has_ret_point and not has_any_ret_receipt and q_kind != "EMPTY":
                 return False
         try:
+            if has_live_point:
+                live_info = self.validate_live_point(run_id, pending=False)
+                if live_info["manifest_sha256"] != journal["manifest_sha256"]:
+                    return False
             for pname, present in ((point_name, has_live_point), (ret_point, has_ret_point)):
                 if not present:
                     continue
@@ -620,6 +675,81 @@ class DestinationGuard:
             return True
         except (OSError, ValueError, TypeError, UnicodeError):
             return False
+
+    def validate_live_point(self, run_id, *, pending=False):
+        """Validate a live point directory, its receipt, manifest, and source-index."""
+        name = f"point-{run_id}"
+        receipt_name = f"receipt-{run_id}.json"
+        pending_name = f"pending-receipt-{run_id}.json"
+        actual_receipt = pending_name if pending else receipt_name
+        fd = None
+        try:
+            fd = os.open(name, _DIR_FLAGS, dir_fd=self._dest_fd)
+            st = os.fstat(fd)
+            if (st.st_uid != os.geteuid() or st.st_dev != self._dest_key[0]
+                    or stat.S_IMODE(st.st_mode) != 0o700):
+                raise ValueError("unsafe point")
+            receipt = _strict_json(self._read_private(self._dest_fd, actual_receipt, 65536))
+            if not isinstance(receipt, dict):
+                raise ValueError("invalid receipt")
+            receipt_stat = os.stat(actual_receipt, dir_fd=self._dest_fd, follow_symlinks=False)
+            digest = receipt.get("manifest_sha256")
+            max_meta = 32 * 1024 * 1024
+            expected = self._read_private(fd, "expected.json", max_meta)
+            manifest = _strict_json(expected)
+            if (receipt.get("run_id") != run_id
+                    or receipt.get("status") not in VERIFIED_RECEIPT_STATUSES
+                    or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)
+                    or hashlib.sha256(expected).hexdigest() != digest
+                    or not isinstance(manifest, dict) or manifest.get("run_id") != run_id):
+                raise ValueError("invalid manifest")
+            inventory_ns = receipt.get("inventory_ns")
+            files_count = receipt.get("files")
+            total_bytes = receipt.get("bytes")
+            if any(not isinstance(v, int) or isinstance(v, bool) or v < 0
+                   for v in (inventory_ns, files_count, total_bytes)):
+                raise ValueError("invalid receipt fields")
+            index_digest = receipt.get("source_index_sha256")
+            has_index = not (receipt["status"] == "VERIFIED_AS_FOUND"
+                             and "source_index_sha256" not in receipt)
+            if has_index:
+                if not isinstance(index_digest, str) or not SHA256_RE.fullmatch(index_digest):
+                    raise ValueError("invalid index digest")
+                index_raw = self._read_private(fd, "source-index.json", max_meta)
+                index = _strict_json(index_raw)
+                if (hashlib.sha256(index_raw).hexdigest() != index_digest
+                        or not isinstance(index, dict) or index.get("run_id") != run_id
+                        or type(index.get("version")) is not int or index["version"] != 1):
+                    raise ValueError("invalid index")
+            else:
+                try:
+                    os.stat("source-index.json", dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise ValueError("unexpected index")
+            published_ns = receipt.get("published_ns")
+            if type(published_ns) is not int or published_ns <= 0:
+                published_ns = receipt_stat.st_mtime_ns
+            published_seq = receipt.get("published_seq", 0)
+            if type(published_seq) is not int or published_seq < 0:
+                raise ValueError("invalid publication sequence")
+            if pending:
+                return {"run_id": run_id, "point_name": name,
+                        "pending_receipt_name": pending_name,
+                        "receipt_name": receipt_name, "manifest_sha256": digest,
+                        "source_index_sha256": index_digest,
+                        "has_source_index": has_index}
+            return {"run_id": run_id, "point_name": name,
+                    "receipt_name": receipt_name, "status": receipt["status"],
+                    "inventory_ns": inventory_ns, "files": files_count,
+                    "bytes": total_bytes, "manifest_sha256": digest,
+                    "source_index_sha256": index_digest, "published_ns": published_ns,
+                    "published_seq": published_seq,
+                    "has_source_index": has_index, "mode": receipt.get("mode")}
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def inspect_points(self):
         points, corrupt, incomplete = [], [], []
@@ -665,78 +795,14 @@ class DestinationGuard:
             receipt_name = f"receipt-{run_id}.json"
             pending_name = f"pending-receipt-{run_id}.json"
             pending = receipt_name not in names and name in names and pending_name in names
-            actual_receipt = pending_name if pending else receipt_name
-            fd = None
             try:
-                fd = os.open(name, _DIR_FLAGS, dir_fd=self._dest_fd)
-                st = os.fstat(fd)
-                if (st.st_uid != os.geteuid() or st.st_dev != self._dest_key[0]
-                        or stat.S_IMODE(st.st_mode) != 0o700):
-                    raise ValueError("unsafe point")
-                receipt = _strict_json(self._read_private(self._dest_fd, actual_receipt, 65536))
-                if not isinstance(receipt, dict):
-                    raise ValueError("invalid receipt")
-                receipt_stat = os.stat(actual_receipt, dir_fd=self._dest_fd, follow_symlinks=False)
-                digest = receipt.get("manifest_sha256")
-                max_meta = 32 * 1024 * 1024
-                expected = self._read_private(fd, "expected.json", max_meta)
-                manifest = _strict_json(expected)
-                if (receipt.get("run_id") != run_id
-                        or receipt.get("status") not in VERIFIED_RECEIPT_STATUSES
-                        or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)
-                        or hashlib.sha256(expected).hexdigest() != digest
-                        or not isinstance(manifest, dict) or manifest.get("run_id") != run_id):
-                    raise ValueError("invalid manifest")
-                inventory_ns = receipt.get("inventory_ns")
-                files_count = receipt.get("files")
-                total_bytes = receipt.get("bytes")
-                if any(not isinstance(v, int) or isinstance(v, bool) or v < 0
-                       for v in (inventory_ns, files_count, total_bytes)):
-                    raise ValueError("invalid receipt fields")
-                index_digest = receipt.get("source_index_sha256")
-                has_index = not (receipt["status"] == "VERIFIED_AS_FOUND"
-                                 and "source_index_sha256" not in receipt)
-                if has_index:
-                    if not isinstance(index_digest, str) or not SHA256_RE.fullmatch(index_digest):
-                        raise ValueError("invalid index digest")
-                    index_raw = self._read_private(fd, "source-index.json", max_meta)
-                    index = _strict_json(index_raw)
-                    if (hashlib.sha256(index_raw).hexdigest() != index_digest
-                            or not isinstance(index, dict) or index.get("run_id") != run_id
-                            or type(index.get("version")) is not int or index["version"] != 1):
-                        raise ValueError("invalid index")
-                else:
-                    try:
-                        os.stat("source-index.json", dir_fd=fd, follow_symlinks=False)
-                    except FileNotFoundError:
-                        pass
-                    else:
-                        raise ValueError("unexpected index")
-                published_ns = receipt.get("published_ns")
-                if type(published_ns) is not int or published_ns <= 0:
-                    published_ns = receipt_stat.st_mtime_ns
-                published_seq = receipt.get("published_seq", 0)
-                if type(published_seq) is not int or published_seq < 0:
-                    raise ValueError("invalid publication sequence")
+                validated = self.validate_live_point(run_id, pending=pending)
                 if pending:
-                    incomplete.append({"run_id": run_id, "point_name": name,
-                                       "pending_receipt_name": pending_name,
-                                       "receipt_name": receipt_name, "manifest_sha256": digest,
-                                       "source_index_sha256": index_digest,
-                                       "has_source_index": has_index})
-                    continue
-                points.append({"run_id": run_id, "point_name": name,
-                               "receipt_name": receipt_name, "status": receipt["status"],
-                               "inventory_ns": inventory_ns, "files": files_count,
-                               "bytes": total_bytes, "manifest_sha256": digest,
-                               "source_index_sha256": index_digest, "published_ns": published_ns,
-                               "published_seq": published_seq,
-                               "has_source_index": has_index, "mode": receipt.get("mode")})
+                    incomplete.append(validated)
+                else:
+                    points.append(validated)
             except (OSError, ValueError, TypeError, AttributeError, RecursionError):
                 corrupt.append({"run_id": run_id, "reason": "INTEGRITY"})
-            finally:
-                if fd is not None:
-                    os.close(fd)
         points.sort(key=lambda item: (item["published_seq"], item["published_ns"],
                                       item["inventory_ns"], item["run_id"]))
         return {"verified": points, "corrupt": corrupt, "incomplete_publications": incomplete,

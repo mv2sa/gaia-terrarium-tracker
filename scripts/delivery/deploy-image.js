@@ -23,7 +23,7 @@ const SAFE_ERROR = 'Image deployment refused; inspect bound state and prerequisi
 const IMPLEMENTATION_FILES = ['deploy-image.js', 'deploy-policy.js', 'deploy-storage.js', 'deploy-compose.js', 'deploy-probe.js',
   'deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js', 'deploy-images.js', 'failure-diagnostic.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js', 'deploy-mounts.js', 'deploy-mount-metadata.py',
   '../check-compose-env.js', '../compose-sensor-recovery-profile.js', '../release-ci/verify-dual-image.js', '../release-ci/release-source.js',
-  '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js'];
+  '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js', '../../lib/backup-schedule-journal-schema.js'];
 
 function ownDataValue(value, key) {
   try {
@@ -60,7 +60,7 @@ function createImageDeployment(deps = {}) {
     rollback: path.join(state, 'rollback-approval.json'), journal: path.join(state, 'deployment-journal.json'), backup: path.join(state, 'environment.preimage') });
   function services(request, failureContext = {}) {
     const docker = dockerFor(request);
-    const compose = createCompose({ storage, docker });
+    const compose = createCompose({ storage, docker, checkPosixAcls: deps.checkPosixAcls });
     const probe = createProbe({ storage, docker, probeInstallation: deps.probeInstallation, fsImpl: fs, failureContext });
     const fetchVersion = deps.fetchVersion || (async url => JSON.parse(await command('curl', [
       '--disable', '--fail', '--silent', '--show-error', '--max-time', '5', '--proto', '=http,https', '--', url

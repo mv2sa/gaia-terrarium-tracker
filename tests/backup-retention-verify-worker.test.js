@@ -414,9 +414,20 @@ describe('Retention audit capacity, verification worker, and live contention har
         archiveFd: careFd, spec: {}, signal: null, deadlineMs: Date.now() + 10000,
         spawnImpl: () => stdinFailChild
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
-    } finally {
-      fs.closeSync(careFd);
-    }
+
+      for (const mode of ['abort', 'stdout']) {
+        const ctrl = new AbortController(), ch = Object.assign(mkFakeChild(), { pid: 4242 });
+        let done = false;
+        const p = runBoundedVerificationChild({ archiveFd: careFd, spec: {},
+          signal: mode === 'abort' ? ctrl.signal : null, deadlineMs: Date.now() + 30000, spawnImpl: () => ch
+        }).catch(err => { done = true; return err; });
+        if (mode === 'abort') ctrl.abort(); else ch.stdout.emit('error', new Error('reset'));
+        await new Promise(resolve => setImmediate(resolve));
+        expect(ch.kill).toHaveBeenCalledWith('SIGKILL'); expect(done).toBe(false);
+        ch.emit('close', mode === 'abort' ? null : 1, mode === 'abort' ? 'SIGKILL' : null);
+        expect(await p).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+      }
+    } finally { fs.closeSync(careFd); }
   }, 30000);
 
   test('skips latestScheduledDestinationId match when enforceDestinationId is false (#8)', async () => {

@@ -357,6 +357,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     // 2. When getCameraTargetConfig IS present, sole camera survivor is scrubbed AND surviving_verified === 1 is recorded in result & audit!
     {
       const camWitness = writeCameraMountWitnessSync(camDir, path.join(mkDir('sole-wit'), 'w.json'));
+      const soleSchedDir = mkDir('sole-sched');
       const service = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
         destinationConfig: {
@@ -373,7 +374,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
           zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC',
           mountWitnessFile: camWitness
         }),
-        restoreStagingDir: restDir, cameraScratchDirs: [scratchDir], auditDir, repoRoot: REPO_ROOT
+        restoreStagingDir: restDir, scheduleStateDir: soleSchedDir, cameraScratchDirs: [scratchDir], auditDir, repoRoot: REPO_ROOT
       });
       const app = buildApp(service);
       const body = { policy: { keep_last: 1 } };
@@ -411,6 +412,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
         recordOutcome: (id, rec) => realStore.recordOutcome(id, rec)
       };
       const camWitness2 = writeCameraMountWitnessSync(camDir2, path.join(mkDir('multi-wit'), 'w.json'));
+      const sched2 = mkDir('cam-multi-sched');
       const service = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => ownerLive, now: () => NOW,
         getCameraDestRoot: () => camDir2,
@@ -420,7 +422,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
           zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC',
           mountWitnessFile: camWitness2
         }),
-        cameraScratchDirs: [scratch2], auditStore: spyStore, repoRoot: REPO_ROOT
+        scheduleStateDir: sched2, cameraScratchDirs: [scratch2], auditStore: spyStore, repoRoot: REPO_ROOT
       });
       const app = buildApp(service);
       const body = { policy: { keep_last: 1 }, categories: ['raw_camera_media'] };
@@ -681,11 +683,19 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
 
     const mockWit = writeCameraMountWitnessSync(camDir, path.join(mkDir('mock-wit'), 'w.json'));
     const mockAudDir = mkDir('mock-cam-aud');
-    const mockCoord = { applyId: '11111111-1111-4111-8111-111111111111', auditDir: mockAudDir, runLockFd: 3 };
-    // Missing coordinator binding fails closed with 503 AUDIT_UNAVAILABLE!
+    const mockSchedDir = mkDir('mock-cam-sched');
+    const mockCoord = {
+      applyId: '11111111-1111-4111-8111-111111111111', auditDir: mockAudDir, runLockFd: 3,
+      scheduleStateDir: mockSchedDir, scheduleFenceFd: 4
+    };
+    // Missing coordinator binding OR missing schedule fence fails closed with 503 AUDIT_UNAVAILABLE!
     await expect(openCameraPruneSession({
       targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
       cameraScope: scope, repoRoot: REPO_ROOT
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    await expect(openCameraPruneSession({
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
+      cameraScope: scope, applyId: mockCoord.applyId, auditDir: mockAudDir, runLockFd: 3, repoRoot: REPO_ROOT
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
     // 2. Malformed event line before preflight_ready triggers stopFn and fails closed
     let stopped = false;
@@ -725,7 +735,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
         onStdoutLine(JSON.stringify({
           event: 'final',
           result: {
-            ok: false, partial: true, mutated: true, surviving_points_verified: 2,
+            ok: false, partial: true, mutated: true, plan_sha256: planSha, surviving_points_verified: 2,
             deleted_points: [],
             failed_points: [{ run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, error_code: 'DISK_FULL', retired: true, files_unlinked: 3 }],
             preserved_points: [], reclaimed_bytes: 55, preserved_shared_links: 1
@@ -777,12 +787,32 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     await expect(sessBrokenPipe.authorizeRetire(cand))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' });
 
-    // parsePartialCameraResult handles multi-line event stream containing final event
+    // parsePartialCameraResult handles multi-line event stream containing final event and rejects forged counters/plan
     const streamOut = `${JSON.stringify({ event: 'preflight_ready' })}\n${JSON.stringify({
       event: 'final',
-      result: { ok: true, dry_run: false, plan_sha256: planSha, deleted_points: [{ run_id: cand.point_id }], reclaimed_bytes: 10, surviving_points_verified: 1 }
+      result: {
+        ok: true, dry_run: false, plan_sha256: planSha,
+        deleted_points: [{ run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, reclaimed_bytes: 10, preserved_shared_links: 0 }],
+        reclaimed_bytes: 10, preserved_shared_links: 0, surviving_points_verified: 1
+      }
     })}\n`;
-    expect(parsePartialCameraResult(streamOut, planSha)).toMatchObject({ mutated: true, reclaimed_bytes: 10 });
+    expect(parsePartialCameraResult(streamOut, planSha, { candidates: [cand] })).toMatchObject({ mutated: true, reclaimed_bytes: 10 });
+    expect(parsePartialCameraResult(streamOut, '0'.repeat(64), { candidates: [cand] })).toBeNull();
+    for (const badPartial of [
+      { ok: false, partial: true, plan_sha256: planSha, deleted_points: [], failed_points: [], preserved_points: [], reclaimed_bytes: -5 },
+      { ok: false, partial: true, plan_sha256: planSha, deleted_points: [{ run_id: 'f'.repeat(32), manifest_sha256: cand.manifest_sha256, reclaimed_bytes: 1, preserved_shared_links: 0 }], failed_points: [], preserved_points: [], reclaimed_bytes: 1 },
+      { ok: false, partial: true, plan_sha256: planSha, deleted_points: [], failed_points: [{ run_id: cand.point_id, manifest_sha256: 'bad', error_code: 'DISK_FULL' }], preserved_points: [], reclaimed_bytes: 0 },
+      { ok: false, partial: true, plan_sha256: planSha, deleted_points: [], failed_points: [], preserved_points: [{ run_id: 'e'.repeat(32), manifest_sha256: cand.manifest_sha256 }], reclaimed_bytes: 0 }
+    ]) {
+      expect(parsePartialCameraResult(JSON.stringify(badPartial), planSha, { candidates: [cand] })).toBeNull();
+    }
+    const { validateCameraRecoveryPayload } = require('../lib/backup-retention-camera-session');
+    const baseRec = { ok: true, dry_run: false, recover_retiring: true, retiring_points: [cand.point_id], recovered_points: [{ run_id: cand.point_id, reclaimed_bytes: 5, preserved_shared_links: 0 }], reclaimed_bytes: 5, preserved_shared_links: 0 };
+    expect(validateCameraRecoveryPayload(baseRec, { expectedRetiringId: cand.point_id, expectedRetiringSha: cand.manifest_sha256 })).not.toBeNull();
+    expect(validateCameraRecoveryPayload({ ...baseRec, recovered_points: [{ run_id: 'f'.repeat(32), reclaimed_bytes: 5, preserved_shared_links: 0 }] }, { expectedRetiringId: cand.point_id, expectedRetiringSha: cand.manifest_sha256 })).toBeNull();
+    expect(validateCameraRecoveryPayload({ ...baseRec, ok: false, partial: true, recovered_points: [], failed_points: [{ run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, retired: true, files_unlinked: 1 }] }, { expectedRetiringId: cand.point_id, expectedRetiringSha: cand.manifest_sha256, expectSuccess: false })).not.toBeNull();
+    expect(validateCameraRecoveryPayload({ ...baseRec, ok: false, partial: true, recovered_points: [], failed_points: [{ run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, retired: 'yes', files_unlinked: -1 }] }, { expectedRetiringId: cand.point_id, expectedRetiringSha: cand.manifest_sha256, expectSuccess: false })).toBeNull();
+    expect(validateCameraRecoveryPayload({ ok: true, dry_run: true, recover_retiring: true, retiring_points: [cand.point_id], retiring_manifest_sha256: 'bad', recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 }, { expectDryRun: true })).toBeNull();
 
     // 4. Fence fail-closed edge cases (#5 + #12: NO implicit fs bypass; operational error -> 503 RESTORE_FENCE_UNAVAILABLE, lock held -> 409 RESTORE_LOCKED!)
     expect(() => acquireDestinationSharedFence({ fd: -1 }))

@@ -23,9 +23,7 @@ const {
 const { openStrictPrivateDir, acquireDirectoryFenceAsync } = require('../../lib/backup-retention-fences');
 const { createBackupRetentionAuditStore, sanitizeAuditRecord } = require('../../lib/backup-retention-audit');
 const {
-  recoverArchiveQuarantine,
-  mapCameraPruneError,
-  reconcileCameraDestAfterIncompleteChild
+  recoverArchiveQuarantine, mapCameraPruneError, validateCameraRecoveryPayload, reconcileCameraDestAfterIncompleteChild
 } = require('../../lib/backup-retention-apply');
 const { invokeCameraWithVerifiedSource, buildCameraPruneArgs, runCameraCli } = require('../../lib/backup-schedule-runner');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
@@ -803,11 +801,13 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     ])];
     let dry;
     try {
-      dry = (await runChild({
+      const rawDry = (await runChild({
         recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: effectiveAnchors,
         cameraScratchDirs: options.cameraScratchDirs
       })).parsed;
-    } catch (err) { throw mapCameraPruneError(err?.code); }
+      dry = validateCameraRecoveryPayload(rawDry, { expectDryRun: true, expectSuccess: true });
+      if (!dry) throw cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE');
+    } catch (err) { throw err?.code?.startsWith('BACKUP_RETENTION_') ? err : mapCameraPruneError(err?.code); }
     const assertScheduleUnchanged = () => {
       const rechecked = readFreshScheduleAnchors();
       if (rechecked.latestScheduledRunId !== jAnchors.latestScheduledRunId) {
@@ -856,19 +856,29 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     assertScheduleUnchanged();
     let parsed;
     try {
-      parsed = (await runChild({
+      const rawParsed = (await runChild({
         recoverRetiring: true, apply: true, applyId, auditDir: options.auditDir,
         scheduleStateDir: options.scheduleStateDir, pins: options.pins,
         activeAnchors: effectiveAnchors, cameraScratchDirs: options.cameraScratchDirs
       }, runLock.fd, schedFence.fd)).parsed;
+      parsed = validateCameraRecoveryPayload(rawParsed, {
+        expectedRetiringId: retiringId, expectedRetiringSha: retiringSha, expectDryRun: false, expectSuccess: true
+      });
+      if (!parsed) throw Object.assign(new Error('invalid camera recovery output'), { code: 'PRUNE_IO_FAILED', rawStdout: '' });
     } catch (childErr) {
       const mapped = mapCameraPruneError(childErr?.code);
-      let partial = null;
+      let rawPartial = null;
       if (typeof childErr?.rawStdout === 'string' && childErr.rawStdout.trim()) {
-        try { partial = JSON.parse(childErr.rawStdout.trim().split('\n').pop()); } catch (_) { partial = null; }
+        try { rawPartial = JSON.parse(childErr.rawStdout.trim().split('\n').pop()); } catch (_) { rawPartial = null; }
       }
+      const completedOutput = validateCameraRecoveryPayload(rawPartial, {
+        expectedRetiringId: retiringId, expectedRetiringSha: retiringSha, expectDryRun: false, expectSuccess: true
+      });
+      const partial = completedOutput || validateCameraRecoveryPayload(rawPartial, {
+        expectedRetiringId: retiringId, expectedRetiringSha: retiringSha, expectDryRun: false, expectSuccess: false
+      });
       if (partial === null) {
-        // Child exited without final structured JSON: mutation progress is unknown!
+        // Child exited without valid structured JSON: mutation progress is unknown!
         const reconciled = retiringId ? reconcileCameraDestAfterIncompleteChild({
           destRoot: options.cameraDestination,
           candidates: [{ point_id: retiringId, manifest_sha256: retiringSha }],
@@ -887,12 +897,9 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
         outErr.partialApply = Object.freeze({ ...finalRec, audit_persisted: false });
         throw outErr;
       }
-      const completedOutput = Boolean(
-        partial.ok === true && partial.dry_run === false && Array.isArray(partial.recovered_points)
-      );
       let mutated;
       if (completedOutput) {
-        recordRecoveredCameraPoints(scopeState, partial, retiringId, retiringSha);
+        recordRecoveredCameraPoints(scopeState, completedOutput, retiringId, retiringSha);
         mutated = scopeState.deleted_points.length > 0 || scopeState.reclaimed_bytes > 0;
         scopeState.status = mutated ? 'partial_failure' : 'failed';
       } else {

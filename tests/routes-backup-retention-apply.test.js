@@ -89,6 +89,7 @@ function buildRealFixture(overrides = {}) {
   const auditDir = mkPrivateDir(`${tag}-audit`);
   const restoreDir = mkPrivateDir(`${tag}-restore-staging`);
   const scratchDir = mkPrivateDir(`${tag}-c14-scratch`);
+  const scheduleStateDir = mkPrivateDir(`${tag}-schedule-state`);
 
   writeArchivePoint(archiveDir, ID1, 'archive-one', '2026-01-01T00:00:00.000Z');
   writeArchivePoint(archiveDir, ID2, 'archive-two', '2026-01-05T00:00:00.000Z', { scheduled: true });
@@ -117,13 +118,14 @@ function buildRealFixture(overrides = {}) {
       mountWitnessFile: cameraWitness
     }),
     restoreStagingDir: restoreDir,
+    scheduleStateDir,
     cameraScratchDirs: [scratchDir],
     auditDir,
     repoRoot: REPO_ROOT,
     excludedRoots: [auditDir],
     ...overrides
   });
-  return { archiveDir, cameraDir, auditDir, restoreDir, scratchDir, cam, service };
+  return { archiveDir, cameraDir, auditDir, restoreDir, scratchDir, scheduleStateDir, cam, service };
 }
 
 beforeEach(() => {

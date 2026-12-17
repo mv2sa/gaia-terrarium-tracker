@@ -915,8 +915,8 @@ describe('tools/blue-whale/retention-apply.js', () => {
         ioOpts: { fs, effectiveUid: () => process.getuid() },
         invokeCameraFn: async ({ schedule }) => (
           schedule.prune.apply
-            ? { parsed: { ok: true, dry_run: false, surviving_points_verified: 2, reclaimed_bytes: 777, preserved_shared_links: 1, recovered_points: [{ run_id: fakeRunId, reclaimed_bytes: 777, preserved_shared_links: 1 }] } }
-            : { parsed: { ok: true, dry_run: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha } }
+            ? { parsed: { ok: true, dry_run: false, recover_retiring: true, retiring_points: [fakeRunId], surviving_points_verified: 2, reclaimed_bytes: 777, preserved_shared_links: 1, recovered_points: [{ run_id: fakeRunId, reclaimed_bytes: 777, preserved_shared_links: 1 }] } }
+            : { parsed: { ok: true, dry_run: true, recover_retiring: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha, recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 } }
         ),
         createAuditStoreFn: () => ({
           acquireRunLock: id => realFaultStore.acquireRunLock(id),
@@ -940,7 +940,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
         ioOpts: { fs, effectiveUid: () => process.getuid() },
         invokeCameraFn: async ({ schedule }) => {
           if (!schedule.prune.apply) {
-            return { parsed: { ok: true, dry_run: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha } };
+            return { parsed: { ok: true, dry_run: true, recover_retiring: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha, recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 } };
           }
           throw Object.assign(new Error('killed'), { code: 'BACKUP_SCHEDULE_CAMERA_FAILED', rawStdout: '' });
         }
@@ -1076,7 +1076,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
         if (!schedule.prune.apply) {
           fs.renameSync(swapSched, swapSchedMoved);
           fs.mkdirSync(swapSched, { mode: 0o700 });
-          return { parsed: { ok: true, dry_run: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256 } };
+          return { parsed: { ok: true, dry_run: true, recover_retiring: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256, recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 } };
         }
         throw new Error('destructive apply must not launch after schedule dir swap');
       }
@@ -1091,12 +1091,12 @@ describe('tools/blue-whale/retention-apply.js', () => {
         now: Date.now, repoRoot: path.resolve(__dirname, '..'), signal: null, ioOpts: { fs },
         invokeCameraFn: async ({ schedule }) => {
           if (!schedule.prune.apply) {
-            return { parsed: { ok: true, dry_run: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256 } };
+            return { parsed: { ok: true, dry_run: true, recover_retiring: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256, recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 } };
           }
           throw Object.assign(new Error('killed after stdout'), {
             code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE',
             rawStdout: JSON.stringify({
-              ok: true, dry_run: false, recover_retiring: true,
+              ok: true, dry_run: false, recover_retiring: true, retiring_points: [camP1],
               surviving_points_verified: 1, reclaimed_bytes: 2048, preserved_shared_links: 0,
               recovered_points: [{ run_id: camP1, reclaimed_bytes: 2048, preserved_shared_links: 0 }]
             })

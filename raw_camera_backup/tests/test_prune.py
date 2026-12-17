@@ -24,10 +24,14 @@ class PruneTests(unittest.TestCase):
         self.dest = self.root / "dest"
         self.scratch = self.root / "scratch"
         self.audit_dir = self.root / "audit"
+        self.sched_dir = self.root / "sched"
         self.source.mkdir(mode=0o700)
         self.dest.mkdir(mode=0o700)
         self.scratch.mkdir(mode=0o700)
         self.audit_dir.mkdir(mode=0o700)
+        self.sched_dir.mkdir(mode=0o700)
+        self.sched_fd = os.open(str(self.sched_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(self.sched_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         with cli.admission.DestinationGuard(str(self.dest), lock=False, min_free_bytes=0,
                                              min_free_inodes=0) as guard:
             info = cli.admission.find_mount_for_fd(guard._dest_fd)
@@ -91,6 +95,8 @@ class PruneTests(unittest.TestCase):
                 reserve_path.unlink()
 
     def tearDown(self):
+        with contextlib.suppress(OSError):
+            os.close(self.sched_fd)
         self.temp.cleanup()
 
     def write_frame(self, rel, data):
@@ -137,7 +143,8 @@ class PruneTests(unittest.TestCase):
             if include_witness:
                 extra += ["--mount-witness-file", str(self.witness_file)]
             if include_coordinator:
-                extra += ["--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd)]
+                extra += ["--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                          "--schedule-state-dir", str(self.sched_dir), "--schedule-fence-fd", str(self.sched_fd)]
             with (patch.object(sys, "stdin", _AutoStdin(out)),
                   contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
                 rc = cli.main([*args, *extra, "--authorize-each-point"])
@@ -167,6 +174,7 @@ class PruneTests(unittest.TestCase):
             write_checkpoint(rid or "0" * 32, rsha or "0" * 64)
             return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
                              "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                             "--schedule-state-dir", str(self.sched_dir), "--schedule-fence-fd", str(self.sched_fd),
                              *extra, *args, success=success)
 
     def backup(self, *extra):
@@ -233,6 +241,7 @@ class PruneTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), keep_last=1, apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan="a" * 64, camera_scratch_dirs=[str(self.scratch)],
                     mount_witness=self.witness, command_stream=_TtyIn(), event_stream=io.StringIO(),
                 )
@@ -242,6 +251,7 @@ class PruneTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), keep_last=1, apply_changes=True, authorize_each_point=True,
                     apply_id=aid_u, audit_dir=adir_u, audit_run_lock_fd=lfd_u,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan="a" * 64, camera_scratch_dirs=[str(self.scratch)],
                     mount_witness=self.witness, command_stream=io.StringIO(), event_stream=io.StringIO(),
                 )
@@ -401,13 +411,34 @@ class PruneTests(unittest.TestCase):
 
         scratch = self.root / "c14_scratch"
         scratch.mkdir(mode=0o700)
-        (scratch / "restore-receipt.json").write_bytes(
-            framing.canonical_json({"run_id": p3, "manifest_sha256": "a" * 64}))
+        sst = os.stat(scratch)
+        dst_st = os.stat(self.dest)
+        rid_hex = "b" * 32
+        mid_hex = "c" * 32
+        sha_a = "a" * 64
+        (scratch / "restore-receipt.json").write_bytes(framing.canonical_json({
+            "version": 1, "status": "VERIFIED_SCRATCH_RESTORE", "restore_id": rid_hex,
+            "run_id": p3, "source_status": "VERIFIED_RAW_CAMERA_POINT",
+            "source_manifest_sha256": sha_a, "source_dest_key": [dst_st.st_dev, dst_st.st_ino],
+            "source_dest_ancestors": [[dst_st.st_dev, dst_st.st_ino]],
+            "source_dest_mount_major_minor": "0:1",
+            "source_dest_mount_relpath_sha256": sha_a, "source_dest_mount_prefix_sha256s": [sha_a],
+            "manifest_sha256": sha_a, "files": 2, "bytes": 100,
+            "inventory_ns": 1000, "staged_ns": 2000,
+            "hashes_verified": True, "disjoint_inodes_verified": True, "nlink_one_verified": True,
+        }))
         (scratch / "restore-receipt.json").chmod(0o600)
-        (scratch / "merge-journal.json").write_bytes(
-            framing.canonical_json({"status": "completed", "run_id": p3,
-                                    "manifest_sha256": "a" * 64, "completed_mask": "11",
-                                    "last_error": None}))
+        ident = {
+            "dev": sst.st_dev, "ino": sst.st_ino, "root_sha256": sha_a,
+            "mount_major_minor": "0:1", "mount_relpath_sha256": sha_a,
+        }
+        (scratch / "merge-journal.json").write_bytes(framing.canonical_json({
+            "version": 1, "merge_id": mid_hex, "status": "completed", "run_id": p3,
+            "restore_id": rid_hex, "manifest_sha256": sha_a, "plan_sha256": sha_a,
+            "scratch_identity": ident, "target_identity": ident,
+            "plan_states": "00", "completed_mask": "11",
+            "last_error": None, "started_ns": 1000, "updated_ns": 2000,
+        }))
         (scratch / "merge-journal.json").chmod(0o600)
         c14_lock = scratch / ".c14-restore.lock"
         c14_lock.write_bytes(b"")
@@ -584,17 +615,19 @@ class PruneTests(unittest.TestCase):
         with self.audit_coordinator() as (aid, adir, lfd, write_checkpoint):
             write_checkpoint(p1, p1_sha)
             os.set_inheritable(lfd, True)
+            os.set_inheritable(self.sched_fd, True)
             out_lines = subprocess.run(
                 base + ["prune", "--dest", str(self.dest), "--point", p1,
                         "--apply", "--authorize-each-point", "--confirm-plan", dry["plan_sha256"],
                         "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                        "--schedule-state-dir", str(self.sched_dir), "--schedule-fence-fd", str(self.sched_fd),
                         "--mount-witness-file", str(self.witness_file),
                         "--camera-scratch-dir", str(self.scratch)],
                 input=json.dumps({
                     "command": "retire", "apply_id": aid, "plan_sha256": dry["plan_sha256"],
                     "run_id": p1, "manifest_sha256": p1_sha,
                 }) + "\n",
-                pass_fds=(lfd,),
+                pass_fds=(lfd, self.sched_fd),
                 check=True, capture_output=True, text=True,
             ).stdout.strip().splitlines()
         done = json.loads(out_lines[-1])["result"]
@@ -747,6 +780,7 @@ class PruneTests(unittest.TestCase):
                     prune.prune_points(
                         str(self.dest), keep_last=1, apply_changes=True, authorize_each_point=True,
                         apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                         confirm_plan=plan_sess["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
                         mount_witness=self.witness, event_stream=ev_buf, command_stream=cmd_buf,
                     )
@@ -830,6 +864,7 @@ class PruneTests(unittest.TestCase):
                     prune.prune_points(
                         str(self.dest), explicit_points=[p4], apply_changes=True, authorize_each_point=True,
                         apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                         confirm_plan=plan_p4["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                         mount_witness=self.witness, event_stream=ev_buf2, command_stream=cmd_buf2,
                     )
@@ -858,6 +893,7 @@ class PruneTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), explicit_points=[p7, p8], apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan=plan_p78["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                     mount_witness=self.witness, event_stream=ev_buf3, command_stream=cmd_buf3,
                 )
@@ -916,6 +952,7 @@ class PruneTests(unittest.TestCase):
                     prune.prune_points(
                         str(self.dest), recover_retiring=True, apply_changes=True,
                         apply_id=aid_r, audit_dir=adir_r, audit_run_lock_fd=lfd_r,
+                        schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                         camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
                     )
             self.assertEqual(cm_rec.exception.code, "PRUNE_IO_FAILED")
@@ -925,6 +962,7 @@ class PruneTests(unittest.TestCase):
             done_rec = prune.prune_points(
                 str(self.dest), recover_retiring=True, apply_changes=True,
                 apply_id=aid_r, audit_dir=adir_r, audit_run_lock_fd=lfd_r,
+                schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                 camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
             )
         self.assertTrue(done_rec["ok"])
@@ -975,6 +1013,7 @@ class PruneTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), explicit_points=[p12], apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan=plan_p12["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                     mount_witness=self.witness, event_stream=io.StringIO(), command_stream=cmd_no_pending,
                 )
@@ -993,6 +1032,7 @@ class PruneTests(unittest.TestCase):
                 res_ord = prune.prune_points(
                     str(self.dest), explicit_points=[p12], apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan=plan_p12["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                     mount_witness=self.witness, event_stream=ev_ord, command_stream=cmd_ord,
                 )
@@ -1026,6 +1066,7 @@ class PruneTests(unittest.TestCase):
             res_ab = prune.prune_points(
                 str(self.dest), explicit_points=[p14], apply_changes=True, authorize_each_point=True,
                 apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                 confirm_plan=plan_p14["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                 mount_witness=self.witness, event_stream=ev_ab, command_stream=cmd_ab,
             )
@@ -1130,6 +1171,7 @@ class PruneTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), explicit_points=[p14], apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan=plan_reval["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
                     mount_witness=self.witness, event_stream=ev_rev,
                     command_stream=_MutatingCmd(p15_frame, p15_orig, p15_orig_st),

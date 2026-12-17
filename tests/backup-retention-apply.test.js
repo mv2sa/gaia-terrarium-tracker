@@ -753,10 +753,13 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     const witPath = writeCameraMountWitnessSync(dst, path.join(witDir, 'w.json'));
     const camAuditDir = path.join(root, 'cam-aud');
     fs.mkdirSync(camAuditDir, { mode: 0o700 });
+    const camSchedDir = path.join(root, 'cam-sched');
+    fs.mkdirSync(camSchedDir, { mode: 0o700 });
     const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
     const camAuditStore = createBackupRetentionAuditStore({ auditDir: camAuditDir });
     const applyId = '22222222-2222-4222-8222-222222222222';
     const runLock = camAuditStore.acquireRunLock(applyId);
+    const schedFence = acquireDirectoryFence({ root: camSchedDir, shared: true });
     const { openCameraPruneSession } = require('../lib/backup-retention-camera-session');
     try {
       const session = await openCameraPruneSession({
@@ -769,6 +772,8 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
         applyId,
         auditDir: camAuditStore.auditDir,
         runLockFd: runLock.fd,
+        scheduleStateDir: camSchedDir,
+        scheduleFenceFd: schedFence.fd,
         repoRoot: REPO_ROOT
       });
       await camAuditStore.recordIntent({
@@ -789,6 +794,7 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
       expect(fs.existsSync(path.join(dst, `point-${b1.receipt.run_id}`))).toBe(false);
       expect(fs.existsSync(path.join(dst, `point-${b2.receipt.run_id}`, 'frames/2025/01/01/terra_20250101000000.jpg'))).toBe(true);
     } finally {
+      schedFence.close();
       runLock.close({ unlink: true });
     }
   }, 30000);
@@ -826,7 +832,7 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     const doneScope = { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] };
     const donePlan = computeCameraPrunePlanSha256(doneScope);
     const partialJson = JSON.stringify({
-      ok: false, partial: true, surviving_points_verified: 1,
+      ok: false, partial: true, plan_sha256: donePlan, surviving_points_verified: 1,
       deleted_points: [{ run_id: '1'.repeat(32), manifest_sha256: DIGEST, reclaimed_bytes: 10, preserved_shared_links: 1 }],
       failed_points: [{ run_id: '2'.repeat(32), manifest_sha256: DIGEST, error_code: 'DISK_FULL' }],
       preserved_points: [], reclaimed_bytes: 10, preserved_shared_links: 1

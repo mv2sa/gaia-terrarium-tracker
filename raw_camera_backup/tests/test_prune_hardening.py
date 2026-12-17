@@ -27,8 +27,11 @@ class PruneHardeningTests(unittest.TestCase):
         self.scratch = self.root / "scratch"
         self.audit_dir = self.root / "audit"
         self.witness_dir = self.root / "witness"
-        for d in (self.source, self.dest, self.scratch, self.audit_dir, self.witness_dir):
+        self.sched_dir = self.root / "sched"
+        for d in (self.source, self.dest, self.scratch, self.audit_dir, self.witness_dir, self.sched_dir):
             d.mkdir(mode=0o700)
+        self.sched_fd = os.open(str(self.sched_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(self.sched_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         dfd = os.open(str(self.dest), os.O_RDONLY | os.O_DIRECTORY)
         try:
             self.witness = {k: v for k, v in cli.admission.find_mount_for_fd(dfd).items()
@@ -41,6 +44,8 @@ class PruneHardeningTests(unittest.TestCase):
         self.frames = [f"2025/01/0{i + 1}/cam_2025010{i + 1}000000.jpg" for i in range(4)]
 
     def tearDown(self):
+        with contextlib.suppress(OSError):
+            os.close(self.sched_fd)
         self.temp.cleanup()
 
     def write_frame(self, rel, data):
@@ -125,6 +130,7 @@ class PruneHardeningTests(unittest.TestCase):
             write_checkpoint(rid or "0" * 32, rsha or "0" * 64)
             return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
                              "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                             "--schedule-state-dir", str(self.sched_dir), "--schedule-fence-fd", str(self.sched_fd),
                              "--mount-witness-file", str(self.witness_file), *args, success=success)
 
     def _stage_retiring_point(self, run_id, *, with_qdir=False):
@@ -206,6 +212,7 @@ class PruneHardeningTests(unittest.TestCase):
                     prune.prune_points(
                         str(self.dest), explicit_points=[p1], apply_changes=True, authorize_each_point=True,
                         apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                         confirm_plan=plan_sh["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
                         mount_witness=self.witness, event_stream=io.StringIO(), command_stream=io.StringIO(),
                     )
@@ -249,6 +256,7 @@ class PruneHardeningTests(unittest.TestCase):
                 prune.prune_points(
                     str(self.dest), explicit_points=[p1], apply_changes=True, authorize_each_point=True,
                     apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd,
                     confirm_plan=plan_dir["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
                     mount_witness=self.witness, event_stream=io.StringIO(),
                     command_stream=_AddExtraFileCmd(extra_file),
@@ -413,7 +421,14 @@ class PruneHardeningTests(unittest.TestCase):
         frame_rel = next(r for r, v in id1.items() if r.startswith("frames/") and not v["is_dir"])
         frame_path = self.dest / f"retiring-point-{p1}" / frame_rel
         q_dest = q_dir_path / ("c" * 32)
+        # Impossible phase: quarantined point file while live receipt-<id>.json is still unretired MUST fail closed!
         frame_path.rename(q_dest)
+        st_imp, _ = self.call("status", "--dest", str(self.dest))
+        self.assertEqual([c["run_id"] for c in st_imp["corrupt_points"]], [p1])
+        _, err_imp = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_imp["code"], "INTEGRITY")
+        # Once receipt is retired to retiring-receipt-<id>.json, quarantined point file is a legal mid-unlink state!
+        (self.dest / f"receipt-{p1}.json").rename(self.dest / f"retiring-receipt-{p1}.json")
         st_qfile, _ = self.call("status", "--dest", str(self.dest))
         self.assertEqual(st_qfile["corrupt_points"], [])
         self.assertEqual(st_qfile["retiring_points"], [p1])
@@ -564,6 +579,7 @@ class PruneHardeningTests(unittest.TestCase):
                 "--mount-witness-file", str(self.witness_file),
                 "--camera-scratch-dir", str(self.scratch),
                 "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                "--schedule-state-dir", str(self.sched_dir), "--schedule-fence-fd", str(self.sched_fd),
                 success=False,
             )
             self.assertEqual(err["code"], "ORCHESTRATOR_REQUIRED")
@@ -664,6 +680,141 @@ class PruneHardeningTests(unittest.TestCase):
                 self.assertGreaterEqual(len(fsync_fds), 3)
         finally:
             os.close(sfd_norm)
+
+    def test_slice3_fdinfo_flock_schedule_schema_cleanup_tmp_and_live_point_recovery(self):
+        self.write_frame(self.frames[0], b"S1" * 200)
+        p1 = self.backup()
+        self.write_frame(self.frames[1], b"S2" * 200)
+        p2 = self.backup()
+        dry, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
+        p1_sha = dry["candidates"][0]["manifest_sha256"]
+
+        # 1. Unlocked inherited FD fails closed via /proc/self/fdinfo even when ANOTHER FD holds flock on same dir!
+        unlocked_sfd = os.open(str(self.sched_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            with self.audit_coordinator() as (aid, adir, lfd, write_cp):
+                write_cp(p1, p1_sha)
+                with self.assertRaises(prune.PruneError) as cm_u:
+                    prune.prune_points(
+                        str(self.dest), explicit_points=[p1], apply_changes=True, authorize_each_point=True,
+                        confirm_plan=dry["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
+                        apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                        schedule_state_dir=str(self.sched_dir), schedule_fence_fd=unlocked_sfd,
+                        mount_witness=self.witness, event_stream=io.StringIO(), command_stream=io.StringIO(),
+                    )
+                self.assertEqual(cm_u.exception.code, "ACTIVE_RESTORE_LOCK")
+        finally:
+            os.close(unlocked_sfd)
+
+        # 2. Malformed schedule journal schema AND journal disappearance after initial read BOTH fail closed!
+        sched_jdir = self.root / "sched-schema"
+        sched_jdir.mkdir(mode=0o700)
+        sst = os.stat(sched_jdir)
+        valid_journal = {
+            "version": 1,
+            "rootIdentity": {"dev": sst.st_dev, "ino": sst.st_ino, "uid": sst.st_uid, "mode": 0o700},
+            "latestVerifiedCycle": None, "activeCycle": None, "retryState": None,
+            "reconciliationLatched": None, "restoreFenced": False, "runs": [],
+        }
+        jfile = sched_jdir / ".backup-schedule-journal.json"
+        jfile.write_bytes(framing.canonical_json({**valid_journal, "extraKey": 1}))
+        os.chmod(jfile, 0o600)
+        sfd_j = os.open(str(sched_jdir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(sfd_j, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        try:
+            with self.audit_coordinator() as (aid, adir, lfd, write_cp):
+                write_cp(p1, p1_sha)
+                with self.assertRaises(prune.PruneError) as cm_badj:
+                    prune.prune_points(
+                        str(self.dest), explicit_points=[p1], apply_changes=True, authorize_each_point=True,
+                        confirm_plan=dry["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
+                        apply_id=aid, audit_dir=adir, audit_run_lock_fd=lfd,
+                        schedule_state_dir=str(sched_jdir), schedule_fence_fd=sfd_j,
+                        mount_witness=self.witness, event_stream=io.StringIO(), command_stream=io.StringIO(),
+                    )
+                self.assertEqual(cm_badj.exception.code, "ACTIVE_RESTORE_LOCK")
+                # Valid journal loads cleanly, then disappearing mid-session fails closed!
+                jfile.write_bytes(framing.canonical_json(valid_journal))
+                os.chmod(jfile, 0o600)
+                with prune_scratch.AuditCoordinatorBinding(
+                        adir, aid, lfd, (0, 0),
+                        schedule_state_dir=str(sched_jdir), schedule_fence_fd=sfd_j) as coord:
+                    jfile.unlink()
+                    with self.assertRaises(prune.PruneError) as cm_gone:
+                        coord.assert_schedule_fence_safe(p1)
+                    self.assertEqual(cm_gone.exception.code, "ACTIVE_RESTORE_LOCK")
+        finally:
+            os.close(sfd_j)
+
+        # 3. Recovery pending_point NOT listed in planned_candidates fails closed!
+        with self.audit_coordinator() as (aid, adir, lfd, _):
+            ast = os.stat(self.audit_dir)
+            (self.audit_dir / "retention-audit.json").write_bytes(framing.canonical_json({
+                "version": 1,
+                "root_identity": {"dev": str(ast.st_dev), "ino": str(ast.st_ino), "uid": int(ast.st_uid), "mode": 0o700},
+                "records": [{
+                    "apply_id": aid, "status": "in_progress",
+                    "scopes": [{
+                        "category": "raw_camera_media",
+                        "pending_point": {"point_id": p1, "manifest_sha256": p1_sha},
+                        "planned_candidates": [],
+                    }],
+                }],
+            }))
+            os.chmod(self.audit_dir / "retention-audit.json", 0o600)
+            with prune_scratch.AuditCoordinatorBinding(
+                    adir, aid, lfd, (0, 0),
+                    schedule_state_dir=str(self.sched_dir), schedule_fence_fd=self.sched_fd) as coord:
+                with self.assertRaises(prune.PruneError) as cm_plan:
+                    coord.verify_recovery_authorized(p1, p1_sha)
+                self.assertEqual(cm_plan.exception.code, "ORCHESTRATOR_REQUIRED")
+
+        # 4. Pre-rename live-point recovery rejects corrupt expected.json AND transitions to cleanup_tmp before .tmp quarantine!
+        pt1 = self.dest / f"point-{p1}"
+        rc1 = self.dest / f"receipt-{p1}.json"
+        pt1_st, rc1_st = pt1.stat(), rc1.stat()
+        rc1_obj = json.loads(rc1.read_text())
+        q_pre = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'6' * 32}.d"
+        q_pre.mkdir(mode=0o700)
+        jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+        jpath.write_bytes(framing.canonical_json({
+            "version": 1, "run_id": p1, "manifest_sha256": rc1_obj["manifest_sha256"],
+            "point_ino": pt1_st.st_ino, "receipt_ino": rc1_st.st_ino, "phase": "retiring",
+            "quarantine_dir": q_pre.name, "quarantine_dir_ino": q_pre.stat().st_ino,
+            "allowed_paths": ["expected.json", "frames"],
+            "entry_identities": {
+                "expected.json": {"ino": (pt1 / "expected.json").stat().st_ino, "is_dir": False},
+                "frames": {"ino": (pt1 / "frames").stat().st_ino, "is_dir": True},
+            },
+        }))
+        os.chmod(jpath, 0o600)
+        exp_path = pt1 / "expected.json"
+        orig_exp = exp_path.read_bytes()
+        exp_path.write_bytes(b"{corrupt")
+        os.chmod(exp_path, 0o600)
+        _, err_live = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_live["code"], "INTEGRITY")
+        exp_path.write_bytes(orig_exp)
+        os.chmod(exp_path, 0o600)
+        # With valid live point + stale .tmp, recovery transitions journal to cleanup_tmp BEFORE quarantining .tmp!
+        tmp_path = self.dest / prune.PRUNE_JOURNAL_TMP
+        tmp_path.write_bytes(b'{"partial":1}')
+        os.chmod(tmp_path, 0o600)
+        phases_before_unlink = []
+        orig_unlink_pinned = prune._unlink_file_pinned
+
+        def spy_unlink(*a, **kw):
+            jcur = json.loads(jpath.read_bytes()) if jpath.exists() else None
+            phases_before_unlink.append(jcur.get("phase") if isinstance(jcur, dict) else None)
+            return orig_unlink_pinned(*a, **kw)
+
+        with patch.object(prune, "_unlink_file_pinned", side_effect=spy_unlink):
+            rec_ok, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
+        self.assertTrue(rec_ok["ok"])
+        self.assertEqual(phases_before_unlink, ["cleanup_tmp"])
+        self.assertFalse(tmp_path.exists())
+        self.assertFalse(jpath.exists())
+        self.assertFalse(q_pre.exists())
 
 
 if __name__ == "__main__":

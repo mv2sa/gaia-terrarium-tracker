@@ -842,7 +842,7 @@ describe('Compose environment preflight', () => {
         })).toThrow(/POSIX access or default ACLs/);
 
         // Missing host /usr/bin/python3 reports a distinct actionable error!
-        const { assertNoPosixAcls } = require('../scripts/check-compose-env');
+        const { assertNoPosixAcls, inspectRuntimeScheduleLineage } = require('../scripts/check-compose-env');
         expect(() => validateRetentionAuditMount({
           cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${cleanHost}\n`,
           composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
@@ -851,6 +851,30 @@ describe('Compose environment preflight', () => {
             execFile: () => { throw Object.assign(new Error('spawn /usr/bin/python3 ENOENT'), { code: 'ENOENT' }); }
           })
         })).toThrow(/\/usr\/bin\/python3 is missing on the host/);
+
+        // Rejects comma/newline characters in bind mount host paths and explicit runtime inspector!
+        const commaHost = path.join(scratch, 'audit,injected');
+        fs.mkdirSync(commaHost, { mode: 0o700 });
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${commaHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', commaHost)
+        })).toThrow(/characters disallowed in Docker bind mount specifications/);
+        let dockerCalled = 0;
+        expect(inspectRuntimeScheduleLineage({
+          source: commaHost, uid: 10001, gid: 10001, image: 'img:1',
+          execFile: () => { dockerCalled++; return Buffer.from('{}'); }
+        })).toBeNull();
+        expect(dockerCalled).toBe(0);
+
+        // Backup-enabled profiles reject legacy omission of retention audit and schedule state mounts!
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: 'BACKUP_DESTINATIONS_ENABLED=1\n',
+          composeConfig: developmentComposeConfig({ user: `${process.getuid()}:${process.getgid()}`, environment: {}, volumes: [] })
+        })).toThrow(/mount is required for this backup-enabled configuration/);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch, envContent: 'BACKUP_SCHEDULE_ENABLED=1\n',
+          composeConfig: developmentComposeConfig({ user: `${process.getuid()}:${process.getgid()}`, environment: {}, volumes: [] })
+        })).toThrow(/mount is required for this backup-enabled configuration/);
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
