@@ -173,8 +173,10 @@ sanitized `partial_apply` summary.
   apply-specific error code plus validated `audit_reference` on post-apply or partial-apply leaks;
   supports `--reconcile-interrupted` with optional `--apply-id`; pre-scans argv to reject forbidden
   short/long secret flags before consuming values; `--apply` requires existing private contention
-  directories unless explicitly opted out with `--no-export-staging` / `--no-schedule-state`;
-  supports `--scrub-timeout-seconds` and propagates `SIGINT`/`SIGTERM` cancellation).
+  directories (`--restore-staging-dir` and `--export-staging-dir` for archive scopes,
+  `--camera-scratch-dir` for camera scopes, and `--schedule-state-dir` always, with no skip flags);
+  supports `--installation-mode` and `--installation-timezone` (defaulting from validated
+  `EVERGREEN_CUTOVER` and `TZ`), `--scrub-timeout-seconds`, and `SIGINT`/`SIGTERM` cancellation).
   `tools/blue-whale/retention-preview.js` remains strictly read-only.
 - **Unchanged holds:** BW-C16-b/c live `sensor-authority.db` pruning, BW-C10 live scheduling
   activation, live camera merges, and live deployment remain held. Frozen `package.json`,

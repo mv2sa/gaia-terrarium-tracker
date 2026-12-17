@@ -89,8 +89,6 @@ function parseApplyCliArgs(args) {
     dryRun: false,
     reconcileInterrupted: false,
     reconcileApplyId: null,
-    noExportStaging: false,
-    noScheduleState: false,
     confirmPreviewDigest: null,
     auditDir: null,
     pythonBin: '/usr/bin/python3',
@@ -110,7 +108,7 @@ function parseApplyCliArgs(args) {
     policy: {},
     now: undefined
   };
-  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted', '--no-export-staging', '--no-schedule-state']);
+  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted']);
   const repeated = {
     '--destination-id': 'destinationIds',
     '--camera-scratch-dir': 'cameraScratchDirs',
@@ -159,9 +157,7 @@ function parseApplyCliArgs(args) {
       seen.add(flag);
       if (flag === '--apply') result.apply = true;
       else if (flag === '--dry-run') result.dryRun = true;
-      else if (flag === '--reconcile-interrupted') result.reconcileInterrupted = true;
-      else if (flag === '--no-export-staging') result.noExportStaging = true;
-      else result.noScheduleState = true;
+      else result.reconcileInterrupted = true;
       continue;
     }
     const value = args[++index];
@@ -198,8 +194,6 @@ function parseApplyCliArgs(args) {
       throw cliError('INVALID_ARGUMENT');
     }
     if (!result.apply && result.confirmPreviewDigest !== null) throw cliError('INVALID_ARGUMENT');
-    if (result.exportStagingDir && result.noExportStaging) throw cliError('INVALID_ARGUMENT');
-    if (result.scheduleStateDir && result.noScheduleState) throw cliError('INVALID_ARGUMENT');
     if (result.destinationIds.length && !result.archiveDestinationsFile) throw cliError('INVALID_ARGUMENT');
     if (result.mountWitnessFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
     if (result.cameraDestination && !result.mountWitnessFile) throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
@@ -624,10 +618,10 @@ function validateApplyContentionFlags(options, ioOpts) {
   if (!options.auditDir) throw cliError('BACKUP_RETENTION_AUDIT_UNAVAILABLE');
   if (options.archiveDestinationsFile && !options.restoreStagingDir) throw cliError('INVALID_ARGUMENT');
   if (options.cameraDestination && !options.cameraScratchDirs.length) throw cliError('INVALID_ARGUMENT');
-  if (options.archiveDestinationsFile && !options.exportStagingDir && !options.noExportStaging) {
+  if (options.archiveDestinationsFile && !options.exportStagingDir) {
     throw cliError('INVALID_ARGUMENT');
   }
-  if (!options.scheduleStateDir && !options.noScheduleState) throw cliError('INVALID_ARGUMENT');
+  if (!options.scheduleStateDir) throw cliError('INVALID_ARGUMENT');
 
   const suppliedContentionRoots = [
     options.restoreStagingDir,

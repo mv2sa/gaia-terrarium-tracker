@@ -189,9 +189,11 @@ describe('tools/blue-whale/retention-apply.js', () => {
         fsType: realMount.fsType, source: realMount.source, majorMinor: realMount.majorMinor
       }
     }]);
+    const mountedExport = dir('mounted-export');
+    const mountedSched = dir('mounted-sched');
     const okDry = await runCli([
       '--archive-destinations-file', mountedFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', mountedExport, '--schedule-state-dir', mountedSched, '--keep-last', '1'
     ]);
     expect(okDry.code).toBe(0);
     const okDigest = JSON.parse(okDry.stdout).preview_digest;
@@ -212,7 +214,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
 
     const swappedApply = await runCli([
       '--archive-destinations-file', mountedFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1',
+      '--export-staging-dir', mountedExport, '--schedule-state-dir', mountedSched, '--keep-last', '1',
       '--apply', '--confirm-preview-digest', okDigest, '--audit-dir', auditDir
     ]);
     expect(swappedApply.code).toBe(1);
@@ -229,7 +231,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     }]);
     const badMountDry = await runCli([
       '--archive-destinations-file', badMountFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', mountedExport, '--schedule-state-dir', mountedSched, '--keep-last', '1'
     ]);
     expect(badMountDry.code).toBe(0);
     const badMountPlan = JSON.parse(badMountDry.stdout);
@@ -273,7 +275,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const camGoodDigest = JSON.parse(camDryOk.stdout).preview_digest;
     const camApplyBadWit = await runCli([
       '--camera-dest', camDst, '--camera-scratch-dir', camScratch,
-      '--no-schedule-state', '--mount-witness-file', badWit, '--keep-last', '1',
+      '--schedule-state-dir', mountedSched, '--mount-witness-file', badWit, '--keep-last', '1',
       '--apply', '--confirm-preview-digest', camGoodDigest, '--audit-dir', path.join(root, 'cam-wit-audit')
     ]);
     expect(camApplyBadWit.code).toBe(1);
@@ -283,7 +285,9 @@ describe('tools/blue-whale/retention-apply.js', () => {
   test('honors --resolved-cutoff in BOTH dry-run and apply (#13) and blocks on active C10 schedule journal', async () => {
     const archives = dir('days-archives');
     const restore = dir('days-restore');
+    const daysExport = dir('days-export');
     const schedState = dir('days-sched');
+    const cleanSched = dir('days-sched-clean');
     const auditDir = path.join(root, 'days-audit');
     writeArchive(archives, ID1, 'very-old', '2025-12-01T00:00:00.000Z');
     writeArchive(archives, ID2, 'recent', '2026-01-14T00:00:00.000Z');
@@ -292,7 +296,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const t0 = Date.parse('2026-01-15T00:00:00.000Z');
     const dry = await runCli([
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--schedule-state-dir', schedState, '--no-export-staging',
+      '--schedule-state-dir', schedState, '--export-staging-dir', daysExport,
       '--keep-days', '10', '--dry-run'
     ], () => t0);
     expect(dry.code).toBe(0);
@@ -301,7 +305,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     // Re-running dry-run 30 seconds later with --resolved-cutoff MUST honor the cutoff and yield the EXACT same digest (#13)!
     const dryPinned = await runCli([
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--schedule-state-dir', schedState, '--no-export-staging',
+      '--schedule-state-dir', schedState, '--export-staging-dir', daysExport,
       '--keep-days', '10', '--resolved-cutoff', plan.policy.resolved_cutoff_iso, '--dry-run'
     ], () => t0 + 30000);
     expect(dryPinned.code).toBe(0);
@@ -323,7 +327,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     schedJournal.beginCycle({ cycleId: ID1, attemptId: ID2, scheduleDay: '2026-01-15', trigger: 'scheduled', startedAt: t0 });
     const blocked = await runCli([
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--schedule-state-dir', schedState, '--no-export-staging',
+      '--schedule-state-dir', schedState, '--export-staging-dir', daysExport,
       '--keep-days', '10', '--resolved-cutoff', plan.policy.resolved_cutoff_iso,
       '--apply', '--confirm-preview-digest', plan.preview_digest, '--audit-dir', auditDir
     ], () => t0 + 5000);
@@ -334,7 +338,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     // Clean offline apply succeeds 30s later with --resolved-cutoff!
     const applied = await runCli([
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--no-schedule-state', '--no-export-staging',
+      '--schedule-state-dir', cleanSched, '--export-staging-dir', daysExport,
       '--keep-days', '10', '--resolved-cutoff', plan.policy.resolved_cutoff_iso,
       '--apply', '--confirm-preview-digest', plan.preview_digest,
       '--audit-dir', auditDir
@@ -375,9 +379,10 @@ describe('tools/blue-whale/retention-apply.js', () => {
     });
     fs.writeFileSync(path.join(schedArch, '.retention-pins.json'),
       JSON.stringify({ version: 1, pinned_point_ids: [ID2] }), { mode: 0o600 });
+    const schedExport = dir('sched-protect-export');
     const schedArgs = [
       '--archive-destinations-file', schedDestFile, '--restore-staging-dir', schedRest,
-      '--schedule-state-dir', schedDir, '--no-export-staging', '--keep-last', '1',
+      '--schedule-state-dir', schedDir, '--export-staging-dir', schedExport, '--keep-last', '1',
       '--scrub-timeout-seconds', '120'
     ];
     const schedDry = await runCli(schedArgs, () => t0);
@@ -397,6 +402,8 @@ describe('tools/blue-whale/retention-apply.js', () => {
   test('rejects bit-rot and active restore.lock in apply mode with zero deletions', async () => {
     const archives = dir('bitrot-archives');
     const restore = dir('bitrot-restore');
+    const exp = dir('bitrot-export');
+    const sched = dir('bitrot-sched');
     const auditDir = path.join(root, 'bitrot-audit');
     writeArchive(archives, ID1, 'older', '2026-01-01T00:00:00.000Z');
     const origId2 = writeArchive(archives, ID2, 'latest', '2026-01-10T00:00:00.000Z');
@@ -404,7 +411,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
 
     const base = [
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', exp, '--schedule-state-dir', sched, '--keep-last', '1'
     ];
     const dry = await runCli(base);
     const digest = JSON.parse(dry.stdout).preview_digest;
@@ -434,6 +441,8 @@ describe('tools/blue-whale/retention-apply.js', () => {
   test('enforces leak canary on post-apply stdout (#14) and stderr partial_apply (#15), redacts dry-run leaves, and propagates SIGINT/SIGTERM', async () => {
     const archives = dir('cancel-arch');
     const restore = dir('cancel-rest');
+    const cancelExp = dir('cancel-exp');
+    const cancelSched = dir('cancel-sched');
     const auditDir = path.join(root, 'cancel-audit');
     writeArchive(archives, ID1, 'a1', '2026-01-01T00:00:00.000Z');
     writeArchive(archives, ID2, 'a2', '2026-01-05T00:00:00.000Z');
@@ -444,7 +453,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const missingRestore = path.join(root, 'mistyped-restore-dir');
     const baseMissing = [
       '--archive-destinations-file', destFile, '--restore-staging-dir', missingRestore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', cancelExp, '--schedule-state-dir', cancelSched, '--keep-last', '1'
     ];
     const dryMissing = await runCli(baseMissing);
     const missingRes = await runCli([
@@ -459,7 +468,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     fs.writeFileSync(path.join(archives, leakyLeaf), 'stray', { mode: 0o600 });
     const dryLeaky = await runCli([
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', cancelExp, '--schedule-state-dir', cancelSched, '--keep-last', '1'
     ]);
     expect(dryLeaky.code).toBe(0);
     expect(dryLeaky.stdout).not.toContain('192.168.1.42');
@@ -479,7 +488,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     // 3. Post-apply stdout leak canary reports BACKUP_RETENTION_APPLY_UNAVAILABLE + validated audit_reference ONLY (#14)!
     const baseReal = [
       '--archive-destinations-file', destFile, '--restore-staging-dir', restore,
-      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+      '--export-staging-dir', cancelExp, '--schedule-state-dir', cancelSched, '--keep-last', '1'
     ];
     const dryReal = await runCli(baseReal);
     const digestReal = JSON.parse(dryReal.stdout).preview_digest;
@@ -596,11 +605,14 @@ describe('tools/blue-whale/retention-apply.js', () => {
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply=false'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--dry-run=false'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--dry-run'], 'INVALID_ARGUMENT'],
-      [['--archive-destinations-file', destFile, '--restore-staging-dir', restore, '--no-export-staging', '--no-schedule-state',
+      // Skip flags --no-export-staging and --no-schedule-state are rejected!
+      [['--archive-destinations-file', destFile, '--restore-staging-dir', restore, '--no-export-staging', '--keep-last', '1'], 'INVALID_ARGUMENT'],
+      [['--archive-destinations-file', destFile, '--restore-staging-dir', restore, '--no-schedule-state', '--keep-last', '1'], 'INVALID_ARGUMENT'],
+      [['--archive-destinations-file', destFile, '--restore-staging-dir', restore,
         '--keep-last', '1', '--now', NOW, '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--restore-staging-dir', restore, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
-      [['--camera-dest', dest, '--mount-witness-file', destFile, '--no-schedule-state', '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
+      [['--camera-dest', dest, '--mount-witness-file', destFile, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--confirm-preview-digest', dig], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply'], 'BACKUP_RETENTION_CONFIRMATION_REQUIRED'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig], 'BACKUP_RETENTION_AUDIT_UNAVAILABLE'],
@@ -703,12 +715,14 @@ describe('tools/blue-whale/retention-apply.js', () => {
 
     // (c) Pass 6: CLI forwards validated installation mode + timezone (flags or env) to orchestrator and rejects invalid values!
     const modeRestore = dir('mode-restore');
+    const modeExport = dir('mode-export');
+    const modeSched = dir('mode-sched');
     let capturedApplyOpts = null;
     const modeRes = await runRetentionApplyCli({
       args: [
         '--archive-destinations-file', destFile,
         '--restore-staging-dir', modeRestore,
-        '--no-export-staging', '--no-schedule-state',
+        '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
         '--audit-dir', recAudit,
         '--keep-last', '1',
         '--confirm-preview-digest', dig,
@@ -730,7 +744,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
       args: [
         '--archive-destinations-file', destFile,
         '--restore-staging-dir', modeRestore,
-        '--no-export-staging', '--no-schedule-state',
+        '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
         '--audit-dir', recAudit,
         '--keep-last', '1',
         '--confirm-preview-digest', dig,
@@ -752,7 +766,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
       args: [
         '--archive-destinations-file', destFile,
         '--restore-staging-dir', modeRestore,
-        '--no-export-staging', '--no-schedule-state',
+        '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
         '--audit-dir', recAudit,
         '--keep-last', '1',
         '--confirm-preview-digest', dig,

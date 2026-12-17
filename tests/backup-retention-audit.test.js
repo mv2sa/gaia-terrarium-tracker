@@ -506,22 +506,37 @@ describe('createBackupRetentionAuditStore', () => {
     await expect(badStore.reconcileInterrupted({ applyId: appId2 })).resolves.toMatchObject({ remaining_in_progress: 0 });
     expect(badStore.readRecords()[0].status).toBe('failed');
 
-    // 3. Incremental maxSpecBytes guard in parent scanArchiveEntries & runBoundedVerificationChild!
+    // 3. Incremental maxSpecBytes guard in child worker + SIGKILL-cancellable ZIP scan + physical st.blocks check!
     const archDir = path.join(root, 'spec-cap-arch');
     fs.mkdirSync(archDir, { mode: 0o700 });
     const zipPath = path.join(archDir, `backup-delivery-${appId}.zip`);
     fs.writeFileSync(zipPath, buildValidSelectiveArchiveSync({ payloadText: 'spec-cap' }), { mode: 0o600 });
-    let childSpawned = false;
+    // Entire ZIP scan runs in the SIGKILL-cancellable child worker and fails closed on maxSpecBytes!
     await expect(verifySurvivingArchiveRestoreEquivalentAsync({
-      archiveFdPath: zipPath, maxSpecBytes: 128,
-      runChildFn: async () => { childSpawned = true; return { verified: true }; }
+      archiveFdPath: zipPath, maxSpecBytes: 128
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
-    expect(childSpawned).toBe(false);
+    let childSpawned = false;
     await expect(runBoundedVerificationChild({
       archiveFd: 0, spec: { huge: 'x'.repeat(200) }, maxSpecBytes: 64,
       spawnImpl: () => { childSpawned = true; throw new Error('should not spawn'); }
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
     expect(childSpawned).toBe(false);
+    // Physical block-allocation check fails closed if filesystem compresses/deduplicates reserve below targetBytes!
+    const sparseDir = path.join(root, 'sparse-reserve-audit');
+    fs.mkdirSync(sparseDir, { mode: 0o700 });
+    const compressedFs = fsOverrides({
+      fstatSync: (fd, opts) => {
+        const st = fs.fstatSync(fd, opts);
+        if (st.isFile() && st.size === BigInt(MAX_AUDIT_BYTES)) {
+          return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { blocks: 8n });
+        }
+        return st;
+      }
+    });
+    await expect(createBackupRetentionAuditStore({ auditDir: sparseDir, fs: compressedFs }).recordIntent(
+      sampleRecord(appId2, { status: 'in_progress', totals: { scopes_applied: 0, deleted_points: 0 }, scopes: [] })
+    )).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    expect(fs.existsSync(path.join(sparseDir, `.retention-audit-${appId2}.reserve`))).toBe(false);
 
     // 4. Archived registry cameraConfigurationValidation (CAMERA_PREFIX_REQUIRED) & reference terrarium baseline parity!
     const crypto = require('node:crypto');
@@ -605,7 +620,28 @@ describe('createBackupRetentionAuditStore', () => {
       limits, authorityEnabled: false
     })).resolves.toMatchObject({ verified: true });
 
-    // 4c. runCliFromStreams invalid spec branch
+    // 4c. runArchiveHeavyValidation in-process ZIP scanning (valid, maxSpecBytes, forbidden journal, missing manifest, entry > maxEntryBytes)
+    await expect(runArchiveHeavyValidation({ archiveSource: zipPath, limits })).resolves.toMatchObject({ verified: true });
+    await expect(runArchiveHeavyValidation({ archiveSource: zipPath, limits, maxSpecBytes: 128 }))
+      .rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
+    const noManifestZip = path.join(archDir, 'no-manifest.zip');
+    fs.writeFileSync(noManifestZip, buildStoredZipSync([{ name: 'notes/a.txt', content: Buffer.from('hi') }]), { mode: 0o600 });
+    await expect(runArchiveHeavyValidation({ archiveSource: noManifestZip, limits }))
+      .rejects.toMatchObject({ code: 'MANIFEST_INVALID' });
+    const forbiddenZip = path.join(archDir, 'forbidden-journal.zip');
+    fs.writeFileSync(forbiddenZip, buildStoredZipSync([
+      { name: 'notes/p/enclosure_baseline.json.lifecycle-journals/j.json', content: Buffer.from('{}') }
+    ]), { mode: 0o600 });
+    await expect(runArchiveHeavyValidation({ archiveSource: forbiddenZip, limits }))
+      .rejects.toMatchObject({ code: 'ARCHIVE_CORRUPT' });
+    await expect(runArchiveHeavyValidation({
+      archiveSource: zipPath, limits: { maxEntries: 100, maxEntryBytes: 10, maxTotalBytes: 10000 }
+    })).rejects.toMatchObject({ code: 'ENTRY_SIZE_LIMIT' });
+    await expect(runArchiveHeavyValidation({
+      archiveSource: zipPath, limits: { maxEntries: 100, maxEntryBytes: 10000, maxTotalBytes: 10 }
+    })).rejects.toMatchObject({ code: 'TOTAL_SIZE_LIMIT' });
+
+    // 4d. runCliFromStreams invalid spec branch
     const { Readable } = require('node:stream');
     let cliOut = '';
     const badSpecRc = await runCliFromStreams({

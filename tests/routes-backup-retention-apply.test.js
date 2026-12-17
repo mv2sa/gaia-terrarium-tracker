@@ -457,23 +457,30 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
       expect(res.body.code).toBe('BACKUP_RETENTION_PREVIEW_STALE');
     }
 
-    // Mid-apply partial camera failure (verifyOnly passes, apply hits partial failure)
+    // Mid-apply partial camera failure (session opens cleanly, authorizeRetire hits partial failure)
     {
       const { cam, service } = buildRealFixture({
-        executeCameraPruneFn: async ({ verifyOnly }) => {
-          if (verifyOnly) return { ok: true, verify_only: true, surviving_points_verified: 1 };
-          const err = Object.assign(new Error('partial'), {
-            code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
-            partialCameraResult: {
-              ok: false, partial: true, mutated: true, surviving_points_verified: 1,
-              deleted_points: [{ run_id: cam.oldId, manifest_sha256: 'a'.repeat(64), reclaimed_bytes: 50, preserved_shared_links: 1 }],
-              failed_points: [{ run_id: 'f'.repeat(32), manifest_sha256: 'b'.repeat(64), error_code: 'PRUNE_IO_FAILED' }],
-              preserved_points: [{ run_id: 'e'.repeat(32), manifest_sha256: 'c'.repeat(64), reason: 'aborted_after_prior_error' }],
-              reclaimed_bytes: 50, preserved_shared_links: 1
-            }
-          });
-          throw err;
-        }
+        openCameraSessionFn: async () => ({
+          survivingPointsVerified: 1,
+          isAlive: () => true,
+          assertAlive: () => {},
+          awaitReadyForPoint: async id => ({ event: 'ready_for_point', run_id: id }),
+          revalidateSurvivors: async () => true,
+          authorizeRetire: async () => {
+            throw Object.assign(new Error('partial'), {
+              code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
+              partialCameraResult: {
+                ok: false, partial: true, mutated: true, surviving_points_verified: 1,
+                deleted_points: [{ run_id: cam.oldId, manifest_sha256: 'a'.repeat(64), reclaimed_bytes: 50, preserved_shared_links: 1 }],
+                failed_points: [{ run_id: 'f'.repeat(32), manifest_sha256: 'b'.repeat(64), error_code: 'PRUNE_IO_FAILED' }],
+                preserved_points: [{ run_id: 'e'.repeat(32), manifest_sha256: 'c'.repeat(64), reason: 'aborted_after_prior_error' }],
+                reclaimed_bytes: 50, preserved_shared_links: 1
+              }
+            });
+          },
+          finish: async () => {},
+          abort: async () => {}
+        })
       });
       const app = buildApp(service);
       const body = { policy: { keep_last: 1 }, categories: ['raw_camera_media'] };
@@ -585,13 +592,21 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
       expect(fs.existsSync(path.join(cameraDir, `point-${cam.oldId}`))).toBe(true);
     }
 
-    // 4. Camera non-partial failure on apply (after verifyOnly passes) preserves exact 409 error code
+    // 4. Camera non-partial failure on apply (after session preflight passes) preserves exact 409 error code
     {
       const { service } = buildRealFixture({
-        executeCameraPruneFn: async ({ verifyOnly }) => {
-          if (verifyOnly) return { ok: true, verify_only: true, surviving_points_verified: 1 };
-          throw Object.assign(new Error('bitrot'), { code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
-        }
+        openCameraSessionFn: async () => ({
+          survivingPointsVerified: 1,
+          isAlive: () => true,
+          assertAlive: () => {},
+          awaitReadyForPoint: async id => ({ event: 'ready_for_point', run_id: id }),
+          revalidateSurvivors: async () => true,
+          authorizeRetire: async () => {
+            throw Object.assign(new Error('bitrot'), { code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+          },
+          finish: async () => {},
+          abort: async () => {}
+        })
       });
       const app = buildApp(service);
       const body = { policy: { keep_last: 1 }, categories: ['raw_camera_media'] };
@@ -908,18 +923,26 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
     // F. Mid-first-point camera partial mutation (deleted_points=[], mutated=true, reclaimed_bytes>0) surfaces partial_apply!
     {
       const { cam, service } = buildRealFixture({
-        executeCameraPruneFn: async ({ verifyOnly }) => {
-          if (verifyOnly) return { ok: true, verify_only: true, surviving_points_verified: 1 };
-          throw Object.assign(new Error('disk full'), {
-            code: 'BACKUP_RETENTION_DISK_FULL', status: 507,
-            partialCameraResult: {
-              ok: false, partial: true, mutated: true, surviving_points_verified: 1,
-              deleted_points: [],
-              failed_points: [{ run_id: cam.oldId, manifest_sha256: 'a'.repeat(64), error_code: 'DISK_FULL' }],
-              preserved_points: [], reclaimed_bytes: 120, preserved_shared_links: 1
-            }
-          });
-        }
+        openCameraSessionFn: async () => ({
+          survivingPointsVerified: 1,
+          isAlive: () => true,
+          assertAlive: () => {},
+          awaitReadyForPoint: async id => ({ event: 'ready_for_point', run_id: id }),
+          revalidateSurvivors: async () => true,
+          authorizeRetire: async () => {
+            throw Object.assign(new Error('disk full'), {
+              code: 'BACKUP_RETENTION_DISK_FULL', status: 507,
+              partialCameraResult: {
+                ok: false, partial: true, mutated: true, surviving_points_verified: 1,
+                deleted_points: [],
+                failed_points: [{ run_id: cam.oldId, manifest_sha256: 'a'.repeat(64), error_code: 'DISK_FULL' }],
+                preserved_points: [], reclaimed_bytes: 120, preserved_shared_links: 1
+              }
+            });
+          },
+          finish: async () => {},
+          abort: async () => {}
+        })
       });
       const app = buildApp(service);
       const body = { policy: { keep_last: 1 }, categories: ['raw_camera_media'] };
