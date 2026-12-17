@@ -6,6 +6,7 @@ const {
   redactNetworkIdentifiers
 } = require('../../../lib/diagnostics-redaction');
 const { redactAuditText } = require('../../../lib/smart-plug-sync/audit-log');
+const { redactIdentifiers, containsCredential } = require('../../../lib/smart-plug-sync/private-text');
 
 const REDACTED = '[REDACTED]';
 const REDACTED_IP = '<REDACTED_IP>';
@@ -41,6 +42,7 @@ function looksLikeIpv6Token(addr) {
 function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
   const exactSecrets = new Map(); // value -> { replacement, caseInsensitive }
   const sensitiveEntries = [];
+  const credentials = [];
 
   function addEntry(value, replacement, caseInsensitive) {
     if (typeof value !== 'string') return;
@@ -56,7 +58,8 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
 
   function addSensitive(value, kind = 'secret') {
     if (typeof value !== 'string') return;
-    if (kind === 'password') {
+    if (kind === 'password' || kind === 'secret') {
+      credentials.push(value);
       if (value.length > 0) addEntry(value, REDACTED, false);
       if (value.trim() && value.trim() !== value) addEntry(value.trim(), REDACTED, false);
       return;
@@ -108,7 +111,8 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
       .replace(IPV4_GLOBAL_RE, REDACTED_IP)
       .replace(IPV6_TOKEN_RE, (full, prefix, addr) => (looksLikeIpv6Token(addr) ? `${prefix}${REDACTED_IP}` : full));
     out = redactPrivatePaths(out, pathReplacements);
-    return redactNetworkIdentifiers(out);
+    if (containsCredential(out, credentials)) return REDACTED;
+    return redactNetworkIdentifiers(redactIdentifiers(out));
   }
 
   function redactText(input) {
@@ -145,6 +149,8 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
   function findSensitiveLeaks(text) {
     if (typeof text !== 'string' || !text.length) return [];
     const leaks = [];
+    if (containsCredential(text, credentials)) leaks.push('pattern:credential');
+    if (redactIdentifiers(text) !== text) leaks.push('pattern:private-identifier');
     for (const entry of sensitiveEntries) {
       if (entry.value.length < 3 && entry.replacement !== REDACTED) continue;
       const found = entry.caseInsensitive
@@ -202,7 +208,7 @@ function createRedactor({ initialSensitive = [], pathReplacements = {} } = {}) {
   function assertNoSensitiveValueLeaks(value, label = 'output') {
     const leaks = [...new Set(findSensitiveLeaksInValue(value))];
     if (leaks.length > 0) {
-      const err = new Error(`Refused to emit unredacted ${label} (${leaks.slice(0, 6).join(', ')}).`);
+      const err = new Error(`Refused to emit unredacted ${label} (${leaks.length} sensitive fields).`);
       err.code = 'BA02_REDACTION_LEAK';
       throw err;
     }

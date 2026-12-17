@@ -170,6 +170,12 @@ test('new Babylon routes (audit, download, probe, override) enforce Owner author
   const edgeRes = await edgeFix.client.post('/api/smart-plug-sync/override?terrarium=t').send({});
   expect(edgeRes.status).toBe(409);
   expect(edgeRes.body).toEqual({ code: 'SMART_PLUG_SYNC_NEAR_EDGE', maxAllowedSec: 420 });
+  const cooldown = fixture({ overrides: {
+    startOverride: () => { throw Object.assign(new Error('private'), { code: 'SMART_PLUG_SYNC_COOLDOWN' }); }
+  } });
+  const refusal = await cooldown.client.post('/api/smart-plug-sync/override?terrarium=t').send({});
+  expect(refusal.status).toBe(409);
+  expect(refusal.body).toEqual({ code: 'SMART_PLUG_SYNC_COOLDOWN' });
   const badDl = await edgeFix.client.get('/api/smart-plug-sync/audit/download');
   expect(badDl.status).toBe(503);
   expect(badDl.body).toEqual({ code: 'SMART_PLUG_SYNC_UNAVAILABLE' });

@@ -119,6 +119,41 @@ test('Hardware Cards toggle, legacy projection, icon picker, Heat safety notice,
   expect(logs.errors).toEqual([]);
 });
 
+for (const [precedence, width, expected] of [
+  ['timer_plus_override', 1280, 'even offline'],
+  ['window_gated', 390, 'No autonomous schedule']
+]) {
+  test(`Hybrid pairing explains ${precedence} and uncertain writes require isolation`, async ({ page }, info) => {
+    const { state } = await setupHardwareCardsBrowser(page, { smartPlugOn: true });
+    const id = 'hw_33333333-3333-4333-8333-333333333333';
+    state.savedBaseline.hardware = [{
+      id, type: 'fan', name: 'Bench fan', icon: 'fan', description: '', mode: 'timer_and_trigger',
+      trigger_precedence: precedence,
+      timers: [{ id: 't_33333333-3333-4333-8333-333333333333', label: 'Day', start_time: '07:00', end_time: '21:00', chart_visible: true }],
+      triggers: [{ id: 'tr_11111111-1111-4111-8111-111111111111', sensor_label: 'Canopy Upper', metric: 'humidity_pct',
+        direction: 'below', threshold: 65, release_deadband: 5, max_duration_sec: 120, cooldown_sec: 900,
+        max_runs_per_24h: 8, max_stale_sec: 600 }]
+    }];
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(envUrl, { waitUntil: 'domcontentloaded' });
+    const card = page.locator(`[data-hw-card][data-hw-id="${id}"]`);
+    await card.locator('[data-plug-choice]').selectOption('plug-1');
+    await card.locator('[data-plug-toggle]').click();
+    const dialog = page.getByRole('dialog', { name: 'Link a dedicated test bulb?' });
+    await expect(dialog).toContainText(expected);
+    await expect(dialog).toContainText('07:00–21:00');
+    await expect(dialog).toContainText('UTC');
+    await dialog.screenshot({ path: info.outputPath(`pair-${width}.png`), animations: 'disabled' });
+    state.bindings = [{ id: 'b1', terrariumId: 'example-treebark', target: `hardware:${id}`, plugId: 'plug-1',
+      status: 'attention', kind: 'timer_and_trigger', reason: 'unknown-mutation' }];
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const status = card.locator('[data-plug-status]');
+    await expect(status).toContainText('Unplug the test bulb now');
+    await expect(status).toHaveAttribute('data-state', 'attention');
+    await card.locator('[data-plug-target-control]').screenshot({ path: info.outputPath(`isolate-${width}.png`), animations: 'disabled' });
+  });
+}
+
 test('Always On linked card exposes permanent relay switch (PATCH), locks mode/remove, and unlocks Phase 2 trigger modes only when Smart Plug Sync is ON', async ({ page }) => {
   const { state, logs } = await setupHardwareCardsBrowser(page, { hardwareCardsOn: true, smartPlugOn: true });
   const fanId = 'hw_22222222-2222-4222-8222-222222222222';

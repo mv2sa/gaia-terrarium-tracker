@@ -23,7 +23,7 @@ function fakeOutlet() {
     getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' }),
     getClock: async () => ({ time: '10:00', unixtime: NOW / 1000 }),
     getSwitch: async () => ({
-      id: 0, output,
+      id: 0, output, apower: output ? 8 : 0,
       ...(timerDuration != null ? { timer_duration: timerDuration, timer_started_at: timerStartedAt, timer_type: 'toggle_after' } : {})
     }),
     createJob: async spec => { const id = next++; jobs.push({ ...structuredClone(spec), id }); mutations.push(['create', id]); return { id, rev: 1 }; },

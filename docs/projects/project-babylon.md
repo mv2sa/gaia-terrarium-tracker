@@ -4,9 +4,9 @@ description: "Local smart-outlet automation, schedule synchronization, and hardw
 status: active
 availability: "optional"
 availability_note: "Smart Plug Sync is a default-off, bulb-only Shelly pilot; physical qualification and the four-load release remain outstanding."
-current: "Added BA-02 isolated-bulb Shelly bench qualification CLI harness and redacted report generator (simulated loopback tests only)."
-next: "Run physical BA-02 qualification against an authorized isolated Shelly Plug US Gen4 test bulb; no enclosure equipment or live activation."
-updated: "2026-12-15"
+current: "BA-02 safety audit remediation: guarded disarm, clock and timer checks, trigger admission, protected evidence and recovery guidance. Simulation only."
+next: "Keep physical BA-02 on hold pending review and separate authorization for an isolated Shelly Plug US Gen4 test bulb. No enclosure activation."
+updated: "2026-12-16"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification
@@ -39,6 +39,25 @@ edit preserves the previous device jobs until reconciliation; a stop preserves t
 owned jobs are gone and the isolated relay is confirmed off. The protected state is excluded from
 backup and restore. Chromium captures cover desktop, phone, and enlarged text using synthetic
 data. These checks are not a full CI receipt or any evidence of real firmware behavior.
+
+### BA-02 safety audit remediation (2026-12-16)
+
+- H1–H9: preserve OFF protection, quarantine uncertain cleanup, validate identity and electrical
+  readback, veto diagnostic writes, require real elapsed schedule edges, and gate every subsequent
+  activation and physical prompt. Repeated cancellation remains handled through cleanup.
+- M1–M11: verify timers, bound dispatch, enforce water cooldowns, clear obsolete auto-ON pauses,
+  guard both edges, match recorded sensor identity, fence probes, reject contradictory state,
+  protect credentials and allow independent stops.
+- L1–L3: show physical-isolation guidance, explain hybrid precedence at pairing and distinguish
+  unexecuted canaries. Regression evidence is synthetic (Jest, Vitest and browser fixtures).
+  No physical hardware, deployment, release, or live enclosure operation is approved by this work.
+- Review follow-up: simulate lost ON replies with missing scratch state, missing power and
+  changed automatic restart settings through service-first cleanup. Guard hybrid OFF corrections
+  at dispatch, drain successive urgent stops and skip negative probes on failed actuation.
+  Desktop and mobile pairing and isolation messages were reviewed and approved.
+- PR #79 follow-up: exercise protective OFF on unsafe activation, independent cleanup of known
+  ON jobs, NTP recovery after cold-boot failures, periodic stop retries, explicit cooldown refusal,
+  IPv6 scrubbing, physical prompt expiry and protected-state byte limits with synthetic fixtures.
 
 ### BA-02 operator-assisted isolated-bulb bench qualification harness (2026-12-15)
 

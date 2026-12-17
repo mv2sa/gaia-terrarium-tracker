@@ -4,16 +4,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createShellyClient } = require('../../../lib/smart-plug-sync/shelly-client');
-const { reconcileShelly } = require('../../../lib/smart-plug-sync/shelly-reconcile');
+const { reconcileShelly, sameJob, validateDeviceJobs } = require('../../../lib/smart-plug-sync/shelly-reconcile');
 const { createSmartPlugStore } = require('../../../lib/smart-plug-sync/state');
 const { createSmartPlugAuditLog } = require('../../../lib/smart-plug-sync/audit-log');
-const { createPlugHealthCache } = require('../../../lib/smart-plug-sync/telemetry');
+const { createPlugHealthCache, safeOffConfiguration } = require('../../../lib/smart-plug-sync/telemetry');
 const { createSmartPlugSyncService } = require('../../../lib/services/smart-plug-sync');
 const { isValidIanaTimezone } = require('../../../lib/trend-window');
 const { createRedactor } = require('./redaction');
 const { isPrivateRfc1918Ipv4, defaultHttpRequest, createInstrumentedTransport } = require('./transport');
 const {
   sessionOwnedTags,
+  foreignJobsPreserved,
+  verifiedBenchOff,
   makeCheckResult,
   runPreflightCheck,
   runScheduleSyncAndCutoverCheck,
@@ -163,7 +165,7 @@ function buildDryRunPlan(options = {}) {
     deviceInfo: null,
     checks,
     disarm: { attempted: false, status: 'not-needed', remainingOwnedJobs: null, relayVerifiedOff: null, reason: null },
-    auditSummary: { auditEventCount: 0, canaryLeakCheckPassed: true },
+    auditSummary: { auditEventCount: 0, canaryLeakCheckPassed: null },
     safetyChecklist: [...SAFETY_CHECKLIST],
     startedAtIso,
     completedAtIso: new Date(nowMs()).toISOString(),
@@ -171,6 +173,82 @@ function buildDryRunPlan(options = {}) {
   });
 
   return { report, redactor };
+}
+
+function inspectSessionJobs(ctx, response, errors) {
+  const baseline = ctx.state.foreignJobsBaseline || [];
+  const jobs = response?.jobs;
+  if (!Array.isArray(jobs)) throw new Error('inventory');
+  if (!validateDeviceJobs(response) || !foreignJobsPreserved(jobs, baseline)) errors.push('inventory-unverified');
+  return jobs.filter(job => {
+    if (!job || baseline.some(item => item.id === job.id)) return false;
+    const spec = ctx.state.createdJobs?.get(job.id);
+    if (spec && typeof job.enable === 'boolean' && jobs.filter(item => item?.id === job.id).length === 1 &&
+        sameJob(job, { ...spec, enable: job.enable })) return true;
+    errors.push('ownership');
+    return false;
+  });
+}
+
+async function clearSessionJobs(ctx, outlet, errors) {
+  const inspect = async () => inspectSessionJobs(ctx, await outlet.listJobs(), errors);
+  const isOn = job => job.calls[0].params.on;
+  try {
+    for (const job of (await inspect()).filter(j => j.enable && isOn(j))) {
+      try {
+        if ((await inspect()).some(j => j.id === job.id && j.enable)) await outlet.updateJob(job.id, false);
+      }
+      catch (_) { errors.push('disable-on-failed'); }
+    }
+  } catch (_) { errors.push('inventory-unverified'); }
+  try { await outlet.setOutput(false); }
+  catch (_) { errors.push('set-off-failed'); }
+  try {
+    const jobs = await inspect();
+    // Keep every OFF job if an ON may still run, including a delayed, unanswered write.
+    for (const job of jobs.filter(isOn)) {
+      try {
+        if ((await inspect()).some(j => j.id === job.id)) await outlet.deleteJob(job.id);
+      } catch (_) { errors.push('delete-on-failed'); }
+    }
+    for (const job of jobs.filter(j => !isOn(j))) {
+      const current = await inspect();
+      if (errors.length || current.some(isOn)) break;
+      if (!safeOffConfiguration(await outlet.getConfig()) || !verifiedBenchOff(await outlet.getSwitch())) {
+        errors.push('off-unverified');
+        break;
+      }
+      const found = current.find(j => j.id === job.id);
+      if (!found) throw new Error('ownership');
+      if (found.enable) await outlet.updateJob(job.id, false);
+      const verified = await inspect();
+      if (errors.length || verified.some(isOn) || verified.find(j => j.id === job.id)?.enable !== false) break;
+      await outlet.deleteJob(job.id);
+    }
+    const remaining = await inspect();
+    return errors.includes('inventory-unverified') || errors.includes('ownership') ? null : remaining.length;
+  } catch (_) {
+    errors.push('inventory-unverified');
+    return null;
+  }
+}
+
+function cleanupBinding(ctx, errors) {
+  if (ctx.state.unresolvedWrite) {
+    errors.push('unknown-mutation');
+    return null;
+  }
+  if (!ctx.state.bindingId && !ctx.state.mutated) return null;
+  try {
+    const { bindings } = ctx.store.read();
+    const binding = bindings.find(b => b.id === ctx.state.bindingId);
+    if (bindings.length !== 1 || !binding?.journal || binding.journal.deviceId !== ctx.state.deviceId) {
+      errors.push('journal-missing');
+    } else if (binding.journal.inFlight || binding.reason === 'unknown-mutation') {
+      errors.push('unknown-mutation');
+    } else return binding;
+  } catch (_) { errors.push('journal-unreadable'); }
+  return null;
 }
 
 async function performSafeDisarm(ctx) {
@@ -184,32 +262,28 @@ async function performSafeDisarm(ctx) {
   // 1. Prefer Gaia's own verified stop/disarm workflow when scratch state is readable.
   // Only invoke runOnce() if EVERY remaining binding is durably marked stopping=true so the worker
   // can never apply an ON override or enable schedules during shutdown cleanup.
-  if (ctx.service && ctx.store) {
+  const stepErrors = ctx.state.inventoryFailure ? ['inventory-unverified'] : [];
+  const binding = cleanupBinding(ctx, stepErrors);
+  if (ctx.service && binding && !stepErrors.length) {
     try {
-      const currentState = ctx.store.read();
-      for (const binding of currentState.bindings) {
-        if (!binding.stopping) {
-          try {
-            await ctx.service.stop(ctx.tPaths, { target: binding.target, bindingId: binding.id }, 'ba02-finally-disarm');
-          } catch (_) { /* continue to direct disarm */ }
+      if (!binding.stopping) {
+        await ctx.service.stop(ctx.tPaths, { target: binding.target, bindingId: binding.id }, 'ba02-finally-disarm');
+      }
+      if (cleanupBinding(ctx, stepErrors)?.stopping) {
+        const pass = await ctx.service.runOnce({ stopsOnly: true });
+        if (pass.results?.some(r => r.id === binding.id && r.status === 'stopped')) {
+          ctx.state.mutated = false;
+          ctx.state.bindingId = null;
         }
       }
-      const afterStop = ctx.store.read();
-      if (afterStop.bindings.length > 0 && afterStop.bindings.every(b => b.stopping === true)) {
-        try {
-          await ctx.service.runOnce();
-        } catch (_) { /* continue to direct disarm */ }
-      }
     } catch (_) { /* corrupted/unreadable scratch store must never bypass direct disarm */ }
+    if (!stepErrors.length) cleanupBinding(ctx, stepErrors);
   }
 
-  // Re-collect session-owned tags after Phase 1 so direct disarm covers every tag ever created.
-  const finalOwnedTags = sessionOwnedTags(ctx);
-
+  if (ctx.state.inventoryFailure) stepErrors.push('inventory-unverified');
+  ctx.state.directCleanup = true;
   // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
   // Isolate every individual RPC failure so schedule-enumeration or status-read errors never skip setOutput(false).
-  const stepErrors = [];
-  const IDENTITY_OR_AUTH_REFUSAL = new Set(['identity', 'model', 'auth-disabled', 'auth', 'challenge', 'address']);
   try {
     let outlet = null;
     try {
@@ -219,10 +293,8 @@ async function performSafeDisarm(ctx) {
         ...(ctx.state.deviceId ? { deviceId: ctx.state.deviceId } : {})
       });
     } catch (connectErr) {
-      const code = connectErr?.code || 'connect-failed';
-      stepErrors.push(code);
-      if (!IDENTITY_OR_AUTH_REFUSAL.has(code) && ctx.state.lastVerifiedOutlet &&
-          (!ctx.state.deviceId || ctx.state.lastVerifiedOutlet.deviceId === ctx.state.deviceId)) {
+      if (ctx.state.deviceId && connectErr?.statusReadDeviceId === ctx.state.deviceId &&
+          ctx.state.lastVerifiedOutlet?.deviceId === ctx.state.deviceId) {
         // Reuse the identity-bound outlet handle (whose rpc() still requires a fresh realm-matched
         // Digest challenge and src === deviceId) when authenticated Switch.GetStatus inside connect() fails.
         outlet = ctx.state.lastVerifiedOutlet;
@@ -230,57 +302,14 @@ async function performSafeDisarm(ctx) {
         throw connectErr;
       }
     }
-    const isOwnedByRun = job => Array.isArray(job.calls) &&
-      job.calls.some(call => finalOwnedTags.has(call?.params?.tag));
-
-    let ownedJobs = [];
-    let listBeforeFailed = false;
+    const remainingOwned = await clearSessionJobs(ctx, outlet, stepErrors);
     try {
-      const listBefore = (await outlet.listJobs()).jobs;
-      ownedJobs = listBefore.filter(isOwnedByRun);
-    } catch (err) {
-      listBeforeFailed = true;
-      stepErrors.push(err?.code || 'list-jobs-failed');
-    }
-
-    for (const job of ownedJobs) {
-      if (job.enable && job.calls[0]?.params?.on === true) {
-        try { await outlet.updateJob(job.id, false); }
-        catch (err) { stepErrors.push(err?.code || 'disable-on-failed'); }
-      }
-    }
-
-    // Command relay OFF unconditionally once connected to the verified device so a failed
-    // Schedule.List or preliminary Switch.GetStatus never leaves the isolated test lamp energized.
-    try {
-      await outlet.setOutput(false);
-    } catch (err) {
-      stepErrors.push(err?.code || 'set-off-failed');
-    }
-
-    for (const job of ownedJobs) {
-      if (job.enable && job.calls[0]?.params?.on !== true) {
-        try { await outlet.updateJob(job.id, false); }
-        catch (err) { stepErrors.push(err?.code || 'disable-off-failed'); }
-      }
-      try { await outlet.deleteJob(job.id); }
-      catch (err) { stepErrors.push(err?.code || 'delete-job-failed'); }
-    }
-
-    let remainingOwned = null;
-    try {
-      const listAfter = (await outlet.listJobs()).jobs;
-      remainingOwned = listAfter.filter(isOwnedByRun).length;
-    } catch (err) {
-      stepErrors.push(err?.code || 'list-jobs-verify-failed');
-    }
+      if (!safeOffConfiguration(await outlet.getConfig())) stepErrors.push('configuration');
+    } catch (_) { stepErrors.push('configuration-unverified'); }
 
     let relayVerifiedOff = null;
     try {
-      const swAfter = await outlet.getSwitch();
-      relayVerifiedOff = swAfter.output === false &&
-        swAfter.timer_started_at == null &&
-        swAfter.timer_duration == null;
+      relayVerifiedOff = verifiedBenchOff(await outlet.getSwitch());
     } catch (err) {
       stepErrors.push(err?.code || 'switch-verify-failed');
     }
@@ -293,7 +322,7 @@ async function performSafeDisarm(ctx) {
       } catch (_) { /* scratch store will be deleted next */ }
     }
 
-    const verified = !listBeforeFailed && remainingOwned === 0 && relayVerifiedOff === true;
+    const verified = !stepErrors.length && remainingOwned === 0 && relayVerifiedOff === true;
     return {
       attempted: true,
       status: verified ? 'verified-off' : 'failed',
@@ -422,16 +451,44 @@ async function runBenchQualification(rawOptions = {}) {
   const aborted = () => Boolean(options.abortSignal?.aborted);
   function wrapOutletForAbort(outlet) {
     const canDispatchWrite = () => ctx.state.disarming || !aborted();
-    const composeBeforeSend = beforeSend => async () => {
-      if (!canDispatchWrite()) return false;
-      return typeof beforeSend === 'function' ? await beforeSend() : true;
+    const write = async (beforeSend, send) => {
+      let dispatched = false;
+      try {
+        return await send(async () => {
+          if (!canDispatchWrite() || (beforeSend && await beforeSend() !== true)) return false;
+          dispatched = canDispatchWrite();
+          return dispatched;
+        });
+      } catch (error) {
+        if (dispatched && error?.code !== 'aborted') ctx.state.unresolvedWrite = true;
+        throw error;
+      }
     };
     return Object.freeze({
       ...outlet,
-      createJob: (job, beforeSend) => outlet.createJob(job, composeBeforeSend(beforeSend)),
-      updateJob: (jobId, enable, beforeSend) => outlet.updateJob(jobId, enable, composeBeforeSend(beforeSend)),
-      deleteJob: (jobId, beforeSend) => outlet.deleteJob(jobId, composeBeforeSend(beforeSend)),
-      setOutput: (on, beforeSend, opts) => outlet.setOutput(on, composeBeforeSend(beforeSend), opts)
+      listJobs: async () => {
+        const response = await outlet.listJobs();
+        // Guard all service passes, including the intermediate Stop/rebind
+        // and reconnect checks. Only direct cleanup can handle partial ownership.
+        if (ctx.state.mutated && !ctx.state.directCleanup) {
+          const errors = [];
+          inspectSessionJobs(ctx, response, errors);
+          if (errors.length) {
+            ctx.state.inventoryFailure = true;
+            throw new Error('inventory');
+          }
+        }
+        return response;
+      },
+      createJob: async (job, beforeSend) => {
+        const result = await write(beforeSend, guard => outlet.createJob(job, guard));
+        const { on, tag } = job.calls[0].params;
+        ctx.state.createdJobs.set(result.id, { id: result.id, timespec: job.timespec, on, tag });
+        return result;
+      },
+      updateJob: (jobId, enable, beforeSend) => write(beforeSend, guard => outlet.updateJob(jobId, enable, guard)),
+      deleteJob: (jobId, beforeSend) => write(beforeSend, guard => outlet.deleteJob(jobId, guard)),
+      setOutput: (on, beforeSend, opts) => write(beforeSend, guard => outlet.setOutput(on, guard, opts))
     });
   }
   const client = Object.freeze({
@@ -531,7 +588,9 @@ async function runBenchQualification(rawOptions = {}) {
       plugId: null,
       bindingId: null,
       schedules: null,
+      createdJobs: new Map(),
       mutated: false,
+      unresolvedWrite: false,
       disarming: false,
       auditSummary: null
     }
@@ -600,11 +659,11 @@ async function runBenchQualification(rawOptions = {}) {
           ));
           continue;
         }
-        if (i >= 2 && i <= 7 && !scheduleEstablished) {
+        if (i >= 2 && !scheduleEstablished) {
           checks.push(makeCheckResult(
             QUALIFICATION_CHECKS[i],
             'skipped',
-            'Skipped because Check 2 schedule sync did not establish an active binding.',
+            'Skipped because an earlier safety prerequisite failed.',
             options.nowMs(),
             options.nowMs
           ));
@@ -613,6 +672,7 @@ async function runBenchQualification(rawOptions = {}) {
         const res = await executeCheckSafely(checkRunners[i], QUALIFICATION_CHECKS[i]);
         checks.push(res);
         if (i === 1 && res.status === 'pass') scheduleEstablished = true;
+        if (res.status === 'fail') scheduleEstablished = false;
       }
     }
   } finally {
@@ -642,6 +702,18 @@ async function runBenchQualification(rawOptions = {}) {
     }
   }
 
+  // Never wait for an operator with a relay hazard or credentials left to clean up.
+  if (ctx.state.restoreClockPending) {
+    let restored = false;
+    if (disarm.status === 'verified-off' && !aborted()) {
+      try {
+        const reply = await ctx.operator.restoreClockCheckpoint?.({ afterDisarm: true });
+        restored = reply?.status === 'confirmed';
+      } catch (_) { /* Keep the explicit recovery instruction in the report. */ }
+    }
+    checks[3].details.clockRestoration = restored ? 'operator-confirmed' : 'required-after-isolation';
+  }
+
   const report = buildQualificationReport({
     mode: 'bench-apply',
     regionalListing: options.regionalListing,
@@ -650,7 +722,7 @@ async function runBenchQualification(rawOptions = {}) {
     checks,
     disarm,
     scratchCleanup,
-    auditSummary: ctx.state.auditSummary || { auditEventCount: 0, canaryLeakCheckPassed: true },
+    auditSummary: ctx.state.auditSummary || { auditEventCount: 0, canaryLeakCheckPassed: null },
     startedAtIso,
     completedAtIso: new Date(options.nowMs()).toISOString(),
     redactor

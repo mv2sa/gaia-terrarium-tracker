@@ -44,6 +44,22 @@ async function bound(f) {
   return plugId;
 }
 
+test('protected state accepts exactly 256 KiB and rejects one additional byte without replacing the file', async () => {
+  const f = setup();
+  await bound(f);
+  const state = f.store.read();
+  state.bindings[0].journal = { deviceId: state.plugs[0].deviceId, jobs: [], retired: [], note: 'é' };
+  state.bindings[0].journal.note += 'x'.repeat(262144 - Buffer.byteLength(JSON.stringify(state)));
+  f.store.write(state);
+  const file = path.join(dir, 'auth', 'smart-plug-sync.json');
+  const original = fs.readFileSync(file);
+  expect(original.length).toBe(262144);
+  expect(f.store.read()).toEqual(state);
+  state.bindings[0].journal.note += 'x';
+  expect(() => f.store.write(state)).toThrow(expected('SMART_PLUG_SYNC_UNAVAILABLE'));
+  expect(fs.readFileSync(file).equals(original)).toBe(true);
+});
+
 test('store persists private atomic state and refuses corrupt or unsafe files', async () => {
   const store = createSmartPlugStore({ fs, path, notesDir: dir });
   expect(store.read()).toEqual({ version: 4, plugs: [], bindings: [] });
@@ -275,6 +291,8 @@ test('private-LAN view inhibits legacy or allowlist bindings and store rejects i
   const snap = await upgraded.service.snapshot();
   expect(snap.bindings[0]).toMatchObject({ status: 'attention', reason: 'host-policy' });
   expect(snap.bindings[0]).not.toHaveProperty('output');
+  await expect(upgraded.raw.probePlug({ plugId: state.plugs[0].id }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  expect(upgraded.connect).not.toHaveBeenCalled();
 
   expect(() => f.store.write({ ...state, bindings: [{ ...state.bindings[0], hostMode: 'invalid' }] })).toThrow();
 });

@@ -96,8 +96,8 @@ Optional top-level array `hardware[]` (max 20 cards per enclosure; max 10 daily 
 
 ## Phase 2 safe sensor-trigger engine
 
-- **Sensor binding:** every trigger rule references a logical `(terrarium, label)` probe (never multiplexer channel) and metric (`temperature_c` or `humidity_pct`) with direction (`above` or `below`), `threshold`, and `release_deadband` (hysteresis).
-- **Bounded actuation:** `max_duration_sec` (1–1800s; capped tightly for `mister`/`fogger` at 300s) is enforced both in software and on-device via Shelly `Switch.Set({ id: 0, on: true, toggle_after: max_duration_sec })` so a LAN dropout cannot leave a relay latched ON.
+- **Sensor binding:** every trigger rule references a logical `(terrarium, label)` probe (never multiplexer channel) and metric (`temperature_c` or `humidity_pct`) with direction (`above` or `below`), `threshold`, and `release_deadband` (hysteresis). Match the recorded label including case. Duplicate labels inhibit that rule. Display names are not aliases.
+- **Bounded actuation:** `max_duration_sec` (1–1800s; capped tightly for `mister`/`fogger` at 300s) bounds the software deadline and on-device `toggle_after`. Subtract dispatch time and the five-second write allowance. If no whole second remains, skip activation. Require matching start and duration on readback and monitoring. Hybrid activations respect a 95-second margin on both sides of schedule edges, including device time for autonomous schedules.
 - **Rate protection:** every trigger rule requires `cooldown_sec` (minimum 60s) and `max_runs_per_24h` (1–48).
 - **Fail-closed telemetry:** missing, faulted, out-of-range, or stale readings (older than `max_stale_sec`, default 600s) strictly inhibit triggers and never replay missed triggers on reconnect.
 - **Timer + Trigger precedence:**
