@@ -459,4 +459,101 @@ describe('timelapse stabilization file descriptor bounds', () => {
     });
     expect(limited.getOpenCount()).toBe(0);
   });
+
+  test('falls back to direct path on ENOENT only when /proc/self/fd is absent and fails closed when present', async () => {
+    const { stagedLease, photos } = createTestStagedLease(tmpRoot, { frameCount: 2 });
+
+    // Case 1: /proc/self/fd itself is missing (ENOENT on both file open and /proc/self/fd/<dirFd> lstat).
+    const limitedNoProc = createDescriptorLimitedFs(fs, 6);
+    const origOpen = limitedNoProc.fs.openSync.bind(limitedNoProc.fs);
+    const origLstat = limitedNoProc.fs.lstatSync.bind(limitedNoProc.fs);
+    let procOpenAttempts = 0;
+    let directPhotoOpens = 0;
+    limitedNoProc.fs.openSync = (p, ...rest) => {
+      if (typeof p === 'string' && p.startsWith('/proc/self/fd/')) {
+        procOpenAttempts += 1;
+        throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+      }
+      if (photos.includes(p)) directPhotoOpens += 1;
+      return origOpen(p, ...rest);
+    };
+    limitedNoProc.fs.lstatSync = p => {
+      if (typeof p === 'string' && p.startsWith('/proc/self/fd/')) {
+        throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+      }
+      return origLstat(p);
+    };
+
+    let childRef;
+    const runnerNoProc = createTimelapseStabilizationRunner({
+      fs: limitedNoProc.fs,
+      spawn: () => {
+        childRef = createMockChild();
+        return childRef;
+      },
+      rootDir: tmpRoot
+    });
+    const run = runnerNoProc.stabilizeStagedFrames(stagedLease);
+    await tick();
+    childRef.stdout.write(JSON.stringify({
+      type: 'complete',
+      status: 'aligned',
+      reason: null,
+      alignedFrames: 0,
+      retainedArea: 1.0
+    }) + '\n');
+    childRef.emit('close', 0);
+
+    const res = await run;
+    expect(res.stabilization.status).toBe('aligned');
+    expect(procOpenAttempts).toBe(2);
+    expect(directPhotoOpens).toBe(2);
+    await expect(res.verifyEncodingPhotos()).resolves.toBeUndefined();
+    expect(limitedNoProc.getOpenCount()).toBe(0);
+
+    // Case 2: /proc/self/fd/<dirFd> exists, so ENOENT means the target is missing from the pinned dir
+    // and must fail closed without falling back to the lexical photo path.
+    const limitedWithProc = createDescriptorLimitedFs(fs, 6);
+    const origOpen2 = limitedWithProc.fs.openSync.bind(limitedWithProc.fs);
+    let fallbackPhotoOpens = 0;
+    limitedWithProc.fs.openSync = (p, ...rest) => {
+      if (typeof p === 'string' && p.startsWith('/proc/self/fd/')) {
+        throw Object.assign(new Error('ENOENT: missing entry in pinned dir'), { code: 'ENOENT' });
+      }
+      if (photos.includes(p)) fallbackPhotoOpens += 1;
+      return origOpen2(p, ...rest);
+    };
+
+    const runnerWithProc = createTimelapseStabilizationRunner({
+      fs: limitedWithProc.fs,
+      spawn: jest.fn(),
+      rootDir: tmpRoot
+    });
+    await expect(runnerWithProc.stabilizeStagedFrames(stagedLease))
+      .rejects.toMatchObject({ code: 'TIMELAPSE_STAGING_ISOLATION', message: 'Failed to open source photo.' });
+    expect(fallbackPhotoOpens).toBe(0);
+    expect(limitedWithProc.getOpenCount()).toBe(0);
+
+    // Case 3: Non-procfs target errors such as ELOOP fail closed without probing procfs or falling back.
+    const limitedEloop = createDescriptorLimitedFs(fs, 6);
+    const origOpen3 = limitedEloop.fs.openSync.bind(limitedEloop.fs);
+    let eloopFallbackOpens = 0;
+    limitedEloop.fs.openSync = (p, ...rest) => {
+      if (typeof p === 'string' && p.startsWith('/proc/self/fd/')) {
+        throw Object.assign(new Error('ELOOP: symlink encountered'), { code: 'ELOOP' });
+      }
+      if (photos.includes(p)) eloopFallbackOpens += 1;
+      return origOpen3(p, ...rest);
+    };
+
+    const runnerEloop = createTimelapseStabilizationRunner({
+      fs: limitedEloop.fs,
+      spawn: jest.fn(),
+      rootDir: tmpRoot
+    });
+    await expect(runnerEloop.stabilizeStagedFrames(stagedLease))
+      .rejects.toMatchObject({ code: 'TIMELAPSE_STAGING_ISOLATION', message: 'Failed to open source photo.' });
+    expect(eloopFallbackOpens).toBe(0);
+    expect(limitedEloop.getOpenCount()).toBe(0);
+  });
 });
