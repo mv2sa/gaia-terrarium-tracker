@@ -230,9 +230,9 @@ def _plan_points(verified_points, *, explicit_points=None, policy=None,
     return protected, candidates
 
 
-def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, inode_sizes):
+def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, inode_sizes, inode_nlinks=None):
     """Verify exact manifest tree membership (zero unmanifested entries) and return pinned identities."""
-    keys = set()
+    keys = {}
     budget = [0]
     pfd = os.open(point["point_name"], _DIR_FLAGS, dir_fd=dest_fd)
     frames_fd = None
@@ -251,8 +251,10 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
         manifest = framing.parse_strict_json(raw_expected)
         expected_map = receiver._manifest(manifest, point["run_id"])
         ekey = (est.st_dev, est.st_ino)
-        keys.add(ekey)
+        keys[ekey] = keys.get(ekey, 0) + 1
         inode_sizes[ekey] = est.st_size
+        if inode_nlinks is not None:
+            inode_nlinks[ekey] = est.st_nlink
         entry_identities = {"expected.json": {"ino": est.st_ino, "is_dir": False}}
         if point["has_source_index"]:
             raw_idx, ist = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
@@ -260,8 +262,10 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
                 raise PruneError("INTEGRITY")
             receiver._index(framing.parse_strict_json(raw_idx), manifest)
             ikey = (ist.st_dev, ist.st_ino)
-            keys.add(ikey)
+            keys[ikey] = keys.get(ikey, 0) + 1
             inode_sizes[ikey] = ist.st_size
+            if inode_nlinks is not None:
+                inode_nlinks[ikey] = ist.st_nlink
             entry_identities["source-index.json"] = {"ino": ist.st_ino, "is_dir": False}
         expected_dirs = {"/".join(rel.split("/")[:d]) for rel in expected_map for d in (1, 2, 3)}
         frames_fd = os.open("frames", _DIR_FLAGS, dir_fd=pfd)
@@ -301,8 +305,10 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
                         raise PruneError("INTEGRITY")
                     found.add(rel)
                     key = (st.st_dev, st.st_ino)
-                    keys.add(key)
+                    keys[key] = keys.get(key, 0) + 1
                     inode_sizes[key] = st.st_size
+                    if inode_nlinks is not None:
+                        inode_nlinks[key] = st.st_nlink
                     entry_identities[f"frames/{rel}"] = {"ino": st.st_ino, "is_dir": False}
                 else:
                     raise PruneError("UNSAFE_ENTRY")
@@ -321,8 +327,10 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
         os.close(pfd)
     rst = os.stat(point["receipt_name"], dir_fd=dest_fd, follow_symlinks=False)
     rkey = (rst.st_dev, rst.st_ino)
-    keys.add(rkey)
+    keys[rkey] = keys.get(rkey, 0) + 1
     inode_sizes[rkey] = rst.st_size
+    if inode_nlinks is not None:
+        inode_nlinks[rkey] = rst.st_nlink
     allowed_paths = set(expected_top) | {f"frames/{d}" for d in expected_dirs} | {f"frames/{f}" for f in expected_map}
     if set(entry_identities) != allowed_paths:
         raise PruneError("INTEGRITY")
@@ -335,27 +343,30 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
 def _estimate_reclaimable_bytes(dest_fd, protected, candidates, dest_dev, mount_id):
     if not candidates:
         return 0, {}, {}
-    inode_sizes, protected_inodes, candidate_identities = {}, set(), {}
+    inode_sizes, inode_nlinks, protected_inodes, candidate_identities = {}, {}, set(), {}
     for point in protected:
-        keys, _ = _validate_point_tree_and_collect_inodes(
-            dest_fd, point, dest_dev, mount_id, inode_sizes)
-        protected_inodes |= keys
-    candidate_maps, ref_counts = {}, {}
+        key_links, _ = _validate_point_tree_and_collect_inodes(
+            dest_fd, point, dest_dev, mount_id, inode_sizes, inode_nlinks)
+        protected_inodes.update(key_links)
+    candidate_maps, candidate_link_counts = {}, {}
     for point in candidates:
-        keys, identity = _validate_point_tree_and_collect_inodes(
-            dest_fd, point, dest_dev, mount_id, inode_sizes)
-        candidate_maps[point["run_id"]] = keys
+        key_links, identity = _validate_point_tree_and_collect_inodes(
+            dest_fd, point, dest_dev, mount_id, inode_sizes, inode_nlinks)
+        candidate_maps[point["run_id"]] = key_links
         candidate_identities[point["run_id"]] = identity
-        for key in keys:
-            ref_counts[key] = ref_counts.get(key, 0) + 1
+        for key, count in key_links.items():
+            candidate_link_counts[key] = candidate_link_counts.get(key, 0) + count
     exclusive_by_id = {
         point["run_id"]: sum(
-            inode_sizes[key] for key in candidate_maps[point["run_id"]]
-            if key not in protected_inodes and ref_counts[key] == 1
+            inode_sizes[key] for key, pt_links in candidate_maps[point["run_id"]].items()
+            if key not in protected_inodes and pt_links >= inode_nlinks.get(key, 1)
         )
         for point in candidates
     }
-    total = sum(inode_sizes[key] for key in ref_counts if key not in protected_inodes)
+    total = sum(
+        inode_sizes[key] for key, cand_links in candidate_link_counts.items()
+        if key not in protected_inodes and cand_links >= inode_nlinks.get(key, 1)
+    )
     return total, exclusive_by_id, candidate_identities
 
 

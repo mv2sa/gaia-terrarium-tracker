@@ -623,6 +623,16 @@ function createBackupRouter(deps) {
       }
       return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
     }
+    const postFenceLock = readRestoreLock(restoreLockPath(restoreStagingDir));
+    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;
+    if (postFenceHeldBy) {
+      try { stagingFence.close(); } catch (_) { /* best effort */ }
+      return res.status(409).json({
+        error: `A restore apply is already in progress or was interrupted (job ${postFenceHeldBy}).`,
+        code: 'RESTORE_LOCKED',
+        held_by: postFenceHeldBy
+      });
+    }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
     try {

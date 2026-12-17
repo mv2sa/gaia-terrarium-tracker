@@ -378,9 +378,15 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
     let archiveDirRef = null;
     const { archiveDir, auditDir, service } = buildRealFixture({
       isOwnerLive: () => {
-        // Passes entry, preflight, intent, and candidate 1; revoked immediately once ID1 is unlinked!
+        // Passes entry, preflight, intent, and candidate 1; revoked once ID1 pair unlink finishes (before ID2)!
         if (!archiveDirRef) return true;
-        return fs.existsSync(path.join(archiveDirRef, `backup-delivery-${ID1}.zip`));
+        if (fs.existsSync(path.join(archiveDirRef, `backup-delivery-${ID1}.zip`))) return true;
+        const jPath = path.join(archiveDirRef, '.retention-archive-journal.json');
+        if (fs.existsSync(jPath)) {
+          try { if (JSON.parse(fs.readFileSync(jPath, 'utf8')).state === 'retiring_point') return true; }
+          catch (_) { return true; }
+        }
+        return false;
       }
     });
     archiveDirRef = archiveDir;

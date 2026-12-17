@@ -1099,6 +1099,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       restoreStagingDir: options.restoreStagingDir,
       scheduleStateDir: options.scheduleStateDir,
       requireExistingContentionRoots: true,
+      requireScheduleFence: true,
       destinationJournal: journalPorts.destinationJournal,
       inspectScheduleStatus: journalPorts.inspectScheduleStatus,
       signal: controller.signal,

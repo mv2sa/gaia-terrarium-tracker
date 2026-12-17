@@ -258,5 +258,119 @@ describe('Restore job routes retention staging fence', () => {
     expect(fs.readFileSync(rec2Path, 'utf8')).toBe(beforeRec2);
     expect(opRouter.restoreJobs.get(id2).status).toBe('previewed');
     expect(opRouter.restoreJobs.get(id2).appliedAt).toBeNull();
+
+    // Post-await ownership recheck on /:id/apply rejects concurrent legacy claim and closes fence!
+    const raceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-race-apply-'));
+    fs.chmodSync(raceDir, 0o700);
+    try {
+      const raceLockState = { activeJobId: null };
+      let raceFenceClosed = 0;
+      const raceJobs = new Map([[id2, {
+        id: id2, status: 'previewed', sha256: up2.body.sha256, previewedAt: Date.now(), mode: 'additive', filesWritten: []
+      }]]);
+      const racePaths = restoreJobPaths(raceDir, id2);
+      fs.copyFileSync(restoreJobPaths(opRouter.restoreStagingDir, id2).uploadPath, racePaths.uploadPath);
+      fs.copyFileSync(rec2Path, racePaths.recordPath);
+      fs.chmodSync(racePaths.uploadPath, 0o600);
+      fs.chmodSync(racePaths.recordPath, 0o600);
+      const raceMount = mountDirectRestoreJobRoutes(raceDir, {
+        restoreJobs: raceJobs,
+        restoreLockState: raceLockState,
+        restoreJobPaths,
+        hashFileAtPath: async () => up2.body.sha256,
+        classifyRestoreManifest: async () => ({ kind: 'legacy' }),
+        acquireRestoreFenceFn: async () => {
+          raceLockState.activeJobId = 'legacy-concurrent';
+          return { close() { raceFenceClosed++; } };
+        },
+        parseRestoreJobUpload: (_req, _res, cb) => cb()
+      });
+      try {
+        const res = createResponseMock();
+        await raceMount.fakeRouter.routes['POST /api/backup/restore/jobs/:id/apply'][0](
+          { params: { id: id2 }, body: { sha256: up2.body.sha256, mode: 'additive' } }, res
+        );
+        expect(res.statusCode).toBe(409);
+        expect(res.body.code).toBe('RESTORE_LOCKED');
+        expect(res.body.held_by).toBe('legacy-concurrent');
+        expect(raceFenceClosed).toBe(1);
+        expect(raceJobs.get(id2).status).toBe('previewed');
+      } finally {
+        clearInterval(raceMount.registered.restoreJobCleanupTimer);
+      }
+
+      // Legacy POST /api/backup/restore/apply rechecks activeJobId after awaiting shared fence and closes fence!
+      const express = require('express');
+      const supertest = require('supertest');
+      const { createBackupRouter } = require('../routes/backup');
+      const { createBackupService } = require('../lib/services/backup');
+      const { decodeBackupBase64, RestorePreviewError } = require('../lib/restore-preview');
+      const multer = require('multer');
+      const legacyNotes = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-race-notes-'));
+      const legacyExport = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-race-export-'));
+      const legacyRest = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-race-rest-'));
+      for (const d of [legacyNotes, legacyExport, legacyRest]) fs.chmodSync(d, 0o700);
+      try {
+        let legacyFenceClosed = 0;
+        let releaseFirst;
+        const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+        let markFirstEntered;
+        const firstEntered = new Promise(resolve => { markFirstEntered = resolve; });
+        let markFirstFinished;
+        const firstFinished = new Promise(resolve => { markFirstFinished = resolve; });
+        let acquireCount = 0;
+        const legacyRouter = createBackupRouter({
+          fs, path, crypto, notesDir: legacyNotes, restoreStagingDir: legacyRest,
+          env: { BACKUP_EXPORT_STAGING_DIR: legacyExport, BACKUP_RESTORE_STAGING_DIR: legacyRest },
+          logger: { info() {}, warn() {}, error() {} },
+          setImmediateFn: setImmediate, setIntervalFn: () => ({ unref() {} }), clearIntervalFn: clearInterval,
+          nowFn: Date.now, dateFactory: () => new Date(),
+          loadRegistry: () => ({ default_terrarium: 'primary', terrariums: [] }),
+          getRegistryTerrariums: r => r.terrariums || [], saveRegistry: () => {},
+          getTerrariumPathsStrict: () => ({}), decodeBackupBase64, RestorePreviewError,
+          parseRestoreArchiveUpload: createBackupService({ multer }).parseRestoreArchiveUpload,
+          backupExportService: { createBackupArchiveToFile: () => {} },
+          acquireRestoreFenceFn: async () => {
+            acquireCount++;
+            if (acquireCount === 1) {
+              markFirstEntered();
+              await firstGate;
+              return { close() { legacyFenceClosed++; markFirstFinished(); } };
+            }
+            return { close() { legacyFenceClosed++; } };
+          },
+          buildRestorePreview: async () => {
+            releaseFirst();
+            await firstFinished;
+            throw Object.assign(new Error('stop'), { name: 'ArchiveValidationError', code: 'TEST_STOP', status: 400 });
+          }
+        });
+        const legacyApp = express();
+        legacyApp.use(express.json({ limit: '5mb' }));
+        legacyApp.use(legacyRouter);
+        const { WIRE_FORMAT } = require('../lib/keeper-continuity-schema');
+        const { buildStoredZipSync } = require('./helpers/retention-valid-archive');
+        const legacyZip = buildStoredZipSync([{
+          name: 'backup-manifest.json',
+          content: JSON.stringify({ format: WIRE_FORMAT, version: 1, files: [], terrariums: [] })
+        }]);
+        const p1 = supertest(legacyApp).post('/api/backup/restore/apply')
+          .send({ archiveBase64: legacyZip.toString('base64'), mode: 'additive' })
+          .then(res => res);
+        await firstEntered;
+        const p2 = supertest(legacyApp).post('/api/backup/restore/apply')
+          .send({ archiveBase64: legacyZip.toString('base64'), mode: 'additive' })
+          .then(res => res);
+        const [r1, r2] = await Promise.all([p1, p2]);
+        expect([r1.status, r2.status].sort()).toEqual([400, 409]);
+        const conflictRes = r1.status === 409 ? r1 : r2;
+        expect(conflictRes.body.code).toBe('RESTORE_LOCKED');
+        expect(legacyFenceClosed).toBe(2);
+      } finally {
+        for (const d of [legacyNotes, legacyExport, legacyRest]) fs.rmSync(d, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(raceDir, { recursive: true, force: true });
+    }
   });
 });

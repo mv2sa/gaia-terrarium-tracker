@@ -433,5 +433,112 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     expect(() => validateScheduleStateMount({
       cwd: root, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedSrc}`, composeConfig: composeCfg
     })).toThrow(/0700/);
+
+    // Finding 10: deploy-readiness allows RESTRICT_BACKUP_SCHEDULE_STATE_PERMISSIONS without throwing!
+    const YAML = require('yaml');
+    const { checkDeployReadiness } = require('../scripts/delivery/deploy-readiness');
+    const drInst = mkPrivateDir('dr-sched-inst');
+    const drData = mkPrivateDir('dr-sched-inst/data');
+    const drState = mkPrivateDir('dr-sched-state');
+    const drSched = mkPrivateDir('dr-sched-inst/data/backup-scheduler-state');
+    fs.chmodSync(drSched, 0o755);
+    fs.writeFileSync(path.join(drInst, '.env'), 'TZ=UTC\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(drInst, 'docker-compose.yml'), YAML.stringify({
+      services: {
+        app: {
+          environment: { BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [{ type: 'bind', source: drSched, target: '/data/backup-scheduler-state' }]
+        }
+      }
+    }), { mode: 0o600 });
+    void drData;
+    const drRes = checkDeployReadiness({
+      installation: drInst, stateDir: drState,
+      envFile: path.join(drInst, '.env'), composeFiles: ['docker-compose.yml']
+    });
+    expect(drRes.blockers).toContainEqual(expect.objectContaining({
+      code: 'BACKUP_SCHEDULE_STATE_INVALID_PERMISSIONS',
+      action: 'RESTRICT_BACKUP_SCHEDULE_STATE_PERMISSIONS'
+    }));
+
+    // Finding 8: buildCameraPruneArgs attaches --pin= and --active-anchor= for dash-prefixed IDs!
+    const { buildCameraPruneArgs } = require('../lib/backup-schedule-runner');
+    const dashArgs = buildCameraPruneArgs({
+      schedule: {
+        pythonBin: '/usr/bin/python3', scriptMode: 'module', camera: { dest: '/tmp/cam' },
+        prune: { pins: ['-dash-pin'], activeAnchors: ['-dash-anchor'] }
+      },
+      repoRoot: path.resolve(__dirname, '..')
+    });
+    expect(dashArgs).toContain('--pin=-dash-pin');
+    expect(dashArgs).toContain('--active-anchor=-dash-anchor');
+  });
+
+  test('rechecks syncPreUnlinkGuard after awaited quarantine rename and scrubs clean selected destinations before recovery', async () => {
+    const { unlinkPinnedArchivePointAsync } = require('../lib/backup-retention-apply');
+    const { renameAt2NoReplaceAsync } = require('../lib/backup-retention-fences');
+    const { inspectActiveRestoreAnchorsReadOnlyAsync } = require('../lib/backup-retention-inventory');
+
+    // Finding 2: eligibility failure arriving during awaited rename rolls back atomically without unlinking!
+    const dirGuard = mkPrivateDir('sync-guard-async');
+    const ptG = writeValidArchive(dirGuard, ID_OLD, 'g-old', '2026-01-01T00:00:00.000Z');
+    const sessG = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dirGuard }, openDestination: openDirHandle(dirGuard) });
+    try {
+      let abortedDuringRename = false;
+      await expect(unlinkPinnedArchivePointAsync({
+        fs, session: sessG, rootDev: sessG.dev, point: ptG, uid: process.getuid(),
+        renameNoReplaceAsyncFn: async opts => {
+          const out = await renameAt2NoReplaceAsync(opts);
+          abortedDuringRename = true;
+          return out;
+        },
+        syncPreUnlinkGuard: () => {
+          if (abortedDuringRename) throw Object.assign(new Error('stale'), { code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
+        }
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
+      expect(fs.existsSync(ptG.recPath)).toBe(true);
+      expect(fs.existsSync(ptG.zipPath)).toBe(true);
+    } finally { sessG.close(); }
+
+    // Finding 3: clean selected destination with corrupt survivor blocks recovery of another quarantined destination!
+    const dirQ = mkPrivateDir('clean-dest-check-q');
+    const dirCleanCorrupt = mkPrivateDir('clean-dest-check-c');
+    const rest = mkPrivateDir('clean-dest-check-rest');
+    const sched = mkPrivateDir('clean-dest-check-sched');
+    const aud = mkPrivateDir('clean-dest-check-aud');
+    const ptQ = writeValidArchive(dirQ, ID_OLD, 'q-old', '2026-01-01T00:00:00.000Z', 'dest-a');
+    writeValidArchive(dirQ, ID_SURV, 'q-surv', '2026-01-10T00:00:00.000Z', 'dest-a');
+    const cleanSurv = writeValidArchive(dirCleanCorrupt, ID_SURV, 'c-surv', '2026-01-10T00:00:00.000Z', 'dest-b');
+    const cleanOrig = fs.readFileSync(cleanSurv.zipPath);
+    const sameSizeCorrupt = Buffer.from(cleanOrig);
+    sameSizeCorrupt[sameSizeCorrupt.length - 1] ^= 0xff;
+    fs.writeFileSync(cleanSurv.zipPath, sameSizeCorrupt, { mode: 0o600 });
+    const sQ = openApplyDestinationRoot({ destination: { id: 'dest-a', root: dirQ }, openDestination: openDirHandle(dirQ) });
+    try {
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: sQ, rootDev: sQ.dev, point: ptQ, uid: process.getuid(),
+        renameNoReplaceFn: opts => { renameAt2NoReplaceSync(opts); throw Object.assign(new Error('timeout'), { code: 'EIO' }); }
+      })).toThrow();
+    } finally { sQ.close(); }
+    await expect(recoverArchiveQuarantine({
+      destinations: [{ id: 'dest-a', root: dirQ }, { id: 'dest-b', root: dirCleanCorrupt }],
+      openDestination: d => openDirHandle(d.root)(), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched,
+      auditStore: createBackupRetentionAuditStore({ auditDir: aud })
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+    expect(fs.existsSync(ptQ.zipPath)).toBe(true);
+
+    // Finding 7: async inventory flock probe honors AbortSignal cleanly without blocking the event loop!
+    const lockScratch = mkPrivateDir('async-flock-probe-scratch');
+    fs.writeFileSync(path.join(lockScratch, '.c14-restore.lock'), '', { mode: 0o600 });
+    const okRes = await inspectActiveRestoreAnchorsReadOnlyAsync({
+      restoreStagingDir: null, cameraScratchDirs: [lockScratch]
+    });
+    expect(okRes.cameraFailClosedReason).toBeNull();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(inspectActiveRestoreAnchorsReadOnlyAsync({
+      restoreStagingDir: null, cameraScratchDirs: [lockScratch], signal: ac.signal
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ABORTED' });
   });
 });

@@ -571,6 +571,19 @@ describe('createBackupRetentionAuditStore', () => {
     await baseStore.recordIntent(sampleRecord(nextId, { status: 'in_progress' }));
     expect(fs.existsSync(liveReserve)).toBe(false);
     expect(fs.existsSync(path.join(dir, `.retention-apply-${liveOrphanId}.lock`))).toBe(false);
+
+    // acquireRunLockAsync serializes with orphan sweeping under the audit root lock and verifies the named inode!
+    const serId = '55555555-5555-4555-8555-555555555555';
+    const [serLock, sweepWhileLocking] = await Promise.all([
+      baseStore.acquireRunLockAsync(serId),
+      baseStore.reconcileInterrupted()
+    ]);
+    try {
+      expect(fs.existsSync(path.join(dir, `.retention-apply-${serId}.lock`))).toBe(true);
+      expect(sweepWhileLocking.orphans_cleaned).toBe(0);
+    } finally {
+      serLock.close({ unlink: true });
+    }
   });
 
   test('enforces incremental spec cap, physical reserve block allocation, and archive heavy validation rules', async () => {

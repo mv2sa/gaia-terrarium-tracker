@@ -445,6 +445,29 @@ class PruneHardeningTests(unittest.TestCase):
         finally:
             os.close(qfd)
 
+    def test_external_hardlinks_excluded_from_reclaimable_bytes_and_dash_pins_accepted(self):
+        self.write_frame(self.frames[0], b"E" * 4096)
+        p1 = self.backup()
+        (self.source / self.frames[0]).unlink()
+        self.write_frame(self.frames[1], b"F" * 1024)
+        self.backup("--allow-removals")
+
+        # Create an external hardlink outside all points pointing to p1's unique 4096-byte frame!
+        ext_link = self.root / "external-hardlink.jpg"
+        p1_frame = self.dest / f"point-{p1}" / "frames" / self.frames[0]
+        os.link(p1_frame, ext_link)
+        self.assertEqual(os.stat(p1_frame).st_nlink, 2)
+
+        dry, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1", "--pin=-dash-pin", "--active-anchor=-dash-anc")
+        self.assertTrue(dry["ok"])
+        cand = next(c for c in dry["candidates"] if c["run_id"] == p1)
+        # p1's 4096-byte frame has st_nlink == 2 (external link), so it MUST NOT count as reclaimable bytes!
+        self.assertLess(dry["reclaimable_bytes_estimate"], 4096)
+        self.assertLess(cand["exclusive_bytes"], 4096)
+        ext_link.unlink()
+        dry_unlinked, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
+        self.assertGreaterEqual(dry_unlinked["reclaimable_bytes_estimate"], 4096)
+
 
 if __name__ == "__main__":
     unittest.main()

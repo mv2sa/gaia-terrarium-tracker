@@ -747,6 +747,58 @@ describe('router and authorization', () => {
       expect(fs.lstatSync(compSched).mode & 0o7777).toBe(0o700);
       expect(fs.existsSync(path.join(compArch, `backup-delivery-${id1}.zip`))).toBe(false);
       expect(fs.existsSync(path.join(compArch, `backup-delivery-${id2}.zip`))).toBe(true);
+
+      // Invalid BACKUP_SCHEDULE_STATE_DIR with C10 disabled fails closed on apply instead of skipping the fence!
+      const badSchedEnv = { ...compEnv, BACKUP_SCHEDULE_STATE_DIR: 'relative/invalid-sched-dir' };
+      const badRouter = buildBackupRetentionComposition({
+        deps: {
+          core: { fs, path, crypto, spawn: require('node:child_process').spawn },
+          paths: { NOTES_DIR: compNotes },
+          rootDir: path.resolve(__dirname, '..'),
+          restoreStagingDir: compRestore,
+          constants: { EVERGREEN_CUTOVER: { baseline_migration: true }, INSTALLATION_TIMEZONE: 'Etc/UTC' },
+          auth: {
+            localAuthEnabled: () => true,
+            getLocalAuthService: () => ({
+              humanAuthAvailable: () => true,
+              sessionFromRequest: () => ({
+                user: { id: ACTOR.userId, role: 'owner', status: 'active' },
+                session: { id: ACTOR.sessionId }
+              }),
+              getAuthorityRevision: () => ACTOR.authorityRevision,
+              isLiveActiveOwnerSession: () => true
+            })
+          },
+          routeRuntime: {}
+        },
+        destinationRuntime: {
+          destinationConfig: {
+            snapshot: () => ({
+              enabled: true, state: 'available', revision: 'e'.repeat(64),
+              destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: compArch }]
+            }),
+            openDestination: () => {
+              const fd = fs.openSync(compArch, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+              return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+            }
+          },
+          destinationJournal: null,
+          excludedRoots: []
+        },
+        backupScheduler: disabledScheduler,
+        getCameraDestRoot: () => null,
+        getCameraConfigState: () => 'disabled',
+        getCameraTargetConfig: () => null,
+        env: badSchedEnv,
+        installationTimezone: 'Etc/UTC'
+      });
+      const badApp = express();
+      badApp.use(express.json());
+      badApp.use(badRouter);
+      const badApply = await request(badApp).post('/api/backup/retention/apply')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: 'a'.repeat(64) });
+      expect(badApply.status).toBe(409);
+      expect(badApply.body.code).toBe('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
