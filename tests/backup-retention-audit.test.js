@@ -427,4 +427,193 @@ describe('createBackupRetentionAuditStore', () => {
     expect(retainedIds).toContain('still-active');
     expect(retainedIds).toHaveLength(MAX_AUDIT_RECORDS);
   });
+
+  test('covers Astra Pass 2 regressions: inherited run-lock FD, pending_point reconciliation, full MAX_AUDIT_BYTES reserve, incremental spec cap, camera prefix & reference baseline parity, and worker/audit edge paths', async () => {
+    const { spawn } = require('node:child_process');
+    const {
+      verifySurvivingArchiveRestoreEquivalentAsync,
+      runBoundedVerificationChild
+    } = require('../lib/backup-retention-archive-verify');
+    const {
+      runArchiveHeavyValidation,
+      runCliFromStreams
+    } = require('../lib/backup-retention-verify-worker');
+    const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+    const { WIRE_FORMAT } = require('../lib/keeper-continuity-schema');
+    const { migrateLegacyOccupancy } = require('../lib/occupancy-authority');
+
+    // 1. Full MAX_AUDIT_BYTES reserve + inherited runLock.fd survives parent close while child holds lock!
+    const inhDir = path.join(root, 'inherited-lock-audit');
+    const inhStore = createBackupRetentionAuditStore({ auditDir: inhDir });
+    const appId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const appId2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const runLock = inhStore.acquireRunLock(appId);
+    const holder = spawn(process.execPath, ['-e', 'process.stdout.write("ready\\n"); process.stdin.resume();'], {
+      stdio: ['pipe', 'pipe', 'ignore', runLock.fd],
+      shell: false
+    });
+    await new Promise(resolve => holder.stdout.once('data', resolve));
+    await inhStore.recordIntent(sampleRecord(appId, {
+      status: 'in_progress',
+      scopes: [{
+        category: 'application_archives', scope_id: 'archive:dest-a', destination_id: 'dest-a', status: 'pending',
+        pending_point: { point_id: appId2, category: 'application_archives', source_kind: 'delivery', sha256: 'a'.repeat(64) },
+        planned_candidates: [{ point_id: appId2, category: 'application_archives', source_kind: 'delivery', sha256: 'a'.repeat(64) }],
+        deleted_points: [], preserved_points: [], failed_points: []
+      }]
+    }));
+    // Reserve file allocates full bounded MAX_AUDIT_BYTES replacement capacity!
+    const reservePath = path.join(inhDir, `.retention-audit-${appId}.reserve`);
+    expect(fs.statSync(reservePath).size).toBe(MAX_AUDIT_BYTES);
+    // Parent closes its own lock FD without unlinking (simulating parent SIGKILL): child STILL holds flock!
+    runLock.close({ unlink: false });
+    await expect(inhStore.reconcileInterrupted({ applyId: appId }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_LOCK_HELD', status: 409 });
+    // Once child exits, kernel releases flock and reconcileInterrupted resolves pending_point as mutation_uncertain partial_failure!
+    const childDone = new Promise(resolve => holder.once('close', resolve));
+    holder.stdin.end();
+    await childDone;
+    const recRes = await inhStore.reconcileInterrupted({ applyId: appId, actorId: 'owner-1', interfaceKind: 'http' });
+    expect(recRes.reconciled).toHaveLength(1);
+    expect(recRes.reconciled[0]).toMatchObject({
+      apply_id: appId, status: 'partial_failure', error_code: 'BACKUP_RETENTION_APPLY_INTERRUPTED'
+    });
+    expect(recRes.reconciled[0].totals.failed_points).toBe(1);
+    expect(recRes.reconciled[0].scopes[0].pending_point).toBeNull();
+    expect(recRes.reconciled[0].scopes[0].failed_points[0]).toMatchObject({
+      point_id: appId2, error_code: 'BACKUP_RETENTION_APPLY_INTERRUPTED', mutation_uncertain: true
+    });
+    expect(fs.existsSync(reservePath)).toBe(false);
+
+    // 2. Audit store edge validation: bad applyId, assertOutcomeCapacity, bad lock mode!
+    expect(() => inhStore.acquireRunLock('not-a-uuid')).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' }));
+    expect(() => inhStore.reconcileInterrupted({ applyId: 'not-a-uuid' }))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 }));
+    await expect(inhStore.assertOutcomeCapacity(sampleRecord(appId2))).resolves.toBe(true);
+    const badLockDir = path.join(root, 'bad-lock-audit');
+    fs.mkdirSync(badLockDir, { mode: 0o700 });
+    const badLockPath = path.join(badLockDir, `.retention-apply-${appId2}.lock`);
+    fs.writeFileSync(badLockPath, '', { mode: 0o644 });
+    expect(() => createBackupRetentionAuditStore({ auditDir: badLockDir }).acquireRunLock(appId2))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' }));
+    const badStore = createBackupRetentionAuditStore({ auditDir: badLockDir });
+    await badStore.recordIntent(sampleRecord(appId2, {
+      status: 'in_progress', totals: { scopes_applied: 0, deleted_points: 0 }, scopes: []
+    }));
+    await expect(badStore.reconcileInterrupted({ applyId: appId2 }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    fs.chmodSync(badLockPath, 0o600);
+    await expect(badStore.reconcileInterrupted({ applyId: appId2 })).resolves.toMatchObject({ remaining_in_progress: 0 });
+    expect(badStore.readRecords()[0].status).toBe('failed');
+
+    // 3. Incremental maxSpecBytes guard in parent scanArchiveEntries & runBoundedVerificationChild!
+    const archDir = path.join(root, 'spec-cap-arch');
+    fs.mkdirSync(archDir, { mode: 0o700 });
+    const zipPath = path.join(archDir, `backup-delivery-${appId}.zip`);
+    fs.writeFileSync(zipPath, buildValidSelectiveArchiveSync({ payloadText: 'spec-cap' }), { mode: 0o600 });
+    let childSpawned = false;
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: zipPath, maxSpecBytes: 128,
+      runChildFn: async () => { childSpawned = true; return { verified: true }; }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+    expect(childSpawned).toBe(false);
+    await expect(runBoundedVerificationChild({
+      archiveFd: 0, spec: { huge: 'x'.repeat(200) }, maxSpecBytes: 64,
+      spawnImpl: () => { childSpawned = true; throw new Error('should not spawn'); }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+    expect(childSpawned).toBe(false);
+
+    // 4. Archived registry cameraConfigurationValidation (CAMERA_PREFIX_REQUIRED) & reference terrarium baseline parity!
+    const crypto = require('node:crypto');
+    const sha = buf => crypto.createHash('sha256').update(buf).digest('hex');
+    const validBaseBuf = Buffer.from(JSON.stringify(migrateLegacyOccupancy({
+      baseline: { terrarium_id: 'alpha', bioactive: true, residents: [{ id: 'res-1', name: 'Gecko', active: true }] },
+      installationTimezone: 'Etc/UTC',
+      migrationInstant: '2026-01-01T00:00:00.000Z'
+    })));
+    const buildCustomZip = ({ terrariums, includeBaselines = true }) => {
+      const files = [];
+      const entries = [];
+      const regBuf = Buffer.from(JSON.stringify({ default_terrarium: terrariums[0].id, terrariums }));
+      entries.push({ name: 'notes/terrariums.json', content: regBuf });
+      files.push({
+        path: 'notes/terrariums.json', category: 'core', terrarium_id: null,
+        size: regBuf.length, sha256: sha(regBuf), transform: 'registry-subset-v2', derived_from: 'registry'
+      });
+      if (includeBaselines) {
+        for (const t of terrariums) {
+          const p = `notes/${t.id}/enclosure_baseline.json`;
+          entries.push({ name: p, content: validBaseBuf });
+          files.push({
+            path: p, category: 'core', terrarium_id: t.id,
+            size: validBaseBuf.length, sha256: sha(validBaseBuf), transform: 'verbatim'
+          });
+        }
+      }
+      files.sort((a, b) => a.path.localeCompare(b.path));
+      const ids = terrariums.map(t => t.id).sort();
+      const manifest = {
+        format: WIRE_FORMAT, version: 2, archive_scope: 'selective',
+        generated_at: '2026-01-01T00:00:00.000Z',
+        selection: { terrariums: ids, categories: ['core'] },
+        default_terrarium: terrariums[0].id,
+        terrariums: terrariums.map(t => ({ id: t.id, name: t.name, role: t.role, has_camera: t.has_camera, has_sensors: t.has_sensors })),
+        categories: [
+          { id: 'core', status: 'included' },
+          { id: 'observations', status: 'excluded', reason: 'not-selected' },
+          { id: 'reports', status: 'excluded', reason: 'not-selected' },
+          { id: 'uploads', status: 'excluded', reason: 'not-selected' },
+          { id: 'sensor_cache', status: 'excluded', reason: 'not-selected' },
+          { id: 'sensor_authority', status: 'unavailable', reason: 'not-enabled' }
+        ],
+        exclusions: ['auth-protected-paths'], excluded_roots: [], exclusions_summary: [], omissions: [],
+        files, sensor_authority: null
+      };
+      const mBuf = Buffer.from(JSON.stringify(manifest));
+      entries.unshift({ name: 'backup-manifest.json', content: mBuf });
+      const outPath = path.join(archDir, `custom-${crypto.randomUUID()}.zip`);
+      fs.writeFileSync(outPath, buildStoredZipSync(entries), { mode: 0o600 });
+      const entryNames = entries.map(e => e.name);
+      const entryDigests = Object.fromEntries(entries.map(e => [e.name, { size: e.content.length, sha256: sha(e.content) }]));
+      return { outPath, entryNames, entryDigests };
+    };
+    const limits = { maxEntries: 1000, maxEntryBytes: 10 * 1024 * 1024, maxTotalBytes: 50 * 1024 * 1024 };
+    // 4a. Two camera-enabled terrariums without distinct camera_prefix -> CAMERA_PREFIX_REQUIRED!
+    const ambigCam = buildCustomZip({
+      terrariums: [
+        { id: 'alpha', name: 'Alpha', role: 'animal', has_camera: true, has_sensors: false },
+        { id: 'beta', name: 'Beta', role: 'animal', has_camera: true, has_sensors: false }
+      ],
+      includeBaselines: true
+    });
+    await expect(runArchiveHeavyValidation({
+      archiveSource: ambigCam.outPath, entryNames: ambigCam.entryNames, entryDigests: ambigCam.entryDigests,
+      limits, authorityEnabled: true
+    })).rejects.toMatchObject({ code: 'CAMERA_PREFIX_REQUIRED' });
+
+    // 4b. Reference terrarium missing enclosure_baseline.json -> BASELINE_MISSING when authorityEnabled=true, OK when false!
+    const refNoBase = buildCustomZip({
+      terrariums: [{ id: 'room-ref', name: 'Room Ref', role: 'reference', has_camera: false, has_sensors: true }],
+      includeBaselines: false
+    });
+    await expect(runArchiveHeavyValidation({
+      archiveSource: refNoBase.outPath, entryNames: refNoBase.entryNames, entryDigests: refNoBase.entryDigests,
+      limits, authorityEnabled: true
+    })).rejects.toMatchObject({ code: 'BASELINE_MISSING' });
+    await expect(runArchiveHeavyValidation({
+      archiveSource: refNoBase.outPath, entryNames: refNoBase.entryNames, entryDigests: refNoBase.entryDigests,
+      limits, authorityEnabled: false
+    })).resolves.toMatchObject({ verified: true });
+
+    // 4c. runCliFromStreams invalid spec branch
+    const { Readable } = require('node:stream');
+    let cliOut = '';
+    const badSpecRc = await runCliFromStreams({
+      stdin: Readable.from([Buffer.from('null')]),
+      stdout: { write: s => { cliOut += s; } },
+      archiveSource: refNoBase.outPath
+    });
+    expect(badSpecRc).toBe(1);
+    expect(JSON.parse(cliOut)).toEqual({ ok: false, code: 'VERIFY_FAILED' });
+  }, 30000);
 });

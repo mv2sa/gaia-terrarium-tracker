@@ -23,7 +23,7 @@ const { createBackupDestinationConfig } = require('../lib/backup-destination-con
 const { TABLES, DESCRIPTORS, COMPANION_PATH, CLASSES } = require('../lib/sensor-authority-dla/archive-contract');
 const { hashTable, hashOverallRoot, sha256: dlaSha256 } = require('../lib/sensor-authority-dla/evidence');
 const { canonicalCompanionArchiveV2, canonicalBytes } = require('../lib/sensor-logical-series-v2-canonical');
-const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+const { buildStoredZipSync, buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -185,7 +185,8 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
         return realStore.recordIntent(rec);
       },
       recordProgress: async (id, rec) => {
-        progressSnapshots.push({ kind: 'progress', status: rec.status, deleted: rec.totals.deleted_points });
+        const pending = rec.scopes.map(s => s.pending_point?.point_id || null).find(Boolean) || null;
+        progressSnapshots.push({ kind: 'progress', status: rec.status, deleted: rec.totals.deleted_points, pending });
         return realStore.recordProgress(id, rec);
       },
       recordOutcome: async (id, rec) => realStore.recordOutcome(id, rec)
@@ -226,9 +227,10 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     // destA's ID1 deleted; destB's VERY FIRST candidate ID3 was preserved because pin drift was rechecked!
     expect(fs.existsSync(path.join(destA, `backup-delivery-${ID1}.zip`))).toBe(false);
     expect(fs.existsSync(path.join(destB, `backup-delivery-${ID3}.zip`))).toBe(true);
-    // Durable intent persisted exact candidate plans BEFORE first deletion + per-point progress after ID1!
+    // Durable intent persisted exact candidate plans BEFORE first deletion, pre-mutation pending checkpoint, and post-delete progress!
     expect(progressSnapshots[0]).toEqual({ kind: 'intent', status: 'in_progress', planned: [1, 1] });
-    expect(progressSnapshots[1]).toEqual({ kind: 'progress', status: 'in_progress', deleted: 1 });
+    expect(progressSnapshots[1]).toEqual({ kind: 'progress', status: 'in_progress', deleted: 0, pending: ID1 });
+    expect(progressSnapshots[2]).toEqual({ kind: 'progress', status: 'in_progress', deleted: 1, pending: null });
     // Sensitive destination labels stripped from both response and audit ledger!
     expect(JSON.stringify(res.body)).not.toContain('/mnt/private-secret');
     expect(fs.readFileSync(path.join(auditDir, AUDIT_FILE), 'utf8')).not.toContain('/mnt/private-secret');
@@ -354,6 +356,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
 
     // 2. When getCameraTargetConfig IS present, sole camera survivor is scrubbed AND surviving_verified === 1 is recorded in result & audit!
     {
+      const camWitness = writeCameraMountWitnessSync(camDir, path.join(mkDir('sole-wit'), 'w.json'));
       const service = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
         destinationConfig: {
@@ -367,7 +370,8 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
         getCameraConfigState: () => 'idle',
         getCameraTargetConfig: () => ({
           dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module',
-          zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC'
+          zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC',
+          mountWitnessFile: camWitness
         }),
         restoreStagingDir: restDir, cameraScratchDirs: [scratchDir], auditDir, repoRoot: REPO_ROOT
       });
@@ -394,23 +398,27 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
       let progressCount = 0;
       const realStore = createBackupRetentionAuditStore({ auditDir: audit2 });
       const spyStore = {
-        recordIntent: rec => realStore.recordIntent(rec),
+        auditDir: realStore.auditDir,
+        acquireRunLock: id => realStore.acquireRunLock(id),
+        recordIntent: (rec, opts) => realStore.recordIntent(rec, opts),
         recordProgress: async (id, rec) => {
           progressCount++;
           const out = await realStore.recordProgress(id, rec);
           // Revoke Owner immediately after camera point p1 is deleted (before p2 authorization handshake)!
-          if (progressCount === 1) ownerLive = false;
+          if (rec.totals.deleted_points === 1) ownerLive = false;
           return out;
         },
         recordOutcome: (id, rec) => realStore.recordOutcome(id, rec)
       };
+      const camWitness2 = writeCameraMountWitnessSync(camDir2, path.join(mkDir('multi-wit'), 'w.json'));
       const service = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => ownerLive, now: () => NOW,
         getCameraDestRoot: () => camDir2,
         getCameraConfigState: () => 'idle',
         getCameraTargetConfig: () => ({
           dest: camDir2, pythonBin: '/usr/bin/python3', scriptMode: 'module',
-          zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC'
+          zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC',
+          mountWitnessFile: camWitness2
         }),
         cameraScratchDirs: [scratch2], auditStore: spyStore, repoRoot: REPO_ROOT
       });
@@ -663,15 +671,27 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     const scope = { protected_points: [], candidates: [cand] };
     const planSha = computeCameraPrunePlanSha256(scope);
 
-    // 1. Missing targetConfig fails closed
+    // 1. Missing targetConfig or missing mountWitnessFile fails closed!
     await expect(openCameraPruneSession({ targetConfig: null, cameraScope: scope }))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+    await expect(openCameraPruneSession({
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: null },
+      cameraScope: scope, repoRoot: REPO_ROOT
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
 
+    const mockWit = writeCameraMountWitnessSync(camDir, path.join(mkDir('mock-wit'), 'w.json'));
+    const mockAudDir = mkDir('mock-cam-aud');
+    const mockCoord = { applyId: '11111111-1111-4111-8111-111111111111', auditDir: mockAudDir, runLockFd: 3 };
+    // Missing coordinator binding fails closed with 503 AUDIT_UNAVAILABLE!
+    await expect(openCameraPruneSession({
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
+      cameraScope: scope, repoRoot: REPO_ROOT
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
     // 2. Malformed event line before preflight_ready triggers stopFn and fails closed
     let stopped = false;
     await expect(openCameraPruneSession({
-      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-      cameraScope: scope, repoRoot: REPO_ROOT,
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
+      cameraScope: scope, ...mockCoord, repoRoot: REPO_ROOT,
       invokeCameraFn: ({ onSpawn, onStdoutLine }) => new Promise((_resolve, reject) => {
         onSpawn({
           child: { stdin: { destroyed: false, on() {}, write() {}, end() {} } },
@@ -684,8 +704,8 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
 
     // 3. authorizeRetire handles structured partial final result AND incomplete SIGKILL reconciliation!
     const makeMockSession = ({ onRetire }) => openCameraPruneSession({
-      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-      cameraScope: scope, repoRoot: REPO_ROOT,
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
+      cameraScope: scope, ...mockCoord, repoRoot: REPO_ROOT,
       invokeCameraFn: ({ onSpawn, onStdoutLine }) => new Promise((resolve, reject) => {
         const fakeStdin = {
           destroyed: false,
@@ -738,8 +758,8 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
 
     // 3c. Broken stdin write fails closed
     const sessBrokenPipe = await openCameraPruneSession({
-      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-      cameraScope: scope, repoRoot: REPO_ROOT,
+      targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: mockWit },
+      cameraScope: scope, ...mockCoord, repoRoot: REPO_ROOT,
       invokeCameraFn: ({ onSpawn, onStdoutLine }) => new Promise((_resolve, reject) => {
         onSpawn({
           child: { stdin: { destroyed: true, on() {}, write() { throw new Error('epipe'); }, end() {} } },
@@ -764,20 +784,22 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     })}\n`;
     expect(parsePartialCameraResult(streamOut, planSha)).toMatchObject({ mutated: true, reclaimed_bytes: 10 });
 
-    // 4. Fence fail-closed edge cases (#5: NO implicit fs bypass; empty/missing/non-dir all fail closed!)
+    // 4. Fence fail-closed edge cases (#5 + #12: NO implicit fs bypass; operational error -> 503 RESTORE_FENCE_UNAVAILABLE, lock held -> 409 RESTORE_LOCKED!)
     expect(() => acquireDestinationSharedFence({ fd: -1 }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));
     expect(() => acquireDestinationSharedFence({ fd: 99, spawnSync: () => ({ status: 75 }) }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));
     expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: '' }))
-      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
+      .toThrow(expect.objectContaining({ code: 'RESTORE_FENCE_UNAVAILABLE', status: 503 }));
     expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: path.join(root, 'absent-restore') }))
-      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
+      .toThrow(expect.objectContaining({ code: 'RESTORE_FENCE_UNAVAILABLE', status: 503 }));
     const regularFile = path.join(root, 'not-a-dir');
     fs.writeFileSync(regularFile, 'x', { mode: 0o600 });
     expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: regularFile }))
-      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
+      .toThrow(expect.objectContaining({ code: 'RESTORE_FENCE_UNAVAILABLE', status: 503 }));
     const realRestDir = mkDir('fence-rest-ok');
+    expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: realRestDir, spawnSync: () => ({ status: 75 }) }))
+      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
     const okFence = acquireRestoreStagingSharedFence({ restoreStagingDir: realRestDir });
     okFence.close();
     okFence.close();
@@ -792,8 +814,15 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     writeArchive(archDir, ID3, 'p3', '2026-01-10T00:00:00.000Z');
     const realAudit = createBackupRetentionAuditStore({ auditDir });
     const failingProgressAudit = {
-      recordIntent: rec => realAudit.recordIntent(rec),
-      recordProgress: async () => { throw Object.assign(new Error('enospc'), { code: 'BACKUP_RETENTION_DISK_FULL', status: 507 }); },
+      auditDir: realAudit.auditDir,
+      acquireRunLock: id => realAudit.acquireRunLock(id),
+      recordIntent: (rec, opts) => realAudit.recordIntent(rec, opts),
+      recordProgress: async (id, rec) => {
+        if (rec.totals.deleted_points >= 1) {
+          throw Object.assign(new Error('enospc'), { code: 'BACKUP_RETENTION_DISK_FULL', status: 507 });
+        }
+        return realAudit.recordProgress(id, rec);
+      },
       recordOutcome: (id, rec) => realAudit.recordOutcome(id, rec)
     };
     const svcProg = createBackupRetentionService({
@@ -818,10 +847,15 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     // 6. Owner revoked DURING failing audit write returns 403 minimal audit_reference (NEVER partial_apply!) (#7)
     let ownerLiveOnAuditFail = true;
     const revokingAudit = {
-      recordIntent: rec => realAudit.recordIntent(rec),
-      recordProgress: async () => {
-        ownerLiveOnAuditFail = false;
-        throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      auditDir: realAudit.auditDir,
+      acquireRunLock: id => realAudit.acquireRunLock(id),
+      recordIntent: (rec, opts) => realAudit.recordIntent(rec, opts),
+      recordProgress: async (id, rec) => {
+        if (rec.totals.deleted_points >= 1) {
+          ownerLiveOnAuditFail = false;
+          throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+        }
+        return realAudit.recordProgress(id, rec);
       },
       recordOutcome: async () => { throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 }); }
     };
@@ -860,6 +894,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     writeArchive(archDead, ID1, 'd1', '2026-01-01T00:00:00.000Z');
     writeArchive(archDead, ID2, 'd2', '2026-01-10T00:00:00.000Z');
     const [cp1, cp2, cp3] = createRealCameraPoints(camDeadSrc, camDead, 3);
+    const deadWit = writeCameraMountWitnessSync(camDead, path.join(mkDir('dead-cam-wit'), 'w.json'));
     let sessionAlive = true;
     const svcCumul = createBackupRetentionService({
       getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
@@ -872,7 +907,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
       },
       getCameraDestRoot: () => camDead,
       getCameraConfigState: () => 'idle',
-      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' }),
+      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: deadWit }),
       restoreStagingDir: restDead, cameraScratchDirs: [scratchDead], auditDir: auditDead, repoRoot: REPO_ROOT,
       openCameraSessionFn: async () => ({
         survivingPointsVerified: 1,
@@ -922,7 +957,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
       },
       getCameraDestRoot: () => camDead,
       getCameraConfigState: () => 'idle',
-      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' }),
+      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: deadWit }),
       restoreStagingDir: restDead, cameraScratchDirs: [scratchDead], auditDir: auditDead, repoRoot: REPO_ROOT,
       openCameraSessionFn: async () => ({
         survivingPointsVerified: 1,

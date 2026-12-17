@@ -152,6 +152,8 @@ describe('terrarium-scoped window.fetch contract', () => {
 
     await window.fetch('/api/backup/retention/apply', { method: 'POST' });
     expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/retention/apply', { method: 'POST' });
+    await window.fetch('/api/backup/retention/reconcile', { method: 'POST' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/retention/reconcile', { method: 'POST' });
   });
 
   it('does not scope install-wide /api/version when an active terrarium is set', async () => {

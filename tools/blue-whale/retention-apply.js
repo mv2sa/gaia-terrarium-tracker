@@ -80,6 +80,8 @@ function parseApplyCliArgs(args) {
   const result = {
     apply: false,
     dryRun: false,
+    reconcileInterrupted: false,
+    reconcileApplyId: null,
     noExportStaging: false,
     noScheduleState: false,
     confirmPreviewDigest: null,
@@ -99,7 +101,7 @@ function parseApplyCliArgs(args) {
     policy: {},
     now: undefined
   };
-  const presenceFlags = new Set(['--apply', '--dry-run', '--no-export-staging', '--no-schedule-state']);
+  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted', '--no-export-staging', '--no-schedule-state']);
   const repeated = {
     '--destination-id': 'destinationIds',
     '--camera-scratch-dir': 'cameraScratchDirs',
@@ -114,6 +116,7 @@ function parseApplyCliArgs(args) {
     '--schedule-state-dir': 'scheduleStateDir',
     '--mount-witness-file': 'mountWitnessFile',
     '--audit-dir': 'auditDir',
+    '--apply-id': 'reconcileApplyId',
     '--confirm-preview-digest': 'confirmPreviewDigest',
     '--python-bin': 'pythonBin',
     '--scrub-timeout-seconds': 'scrubTimeoutSeconds',
@@ -145,6 +148,7 @@ function parseApplyCliArgs(args) {
       seen.add(flag);
       if (flag === '--apply') result.apply = true;
       else if (flag === '--dry-run') result.dryRun = true;
+      else if (flag === '--reconcile-interrupted') result.reconcileInterrupted = true;
       else if (flag === '--no-export-staging') result.noExportStaging = true;
       else result.noScheduleState = true;
       continue;
@@ -169,12 +173,23 @@ function parseApplyCliArgs(args) {
 
   if (result.apply && result.dryRun) throw cliError('INVALID_ARGUMENT');
   if (result.apply && result.now !== undefined) throw cliError('INVALID_ARGUMENT');
-  if (!result.apply && result.confirmPreviewDigest !== null) throw cliError('INVALID_ARGUMENT');
-  if (result.exportStagingDir && result.noExportStaging) throw cliError('INVALID_ARGUMENT');
-  if (result.scheduleStateDir && result.noScheduleState) throw cliError('INVALID_ARGUMENT');
-  if (result.destinationIds.length && !result.archiveDestinationsFile) throw cliError('INVALID_ARGUMENT');
-  if (result.mountWitnessFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
-  if (!result.archiveDestinationsFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
+  if (result.reconcileApplyId !== null && !result.reconcileInterrupted) throw cliError('INVALID_ARGUMENT');
+  if (result.reconcileInterrupted) {
+    if (!result.auditDir || result.confirmPreviewDigest !== null || result.archiveDestinationsFile ||
+        result.cameraDestination || Object.keys(result.policy).length > 0 || result.destinationIds.length > 0 ||
+        result.pins.length > 0 || result.anchors.length > 0 ||
+        (result.reconcileApplyId !== null && !UUID_RE.test(result.reconcileApplyId))) {
+      throw cliError('INVALID_ARGUMENT');
+    }
+  } else {
+    if (!result.apply && result.confirmPreviewDigest !== null) throw cliError('INVALID_ARGUMENT');
+    if (result.exportStagingDir && result.noExportStaging) throw cliError('INVALID_ARGUMENT');
+    if (result.scheduleStateDir && result.noScheduleState) throw cliError('INVALID_ARGUMENT');
+    if (result.destinationIds.length && !result.archiveDestinationsFile) throw cliError('INVALID_ARGUMENT');
+    if (result.mountWitnessFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
+    if (result.cameraDestination && !result.mountWitnessFile) throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+    if (!result.archiveDestinationsFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
+  }
   if (!APPROVED_PYTHON_BINS.has(result.pythonBin)) throw cliError('INVALID_ARGUMENT');
 
   const allPaths = collectConfiguredPaths(result);
@@ -403,6 +418,8 @@ function redactDryRunReport(preview) {
     ...preview,
     scopes: (preview.scopes || []).map(scope => ({
       ...scope,
+      destination_label: scope.destination_id ||
+        (scope.category === 'raw_camera_media' ? 'camera' : 'application_archives'),
       unverified_entries: (scope.unverified_entries || []).map(entry => (
         Object.hasOwn(entry, 'leaf')
           ? { ...entry, leaf: redactDiagnosticLeaf(entry.leaf) }
@@ -507,6 +524,7 @@ function runDryRun(options, nowMs, journalPorts, { archiveLoaded, cameraWitnessC
     } else {
       scopes.push(inspectRawCameraDestReadOnly({
         destRoot: options.cameraDestination, scopeId: 'camera', destinationLabel: 'camera',
+        mountWitnessFile: options.mountWitnessFile, readMountInfo,
         latestScheduledRunId: journalAnchors.latestScheduledRunId,
         activeAnchors: [...restore.cameraAnchors, ...journalAnchors.scheduleCameraAnchors]
       }));
@@ -595,6 +613,37 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
     const options = parseApplyCliArgs(args);
     configuredPaths = collectConfiguredPaths(options);
     const nowMs = resolveNowMs(options, now);
+    if (options.reconcileInterrupted) {
+      const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir, fs, path, effectiveUid });
+      if (!options.apply) {
+        const interrupted = auditStore.listInterrupted();
+        const filtered = options.reconcileApplyId
+          ? interrupted.filter(r => r.apply_id === options.reconcileApplyId) : interrupted;
+        const out = canonicalJson({
+          ok: true, dry_run: true, reconcile_interrupted: true,
+          interrupted_count: filtered.length,
+          interrupted: filtered.map(r => ({ apply_id: r.apply_id, status: r.status, started_at: r.started_at, totals: r.totals }))
+        });
+        assertNoSensitiveLeak(out, configuredPaths, 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+        stdout.write(`${out}\n`);
+        return 0;
+      }
+      const outcome = await auditStore.reconcileInterrupted({
+        applyId: options.reconcileApplyId, actorId: null, interfaceKind: 'cli', nowFn: now
+      });
+      const out = canonicalJson({
+        ok: true, dry_run: false, reconcile_interrupted: true,
+        reconciled_count: outcome.reconciled.length,
+        remaining_in_progress: outcome.remaining_in_progress,
+        reconciled: outcome.reconciled.map(r => ({
+          apply_id: r.apply_id, status: r.status, error_code: r.error_code,
+          reconciled_at: r.reconciled_at, totals: r.totals
+        }))
+      });
+      assertNoSensitiveLeak(out, configuredPaths, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
+      stdout.write(`${out}\n`);
+      return 0;
+    }
     const archiveLoaded = options.archiveDestinationsFile
       ? loadArchiveDestinationsSnapshot(options, ioOpts) : null;
     if (archiveLoaded) {

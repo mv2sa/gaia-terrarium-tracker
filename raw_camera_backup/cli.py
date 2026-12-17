@@ -150,9 +150,11 @@ def _parser():
     pprune.add_argument("--recover-retiring", action="store_true")
     pprune.add_argument("--verify-only", action="store_true")
     pprune.add_argument("--apply", action="store_true")
-    pprune.add_argument("--allow-no-scratch", action="store_true")
     pprune.add_argument("--confirm-plan")
     pprune.add_argument("--authorize-each-point", action="store_true")
+    pprune.add_argument("--apply-id")
+    pprune.add_argument("--audit-dir")
+    pprune.add_argument("--audit-run-lock-fd", type=_positive)
     pprune.add_argument("--now")
     pprune.add_argument("--wall-seconds", type=_positive, default=7200)
     pprune.add_argument("--mount-witness-file")
@@ -570,7 +572,8 @@ def _prune(args):
                 active_anchors=args.active_anchors, camera_scratch_dirs=args.camera_scratch_dirs,
                 recover_retiring=args.recover_retiring, verify_only=args.verify_only,
                 apply_changes=args.apply, authorize_each_point=args.authorize_each_point,
-                allow_no_scratch=args.allow_no_scratch,
+                apply_id=args.apply_id, audit_dir=args.audit_dir,
+                audit_run_lock_fd=args.audit_run_lock_fd,
                 confirm_plan=args.confirm_plan, now_ms=now_ms, deadline=deadline,
                 mount_witness=_witness_arg(args),
             )

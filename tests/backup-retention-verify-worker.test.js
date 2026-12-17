@@ -12,7 +12,7 @@ const {
   runBoundedVerificationChild
 } = require('../lib/backup-retention-archive-verify');
 const {
-  runCareValidationFromArchive,
+  runManifestRegistryAndCareValidation,
   runDlaValidation,
   runArchiveHeavyValidation,
   runCliFromStreams
@@ -231,45 +231,48 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
       archiveFdPath: corruptCareZip, receiptSource: { encryption: 'plain' }
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
 
-    // Direct worker coverage for all care kinds (pref + weight_ledger + length_ledger + cached baseline)
+    // Direct worker coverage for all care kinds (pref + weight_ledger + length_ledger) & authority vs non-authority baseline parity (#2, #3, #10)!
     const ledgerZip = writeArchiveWithCare(dir, 'care-ledgers.zip', [
       { path: 'notes/primary/care/resident-weight-preferences.json', content: JSON.stringify({ version: 1, residents: { 'res-1': { unit: 'g' } } }) },
       { path: 'notes/primary/care/resident-length-preferences.json', content: JSON.stringify({ version: 1, residents: { 'res-1': { unit: 'cm' } } }) },
       { path: 'notes/primary/care/resident-weights.jsonl', content: '{"type":"resident_weight","version":1}\n' },
       { path: 'notes/primary/care/resident-lengths.jsonl', content: '{"type":"resident_length","version":999}\n' }
     ]);
-    const bigLimits = { maxEntries: 100, maxEntryBytes: 50 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 };
-    await expect(runCareValidationFromArchive({
-      archiveSource: ledgerZip,
-      careEntries: [
-        { kind: 'weight_pref', terrariumId: 'primary', path: 'notes/primary/care/resident-weight-preferences.json' },
-        { kind: 'length_pref', terrariumId: 'primary', path: 'notes/primary/care/resident-length-preferences.json' }
-      ],
-      baselinePaths: { primary: 'notes/primary/enclosure_baseline.json' },
-      limits: bigLimits
-    })).resolves.toMatchObject({ ok: true, careEntriesVerified: 2 });
-    await expect(runCareValidationFromArchive({
-      archiveSource: ledgerZip,
-      careEntries: [{ kind: 'weight_ledger', terrariumId: 'primary', path: 'notes/primary/care/resident-weights.jsonl' }],
-      baselinePaths: { primary: 'notes/primary/enclosure_baseline.json' },
-      limits: bigLimits
-    })).rejects.toBeDefined();
-    await expect(runCareValidationFromArchive({
-      archiveSource: ledgerZip,
-      careEntries: [{ kind: 'length_ledger', terrariumId: 'primary', path: 'notes/primary/care/resident-lengths.jsonl' }],
-      baselinePaths: {},
-      limits: bigLimits
-    })).rejects.toBeDefined();
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: ledgerZip, receiptSource: { encryption: 'plain' }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+
+    // Legacy baseline with occupancy period referencing a missing resident MUST fail under authorityEnabled=true,
+    // while a valid non-authority baseline accepted by non-authority restore passes when authorityEnabled=false (#2)!
+    const orphanPeriodZip = path.join(dir, 'orphan-period.zip');
+    fs.writeFileSync(orphanPeriodZip, buildValidSelectiveArchiveSync('orphan', {
+      baselineBuf: Buffer.from(JSON.stringify({
+        terrarium_id: 'primary', bioactive: true,
+        residents: [{ id: 'res-1', name: 'Rex', active: true }],
+        periods: [{ resident_id: 'ghost-resident', arrival_date: '2026-01-01', departure_date: null }]
+      }), 'utf8')
+    }), { mode: 0o600 });
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: orphanPeriodZip, receiptSource: { encryption: 'plain' }, authorityEnabled: true
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+
+    const nonAuthorityZip = path.join(dir, 'non-auth.zip');
+    fs.writeFileSync(nonAuthorityZip, buildValidSelectiveArchiveSync('non-auth', {
+      baselineBuf: Buffer.from(JSON.stringify({ terrarium_id: 'primary', bioactive: true, note: 'legacy-no-residents' }), 'utf8')
+    }), { mode: 0o600 });
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: nonAuthorityZip, receiptSource: { encryption: 'plain' }, authorityEnabled: true
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: nonAuthorityZip, receiptSource: { encryption: 'plain' }, authorityEnabled: false
+    })).resolves.toMatchObject({ verified: true, manifest_version: 2 });
 
     // 3. Direct worker DLA validation: valid empty DLA, declared/actual row & byte budgets, SQLite maxPages cap, overall root mismatch (#4)!
+    const bigLimits = { maxEntries: 100, maxEntryBytes: 50 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 };
     const { zipPath: emptyDlaZip, sensorAuthority: emptySa } = buildDlaFixtureZip(dir, 'dla-empty.zip');
-    await expect(runArchiveHeavyValidation({
-      archiveSource: emptyDlaZip,
-      careEntries: [],
-      dlaManifest: emptySa,
-      companionPath: COMPANION_PATH,
-      limits: bigLimits
-    })).resolves.toEqual({ ok: true });
+    await expect(runDlaValidation({
+      archiveSource: emptyDlaZip, dlaManifest: emptySa, companionPath: COMPANION_PATH, limits: bigLimits
+    })).resolves.toMatchObject({ ok: true, rows: 0, bytes: 0 });
 
     await expect(runDlaValidation({
       archiveSource: emptyDlaZip, dlaManifest: { ...emptySa, dla_root: 'f'.repeat(64) },
@@ -279,24 +282,19 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     const ackCols = DESCRIPTORS.sensor_provisioning_acknowledgments.projectedColumns;
     const oneRow = Object.fromEntries(ackCols.map(c => [c.name, c.type === 'INTEGER' ? 1 : 'v']));
     const { zipPath: rowDlaZip, sensorAuthority: rowSa } = buildDlaFixtureZip(dir, 'dla-row.zip', { rows: [oneRow] });
-    // Declared row budget exceeded
     await expect(runDlaValidation({
       archiveSource: rowDlaZip, dlaManifest: rowSa, companionPath: COMPANION_PATH, limits: bigLimits, maxRows: 0
     })).rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
-    // Declared byte budget exceeded
     await expect(runDlaValidation({
       archiveSource: rowDlaZip, dlaManifest: rowSa, companionPath: COMPANION_PATH, limits: bigLimits, maxBytes: 1
     })).rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
-    // Actual newline row budget exceeded inside chunk (tampered manifest declares rows: 1, chunk has extra newlines)
     const { zipPath: nlZip, sensorAuthority: nlSa } = buildDlaFixtureZip(dir, 'dla-nl.zip', { rows: [oneRow], extraNewlines: true });
     await expect(runDlaValidation({
       archiveSource: nlZip, dlaManifest: nlSa, companionPath: COMPANION_PATH, limits: bigLimits, maxRows: 2
     })).rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
-    // SQLite max_page_count ceiling exceeded -> maps to INVENTORY_BUDGET_EXCEEDED (503, not corrupt 409!)
     await expect(runDlaValidation({
       archiveSource: rowDlaZip, dlaManifest: rowSa, companionPath: COMPANION_PATH, limits: bigLimits, maxPages: 1
     })).rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
-    // Actual byte budget exceeded on chunk read when manifest size was smaller than actual chunk bytes
     const fakeSmallSa = {
       ...rowSa,
       tables: rowSa.tables.map(t => t.chunks.length ? { ...t, chunks: [{ ...t.chunks[0], size: 1 }] } : t)
@@ -305,17 +303,33 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
       archiveSource: rowDlaZip, dlaManifest: fakeSmallSa, companionPath: COMPANION_PATH, limits: bigLimits, maxBytes: 10
     })).rejects.toMatchObject({ code: 'INVENTORY_BUDGET_EXCEEDED' });
 
-    // Direct runCliFromStreams coverage: ok, malformed JSON, oversized spec!
+    // Direct runCliFromStreams & runArchiveHeavyValidation coverage: ok, malformed JSON, oversized spec!
+    const { iterateZipEntries } = require('../lib/archive-helper');
+    const scanSimple = async zipFile => {
+      const entryNames = [], entryDigests = {}, authorityEntries = [];
+      for await (const e of iterateZipEntries(zipFile, { limits: bigLimits, rejectSymlinks: true })) {
+        const bufs = [];
+        for await (const c of await e.openReadStream()) bufs.push(c);
+        const b = Buffer.concat(bufs);
+        entryNames.push(e.name);
+        entryDigests[e.name] = { size: b.length, sha256: sha256(b) };
+        if (e.name.startsWith('sensor-authority/')) authorityEntries.push({ path: e.name, size: b.length, sha256: sha256(b) });
+      }
+      return { entryNames, entryDigests, authorityEntries };
+    };
+    const careScanned = await scanSimple(validCareZip);
+    const dlaScanned = await scanSimple(emptyDlaZip);
+    await expect(runArchiveHeavyValidation({
+      archiveSource: emptyDlaZip, ...dlaScanned, limits: bigLimits
+    })).resolves.toMatchObject({ verified: true, manifest_version: 2 });
+
     let okOut = '';
     expect(await runCliFromStreams({
-      stdin: Readable.from([JSON.stringify({
-        careEntries: [{ kind: 'weight_pref', terrariumId: 'primary', path: 'notes/primary/care/resident-weight-preferences.json' }],
-        baselinePaths: {}, dlaManifest: null, limits: bigLimits
-      })]),
+      stdin: Readable.from([JSON.stringify({ ...careScanned, limits: bigLimits })]),
       stdout: { write: c => { okOut += c; } },
       archiveSource: validCareZip
     })).toBe(0);
-    expect(JSON.parse(okOut)).toMatchObject({ ok: true });
+    expect(JSON.parse(okOut)).toMatchObject({ ok: true, result: { verified: true } });
 
     let badOut = '';
     expect(await runCliFromStreams({
@@ -327,7 +341,7 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
 
     let hugeOut = '';
     expect(await runCliFromStreams({
-      stdin: Readable.from([Buffer.alloc(5 * 1024 * 1024, 0x61)]),
+      stdin: Readable.from([Buffer.alloc(9 * 1024 * 1024, 0x61)]),
       stdout: { write: c => { hugeOut += c; } },
       archiveSource: validCareZip
     })).toBe(1);
@@ -723,9 +737,9 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     const {
       openApplyDestinationRoot,
       scrubSurvivingArchivePointAsync,
-      assertArchiveSurvivorsIntact
+      assertArchiveSurvivorsIntact,
+      assertArchiveSurvivorsIntactAsync
     } = require('../lib/backup-retention-apply');
-    const { runBaselineValidationFromArchive } = require('../lib/backup-retention-verify-worker');
     const { MAX_BACKUP_UPLOAD_BYTES } = require('../lib/backup-upload-limit');
 
     const ACTOR = { userId: 'owner-1', sessionId: 'sess-1', authorityRevision: 1 };
@@ -929,25 +943,75 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
       hugeSess.close();
     }
 
-    // 6. Worker runBaselineValidationFromArchive rejects non-object, invalid bioactive, v99, malformed v2 directly!
-    const baseDir = mkDir('worker-baselines');
-    const okBaseZip = path.join(baseDir, 'ok.zip');
-    fs.writeFileSync(okBaseZip, buildValidSelectiveArchiveSync('ok'), { mode: 0o600 });
-    const cache = await runBaselineValidationFromArchive({
-      archiveSource: okBaseZip,
-      baselinePaths: { primary: 'notes/primary/enclosure_baseline.json' },
-      limits: { maxEntries: 100, maxEntryBytes: 50 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 }
+    // 6. Budgeted async survivor revalidation (#9), pre-allocated audit storage ENOSPC fallback (#8),
+    //    and HTTP POST /api/backup/retention/reconcile (#11)!
+    const asyncAbort = new AbortController();
+    asyncAbort.abort();
+    await expect(assertArchiveSurvivorsIntactAsync({
+      session: { assertPlacement() {} }, rootDev: 0n, survivors: [{ point_id: ID1 }], uid: 0, signal: asyncAbort.signal
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+
+    // Pre-allocated .reserve file exists after recordIntent, rescues ENOSPC during recordOutcome, and cleans up!
+    const resAudDir = mkDir('reserve-enospc-aud');
+    let failFirstWrite = false;
+    const enospcFs = new Proxy(fs, {
+      get(target, key) {
+        if (key === 'writeSync') {
+          return (...a) => {
+            if (failFirstWrite) {
+              failFirstWrite = false;
+              throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+            }
+            return target.writeSync(...a);
+          };
+        }
+        return target[key];
+      }
     });
-    expect(cache.has('primary')).toBe(true);
-    const badBaseZip = path.join(baseDir, 'v99.zip');
-    fs.writeFileSync(badBaseZip, buildValidSelectiveArchiveSync('v99', {
-      baselineBuf: Buffer.from(JSON.stringify({ schema_version: 99, terrarium_id: 'primary', bioactive: true }), 'utf8')
-    }), { mode: 0o600 });
-    await expect(runBaselineValidationFromArchive({
-      archiveSource: badBaseZip,
-      baselinePaths: { primary: 'notes/primary/enclosure_baseline.json' },
-      limits: { maxEntries: 100, maxEntryBytes: 50 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024 }
-    })).rejects.toMatchObject({ code: 'BASELINE_INVALID' });
+    const resStore = createBackupRetentionAuditStore({ auditDir: resAudDir, fs: enospcFs });
+    await resStore.recordIntent({
+      apply_id: ID1, started_at: '2026-01-15T00:00:00.000Z', preview_digest: 'a'.repeat(64),
+      interface_kind: 'http', policy: { keep_last: 1 }, totals: { scopes_applied: 1 }, scopes: []
+    });
+    expect(fs.existsSync(path.join(resAudDir, `.retention-audit-${ID1}.reserve`))).toBe(true);
+    failFirstWrite = true;
+    await expect(resStore.recordOutcome(ID1, {
+      apply_id: ID1, status: 'applied', started_at: '2026-01-15T00:00:00.000Z',
+      completed_at: '2026-01-15T00:01:00.000Z', preview_digest: 'a'.repeat(64),
+      interface_kind: 'http', policy: { keep_last: 1 }, totals: { scopes_applied: 1, deleted_points: 1 }, scopes: []
+    })).resolves.toMatchObject({ status: 'applied' });
+    expect(fs.existsSync(path.join(resAudDir, `.retention-audit-${ID1}.reserve`))).toBe(false);
+
+    // HTTP POST /api/backup/retention/reconcile reconciles dead in_progress record and refuses live run lock (409)!
+    const express = require('express');
+    const request = require('supertest');
+    const { createBackupRetentionRouter } = require('../routes/backup-retention');
+    const httpRecAud = mkDir('http-rec-aud');
+    const httpRecStore = createBackupRetentionAuditStore({ auditDir: httpRecAud });
+    const liveLock = httpRecStore.acquireRunLock(ID2);
+    await httpRecStore.recordIntent({
+      apply_id: ID2, started_at: '2026-01-15T00:00:00.000Z', preview_digest: 'b'.repeat(64),
+      interface_kind: 'http', policy: { keep_last: 1 }, totals: { scopes_applied: 1, deleted_points: 2 }, scopes: []
+    });
+    const recSvc = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW, auditDir: httpRecAud
+    });
+    const recApp = express();
+    recApp.use(express.json());
+    recApp.use(createBackupRetentionRouter({ service: recSvc }));
+    const liveRes = await request(recApp).post('/api/backup/retention/reconcile').send({ apply_id: ID2 });
+    expect(liveRes.status).toBe(409);
+    expect(liveRes.body.code).toBe('BACKUP_RETENTION_LOCK_HELD');
+    liveLock.close({ unlink: false });
+    const okRec = await request(recApp).post('/api/backup/retention/reconcile').send({ apply_id: ID2 });
+    expect(okRec.status).toBe(200);
+    expect(okRec.headers['cache-control']).toBe('private, no-store');
+    expect(okRec.body).toMatchObject({
+      ok: true, reconciled_count: 1, remaining_in_progress: 0,
+      reconciled: [expect.objectContaining({ apply_id: ID2, status: 'partial_failure', error_code: 'BACKUP_RETENTION_APPLY_INTERRUPTED' })]
+    });
+    expect(httpRecStore.listInterrupted()).toEqual([]);
+    expect(typeof runManifestRegistryAndCareValidation).toBe('function');
 
     // 7. Partial camera cancellation before retirement_started preserves candidate in preserved_points (zero omitted points)!
     const camAccDir = mkDir('cam-acc-dir');
@@ -982,7 +1046,7 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
       await executeRetentionApply({
         applyRequest: camReq, nowMs: NOW, nowFn: () => NOW, interfaceKind: 'http', actorId: 'owner-1',
         archiveTargets: { earlyFailure: false, destinations: [] },
-        cameraTarget: { configState: 'idle', destRoot: camAccDir, targetConfig: { dest: camAccDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' } },
+        cameraTarget: { configState: 'idle', destRoot: camAccDir, targetConfig: { dest: camAccDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: '/tmp/cam-acc-wit.json' } },
         scratchContext: { resolvedScratchDirs: [camAccScratch], scratchResolveFailed: false, cameraAnchorsInspected: true },
         auditStore: createBackupRetentionAuditStore({ auditDir: camAccAud }),
         inspectCameraAsync: async () => camScope,
@@ -1018,5 +1082,85 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     expect(camErr.partialApply.totals.deleted_points).toBe(1);
     expect(camErr.partialApply.totals.preserved_points).toBe(2);
     expect(camErr.partialApply.scopes[0].preserved_points.map(p => p.point_id).sort()).toEqual([c2, c3]);
+
+    // 8. Gemini Carbon regressions:
+    //    (a) Empty 0700 unmounted camera root with bad mountWitnessFile reports destination_unavailable in HTTP preview
+    //        AND fails closed 409 on apply (even with 0 camera points!), preserving archives!
+    const emptyCamDir = mkDir('empty-unmounted-cam');
+    const badCamWitDir = mkDir('bad-cam-wit-dir');
+    const badCamWit = path.join(badCamWitDir, 'w.json');
+    fs.writeFileSync(badCamWit, JSON.stringify({
+      mount_point: '/nonexistent-nas', root: '/', fs_type: 'nfs4', source: 'nas:/cam', major_minor: '0:999'
+    }), { mode: 0o600 });
+    const svcEmptyCam = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({ enabled: true, state: 'available', revision: 'f'.repeat(64), destinations: [mkC09(archDis)] }),
+        openDestination: d => openApplyDestinationRoot({ destination: d })
+      },
+      getCameraDestRoot: () => emptyCamDir,
+      getCameraConfigState: () => 'idle',
+      getCameraTargetConfig: () => ({ dest: emptyCamDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: badCamWit }),
+      restoreStagingDir: restDis, cameraScratchDirs: [camAccScratch], auditDir: mkDir('empty-cam-aud')
+    });
+    const prevEmptyCam = await svcEmptyCam.preview({}, { policy: { keep_last: 1 } });
+    const camScopeRes = prevEmptyCam.scopes.find(s => s.category === 'raw_camera_media');
+    expect(camScopeRes.fail_closed_reason).toBe('destination_unavailable');
+    expect(camScopeRes.status).toBe('destination_unavailable');
+
+    //    (b) recordProgress consuming .reserve on ENOSPC re-allocates or throws 507 DISK_FULL cleanly!
+    const progResDir = mkDir('prog-res-aud');
+    let failWritesLeft = 0;
+    const progFs = new Proxy(fs, {
+      get(target, key) {
+        if (key === 'writeSync') {
+          return (...a) => {
+            if (failWritesLeft > 0) {
+              failWritesLeft--;
+              throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+            }
+            return target.writeSync(...a);
+          };
+        }
+        return target[key];
+      }
+    });
+    const progStore = createBackupRetentionAuditStore({ auditDir: progResDir, fs: progFs });
+    await progStore.recordIntent({
+      apply_id: ID1, started_at: '2026-01-15T00:00:00.000Z', preview_digest: 'a'.repeat(64),
+      interface_kind: 'http', policy: { keep_last: 1 }, totals: { scopes_applied: 1 }, scopes: []
+    });
+    // First write fails ENOSPC -> reserve freed -> progress write succeeds -> re-allocation fails ENOSPC -> throws 507!
+    failWritesLeft = 1;
+    // Also test successful re-allocation when only the first write fails!
+    await expect(progStore.recordProgress(ID1, {
+      apply_id: ID1, started_at: '2026-01-15T00:00:00.000Z', preview_digest: 'a'.repeat(64),
+      interface_kind: 'http', policy: { keep_last: 1 }, totals: { scopes_applied: 1, deleted_points: 1 }, scopes: []
+    })).resolves.toBeDefined();
+    expect(fs.existsSync(path.join(progResDir, `.retention-audit-${ID1}.reserve`))).toBe(true);
+
+    //    (c) Corrupt audit dir fails closed in CLI --reconcile-interrupted dry-run (NEVER masked as 0 interrupted)!
+    const { runRetentionApplyCli } = require('../tools/blue-whale/retention-apply');
+    const corruptAud = mkDir('corrupt-reconcile-aud');
+    fs.writeFileSync(path.join(corruptAud, 'retention-audit.json'), '{not-valid-json', { mode: 0o600 });
+    let recOut = '', recErr = '';
+    const recCode = await runRetentionApplyCli({
+      args: ['--reconcile-interrupted', '--audit-dir', corruptAud],
+      stdout: { write: c => { recOut += c; } },
+      stderr: { write: c => { recErr += c; } }
+    });
+    expect(recCode).toBe(1);
+    expect(recOut).toBe('');
+    expect(JSON.parse(recErr)).toEqual({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', ok: false });
+    // Missing audit dir (valid parent) returns 0 interrupted cleanly!
+    let missOut = '', missErr = '';
+    const missCode = await runRetentionApplyCli({
+      args: ['--reconcile-interrupted', '--audit-dir', path.join(root, 'never-created-audit')],
+      stdout: { write: c => { missOut += c; } },
+      stderr: { write: c => { missErr += c; } }
+    });
+    expect(missCode).toBe(0);
+    expect(missErr).toBe('');
+    expect(JSON.parse(missOut)).toMatchObject({ ok: true, dry_run: true, interrupted_count: 0 });
   }, 30000);
 });

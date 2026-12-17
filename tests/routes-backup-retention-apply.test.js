@@ -13,7 +13,7 @@ const { createBackupRetentionRouter, statusFor } = require('../routes/backup-ret
 const { createBackupRetentionAuditStore, AUDIT_FILE } = require('../lib/backup-retention-audit');
 const { decideApplicationAccess } = require('../lib/application-authorization');
 const { createAuthorizationGate } = require('../lib/middleware/authorization-gate');
-const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+const { buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -94,6 +94,9 @@ function buildRealFixture(overrides = {}) {
   writeArchivePoint(archiveDir, ID2, 'archive-two', '2026-01-05T00:00:00.000Z', { scheduled: true });
   writeArchivePoint(archiveDir, ID3, 'archive-three', '2026-01-10T00:00:00.000Z');
   const cam = createRealCameraRepo(cameraSrc, cameraDir);
+  const witnessDir = path.join(root, 'camera-witness');
+  fs.mkdirSync(witnessDir, { mode: 0o700, recursive: true });
+  const cameraWitness = writeCameraMountWitnessSync(cameraDir, path.join(witnessDir, 'witness.json'));
 
   const service = createBackupRetentionService({
     getOwner: req => req.auth?.user?.role === 'owner' && !req.auth.user.disabled ? ACTOR : null,
@@ -110,7 +113,8 @@ function buildRealFixture(overrides = {}) {
     getCameraConfigState: () => 'idle',
     getCameraTargetConfig: () => ({
       dest: cameraDir, pythonBin: '/usr/bin/python3', scriptMode: 'module',
-      zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC'
+      zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC',
+      mountWitnessFile: cameraWitness
     }),
     restoreStagingDir: restoreDir,
     cameraScratchDirs: [scratchDir],
@@ -371,18 +375,18 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
   });
 
   test('revoked Owner mid-apply stops further deletions and returns 403 while recording partial audit', async () => {
-    let liveChecks = 0;
+    let archiveDirRef = null;
     const { archiveDir, auditDir, service } = buildRealFixture({
       isOwnerLive: () => {
-        liveChecks++;
-        // Passes entry, post-scrub, candidate 1; fails before candidate 2!
-        return liveChecks <= 5;
+        // Passes entry, preflight, intent, and candidate 1; revoked immediately once ID1 is unlinked!
+        if (!archiveDirRef) return true;
+        return fs.existsSync(path.join(archiveDirRef, `backup-delivery-${ID1}.zip`));
       }
     });
+    archiveDirRef = archiveDir;
     const app = buildApp(service);
     const body = { policy: { keep_last: 1 }, categories: ['application_archives'] };
     const prev = await request(app).post(PREVIEW_URL).send(body);
-    liveChecks = 0; // reset before apply
     const res = await request(app).post(APPLY_URL).send({
       ...body, confirm_preview_digest: prev.body.preview_digest
     });
@@ -392,7 +396,8 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
     expect(res.body.partial_apply).toBeUndefined();
     expect(res.body.audit_reference).toMatchObject({ status: 'partial_failure', audit_persisted: true });
     expect(JSON.stringify(res.body)).not.toContain(ID1);
-    // At most 1 deleted, ID2 + ID3 preserved
+    // ID1 deleted, ID2 + ID3 preserved
+    expect(fs.existsSync(path.join(archiveDir, `backup-delivery-${ID1}.zip`))).toBe(false);
     expect(fs.existsSync(path.join(archiveDir, `scheduled-backup-${ID2}.zip`))).toBe(true);
     expect(fs.existsSync(path.join(archiveDir, `backup-delivery-${ID3}.zip`))).toBe(true);
     expect(createBackupRetentionAuditStore({ auditDir }).readRecords().length).toBeGreaterThanOrEqual(1);

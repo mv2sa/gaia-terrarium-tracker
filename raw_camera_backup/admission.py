@@ -235,7 +235,9 @@ class DestinationGuard:
         self.mount_witness = mount_witness
         self._check_quota, self.allow_unknown_quota = check_quota, allow_unknown_quota
         self.require_private_root = require_private_root
-        self.acquire_lock = bool(lock)
+        if lock not in (True, False, "shared"):
+            raise ValueError("invalid lock mode")
+        self.acquire_lock = lock
         self.stats = {"observed_bytes": 0, "peak_upper_bytes": 0,
                       "minimum_free_bytes": None, "unique_inodes": 0, "pending_dirs": []}
         self.mount_info = None
@@ -281,7 +283,16 @@ class DestinationGuard:
             self._mount_id = fd_mount_id(self._dest_fd)
             if self.mount_witness is not None:
                 self.mount_info = verify_mount_witness(self._dest_fd, self.mount_witness)
-            if self.acquire_lock:
+            if self.acquire_lock == "shared":
+                try:
+                    fcntl.flock(self._dest_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise AdmissionError("DESTINATION_BUSY") from exc
+            elif self.acquire_lock:
+                try:
+                    fcntl.flock(self._dest_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise AdmissionError("DESTINATION_BUSY") from exc
                 self._lock_fd = os.open(LOCK_FILENAME, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
                                         | os.O_CLOEXEC | os.O_NONBLOCK, 0o600,
                                         dir_fd=self._dest_fd)

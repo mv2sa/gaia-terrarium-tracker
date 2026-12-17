@@ -12,9 +12,12 @@ from . import admission, framing, receiver
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
 RESTORE_LOCK_FILENAME = ".c14-restore.lock"
+AUDIT_LEDGER_FILENAME = "retention-audit.json"
+MAX_AUDIT_LEDGER_BYTES = 4 * 1024 * 1024
 RETIRING_POINT_PREFIX = "retiring-point-"
 RETIRING_RECEIPT_PREFIX = "retiring-receipt-"
 _RETIRING_RE = re.compile(r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)")
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
 _LOCK_CREATE_FLAGS = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
@@ -335,10 +338,118 @@ def _receipt_order_key(rec_obj, rec_stat, run_id):
     return (published_seq, published_ns, inventory_ns, run_id)
 
 
-def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, allow_no_scratch=False,
+def revalidate_camera_survivors(guard, survivor_records, *, unlinked_inodes=None):
+    """Revalidate scrubbed protected camera points, catching same-size mtime-preserved corruption via ctime + SHA-256."""
+    guard.revalidate()
+    dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
+    allowed_decrements = dict(unlinked_inodes) if unlinked_inodes else {}
+    consumed_deltas = {}
+    rehashed_inodes = {}
+    for rec in survivor_records:
+        guard.charge(0)
+        pfd = None
+        frames_fd = None
+        try:
+            rst = os.stat(rec["receipt_name"], dir_fd=dest_fd, follow_symlinks=False)
+            if receiver.object_key(rst) != rec["receipt_obj_key"]:
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            pfd = os.open(rec["point_name"], _DIR_FLAGS, dir_fd=dest_fd)
+            pst = os.fstat(pfd)
+            plst = os.stat(rec["point_name"], dir_fd=dest_fd, follow_symlinks=False)
+            if (receiver.object_key(pst) != rec["point_obj_key"]
+                    or receiver.object_key(plst) != rec["point_obj_key"]
+                    or admission.fd_mount_id(pfd) != mount_id):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            est = os.stat("expected.json", dir_fd=pfd, follow_symlinks=False)
+            if receiver.object_key(est) != rec["expected_json_key"]:
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            if rec["source_index_key"] is not None:
+                ist = os.stat("source-index.json", dir_fd=pfd, follow_symlinks=False)
+                if receiver.object_key(ist) != rec["source_index_key"]:
+                    raise PruneError("SURVIVING_POINT_CORRUPT")
+            frames_fd = os.open("frames", _DIR_FLAGS, dir_fd=pfd)
+            fst = os.fstat(frames_fd)
+            if (receiver.object_key(fst) != rec["frames_dir_key"]
+                    or admission.fd_mount_id(frames_fd) != mount_id):
+                raise PruneError("SURVIVING_POINT_CORRUPT")
+            for rel, expected_meta in list(rec["frames"].items()):
+                guard.charge(0)
+                exp_dev, exp_ino, exp_uid, exp_mode, exp_size, exp_mtime, exp_ctime, exp_nlink, exp_sha = expected_meta
+                parts = rel.split("/")
+                cur_fd = frames_fd
+                opened = []
+                try:
+                    for seg in parts[:-1]:
+                        nxt = os.open(seg, _DIR_FLAGS, dir_fd=cur_fd)
+                        opened.append(nxt)
+                        cur_fd = nxt
+                        if admission.fd_mount_id(nxt) != mount_id:
+                            raise PruneError("SURVIVING_POINT_CORRUPT")
+                    st = os.stat(parts[-1], dir_fd=cur_fd, follow_symlinks=False)
+                    if (not stat.S_ISREG(st.st_mode) or st.st_nlink < 1 or st.st_nlink > exp_nlink
+                            or st.st_dev != dest_dev
+                            or (st.st_dev, st.st_ino, st.st_uid, stat.S_IMODE(st.st_mode),
+                                st.st_size, st.st_mtime_ns)
+                            != (exp_dev, exp_ino, exp_uid, exp_mode, exp_size, exp_mtime)):
+                        raise PruneError("SURVIVING_POINT_CORRUPT")
+                    if st.st_ctime_ns != exp_ctime or st.st_nlink != exp_nlink:
+                        # Permit ctime/nlink changes ONLY for orchestrator-unlinked shared hardlinks,
+                        # and still re-verify the full SHA-256 content hash!
+                        ikey = (st.st_dev, st.st_ino)
+                        delta = exp_nlink - st.st_nlink
+                        if delta < 1 or delta > allowed_decrements.get(ikey, 0):
+                            raise PruneError("SURVIVING_POINT_CORRUPT")
+                        cached = rehashed_inodes.get(ikey)
+                        if cached != (exp_sha, st.st_size, st.st_mtime_ns, st.st_ctime_ns):
+                            ffd = os.open(parts[-1], _FILE_FLAGS, dir_fd=cur_fd)
+                            try:
+                                before = os.fstat(ffd)
+                                if (receiver.object_key(before) != receiver.object_key(st)
+                                        or admission.fd_mount_id(ffd) != mount_id):
+                                    raise PruneError("SURVIVING_POINT_CORRUPT")
+                                digest = hashlib.sha256()
+                                while True:
+                                    guard.charge(0)
+                                    chunk = os.read(ffd, 65536)
+                                    if not chunk:
+                                        break
+                                    digest.update(chunk)
+                                if (digest.hexdigest() != exp_sha
+                                        or receiver.object_key(os.fstat(ffd)) != receiver.object_key(before)):
+                                    raise PruneError("SURVIVING_POINT_CORRUPT")
+                                rehashed_inodes[ikey] = (exp_sha, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                            finally:
+                                os.close(ffd)
+                        consumed_deltas[ikey] = max(consumed_deltas.get(ikey, 0), delta)
+                        rec["frames"][rel] = (
+                            exp_dev, exp_ino, exp_uid, exp_mode, exp_size, exp_mtime,
+                            st.st_ctime_ns, st.st_nlink, exp_sha,
+                        )
+                finally:
+                    for fd in reversed(opened):
+                        os.close(fd)
+        except PruneError:
+            raise
+        except (OSError, admission.AdmissionError) as exc:
+            raise PruneError("SURVIVING_POINT_CORRUPT") from exc
+        finally:
+            if frames_fd is not None:
+                os.close(frames_fd)
+            if pfd is not None:
+                os.close(pfd)
+    if unlinked_inodes is not None:
+        for ikey, delta in consumed_deltas.items():
+            remaining = unlinked_inodes.get(ikey, 0) - delta
+            if remaining <= 0:
+                unlinked_inodes.pop(ikey, None)
+            else:
+                unlinked_inodes[ikey] = remaining
+
+
+def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                      caller_pins=(), caller_anchors=(), read_pins_fn=None,
                      scrub_fn, remove_tree_fn, unlink_file_fn, unlink_journal_fn):
-    if apply_changes and not camera_scratch_dirs and not allow_no_scratch:
+    if apply_changes and not camera_scratch_dirs:
         raise PruneError("SCRATCH_INSPECTION_REQUIRED")
     dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
     names = set(os.listdir(dest_fd))
@@ -461,9 +572,15 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
             retiring_order = _receipt_order_key(retiring_receipt_obj, retiring_receipt_stat, run_id)
             if retiring_order >= newest_order:
                 raise PruneError("PROTECTED_POINT_REFUSED")
-        surviving_verified = scrub_fn(guard, inspected["verified"])
+        scrub_res = scrub_fn(guard, inspected["verified"])
+        if isinstance(scrub_res, tuple):
+            surviving_verified, survivor_records = scrub_res
+        else:
+            surviving_verified, survivor_records = scrub_res, []
         scratch_locks.reverify()
         guard.revalidate()
+        if survivor_records:
+            revalidate_camera_survivors(guard, survivor_records)
         if callable(read_pins_fn):
             fresh_pins = set(read_pins_fn(dest_fd))
             if run_id in fresh_pins or journal["manifest_sha256"] in fresh_pins:
@@ -550,3 +667,121 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
         "reclaimed_bytes": progress["reclaimed_bytes"],
         "preserved_shared_links": progress["preserved_shared_links"],
     }
+
+
+class AuditCoordinatorBinding:
+    """Verifies inherited audit run-lock FD and durable pre-mutation checkpoint in retention-audit.json."""
+
+    def __init__(self, audit_dir, apply_id, run_lock_fd, dest_dev_ino):
+        if (not isinstance(apply_id, str) or not _UUID_RE.fullmatch(apply_id)
+                or not isinstance(audit_dir, str) or not audit_dir or "\x00" in audit_dir
+                or not os.path.isabs(audit_dir) or os.path.normpath(audit_dir) != audit_dir
+                or isinstance(run_lock_fd, bool) or not isinstance(run_lock_fd, int)
+                or run_lock_fd < 3):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        self._audit_dir = audit_dir
+        self._apply_id = apply_id
+        self._run_lock_fd = run_lock_fd
+        self._dest_dev_ino = dest_dev_ino
+        self._lock_leaf = f".retention-apply-{apply_id}.lock"
+        self._audit_fd = None
+        self._dev = None
+        self._identity = None
+
+    def __enter__(self):
+        try:
+            self._audit_fd = open_private_dir_path(self._audit_dir)
+            st = os.fstat(self._audit_fd)
+            if (stat.S_IMODE(st.st_mode) != 0o700 or st.st_uid != os.geteuid()
+                    or (st.st_dev, st.st_ino) == self._dest_dev_ino):
+                raise PruneError("ORCHESTRATOR_REQUIRED")
+            self._dev = st.st_dev
+            self._identity = {
+                "dev": str(st.st_dev), "ino": str(st.st_ino),
+                "uid": int(st.st_uid), "mode": stat.S_IMODE(st.st_mode),
+            }
+            self.assert_run_lock_held()
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def assert_run_lock_held(self):
+        try:
+            st = os.fstat(self._audit_fd)
+            cur = {
+                "dev": str(st.st_dev), "ino": str(st.st_ino),
+                "uid": int(st.st_uid), "mode": stat.S_IMODE(st.st_mode),
+            }
+            if (cur != self._identity
+                    or os.path.realpath(f"/proc/self/fd/{self._audit_fd}") != self._audit_dir):
+                raise PruneError("ORCHESTRATOR_REQUIRED")
+            lst = os.stat(self._lock_leaf, dir_fd=self._audit_fd, follow_symlinks=False)
+            fst = os.fstat(self._run_lock_fd)
+            if (not stat.S_ISREG(fst.st_mode) or fst.st_uid != os.geteuid()
+                    or stat.S_IMODE(fst.st_mode) != 0o600 or fst.st_nlink != 1
+                    or fst.st_dev != self._dev or lst.st_dev != self._dev
+                    or fst.st_ino != lst.st_ino):
+                raise PruneError("ORCHESTRATOR_REQUIRED")
+            probe_fd = os.open(self._lock_leaf, _FILE_FLAGS, dir_fd=self._audit_fd)
+            try:
+                try:
+                    fcntl.flock(probe_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+                try:
+                    fcntl.flock(probe_fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                raise PruneError("ORCHESTRATOR_REQUIRED")
+            finally:
+                os.close(probe_fd)
+        except PruneError:
+            raise
+        except OSError as exc:
+            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
+
+    def verify_point_authorized(self, run_id, manifest_sha256):
+        self.assert_run_lock_held()
+        try:
+            raw, _ = read_private_file(self._audit_fd, AUDIT_LEDGER_FILENAME, MAX_AUDIT_LEDGER_BYTES)
+            ledger = framing.parse_strict_json(raw)
+        except (OSError, ValueError, framing.FramingError) as exc:
+            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
+        if (not isinstance(ledger, dict) or ledger.get("version") != 1
+                or ledger.get("root_identity") != self._identity
+                or not isinstance(ledger.get("records"), list)):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        record = next((r for r in ledger["records"]
+                       if isinstance(r, dict) and r.get("apply_id") == self._apply_id), None)
+        if not record or record.get("status") != "in_progress":
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        scopes = record.get("scopes")
+        if not isinstance(scopes, list):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        for scope in scopes:
+            if not isinstance(scope, dict) or scope.get("category") != "raw_camera_media":
+                continue
+            pending = scope.get("pending_point")
+            planned = scope.get("planned_candidates")
+            if (isinstance(pending, dict)
+                    and pending.get("point_id") == run_id
+                    and pending.get("manifest_sha256") == manifest_sha256
+                    and isinstance(planned, list)
+                    and any(isinstance(c, dict)
+                            and c.get("point_id") == run_id
+                            and c.get("manifest_sha256") == manifest_sha256
+                            for c in planned)):
+                return
+        raise PruneError("ORCHESTRATOR_REQUIRED")
+
+    def close(self):
+        if self._audit_fd is not None:
+            try:
+                os.close(self._audit_fd)
+            finally:
+                self._audit_fd = None
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False

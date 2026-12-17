@@ -4,7 +4,7 @@ const express = require('express');
 const { createBackupRetentionService } = require('../lib/services/backup-retention');
 
 const NO_STORE = 'private, no-store';
-const SAFE_CODE = /^BACKUP_RETENTION_(?:AUTHORITY_REQUIRED|RESTORED_READ_ONLY|INVALID_POLICY|INVALID_INPUT|CONFIRMATION_REQUIRED|PREVIEW_STALE|SURVIVING_ARCHIVE_CORRUPT|ACTIVE_CONTENTION|LOCK_HELD|SCOPE_FAIL_CLOSED|DISK_FULL|AUDIT_UNAVAILABLE|APPLY_PARTIAL|APPLY_UNAVAILABLE|PREVIEW_UNAVAILABLE)$/;
+const SAFE_CODE = /^BACKUP_RETENTION_(?:AUTHORITY_REQUIRED|RESTORED_READ_ONLY|INVALID_POLICY|INVALID_INPUT|CONFIRMATION_REQUIRED|PREVIEW_STALE|SURVIVING_ARCHIVE_CORRUPT|ACTIVE_CONTENTION|LOCK_HELD|SCOPE_FAIL_CLOSED|DISK_FULL|AUDIT_UNAVAILABLE|APPLY_INTERRUPTED|APPLY_PARTIAL|APPLY_UNAVAILABLE|PREVIEW_UNAVAILABLE)$/;
 const SAFE_COPY_MAP = Object.freeze({
   BACKUP_RETENTION_AUTHORITY_REQUIRED: 'Owner authorization is required.',
   BACKUP_RETENTION_RESTORED_READ_ONLY: 'Retention apply is disabled in restored read-only mode.',
@@ -18,6 +18,7 @@ const SAFE_COPY_MAP = Object.freeze({
   BACKUP_RETENTION_SCOPE_FAIL_CLOSED: 'Retention apply cannot proceed while a selected scope is fail-closed.',
   BACKUP_RETENTION_DISK_FULL: 'Retention apply failed due to insufficient storage space.',
   BACKUP_RETENTION_AUDIT_UNAVAILABLE: 'The retention audit log is unavailable.',
+  BACKUP_RETENTION_APPLY_INTERRUPTED: 'A previous retention apply was interrupted and has been reconciled.',
   BACKUP_RETENTION_APPLY_PARTIAL: 'Retention apply stopped after an error with partial deletions.',
   BACKUP_RETENTION_APPLY_UNAVAILABLE: 'Retention apply is unavailable.',
   BACKUP_RETENTION_PREVIEW_UNAVAILABLE: 'The retention preview is unavailable.'
@@ -134,6 +135,21 @@ function createBackupRetentionRouter(deps = {}) {
     const { signal, detach } = attachDisconnectAbort(req, res);
     try {
       const result = await service.apply(req, req.body, { signal });
+      if (signal.aborted || res.destroyed || res.writableEnded) return undefined;
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendFailure(res, error, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
+    } finally {
+      detach();
+    }
+  });
+  router.post('/api/backup/retention/reconcile', noStore, async (req, res) => {
+    if (typeof service.reconcile !== 'function') {
+      return sendFailure(res, null, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
+    }
+    const { signal, detach } = attachDisconnectAbort(req, res);
+    try {
+      const result = await service.reconcile(req, req.body, { signal });
       if (signal.aborted || res.destroyed || res.writableEnded) return undefined;
       return res.status(200).json(result);
     } catch (error) {

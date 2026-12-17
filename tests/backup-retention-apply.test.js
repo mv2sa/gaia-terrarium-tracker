@@ -17,7 +17,7 @@ const {
 const {
   openStrictPrivateDir, acquireDirectoryFence, acquireDestinationSharedFence, acquireRestoreStagingSharedFence
 } = require('../lib/backup-retention-fences');
-const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+const { buildStoredZipSync, buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -107,6 +107,8 @@ describe('apply policy and request validation', () => {
     expect(() => validateApplyPolicy({ keep_last: 1, extra: true }, NOW))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_POLICY', status: 400 }));
     expect(() => validateApplyPolicy({ keep_last: 1, resolved_cutoff_iso: '2026-01-01T00:00:00.000Z' }, NOW))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_POLICY', status: 400 }));
+    expect(() => validateApplyPolicy({ keep_days: 7 }, NOW))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_POLICY', status: 400 }));
     expect(() => validateApplyPolicy({ keep_days: 7, resolved_cutoff_iso: 123 }, NOW))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_POLICY', status: 400 }));
@@ -445,7 +447,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
     } finally {
       session.close();
     }
-  });
+  }, 30000);
 
   test('unlinks pinned archive pair and refuses symlink swap, inode swap, hardlink, and ENOSPC', () => {
     const dir = path.join(root, 'unlink');
@@ -662,51 +664,66 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     expect(verified.verify_only).toBe(true);
     expect(fs.existsSync(path.join(dst, `point-${b1.receipt.run_id}`))).toBe(true);
 
-    const applied = await executeCameraPruneApply({
-      targetConfig: {
-        dest: dst, pythonBin: '/usr/bin/python3', scriptMode: 'module',
-        zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC'
-      },
-      cameraScope,
-      cameraScratchDirs: [scratchDir],
-      repoRoot: REPO_ROOT
-    });
-    expect(applied.ok).toBe(true);
-    expect(applied.deleted_points.map(p => p.run_id)).toEqual([b1.receipt.run_id]);
-    expect(applied.surviving_points_verified).toBe(1);
-    expect(fs.existsSync(path.join(dst, `point-${b1.receipt.run_id}`))).toBe(false);
-    expect(fs.existsSync(path.join(dst, `point-${b2.receipt.run_id}`, 'frames/2025/01/01/terra_20250101000000.jpg'))).toBe(true);
-  });
+    const witDir = path.join(root, 'cam-wit');
+    fs.mkdirSync(witDir, { mode: 0o700 });
+    const witPath = writeCameraMountWitnessSync(dst, path.join(witDir, 'w.json'));
+    const camAuditDir = path.join(root, 'cam-aud');
+    fs.mkdirSync(camAuditDir, { mode: 0o700 });
+    const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
+    const camAuditStore = createBackupRetentionAuditStore({ auditDir: camAuditDir });
+    const applyId = '22222222-2222-4222-8222-222222222222';
+    const runLock = camAuditStore.acquireRunLock(applyId);
+    const { openCameraPruneSession } = require('../lib/backup-retention-camera-session');
+    try {
+      const session = await openCameraPruneSession({
+        targetConfig: {
+          dest: dst, pythonBin: '/usr/bin/python3', scriptMode: 'module',
+          zipappPath: null, zipappSha256: null, timezone: 'Etc/UTC', mountWitnessFile: witPath
+        },
+        cameraScope,
+        cameraScratchDirs: [scratchDir],
+        applyId,
+        auditDir: camAuditStore.auditDir,
+        runLockFd: runLock.fd,
+        repoRoot: REPO_ROOT
+      });
+      await camAuditStore.recordIntent({
+        apply_id: applyId, started_at: '2026-01-15T00:00:00.000Z', preview_digest: 'a'.repeat(64),
+        interface_kind: 'cli', policy: { keep_last: 1 }, totals: { scopes_applied: 0 },
+        scopes: [{
+          category: 'raw_camera_media', scope_id: 'camera:default', status: 'pending',
+          pending_point: { point_id: b1.receipt.run_id, category: 'raw_camera_media', source_kind: 'raw_camera_point', manifest_sha256: b1.receipt.manifest_sha256 },
+          planned_candidates: [{ point_id: b1.receipt.run_id, category: 'raw_camera_media', source_kind: 'raw_camera_point', manifest_sha256: b1.receipt.manifest_sha256 }]
+        }]
+      });
+      expect(session.survivingPointsVerified).toBe(1);
+      await session.revalidateSurvivors();
+      await session.awaitReadyForPoint(b1.receipt.run_id);
+      const deletedPoint = await session.authorizeRetire(cameraScope.candidates[0]);
+      await session.finish();
+      expect(deletedPoint.run_id).toBe(b1.receipt.run_id);
+      expect(fs.existsSync(path.join(dst, `point-${b1.receipt.run_id}`))).toBe(false);
+      expect(fs.existsSync(path.join(dst, `point-${b2.receipt.run_id}`, 'frames/2025/01/01/terra_20250101000000.jpg'))).toBe(true);
+    } finally {
+      runLock.close({ unlink: true });
+    }
+  }, 30000);
 
-  test('propagates partialCameraResult on mid-apply failure and rejects invalid responses', async () => {
+  test('rejects non-verifyOnly executeCameraPruneApply, validates verifyOnly response, and reconciles partial camera failure cleanly', async () => {
+    const { parsePartialCameraResult } = require('../lib/backup-retention-camera-session');
     await expect(executeCameraPruneApply({ targetConfig: null, cameraScope: { candidates: [], protected_points: [] } }))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
-
-    const partialJson = JSON.stringify({
-      ok: false, partial: true, surviving_points_verified: 1,
-      deleted_points: [{ run_id: '1'.repeat(32), manifest_sha256: DIGEST, reclaimed_bytes: 10, preserved_shared_links: 1 }],
-      failed_points: [{ run_id: '2'.repeat(32), manifest_sha256: DIGEST, error_code: 'DISK_FULL' }],
-      preserved_points: [], reclaimed_bytes: 10, preserved_shared_links: 1
-    });
-    try {
-      await executeCameraPruneApply({
-        targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-        cameraScope: { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] },
-        repoRoot: REPO_ROOT,
-        invokeCameraFn: async () => {
-          throw Object.assign(new Error('disk full'), { code: 'DISK_FULL', rawStdout: partialJson });
-        }
-      });
-      throw new Error('expected throw');
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'BACKUP_RETENTION_DISK_FULL', status: 507 });
-      expect(error.partialCameraResult.deleted_points).toHaveLength(1);
-    }
-
-    // Invalid JSON or non-partial rawStdout falls through cleanly without partialCameraResult
     await expect(executeCameraPruneApply({
       targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
       cameraScope: { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] },
+      verifyOnly: false,
+      repoRoot: REPO_ROOT
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+
+    await expect(executeCameraPruneApply({
+      targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
+      cameraScope: { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] },
+      verifyOnly: true,
       repoRoot: REPO_ROOT,
       invokeCameraFn: async () => {
         throw Object.assign(new Error('bad'), { code: 'PLAN_MISMATCH', rawStdout: '{not-json' });
@@ -716,64 +733,44 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     await expect(executeCameraPruneApply({
       targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
       cameraScope: { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] },
-      repoRoot: REPO_ROOT,
-      invokeCameraFn: async () => {
-        throw Object.assign(new Error('bad'), { code: 'PLAN_MISMATCH', rawStdout: '{"ok":true}' });
-      }
-    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
-
-    // Invalid verifyOnly response shape fails closed with 503
-    await expect(executeCameraPruneApply({
-      targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-      cameraScope: { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] },
       verifyOnly: true,
       repoRoot: REPO_ROOT,
       invokeCameraFn: async () => ({ parsed: { ok: true, verify_only: false } })
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
 
-    // Completed stdout emitted right before late cancellation is reconciled into partialCameraResult!
+    // parsePartialCameraResult handles partial, completed-before-cancel, invalid JSON, and non-partial outputs!
     const doneScope = { protected_points: [], candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }] };
     const donePlan = computeCameraPrunePlanSha256(doneScope);
+    const partialJson = JSON.stringify({
+      ok: false, partial: true, surviving_points_verified: 1,
+      deleted_points: [{ run_id: '1'.repeat(32), manifest_sha256: DIGEST, reclaimed_bytes: 10, preserved_shared_links: 1 }],
+      failed_points: [{ run_id: '2'.repeat(32), manifest_sha256: DIGEST, error_code: 'DISK_FULL' }],
+      preserved_points: [], reclaimed_bytes: 10, preserved_shared_links: 1
+    });
+    expect(parsePartialCameraResult(partialJson, donePlan).deleted_points).toHaveLength(1);
+    expect(parsePartialCameraResult('{not-json', donePlan)).toBeNull();
+    expect(parsePartialCameraResult('{"ok":true}', donePlan)).toBeNull();
     const completedStdout = JSON.stringify({
       ok: true, dry_run: false, plan_sha256: donePlan, surviving_points_verified: 1,
       deleted_points: [{ run_id: '1'.repeat(32), manifest_sha256: DIGEST, reclaimed_bytes: 99, preserved_shared_links: 0 }],
       reclaimed_bytes: 99, preserved_shared_links: 0
     });
-    try {
-      await executeCameraPruneApply({
-        targetConfig: { dest: '/cam', pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-        cameraScope: doneScope,
-        repoRoot: REPO_ROOT,
-        invokeCameraFn: async () => {
-          throw Object.assign(new Error('cancelled'), { code: 'BACKUP_SCHEDULE_CANCELLED', rawStdout: completedStdout });
-        }
-      });
-      throw new Error('expected throw');
-    } catch (error) {
-      expect(error.partialCameraResult).toMatchObject({ mutated: true, reclaimed_bytes: 99 });
-      expect(error.partialCameraResult.deleted_points).toHaveLength(1);
-    }
+    expect(parsePartialCameraResult(completedStdout, donePlan)).toMatchObject({ mutated: true, reclaimed_bytes: 99 });
 
     // SIGKILL/cancellation with EMPTY stdout reconciles durable on-disk state and marks mutation_uncertain: true!
     const killCamDir = path.join(root, 'kill-cam');
     fs.mkdirSync(killCamDir, { mode: 0o700 });
     fs.mkdirSync(path.join(killCamDir, `retiring-point-${'1'.repeat(32)}`), { mode: 0o700 });
-    try {
-      await executeCameraPruneApply({
-        targetConfig: { dest: killCamDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
-        cameraScope: doneScope,
-        repoRoot: REPO_ROOT,
-        invokeCameraFn: async () => {
-          throw Object.assign(new Error('killed'), { code: 'BACKUP_SCHEDULE_CANCELLED', rawStdout: '' });
-        }
-      });
-      throw new Error('expected throw');
-    } catch (error) {
-      expect(error.partialCameraResult).toMatchObject({ mutated: true, mutation_uncertain: true });
-      expect(error.partialCameraResult.failed_points[0]).toMatchObject({
-        run_id: '1'.repeat(32), retired: true, mutation_uncertain: true
-      });
-    }
+    const recKill = reconcileCameraDestAfterIncompleteChild({
+      destRoot: killCamDir,
+      candidates: doneScope.candidates,
+      survivingPointsVerified: 1,
+      errorCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE'
+    });
+    expect(recKill).toMatchObject({ mutated: true, mutation_uncertain: true });
+    expect(recKill.failed_points[0]).toMatchObject({
+      run_id: '1'.repeat(32), retired: true, mutation_uncertain: true
+    });
     const recMissingDir = reconcileCameraDestAfterIncompleteChild({
       destRoot: path.join(root, 'missing-cam'),
       candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }]

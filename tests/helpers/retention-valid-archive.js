@@ -1,9 +1,29 @@
 'use strict';
 
+const fs = require('node:fs');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const { parseMountInfo } = require('../../lib/backup-destination-config');
 const { WIRE_FORMAT } = require('../../lib/keeper-continuity-schema');
 const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
+
+function writeCameraMountWitnessSync(destDir, witnessPath) {
+  const fd = fs.openSync(destDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  try {
+    const fdinfo = fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8');
+    const mntId = /^mnt_id:\s*(\d+)\s*$/m.exec(fdinfo)[1];
+    const line = fs.readFileSync('/proc/self/mountinfo', 'utf8')
+      .split('\n').find(l => l.split(' ')[0] === mntId);
+    const info = parseMountInfo(line)[0];
+    fs.writeFileSync(witnessPath, JSON.stringify({
+      mount_point: info.mountPoint, root: info.root,
+      fs_type: info.fsType, source: info.source, major_minor: info.majorMinor
+    }), { mode: 0o600 });
+    return witnessPath;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -123,4 +143,4 @@ function buildValidSelectiveArchiveSync(tag = 'archive', options = {}) {
   return buildStoredZipSync(entries);
 }
 
-module.exports = Object.freeze({ buildStoredZipSync, buildValidSelectiveArchiveSync });
+module.exports = Object.freeze({ buildStoredZipSync, buildValidSelectiveArchiveSync, writeCameraMountWitnessSync });

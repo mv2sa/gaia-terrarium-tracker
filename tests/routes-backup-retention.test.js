@@ -369,4 +369,82 @@ describe('router and authorization', () => {
       expect(invalidRes.scopes[0].fail_closed_reason).toBe('destination_config_invalid');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
+
+  test('POST /api/backup/retention/reconcile enforces route unavailable, Proxy/getter/bad payload rejection, and in-lock Owner + restored-mode revalidation', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-reconcile-guard-'));
+    try {
+      // Route returns 503 when service.reconcile is absent
+      const noReconcileApp = appFor({ preview: async () => ({}), apply: async () => ({}) },
+        { user: OWNER, localAuthEnabled: true, isDemoScope: false });
+      const missingRes = await request(noReconcileApp).post('/api/backup/retention/reconcile').send({});
+      expect(missingRes.status).toBe(503);
+      expect(missingRes.body.code).toBe('BACKUP_RETENTION_APPLY_UNAVAILABLE');
+
+      const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
+      const auditDir = path.join(root, 'audit');
+      const store = createBackupRetentionAuditStore({ auditDir });
+      const appId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      await store.recordIntent({
+        apply_id: appId, status: 'in_progress', started_at: '2026-01-15T00:00:00.000Z',
+        preview_digest: 'a'.repeat(64), interface_kind: 'http', policy: { keep_last: 1 },
+        totals: { scopes_applied: 0 }, scopes: []
+      });
+
+      let ownerLive = true;
+      let restored = false;
+      let hookAction = null;
+      const wrappedStore = {
+        reconcileInterrupted: opts => store.reconcileInterrupted({
+          ...opts,
+          beforeWrite: () => {
+            if (hookAction === 'revoke') ownerLive = false;
+            if (hookAction === 'restore') restored = true;
+            opts.beforeWrite?.();
+          }
+        })
+      };
+      const service = createBackupRetentionService(deps({
+        getOwner: req => req.user ? ACTOR : null,
+        isOwnerLive: () => ownerLive,
+        restoredInstallation: () => restored,
+        auditStore: wrappedStore
+      }));
+
+      // Rejects Proxy, getter property, array, unknown key, non-string apply_id, and missing auditStore
+      await expect(service.reconcile({ user: OWNER }, new Proxy({}, {})))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 });
+      const getterBody = {};
+      Object.defineProperty(getterBody, 'apply_id', { enumerable: true, get: () => appId });
+      await expect(service.reconcile({ user: OWNER }, getterBody))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 });
+      await expect(service.reconcile({ user: OWNER }, { extra: 1 }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 });
+      await expect(service.reconcile({ user: OWNER }, { apply_id: 123 }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 });
+      const noStoreSvc = createBackupRetentionService(deps({ getOwner: () => ACTOR, isOwnerLive: () => true }));
+      await expect(noStoreSvc.reconcile({ user: OWNER }, {}))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+
+      // Owner revoked inside audit lock BEFORE ledger mutation prevents reconciliation!
+      hookAction = 'revoke';
+      await expect(service.reconcile({ user: OWNER }, { apply_id: appId }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+      expect(store.listInterrupted().map(r => r.apply_id)).toEqual([appId]);
+
+      // Restored read-only flipped inside audit lock BEFORE ledger mutation prevents reconciliation!
+      ownerLive = true;
+      hookAction = 'restore';
+      await expect(service.reconcile({ user: OWNER }, { apply_id: appId }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_RESTORED_READ_ONLY', status: 403 });
+      expect(store.listInterrupted().map(r => r.apply_id)).toEqual([appId]);
+
+      // Aborted signal fails closed
+      restored = false;
+      hookAction = null;
+      const ac = new AbortController();
+      ac.abort();
+      await expect(service.reconcile({ user: OWNER }, {}, { signal: ac.signal }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
 });

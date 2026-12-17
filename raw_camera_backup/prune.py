@@ -17,11 +17,13 @@ from .prune_scratch import (
     PRUNE_JOURNAL_TMP,
     RETIRING_POINT_PREFIX,
     RETIRING_RECEIPT_PREFIX,
+    AuditCoordinatorBinding,
     HoldCameraScratchLocks,
     PruneError,
     map_os_error,
     read_private_file,
     recover_retiring as recover_retiring_points,
+    revalidate_camera_survivors,
 )
 
 PINS_FILENAME = ".retention-pins.json"
@@ -347,9 +349,11 @@ def _estimate_reclaimable_bytes(dest_fd, protected, candidates, dest_dev, mount_
 
 def _scrub_surviving_points(guard, protected_points):
     verified_inodes = {}
+    survivor_records = []
     mount_id = guard._mount_id
     for point in protected_points:
         guard.revalidate()
+        rst = os.stat(point["receipt_name"], dir_fd=guard._dest_fd, follow_symlinks=False)
         pfd = os.open(point["point_name"], _DIR_FLAGS, dir_fd=guard._dest_fd)
         frames_fd = None
         try:
@@ -357,16 +361,18 @@ def _scrub_surviving_points(guard, protected_points):
             if (pst.st_uid != os.geteuid() or pst.st_dev != guard.dest_key[0]
                     or stat.S_IMODE(pst.st_mode) != 0o700 or admission.fd_mount_id(pfd) != mount_id):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
-            raw_expected, _ = read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
+            raw_expected, est = read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
             if hashlib.sha256(raw_expected).hexdigest() != point["manifest_sha256"]:
                 raise PruneError("SURVIVING_POINT_CORRUPT")
             manifest = framing.parse_strict_json(raw_expected)
             expected_map = receiver._manifest(manifest, point["run_id"])
+            source_index_key = None
             if point["has_source_index"]:
-                raw_index, _ = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
+                raw_index, ist = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
                 if hashlib.sha256(raw_index).hexdigest() != point["source_index_sha256"]:
                     raise PruneError("SURVIVING_POINT_CORRUPT")
                 receiver._index(framing.parse_strict_json(raw_index), manifest)
+                source_index_key = receiver.object_key(ist)
             frames_fd = os.open("frames", _DIR_FLAGS, dir_fd=pfd)
             fst = os.fstat(frames_fd)
             if (fst.st_uid != os.geteuid() or fst.st_dev != guard.dest_key[0]
@@ -374,6 +380,7 @@ def _scrub_surviving_points(guard, protected_points):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
             expected_dirs = {"/".join(rel.split("/")[:d]) for rel in expected_map for d in (1, 2, 3)}
             found = set()
+            frame_meta = {}
 
             def walk(cur_fd, prefix="", depth=1):
                 if depth > MAX_DEPTH:
@@ -424,6 +431,11 @@ def _scrub_surviving_points(guard, protected_points):
                                 verified_inodes[ikey] = (
                                     item["sha256"], before.st_size, before.st_mtime_ns, before.st_ctime_ns
                                 )
+                            frame_meta[rel] = (
+                                before.st_dev, before.st_ino, before.st_uid,
+                                stat.S_IMODE(before.st_mode), before.st_size, before.st_mtime_ns,
+                                before.st_ctime_ns, before.st_nlink, item["sha256"],
+                            )
                             found.add(rel)
                         finally:
                             os.close(child)
@@ -433,6 +445,16 @@ def _scrub_surviving_points(guard, protected_points):
             walk(frames_fd)
             if found != set(expected_map):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
+            survivor_records.append({
+                "point_name": point["point_name"],
+                "receipt_name": point["receipt_name"],
+                "point_obj_key": receiver.object_key(pst),
+                "receipt_obj_key": receiver.object_key(rst),
+                "expected_json_key": receiver.object_key(est),
+                "source_index_key": source_index_key,
+                "frames_dir_key": receiver.object_key(fst),
+                "frames": frame_meta,
+            })
         except PruneError:
             raise
         except (OSError, ValueError, framing.FramingError, receiver.ReceiverError,
@@ -442,7 +464,7 @@ def _scrub_surviving_points(guard, protected_points):
             if frames_fd is not None:
                 os.close(frames_fd)
             os.close(pfd)
-    return len(protected_points)
+    return len(protected_points), survivor_records
 
 
 def _write_prune_journal(dest_fd, record):
@@ -477,7 +499,7 @@ def _write_prune_journal(dest_fd, record):
 
 
 def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
-                        require_nlink_one=True, progress=None):
+                        require_nlink_one=True, progress=None, unlinked_inodes=None):
     fd = os.open(leaf, _FILE_FLAGS, dir_fd=dir_fd)
     try:
         st = os.fstat(fd)
@@ -490,24 +512,30 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                 or admission.fd_mount_id(fd) != mount_id):
             raise PruneError("UNSAFE_ENTRY")
         before_nlink, size = st.st_nlink, st.st_size
+        ikey = (st.st_dev, st.st_ino)
         accounted = False
         try:
             with _defer_cancel():
                 os.unlink(leaf, dir_fd=dir_fd)
                 freed = size if before_nlink == 1 else 0
                 shared = 1 if before_nlink > 1 else 0
+                if shared and unlinked_inodes is not None:
+                    unlinked_inodes[ikey] = unlinked_inodes.get(ikey, 0) + 1
                 if progress is not None:
                     progress["reclaimed_bytes"] += freed
                     progress["preserved_shared_links"] += shared
                     progress["files_unlinked"] += 1
                 accounted = True
         except Exception:
-            if not accounted and progress is not None:
+            if not accounted:
                 try:
                     if os.fstat(fd).st_nlink < before_nlink:
-                        progress["reclaimed_bytes"] += (size if before_nlink == 1 else 0)
-                        progress["preserved_shared_links"] += (1 if before_nlink > 1 else 0)
-                        progress["files_unlinked"] += 1
+                        if before_nlink > 1 and unlinked_inodes is not None:
+                            unlinked_inodes[ikey] = unlinked_inodes.get(ikey, 0) + 1
+                        if progress is not None:
+                            progress["reclaimed_bytes"] += (size if before_nlink == 1 else 0)
+                            progress["preserved_shared_links"] += (1 if before_nlink > 1 else 0)
+                            progress["files_unlinked"] += 1
                 except OSError:
                     pass
             raise
@@ -523,7 +551,8 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
 
 
 def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
-                        expected_root_ino=None, allowed_paths=None, entry_identities=None, progress=None):
+                        expected_root_ino=None, allowed_paths=None, entry_identities=None,
+                        progress=None, unlinked_inodes=None):
     reclaimed, shared, entries_seen = 0, 0, 0
 
     def walk_remove(parent_fd, name, depth, rel_prefix="", expected_dir_ino=None):
@@ -567,7 +596,8 @@ def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
                     bytes_freed, shared_link = _unlink_file_pinned(
                         child_fd, leaf, dest_dev, mount_id,
                         expected_ino=expected_ident["ino"] if expected_ident is not None else None,
-                        require_nlink_one=False, progress=progress)
+                        require_nlink_one=False, progress=progress,
+                        unlinked_inodes=unlinked_inodes)
                     reclaimed += bytes_freed
                     shared += shared_link
                 else:
@@ -595,11 +625,14 @@ def _unlink_journal_if_present(dest_fd):
         raise PruneError(map_os_error(exc)) from exc
 
 
-def _prepare_candidate_for_retirement(guard, point, candidate_identity, file_pins, scratch_locks):
+def _prepare_candidate_for_retirement(guard, point, candidate_identity, file_pins, scratch_locks,
+                                      survivor_records=(), unlinked_inodes=None):
     dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
     _check_cancelled()
     guard.revalidate()
     scratch_locks.reverify()
+    if survivor_records:
+        revalidate_camera_survivors(guard, survivor_records, unlinked_inodes=unlinked_inodes)
     _, fresh_identity = _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, {})
     if (fresh_identity["point_obj_key"] != candidate_identity["point_obj_key"]
             or fresh_identity["receipt_obj_key"] != candidate_identity["receipt_obj_key"]
@@ -621,7 +654,32 @@ def _prepare_candidate_for_retirement(guard, point, candidate_identity, file_pin
     })
 
 
-def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratch_locks, progress):
+def _cleanup_journal_if_unretired(dest_fd, point, candidate_identity, progress):
+    if progress["retired"] or progress["files_unlinked"] > 0:
+        return False
+    run_id = point["run_id"]
+    point_name, receipt_name = point["point_name"], point["receipt_name"]
+    retiring_point = RETIRING_POINT_PREFIX + run_id
+    retiring_receipt = RETIRING_RECEIPT_PREFIX + run_id + ".json"
+    try:
+        cur_names = set(os.listdir(dest_fd))
+        if retiring_point in cur_names or retiring_receipt in cur_names:
+            return False
+        if point_name not in cur_names or receipt_name not in cur_names:
+            return False
+        pst = os.stat(point_name, dir_fd=dest_fd, follow_symlinks=False)
+        rst = os.stat(receipt_name, dir_fd=dest_fd, follow_symlinks=False)
+        if (receiver.object_key(pst) != candidate_identity["point_obj_key"]
+                or receiver.object_key(rst) != candidate_identity["receipt_obj_key"]):
+            return False
+        _unlink_journal_if_present(dest_fd)
+        return True
+    except Exception:
+        return False
+
+
+def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratch_locks, progress,
+                             survivor_records=(), unlinked_inodes=None):
     run_id = point["run_id"]
     point_name, receipt_name = point["point_name"], point["receipt_name"]
     retiring_point = RETIRING_POINT_PREFIX + run_id
@@ -666,7 +724,7 @@ def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratc
                         expected_root_ino=pst.st_ino,
                         allowed_paths=candidate_identity["allowed_paths"],
                         entry_identities=candidate_identity["entry_identities"],
-                        progress=progress)
+                        progress=progress, unlinked_inodes=unlinked_inodes)
     _unlink_file_pinned(dest_fd, retiring_receipt, dest_dev, mount_id,
                         expected_ino=rst.st_ino, require_nlink_one=True, progress=progress)
     os.fsync(dest_fd)
@@ -695,7 +753,7 @@ def _read_parent_command(stream):
         parsed = framing.parse_strict_json(raw.encode("utf-8"))
     except (framing.FramingError, UnicodeError) as exc:
         raise PruneError("INVALID_ARGUMENT") from exc
-    if not isinstance(parsed, dict) or parsed.get("command") not in ("retire", "abort", "finish"):
+    if not isinstance(parsed, dict) or parsed.get("command") not in ("retire", "abort", "finish", "revalidate_survivors"):
         raise PruneError("INVALID_ARGUMENT")
     return parsed
 
@@ -724,12 +782,16 @@ def _build_partial(code, plan_sha256, surviving_verified, deleted, failed, prote
 def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=None,
                  older_than=None, pins=None, active_anchors=None, camera_scratch_dirs=None,
                  recover_retiring=False, verify_only=False, apply_changes=False,
-                 authorize_each_point=False, allow_no_scratch=False, confirm_plan=None,
-                 now_ms=None, deadline=None, mount_witness=None,
+                 authorize_each_point=False, apply_id=None, audit_dir=None, audit_run_lock_fd=None,
+                 confirm_plan=None, now_ms=None, deadline=None, mount_witness=None,
                  event_stream=None, command_stream=None):
     if recover_retiring:
-        if any(x is not None for x in (explicit_points, keep_last, keep_days, older_than)) or verify_only or authorize_each_point:
+        if (any(x is not None for x in (explicit_points, keep_last, keep_days, older_than,
+                                        apply_id, audit_dir, audit_run_lock_fd))
+                or verify_only or authorize_each_point):
             raise PruneError("INVALID_ARGUMENT")
+        if apply_changes and mount_witness is None:
+            raise PruneError("MOUNT_WITNESS_REQUIRED")
         caller_pins = _validate_id_list(pins)
         caller_anchors = _validate_id_list(active_anchors)
         with admission.DestinationGuard(
@@ -738,7 +800,6 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             return recover_retiring_points(
                 guard, apply_changes=bool(apply_changes),
                 camera_scratch_dirs=camera_scratch_dirs,
-                allow_no_scratch=bool(allow_no_scratch),
                 caller_pins=caller_pins,
                 caller_anchors=caller_anchors,
                 read_pins_fn=_read_pins,
@@ -752,6 +813,14 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         raise PruneError("INVALID_ARGUMENT")
     if authorize_each_point and not apply_changes:
         raise PruneError("INVALID_ARGUMENT")
+    if not apply_changes and any(x is not None for x in (apply_id, audit_dir, audit_run_lock_fd)):
+        raise PruneError("INVALID_ARGUMENT")
+    if apply_changes and not authorize_each_point:
+        raise PruneError("ORCHESTRATOR_REQUIRED")
+    if apply_changes and mount_witness is None:
+        raise PruneError("MOUNT_WITNESS_REQUIRED")
+    if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None):
+        raise PruneError("ORCHESTRATOR_REQUIRED")
     if explicit_points is not None:
         if any(x is not None for x in (keep_last, keep_days, older_than)):
             raise PruneError("INVALID_ARGUMENT")
@@ -774,17 +843,23 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
     if needs_confirm:
         if not isinstance(confirm_plan, str) or not admission.SHA256_RE.fullmatch(confirm_plan):
             raise PruneError("CONFIRMATION_REQUIRED")
-        if not camera_scratch_dirs and not allow_no_scratch:
+        if not camera_scratch_dirs:
             raise PruneError("SCRATCH_INSPECTION_REQUIRED")
     elif confirm_plan is not None:
         raise PruneError("INVALID_ARGUMENT")
 
     ev_out = event_stream if event_stream is not None else sys.stdout
     cmd_in = command_stream if command_stream is not None else sys.stdin
+    if authorize_each_point and (
+            getattr(cmd_in, "isatty", lambda: False)()
+            or getattr(ev_out, "isatty", lambda: False)()):
+        raise PruneError("ORCHESTRATOR_REQUIRED")
 
     with admission.DestinationGuard(
             dest_root, lock=needs_confirm, min_free_bytes=0, min_free_inodes=0,
-            deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
+            deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard, (
+            AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
+            if apply_changes else contextlib.nullcontext(None)) as coordinator:
         names = set(os.listdir(guard._dest_fd))
         if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names
                 or any(n.startswith(RETIRING_POINT_PREFIX) or n.startswith(RETIRING_RECEIPT_PREFIX)
@@ -827,7 +902,10 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 raise PruneError("PLAN_MISMATCH")
 
             should_scrub = bool(candidates or ((verify_only or authorize_each_point) and protected))
-            surviving_verified = _scrub_surviving_points(guard, protected) if should_scrub else 0
+            if should_scrub:
+                surviving_verified, survivor_records = _scrub_surviving_points(guard, protected)
+            else:
+                surviving_verified, survivor_records = 0, []
             if _read_pins(guard._dest_fd) != file_pins:
                 raise PruneError("PLAN_MISMATCH")
             scratch_locks.reverify()
@@ -841,6 +919,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     "surviving_points_verified": surviving_verified,
                 }
 
+            unlinked_inodes = {}
             if authorize_each_point:
                 _emit_event(ev_out, {
                     "event": "preflight_ready",
@@ -848,7 +927,19 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     "surviving_points_verified": surviving_verified,
                 })
                 if not candidates:
-                    _read_parent_command(cmd_in)
+                    while True:
+                        cmd = _read_parent_command(cmd_in)
+                        if cmd["command"] == "revalidate_survivors":
+                            _check_cancelled()
+                            scratch_locks.reverify()
+                            revalidate_camera_survivors(guard, survivor_records, unlinked_inodes=unlinked_inodes)
+                            if _read_pins(guard._dest_fd) != file_pins:
+                                raise PruneError("PLAN_MISMATCH")
+                            _emit_event(ev_out, {"event": "survivors_revalidated"})
+                            continue
+                        if cmd["command"] in ("abort", "finish"):
+                            break
+                        raise PruneError("INVALID_ARGUMENT")
                     final = {
                         "ok": True, "dry_run": False, "automatic_deletion_enabled": False,
                         "plan_sha256": plan_sha256,
@@ -873,17 +964,28 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 try:
                     _prepare_candidate_for_retirement(
                         guard, point, candidate_identities[point["run_id"]],
-                        file_pins, scratch_locks)
+                        file_pins, scratch_locks, survivor_records, unlinked_inodes)
                     if authorize_each_point:
                         _emit_event(ev_out, {
                             "event": "ready_for_point",
                             "run_id": point["run_id"],
                             "manifest_sha256": point["manifest_sha256"],
                         })
-                        cmd = _read_parent_command(cmd_in)
+                        while True:
+                            cmd = _read_parent_command(cmd_in)
+                            if cmd["command"] == "revalidate_survivors":
+                                _check_cancelled()
+                                scratch_locks.reverify()
+                                revalidate_camera_survivors(guard, survivor_records, unlinked_inodes=unlinked_inodes)
+                                if _read_pins(guard._dest_fd) != file_pins:
+                                    raise PruneError("PLAN_MISMATCH")
+                                _emit_event(ev_out, {"event": "survivors_revalidated"})
+                                continue
+                            break
                         if cmd["command"] in ("abort", "finish"):
-                            with contextlib.suppress(Exception):
-                                _unlink_journal_if_present(guard._dest_fd)
+                            if not _cleanup_journal_if_unretired(
+                                    guard._dest_fd, point, candidate_identities[point["run_id"]], progress):
+                                raise PruneError("PRUNE_IO_FAILED")
                             remaining = oldest_first[idx:]
                             if deleted:
                                 total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
@@ -910,13 +1012,19 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                             }
                             _emit_event(ev_out, {"event": "final", "result": final})
                             return final
-                        if cmd["command"] != "retire" or cmd.get("run_id") != point["run_id"]:
+                        if (cmd["command"] != "retire"
+                                or cmd.get("run_id") != point["run_id"]
+                                or cmd.get("manifest_sha256") != point["manifest_sha256"]
+                                or cmd.get("apply_id") != apply_id
+                                or cmd.get("plan_sha256") != plan_sha256):
                             raise PruneError("INVALID_ARGUMENT")
+                        coordinator.verify_point_authorized(point["run_id"], point["manifest_sha256"])
 
                     retirement_started = True
                     outcome = _retire_and_delete_point(
                         guard, point, candidate_identities[point["run_id"]],
-                        file_pins, scratch_locks, progress)
+                        file_pins, scratch_locks, progress, survivor_records,
+                        unlinked_inodes=unlinked_inodes)
                     with _defer_cancel():
                         deleted.append(outcome)
                         total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
@@ -937,16 +1045,16 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     already_deleted = any(d["run_id"] == point["run_id"] for d in deleted)
                     total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
                     total_shared = sum(d["preserved_shared_links"] for d in deleted)
-                    if retirement_started and not already_deleted:
+                    unretired_cleaned = (not already_deleted and _cleanup_journal_if_unretired(
+                        guard._dest_fd, point, candidate_identities[point["run_id"]], progress))
+                    if retirement_started and not already_deleted and not unretired_cleaned:
                         total_reclaimed += progress["reclaimed_bytes"]
                         total_shared += progress["preserved_shared_links"]
                         failed.append({"run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
                                        "error_code": code, "retired": progress["retired"],
                                        "files_unlinked": progress["files_unlinked"]})
                         remaining = oldest_first[idx + 1:]
-                    elif not retirement_started:
-                        with contextlib.suppress(Exception):
-                            _unlink_journal_if_present(guard._dest_fd)
+                    elif not retirement_started or unretired_cleaned:
                         remaining = oldest_first[idx:]
                     else:
                         remaining = oldest_first[idx + 1:]

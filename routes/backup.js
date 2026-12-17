@@ -617,7 +617,12 @@ function createBackupRouter(deps) {
     const acquireLegacyFence = typeof deps.acquireRestoreFenceFn === 'function'
       ? deps.acquireRestoreFenceFn : acquireRestoreStagingSharedFence;
     try { stagingFence = acquireLegacyFence({ restoreStagingDir, fs, spawnSync: deps.spawnSync }); }
-    catch (_) { return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' }); }
+    catch (fenceErr) {
+      if (fenceErr?.code === 'RESTORE_LOCKED') {
+        return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' });
+      }
+      return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
+    }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
     try {

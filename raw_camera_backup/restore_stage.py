@@ -277,7 +277,7 @@ def stage_restore(dest_root, scratch_root, *, point=None,
         raise RestoreError("INVALID_INPUT")
     check_no_overlap(dest_root, scratch_root, error_code="DEST_SCRATCH_OVERLAP")
     try:
-        with admission.DestinationGuard(dest_root, lock=False, min_free_bytes=0,
+        with admission.DestinationGuard(dest_root, lock="shared", min_free_bytes=0,
                                         min_free_inodes=0, deadline=deadline,
                                         require_private_root=True) as dest:
             with admission.DestinationGuard(

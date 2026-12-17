@@ -17,7 +17,7 @@ const {
 const { parseMountInfo } = require('../lib/backup-destination-config');
 const { createBackupRetentionAuditStore, AUDIT_FILE } = require('../lib/backup-retention-audit');
 const { createBackupScheduleJournal } = require('../lib/backup-schedule-journal');
-const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+const { buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -128,19 +128,24 @@ describe('tools/blue-whale/retention-apply.js', () => {
     writeArchive(archives, ID2, 'pinned-archive', '2026-01-05T00:00:00.000Z', { scheduled: true });
     writeArchive(archives, ID3, 'latest-archive', '2026-01-10T00:00:00.000Z');
     const cam = createCameraPoints(camSrc, camera);
-    const destFile = writeDestinationsFile('main', [{ id: 'nas-primary', label: 'NAS Primary', root: archives }]);
+    const camWit = writeCameraMountWitnessSync(camera, path.join(dir('main-cam-wit'), 'witness.json'));
+    const destFile = writeDestinationsFile('main', [{ id: 'nas-primary', label: '/home/operator/private-backups', root: archives }]);
 
     const cliArgs = [
       '--archive-destinations-file', destFile, '--destination-id', 'nas-primary',
-      '--camera-dest', camera, '--restore-staging-dir', restore, '--camera-scratch-dir', scratch,
+      '--camera-dest', camera, '--mount-witness-file', camWit,
+      '--restore-staging-dir', restore, '--camera-scratch-dir', scratch,
       '--export-staging-dir', exportStaging, '--schedule-state-dir', schedState,
       '--keep-last', '1', '--pin', ID2
     ];
     const dry = await runCli(cliArgs);
     expect(dry.code).toBe(0);
     expect(dry.stderr).toBe('');
+    // Free-text destination_label containing an unconfigured host path MUST NOT leak on stdout (#15)!
+    expect(dry.stdout).not.toContain('/home/operator/private-backups');
     const dryObj = JSON.parse(dry.stdout);
     expect(dryObj.dry_run).toBe(true);
+    expect(dryObj.scopes.find(s => s.destination_id === 'nas-primary').destination_label).toBe('nas-primary');
     expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(true);
     expect(fs.existsSync(path.join(camera, `point-${cam.oldId}`))).toBe(true);
 
@@ -586,6 +591,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
       // Raw unchecked --archive-dest is rejected (#7)!
       [['--archive-dest', dest, '--keep-last', '1'], 'INVALID_ARGUMENT'],
       [['--destination-id', 'nas-primary', '--camera-dest', dest, '--keep-last', '1'], 'INVALID_ARGUMENT'],
+      [['--camera-dest', dest, '--keep-last', '1'], 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED'],
       [['--mount-witness-file', destFile, '--archive-destinations-file', destFile, '--keep-last', '1'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply=false'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--dry-run=false'], 'INVALID_ARGUMENT'],
@@ -594,7 +600,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
         '--keep-last', '1', '--now', NOW, '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--restore-staging-dir', restore, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
-      [['--camera-dest', dest, '--no-schedule-state', '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
+      [['--camera-dest', dest, '--mount-witness-file', destFile, '--no-schedule-state', '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOk], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--confirm-preview-digest', dig], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply'], 'BACKUP_RETENTION_CONFIRMATION_REQUIRED'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig], 'BACKUP_RETENTION_AUDIT_UNAVAILABLE'],
@@ -608,7 +614,9 @@ describe('tools/blue-whale/retention-apply.js', () => {
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--now', 'not-iso'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--apply', '--apply'], 'INVALID_ARGUMENT'],
       [['--archive-destinations-file', destFile, '--keep-last', '1', '--camera-dest'], 'INVALID_ARGUMENT'],
-      [['--camera-dest', dest, '--keep-last', '1', '--audit-dir', path.join(dest, 'nested-audit')], 'INVALID_ARGUMENT'],
+      [['--camera-dest', dest, '--mount-witness-file', destFile, '--keep-last', '1', '--audit-dir', path.join(dest, 'nested-audit')], 'INVALID_ARGUMENT'],
+      [['--reconcile-interrupted'], 'INVALID_ARGUMENT'],
+      [['--apply-id', ID1, '--archive-destinations-file', destFile, '--keep-last', '1'], 'INVALID_ARGUMENT'],
       [['positional'], 'INVALID_ARGUMENT']
     ];
     for (const [args, expectedCode] of cases) {
@@ -625,5 +633,30 @@ describe('tools/blue-whale/retention-apply.js', () => {
       '--archive-destinations-file', destFile, '--keep-last', '1', '--older-than', '2025-01-01T00:00:00.000Z'
     ])).not.toThrow();
     expect(auditOverlap).toContain('nested-audit');
+
+    // --reconcile-interrupted dry-run and --apply (#11): refuses live run lock and reconciles crashed intent!
+    const recAudit = dir('reconcile-cli-audit');
+    const recStore = createBackupRetentionAuditStore({ auditDir: recAudit });
+    const runLock = recStore.acquireRunLock(ID1);
+    await recStore.recordIntent({
+      apply_id: ID1, started_at: NOW, preview_digest: dig, interface_kind: 'cli',
+      policy: { keep_last: 1 }, totals: { scopes_applied: 1, deleted_points: 1 }, scopes: []
+    });
+    const recDry = await runCli(['--reconcile-interrupted', '--audit-dir', recAudit]);
+    expect(recDry.code).toBe(0);
+    expect(JSON.parse(recDry.stdout)).toMatchObject({ ok: true, dry_run: true, interrupted_count: 1 });
+    // Live lock held -> fails closed with BACKUP_RETENTION_LOCK_HELD!
+    const recLocked = await runCli(['--reconcile-interrupted', '--audit-dir', recAudit, '--apply']);
+    expect(recLocked.code).toBe(1);
+    expect(JSON.parse(recLocked.stderr)).toEqual({ code: 'BACKUP_RETENTION_LOCK_HELD', ok: false });
+    // Simulate process crash (close fd WITHOUT unlinking lock file) -> reconciliation succeeds!
+    runLock.close({ unlink: false });
+    const recDone = await runCli(['--reconcile-interrupted', '--audit-dir', recAudit, '--apply-id', ID1, '--apply']);
+    expect(recDone.code).toBe(0);
+    expect(JSON.parse(recDone.stdout)).toMatchObject({
+      ok: true, dry_run: false, reconciled_count: 1, remaining_in_progress: 0,
+      reconciled: [expect.objectContaining({ apply_id: ID1, status: 'partial_failure', error_code: 'BACKUP_RETENTION_APPLY_INTERRUPTED' })]
+    });
+    expect(recStore.listInterrupted()).toEqual([]);
   });
 });
