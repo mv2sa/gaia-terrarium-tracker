@@ -1,5 +1,6 @@
 """C14 scratch lock fencing and crash-safe retirement recovery for raw camera pruning."""
 
+import ctypes
 import errno
 import fcntl
 import hashlib
@@ -11,6 +12,7 @@ from . import admission, framing, receiver
 
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
+QUARANTINE_ENTRY_NAME = admission.QUARANTINE_ENTRY_NAME
 RESTORE_LOCK_FILENAME = ".c14-restore.lock"
 AUDIT_LEDGER_FILENAME = "retention-audit.json"
 MAX_AUDIT_LEDGER_BYTES = 4 * 1024 * 1024
@@ -40,6 +42,20 @@ def map_os_error(exc, default_code="PRUNE_IO_FAILED"):
     if err == errno.ELOOP:
         return "UNSAFE_ENTRY"
     return default_code
+
+
+def renameat2_noreplace(src_dir_fd, src_name, dst_dir_fd, dst_name):
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        fn = libc.renameat2
+    except AttributeError as exc:
+        raise OSError(errno.ENOSYS, "renameat2 unavailable") from exc
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    rc = fn(src_dir_fd, os.fsencode(src_name), dst_dir_fd, os.fsencode(dst_name), 1)
+    if rc:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
 
 
 def read_private_file(dir_fd, filename, max_bytes, *, allow_readonly_mode=False):
@@ -490,8 +506,9 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         if m:
             retiring_ids.add(m.group(1) or m.group(2))
     has_tmp = PRUNE_JOURNAL_TMP in names
+    has_quarantined = QUARANTINE_ENTRY_NAME in names
     if journal is None:
-        if retiring_ids:
+        if retiring_ids or has_quarantined:
             raise PruneError("INTEGRITY")
         if not apply_changes:
             return {
@@ -501,7 +518,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             }
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
             if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
+                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
                 os.fsync(dest_fd)
         return {
             "ok": True, "dry_run": False, "recover_retiring": True,
@@ -519,11 +537,49 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
     has_live_point, has_live_receipt = point_name in names, receipt_name in names
     has_ret_point, has_ret_receipt = retiring_point in names, retiring_receipt in names
 
-    if has_live_point and has_ret_point:
+    quarantined_ino = None
+    quarantined_is_receipt = False
+    quarantined_rec_obj = None
+    quarantined_stat = None
+    if has_quarantined:
+        try:
+            qst = os.stat(QUARANTINE_ENTRY_NAME, dir_fd=dest_fd, follow_symlinks=False)
+        except OSError as exc:
+            raise PruneError("UNSAFE_ENTRY") from exc
+        if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
+                or qst.st_dev != dest_dev or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
+            raise PruneError("UNSAFE_ENTRY")
+        authorized_file_inos = {v["ino"] for v in entry_identities.values() if not v["is_dir"]}
+        if qst.st_ino == journal["receipt_ino"]:
+            if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+                raise PruneError("UNSAFE_ENTRY")
+            try:
+                raw_qrec, _ = read_private_file(dest_fd, QUARANTINE_ENTRY_NAME, 65536)
+                qrec = framing.parse_strict_json(raw_qrec)
+            except (OSError, ValueError, framing.FramingError) as exc:
+                raise PruneError("UNSAFE_ENTRY") from exc
+            if (not isinstance(qrec, dict) or qrec.get("run_id") != run_id
+                    or qrec.get("manifest_sha256") != journal["manifest_sha256"]):
+                raise PruneError("UNSAFE_ENTRY")
+            quarantined_is_receipt = True
+            quarantined_ino = qst.st_ino
+            quarantined_rec_obj = qrec
+            quarantined_stat = qst
+        elif qst.st_ino in authorized_file_inos:
+            quarantined_ino = qst.st_ino
+            quarantined_stat = qst
+        else:
+            # Preserved racing replacement file: refuse to delete!
+            raise PruneError("UNSAFE_ENTRY")
+
+    has_any_ret_receipt = has_ret_receipt or quarantined_is_receipt
+    if has_live_point and (has_ret_point or has_quarantined):
         raise PruneError("INTEGRITY")
-    if has_live_receipt and has_ret_receipt:
+    if has_live_receipt and has_any_ret_receipt:
         raise PruneError("INTEGRITY")
-    if has_live_point and has_ret_receipt:
+    if has_ret_receipt and quarantined_is_receipt:
+        raise PruneError("INTEGRITY")
+    if has_live_point and has_any_ret_receipt:
         raise PruneError("INTEGRITY")
 
     if has_live_point:
@@ -540,7 +596,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
             unlink_journal_fn(dest_fd)
             if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
+                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
                 os.fsync(dest_fd)
         return {
             "ok": True, "dry_run": False, "recover_retiring": True,
@@ -549,7 +606,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
 
     if has_live_receipt and not has_ret_point:
         raise PruneError("INTEGRITY")
-    if has_ret_point and not has_live_receipt and not has_ret_receipt:
+    if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
         raise PruneError("INTEGRITY")
     if has_ret_point:
         _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
@@ -557,8 +614,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
             allowed_paths, entry_identities, journal["manifest_sha256"])
     live_receipt_stat = None
-    retiring_receipt_obj = None
-    retiring_receipt_stat = None
+    retiring_receipt_obj = quarantined_rec_obj if quarantined_is_receipt else None
+    retiring_receipt_stat = quarantined_stat if quarantined_is_receipt else None
     for rname, present, is_live in ((receipt_name, has_live_receipt, True),
                                     (retiring_receipt, has_ret_receipt, False)):
         if not present:
@@ -578,6 +635,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         return {
             "ok": True, "dry_run": True, "recover_retiring": True,
             "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
+            "quarantined_entry": has_quarantined,
             "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
         }
 
@@ -644,6 +702,10 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                     except OSError:
                         mutation_uncertain = True
                     raise
+            if has_quarantined:
+                unlink_file_fn(dest_fd, QUARANTINE_ENTRY_NAME, dest_dev, mount_id,
+                               expected_ino=quarantined_ino, require_nlink_one=quarantined_is_receipt,
+                               progress=progress, already_quarantined=True)
             if has_ret_point:
                 remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
                                expected_root_ino=journal["point_ino"],
@@ -652,9 +714,10 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             if has_ret_receipt:
                 unlink_file_fn(dest_fd, retiring_receipt, dest_dev, mount_id,
                                expected_ino=journal["receipt_ino"], require_nlink_one=True,
-                               progress=progress)
+                               progress=progress, quarantine_dir_fd=dest_fd)
             if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
+                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
             os.fsync(dest_fd)
             unlink_journal_fn(dest_fd)
         except Exception as exc:

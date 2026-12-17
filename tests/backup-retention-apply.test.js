@@ -536,15 +536,25 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       }
 
       // Generic unlink error, openSync ENOSPC, post-unlink nlink!=0, post-unlink stillPresent/EIO, and fsyncSync ENOSPC/EIO
-      const pt3 = writeArchive(dir, '33333333-3333-4333-8333-333333333333', 'data-3');
+      const resetPt3 = () => {
+        for (const f of fs.readdirSync(dir)) {
+          if (f === '.retention-archive-journal.json' || f.startsWith('.retention-quarantine-')) {
+            fs.unlinkSync(path.join(dir, f));
+          }
+        }
+        return writeArchive(dir, '33333333-3333-4333-8333-333333333333', 'data-3');
+      };
+      let pt3 = resetPt3();
       const openEnospc = fsOverrides({ openSync: () => { throw Object.assign(new Error('nospace'), { code: 'ENOSPC' }); } });
       expect(() => unlinkPinnedArchivePoint({ fs: openEnospc, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_DISK_FULL', status: 507 }));
 
+      pt3 = resetPt3();
       const eioUnlink = fsOverrides({ unlinkSync: () => { throw Object.assign(new Error('eio'), { code: 'EIO' }); } });
       expect(() => unlinkPinnedArchivePoint({ fs: eioUnlink, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
 
+      pt3 = resetPt3();
       let unlinkedFake = false;
       const badAfterNlink = fsOverrides({
         unlinkSync: () => { unlinkedFake = true; },
@@ -556,6 +566,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       expect(() => unlinkPinnedArchivePoint({ fs: badAfterNlink, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
 
+      pt3 = resetPt3();
       unlinkedFake = false;
       const stillPresentFs = fsOverrides({
         unlinkSync: () => { unlinkedFake = true; },
@@ -567,6 +578,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       expect(() => unlinkPinnedArchivePoint({ fs: stillPresentFs, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
 
+      pt3 = resetPt3();
       unlinkedFake = false;
       const lstatEioFs = fsOverrides({
         unlinkSync: () => { unlinkedFake = true; },
@@ -581,10 +593,19 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       });
       expect(() => unlinkPinnedArchivePoint({ fs: lstatEioFs, session, rootDev: session.dev, point: pt3, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
+      resetPt3();
 
       const ptEnospc = writeArchive(dir, '66666666-6666-4666-8666-666666666666', 'enospc-fsync-test');
       const expectedPtEnospcBytes = Number(ptEnospc.receipt_stat.size + ptEnospc.archive_stat.size);
-      const enospcFsync = fsOverrides({ fsyncSync: () => { throw Object.assign(new Error('nospace'), { code: 'ENOSPC' }); } });
+      const enospcZipPath = path.join(dir, 'backup-delivery-66666666-6666-4666-8666-666666666666.zip');
+      const enospcFsync = fsOverrides({
+        fsyncSync: fd => {
+          if (fd === session.fd && !fs.existsSync(enospcZipPath)) {
+            throw Object.assign(new Error('nospace'), { code: 'ENOSPC' });
+          }
+          return fs.fsyncSync(fd);
+        }
+      });
       expect(() => unlinkPinnedArchivePoint({ fs: enospcFsync, session, rootDev: session.dev, point: ptEnospc, uid: process.getuid() }))
         .toThrow(expect.objectContaining({
           code: 'BACKUP_RETENTION_DISK_FULL', status: 507,
@@ -593,8 +614,17 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
 
       // closeSync failure AFTER unlinkSync succeeded still preserves partialUnlink + reclaimedBytes!
       const ptClose = writeArchive(dir, '55555555-5555-4555-8555-555555555555', 'close-test');
+      let closeReceiptFd;
       const closeAfterUnlink = fsOverrides({
-        closeSync: fd => { fs.closeSync(fd); throw new Error('close failed'); }
+        openSync: (p, ...a) => {
+          const fd = fs.openSync(p, ...a);
+          if (String(p).endsWith('55555555-5555-4555-8555-555555555555.receipt.json')) closeReceiptFd = fd;
+          return fd;
+        },
+        closeSync: fd => {
+          fs.closeSync(fd);
+          if (fd === closeReceiptFd) throw new Error('close failed');
+        }
       });
       expect(() => unlinkPinnedArchivePoint({ fs: closeAfterUnlink, session, rootDev: session.dev, point: ptClose, uid: process.getuid() }))
         .toThrow(expect.objectContaining({
@@ -630,7 +660,15 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       fs.unlinkSync(pinsFile);
 
       const pt4 = writeArchive(dir, '44444444-4444-4444-8444-444444444444', 'data-4');
-      const eioFsync = fsOverrides({ fsyncSync: () => { throw Object.assign(new Error('eio'), { code: 'EIO' }); } });
+      const pt4ZipPath = path.join(dir, 'backup-delivery-44444444-4444-4444-8444-444444444444.zip');
+      const eioFsync = fsOverrides({
+        fsyncSync: fd => {
+          if (fd === session.fd && !fs.existsSync(pt4ZipPath)) {
+            throw Object.assign(new Error('eio'), { code: 'EIO' });
+          }
+          return fs.fsyncSync(fd);
+        }
+      });
       expect(() => unlinkPinnedArchivePoint({ fs: eioFsync, session, rootDev: session.dev, point: pt4, uid: process.getuid() }))
         .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503, partialUnlink: true }));
 
@@ -848,22 +886,30 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     // computeCameraPrunePlanSha256 handles empty/null scopes safely
     expect(computeCameraPrunePlanSha256(null)).toMatch(/^[0-9a-f]{64}$/);
 
-    // Pass 8 Finding 1: Quarantine-and-verify preserves a racing replacement file WITHOUT unlinking it!
+    // Pass 8 & Pass 9: Durable inode-bound archive quarantine, atomic no-replace rollback, and guarded recovery!
+    const {
+      ARCHIVE_JOURNAL_LEAF,
+      ARCHIVE_QUARANTINE_PREFIX,
+      recoverArchiveQuarantine
+    } = require('../lib/backup-retention-apply');
     const qDir = path.join(root, 'quarantine-arch');
     fs.mkdirSync(qDir, { mode: 0o700 });
     const qId = '99999999-9999-4999-8999-999999999999';
-    const qRec = path.join(qDir, `backup-delivery-${qId}.receipt.json`);
+    const qRecLeaf = `backup-delivery-${qId}.receipt.json`;
+    const qRec = path.join(qDir, qRecLeaf);
     const qZip = path.join(qDir, `backup-delivery-${qId}.zip`);
     fs.writeFileSync(qRec, '{}', { mode: 0o600 });
     fs.writeFileSync(qZip, 'orig', { mode: 0o600 });
-    const qSession = openApplyDestinationRoot({
-      destination: { id: 'q', root: qDir },
-      openDestination: () => ({ fd: fs.openSync(qDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY), close() {} })
-    });
+    const openQ = () => {
+      const fd = fs.openSync(qDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+      return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+    };
+    const qSession = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
+      // (a) Racing replacement before renameSync -> preserved in quarantine, audited as partial/mutationUncertain,
+      //     AND guarded recovery REFUSES to delete the mismatched inode!
       const swapFs = fsOverrides({
         renameSync: (src, dst) => {
-          // Simulate a racing writer replacing qRec right before renameSync!
           if (String(src).endsWith('.receipt.json')) {
             fs.unlinkSync(qRec);
             fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
@@ -875,15 +921,62 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
         fs: swapFs, session: qSession, rootDev: qSession.dev,
         point: { point_id: qId, source_kind: 'delivery', archive_prefix: 'backup-delivery' },
         uid: process.getuid()
-      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
-      // Racing replacement MUST be preserved inside quarantine dir, NEVER unlinked!
-      const qSubdirs = fs.readdirSync(qDir).filter(n => n.startsWith('.retention-unlink-'));
-      expect(qSubdirs).toHaveLength(1);
-      expect(fs.readFileSync(path.join(qDir, qSubdirs[0], `backup-delivery-${qId}.receipt.json`), 'utf8'))
-        .toBe('{"replacement":true}');
+      })).toThrow(expect.objectContaining({
+        code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
+        partialUnlink: true, fileQuarantined: true, mutationUncertain: true
+      }));
+      const qQuarantined = path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`);
+      expect(fs.readFileSync(qQuarantined, 'utf8')).toBe('{"replacement":true}');
+      expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(true);
       expect(fs.existsSync(qZip)).toBe(true);
     } finally {
       qSession.close();
     }
+    // Guarded recovery refuses mismatched replacement inode!
+    expect(() => recoverArchiveQuarantine({
+      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true
+    })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 }));
+    expect(fs.existsSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`))).toBe(true);
+    fs.unlinkSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`));
+    // Journal-only leftover recovers cleanly!
+    expect(recoverArchiveQuarantine({
+      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true
+    })).toMatchObject({ ok: true, dry_run: false, state: 'journal_only' });
+    expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
+
+    // (b) Failed unlinkSync after another writer recreates target -> atomic no-replace linkSync fails EEXIST
+    //     WITHOUT overwriting the recreated file, and guarded recovery cleans up the verified quarantined file!
+    fs.writeFileSync(qRec, '{"verified":true}', { mode: 0o600 });
+    const qSession2 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
+    try {
+      const recreatedFs = fsOverrides({
+        unlinkSync: p => {
+          if (String(p).includes(ARCHIVE_QUARANTINE_PREFIX)) {
+            fs.writeFileSync(qRec, '{"recreated_must_survive":true}', { mode: 0o600 });
+            throw Object.assign(new Error('eio'), { code: 'EIO' });
+          }
+          return fs.unlinkSync(p);
+        }
+      });
+      expect(() => unlinkPinnedArchivePoint({
+        fs: recreatedFs, session: qSession2, rootDev: qSession2.dev,
+        point: { point_id: qId, source_kind: 'delivery', archive_prefix: 'backup-delivery' },
+        uid: process.getuid()
+      })).toThrow(expect.objectContaining({
+        code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
+        partialUnlink: true, fileQuarantined: true, mutationUncertain: true
+      }));
+      expect(fs.readFileSync(qRec, 'utf8')).toBe('{"recreated_must_survive":true}');
+      expect(fs.readFileSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`), 'utf8')).toBe('{"verified":true}');
+    } finally {
+      qSession2.close();
+    }
+    const recDry = recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: false });
+    expect(recDry).toMatchObject({ ok: true, dry_run: true, state: 'quarantined' });
+    const recApply = recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true });
+    expect(recApply).toMatchObject({ ok: true, dry_run: false, state: 'recovered' });
+    expect(fs.existsSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`))).toBe(false);
+    expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
+    expect(fs.readFileSync(qRec, 'utf8')).toBe('{"recreated_must_survive":true}');
   });
 });

@@ -17,6 +17,7 @@ DEFAULT_MIN_FREE_BYTES = 32 * 2**30
 DEFAULT_MIN_FREE_INODES = 25000
 LOCK_FILENAME = ".c13-backup.lock"
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
+QUARANTINE_ENTRY_NAME = ".c15-retiring-entry"
 VERIFIED_RECEIPT_STATUSES = frozenset({
     "VERIFIED_AS_FOUND", "VERIFIED_INCREMENTAL_POINT", "VERIFIED_RAW_CAMERA_POINT"
 })
@@ -460,6 +461,28 @@ class DestinationGuard:
         finally:
             os.close(child)
 
+    def _inspect_quarantine_entry(self, journal):
+        try:
+            qst = os.stat(QUARANTINE_ENTRY_NAME, dir_fd=self._dest_fd, follow_symlinks=False)
+        except OSError:
+            return None
+        if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
+                or qst.st_dev != self._dest_key[0] or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
+            return "INVALID"
+        if qst.st_ino == journal["receipt_ino"]:
+            if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+                return "INVALID"
+            try:
+                rec = _strict_json(self._read_private(self._dest_fd, QUARANTINE_ENTRY_NAME, 65536))
+            except (OSError, ValueError, TypeError, UnicodeError):
+                return "INVALID"
+            if (not isinstance(rec, dict) or rec.get("run_id") != journal["run_id"]
+                    or rec.get("manifest_sha256") != journal["manifest_sha256"]):
+                return "INVALID"
+            return "RECEIPT"
+        file_inos = {v["ino"] for v in journal.get("entry_identities", {}).values() if not v["is_dir"]}
+        return "FILE" if qst.st_ino in file_inos else "INVALID"
+
     def _validate_retiring_state(self, run_id, names, journal):
         if not isinstance(journal, dict) or journal.get("run_id") != run_id:
             return False
@@ -469,13 +492,20 @@ class DestinationGuard:
         ret_receipt = f"retiring-receipt-{run_id}.json"
         has_live_point, has_live_receipt = point_name in names, receipt_name in names
         has_ret_point, has_ret_receipt = ret_point in names, ret_receipt in names
-        if has_live_point or (has_live_receipt and has_ret_receipt):
+        has_quarantined = QUARANTINE_ENTRY_NAME in names
+        q_kind = self._inspect_quarantine_entry(journal) if has_quarantined else None
+        if q_kind == "INVALID":
+            return False
+        has_any_ret_receipt = has_ret_receipt or q_kind == "RECEIPT"
+        if has_live_point or (has_live_receipt and has_any_ret_receipt):
+            return False
+        if has_ret_receipt and q_kind == "RECEIPT":
             return False
         if has_live_receipt and not has_ret_point:
             return False
-        if has_ret_point and not has_live_receipt and not has_ret_receipt:
+        if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
             return False
-        if not has_ret_point and not has_ret_receipt:
+        if not has_ret_point and not has_any_ret_receipt and q_kind != "FILE":
             return False
         try:
             if has_ret_point:
@@ -507,6 +537,11 @@ class DestinationGuard:
         journal = read_prune_journal(self._dest_fd)
         if journal == "INVALID":
             corrupt.append({"run_id": "__prune_journal__", "reason": "INTEGRITY"})
+        if QUARANTINE_ENTRY_NAME in names:
+            if isinstance(journal, dict):
+                raw_retiring_ids.add(journal["run_id"])
+            else:
+                corrupt.append({"run_id": "__prune_quarantine__", "reason": "INTEGRITY"})
         for name in names:
             match = re.fullmatch(r"(?:point-([0-9a-f]{32})|receipt-([0-9a-f]{32})\.json)", name)
             if match:

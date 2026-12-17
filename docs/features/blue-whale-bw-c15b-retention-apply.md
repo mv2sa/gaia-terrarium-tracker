@@ -171,7 +171,9 @@ sanitized `partial_apply` summary.
   values and unexpected diagnostic filenames in dry-run output and runs the output leak canary on
   dry-run stdout, post-apply stdout, and stderr `partial_apply` payloads, falling back to an
   apply-specific error code plus validated `audit_reference` on post-apply or partial-apply leaks;
-  supports `--reconcile-interrupted` with optional `--apply-id`; pre-scans argv to reject forbidden
+  supports `--reconcile-interrupted` with optional `--apply-id` and `--recover-archive-quarantine`
+  (dry-run by default or `--apply` for guarded inode-bound archive quarantine recovery); pre-scans
+  argv to reject forbidden
   short/long secret flags before consuming values; `--apply` requires existing private contention
   directories (`--restore-staging-dir` and `--export-staging-dir` for archive scopes,
   `--camera-scratch-dir` for camera scopes, and `--schedule-state-dir` always, with no skip flags);

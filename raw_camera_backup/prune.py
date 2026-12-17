@@ -2,10 +2,10 @@
 
 import contextlib
 import datetime
+import errno
 import hashlib
 import os
 import re
-import secrets
 import stat
 import sys
 import time
@@ -16,6 +16,7 @@ from .prune_scratch import (
     MAX_ENTRIES,
     PRUNE_JOURNAL_FILENAME,
     PRUNE_JOURNAL_TMP,
+    QUARANTINE_ENTRY_NAME,
     RETIRING_POINT_PREFIX,
     RETIRING_RECEIPT_PREFIX,
     AuditCoordinatorBinding,
@@ -24,6 +25,7 @@ from .prune_scratch import (
     map_os_error,
     read_private_file,
     recover_retiring as recover_retiring_points,
+    renameat2_noreplace,
     revalidate_camera_survivors,
 )
 
@@ -543,11 +545,9 @@ def _write_prune_journal(dest_fd, record):
 
 
 def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
-                        require_nlink_one=True, progress=None, unlinked_inodes=None):
+                        require_nlink_one=True, progress=None, unlinked_inodes=None,
+                        quarantine_dir_fd=None, already_quarantined=False):
     fd = os.open(leaf, _FILE_FLAGS, dir_fd=dir_fd)
-    qname = None
-    qfd = None
-    retain_quarantine = False
     try:
         st = os.fstat(fd)
         lst = os.stat(leaf, dir_fd=dir_fd, follow_symlinks=False)
@@ -560,30 +560,31 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
             raise PruneError("UNSAFE_ENTRY")
         before_nlink, size = st.st_nlink, st.st_size
         ikey = (st.st_dev, st.st_ino)
-        qname = f".c15-q-{secrets.token_hex(8)}"
-        os.mkdir(qname, 0o700, dir_fd=dir_fd)
-        qfd = os.open(qname, _DIR_FLAGS, dir_fd=dir_fd)
-        qdst = os.fstat(qfd)
-        if (qdst.st_uid != os.geteuid() or qdst.st_dev != dest_dev
-                or stat.S_IMODE(qdst.st_mode) != 0o700
-                or admission.fd_mount_id(qfd) != mount_id):
-            raise PruneError("UNSAFE_ENTRY")
-        os.rename(leaf, leaf, src_dir_fd=dir_fd, dst_dir_fd=qfd)
-        fd_after = os.fstat(fd)
-        qst = os.stat(leaf, dir_fd=qfd, follow_symlinks=False)
-        same_identity = (
-            qst.st_dev == st.st_dev and qst.st_ino == st.st_ino
-            and qst.st_uid == st.st_uid and qst.st_mode == st.st_mode
-            and qst.st_size == st.st_size and qst.st_mtime_ns == st.st_mtime_ns
+        q_parent = dir_fd if already_quarantined else (
+            quarantine_dir_fd if quarantine_dir_fd is not None else dir_fd
         )
-        if not same_identity or receiver.object_key(qst) != receiver.object_key(fd_after):
-            # Racing writer replaced leaf before quarantine rename: preserve for recovery!
-            retain_quarantine = True
-            raise PruneError("UNSAFE_ENTRY")
+        q_leaf = leaf if already_quarantined else QUARANTINE_ENTRY_NAME
+        if not already_quarantined:
+            try:
+                renameat2_noreplace(dir_fd, leaf, q_parent, q_leaf)
+            except OSError as exc:
+                if exc.errno == errno.EEXIST:
+                    raise PruneError("RETIRING_CLEANUP_REQUIRED") from exc
+                raise
+            fd_after = os.fstat(fd)
+            qst = os.stat(q_leaf, dir_fd=q_parent, follow_symlinks=False)
+            same_identity = (
+                qst.st_dev == st.st_dev and qst.st_ino == st.st_ino
+                and qst.st_uid == st.st_uid and qst.st_mode == st.st_mode
+                and qst.st_size == st.st_size and qst.st_mtime_ns == st.st_mtime_ns
+            )
+            if not same_identity or receiver.object_key(qst) != receiver.object_key(fd_after):
+                # Racing writer replaced leaf before quarantine rename: preserve at .c15-retiring-entry!
+                raise PruneError("UNSAFE_ENTRY")
         accounted = False
         try:
             with _defer_cancel():
-                os.unlink(leaf, dir_fd=qfd)
+                os.unlink(q_leaf, dir_fd=q_parent)
                 freed = size if before_nlink == 1 else 0
                 shared = 1 if before_nlink > 1 else 0
                 if shared and unlinked_inodes is not None:
@@ -603,13 +604,12 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                             progress["reclaimed_bytes"] += (size if before_nlink == 1 else 0)
                             progress["preserved_shared_links"] += (1 if before_nlink > 1 else 0)
                             progress["files_unlinked"] += 1
-                    else:
-                        try:
-                            os.rename(leaf, leaf, src_dir_fd=qfd, dst_dir_fd=dir_fd)
-                        except OSError:
-                            retain_quarantine = True
+                    elif not already_quarantined:
+                        # Atomic no-replace rollback: NEVER overwrites a concurrently recreated pathname!
+                        with contextlib.suppress(OSError):
+                            renameat2_noreplace(q_parent, q_leaf, dir_fd, leaf)
                 except OSError:
-                    retain_quarantine = True
+                    pass
             raise
         if os.fstat(fd).st_nlink != before_nlink - 1:
             raise PruneError("UNSAFE_ENTRY")
@@ -619,13 +619,6 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
     except OSError as exc:
         raise PruneError(map_os_error(exc)) from exc
     finally:
-        if qfd is not None:
-            os.close(qfd)
-        if qname is not None and not retain_quarantine:
-            try:
-                os.rmdir(qname, dir_fd=dir_fd)
-            except OSError:
-                pass
         os.close(fd)
 
 
@@ -676,7 +669,7 @@ def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
                         child_fd, leaf, dest_dev, mount_id,
                         expected_ino=expected_ident["ino"] if expected_ident is not None else None,
                         require_nlink_one=False, progress=progress,
-                        unlinked_inodes=unlinked_inodes)
+                        unlinked_inodes=unlinked_inodes, quarantine_dir_fd=dest_fd)
                     reclaimed += bytes_freed
                     shared += shared_link
                 else:
@@ -805,7 +798,8 @@ def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratc
                         entry_identities=candidate_identity["entry_identities"],
                         progress=progress, unlinked_inodes=unlinked_inodes)
     _unlink_file_pinned(dest_fd, retiring_receipt, dest_dev, mount_id,
-                        expected_ino=rst.st_ino, require_nlink_one=True, progress=progress)
+                        expected_ino=rst.st_ino, require_nlink_one=True,
+                        progress=progress, quarantine_dir_fd=dest_fd)
     os.fsync(dest_fd)
     _unlink_journal_if_present(dest_fd)
     return {
@@ -941,6 +935,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             if apply_changes else contextlib.nullcontext(None)) as coordinator:
         names = set(os.listdir(guard._dest_fd))
         if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names
+                or QUARANTINE_ENTRY_NAME in names
                 or any(n.startswith(RETIRING_POINT_PREFIX) or n.startswith(RETIRING_RECEIPT_PREFIX)
                        for n in names)):
             raise PruneError("RETIRING_CLEANUP_REQUIRED")

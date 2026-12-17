@@ -1162,5 +1162,20 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     expect(missCode).toBe(0);
     expect(missErr).toBe('');
     expect(JSON.parse(missOut)).toMatchObject({ ok: true, dry_run: true, interrupted_count: 0 });
+
+    //    (d) Pass 9 Finding 3: Absent durableScheduleStateDir fails closed on HTTP apply instead of skipping fence!
+    const absentSchedSvc = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({ enabled: true, state: 'available', revision: 'f'.repeat(64), destinations: [mkC09(archDis)] }),
+        openDestination: d => openApplyDestinationRoot({ destination: d })
+      },
+      durableScheduleStateDir: path.join(root, 'absent-durable-sched'),
+      restoreStagingDir: restDis, auditDir: mkDir('absent-sched-aud')
+    });
+    const prevAbsent = await absentSchedSvc.preview({}, { policy: { keep_last: 1 }, categories: ['application_archives'] });
+    await expect(absentSchedSvc.apply({}, {
+      policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: prevAbsent.preview_digest
+    })).rejects.toMatchObject({ status: 409 });
   }, 30000);
 });

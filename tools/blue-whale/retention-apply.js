@@ -21,6 +21,7 @@ const {
 } = require('../../lib/backup-retention-inventory');
 const { openStrictPrivateDir } = require('../../lib/backup-retention-fences');
 const { createBackupRetentionAuditStore } = require('../../lib/backup-retention-audit');
+const { recoverArchiveQuarantine } = require('../../lib/backup-retention-apply');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
 const { evergreenCutover } = require('../../lib/evergreen-cutover');
 const { resolveInstallationTimezone } = require('../../lib/trend-window');
@@ -48,7 +49,7 @@ const ALLOWED_CLI_ERROR_CODES = new Set([
   'BACKUP_RETENTION_PREVIEW_UNAVAILABLE'
 ]);
 
-const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?)$/;
+const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|\.retention-archive-journal\.json|\.retention-quarantine-(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json)|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?|\.c15-retiring-entry)$/;
 
 const SENSITIVE_LEAK_PATTERNS = [
   /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/,
@@ -88,6 +89,7 @@ function parseApplyCliArgs(args) {
     apply: false,
     dryRun: false,
     reconcileInterrupted: false,
+    recoverArchiveQuarantine: false,
     reconcileApplyId: null,
     confirmPreviewDigest: null,
     auditDir: null,
@@ -108,7 +110,7 @@ function parseApplyCliArgs(args) {
     policy: {},
     now: undefined
   };
-  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted']);
+  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted', '--recover-archive-quarantine']);
   const repeated = {
     '--destination-id': 'destinationIds',
     '--camera-scratch-dir': 'cameraScratchDirs',
@@ -157,7 +159,8 @@ function parseApplyCliArgs(args) {
       seen.add(flag);
       if (flag === '--apply') result.apply = true;
       else if (flag === '--dry-run') result.dryRun = true;
-      else result.reconcileInterrupted = true;
+      else if (flag === '--reconcile-interrupted') result.reconcileInterrupted = true;
+      else result.recoverArchiveQuarantine = true;
       continue;
     }
     const value = args[++index];
@@ -180,13 +183,20 @@ function parseApplyCliArgs(args) {
 
   if (result.apply && result.dryRun) throw cliError('INVALID_ARGUMENT');
   if (result.apply && result.now !== undefined) throw cliError('INVALID_ARGUMENT');
+  if (result.reconcileInterrupted && result.recoverArchiveQuarantine) throw cliError('INVALID_ARGUMENT');
   if (result.reconcileApplyId !== null && !result.reconcileInterrupted) throw cliError('INVALID_ARGUMENT');
-    if (result.reconcileInterrupted) {
+  if (result.reconcileInterrupted) {
     if (!result.auditDir || result.confirmPreviewDigest !== null || result.archiveDestinationsFile ||
         result.cameraDestination || Object.keys(result.policy).length > 0 || result.destinationIds.length > 0 ||
         result.pins.length > 0 || result.anchors.length > 0 ||
         result.installationMode !== null || result.installationTimezone !== null ||
         (result.reconcileApplyId !== null && !UUID_RE.test(result.reconcileApplyId))) {
+      throw cliError('INVALID_ARGUMENT');
+    }
+  } else if (result.recoverArchiveQuarantine) {
+    if (!result.archiveDestinationsFile || result.cameraDestination || result.confirmPreviewDigest !== null ||
+        Object.keys(result.policy).length > 0 || result.pins.length > 0 || result.anchors.length > 0 ||
+        result.installationMode !== null || result.installationTimezone !== null) {
       throw cliError('INVALID_ARGUMENT');
     }
   } else {
@@ -738,6 +748,44 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       ? loadArchiveDestinationsSnapshot(options, ioOpts) : null;
     if (archiveLoaded) {
       configuredPaths = collectConfiguredPaths(options, archiveLoaded.extraPaths);
+    }
+    if (options.recoverArchiveQuarantine) {
+      if (controller.signal.aborted) {
+        throw cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+      }
+      const snap = archiveLoaded?.snapshot;
+      if (!snap || snap.state !== 'available' || !Array.isArray(snap.destinations)) {
+        throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      }
+      const selected = options.destinationIds.length
+        ? options.destinationIds.map(id => snap.destinations.find(d => d.id === id) || null)
+        : snap.destinations;
+      if (!selected.length || selected.some(d => !d || d.state !== 'available')) {
+        throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      }
+      const openDest = d => openDestinationRoot({
+        destination: d, fs, path,
+        ...(typeof effectiveUid === 'function' ? { effectiveUid } : {}),
+        ...(typeof readMountInfo === 'function' ? { readMountInfo } : {})
+      });
+      const results = [];
+      for (const destination of selected) {
+        if (controller.signal.aborted) {
+          throw cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+        }
+        const rec = recoverArchiveQuarantine({
+          destination, openDestination: openDest, apply: options.apply,
+          fs, path, effectiveUid
+        });
+        results.push({ ...rec, destination_id: redactDestinationIdentifier(rec.destination_id) });
+      }
+      const out = canonicalJson({
+        ok: true, dry_run: !options.apply, recover_archive_quarantine: true, destinations: results
+      });
+      assertNoSensitiveLeak(out, configuredPaths,
+        options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+      stdout.write(`${out}\n`);
+      return 0;
     }
     const cameraWitnessCheck = (options.cameraDestination && options.mountWitnessFile)
       ? verifyCameraMountWitnessReadOnly({

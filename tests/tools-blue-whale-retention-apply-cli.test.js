@@ -777,5 +777,13 @@ describe('tools/blue-whale/retention-apply.js', () => {
       stderr: { write: s => { badTzErr += s; } }
     })).toBe(1);
     expect(JSON.parse(badTzErr)).toEqual({ code: 'INVALID_ARGUMENT', ok: false });
+
+    // (d) Pass 9: CLI --recover-archive-quarantine dry-run and --apply!
+    const qCliDry = await runCli(['--recover-archive-quarantine', '--archive-destinations-file', destFile]);
+    expect(qCliDry.code).toBe(0);
+    expect(JSON.parse(qCliDry.stdout)).toMatchObject({
+      ok: true, dry_run: true, recover_archive_quarantine: true,
+      destinations: [expect.objectContaining({ state: 'clean' })]
+    });
   });
 });
