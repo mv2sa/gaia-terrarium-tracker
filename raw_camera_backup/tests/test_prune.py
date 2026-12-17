@@ -140,10 +140,25 @@ class PruneTests(unittest.TestCase):
                 final = ev["result"]
         return final, (json.loads(err.getvalue()) if err.getvalue() else None)
 
-    def call_recover(self, *args, success=True, include_witness=True):
+    def call_recover(self, *args, success=True, include_witness=True, include_coordinator=True):
         extra = ["--mount-witness-file", str(self.witness_file)] if include_witness else []
-        return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
-                         *extra, *args, success=success)
+        if not include_coordinator:
+            return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             *extra, *args, success=success)
+        with self.audit_coordinator() as (aid, adir, lfd, write_checkpoint):
+            jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+            rid, rsha = None, None
+            if jpath.exists():
+                try:
+                    jobj = json.loads(jpath.read_bytes())
+                    if isinstance(jobj, dict) and jobj.get("phase") == "retiring":
+                        rid, rsha = jobj.get("run_id"), jobj.get("manifest_sha256")
+                except (OSError, ValueError):
+                    pass
+            write_checkpoint(rid or "0" * 32, rsha or "0" * 64)
+            return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                             *extra, *args, success=success)
 
     def backup(self, *extra):
         out, _ = self.call("backup", "--source-dir", str(self.source), "--dest", str(self.dest),
@@ -885,20 +900,24 @@ class PruneTests(unittest.TestCase):
             orig_rename_ex(dest_root, src, dst, **kwargs)
             raise prune.PruneError("PRUNE_IO_FAILED")
 
-        with patch.object(receiver, "rename_exclusive", side_effect=rename_then_fail):
-            with self.assertRaises(prune.PruneError) as cm_rec:
-                prune.prune_points(
-                    str(self.dest), recover_retiring=True, apply_changes=True,
-                    camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
-                )
-        self.assertEqual(cm_rec.exception.code, "PRUNE_IO_FAILED")
-        self.assertTrue(cm_rec.exception.partial_result["mutated"])
-        self.assertTrue((self.dest / ret_rec).exists())
-        # Finish recovery cleanly now that receipt was moved
-        done_rec = prune.prune_points(
-            str(self.dest), recover_retiring=True, apply_changes=True,
-            camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
-        )
+        with self.audit_coordinator() as (aid_r, adir_r, lfd_r, write_cp_r):
+            write_cp_r(p10, journal_doc["manifest_sha256"])
+            with patch.object(receiver, "rename_exclusive", side_effect=rename_then_fail):
+                with self.assertRaises(prune.PruneError) as cm_rec:
+                    prune.prune_points(
+                        str(self.dest), recover_retiring=True, apply_changes=True,
+                        apply_id=aid_r, audit_dir=adir_r, audit_run_lock_fd=lfd_r,
+                        camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
+                    )
+            self.assertEqual(cm_rec.exception.code, "PRUNE_IO_FAILED")
+            self.assertTrue(cm_rec.exception.partial_result["mutated"])
+            self.assertTrue((self.dest / ret_rec).exists())
+            # Finish recovery cleanly now that receipt was moved
+            done_rec = prune.prune_points(
+                str(self.dest), recover_retiring=True, apply_changes=True,
+                apply_id=aid_r, audit_dir=adir_r, audit_run_lock_fd=lfd_r,
+                camera_scratch_dirs=[str(stable_scratch)], mount_witness=self.witness,
+            )
         self.assertTrue(done_rec["ok"])
         self.assertEqual([r["run_id"] for r in done_rec["recovered_points"]], [p10])
         self.assertTrue(callable(prune_scratch.recover_retiring))

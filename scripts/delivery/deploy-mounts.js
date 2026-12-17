@@ -202,12 +202,12 @@ function verifySeparation(descriptors, protectedPathsInput, customFs) {
 
     rootEntries.push({ ...rEntry, role: desc.role, ancestors: curAncestors });
   }
-  assertDistinctCacheRoot(rootEntries);
+  assertDistinctPrivateRoot(rootEntries);
 }
 
 const STRICT_PRIVATE_ROLES = new Set(['media-quality-cache', 'backup-retention-audit']);
 
-function assertDistinctCacheRoot(entries) {
+function assertDistinctPrivateRoot(entries) {
   for (const role of STRICT_PRIVATE_ROLES) {
     const privateEntry = entries.find(entry => entry.role === role);
     if (!privateEntry) continue;

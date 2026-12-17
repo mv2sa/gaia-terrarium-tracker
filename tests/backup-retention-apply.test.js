@@ -631,6 +631,9 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
           code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
           partialUnlink: true, receiptUnlinked: true, reclaimedBytes: Number(ptClose.receipt_stat.size)
         }));
+      // Pair journal is intentionally preserved after receipt-only unlink so recovery can finish the orphan .zip
+      expect(fs.existsSync(path.join(dir, '.retention-archive-journal.json'))).toBe(true);
+      resetPt3();
 
       // readArchivePins reads valid pins, returns [] on absent, and rejects corrupt/unsafe/unreadable pins
       expect(readArchivePins({ session, uid: process.getuid(), fs })).toEqual([]);
@@ -969,17 +972,23 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
     const qSubAfter = path.join(qDir, findQDir(qDir));
     for (const e of fs.readdirSync(qSubAfter)) fs.unlinkSync(path.join(qSubAfter, e));
-    // Empty quarantine dir + journal recovers cleanly as journal_only!
+    // Pair-level recovery detects and cleans up the remaining orphan companion .zip (Finding 11)!
     await expect(recoverArchiveQuarantine(baseRecOpts)).resolves.toMatchObject({
       ok: true, dry_run: false,
-      destinations: [expect.objectContaining({ state: 'journal_only' })]
+      destinations: [expect.objectContaining({
+        state: 'recovered',
+        recovered_files: [`backup-delivery-${qId}.zip`],
+        surviving_verified: 1
+      })]
     });
+    expect(fs.existsSync(qZip)).toBe(false);
     expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
     expect(findQDir(qDir)).toBeUndefined();
 
     // (b) Failed unlinkSync after another writer recreates target -> atomic no-replace renameat2 rollback
     //     fails EEXIST WITHOUT overwriting the recreated file and WITHOUT leaving a two-link state!
     fs.writeFileSync(qRec, '{"verified":true}', { mode: 0o600 });
+    fs.writeFileSync(qZip, 'orig', { mode: 0o600 });
     const qSession2 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
       const recreatedFs = fsOverrides({
@@ -1037,6 +1046,7 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
 
     // Finding 11: post-unlink rmdirSync failure returns BACKUP_RETENTION_APPLY_PARTIAL with sanitized partialApply!
     fs.writeFileSync(qRec, '{"post_unlink_test":true}', { mode: 0o600 });
+    fs.writeFileSync(qZip, 'post-zip', { mode: 0o600 });
     const qSession3 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
       let rnCalls = 0;
@@ -1069,7 +1079,7 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     });
     expect(postUnlinkErr.partialApply).toMatchObject({
       status: 'partial_failure', audit_persisted: true,
-      totals: expect.objectContaining({ reclaimed_bytes: '{"post_unlink_test":true}'.length })
+      totals: expect.objectContaining({ reclaimed_bytes: '{"post_unlink_test":true}'.length + 'post-zip'.length })
     });
     // Clean up leftover empty qDir + journal cleanly!
     await expect(recoverArchiveQuarantine(baseRecOpts)).resolves.toMatchObject({
@@ -1116,19 +1126,22 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
       ...baseRecOpts, verifyConfigUnchanged: () => false
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
 
-    // Orphan quarantine dir without journal -> 409; corrupt journal JSON -> 409!
+    // Non-empty orphan quarantine dir without journal -> 409; corrupt journal JSON -> 409!
     const orphanQ = path.join(qDir, `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'d'.repeat(32)}.d`);
     fs.mkdirSync(orphanQ, { mode: 0o700 });
+    fs.writeFileSync(path.join(orphanQ, 'stray'), 'x', { mode: 0o600 });
     await expect(recoverArchiveQuarantine(baseRecOpts))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
     fs.writeFileSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF), '{bad', { mode: 0o600 });
     await expect(recoverArchiveQuarantine(baseRecOpts))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
     fs.unlinkSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF));
+    fs.unlinkSync(path.join(orphanQ, 'stray'));
     fs.rmdirSync(orphanQ);
 
     // Post-recovery recordOutcome failure attaches sanitized partialApply with audit_persisted: false!
     fs.writeFileSync(qRec, '{"outcome_fail":true}', { mode: 0o600 });
+    fs.writeFileSync(qZip, 'outcome-zip', { mode: 0o600 });
     const qSession4 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
       let rn4 = 0;

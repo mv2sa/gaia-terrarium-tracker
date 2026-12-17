@@ -2,6 +2,7 @@
 
 const defaultFs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const {
   pathsOverlap,
   destinationSnapshot,
@@ -19,9 +20,10 @@ const {
   inspectActiveRestoreAnchorsReadOnly, inspectScheduleAndDeliveryAnchorsReadOnly,
   sameStat, privateStat
 } = require('../../lib/backup-retention-inventory');
-const { openStrictPrivateDir } = require('../../lib/backup-retention-fences');
-const { createBackupRetentionAuditStore } = require('../../lib/backup-retention-audit');
-const { recoverArchiveQuarantine } = require('../../lib/backup-retention-apply');
+const { openStrictPrivateDir, acquireDirectoryFence } = require('../../lib/backup-retention-fences');
+const { createBackupRetentionAuditStore, sanitizeAuditRecord } = require('../../lib/backup-retention-audit');
+const { recoverArchiveQuarantine, mapCameraPruneError } = require('../../lib/backup-retention-apply');
+const { invokeCameraWithVerifiedSource, buildCameraPruneArgs, runCameraCli } = require('../../lib/backup-schedule-runner');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
 const { evergreenCutover } = require('../../lib/evergreen-cutover');
 const { resolveInstallationTimezone } = require('../../lib/trend-window');
@@ -49,7 +51,7 @@ const ALLOWED_CLI_ERROR_CODES = new Set([
   'BACKUP_RETENTION_PREVIEW_UNAVAILABLE'
 ]);
 
-const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|\.retention-archive-journal\.json|\.retention-quarantine-[0-9a-f]{32}\.d|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?|\.c15-q-[0-9a-f]{32}\.d)$/;
+const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|\.retention-archive-journal\.json(?:\.tmp)?|\.retention-quarantine-[0-9a-f]{32}\.d|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.(?:tmp|stage))?|\.c15-q-[0-9a-f]{32}\.d)$/;
 
 const SENSITIVE_LEAK_PATTERNS = [
   /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/,
@@ -90,6 +92,7 @@ function parseApplyCliArgs(args) {
     dryRun: false,
     reconcileInterrupted: false,
     recoverArchiveQuarantine: false,
+    recoverCameraRetiring: false,
     reconcileApplyId: null,
     confirmPreviewDigest: null,
     auditDir: null,
@@ -110,7 +113,10 @@ function parseApplyCliArgs(args) {
     policy: {},
     now: undefined
   };
-  const presenceFlags = new Set(['--apply', '--dry-run', '--reconcile-interrupted', '--recover-archive-quarantine']);
+  const presenceFlags = new Set([
+    '--apply', '--dry-run', '--reconcile-interrupted',
+    '--recover-archive-quarantine', '--recover-camera-retiring'
+  ]);
   const repeated = {
     '--destination-id': 'destinationIds',
     '--camera-scratch-dir': 'cameraScratchDirs',
@@ -160,6 +166,7 @@ function parseApplyCliArgs(args) {
       if (flag === '--apply') result.apply = true;
       else if (flag === '--dry-run') result.dryRun = true;
       else if (flag === '--reconcile-interrupted') result.reconcileInterrupted = true;
+      else if (flag === '--recover-camera-retiring') result.recoverCameraRetiring = true;
       else result.recoverArchiveQuarantine = true;
       continue;
     }
@@ -183,7 +190,8 @@ function parseApplyCliArgs(args) {
 
   if (result.apply && result.dryRun) throw cliError('INVALID_ARGUMENT');
   if (result.apply && result.now !== undefined) throw cliError('INVALID_ARGUMENT');
-  if (result.reconcileInterrupted && result.recoverArchiveQuarantine) throw cliError('INVALID_ARGUMENT');
+  const specialModes = [result.reconcileInterrupted, result.recoverArchiveQuarantine, result.recoverCameraRetiring].filter(Boolean).length;
+  if (specialModes > 1) throw cliError('INVALID_ARGUMENT');
   if (result.reconcileApplyId !== null && !result.reconcileInterrupted) throw cliError('INVALID_ARGUMENT');
   if (result.reconcileInterrupted) {
     if (!result.auditDir || result.confirmPreviewDigest !== null || result.archiveDestinationsFile ||
@@ -199,6 +207,13 @@ function parseApplyCliArgs(args) {
         (result.installationMode !== null && result.installationMode !== 'authority' && result.installationMode !== 'legacy')) {
       throw cliError('INVALID_ARGUMENT');
     }
+  } else if (result.recoverCameraRetiring) {
+    if (!result.cameraDestination || result.archiveDestinationsFile || result.confirmPreviewDigest !== null ||
+        Object.keys(result.policy).length > 0 || result.destinationIds.length > 0 ||
+        result.installationMode !== null || result.installationTimezone !== null) {
+      throw cliError('INVALID_ARGUMENT');
+    }
+    if (result.apply && !result.mountWitnessFile) throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
   } else {
     if (result.installationMode !== null && result.installationMode !== 'authority' && result.installationMode !== 'legacy') {
       throw cliError('INVALID_ARGUMENT');
@@ -694,6 +709,152 @@ function resolveCliRuntimeSettings(options, env = {}) {
   return { authorityEnabled, installationTimezone };
 }
 
+async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, ioOpts }) {
+  const { fs, effectiveUid } = ioOpts;
+  const uid = typeof effectiveUid === 'function' ? effectiveUid() : process.getuid();
+  const timeoutMs = (options.scrubTimeoutSeconds !== null ? options.scrubTimeoutSeconds : 600) * 1000;
+  const wallSeconds = timeoutMs >= 10000 ? Math.floor(timeoutMs / 1000) - 5 : Math.max(1, Math.floor(timeoutMs / 1000));
+  const baseSchedule = {
+    pythonBin: options.pythonBin, scriptMode: 'module', zipappPath: null, zipappSha256: null,
+    timezone: 'Etc/UTC', mountWitnessFile: options.mountWitnessFile || null,
+    camera: { dest: options.cameraDestination, sourceMode: 'local', mountWitnessFile: options.mountWitnessFile || null }
+  };
+  const runChild = async (pruneOpts, auditRunLockFd = null) => invokeCameraWithVerifiedSource({
+    schedule: { ...baseSchedule, prune: { ...pruneOpts, wallSeconds } },
+    repoRoot, excludedRoots: options.auditDir ? [options.auditDir] : [],
+    buildArgsFn: buildCameraPruneArgs, runCameraCliFn: runCameraCli,
+    timeoutMs, signal, includeStdoutOnError: true,
+    ...(auditRunLockFd !== null ? { auditRunLockFd } : {}),
+    fs, path, crypto, effectiveUid: () => uid
+  });
+  if (!options.apply) {
+    try {
+      const { parsed } = await runChild({
+        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: options.anchors,
+        cameraScratchDirs: options.cameraScratchDirs
+      });
+      return { ...parsed, recover_camera_retiring: true };
+    } catch (err) {
+      throw mapCameraPruneError(err?.code);
+    }
+  }
+  if (!options.auditDir) throw cliError('BACKUP_RETENTION_AUDIT_UNAVAILABLE');
+  if (!options.cameraScratchDirs.length || !options.scheduleStateDir) throw cliError('INVALID_ARGUMENT');
+  for (const dirPath of [...options.cameraScratchDirs, options.scheduleStateDir]) {
+    assertExistingSafeContentionDir(dirPath, ioOpts);
+  }
+  const journalPorts = buildCliJournalPorts(options, { requireExisting: true, ...ioOpts });
+  const schedFence = acquireDirectoryFence({
+    root: options.scheduleStateDir, shared: true, fs, path, effectiveUid: () => uid,
+    allowMissing: false, conflictCode: 'BACKUP_RETENTION_ACTIVE_CONTENTION', conflictStatus: 409,
+    unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', unavailableStatus: 409
+  });
+  let runLock = null;
+  let intentRecorded = false;
+  let outcomeRecorded = false;
+  try {
+    const jAnchors = inspectScheduleAndDeliveryAnchorsReadOnly({
+      destinationJournal: null, inspectScheduleStatus: journalPorts.inspectScheduleStatus
+    });
+    if (jAnchors.scheduleUnavailable || jAnchors.scheduleActiveRunUnresolved || jAnchors.scheduleCameraAnchors.length > 0) {
+      throw cliError('BACKUP_RETENTION_ACTIVE_CONTENTION');
+    }
+    let dry;
+    try {
+      dry = (await runChild({
+        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: options.anchors,
+        cameraScratchDirs: options.cameraScratchDirs
+      })).parsed;
+    } catch (err) { throw mapCameraPruneError(err?.code); }
+    const retiringId = Array.isArray(dry?.retiring_points) && dry.retiring_points.length === 1
+      ? dry.retiring_points[0] : null;
+    const retiringSha = typeof dry?.retiring_manifest_sha256 === 'string' ? dry.retiring_manifest_sha256 : null;
+    const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir, fs, path, effectiveUid });
+    const applyId = crypto.randomUUID();
+    const startedAt = new Date(now()).toISOString();
+    runLock = auditStore.acquireRunLock(applyId);
+    const scopeState = {
+      category: 'raw_camera_media', scope_id: 'camera:default', destination_id: null, status: 'in_progress',
+      surviving_verified: 0, reclaimed_bytes: 0, preserved_shared_links: 0,
+      planned_candidates: retiringId ? [{
+        point_id: retiringId, category: 'raw_camera_media', source_kind: 'raw_camera_point',
+        sha256: null, manifest_sha256: retiringSha
+      }] : [],
+      pending_point: retiringId ? {
+        point_id: retiringId, category: 'raw_camera_media', source_kind: 'raw_camera_point',
+        sha256: null, manifest_sha256: retiringSha
+      } : null,
+      deleted_points: [], preserved_points: [], failed_points: []
+    };
+    const buildRec = (status, errorCode = null, completedAt = null) => sanitizeAuditRecord({
+      apply_id: applyId, status, error_code: errorCode, started_at: startedAt, completed_at: completedAt,
+      preview_digest: '0'.repeat(64), actor_id: null, interface_kind: 'cli', policy: {},
+      totals: {
+        scopes_applied: scopeState.deleted_points.length > 0 ? 1 : 0,
+        deleted_points: scopeState.deleted_points.length, preserved_points: 0,
+        failed_points: scopeState.failed_points.length, reclaimed_bytes: scopeState.reclaimed_bytes,
+        surviving_verified: scopeState.surviving_verified, preserved_shared_links: scopeState.preserved_shared_links
+      },
+      scopes: [scopeState]
+    });
+    await auditStore.recordIntent(buildRec('in_progress'), {
+      beforeWrite: () => { if (signal?.aborted) throw cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE'); }
+    });
+    intentRecorded = true;
+    try {
+      const { parsed } = await runChild({
+        recoverRetiring: true, apply: true, applyId, auditDir: options.auditDir,
+        pins: options.pins, activeAnchors: options.anchors, cameraScratchDirs: options.cameraScratchDirs
+      }, runLock.fd);
+      scopeState.pending_point = null;
+      scopeState.surviving_verified = parsed.surviving_points_verified || 0;
+      scopeState.reclaimed_bytes = parsed.reclaimed_bytes || 0;
+      scopeState.preserved_shared_links = parsed.preserved_shared_links || 0;
+      for (const rec of parsed.recovered_points || []) {
+        scopeState.deleted_points.push({
+          point_id: rec.run_id, category: 'raw_camera_media', source_kind: 'raw_camera_point',
+          sha256: null, manifest_sha256: retiringSha,
+          reclaimed_bytes: rec.reclaimed_bytes || 0, preserved_shared_links: rec.preserved_shared_links || 0
+        });
+      }
+      scopeState.status = scopeState.deleted_points.length > 0 ? 'applied' : 'noop';
+      await auditStore.recordOutcome(applyId, buildRec(scopeState.status, null, new Date(now()).toISOString()));
+      outcomeRecorded = true;
+      return { ...parsed, recover_camera_retiring: true, apply_id: applyId, audit_persisted: true };
+    } catch (childErr) {
+      scopeState.pending_point = null;
+      const mapped = mapCameraPruneError(childErr?.code);
+      let partial = null;
+      if (typeof childErr?.rawStdout === 'string' && childErr.rawStdout.trim()) {
+        try { partial = JSON.parse(childErr.rawStdout.trim().split('\n').pop()); } catch (_) { partial = null; }
+      }
+      const mutated = Boolean(partial?.mutated);
+      scopeState.reclaimed_bytes = partial?.reclaimed_bytes || 0;
+      scopeState.preserved_shared_links = partial?.preserved_shared_links || 0;
+      scopeState.surviving_verified = partial?.surviving_points_verified || 0;
+      scopeState.status = mutated ? 'partial_failure' : 'failed';
+      scopeState.failed_points.push({
+        point_id: retiringId || '', category: 'raw_camera_media', source_kind: 'raw_camera_point',
+        sha256: null, manifest_sha256: retiringSha, error_code: mapped.code,
+        retired: true, files_unlinked: partial?.failed_points?.[0]?.files_unlinked || 0,
+        ...(partial?.mutation_uncertain ? { mutation_uncertain: true } : {})
+      });
+      const finalRec = buildRec(scopeState.status, mapped.code, new Date(now()).toISOString());
+      let persisted = false;
+      try { await auditStore.recordOutcome(applyId, finalRec); persisted = true; outcomeRecorded = true; }
+      catch (_) { /* preserve primary failure */ }
+      const outErr = mutated
+        ? (mapped.code === 'BACKUP_RETENTION_DISK_FULL' ? cliError('BACKUP_RETENTION_DISK_FULL') : cliError('BACKUP_RETENTION_APPLY_PARTIAL'))
+        : mapped;
+      if (mutated) outErr.partialApply = Object.freeze({ ...finalRec, audit_persisted: persisted });
+      throw outErr;
+    }
+  } finally {
+    try { schedFence.close(); } catch (_) { /* best effort */ }
+    if (runLock) { try { runLock.close({ unlink: !intentRecorded || outcomeRecorded }); } catch (_) { /* best effort */ } }
+  }
+}
+
 async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = process.stdout,
   stderr = process.stderr, now = Date.now, repoRoot = REPO_ROOT, proc = process,
   env = proc?.env || process.env,
@@ -820,6 +981,28 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       configuredPaths = collectConfiguredPaths(options, [
         ...(archiveLoaded?.extraPaths || []), ...cameraWitnessCheck.extraPaths
       ]);
+    }
+    if (options.recoverCameraRetiring) {
+      if (controller.signal.aborted) {
+        throw cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+      }
+      if (options.apply && cameraWitnessCheck && !cameraWitnessCheck.ok) {
+        throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      }
+      const recovered = await runCameraRetiringRecoveryCli({
+        options, now, repoRoot, signal: controller.signal, ioOpts
+      });
+      const encoded = canonicalJson(recovered);
+      if (hasSensitiveLeak(encoded, configuredPaths)) {
+        const leakErr = cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+        if (options.apply) {
+          const ref = buildValidatedAuditReference(recovered);
+          if (ref) leakErr.auditReference = ref;
+        }
+        throw leakErr;
+      }
+      stdout.write(`${encoded}\n`);
+      return 0;
     }
     if (!options.apply) {
       const journalPorts = buildCliJournalPorts(options, { requireExisting: false, ...ioOpts });

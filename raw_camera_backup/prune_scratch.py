@@ -14,6 +14,7 @@ from . import admission, framing, receiver
 
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
+PRUNE_JOURNAL_STAGE = ".c15-prune-journal.json.stage"
 QUARANTINE_DIR_PREFIX = admission.QUARANTINE_DIR_PREFIX
 RESTORE_LOCK_FILENAME = ".c14-restore.lock"
 AUDIT_LEDGER_FILENAME = "retention-audit.json"
@@ -24,6 +25,7 @@ _RETIRING_RE = re.compile(r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+_CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 _LOCK_CREATE_FLAGS = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
 MAX_DEPTH = 16
 MAX_ENTRIES = 200000
@@ -491,16 +493,55 @@ def revalidate_camera_survivors(guard, survivor_records, *, unlinked_inodes=None
                 unlinked_inodes[ikey] = remaining
 
 
+def write_prune_journal(dest_fd, record, *, tmp_name=PRUNE_JOURNAL_TMP):
+    data = framing.canonical_json(record)
+    fd, created = None, False
+    try:
+        fd = os.open(tmp_name, _CREATE_FLAGS, 0o600, dir_fd=dest_fd)
+        created = True
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise PruneError("WRITE_FAILED")
+            view = view[written:]
+        os.fsync(fd)
+        os.close(fd)
+        fd = None
+        os.replace(tmp_name, PRUNE_JOURNAL_FILENAME, src_dir_fd=dest_fd, dst_dir_fd=dest_fd)
+        created = False
+        os.fsync(dest_fd)
+    except OSError as exc:
+        raise PruneError(map_os_error(exc, "WRITE_FAILED")) from exc
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if created:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name, dir_fd=dest_fd)
+
+
+def unlink_journal_if_present(dest_fd):
+    try:
+        os.unlink(PRUNE_JOURNAL_FILENAME, dir_fd=dest_fd)
+        os.fsync(dest_fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise PruneError(map_os_error(exc)) from exc
+
+
 def open_quarantine_dir(dest_fd, dest_dev, mount_id):
     name = f"{QUARANTINE_DIR_PREFIX}{secrets.token_hex(16)}.d"
     fd = None
     try:
         os.mkdir(name, 0o700, dir_fd=dest_fd)
+        os.fsync(dest_fd)
         fd = os.open(name, _DIR_FLAGS, dir_fd=dest_fd)
         qdst = os.fstat(fd)
         if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
                 or qdst.st_dev != dest_dev or stat.S_IMODE(qdst.st_mode) != 0o700
-                or qdst.st_nlink != 2 or admission.fd_mount_id(fd) != mount_id):
+                or qdst.st_nlink not in (1, 2) or admission.fd_mount_id(fd) != mount_id):
             raise PruneError("UNSAFE_ENTRY")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return name, fd, qdst.st_ino
@@ -517,32 +558,96 @@ def open_quarantine_dir(dest_fd, dest_dev, mount_id):
 def verify_quarantine_dir_state(q_fd, q_ino, dest_dev, mount_id, expected_leaf):
     qdst = os.fstat(q_fd)
     if (qdst.st_uid != os.geteuid() or qdst.st_dev != dest_dev
-            or stat.S_IMODE(qdst.st_mode) != 0o700 or qdst.st_nlink != 2
+            or stat.S_IMODE(qdst.st_mode) != 0o700 or qdst.st_nlink not in (1, 2)
             or qdst.st_ino != q_ino or admission.fd_mount_id(q_fd) != mount_id
             or os.listdir(q_fd) != [expected_leaf]):
         raise PruneError("UNSAFE_ENTRY")
 
 
-def _unlink_file_via_temp_quarantine(dest_fd, leaf, dest_dev, mount_id, unlink_file_fn):
-    q_name, q_fd, q_ino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
+def _open_existing_quarantine_dir(dest_fd, q_name, dest_dev, mount_id, expected_ino=None):
+    if not admission.QUARANTINE_DIR_RE.fullmatch(q_name):
+        raise PruneError("INTEGRITY")
+    q_fd = None
     try:
-        unlink_file_fn(dest_fd, leaf, dest_dev, mount_id,
-                       require_nlink_one=True, quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
-    finally:
-        empty = False
-        with contextlib.suppress(OSError):
-            empty = not os.listdir(q_fd)
-        os.close(q_fd)
-        if empty:
-            with contextlib.suppress(OSError):
+        q_fd = os.open(q_name, _DIR_FLAGS, dir_fd=dest_fd)
+        qdst = os.fstat(q_fd)
+        if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                or qdst.st_dev != dest_dev or stat.S_IMODE(qdst.st_mode) != 0o700
+                or qdst.st_nlink not in (1, 2)
+                or (expected_ino is not None and qdst.st_ino != expected_ino)
+                or admission.fd_mount_id(q_fd) != mount_id):
+            raise PruneError("UNSAFE_ENTRY")
+        try:
+            fcntl.flock(q_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise PruneError("DESTINATION_BUSY") from exc
+        return q_fd, qdst.st_ino, os.listdir(q_fd)
+    except Exception:
+        if q_fd is not None:
+            os.close(q_fd)
+        raise
+
+
+def _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn,
+                                 existing_q=None, journal=None):
+    if journal is not None and journal.get("phase") == "cleanup_tmp":
+        q_name = journal["quarantine_dir"]
+        q_ino = journal["quarantine_dir_ino"]
+        tmp_ino = journal["tmp_ino"]
+        names = set(os.listdir(dest_fd))
+        q_fd, q_entries = None, []
+        try:
+            if q_name in names:
+                q_fd, _, q_entries = _open_existing_quarantine_dir(dest_fd, q_name, dest_dev, mount_id, q_ino)
+            if len(q_entries) > 1:
+                raise PruneError("UNSAFE_ENTRY")
+            if len(q_entries) == 1:
+                unlink_file_fn(q_fd, q_entries[0], dest_dev, mount_id, expected_ino=tmp_ino,
+                               require_nlink_one=True, already_quarantined=True, quarantine_dir_ino=q_ino)
+            if PRUNE_JOURNAL_TMP in names:
+                if q_fd is None:
+                    raise PruneError("INTEGRITY")
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, expected_ino=tmp_ino,
+                               require_nlink_one=True, quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
+            if q_fd is not None:
+                os.close(q_fd)
+                q_fd = None
                 os.rmdir(q_name, dir_fd=dest_fd)
+            unlink_journal_fn(dest_fd)
+            os.fsync(dest_fd)
+        finally:
+            if q_fd is not None:
+                os.close(q_fd)
+        return
+
+    tmp_st = _stat_private_match(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, is_dir=False,
+                                 expected_ino=os.stat(PRUNE_JOURNAL_TMP, dir_fd=dest_fd, follow_symlinks=False).st_ino)
+    q_name, q_fd, q_ino = existing_q if existing_q is not None else open_quarantine_dir(dest_fd, dest_dev, mount_id)
+    try:
+        write_prune_journal(dest_fd, {
+            "version": 1, "phase": "cleanup_tmp",
+            "quarantine_dir": q_name, "quarantine_dir_ino": q_ino, "tmp_ino": tmp_st.st_ino,
+        }, tmp_name=PRUNE_JOURNAL_STAGE)
+        unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, expected_ino=tmp_st.st_ino,
+                       require_nlink_one=True, quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
+        os.close(q_fd)
+        q_fd = None
+        os.rmdir(q_name, dir_fd=dest_fd)
+        unlink_journal_fn(dest_fd)
+        os.fsync(dest_fd)
+    finally:
+        if q_fd is not None:
+            os.close(q_fd)
 
 
 def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                      caller_pins=(), caller_anchors=(), read_pins_fn=None,
+                     coordinator=None,
                      scrub_fn, remove_tree_fn, unlink_file_fn, unlink_journal_fn):
     if apply_changes and not camera_scratch_dirs:
         raise PruneError("SCRATCH_INSPECTION_REQUIRED")
+    if apply_changes and coordinator is None:
+        raise PruneError("ORCHESTRATOR_REQUIRED")
     dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
     names = set(os.listdir(dest_fd))
     journal = admission.read_prune_journal(dest_fd)
@@ -555,24 +660,70 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         if m:
             retiring_ids.add(m.group(1) or m.group(2))
     has_tmp = PRUNE_JOURNAL_TMP in names
+    has_stage = PRUNE_JOURNAL_STAGE in names
     q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
-    if journal is None:
-        if retiring_ids or q_dirs:
+    if isinstance(journal, dict) and journal.get("phase") == "cleanup_tmp":
+        if retiring_ids or (q_dirs and q_dirs != {journal["quarantine_dir"]}):
             raise PruneError("INTEGRITY")
         if not apply_changes:
             return {
                 "ok": True, "dry_run": True, "recover_retiring": True,
-                "retiring_points": [], "stale_journal_tmp": has_tmp,
+                "retiring_points": [], "stale_journal_tmp": True,
                 "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
             }
+        coordinator.verify_recovery_authorized(None, None)
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
-            if has_tmp:
-                _unlink_file_via_temp_quarantine(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, unlink_file_fn)
+            _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn, journal=journal)
+            if has_stage:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
                 os.fsync(dest_fd)
         return {
             "ok": True, "dry_run": False, "recover_retiring": True,
             "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
         }
+
+    if journal is None:
+        if retiring_ids or len(q_dirs) > 1:
+            raise PruneError("INTEGRITY")
+        prep_q = None
+        if len(q_dirs) == 1:
+            q_name = next(iter(q_dirs))
+            q_fd, q_ino, q_entries = _open_existing_quarantine_dir(dest_fd, q_name, dest_dev, mount_id)
+            if q_entries:
+                os.close(q_fd)
+                raise PruneError("INTEGRITY")
+            prep_q = (q_name, q_fd, q_ino)
+        try:
+            if not apply_changes:
+                return {
+                    "ok": True, "dry_run": True, "recover_retiring": True,
+                    "retiring_points": [], "stale_journal_tmp": has_tmp,
+                    "stale_quarantine_dir": prep_q is not None,
+                    "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+                }
+            coordinator.verify_recovery_authorized(None, None)
+            with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+                if has_tmp:
+                    _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
+                                                 unlink_journal_fn, existing_q=prep_q)
+                    prep_q = None
+                elif prep_q is not None:
+                    os.close(prep_q[1])
+                    os.rmdir(prep_q[0], dir_fd=dest_fd)
+                    prep_q = None
+                    os.fsync(dest_fd)
+                if has_stage:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
+                    os.fsync(dest_fd)
+            return {
+                "ok": True, "dry_run": False, "recover_retiring": True,
+                "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+            }
+        finally:
+            if prep_q is not None:
+                os.close(prep_q[1])
 
     run_id = journal["run_id"]
     allowed_paths = set(journal["allowed_paths"])
@@ -599,21 +750,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
     quarantined_stat = None
     try:
         if has_q_dir:
-            try:
-                q_dir_fd = os.open(q_dir_name, _DIR_FLAGS, dir_fd=dest_fd)
-                qdst = os.fstat(q_dir_fd)
-            except OSError as exc:
-                raise PruneError("UNSAFE_ENTRY") from exc
-            if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
-                    or qdst.st_dev != dest_dev or stat.S_IMODE(qdst.st_mode) != 0o700
-                    or qdst.st_nlink != 2 or qdst.st_ino != q_dir_ino
-                    or admission.fd_mount_id(q_dir_fd) != mount_id):
-                raise PruneError("UNSAFE_ENTRY")
-            try:
-                fcntl.flock(q_dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise PruneError("DESTINATION_BUSY") from exc
-            q_entries = os.listdir(q_dir_fd)
+            q_dir_fd, _, q_entries = _open_existing_quarantine_dir(dest_fd, q_dir_name, dest_dev, mount_id, q_dir_ino)
             if len(q_entries) > 1:
                 raise PruneError("UNSAFE_ENTRY")
             if len(q_entries) == 1:
@@ -669,6 +806,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                     "retiring_points": [], "stale_journal_tmp": has_tmp,
                     "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
                 }
+            coordinator.verify_recovery_authorized(None, None)
             with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
                 if has_tmp:
                     if q_dir_fd is not None:
@@ -676,13 +814,16 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                                        require_nlink_one=True, quarantine_dir_fd=q_dir_fd,
                                        quarantine_dir_ino=q_dir_ino)
                     else:
-                        _unlink_file_via_temp_quarantine(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, unlink_file_fn)
+                        _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn)
                 if q_dir_fd is not None:
                     os.close(q_dir_fd)
                     q_dir_fd = None
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
                 unlink_journal_fn(dest_fd)
+                if has_stage:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
                 os.fsync(dest_fd)
             return {
                 "ok": True, "dry_run": False, "recover_retiring": True,
@@ -719,11 +860,14 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         if not apply_changes:
             return {
                 "ok": True, "dry_run": True, "recover_retiring": True,
-                "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
+                "retiring_points": [run_id],
+                "retiring_manifest_sha256": journal["manifest_sha256"],
+                "stale_journal_tmp": has_tmp,
                 "quarantined_entry": has_quarantined,
                 "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
             }
 
+        coordinator.verify_recovery_authorized(run_id, journal["manifest_sha256"])
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
             inspected = guard.inspect_points()
             if inspected["incomplete_publications"] or any(n.startswith("pending-") for n in os.listdir(dest_fd)):
@@ -788,6 +932,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                         except OSError:
                             mutation_uncertain = True
                         raise
+                coordinator.verify_recovery_authorized(run_id, journal["manifest_sha256"])
                 if has_quarantined:
                     unlink_file_fn(q_dir_fd, quarantined_leaf, dest_dev, mount_id,
                                    expected_ino=quarantined_ino, require_nlink_one=quarantined_is_receipt,
@@ -797,6 +942,14 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 if active_qfd is None and (has_ret_point or has_ret_receipt or has_tmp):
                     created_temp_q, q_dir_fd, active_qino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
                     active_qfd = q_dir_fd
+                    updated_journal = dict(journal)
+                    updated_journal["quarantine_dir"] = created_temp_q
+                    updated_journal["quarantine_dir_ino"] = active_qino
+                    write_prune_journal(dest_fd, updated_journal,
+                                        tmp_name=PRUNE_JOURNAL_STAGE if has_tmp else PRUNE_JOURNAL_TMP)
+                    journal = updated_journal
+                    q_dir_name = created_temp_q
+                    has_q_dir = True
                 if has_ret_point:
                     remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
                                    expected_root_ino=journal["point_ino"],
@@ -817,19 +970,12 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                     q_dir_fd = None
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
-                elif created_temp_q:
-                    os.rmdir(created_temp_q, dir_fd=dest_fd)
+                if has_stage:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
                 os.fsync(dest_fd)
                 unlink_journal_fn(dest_fd)
             except Exception as exc:
-                if created_temp_q and q_dir_fd is not None:
-                    try:
-                        if not os.listdir(q_dir_fd):
-                            os.close(q_dir_fd)
-                            q_dir_fd = None
-                            os.rmdir(created_temp_q, dir_fd=dest_fd)
-                    except OSError:
-                        pass
                 code = getattr(exc, "code", None)
                 if not isinstance(code, str):
                     code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
@@ -976,6 +1122,36 @@ class AuditCoordinatorBinding:
                             and c.get("point_id") == run_id
                             and c.get("manifest_sha256") == manifest_sha256
                             for c in planned)):
+                return
+        raise PruneError("ORCHESTRATOR_REQUIRED")
+
+    def verify_recovery_authorized(self, run_id, manifest_sha256):
+        self.assert_run_lock_held()
+        try:
+            raw, _ = read_private_file(self._audit_fd, AUDIT_LEDGER_FILENAME, MAX_AUDIT_LEDGER_BYTES)
+            ledger = framing.parse_strict_json(raw)
+        except (OSError, ValueError, framing.FramingError) as exc:
+            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
+        if (not isinstance(ledger, dict) or ledger.get("version") != 1
+                or ledger.get("root_identity") != self._identity
+                or not isinstance(ledger.get("records"), list)):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        record = next((r for r in ledger["records"]
+                       if isinstance(r, dict) and r.get("apply_id") == self._apply_id), None)
+        if not record or record.get("status") != "in_progress":
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        scopes = record.get("scopes")
+        if not isinstance(scopes, list):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
+        for scope in scopes:
+            if not isinstance(scope, dict) or scope.get("category") != "raw_camera_media":
+                continue
+            if run_id is None:
+                return
+            pending = scope.get("pending_point")
+            if (isinstance(pending, dict)
+                    and pending.get("point_id") == run_id
+                    and pending.get("manifest_sha256") == manifest_sha256):
                 return
         raise PruneError("ORCHESTRATOR_REQUIRED")
 

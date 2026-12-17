@@ -16,6 +16,7 @@ from .prune_scratch import (
     MAX_DEPTH,
     MAX_ENTRIES,
     PRUNE_JOURNAL_FILENAME,
+    PRUNE_JOURNAL_STAGE,
     PRUNE_JOURNAL_TMP,
     QUARANTINE_DIR_PREFIX,
     RETIRING_POINT_PREFIX,
@@ -29,7 +30,9 @@ from .prune_scratch import (
     recover_retiring as recover_retiring_points,
     renameat2_noreplace,
     revalidate_camera_survivors,
+    unlink_journal_if_present as _unlink_journal_if_present,
     verify_quarantine_dir_state,
+    write_prune_journal as _write_prune_journal,
 )
 
 PINS_FILENAME = ".retention-pins.json"
@@ -37,7 +40,6 @@ _ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
-_CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 MAX_PINS = 512
 MAX_POINTS = 500
 MAX_KEEP_LAST = 10000
@@ -516,37 +518,6 @@ def _scrub_surviving_points(guard, protected_points):
     return len(protected_points), survivor_records
 
 
-def _write_prune_journal(dest_fd, record):
-    data = framing.canonical_json(record)
-    fd, created = None, False
-    try:
-        fd = os.open(PRUNE_JOURNAL_TMP, _CREATE_FLAGS, 0o600, dir_fd=dest_fd)
-        created = True
-        view = memoryview(data)
-        while view:
-            written = os.write(fd, view)
-            if written <= 0:
-                raise PruneError("WRITE_FAILED")
-            view = view[written:]
-        os.fsync(fd)
-        os.close(fd)
-        fd = None
-        os.replace(PRUNE_JOURNAL_TMP, PRUNE_JOURNAL_FILENAME,
-                   src_dir_fd=dest_fd, dst_dir_fd=dest_fd)
-        created = False
-        os.fsync(dest_fd)
-    except OSError as exc:
-        raise PruneError(map_os_error(exc, "WRITE_FAILED")) from exc
-    finally:
-        if fd is not None:
-            os.close(fd)
-        if created:
-            try:
-                os.unlink(PRUNE_JOURNAL_TMP, dir_fd=dest_fd)
-            except OSError:
-                pass
-
-
 def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                         require_nlink_one=True, progress=None, unlinked_inodes=None,
                         quarantine_dir_fd=None, quarantine_dir_ino=None, already_quarantined=False):
@@ -693,16 +664,6 @@ def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
 
     walk_remove(dest_fd, dir_name, 0)
     return reclaimed, shared
-
-
-def _unlink_journal_if_present(dest_fd):
-    try:
-        os.unlink(PRUNE_JOURNAL_FILENAME, dir_fd=dest_fd)
-        os.fsync(dest_fd)
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        raise PruneError(map_os_error(exc)) from exc
 
 
 def _prepare_candidate_for_retirement(guard, point, candidate_identity, file_pins, scratch_locks,
@@ -891,28 +852,35 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                  confirm_plan=None, now_ms=None, deadline=None, mount_witness=None,
                  event_stream=None, command_stream=None):
     if recover_retiring:
-        if (any(x is not None for x in (explicit_points, keep_last, keep_days, older_than,
-                                        apply_id, audit_dir, audit_run_lock_fd))
+        if (any(x is not None for x in (explicit_points, keep_last, keep_days, older_than))
                 or verify_only or authorize_each_point):
+            raise PruneError("INVALID_ARGUMENT")
+        if not apply_changes and any(x is not None for x in (apply_id, audit_dir, audit_run_lock_fd)):
             raise PruneError("INVALID_ARGUMENT")
         if apply_changes and mount_witness is None:
             raise PruneError("MOUNT_WITNESS_REQUIRED")
+        if apply_changes and (apply_id is None or audit_dir is None or audit_run_lock_fd is None):
+            raise PruneError("ORCHESTRATOR_REQUIRED")
         caller_pins = _validate_id_list(pins)
         caller_anchors = _validate_id_list(active_anchors)
         with admission.DestinationGuard(
                 dest_root, lock="exclusive" if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
-            return recover_retiring_points(
-                guard, apply_changes=bool(apply_changes),
-                camera_scratch_dirs=camera_scratch_dirs,
-                caller_pins=caller_pins,
-                caller_anchors=caller_anchors,
-                read_pins_fn=_read_pins,
-                scrub_fn=_scrub_surviving_points,
-                remove_tree_fn=_remove_tree_pinned,
-                unlink_file_fn=_unlink_file_pinned,
-                unlink_journal_fn=_unlink_journal_if_present,
-            )
+            coord_ctx = (AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key)
+                         if apply_changes else contextlib.nullcontext(None))
+            with coord_ctx as coordinator:
+                return recover_retiring_points(
+                    guard, apply_changes=bool(apply_changes),
+                    camera_scratch_dirs=camera_scratch_dirs,
+                    caller_pins=caller_pins,
+                    caller_anchors=caller_anchors,
+                    read_pins_fn=_read_pins,
+                    coordinator=coordinator,
+                    scrub_fn=_scrub_surviving_points,
+                    remove_tree_fn=_remove_tree_pinned,
+                    unlink_file_fn=_unlink_file_pinned,
+                    unlink_journal_fn=_unlink_journal_if_present,
+                )
 
     if apply_changes and verify_only:
         raise PruneError("INVALID_ARGUMENT")
@@ -966,7 +934,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
             if apply_changes else contextlib.nullcontext(None)) as coordinator:
         names = set(os.listdir(guard._dest_fd))
-        if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names
+        if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names or PRUNE_JOURNAL_STAGE in names
                 or any(n.startswith(QUARANTINE_DIR_PREFIX)
                        or n.startswith(RETIRING_POINT_PREFIX)
                        or n.startswith(RETIRING_RECEIPT_PREFIX)

@@ -1,0 +1,300 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const createTempDirCleanup = require('./temp-dir-cleanup');
+const {
+  ARCHIVE_JOURNAL_LEAF,
+  ARCHIVE_JOURNAL_TMP_LEAF,
+  ARCHIVE_QUARANTINE_DIR_PREFIX,
+  openApplyDestinationRoot,
+  openArchiveUnlinkJournal,
+  unlinkPinnedArchivePoint,
+  recoverArchiveQuarantine
+} = require('../lib/backup-retention-apply');
+const { renameAt2NoReplaceSync } = require('../lib/backup-retention-fences');
+const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
+const { executeRetentionApply } = require('../lib/backup-retention-apply-orchestrator');
+const { validateApplyRequest, evaluateRetentionPreview } = require('../lib/backup-retention-preview');
+const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+
+const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
+const ID_OLD = '11111111-1111-4111-8111-111111111111';
+const ID_SURV = '22222222-2222-4222-8222-222222222222';
+const NOW = Date.parse('2026-01-15T00:00:00.000Z');
+const sha256 = buf => crypto.createHash('sha256').update(buf).digest('hex');
+
+let root;
+
+function fsOverrides(overrides) {
+  return new Proxy(fs, {
+    get(target, key) {
+      return Object.hasOwn(overrides, key) ? overrides[key] : target[key];
+    }
+  });
+}
+
+function mkPrivateDir(sub) {
+  const dir = path.join(root, sub);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+  return dir;
+}
+
+function openDirHandle(dir) {
+  return () => {
+    const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+    return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+  };
+}
+
+function writeValidArchive(dir, id, tag, verifiedAt, destId = 'dest-q') {
+  const buf = buildValidSelectiveArchiveSync(id, { payload: tag });
+  const zipPath = path.join(dir, `backup-delivery-${id}.zip`);
+  const recPath = path.join(dir, `backup-delivery-${id}.receipt.json`);
+  fs.writeFileSync(zipPath, buf, { mode: 0o600 });
+  const hash = sha256(buf);
+  fs.writeFileSync(recPath, JSON.stringify({
+    version: 1, attempt_id: id, destination: { id: destId },
+    source: { sha256: hash, bytes: buf.length, archive_version: 2, encryption: 'plain', job_id: `job-${tag}` },
+    verification: { outcome: 'verified', verified_at: verifiedAt }
+  }), { mode: 0o600 });
+  return {
+    point_id: id, category: 'application_archives', source_kind: 'manual_delivery',
+    sha256: hash, source_job_id: `job-${tag}`, cycle_id: null,
+    timestamp_ms: Date.parse(verifiedAt), archive_prefix: 'backup-delivery',
+    archive_stat: fs.lstatSync(zipPath, { bigint: true }),
+    receipt_stat: fs.lstatSync(recPath, { bigint: true }),
+    zipPath, recPath
+  };
+}
+
+beforeEach(() => {
+  root = cleanup.trackTempDir(path.join(os.tmpdir(), 'ret-arch-quarantine-'));
+});
+
+afterEach(() => {
+  cleanup.cleanupTempDirs();
+});
+
+describe('Archive quarantine durability, pair recovery, and camera scrub budget', () => {
+  test('publishes journal updates atomically while retaining prior valid journal on temp write failure', () => {
+    const dir = mkPrivateDir('atomic-journal');
+    const pt = writeValidArchive(dir, ID_OLD, 'old', '2026-01-01T00:00:00.000Z');
+    const sess = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir) });
+    let failTmpWrite = false;
+    const faultFs = fsOverrides({
+      writeSync: (...args) => {
+        if (failTmpWrite) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+        return fs.writeSync(...args);
+      }
+    });
+    try {
+      const journal = openArchiveUnlinkJournal({ fs: faultFs, session: sess, rootDev: sess.dev, uid: process.getuid() });
+      const initialRaw = fs.readFileSync(path.join(dir, ARCHIVE_JOURNAL_LEAF), 'utf8');
+      expect(JSON.parse(initialRaw).state).toBe('idle');
+
+      failTmpWrite = true;
+      expect(() => journal.beginPoint({
+        point: pt, archivePrefix: 'backup-delivery',
+        receiptLeaf: path.basename(pt.recPath), receiptStat: pt.receipt_stat,
+        archiveLeaf: path.basename(pt.zipPath), archiveStat: pt.archive_stat
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_DISK_FULL', status: 507 }));
+
+      // Prior valid journal remains byte-for-byte intact and no torn .tmp file remains!
+      expect(fs.readFileSync(path.join(dir, ARCHIVE_JOURNAL_LEAF), 'utf8')).toBe(initialRaw);
+      expect(fs.existsSync(path.join(dir, ARCHIVE_JOURNAL_TMP_LEAF))).toBe(false);
+      failTmpWrite = false;
+      journal.close({ unlink: true, strict: true });
+    } finally {
+      sess.close();
+    }
+  });
+
+  test('reconciles rename state after renameat2 helper failure and preserves journal when file moved', async () => {
+    const dir = mkPrivateDir('rename-timeout');
+    const rest = mkPrivateDir('rename-timeout-rest');
+    const sched = mkPrivateDir('rename-timeout-sched');
+    const aud = mkPrivateDir('rename-timeout-aud');
+    const pt = writeValidArchive(dir, ID_OLD, 'old', '2026-01-01T00:00:00.000Z');
+    writeValidArchive(dir, ID_SURV, 'surv', '2026-01-10T00:00:00.000Z');
+    const sess = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir) });
+    try {
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: sess, rootDev: sess.dev, point: pt, uid: process.getuid(),
+        renameNoReplaceFn: opts => {
+          renameAt2NoReplaceSync(opts);
+          throw Object.assign(new Error('ETIMEDOUT'), { code: 'EIO' });
+        }
+      })).toThrow(expect.objectContaining({
+        code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
+        partialUnlink: true, fileQuarantined: true, mutationUncertain: true
+      }));
+      expect(fs.existsSync(path.join(dir, ARCHIVE_JOURNAL_LEAF))).toBe(true);
+    } finally {
+      sess.close();
+    }
+
+    // Recovery cleans up BOTH the quarantined receipt AND the companion orphan .zip!
+    const rec = await recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched,
+      auditStore: createBackupRetentionAuditStore({ auditDir: aud })
+    });
+    expect(rec.destinations[0]).toMatchObject({
+      state: 'recovered',
+      recovered_files: [`backup-delivery-${ID_OLD}.receipt.json`, `backup-delivery-${ID_OLD}.zip`]
+    });
+    expect(fs.existsSync(pt.recPath)).toBe(false);
+    expect(fs.existsSync(pt.zipPath)).toBe(false);
+    expect(fs.existsSync(path.join(dir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
+  });
+
+  test('rechecks pins and cancellation synchronously immediately before recovery deletion', async () => {
+    const dir = mkPrivateDir('sync-pin-recovery');
+    const rest = mkPrivateDir('sync-pin-rest');
+    const sched = mkPrivateDir('sync-pin-sched');
+    const aud = mkPrivateDir('sync-pin-aud');
+    const pt = writeValidArchive(dir, ID_OLD, 'old', '2026-01-01T00:00:00.000Z');
+    writeValidArchive(dir, ID_SURV, 'surv', '2026-01-10T00:00:00.000Z');
+    const sess = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir) });
+    try {
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: sess, rootDev: sess.dev, point: pt, uid: process.getuid(),
+        renameNoReplaceFn: opts => { renameAt2NoReplaceSync(opts); throw Object.assign(new Error('timeout'), { code: 'EIO' }); }
+      })).toThrow();
+    } finally { sess.close(); }
+
+    // Pin added DURING awaited survivor revalidation stops unlink synchronously!
+    const auditStore = createBackupRetentionAuditStore({ auditDir: aud });
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore,
+      assertSurvivorsIntactAsyncFn: async () => {
+        fs.writeFileSync(path.join(dir, '.retention-pins.json'),
+          JSON.stringify({ version: 1, pinned_point_ids: [pt.sha256] }), { mode: 0o600 });
+      }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    expect(fs.existsSync(pt.zipPath)).toBe(true);
+    fs.unlinkSync(path.join(dir, '.retention-pins.json'));
+
+    // AbortSignal arriving during awaited survivor check stops unlink synchronously!
+    const ac = new AbortController();
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore, signal: ac.signal,
+      assertSurvivorsIntactAsyncFn: async () => { ac.abort(); }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+    expect(fs.existsSync(pt.zipPath)).toBe(true);
+  });
+
+  test('recovers empty prepared quarantine directories and stale journal temp files while rejecting non-empty unjournaled dirs', async () => {
+    const dir = mkPrivateDir('prep-recover');
+    const rest = mkPrivateDir('prep-rest');
+    const sched = mkPrivateDir('prep-sched');
+    const aud = mkPrivateDir('prep-aud');
+    writeValidArchive(dir, ID_SURV, 'surv', '2026-01-10T00:00:00.000Z');
+    const auditStore = createBackupRetentionAuditStore({ auditDir: aud });
+
+    const prepQ = path.join(dir, `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'a'.repeat(32)}.d`);
+    fs.mkdirSync(prepQ, { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, ARCHIVE_JOURNAL_TMP_LEAF), '{partial', { mode: 0o600 });
+
+    const rec = await recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    });
+    expect(rec.destinations[0]).toMatchObject({ state: 'journal_only' });
+    expect(fs.existsSync(prepQ)).toBe(false);
+    expect(fs.existsSync(path.join(dir, ARCHIVE_JOURNAL_TMP_LEAF))).toBe(false);
+
+    // Non-empty unjournaled quarantine dir STILL fails closed!
+    fs.mkdirSync(prepQ, { mode: 0o700 });
+    fs.writeFileSync(path.join(prepQ, 'stray'), 'data', { mode: 0o600 });
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir), apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+  });
+
+  test('accepts btrfs directory nlink of 1 and retains journal + propagates failure when rmdir fails', () => {
+    const dir = mkPrivateDir('btrfs-and-rmdir');
+    const pt = writeValidArchive(dir, ID_OLD, 'old', '2026-01-01T00:00:00.000Z');
+    const sess = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dir }, openDestination: openDirHandle(dir) });
+    try {
+      const btrfsFs = fsOverrides({
+        fstatSync: (fd, opts) => {
+          const st = fs.fstatSync(fd, opts);
+          if (st.isDirectory() && fd !== sess.fd) {
+            return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { nlink: 1n });
+          }
+          return st;
+        }
+      });
+      const j = openArchiveUnlinkJournal({ fs: btrfsFs, session: sess, rootDev: sess.dev, uid: process.getuid() });
+      j.close({ unlink: true, strict: true });
+
+      // Failed rmdirSync retains .retention-archive-journal.json and throws when strict: true!
+      const rmdirFailFs = fsOverrides({
+        rmdirSync: () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }
+      });
+      expect(() => unlinkPinnedArchivePoint({
+        fs: rmdirFailFs, session: sess, rootDev: sess.dev, point: pt, uid: process.getuid()
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
+      expect(fs.existsSync(path.join(dir, ARCHIVE_JOURNAL_LEAF))).toBe(true);
+      expect(fs.readdirSync(dir).some(n => n.startsWith(ARCHIVE_QUARANTINE_DIR_PREFIX))).toBe(true);
+    } finally {
+      sess.close();
+    }
+  });
+
+  test('passes configured scrubMaxDurationMs to camera session budget', async () => {
+    const camDir = mkPrivateDir('cam-budget');
+    const scratch = mkPrivateDir('cam-budget-scratch');
+    const aud = mkPrivateDir('cam-budget-aud');
+    const c1 = '1'.repeat(32);
+    const c2 = '2'.repeat(32);
+    const camScope = {
+      scope_id: 'camera:default', category: 'raw_camera_media', destination_id: null,
+      destination_label: 'Raw Camera', status: 'ok', fail_closed_reason: null,
+      byte_accounting_mode: 'hardlink_exclusive_inodes', restore_anchors_inspected: true,
+      points: [
+        { point_id: c1, category: 'raw_camera_media', source_kind: 'raw_camera_point', timestamp_iso: '2026-01-01T00:00:00.000Z', timestamp_ms: Date.parse('2026-01-01T00:00:00.000Z'), published_seq: 1, measured_bytes: 10, sha256: null, manifest_sha256: 'a'.repeat(64), inode_keys: ['1:1'] },
+        { point_id: c2, category: 'raw_camera_media', source_kind: 'raw_camera_point', timestamp_iso: '2026-01-10T00:00:00.000Z', timestamp_ms: Date.parse('2026-01-10T00:00:00.000Z'), published_seq: 2, measured_bytes: 20, sha256: null, manifest_sha256: 'b'.repeat(64), inode_keys: ['1:2'] }
+      ],
+      unverified_entries: [], pinned_ids: [], active_anchors: [], required_latest_point_id: null,
+      inode_sizes: new Map([['1:1', 10], ['1:2', 20]])
+    };
+    const preview = evaluateRetentionPreview({
+      request: { policy: { keep_last: 1 }, categories: ['raw_camera_media'] },
+      scopes: [camScope], nowMs: NOW
+    });
+    const req = validateApplyRequest({
+      policy: { keep_last: 1 }, categories: ['raw_camera_media'],
+      confirm_preview_digest: preview.preview_digest
+    }, NOW);
+    let observedTimeoutMs = null;
+    await executeRetentionApply({
+      applyRequest: req, nowMs: NOW, nowFn: () => NOW, interfaceKind: 'http', actorId: 'owner-1',
+      scrubMaxDurationMs: 1800000,
+      archiveTargets: { earlyFailure: false, destinations: [] },
+      cameraTarget: { configState: 'idle', destRoot: camDir, targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: '/tmp/w.json' } },
+      scratchContext: { resolvedScratchDirs: [scratch], scratchResolveFailed: false, cameraAnchorsInspected: true },
+      auditStore: createBackupRetentionAuditStore({ auditDir: aud }),
+      inspectCameraAsync: async () => camScope,
+      inspectRestoreAsync: async () => ({ appAnchors: [], cameraAnchors: [], appFailClosedReason: null, cameraFailClosedReason: null }),
+      openCameraSessionFn: async opts => {
+        observedTimeoutMs = opts.timeoutMs;
+        return {
+          survivingPointsVerified: 1, assertAlive() {},
+          async awaitReadyForPoint() {},
+          async authorizeRetire(cand) { return { run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, reclaimed_bytes: 10, preserved_shared_links: 0 }; },
+          async finish() {}, async abort() {}
+        };
+      }
+    });
+    expect(observedTimeoutMs).toBe(1800000);
+  });
+});

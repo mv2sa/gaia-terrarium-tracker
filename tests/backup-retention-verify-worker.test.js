@@ -154,8 +154,8 @@ afterEach(() => {
   cleanup.cleanupTempDirs();
 });
 
-describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded child care/DLA verification, and dest-id parity', () => {
-  test('reserves worst-case outcome audit capacity atomically in recordIntent (#1)', async () => {
+describe('Retention audit capacity, verification worker, and live contention hardening', () => {
+  test('reserves worst-case outcome audit capacity atomically in recordIntent', async () => {
     const capAuditDir = mkDir('cap-audit');
     const capStore = createBackupRetentionAuditStore({ auditDir: capAuditDir });
     const manyCandidates = Array.from({ length: 8000 }, (_, i) => ({
@@ -730,38 +730,38 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     }));
   }, 30000);
 
-  test('enforces fresh C09 journal reads, disabled-C10 lineage, fence placement, survivor revalidation, 512 MiB validBytes, worker baseline checks, and camera preserved accounting', async () => {
+  const mkArch = (dirPath, id, tag, at, scheduled = false) => {
+    const prefix = scheduled ? 'scheduled-backup' : 'backup-delivery';
+    const buf = buildValidSelectiveArchiveSync(tag);
+    fs.writeFileSync(path.join(dirPath, `${prefix}-${id}.zip`), buf, { mode: 0o600 });
+    fs.writeFileSync(path.join(dirPath, `${prefix}-${id}.receipt.json`), JSON.stringify({
+      version: 1, attempt_id: id, destination: { id: 'dest-a' },
+      source: { sha256: sha256(buf), bytes: buf.length, archive_version: 2, encryption: 'plain' },
+      verification: { outcome: 'verified', verified_at: at },
+      ...(scheduled ? { kind: 'scheduled_backup_app_archive', cycle_id: ID1 } : {})
+    }), { mode: 0o600 });
+    return buf;
+  };
+  const mkC09 = dirPath => {
+    const st = fs.lstatSync(dirPath, { bigint: true });
+    return {
+      id: 'dest-a', label: 'A', kind: 'local', root: dirPath, state: 'available', mount: null,
+      expectedRoot: { dev: String(st.dev), ino: String(st.ino), uid: String(st.uid), mode: 0o700 }
+    };
+  };
+
+  test('enforces fresh C09 journal reads, disabled-C10 lineage, fence placement, and survivor revalidation', async () => {
     const { createBackupRetentionService } = require('../lib/services/backup-retention');
     const { createBackupDestinationJournal } = require('../lib/backup-destination-journal');
     const { createBackupScheduleJournal } = require('../lib/backup-schedule-journal');
     const {
       openApplyDestinationRoot,
       scrubSurvivingArchivePointAsync,
-      assertArchiveSurvivorsIntact,
-      assertArchiveSurvivorsIntactAsync
+      assertArchiveSurvivorsIntact
     } = require('../lib/backup-retention-apply');
     const { MAX_BACKUP_UPLOAD_BYTES } = require('../lib/backup-upload-limit');
 
     const ACTOR = { userId: 'owner-1', sessionId: 'sess-1', authorityRevision: 1 };
-    const mkArch = (dirPath, id, tag, at, scheduled = false) => {
-      const prefix = scheduled ? 'scheduled-backup' : 'backup-delivery';
-      const buf = buildValidSelectiveArchiveSync(tag);
-      fs.writeFileSync(path.join(dirPath, `${prefix}-${id}.zip`), buf, { mode: 0o600 });
-      fs.writeFileSync(path.join(dirPath, `${prefix}-${id}.receipt.json`), JSON.stringify({
-        version: 1, attempt_id: id, destination: { id: 'dest-a' },
-        source: { sha256: sha256(buf), bytes: buf.length, archive_version: 2, encryption: 'plain' },
-        verification: { outcome: 'verified', verified_at: at },
-        ...(scheduled ? { kind: 'scheduled_backup_app_archive', cycle_id: ID1 } : {})
-      }), { mode: 0o600 });
-      return buf;
-    };
-    const mkC09 = dirPath => {
-      const st = fs.lstatSync(dirPath, { bigint: true });
-      return {
-        id: 'dest-a', label: 'A', kind: 'local', root: dirPath, state: 'available', mount: null,
-        expectedRoot: { dev: String(st.dev), ino: String(st.ino), uid: String(st.uid), mode: 0o700 }
-      };
-    };
 
     // 1. Fresh C09 journal reads detect cross-process temp file & replaced exportStagingDir even when startup journal is clean!
     const archC09 = mkDir('fresh-c09-arch');
@@ -942,9 +942,16 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     } finally {
       hugeSess.close();
     }
+  }, 30000);
 
-    // 6. Budgeted async survivor revalidation (#9), pre-allocated audit storage ENOSPC fallback (#8),
-    //    and HTTP POST /api/backup/retention/reconcile (#11)!
+  test('enforces audit reserve ENOSPC recovery, HTTP reconciliation locking, camera preserved accounting, and unmounted camera witness refusal', async () => {
+    const { createBackupRetentionService } = require('../lib/services/backup-retention');
+    const { openApplyDestinationRoot, assertArchiveSurvivorsIntactAsync } = require('../lib/backup-retention-apply');
+    const ACTOR = { userId: 'owner-1', sessionId: 'sess-1', authorityRevision: 1 };
+    const archDis = mkDir('split-arch-dis');
+    const restDis = mkDir('split-rest-dis');
+    mkArch(archDis, ID1, 'sp-1', '2026-01-01T00:00:00.000Z');
+    mkArch(archDis, ID2, 'sp-2', '2026-01-10T00:00:00.000Z');
     const asyncAbort = new AbortController();
     asyncAbort.abort();
     await expect(assertArchiveSurvivorsIntactAsync({

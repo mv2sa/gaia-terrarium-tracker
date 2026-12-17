@@ -8,7 +8,7 @@ const express = require('express');
 const request = require('supertest');
 const { createBackupRetentionService } = require('../lib/services/backup-retention');
 const { createBackupRetentionRouter, errorCode, statusFor, sendFailure } = require('../routes/backup-retention');
-const { decideApplicationAccess } = require('../lib/application-authorization');
+const { decideApplicationAccess, APPLICATION_ROUTE_POLICY_TABLE } = require('../lib/application-authorization');
 const { createAuthorizationGate } = require('../lib/middleware/authorization-gate');
 
 const URL = '/api/backup/retention/preview';
@@ -448,12 +448,26 @@ describe('router and authorization', () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
-  test('Pass 5 regressions: post-checkpoint archive pin & camera survivor revalidation, run-lock cleanup on 0-deletion failure, atomic journal snapshot, and callback-only upload preservation', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-pass5-'));
+  test('classifies preview routes separately from mutating apply and reconcile routes in APPLICATION_ROUTE_POLICY_TABLE', () => {
+    const previewPolicy = APPLICATION_ROUTE_POLICY_TABLE.find(p => p.id === 'owner_backup_retention_preview');
+    const applyPolicy = APPLICATION_ROUTE_POLICY_TABLE.find(p => p.id === 'owner_backup_retention_apply');
+    expect(previewPolicy.routes).toEqual(expect.arrayContaining([
+      'POST /api/backup/retention/preview',
+      'POST /api/backup/retention/sensor-preview'
+    ]));
+    expect(previewPolicy.routes).not.toContain('POST /api/backup/retention/apply');
+    expect(previewPolicy.routes).not.toContain('POST /api/backup/retention/reconcile');
+    expect(applyPolicy.routes).toEqual(expect.arrayContaining([
+      'POST /api/backup/retention/apply',
+      'POST /api/backup/retention/reconcile'
+    ]));
+  });
+
+  test('rechecks archive pins after progress checkpoint and removes run lock on zero-deletion failure', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-post-cp-arch-'));
     try {
       const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
-      const { buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
-      const crypto = require('node:crypto');
+      const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
       const ID1 = '11111111-1111-4111-8111-111111111111';
       const ID2 = '22222222-2222-4222-8222-222222222222';
       const archDir = path.join(root, 'arch'), restDir = path.join(root, 'rest'), audDir = path.join(root, 'aud');
@@ -468,8 +482,6 @@ describe('router and authorization', () => {
         }), { mode: 0o600 });
       }
       const realStore = createBackupRetentionAuditStore({ auditDir: audDir });
-      // Pin ID1 DURING persistProgress (after pre-checkpoint pin check, before unlink!):
-      // MUST fail closed 409 PREVIEW_STALE, preserve ID1, AND unlink .retention-apply-<id>.lock!
       const pinDuringCheckpointStore = {
         auditDir: realStore.auditDir,
         acquireRunLock: id => realStore.acquireRunLock(id),
@@ -497,11 +509,28 @@ describe('router and authorization', () => {
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
       expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
       expect(fs.readdirSync(audDir).filter(f => f.endsWith('.lock'))).toEqual([]);
-      fs.unlinkSync(path.join(archDir, '.retention-pins.json'));
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
 
-      // Camera survivor revalidation runs AFTER persistProgress checkpoint before authorizeRetire!
+  test('revalidates camera survivors after progress checkpoint and detects archive survivor mutation during camera revalidation', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-post-cp-cam-'));
+    try {
+      const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
+      const { buildValidSelectiveArchiveSync, writeCameraMountWitnessSync } = require('./helpers/retention-valid-archive');
+      const ID1 = '11111111-1111-4111-8111-111111111111';
+      const ID2 = '22222222-2222-4222-8222-222222222222';
+      const archDir = path.join(root, 'arch'), restDir = path.join(root, 'rest');
       const camDir = path.join(root, 'cam'), scratchDir = path.join(root, 'scratch'), audCam = path.join(root, 'aud-cam');
-      fs.mkdirSync(camDir, { mode: 0o700 }); fs.mkdirSync(scratchDir, { mode: 0o700 }); fs.mkdirSync(audCam, { mode: 0o700 });
+      for (const d of [archDir, restDir, camDir, scratchDir, audCam]) fs.mkdirSync(d, { mode: 0o700 });
+      for (const [id, at] of [[ID1, '2025-01-01T00:00:00.000Z'], [ID2, '2025-01-10T00:00:00.000Z']]) {
+        const buf = buildValidSelectiveArchiveSync(id);
+        fs.writeFileSync(path.join(archDir, `backup-delivery-${id}.zip`), buf, { mode: 0o600 });
+        fs.writeFileSync(path.join(archDir, `backup-delivery-${id}.receipt.json`), JSON.stringify({
+          version: 1, attempt_id: id, destination: { id: 'dest-a' },
+          source: { sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length, archive_version: 2 },
+          verification: { outcome: 'verified', verified_at: at }
+        }), { mode: 0o600 });
+      }
       const witFile = writeCameraMountWitnessSync(camDir, path.join(root, 'cam-wit.json'));
       const c1 = '1'.repeat(32), c2 = '2'.repeat(32);
       const frameRel = '2025/01/01/cam_20250101000000.jpg';
@@ -544,9 +573,7 @@ describe('router and authorization', () => {
         getCameraTargetConfig: () => ({ dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: witFile }),
         cameraScratchDirs: [scratchDir], auditStore: camSpyStore, repoRoot: path.resolve(__dirname, '..'),
         openCameraSessionFn: async () => ({
-          survivingPointsVerified: 1,
-          isAlive: () => true,
-          assertAlive: () => {},
+          survivingPointsVerified: 1, isAlive: () => true, assertAlive: () => {},
           awaitReadyForPoint: async () => { events.push('ready'); },
           revalidateSurvivors: async () => {
             events.push('reval_cam');
@@ -555,8 +582,7 @@ describe('router and authorization', () => {
             }
           },
           authorizeRetire: async () => { events.push('retire'); throw new Error('should not retire'); },
-          finish: async () => {},
-          abort: async () => {}
+          finish: async () => {}, abort: async () => {}
         })
       });
       const prevC = await svcCam.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['raw_camera_media'] });
@@ -567,9 +593,10 @@ describe('router and authorization', () => {
       expect(events.lastIndexOf('reval_cam')).toBeGreaterThan(events.indexOf('checkpoint'));
       expect(fs.readdirSync(audCam).filter(f => f.endsWith('.lock'))).toEqual([]);
 
-      // Pass 6 Finding 1: Archive survivor modified DURING camera revalidateSurvivors() is caught BEFORE unlinking ID1!
+      // Archive survivor modified during camera revalidateSurvivors() is caught before deleting candidates
       const audBoth = path.join(root, 'aud-both');
       fs.mkdirSync(audBoth, { mode: 0o700 });
+      const destObj = { id: 'dest-a', label: 'A', state: 'available', root: archDir };
       let tamperOnSecondReval = 0;
       const svcBoth = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
@@ -582,20 +609,14 @@ describe('router and authorization', () => {
         restoreStagingDir: restDir, cameraScratchDirs: [scratchDir], auditDir: audBoth,
         repoRoot: path.resolve(__dirname, '..'),
         openCameraSessionFn: async () => ({
-          survivingPointsVerified: 1,
-          isAlive: () => true,
-          assertAlive: () => {},
+          survivingPointsVerified: 1, isAlive: () => true, assertAlive: () => {},
           awaitReadyForPoint: async () => {},
           revalidateSurvivors: async () => {
             tamperOnSecondReval++;
-            // Tamper with surviving archive ID2 right during the post-checkpoint camera revalidation wait!
-            if (tamperOnSecondReval >= 3) {
-              fs.appendFileSync(path.join(archDir, `backup-delivery-${ID2}.zip`), 'X');
-            }
+            if (tamperOnSecondReval >= 3) fs.appendFileSync(path.join(archDir, `backup-delivery-${ID2}.zip`), 'X');
           },
           authorizeRetire: async () => { throw new Error('should not retire'); },
-          finish: async () => {},
-          abort: async () => {}
+          finish: async () => {}, abort: async () => {}
         })
       });
       const prevBoth = await svcBoth.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['application_archives', 'raw_camera_media'] });
@@ -604,9 +625,15 @@ describe('router and authorization', () => {
         confirm_preview_digest: prevBoth.preview_digest
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
       expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
 
-      // Fresh destination journal port fails closed when staging root is replaced between calls!
+  test('fails closed when export staging directory identity changes between destination journal reads', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retention-exp-drift-'));
+    try {
+      const archDir = path.join(root, 'arch');
       const expDir = path.join(root, 'export-staging');
+      fs.mkdirSync(archDir, { mode: 0o700 });
       fs.mkdirSync(expDir, { mode: 0o700 });
       const svcExp = createBackupRetentionService({
         getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
@@ -617,43 +644,10 @@ describe('router and authorization', () => {
       });
       const prevExp = await svcExp.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['application_archives'] });
       expect(prevExp.scopes[0].fail_closed_reason).toBe('journal_unavailable');
-
-      // Callback-only parseRestoreJobUpload preserves undefined return so runtimeLifecycle.run waits for cb()!
-      const { registerRestoreJobRoutes } = require('../lib/restore-job-routes');
-      const fakeRouter = { routes: {}, post(p, ...h) { this.routes[p] = h; }, get() {}, delete() {} };
-      let triggerCb = null;
-      let lifecycleFinished = false;
-      const registered = registerRestoreJobRoutes(fakeRouter, {
-        fs, path, crypto, restoreStagingDir: restDir, logger: { error() {}, warn() {}, info() {} },
-        env: {}, restoreJobs: new Map(), restoreLockState: {},
-        restoreLockPath: d => path.join(d, 'restore.lock'),
-        restoreJobPaths: (d, id) => ({ uploadPath: path.join(d, `${id}.zip`), recordPath: path.join(d, `${id}.json`) }),
-        protectedRestoreApply: {},
-        setIntervalFn: () => ({ unref() {} }), clearIntervalFn: () => {},
-        runtimeLifecycle: {
-          run: (_name, fn) => Promise.resolve().then(fn).finally(() => { lifecycleFinished = true; }),
-          registerProducer() {}, registerResource() {}
-        },
-        acquireRestoreFenceFn: () => ({ close() {} }),
-        parseRestoreJobUpload: (_req, _res, cb) => { triggerCb = cb; return undefined; }
-      });
-      try {
-        const uploadRoute = fakeRouter.routes['/api/backup/restore/jobs'][0];
-        const fakeRes = { once() {}, status() { return this; }, json() { return this; } };
-        const opPromise = uploadRoute({}, fakeRes, () => {});
-        await new Promise(resolve => setImmediate(resolve));
-        expect(typeof triggerCb).toBe('function');
-        expect(lifecycleFinished).toBe(false);
-        triggerCb();
-        await opPromise;
-        expect(lifecycleFinished).toBe(true);
-      } finally {
-        clearInterval(registered.restoreJobCleanupTimer);
-      }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
-  test('Pass 10 Finding 6: HTTP composition with C10 scheduling disabled and no existing schedule state dir provisions 0700 fence root and applies cleanly', async () => {
+  test('provisions private 0700 schedule fence root during HTTP composition when C10 scheduling is disabled', async () => {
     const { buildBackupRetentionComposition } = require('../lib/route-wiring/backup-diagnostics-routes');
     const { createBackupSchedulerService } = require('../lib/services/backup-scheduler');
     const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');

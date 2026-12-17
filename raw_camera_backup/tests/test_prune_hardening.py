@@ -1,3 +1,5 @@
+"""Focused hardening regressions for raw_camera_backup prune and retiring recovery."""
+
 import contextlib
 import fcntl
 import io
@@ -19,19 +21,23 @@ class PruneHardeningTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
+        os.chmod(self.root, 0o700)
         self.source = self.root / "source"
         self.dest = self.root / "dest"
         self.scratch = self.root / "scratch"
         self.audit_dir = self.root / "audit"
-        for d in (self.source, self.dest, self.scratch, self.audit_dir):
+        self.witness_dir = self.root / "witness"
+        for d in (self.source, self.dest, self.scratch, self.audit_dir, self.witness_dir):
             d.mkdir(mode=0o700)
-        with cli.admission.DestinationGuard(str(self.dest), lock=False, min_free_bytes=0,
-                                             min_free_inodes=0) as guard:
-            info = cli.admission.find_mount_for_fd(guard._dest_fd)
-        self.witness = {key: info[key] for key in cli.admission._WITNESS_KEYS}
-        self.witness_file = self.root / "dest-witness.json"
+        dfd = os.open(str(self.dest), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.witness = {k: v for k, v in cli.admission.find_mount_for_fd(dfd).items()
+                            if k in ("mount_point", "root", "fs_type", "source", "major_minor")}
+        finally:
+            os.close(dfd)
+        self.witness_file = self.witness_dir / "witness.json"
         self.witness_file.write_bytes(framing.canonical_json(self.witness))
-        self.witness_file.chmod(0o600)
+        os.chmod(self.witness_file, 0o600)
         self.frames = [f"2025/01/0{i + 1}/cam_2025010{i + 1}000000.jpg" for i in range(4)]
 
     def tearDown(self):
@@ -66,28 +72,94 @@ class PruneHardeningTests(unittest.TestCase):
         lock_path = self.audit_dir / f".retention-apply-{aid}.lock"
         lfd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def write_checkpoint(run_id, manifest_sha256):
+            ledger = {
+                "version": 1,
+                "root_identity": identity,
+                "records": [{
+                    "apply_id": aid,
+                    "status": "in_progress",
+                    "scopes": [{
+                        "category": "raw_camera_media",
+                        "pending_point": {"point_id": run_id, "manifest_sha256": manifest_sha256},
+                        "planned_candidates": [{"point_id": run_id, "manifest_sha256": manifest_sha256}],
+                    }],
+                }],
+            }
+            tmp = self.audit_dir / f"retention-audit.{uuid.uuid4()}.tmp"
+            tmp.write_bytes(framing.canonical_json(ledger))
+            tmp.chmod(0o600)
+            os.replace(tmp, self.audit_dir / "retention-audit.json")
+
         try:
-            yield aid, str(self.audit_dir), lfd, identity
+            yield aid, str(self.audit_dir), lfd, write_checkpoint
         finally:
             os.close(lfd)
             with contextlib.suppress(OSError):
                 lock_path.unlink()
 
-    def call_recover(self, *args, success=True):
-        return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
-                         "--mount-witness-file", str(self.witness_file), *args, success=success)
+    def call_recover(self, *args, success=True, include_coordinator=True):
+        if not include_coordinator:
+            return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             "--mount-witness-file", str(self.witness_file), *args, success=success)
+        with self.audit_coordinator() as (aid, adir, lfd, write_checkpoint):
+            jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+            rid, rsha = None, None
+            if jpath.exists():
+                try:
+                    jobj = json.loads(jpath.read_bytes())
+                    if isinstance(jobj, dict) and jobj.get("phase") == "retiring":
+                        rid, rsha = jobj.get("run_id"), jobj.get("manifest_sha256")
+                except (OSError, ValueError):
+                    pass
+            write_checkpoint(rid or "0" * 32, rsha or "0" * 64)
+            return self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                             "--mount-witness-file", str(self.witness_file), *args, success=success)
 
-    def test_exact_iso_math_lock_hierarchy_pending_dirs_dir_membership_and_recovery_pin_recheck(self):
+    def _stage_retiring_point(self, run_id, *, with_qdir=False):
+        pt = self.dest / f"point-{run_id}"
+        rc = self.dest / f"receipt-{run_id}.json"
+        pt_st, rc_st = pt.stat(), rc.stat()
+        rc_obj = json.loads(rc.read_text())
+        allowed, identities = [], {}
+        for wr, ds, fs_list in os.walk(pt):
+            rb = os.path.relpath(wr, pt)
+            for nm in ds:
+                rl = nm if rb == "." else f"{rb}/{nm}"
+                allowed.append(rl)
+                identities[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": True}
+            for nm in fs_list:
+                rl = nm if rb == "." else f"{rb}/{nm}"
+                allowed.append(rl)
+                identities[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": False}
+        pt.rename(self.dest / f"retiring-point-{run_id}")
+        jdoc = {
+            "version": 1, "run_id": run_id, "manifest_sha256": rc_obj["manifest_sha256"],
+            "point_ino": pt_st.st_ino, "receipt_ino": rc_st.st_ino, "phase": "retiring",
+            "allowed_paths": sorted(allowed), "entry_identities": identities,
+        }
+        q_dir_path = None
+        if with_qdir:
+            q_name = f"{prune.QUARANTINE_DIR_PREFIX}{'b' * 32}.d"
+            q_dir_path = self.dest / q_name
+            q_dir_path.mkdir(mode=0o700)
+            jdoc["quarantine_dir"] = q_name
+            jdoc["quarantine_dir_ino"] = os.stat(q_dir_path).st_ino
+        jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+        jpath.write_bytes(framing.canonical_json(jdoc))
+        os.chmod(jpath, 0o600)
+        return identities, q_dir_path
+
+    def test_exact_integer_iso_parsing_and_destination_lock_hierarchy(self):
         self.write_frame(self.frames[0], b"A" * 100)
-        self.write_frame(self.frames[1], b"B" * 200)
         p1 = self.backup()
-        self.write_frame(self.frames[2], b"C" * 300)
-        p3 = self.backup()
+        self.write_frame(self.frames[1], b"B" * 200)
+        self.backup()
 
-        # 1. Exact integer millisecond ISO parsing (no float off-by-1ms on 2004-09-18T13:12:28.120Z)
         self.assertEqual(prune.parse_canonical_iso_ms("2004-09-18T13:12:28.120Z"), 1095513148120)
 
-        # 2. Exclusive dest_root lock (prune) fences status & verify with DESTINATION_BUSY
         dest_ex = subprocess.Popen(
             [sys.executable, "-c",
              "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY); "
@@ -107,8 +179,6 @@ class PruneHardeningTests(unittest.TestCase):
             dest_ex.stdout.close()
             dest_ex.stderr.close()
 
-        # 3. Ordinary backup (lock=True -> .c13-backup.lock only) runs concurrently with LOCK_SH readers,
-        #    while prune --apply (lock="exclusive") still contends with LOCK_SH readers!
         dest_sh = subprocess.Popen(
             [sys.executable, "-c",
              "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY); "
@@ -119,8 +189,8 @@ class PruneHardeningTests(unittest.TestCase):
         try:
             self.assertEqual(dest_sh.stdout.readline().strip(), "shared")
             self.write_frame(self.frames[0], b"SH" * 50)
-            p4 = self.backup()
-            self.assertTrue((self.dest / f"point-{p4}").exists())
+            p3 = self.backup()
+            self.assertTrue((self.dest / f"point-{p3}").exists())
             plan_sh, _ = self.call("prune", "--dest", str(self.dest), "--point", p1)
             with self.audit_coordinator() as (aid, adir, lfd, _):
                 with self.assertRaises(cli.admission.AdmissionError) as cm_busy:
@@ -137,16 +207,20 @@ class PruneHardeningTests(unittest.TestCase):
             dest_sh.stdout.close()
             dest_sh.stderr.close()
 
-        # 4. Abandoned pending-* top-level directory fails closed with INCOMPLETE_PUBLICATION in prune!
+    def test_pending_dirs_survivor_directory_membership_and_receipt_tampering_fail_closed(self):
+        self.write_frame(self.frames[0], b"A" * 100)
+        p1 = self.backup()
+        self.write_frame(self.frames[1], b"B" * 200)
+        p2 = self.backup()
+
         abandoned = self.dest / f"pending-{'f' * 32}"
         abandoned.mkdir(mode=0o700)
         _, err_pend = self.call("prune", "--dest", str(self.dest), "--point", p1, success=False)
         self.assertEqual(err_pend["code"], "INCOMPLETE_PUBLICATION")
         abandoned.rmdir()
 
-        # 5. Extra unmanifested file added inside survivor frames/YYYY/MM/DD after scrub is caught by revalidate_camera_survivors!
         plan_dir, _ = self.call("prune", "--dest", str(self.dest), "--point", p1)
-        extra_file = self.dest / f"point-{p4}" / "frames" / "2025/01/01/stray-extra.jpg"
+        extra_file = self.dest / f"point-{p2}" / "frames" / "2025/01/02/stray-extra.jpg"
 
         class _AddExtraFileCmd:
             def __init__(self, fpath):
@@ -173,54 +247,28 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertEqual(cm_extra.exception.code, "SURVIVING_POINT_CORRUPT")
         extra_file.unlink()
 
-        # 6. Recovery rejects abandoned pending-* AND catches pins added DURING _verify_retiring_tree_subset()!
-        pt1 = self.dest / f"point-{p1}"
-        rc1 = self.dest / f"receipt-{p1}.json"
-        pt1_st, rc1_st = pt1.stat(), rc1.stat()
-        rc1_obj = json.loads(rc1.read_text())
-        all1, id1 = [], {}
-        for wr, ds, fs_list in os.walk(pt1):
-            rb = os.path.relpath(wr, pt1)
-            for nm in ds:
-                rl = nm if rb == "." else f"{rb}/{nm}"
-                all1.append(rl)
-                id1[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": True}
-            for nm in fs_list:
-                rl = nm if rb == "." else f"{rb}/{nm}"
-                all1.append(rl)
-                id1[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": False}
-        pt1.rename(self.dest / f"retiring-point-{p1}")
-        (self.dest / prune.PRUNE_JOURNAL_FILENAME).write_text(json.dumps({
-            "version": 1, "run_id": p1, "manifest_sha256": rc1_obj["manifest_sha256"],
-            "point_ino": pt1_st.st_ino, "receipt_ino": rc1_st.st_ino, "phase": "retiring",
-            "allowed_paths": sorted(all1), "entry_identities": id1,
-        }))
-        os.chmod(self.dest / prune.PRUNE_JOURNAL_FILENAME, 0o600)
+        with cli.admission.DestinationGuard(str(self.dest), lock=False, min_free_bytes=0,
+                                             min_free_inodes=0, require_private_root=True) as guard:
+            inspected = guard.inspect_points()
+            p2_rec = next(p for p in inspected["verified"] if p["run_id"] == p2)
+            rpath = self.dest / p2_rec["receipt_name"]
+            orig_rbytes = rpath.read_bytes()
+            rpath.write_bytes(b"{corrupt")
+            os.chmod(rpath, 0o600)
+            with self.assertRaises(prune.PruneError) as cm_rc:
+                prune._scrub_surviving_points(guard, [p2_rec])
+            self.assertEqual(cm_rc.exception.code, "SURVIVING_POINT_CORRUPT")
+            bad_obj = json.loads(orig_rbytes)
+            bad_obj["bytes"] = bad_obj["bytes"] + 999
+            rpath.write_bytes(framing.canonical_json(bad_obj))
+            os.chmod(rpath, 0o600)
+            with self.assertRaises(prune.PruneError) as cm_mm:
+                prune._scrub_surviving_points(guard, [{**p2_rec, "bytes": bad_obj["bytes"]}])
+            self.assertEqual(cm_mm.exception.code, "SURVIVING_POINT_CORRUPT")
+            rpath.write_bytes(orig_rbytes)
+            os.chmod(rpath, 0o600)
 
-        abandoned.mkdir(mode=0o700)
-        _, err_rec_pend = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
-        self.assertEqual(err_rec_pend["code"], "INCOMPLETE_PUBLICATION")
-        abandoned.rmdir()
-
-        orig_subset = prune_scratch._verify_retiring_tree_subset
-
-        def pin_during_subset(*args, **kwargs):
-            res = orig_subset(*args, **kwargs)
-            pf = self.dest / ".retention-pins.json"
-            pf.write_text(json.dumps({"version": 1, "pinned_point_ids": [p1]}))
-            os.chmod(pf, 0o600)
-            return res
-
-        with patch.object(prune_scratch, "_verify_retiring_tree_subset", side_effect=pin_during_subset):
-            _, err_rec_pin = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
-        self.assertEqual(err_rec_pin["code"], "PROTECTED_POINT_REFUSED")
-        self.assertTrue((self.dest / f"retiring-point-{p1}").exists())
-        self.assertTrue((self.dest / f"point-{p3}").exists())
-
-        # 7. Pass 8, 9 & 10 regressions:
-        #    (a) Quarantine-and-verify into a descriptor-pinned 0700 LOCK_EX quarantine directory
-        #        via renameat2_noreplace preserves a racing replacement WITHOUT unlinking,
-        #        AND atomic no-replace rollback NEVER overwrites a concurrently recreated pathname!
+    def test_quarantine_renameat2_preserves_racing_replacement_and_atomic_rollback(self):
         qtest = self.root / "qtest"
         qtest.mkdir(mode=0o700)
         qsub = qtest / f"{prune.QUARANTINE_DIR_PREFIX}{'a' * 32}.d"
@@ -254,8 +302,6 @@ class PruneHardeningTests(unittest.TestCase):
             self.assertEqual(q_items[0].read_bytes(), b"RACING_REPLACEMENT_MUST_SURVIVE")
             q_items[0].unlink()
 
-            # Atomic no-replace rollback: when os.unlink fails AFTER another writer recreates qleaf,
-            # renameat2_noreplace fails EEXIST and preserves BOTH the recreated qleaf AND quarantined file!
             (qtest / qleaf).write_bytes(b"verified-target")
             os.chmod(qtest / qleaf, 0o600)
 
@@ -277,29 +323,75 @@ class PruneHardeningTests(unittest.TestCase):
             os.close(qsub_fd)
             os.close(qdir_fd)
 
-        #    (b) Interrupted quarantine transitions (.c15-q-<32hex>.d holding a journaled frame)
-        #        report clean retiring in status and recover cleanly via --recover-retiring --apply,
-        #        while an unjournaled replacement inside .c15-q-<32hex>.d is refused (UNSAFE_ENTRY)!
+    def test_retiring_recovery_requires_coordinator_rechecks_pins_and_recovers_quarantine_states(self):
+        self.write_frame(self.frames[0], b"A" * 100)
+        p1 = self.backup()
+        self.write_frame(self.frames[1], b"B" * 200)
+        p2 = self.backup()
+
+        # Un-audited --recover-retiring --apply fails closed with ORCHESTRATOR_REQUIRED
+        _, err_no_coord = self.call_recover("--camera-scratch-dir", str(self.scratch),
+                                            success=False, include_coordinator=False)
+        self.assertEqual(err_no_coord["code"], "ORCHESTRATOR_REQUIRED")
+
+        # Empty prepared .c15-q-<32hex>.d (crash before journal publish) is NOT corrupt in status and recovers cleanly!
+        prep_q = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'d' * 32}.d"
+        prep_q.mkdir(mode=0o700)
+        st_prep, _ = self.call("status", "--dest", str(self.dest))
+        self.assertEqual(st_prep["corrupt_points"], [])
+        rec_prep, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
+        self.assertTrue(rec_prep["ok"])
+        self.assertFalse(prep_q.exists())
+
+        # Non-empty unjournaled .c15-q-<32hex>.d STILL reports corrupt in status and fails recovery!
+        bad_q = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'e' * 32}.d"
+        bad_q.mkdir(mode=0o700)
+        (bad_q / "stray").write_bytes(b"x")
+        st_bad, _ = self.call("status", "--dest", str(self.dest))
+        self.assertTrue(any(c["run_id"] == "__prune_quarantine__" for c in st_bad["corrupt_points"]))
+        _, err_bad = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_bad["code"], "INTEGRITY")
+        (bad_q / "stray").unlink()
+        bad_q.rmdir()
+
+        # Journaled cleanup_tmp recovers stale .c15-prune-journal.json.tmp even if interrupted mid-quarantine!
+        stale_tmp = self.dest / prune.PRUNE_JOURNAL_TMP
+        stale_tmp.write_bytes(b"partial-journal")
+        os.chmod(stale_tmp, 0o600)
+        rec_tmp, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
+        self.assertTrue(rec_tmp["ok"])
+        self.assertFalse(stale_tmp.exists())
+
+        # Retiring point: pending-* refusal, mid-subset pin refusal, unjournaled q-entry refusal, and clean recovery
+        id1, q_dir_path = self._stage_retiring_point(p1, with_qdir=True)
+        abandoned = self.dest / f"pending-{'f' * 32}"
+        abandoned.mkdir(mode=0o700)
+        _, err_rec_pend = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_rec_pend["code"], "INCOMPLETE_PUBLICATION")
+        abandoned.rmdir()
+
+        orig_subset = prune_scratch._verify_retiring_tree_subset
+
+        def pin_during_subset(*args, **kwargs):
+            res = orig_subset(*args, **kwargs)
+            pf = self.dest / ".retention-pins.json"
+            pf.write_text(json.dumps({"version": 1, "pinned_point_ids": [p1]}))
+            os.chmod(pf, 0o600)
+            return res
+
+        with patch.object(prune_scratch, "_verify_retiring_tree_subset", side_effect=pin_during_subset):
+            _, err_rec_pin = self.call_recover("--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_rec_pin["code"], "PROTECTED_POINT_REFUSED")
         (self.dest / ".retention-pins.json").unlink()
+
         frame_rel = next(r for r, v in id1.items() if r.startswith("frames/") and not v["is_dir"])
         frame_path = self.dest / f"retiring-point-{p1}" / frame_rel
-        q_dir_name = f"{prune.QUARANTINE_DIR_PREFIX}{'b' * 32}.d"
-        q_dir_path = self.dest / q_dir_name
-        q_dir_path.mkdir(mode=0o700)
-        q_dir_ino = os.stat(q_dir_path).st_ino
-        j_path = self.dest / prune.PRUNE_JOURNAL_FILENAME
-        j_doc = json.loads(j_path.read_text())
-        j_doc["quarantine_dir"] = q_dir_name
-        j_doc["quarantine_dir_ino"] = q_dir_ino
-        j_path.write_bytes(framing.canonical_json(j_doc))
-        os.chmod(j_path, 0o600)
         q_dest = q_dir_path / ("c" * 32)
         frame_path.rename(q_dest)
         st_qfile, _ = self.call("status", "--dest", str(self.dest))
         self.assertEqual(st_qfile["corrupt_points"], [])
         self.assertEqual(st_qfile["retiring_points"], [p1])
-        # Unjournaled replacement inside quarantine dir -> refused with UNSAFE_ENTRY and NOT deleted!
-        q_bytes = q_dest.read_bytes()
+
         q_dest.rename(frame_path)
         q_dest.write_bytes(b"UNJOURNALED_INODE")
         os.chmod(q_dest, 0o600)
@@ -307,39 +399,34 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertEqual(err_unj["code"], "UNSAFE_ENTRY")
         self.assertEqual(q_dest.read_bytes(), b"UNJOURNALED_INODE")
         q_dest.unlink()
-        # Crash after moving verified frame into quarantine dir -> recovers cleanly and removes quarantine dir!
+
         frame_path.rename(q_dest)
-        self.assertGreater(len(q_bytes), 0)
         rec_q, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
         self.assertTrue(rec_q["ok"])
         self.assertFalse(q_dir_path.exists())
         self.assertFalse((self.dest / f"retiring-point-{p1}").exists())
         self.assertFalse((self.dest / prune.PRUNE_JOURNAL_FILENAME).exists())
+        self.assertTrue((self.dest / f"point-{p2}").exists())
 
-        #    (c) _scrub_surviving_points rejects receipt replaced after inspect_points() AND manifest/receipt field mismatch!
-        with cli.admission.DestinationGuard(str(self.dest), lock=False, min_free_bytes=0,
-                                             min_free_inodes=0, require_private_root=True) as guard:
-            inspected = guard.inspect_points()
-            p4_rec = next(p for p in inspected["verified"] if p["run_id"] == p4)
-            rpath = self.dest / p4_rec["receipt_name"]
-            orig_rbytes = rpath.read_bytes()
-            # Tamper receipt on disk AFTER inspect_points()!
-            rpath.write_bytes(b"{corrupt")
-            os.chmod(rpath, 0o600)
-            with self.assertRaises(prune.PruneError) as cm_rc:
-                prune._scrub_surviving_points(guard, [p4_rec])
-            self.assertEqual(cm_rc.exception.code, "SURVIVING_POINT_CORRUPT")
-            # Receipt with mismatched files/bytes vs expected.json!
-            bad_obj = json.loads(orig_rbytes)
-            bad_obj["bytes"] = bad_obj["bytes"] + 999
-            rpath.write_bytes(framing.canonical_json(bad_obj))
-            os.chmod(rpath, 0o600)
-            bad_point = {**p4_rec, "bytes": bad_obj["bytes"]}
-            with self.assertRaises(prune.PruneError) as cm_mm:
-                prune._scrub_surviving_points(guard, [bad_point])
-            self.assertEqual(cm_mm.exception.code, "SURVIVING_POINT_CORRUPT")
-            rpath.write_bytes(orig_rbytes)
-            os.chmod(rpath, 0o600)
+    def test_btrfs_directory_nlink_one_is_accepted_for_quarantine_directories(self):
+        qtest = self.root / "btrfs-qtest"
+        qtest.mkdir(mode=0o700)
+        qsub = qtest / f"{prune.QUARANTINE_DIR_PREFIX}{'9' * 32}.d"
+        qsub.mkdir(mode=0o700)
+        qfd = os.open(str(qsub), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            real_st = os.fstat(qfd)
+            fake_btrfs_st = os.stat_result((
+                real_st.st_mode, real_st.st_ino, real_st.st_dev, 1,
+                real_st.st_uid, real_st.st_gid, real_st.st_size,
+                real_st.st_atime, real_st.st_mtime, real_st.st_ctime,
+            ))
+            (qsub / "entry").write_bytes(b"ok")
+            with patch.object(prune_scratch.os, "fstat", return_value=fake_btrfs_st):
+                prune_scratch.verify_quarantine_dir_state(
+                    qfd, real_st.st_ino, real_st.st_dev, cli.admission.fd_mount_id(qfd), "entry")
+        finally:
+            os.close(qfd)
 
 
 if __name__ == "__main__":

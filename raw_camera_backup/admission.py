@@ -82,12 +82,20 @@ def read_prune_journal(dest_fd):
         obj = _strict_json(raw)
     except (ValueError, UnicodeError):
         return "INVALID"
+    if not isinstance(obj, dict) or type(obj.get("version")) is not int or obj["version"] != 1:
+        return "INVALID"
+    if obj.get("phase") == "cleanup_tmp":
+        if (set(obj) != {"version", "phase", "quarantine_dir", "quarantine_dir_ino", "tmp_ino"}
+                or not isinstance(obj["quarantine_dir"], str)
+                or not QUARANTINE_DIR_RE.fullmatch(obj["quarantine_dir"])
+                or type(obj["quarantine_dir_ino"]) is not int or obj["quarantine_dir_ino"] < 0
+                or type(obj["tmp_ino"]) is not int or obj["tmp_ino"] < 0):
+            return "INVALID"
+        return obj
     base_keys = {"version", "run_id", "manifest_sha256", "point_ino",
                  "receipt_ino", "phase", "allowed_paths", "entry_identities"}
     q_keys = {"quarantine_dir", "quarantine_dir_ino"}
-    if (not isinstance(obj, dict)
-            or (set(obj) != base_keys and set(obj) != (base_keys | q_keys))
-            or type(obj["version"]) is not int or obj["version"] != 1
+    if ((set(obj) != base_keys and set(obj) != (base_keys | q_keys))
             or not isinstance(obj["run_id"], str) or not RUN_ID_RE.fullmatch(obj["run_id"])
             or not isinstance(obj["manifest_sha256"], str)
             or not SHA256_RE.fullmatch(obj["manifest_sha256"])
@@ -469,6 +477,53 @@ class DestinationGuard:
         finally:
             os.close(child)
 
+    def _is_empty_prepared_quarantine_dir(self, q_name):
+        if not QUARANTINE_DIR_RE.fullmatch(q_name):
+            return False
+        qfd = None
+        try:
+            qfd = os.open(q_name, _DIR_FLAGS, dir_fd=self._dest_fd)
+            qdst = os.fstat(qfd)
+            if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                    or qdst.st_dev != self._dest_key[0] or stat.S_IMODE(qdst.st_mode) != 0o700
+                    or qdst.st_nlink not in (1, 2)):
+                return False
+            return len(os.listdir(qfd)) == 0
+        except OSError:
+            return False
+        finally:
+            if qfd is not None:
+                os.close(qfd)
+
+    def _validate_cleanup_tmp_quarantine(self, journal, q_dirs):
+        q_name = journal.get("quarantine_dir")
+        if not q_dirs:
+            return True
+        if q_dirs != {q_name}:
+            return False
+        qfd = None
+        try:
+            qfd = os.open(q_name, _DIR_FLAGS, dir_fd=self._dest_fd)
+            qdst = os.fstat(qfd)
+            if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                    or qdst.st_dev != self._dest_key[0] or stat.S_IMODE(qdst.st_mode) != 0o700
+                    or qdst.st_nlink not in (1, 2) or qdst.st_ino != journal["quarantine_dir_ino"]):
+                return False
+            entries = os.listdir(qfd)
+            if not entries:
+                return True
+            if len(entries) != 1:
+                return False
+            qst = os.stat(entries[0], dir_fd=qfd, follow_symlinks=False)
+            return bool(stat.S_ISREG(qst.st_mode) and qst.st_uid == os.geteuid()
+                        and qst.st_dev == self._dest_key[0] and stat.S_IMODE(qst.st_mode) == 0o600
+                        and qst.st_nlink == 1 and qst.st_ino == journal["tmp_ino"])
+        except OSError:
+            return False
+        finally:
+            if qfd is not None:
+                os.close(qfd)
+
     def _inspect_quarantine_dir(self, journal, q_dirs):
         if not q_dirs:
             return None
@@ -482,7 +537,7 @@ class DestinationGuard:
             qdst = os.fstat(qfd)
             if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
                     or qdst.st_dev != self._dest_key[0] or stat.S_IMODE(qdst.st_mode) != 0o700
-                    or qdst.st_nlink != 2 or qdst.st_ino != q_ino):
+                    or qdst.st_nlink not in (1, 2) or qdst.st_ino != q_ino):
                 return "INVALID"
             entries = os.listdir(qfd)
             if not entries:
@@ -567,9 +622,14 @@ class DestinationGuard:
         if journal == "INVALID":
             corrupt.append({"run_id": "__prune_journal__", "reason": "INTEGRITY"})
         q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
-        if q_dirs:
+        if isinstance(journal, dict) and journal.get("phase") == "cleanup_tmp":
+            if not self._validate_cleanup_tmp_quarantine(journal, q_dirs):
+                corrupt.append({"run_id": "__prune_quarantine__", "reason": "INTEGRITY"})
+        elif q_dirs:
             if isinstance(journal, dict) and q_dirs == {journal.get("quarantine_dir")}:
                 raw_retiring_ids.add(journal["run_id"])
+            elif journal is None and len(q_dirs) == 1 and self._is_empty_prepared_quarantine_dir(next(iter(q_dirs))):
+                pass
             else:
                 corrupt.append({"run_id": "__prune_quarantine__", "reason": "INTEGRITY"})
         for name in names:

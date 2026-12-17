@@ -46,11 +46,11 @@ describe('A2-12.1 release container contract', () => {
     const dockerfile = read('Dockerfile');
     const compose = read('docker-compose.yml');
 
-    expect(dockerfile).toContain('mkdir -p /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit');
+    expect(dockerfile).toContain('mkdir -p /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state');
     expect(dockerfile).toContain(
-      'chown terrarium:terrarium /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit'
+      'chown terrarium:terrarium /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state'
     );
-    expect(dockerfile).toContain('chmod 0700 /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit');
+    expect(dockerfile).toContain('chmod 0700 /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state');
     expect(dockerfile.indexOf('FROM runtime-base AS development')).toBeLessThan(
       dockerfile.indexOf('FROM runtime-base AS runtime')
     );

@@ -458,21 +458,8 @@ describe('createBackupRetentionAuditStore', () => {
     expect(retainedIds).toHaveLength(MAX_AUDIT_RECORDS);
   });
 
-  test('covers Astra Pass 2 regressions: inherited run-lock FD, pending_point reconciliation, full MAX_AUDIT_BYTES reserve, incremental spec cap, camera prefix & reference baseline parity, and worker/audit edge paths', async () => {
+  test('enforces inherited run-lock FD protection, pending_point reconciliation, and audit lock validation', async () => {
     const { spawn } = require('node:child_process');
-    const {
-      verifySurvivingArchiveRestoreEquivalentAsync,
-      runBoundedVerificationChild
-    } = require('../lib/backup-retention-archive-verify');
-    const {
-      runArchiveHeavyValidation,
-      runCliFromStreams
-    } = require('../lib/backup-retention-verify-worker');
-    const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
-    const { WIRE_FORMAT } = require('../lib/keeper-continuity-schema');
-    const { migrateLegacyOccupancy } = require('../lib/occupancy-authority');
-
-    // 1. Full MAX_AUDIT_BYTES reserve + inherited runLock.fd survives parent close while child holds lock!
     const inhDir = path.join(root, 'inherited-lock-audit');
     const inhStore = createBackupRetentionAuditStore({ auditDir: inhDir });
     const appId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -492,14 +479,11 @@ describe('createBackupRetentionAuditStore', () => {
         deleted_points: [], preserved_points: [], failed_points: []
       }]
     }));
-    // Reserve file allocates full bounded MAX_AUDIT_BYTES replacement capacity!
     const reservePath = path.join(inhDir, `.retention-audit-${appId}.reserve`);
     expect(fs.statSync(reservePath).size).toBe(MAX_AUDIT_BYTES);
-    // Parent closes its own lock FD without unlinking (simulating parent SIGKILL): child STILL holds flock!
     runLock.close({ unlink: false });
     await expect(inhStore.reconcileInterrupted({ applyId: appId }))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_LOCK_HELD', status: 409 });
-    // Once child exits, kernel releases flock and reconcileInterrupted resolves pending_point as mutation_uncertain partial_failure!
     const childDone = new Promise(resolve => holder.once('close', resolve));
     holder.stdin.end();
     await childDone;
@@ -515,7 +499,6 @@ describe('createBackupRetentionAuditStore', () => {
     });
     expect(fs.existsSync(reservePath)).toBe(false);
 
-    // 2. Audit store edge validation: bad applyId, assertOutcomeCapacity, bad lock mode!
     expect(() => inhStore.acquireRunLock('not-a-uuid')).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' }));
     expect(() => inhStore.reconcileInterrupted({ applyId: 'not-a-uuid' }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_INVALID_INPUT', status: 400 }));
@@ -535,13 +518,80 @@ describe('createBackupRetentionAuditStore', () => {
     fs.chmodSync(badLockPath, 0o600);
     await expect(badStore.reconcileInterrupted({ applyId: appId2 })).resolves.toMatchObject({ remaining_in_progress: 0 });
     expect(badStore.readRecords()[0].status).toBe('failed');
+  }, 30000);
 
-    // 3. Incremental maxSpecBytes guard in child worker + SIGKILL-cancellable ZIP scan + physical st.blocks check!
+  test('rechecks reconciliation eligibility immediately before ledger rename and sweeps unheld orphan reservations', async () => {
+    const dir = path.join(root, 'reconcile-before-rename');
+    const id1 = '11111111-1111-4111-8111-111111111111';
+    const orphanId = '22222222-2222-4222-8222-222222222222';
+    const liveOrphanId = '33333333-3333-4333-8333-333333333333';
+    const nextId = '44444444-4444-4444-8444-444444444444';
+    const baseStore = createBackupRetentionAuditStore({ auditDir: dir });
+    await baseStore.recordIntent(sampleRecord(id1, { status: 'in_progress' }));
+
+    // Authority revocation / cancellation arriving DURING async temp write blocks rename!
+    let revoked = false;
+    let renameCalled = false;
+    const raceFs = fsOverrides({
+      write: (fd, buf, off, len, pos, cb) => {
+        revoked = true;
+        return fs.write(fd, buf, off, len, pos, cb);
+      },
+      rename: (a, b, cb) => { renameCalled = true; return fs.rename(a, b, cb); }
+    });
+    await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: raceFs }).reconcileInterrupted({
+      applyId: id1,
+      beforeWrite: () => {
+        if (revoked) throw Object.assign(new Error('revoked'), { code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+      }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUTHORITY_REQUIRED', status: 403 });
+    expect(renameCalled).toBe(false);
+    expect(baseStore.listInterrupted().map(r => r.apply_id)).toEqual([id1]);
+
+    // Finish reconciling id1, then simulate pre-intent crash leaving orphan .reserve + .lock files!
+    await baseStore.reconcileInterrupted({ applyId: id1 });
+    const deadReserve = path.join(dir, `.retention-audit-${orphanId}.reserve`);
+    const deadLock = path.join(dir, `.retention-apply-${orphanId}.lock`);
+    fs.writeFileSync(deadReserve, Buffer.alloc(1024, 1), { mode: 0o600 });
+    fs.writeFileSync(deadLock, '', { mode: 0o600 });
+    const liveLock = baseStore.acquireRunLock(liveOrphanId);
+    const liveReserve = path.join(dir, `.retention-audit-${liveOrphanId}.reserve`);
+    fs.writeFileSync(liveReserve, Buffer.alloc(1024, 2), { mode: 0o600 });
+    try {
+      const cleaned = await baseStore.reconcileInterrupted();
+      expect(cleaned.orphans_cleaned).toBe(1);
+      expect(fs.existsSync(deadReserve)).toBe(false);
+      expect(fs.existsSync(deadLock)).toBe(false);
+      // Live pre-intent process's reserve and lock are preserved!
+      expect(fs.existsSync(liveReserve)).toBe(true);
+    } finally {
+      liveLock.close({ unlink: false });
+    }
+    // Automatic pre-intent sweep in recordIntent reclaims dead orphan reserve/lock once lock is released!
+    await baseStore.recordIntent(sampleRecord(nextId, { status: 'in_progress' }));
+    expect(fs.existsSync(liveReserve)).toBe(false);
+    expect(fs.existsSync(path.join(dir, `.retention-apply-${liveOrphanId}.lock`))).toBe(false);
+  });
+
+  test('enforces incremental spec cap, physical reserve block allocation, and archive heavy validation rules', async () => {
+    const {
+      verifySurvivingArchiveRestoreEquivalentAsync,
+      runBoundedVerificationChild
+    } = require('../lib/backup-retention-archive-verify');
+    const {
+      runArchiveHeavyValidation,
+      runCliFromStreams
+    } = require('../lib/backup-retention-verify-worker');
+    const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+    const { WIRE_FORMAT } = require('../lib/keeper-continuity-schema');
+    const { migrateLegacyOccupancy } = require('../lib/occupancy-authority');
+    const appId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const appId2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
     const archDir = path.join(root, 'spec-cap-arch');
     fs.mkdirSync(archDir, { mode: 0o700 });
     const zipPath = path.join(archDir, `backup-delivery-${appId}.zip`);
     fs.writeFileSync(zipPath, buildValidSelectiveArchiveSync({ payloadText: 'spec-cap' }), { mode: 0o600 });
-    // Entire ZIP scan runs in the SIGKILL-cancellable child worker and fails closed on maxSpecBytes!
     await expect(verifySurvivingArchiveRestoreEquivalentAsync({
       archiveFdPath: zipPath, maxSpecBytes: 128
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
@@ -551,7 +601,7 @@ describe('createBackupRetentionAuditStore', () => {
       spawnImpl: () => { childSpawned = true; throw new Error('should not spawn'); }
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
     expect(childSpawned).toBe(false);
-    // Physical block-allocation check fails closed if filesystem compresses/deduplicates reserve below targetBytes!
+
     const sparseDir = path.join(root, 'sparse-reserve-audit');
     fs.mkdirSync(sparseDir, { mode: 0o700 });
     const compressedFs = fsOverrides({

@@ -883,5 +883,76 @@ describe('tools/blue-whale/retention-apply.js', () => {
         totals: expect.objectContaining({ deleted_points: 1, failed_points: 1 })
       })
     });
+
+    // CLI --recover-camera-retiring dry-run and audited --apply persist durable audit records!
+    const camRecSrc = mkSubDir('cam-rec-src');
+    const camRecDest = mkSubDir('cam-rec-dest');
+    const camRecScratch = mkSubDir('cam-rec-scratch');
+    const camRecAud = mkSubDir('cam-rec-aud');
+    const camRecWitDir = mkSubDir('cam-rec-wit');
+    const camRecWit = writeCameraMountWitnessSync(camRecDest, path.join(camRecWitDir, 'witness.json'));
+    const frameDir = path.join(camRecSrc, '2025', '01', '01');
+    fs.mkdirSync(frameDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(frameDir, 'cam_20250101000000.jpg'), 'cam-data-1', { mode: 0o600 });
+    const runPyBackup = () => JSON.parse(execFileSync('/usr/bin/python3', [
+      '-m', 'raw_camera_backup', 'backup', '--source-dir', camRecSrc, '--dest', camRecDest,
+      '--min-free-bytes', '0', '--min-free-inodes', '0'
+    ], { cwd: REPO_ROOT, encoding: 'utf8' })).receipt.run_id;
+    const camP1 = runPyBackup();
+    fs.writeFileSync(path.join(frameDir, 'cam_20250101000100.jpg'), 'cam-data-2', { mode: 0o600 });
+    const camP2 = runPyBackup();
+    // Stage an interrupted retiring camera point (prepared empty quarantine dir + retiring point)
+    const camPt1 = path.join(camRecDest, `point-${camP1}`);
+    const camRc1 = path.join(camRecDest, `receipt-${camP1}.json`);
+    const pt1St = fs.statSync(camPt1);
+    const rc1St = fs.statSync(camRc1);
+    const rc1Obj = JSON.parse(fs.readFileSync(camRc1, 'utf8'));
+    const allowed = [];
+    const identities = {};
+    const walkCam = (cur, relBase) => {
+      for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+        const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+        const full = path.join(cur, ent.name);
+        allowed.push(rel);
+        identities[rel] = { ino: fs.statSync(full).ino, is_dir: ent.isDirectory() };
+        if (ent.isDirectory()) walkCam(full, rel);
+      }
+    };
+    walkCam(camPt1, '');
+    fs.renameSync(camPt1, path.join(camRecDest, `retiring-point-${camP1}`));
+    fs.writeFileSync(path.join(camRecDest, '.c15-prune-journal.json'), JSON.stringify({
+      version: 1, run_id: camP1, manifest_sha256: rc1Obj.manifest_sha256,
+      point_ino: pt1St.ino, receipt_ino: rc1St.ino, phase: 'retiring',
+      allowed_paths: allowed.sort(), entry_identities: identities
+    }), { mode: 0o600 });
+
+    const camDry = await runCli([
+      '--recover-camera-retiring', '--camera-dest', camRecDest, '--mount-witness-file', camRecWit
+    ]);
+    expect(camDry.code).toBe(0);
+    expect(JSON.parse(camDry.stdout)).toMatchObject({
+      ok: true, dry_run: true, recover_camera_retiring: true, retiring_points: [camP1]
+    });
+
+    const camApply = await runCli([
+      '--recover-camera-retiring', '--camera-dest', camRecDest, '--mount-witness-file', camRecWit,
+      '--camera-scratch-dir', camRecScratch, '--schedule-state-dir', modeSched,
+      '--audit-dir', camRecAud, '--apply'
+    ]);
+    expect(camApply.code).toBe(0);
+    expect(camApply.stdout).not.toContain(camRecDest);
+    const camParsed = JSON.parse(camApply.stdout);
+    expect(camParsed).toMatchObject({
+      ok: true, dry_run: false, recover_camera_retiring: true, audit_persisted: true,
+      surviving_points_verified: 1
+    });
+    expect(fs.existsSync(path.join(camRecDest, `retiring-point-${camP1}`))).toBe(false);
+    expect(fs.existsSync(path.join(camRecDest, `point-${camP2}`))).toBe(true);
+    const camAuditRecords = createBackupRetentionAuditStore({ auditDir: camRecAud }).readRecords();
+    expect(camAuditRecords).toHaveLength(1);
+    expect(camAuditRecords[0]).toMatchObject({
+      apply_id: camParsed.apply_id, status: 'applied',
+      totals: expect.objectContaining({ deleted_points: 1, surviving_verified: 1 })
+    });
   });
 });

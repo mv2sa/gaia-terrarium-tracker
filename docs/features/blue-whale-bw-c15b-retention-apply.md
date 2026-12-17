@@ -104,13 +104,23 @@ Under those fences, apply:
 `raw_camera_backup/prune.py` and `raw_camera_backup/prune_scratch.py` (bundled into `bundle` `.pyz`
 zipapps) provide explicit, bounded, dry-run-default pruning for raw camera backup points:
 
+- **Zipapp upgrade & mount witness requirements:** Previously built C13 `.pyz` zipapps do not
+  contain the `prune` subcommand, and standard container images do not bundle the Python
+  `raw_camera_backup` module. Operators enabling HTTP raw camera retention apply must rebuild the
+  zipapp (`python3 -m raw_camera_backup bundle`), provision the new `.pyz` artifact, and repin its
+  configured `zipappSha256`. Standalone HTTP camera apply (`BACKUP_CAMERA_STATUS_JSON`) also
+  requires `mountWitnessFile` set to the canonical absolute path of a private `0600` JSON witness
+  file containing `mount_point`, `root`, `fs_type`, `source`, and `major_minor` matching the live
+  destination mount; camera retention apply fails closed without a valid witness.
 - Destructive `prune --apply` is restricted to orchestrated `--authorize-each-point` mode
   (`ORCHESTRATOR_REQUIRED` for standalone direct apply or interactive TTY streams) and requires
   `--mount-witness-file` (`MOUNT_WITNESS_REQUIRED`, rejecting JSON `null` witnesses) plus
   coordinator binding (`--apply-id`, `--audit-dir`, and an inherited exclusively locked
   `--audit-run-lock-fd` matched against a durable `in_progress` `pending_point` checkpoint in
-  `retention-audit.json`), while `prune --recover-retiring --apply` also requires
-  `--mount-witness-file`.
+  `retention-audit.json`). Destructive `prune --recover-retiring --apply` likewise requires
+  `--mount-witness-file`, `--camera-scratch-dir`, and the same audit coordinator binding
+  (`--apply-id`, `--audit-dir`, `--audit-run-lock-fd`), routed through
+  `tools/blue-whale/retention-apply.js --recover-camera-retiring --apply`.
 - Protects `latest_verified`, `.retention-pins.json` (rechecked before every point retirement),
   caller `--pin`, and caller `--active-anchor` points; holds shared `.c14-restore.lock` locks
   across all configured scratch roots plus `LOCK_EX` on `dest_root` (mutually excluding C14
@@ -176,13 +186,16 @@ sanitized `partial_apply` summary.
   values and unexpected diagnostic filenames in dry-run output and runs the output leak canary on
   dry-run stdout, post-apply stdout, and stderr `partial_apply` payloads, falling back to an
   apply-specific error code plus validated `audit_reference` on post-apply or partial-apply leaks;
-  supports `--reconcile-interrupted` with optional `--apply-id` and `--recover-archive-quarantine`
+  supports `--reconcile-interrupted` with optional `--apply-id`, `--recover-archive-quarantine`
   (dry-run by default; `--apply` requires `--audit-dir`, contention roots `--restore-staging-dir`,
   `--export-staging-dir`, and `--schedule-state-dir`, accepts `--pin`, `--active-anchor`,
   `--installation-mode`, `--installation-timezone`, and `--scrub-timeout-seconds`, verifies all
   protection IDs (`point_id`, `sha256`, `source_job_id`, `cycle_id`), scrubs surviving archives,
-  persists recovery audit intent/progress/outcome, and emits sanitized `partial_apply` on multi-destination
-  or post-unlink failure); pre-scans
+  finishes pair-level receipt+archive retirement, persists recovery audit intent/progress/outcome,
+  and emits sanitized `partial_apply` on multi-destination or post-unlink failure), and
+  `--recover-camera-retiring` (dry-run by default; `--apply` fences `--schedule-state-dir`,
+  records durable audit intent/outcome under `--audit-dir`, and invokes
+  `raw_camera_backup prune --recover-retiring --apply` with an inherited run-lock FD); pre-scans
   argv to reject forbidden
   short/long secret flags before consuming values; `--apply` requires existing private contention
   directories (`--restore-staging-dir` and `--export-staging-dir` for archive scopes,
