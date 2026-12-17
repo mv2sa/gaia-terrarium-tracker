@@ -11,18 +11,20 @@ import secrets
 import stat
 
 from . import admission, framing, receiver
+from .prune_coordinator import (
+    AUDIT_LEDGER_FILENAME,
+    MAX_AUDIT_LEDGER_BYTES,
+    AuditCoordinatorBinding,
+)
 
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
 PRUNE_JOURNAL_STAGE = ".c15-prune-journal.json.stage"
 QUARANTINE_DIR_PREFIX = admission.QUARANTINE_DIR_PREFIX
 RESTORE_LOCK_FILENAME = ".c14-restore.lock"
-AUDIT_LEDGER_FILENAME = "retention-audit.json"
-MAX_AUDIT_LEDGER_BYTES = 4 * 1024 * 1024
 RETIRING_POINT_PREFIX = "retiring-point-"
 RETIRING_RECEIPT_PREFIX = "retiring-receipt-"
 _RETIRING_RE = re.compile(r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)")
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
 _CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -748,17 +750,30 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
 
     q_dir_name = journal.get("quarantine_dir")
     q_dir_ino = journal.get("quarantine_dir_ino")
-    if q_dirs and (not q_dir_name or q_dirs != {q_dir_name}):
-        raise PruneError("INTEGRITY")
+    orphan_q_name = None
+    if q_dirs:
+        if q_dir_name and q_dirs == {q_dir_name}:
+            pass
+        elif len(q_dirs) == 1 and (not q_dir_name or q_dir_name not in q_dirs):
+            orphan_q_name = next(iter(q_dirs))
+        else:
+            raise PruneError("INTEGRITY")
     has_q_dir = bool(q_dir_name and q_dir_name in q_dirs)
 
     q_dir_fd = None
+    orphan_q_fd = None
+    orphan_q_ino = None
     quarantined_leaf = None
     quarantined_ino = None
     quarantined_is_receipt = False
     quarantined_rec_obj = None
     quarantined_stat = None
     try:
+        if orphan_q_name is not None:
+            orphan_q_fd, orphan_q_ino, orphan_entries = _open_existing_quarantine_dir(
+                dest_fd, orphan_q_name, dest_dev, mount_id)
+            if orphan_entries:
+                raise PruneError("INTEGRITY")
         if has_q_dir:
             q_dir_fd, _, q_entries = _open_existing_quarantine_dir(dest_fd, q_dir_name, dest_dev, mount_id, q_dir_ino)
             if len(q_entries) > 1:
@@ -826,12 +841,19 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                                        require_nlink_one=True, quarantine_dir_fd=q_dir_fd,
                                        quarantine_dir_ino=q_dir_ino)
                     else:
-                        _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn)
+                        q_arg = (orphan_q_name, orphan_q_fd, orphan_q_ino) if orphan_q_fd is not None else None
+                        orphan_q_name, orphan_q_fd, orphan_q_ino = None, None, None
+                        _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
+                                                     unlink_journal_fn, existing_q=q_arg)
                 if q_dir_fd is not None:
                     os.close(q_dir_fd)
                     q_dir_fd = None
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
+                if orphan_q_fd is not None:
+                    os.close(orphan_q_fd)
+                    orphan_q_fd = None
+                    os.rmdir(orphan_q_name, dir_fd=dest_fd)
                 unlink_journal_fn(dest_fd)
                 os.fsync(dest_fd)
             return {
@@ -924,6 +946,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             mutation_uncertain = False
             created_temp_q = None
             try:
+                coordinator.verify_recovery_authorized(run_id, journal["manifest_sha256"])
                 if has_live_receipt:
                     try:
                         receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
@@ -956,7 +979,11 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 if active_qfd is None and (has_ret_point or has_ret_receipt or has_tmp):
                     if has_stage:
                         _unlink_stale_stage_if_present(dest_fd, dest_dev)
-                    created_temp_q, q_dir_fd, active_qino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
+                    if orphan_q_fd is not None:
+                        created_temp_q, q_dir_fd, active_qino = orphan_q_name, orphan_q_fd, orphan_q_ino
+                        orphan_q_name, orphan_q_fd, orphan_q_ino = None, None, None
+                    else:
+                        created_temp_q, q_dir_fd, active_qino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
                     active_qfd = q_dir_fd
                     updated_journal = dict(journal)
                     updated_journal["quarantine_dir"] = created_temp_q
@@ -986,6 +1013,10 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                     q_dir_fd = None
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
+                if orphan_q_fd is not None:
+                    os.close(orphan_q_fd)
+                    orphan_q_fd = None
+                    os.rmdir(orphan_q_name, dir_fd=dest_fd)
                 if has_stage:
                     _unlink_stale_stage_if_present(dest_fd, dest_dev)
                 os.fsync(dest_fd)
@@ -1030,153 +1061,14 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             "preserved_shared_links": progress["preserved_shared_links"],
         }
     finally:
+        if orphan_q_fd is not None:
+            os.close(orphan_q_fd)
         if q_dir_fd is not None:
             os.close(q_dir_fd)
 
 
-class AuditCoordinatorBinding:
-    """Verifies inherited audit run-lock FD and durable pre-mutation checkpoint in retention-audit.json."""
-
-    def __init__(self, audit_dir, apply_id, run_lock_fd, dest_dev_ino):
-        if (not isinstance(apply_id, str) or not _UUID_RE.fullmatch(apply_id)
-                or not isinstance(audit_dir, str) or not audit_dir or "\x00" in audit_dir
-                or not os.path.isabs(audit_dir) or os.path.normpath(audit_dir) != audit_dir
-                or isinstance(run_lock_fd, bool) or not isinstance(run_lock_fd, int)
-                or run_lock_fd < 3):
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        self._audit_dir = audit_dir
-        self._apply_id = apply_id
-        self._run_lock_fd = run_lock_fd
-        self._dest_dev_ino = dest_dev_ino
-        self._lock_leaf = f".retention-apply-{apply_id}.lock"
-        self._audit_fd = None
-        self._dev = None
-        self._identity = None
-
-    def __enter__(self):
-        try:
-            self._audit_fd = open_private_dir_path(self._audit_dir)
-            st = os.fstat(self._audit_fd)
-            if (stat.S_IMODE(st.st_mode) != 0o700 or st.st_uid != os.geteuid()
-                    or (st.st_dev, st.st_ino) == self._dest_dev_ino):
-                raise PruneError("ORCHESTRATOR_REQUIRED")
-            self._dev = st.st_dev
-            self._identity = {
-                "dev": str(st.st_dev), "ino": str(st.st_ino),
-                "uid": int(st.st_uid), "mode": stat.S_IMODE(st.st_mode),
-            }
-            self.assert_run_lock_held()
-            return self
-        except BaseException:
-            self.close()
-            raise
-
-    def assert_run_lock_held(self):
-        try:
-            st = os.fstat(self._audit_fd)
-            cur = {
-                "dev": str(st.st_dev), "ino": str(st.st_ino),
-                "uid": int(st.st_uid), "mode": stat.S_IMODE(st.st_mode),
-            }
-            if (cur != self._identity
-                    or os.path.realpath(f"/proc/self/fd/{self._audit_fd}") != self._audit_dir):
-                raise PruneError("ORCHESTRATOR_REQUIRED")
-            lst = os.stat(self._lock_leaf, dir_fd=self._audit_fd, follow_symlinks=False)
-            fst = os.fstat(self._run_lock_fd)
-            if (not stat.S_ISREG(fst.st_mode) or fst.st_uid != os.geteuid()
-                    or stat.S_IMODE(fst.st_mode) != 0o600 or fst.st_nlink != 1
-                    or fst.st_dev != self._dev or lst.st_dev != self._dev
-                    or fst.st_ino != lst.st_ino):
-                raise PruneError("ORCHESTRATOR_REQUIRED")
-            probe_fd = os.open(self._lock_leaf, _FILE_FLAGS, dir_fd=self._audit_fd)
-            try:
-                try:
-                    fcntl.flock(probe_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return
-                try:
-                    fcntl.flock(probe_fd, fcntl.LOCK_UN)
-                except OSError:
-                    pass
-                raise PruneError("ORCHESTRATOR_REQUIRED")
-            finally:
-                os.close(probe_fd)
-        except PruneError:
-            raise
-        except OSError as exc:
-            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
-
-    def verify_point_authorized(self, run_id, manifest_sha256):
-        self.assert_run_lock_held()
-        try:
-            raw, _ = read_private_file(self._audit_fd, AUDIT_LEDGER_FILENAME, MAX_AUDIT_LEDGER_BYTES)
-            ledger = framing.parse_strict_json(raw)
-        except (OSError, ValueError, framing.FramingError) as exc:
-            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
-        if (not isinstance(ledger, dict) or ledger.get("version") != 1
-                or ledger.get("root_identity") != self._identity
-                or not isinstance(ledger.get("records"), list)):
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        record = next((r for r in ledger["records"]
-                       if isinstance(r, dict) and r.get("apply_id") == self._apply_id), None)
-        if not record or record.get("status") != "in_progress":
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        scopes = record.get("scopes")
-        if not isinstance(scopes, list):
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        for scope in scopes:
-            if not isinstance(scope, dict) or scope.get("category") != "raw_camera_media":
-                continue
-            pending = scope.get("pending_point")
-            planned = scope.get("planned_candidates")
-            if (isinstance(pending, dict)
-                    and pending.get("point_id") == run_id
-                    and pending.get("manifest_sha256") == manifest_sha256
-                    and isinstance(planned, list)
-                    and any(isinstance(c, dict)
-                            and c.get("point_id") == run_id
-                            and c.get("manifest_sha256") == manifest_sha256
-                            for c in planned)):
-                return
-        raise PruneError("ORCHESTRATOR_REQUIRED")
-
-    def verify_recovery_authorized(self, run_id, manifest_sha256):
-        self.assert_run_lock_held()
-        try:
-            raw, _ = read_private_file(self._audit_fd, AUDIT_LEDGER_FILENAME, MAX_AUDIT_LEDGER_BYTES)
-            ledger = framing.parse_strict_json(raw)
-        except (OSError, ValueError, framing.FramingError) as exc:
-            raise PruneError("ORCHESTRATOR_REQUIRED") from exc
-        if (not isinstance(ledger, dict) or ledger.get("version") != 1
-                or ledger.get("root_identity") != self._identity
-                or not isinstance(ledger.get("records"), list)):
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        record = next((r for r in ledger["records"]
-                       if isinstance(r, dict) and r.get("apply_id") == self._apply_id), None)
-        if not record or record.get("status") != "in_progress":
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        scopes = record.get("scopes")
-        if not isinstance(scopes, list):
-            raise PruneError("ORCHESTRATOR_REQUIRED")
-        for scope in scopes:
-            if not isinstance(scope, dict) or scope.get("category") != "raw_camera_media":
-                continue
-            if run_id is None:
-                return
-            pending = scope.get("pending_point")
-            if (isinstance(pending, dict)
-                    and pending.get("point_id") == run_id
-                    and pending.get("manifest_sha256") == manifest_sha256):
-                return
-        raise PruneError("ORCHESTRATOR_REQUIRED")
-
-    def close(self):
-        if self._audit_fd is not None:
-            try:
-                os.close(self._audit_fd)
-            finally:
-                self._audit_fd = None
-
-    def __exit__(self, exc_type, exc, tb):
-        self.close()
-        return False
+__all__ = [
+    "AUDIT_LEDGER_FILENAME",
+    "MAX_AUDIT_LEDGER_BYTES",
+    "AuditCoordinatorBinding",
+]

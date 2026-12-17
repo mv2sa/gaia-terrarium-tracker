@@ -812,5 +812,63 @@ describe('createBackupRetentionAuditStore', () => {
       await expect(swapStore.recordOutcome(id3, sampleRecord(id3, { status: 'applied' })))
         .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
     } finally { lk3.close({ unlink: false }); }
+
+    // ENOSPC progress retry consumes reservation and fails reallocation -> further recordProgress fails,
+    // while terminal recordOutcome STILL closes the in_progress record under the original binding!
+    const enospcDir = path.join(root, 'enospc-term-audit');
+    const id4 = '44444444-4444-4444-8444-444444444444';
+    let failWrites = 0;
+    let failReallocAfterSuccess = false;
+    const enospcTermFs = fsOverrides({
+      write: (fd, buf, off, len, pos, cb) => {
+        if (failWrites > 0) {
+          failWrites--;
+          return cb(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
+        }
+        if (failReallocAfterSuccess && buf.length > 4096) {
+          return cb(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
+        }
+        return fs.write(fd, buf, off, len, pos, cb);
+      }
+    });
+    const enospcStore = createBackupRetentionAuditStore({ auditDir: enospcDir, fs: enospcTermFs });
+    const lk4 = enospcStore.acquireRunLock(id4);
+    try {
+      await enospcStore.recordIntent(sampleRecord(id4));
+      // First write fails ENOSPC -> frees reserve -> retry succeeds -> reserve reallocation fails ENOSPC!
+      failWrites = 1;
+      failReallocAfterSuccess = true;
+      await expect(enospcStore.recordProgress(id4, sampleRecord(id4)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_DISK_FULL', status: 507 });
+      failReallocAfterSuccess = false;
+      // Further progress (deletion) MUST still be refused because reserve is missing!
+      await expect(enospcStore.recordProgress(id4, sampleRecord(id4)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      // Terminal recordOutcome MUST succeed under original root + run-lock binding!
+      const closed = await enospcStore.recordOutcome(id4, sampleRecord(id4, { status: 'partial_failure' }));
+      expect(closed.status).toBe('partial_failure');
+    } finally { lk4.close({ unlink: true }); }
+
+    // Removing reservation file DURING async progress write is caught at beforeRename publication!
+    const midResDir = path.join(root, 'mid-res-audit');
+    const id5 = '55555555-5555-4555-8555-555555555555';
+    let unlinkReserveDuringWrite = false;
+    const midResFs = fsOverrides({
+      write: (fd, buf, off, len, pos, cb) => {
+        if (unlinkReserveDuringWrite) {
+          unlinkReserveDuringWrite = false;
+          fs.unlinkSync(path.join(midResDir, `.retention-audit-${id5}.reserve`));
+        }
+        return fs.write(fd, buf, off, len, pos, cb);
+      }
+    });
+    const midResStore = createBackupRetentionAuditStore({ auditDir: midResDir, fs: midResFs });
+    const lk5 = midResStore.acquireRunLock(id5);
+    try {
+      await midResStore.recordIntent(sampleRecord(id5));
+      unlinkReserveDuringWrite = true;
+      await expect(midResStore.recordProgress(id5, sampleRecord(id5)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    } finally { lk5.close({ unlink: false }); }
   });
 });

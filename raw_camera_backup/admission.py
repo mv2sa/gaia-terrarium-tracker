@@ -530,6 +530,9 @@ class DestinationGuard:
         q_name = journal.get("quarantine_dir")
         q_ino = journal.get("quarantine_dir_ino")
         if not q_name or q_dirs != {q_name}:
+            if (len(q_dirs) == 1 and (not q_name or q_name not in q_dirs)
+                    and self._is_empty_prepared_quarantine_dir(next(iter(q_dirs)))):
+                return "EMPTY"
             return "INVALID"
         qfd = None
         try:
@@ -631,6 +634,10 @@ class DestinationGuard:
                 corrupt.append({"run_id": "__prune_quarantine__", "reason": "INTEGRITY"})
         elif q_dirs:
             if isinstance(journal, dict) and q_dirs == {journal.get("quarantine_dir")}:
+                raw_retiring_ids.add(journal["run_id"])
+            elif (isinstance(journal, dict) and len(q_dirs) == 1
+                  and (not journal.get("quarantine_dir") or journal.get("quarantine_dir") not in q_dirs)
+                  and self._is_empty_prepared_quarantine_dir(next(iter(q_dirs)))):
                 raw_retiring_ids.add(journal["run_id"])
             elif journal is None and len(q_dirs) == 1 and self._is_empty_prepared_quarantine_dir(next(iter(q_dirs))):
                 pass

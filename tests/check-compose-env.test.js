@@ -691,6 +691,27 @@ describe('Compose environment preflight', () => {
       }
     });
 
+    test('loads check-compose-env and initialize-source-install-marker without node_modules on the host', () => {
+      const repoRoot = path.resolve(__dirname, '..');
+      const probeScript = [
+        'const Module = require("node:module");',
+        'const orig = Module._resolveFilename;',
+        'Module._resolveFilename = function(req, parent, isMain, opts) {',
+        '  const resolved = orig.call(this, req, parent, isMain, opts);',
+        '  if (resolved.includes("node_modules")) throw new Error("FORBIDDEN_NODE_MODULES:" + req);',
+        '  return resolved;',
+        '};',
+        'require("./scripts/check-compose-env");',
+        'require("./scripts/initialize-source-install-marker");',
+        'console.log("ZERO_NODE_MODULES_OK");'
+      ].join('\n');
+      const res = spawnSync(process.execPath, ['-e', probeScript], {
+        cwd: repoRoot, encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C' }
+      });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('ZERO_NODE_MODULES_OK');
+    });
+
     test('rejects 0700 audit and scheduler host directories with POSIX access or default ACLs or inspection errors', () => {
       const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-acl-check-'));
       try {

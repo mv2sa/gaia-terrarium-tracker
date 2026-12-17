@@ -29,7 +29,7 @@ from . import (
 MODULES = sorted(("__init__.py", "__main__.py", "camera_contract.py", "framing.py",
                   "admission.py", "source.py", "receiver.py", "transport.py",
                   "dispatch_ssh.py", "restore_stage.py", "restore_merge.py",
-                  "prune_scratch.py", "prune.py", "cli.py"))
+                  "prune_coordinator.py", "prune_scratch.py", "prune.py", "cli.py"))
 
 
 class CliError(Exception):
@@ -155,6 +155,8 @@ def _parser():
     pprune.add_argument("--apply-id")
     pprune.add_argument("--audit-dir")
     pprune.add_argument("--audit-run-lock-fd", type=_positive)
+    pprune.add_argument("--schedule-state-dir")
+    pprune.add_argument("--schedule-fence-fd", type=_positive)
     pprune.add_argument("--now")
     pprune.add_argument("--wall-seconds", type=_positive, default=7200)
     pprune.add_argument("--mount-witness-file")
@@ -574,6 +576,8 @@ def _prune(args):
                 apply_changes=args.apply, authorize_each_point=args.authorize_each_point,
                 apply_id=args.apply_id, audit_dir=args.audit_dir,
                 audit_run_lock_fd=args.audit_run_lock_fd,
+                schedule_state_dir=args.schedule_state_dir,
+                schedule_fence_fd=args.schedule_fence_fd,
                 confirm_plan=args.confirm_plan, now_ms=now_ms, deadline=deadline,
                 mount_witness=_witness_arg(args),
             )

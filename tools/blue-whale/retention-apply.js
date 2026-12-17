@@ -741,12 +741,13 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     timezone: 'Etc/UTC', mountWitnessFile: options.mountWitnessFile || null,
     camera: { dest: options.cameraDestination, sourceMode: 'local', mountWitnessFile: options.mountWitnessFile || null }
   };
-  const runChild = async (pruneOpts, auditRunLockFd = null) => invokeCameraFn({
+  const runChild = async (pruneOpts, auditRunLockFd = null, scheduleFenceFd = null) => invokeCameraFn({
     schedule: { ...baseSchedule, prune: { ...pruneOpts, wallSeconds } },
     repoRoot, excludedRoots: options.auditDir ? [options.auditDir] : [],
     buildArgsFn: buildCameraPruneArgs, runCameraCliFn: runCameraCli,
     timeoutMs, signal, includeStdoutOnError: true,
     ...(auditRunLockFd !== null ? { auditRunLockFd } : {}),
+    ...(scheduleFenceFd !== null ? { scheduleFenceFd } : {}),
     fs, path, crypto, effectiveUid: () => uid
   });
   if (!options.apply) {
@@ -857,8 +858,9 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     try {
       parsed = (await runChild({
         recoverRetiring: true, apply: true, applyId, auditDir: options.auditDir,
-        pins: options.pins, activeAnchors: effectiveAnchors, cameraScratchDirs: options.cameraScratchDirs
-      }, runLock.fd)).parsed;
+        scheduleStateDir: options.scheduleStateDir, pins: options.pins,
+        activeAnchors: effectiveAnchors, cameraScratchDirs: options.cameraScratchDirs
+      }, runLock.fd, schedFence.fd)).parsed;
     } catch (childErr) {
       const mapped = mapCameraPruneError(childErr?.code);
       let partial = null;
@@ -1150,11 +1152,8 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       ...(options.scrubTimeoutSeconds !== null ? { scrubMaxDurationMs: options.scrubTimeoutSeconds * 1000 } : {}),
       ...(options.cameraSessionTimeoutSeconds !== null
         ? { cameraSessionMaxDurationMs: options.cameraSessionTimeoutSeconds * 1000 } : {}),
-      scratchContext: {
-        resolvedScratchDirs: options.cameraScratchDirs,
-        scratchResolveFailed: false,
-        cameraAnchorsInspected: options.cameraScratchDirs.length > 0
-      },
+      scratchContext: { resolvedScratchDirs: options.cameraScratchDirs, scratchResolveFailed: false,
+        cameraAnchorsInspected: options.cameraScratchDirs.length > 0 },
       auditStore
     });
     const encoded = canonicalJson(redactReportScopes(result));
@@ -1167,16 +1166,14 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
     stdout.write(`${encoded}\n`);
     return 0;
   } catch (error) {
-    const code = ALLOWED_CLI_ERROR_CODES.has(error?.code)
-      ? error.code : 'BACKUP_RETENTION_APPLY_UNAVAILABLE';
+    const code = ALLOWED_CLI_ERROR_CODES.has(error?.code) ? error.code : 'BACKUP_RETENTION_APPLY_UNAVAILABLE';
     const payload = { code, ok: false };
     if (error?.auditReference) payload.audit_reference = error.auditReference;
     if (error?.partialApply) payload.partial_apply = redactReportScopes(error.partialApply);
     let encoded = canonicalJson(payload);
     if (hasSensitiveLeak(encoded, configuredPaths)) {
       const ref = error?.auditReference || buildValidatedAuditReference(error?.partialApply);
-      const fallback = { code, ok: false, ...(ref ? { audit_reference: ref } : {}) };
-      encoded = canonicalJson(fallback);
+      encoded = canonicalJson({ code, ok: false, ...(ref ? { audit_reference: ref } : {}) });
     }
     stderr.write(`${encoded}\n`);
     return 1;
@@ -1185,16 +1182,9 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
   }
 }
 
-if (require.main === module) {
-  runRetentionApplyCli().then(code => { process.exitCode = code; });
-}
+if (require.main === module) runRetentionApplyCli().then(code => { process.exitCode = code; });
 
 module.exports = Object.freeze({
-  parseApplyCliArgs,
-  redactDryRunReport,
-  hasSensitiveLeak,
-  assertNoSensitiveLeak,
-  buildValidatedAuditReference,
-  runCameraRetiringRecoveryCli,
-  runRetentionApplyCli
+  parseApplyCliArgs, redactDryRunReport, hasSensitiveLeak, assertNoSensitiveLeak,
+  buildValidatedAuditReference, runCameraRetiringRecoveryCli, runRetentionApplyCli
 });

@@ -860,13 +860,15 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                  older_than=None, pins=None, active_anchors=None, camera_scratch_dirs=None,
                  recover_retiring=False, verify_only=False, apply_changes=False,
                  authorize_each_point=False, apply_id=None, audit_dir=None, audit_run_lock_fd=None,
+                 schedule_state_dir=None, schedule_fence_fd=None,
                  confirm_plan=None, now_ms=None, deadline=None, mount_witness=None,
                  event_stream=None, command_stream=None):
     if recover_retiring:
         if (any(x is not None for x in (explicit_points, keep_last, keep_days, older_than))
                 or verify_only or authorize_each_point):
             raise PruneError("INVALID_ARGUMENT")
-        if not apply_changes and any(x is not None for x in (apply_id, audit_dir, audit_run_lock_fd)):
+        if not apply_changes and any(x is not None for x in (
+                apply_id, audit_dir, audit_run_lock_fd, schedule_state_dir, schedule_fence_fd)):
             raise PruneError("INVALID_ARGUMENT")
         if apply_changes and mount_witness is None:
             raise PruneError("MOUNT_WITNESS_REQUIRED")
@@ -877,7 +879,9 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         with admission.DestinationGuard(
                 dest_root, lock="exclusive" if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
-            coord_ctx = (AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
+            coord_ctx = (AuditCoordinatorBinding(
+                audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2],
+                schedule_state_dir=schedule_state_dir, schedule_fence_fd=schedule_fence_fd)
                          if apply_changes else contextlib.nullcontext(None))
             with coord_ctx as coordinator:
                 return recover_retiring_points(
@@ -896,6 +900,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
     if apply_changes and verify_only:
         raise PruneError("INVALID_ARGUMENT")
     if authorize_each_point and not apply_changes:
+        raise PruneError("INVALID_ARGUMENT")
+    if schedule_state_dir is not None or schedule_fence_fd is not None:
         raise PruneError("INVALID_ARGUMENT")
     if not apply_changes and any(x is not None for x in (apply_id, audit_dir, audit_run_lock_fd)):
         raise PruneError("INVALID_ARGUMENT")

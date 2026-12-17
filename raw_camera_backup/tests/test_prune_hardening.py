@@ -70,8 +70,15 @@ class PruneHardeningTests(unittest.TestCase):
             "uid": int(ast.st_uid), "mode": stat.S_IMODE(ast.st_mode),
         }
         lock_path = self.audit_dir / f".retention-apply-{aid}.lock"
+        reserve_path = self.audit_dir / f".retention-audit-{aid}.reserve"
         lfd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rfd = os.open(str(reserve_path), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(rfd, os.urandom(prune_scratch.MAX_AUDIT_LEDGER_BYTES))
+            os.fsync(rfd)
+        finally:
+            os.close(rfd)
 
         def write_checkpoint(run_id, manifest_sha256):
             ledger = {
@@ -98,6 +105,8 @@ class PruneHardeningTests(unittest.TestCase):
             os.close(lfd)
             with contextlib.suppress(OSError):
                 lock_path.unlink()
+            with contextlib.suppress(OSError):
+                reserve_path.unlink()
 
     def call_recover(self, *args, success=True, include_coordinator=True):
         if not include_coordinator:
@@ -511,6 +520,109 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertFalse(tmp_j.exists())
         self.assertFalse(stage_j.exists())
         self.assertFalse(q_stale.exists())
+
+    def test_audit_reserve_orphan_quarantine_and_live_schedule_fence_swap(self):
+        self.write_frame(self.frames[0], b"a" * 512)
+        p1 = self.backup()
+        self.write_frame(self.frames[1], b"b" * 512)
+        p2 = self.backup()
+
+        # Setup retiring point p1 with journal lacking quarantine_dir + an orphan empty quarantine dir + stale .stage
+        # (simulates crash right after open_quarantine_dir before .stage journal publication!)
+        pt1 = self.dest / f"point-{p1}"
+        rc1 = self.dest / f"receipt-{p1}.json"
+        pt1_st, rc1_st = pt1.stat(), rc1.stat()
+        rc1_obj = json.loads(rc1.read_bytes())
+        allowed, identities = [], {}
+        for root_dir, dirs, files in os.walk(pt1):
+            for name in sorted(dirs) + sorted(files):
+                full = Path(root_dir) / name
+                rel = full.relative_to(pt1).as_posix()
+                st = full.stat()
+                allowed.append(rel)
+                identities[rel] = {"ino": st.st_ino, "is_dir": full.is_dir()}
+        os.rename(pt1, self.dest / f"retiring-point-{p1}")
+        jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+        jpath.write_bytes(framing.canonical_json({
+            "version": 1, "run_id": p1, "manifest_sha256": rc1_obj["manifest_sha256"],
+            "point_ino": pt1_st.st_ino, "receipt_ino": rc1_st.st_ino, "phase": "retiring",
+            "allowed_paths": sorted(allowed), "entry_identities": identities,
+        }))
+        os.chmod(jpath, 0o600)
+        q_orphan = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'a' * 32}.d"
+        q_orphan.mkdir(mode=0o700)
+        stage_j = self.dest / prune.PRUNE_JOURNAL_STAGE
+        stage_j.write_bytes(b'{"interrupted":true}')
+        os.chmod(stage_j, 0o600)
+
+        # 1. Missing audit reservation file MUST fail closed before any mutation!
+        with self.audit_coordinator() as (aid, adir, lfd, write_cp):
+            write_cp(p1, rc1_obj["manifest_sha256"])
+            (self.audit_dir / f".retention-audit-{aid}.reserve").unlink()
+            _, err = self.call(
+                "prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                "--mount-witness-file", str(self.witness_file),
+                "--camera-scratch-dir", str(self.scratch),
+                "--apply-id", aid, "--audit-dir", adir, "--audit-run-lock-fd", str(lfd),
+                success=False,
+            )
+            self.assertEqual(err["code"], "ORCHESTRATOR_REQUIRED")
+            self.assertTrue((self.dest / f"retiring-point-{p1}").exists())
+
+        # 2. Replacing schedule_state_dir DURING survivor scrub inside destructive recovery fails closed BEFORE mutating!
+        sched_dir = self.root / "sched-live-swap"
+        sched_moved = self.root / "sched-live-swap-moved"
+        sched_dir.mkdir(mode=0o700)
+        sfd = os.open(str(sched_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(sfd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        try:
+            with self.audit_coordinator() as (aid2, adir2, lfd2, write_cp2):
+                write_cp2(p1, rc1_obj["manifest_sha256"])
+                orig_scrub = prune._scrub_surviving_points
+
+                def swap_during_scrub(guard, protected_points):
+                    res = orig_scrub(guard, protected_points)
+                    os.rename(sched_dir, sched_moved)
+                    sched_dir.mkdir(mode=0o700)
+                    return res
+
+                with patch.object(prune, "_scrub_surviving_points", side_effect=swap_during_scrub):
+                    _, err2 = self.call(
+                        "prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                        "--mount-witness-file", str(self.witness_file),
+                        "--camera-scratch-dir", str(self.scratch),
+                        "--apply-id", aid2, "--audit-dir", adir2, "--audit-run-lock-fd", str(lfd2),
+                        "--schedule-state-dir", str(sched_dir), "--schedule-fence-fd", str(sfd),
+                        success=False,
+                    )
+                self.assertEqual(err2["code"], "ACTIVE_RESTORE_LOCK")
+                self.assertTrue((self.dest / f"retiring-point-{p1}").exists())
+                self.assertTrue(rc1.exists())
+        finally:
+            os.close(sfd)
+
+        # 3. With intact schedule fence + reserve, recovery adopts orphan empty quarantine dir & cleans stale .stage!
+        sched_ok = self.root / "sched-ok"
+        sched_ok.mkdir(mode=0o700)
+        sfd_ok = os.open(str(sched_ok), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        fcntl.flock(sfd_ok, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        try:
+            with self.audit_coordinator() as (aid3, adir3, lfd3, write_cp3):
+                write_cp3(p1, rc1_obj["manifest_sha256"])
+                ok_out, _ = self.call(
+                    "prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                    "--mount-witness-file", str(self.witness_file),
+                    "--camera-scratch-dir", str(self.scratch),
+                    "--apply-id", aid3, "--audit-dir", adir3, "--audit-run-lock-fd", str(lfd3),
+                    "--schedule-state-dir", str(sched_ok), "--schedule-fence-fd", str(sfd_ok),
+                )
+            self.assertTrue(ok_out["ok"])
+            self.assertFalse((self.dest / f"retiring-point-{p1}").exists())
+            self.assertFalse(q_orphan.exists())
+            self.assertFalse(stage_j.exists())
+            self.assertTrue((self.dest / f"point-{p2}").exists())
+        finally:
+            os.close(sfd_ok)
 
 
 if __name__ == "__main__":

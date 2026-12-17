@@ -46,9 +46,16 @@ class PruneTests(unittest.TestCase):
             "uid": int(ast.st_uid), "mode": stat.S_IMODE(ast.st_mode),
         }
         lock_path = self.audit_dir / f".retention-apply-{aid}.lock"
+        reserve_path = self.audit_dir / f".retention-audit-{aid}.reserve"
         lfd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         if lock:
             fcntl.flock(lfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rfd = os.open(str(reserve_path), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(rfd, os.urandom(4 * 1024 * 1024))
+            os.fsync(rfd)
+        finally:
+            os.close(rfd)
 
         def write_checkpoint(run_id, manifest_sha256, *, include_pending=True):
             ledger = {
@@ -80,6 +87,8 @@ class PruneTests(unittest.TestCase):
             os.close(lfd)
             with contextlib.suppress(OSError):
                 lock_path.unlink()
+            with contextlib.suppress(OSError):
+                reserve_path.unlink()
 
     def tearDown(self):
         self.temp.cleanup()
