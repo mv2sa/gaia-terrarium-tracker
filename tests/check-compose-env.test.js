@@ -712,6 +712,77 @@ describe('Compose environment preflight', () => {
       expect(res.stdout).toContain('ZERO_NODE_MODULES_OK');
     });
 
+    test('honors acknowledgment without unprivileged directory read and validates 10001-owned scheduler journal via runtime-identity helper', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-nonroot-10001-'));
+      try {
+        const schedHost = path.join(scratch, 'data', 'backup-scheduler-state');
+        const notesHost = path.join(scratch, 'data', 'notes');
+        fs.mkdirSync(schedHost, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(notesHost, { recursive: true, mode: 0o700 });
+        const realSchedSt = fs.lstatSync(schedHost);
+        const fakeRuntimeStat = {
+          isDirectory: () => true, isSymbolicLink: () => false,
+          mode: 0o40700, uid: 10001, gid: 10001, dev: realSchedSt.dev, ino: realSchedSt.ino
+        };
+        const runtimeCfg = developmentComposeConfig({
+          user: '10001:10001',
+          environment: { NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: notesHost, target: '/data/notes' },
+            { type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        });
+        const eaccesReaddir = () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); };
+        const fakeLstat = p => {
+          if (p === schedHost) return fakeRuntimeStat;
+          if (p.startsWith(`${schedHost}${path.sep}`)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+          return fs.lstatSync(p);
+        };
+        // 1. With BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1, succeeds WITHOUT reading 10001-owned dir!
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {}
+        })).toBe(true);
+
+        // 2. Without acknowledgment, constrained runtime-identity helper validates root-bound journal bytes!
+        const { validateState, JOURNAL_VERSION } = require('../lib/backup-schedule-journal-schema');
+        const validJournalBytes = Buffer.from(`${JSON.stringify(validateState({
+          version: JOURNAL_VERSION,
+          rootIdentity: { dev: realSchedSt.dev, ino: realSchedSt.ino, uid: 10001, mode: 0o700 },
+          latestVerifiedCycle: null, activeCycle: null, retryState: null,
+          reconciliationLatched: null, restoreFenced: false, runs: []
+        }, 10001))}\n`, 'utf8');
+        let helperCalled = 0;
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {},
+          inspectRuntimeLineage: () => { helperCalled++; return validJournalBytes; }
+        })).toBe(true);
+        expect(helperCalled).toBe(1);
+
+        // 3. When runtime-identity helper returns null or invalid bytes, fails closed requiring acknowledgment!
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {},
+          inspectRuntimeLineage: () => null
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
     test('rejects 0700 audit and scheduler host directories with POSIX access or default ACLs or inspection errors', () => {
       const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-acl-check-'));
       try {

@@ -21,7 +21,7 @@ const {
   validateState: validateScheduleJournalState,
   readExactPrivateFile: readExactPrivateScheduleFile,
   sameRootIdentity: sameScheduleRootIdentity
-} = require('../lib/backup-schedule-journal');
+} = require('../lib/backup-schedule-journal-schema');
 
 const DEFAULT_DEVELOPMENT_IMAGE = 'terrarium-tracker-dev:local';
 const INTERNAL_IMAGE_RE = /^ghcr\.io\/mv2sa\/(?:terrarium-tracker|gaia-terrarium-tracker)@sha256:[a-f0-9]{64}$/;
@@ -358,7 +358,7 @@ function pathsOverlap(a, b) {
 const POSIX_ACL_CHECK_SCRIPT = [
   'import errno, os, stat, sys',
   'p = sys.argv[1]',
-  'fd = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)',
+  'fd = os.open(p, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)',
   'try:',
   '    st1 = os.fstat(fd)',
   '    if (not stat.S_ISDIR(st1.st_mode) or (st1.st_mode & 0o7777) != 0o700 or',
@@ -518,31 +518,93 @@ function hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSy
   return false;
 }
 
-function hasValidatedScheduleStateLineage({ source, uid, lstatSync = fs.lstatSync }) {
+const RUNTIME_SCHEDULE_READ_SCRIPT = [
+  'const fs = require("node:fs"), path = require("node:path");',
+  'const dir = process.argv[1], maxBytes = Number(process.argv[2]), expectedUid = Number(process.argv[3]);',
+  'const tmpPath = path.join(dir, ".backup-schedule-journal.json.tmp");',
+  'try { fs.lstatSync(tmpPath); process.exit(2); } catch (e) { if (e.code !== "ENOENT") process.exit(2); }',
+  'const p = path.join(dir, ".backup-schedule-journal.json");',
+  'const lst = fs.lstatSync(p);',
+  'if (!lst.isFile() || lst.uid !== expectedUid || (lst.mode & 0o7777) !== 0o600 || lst.nlink !== 1 || lst.size <= 0 || lst.size > maxBytes) process.exit(2);',
+  'const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_CLOEXEC);',
+  'try {',
+  '  const fst = fs.fstatSync(fd);',
+  '  if (fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.uid !== lst.uid || fst.mode !== lst.mode) process.exit(2);',
+  '  const buf = fs.readFileSync(fd);',
+  '  if (buf.length !== fst.size) process.exit(2);',
+  '  process.stdout.write(buf);',
+  '} finally { fs.closeSync(fd); }'
+].join('\n');
+
+function validateScheduleJournalBytes(bytes, uid, dirIdentity) {
+  const parsed = JSON.parse(bytes.toString('utf8'));
+  const validated = validateScheduleJournalState(parsed, uid);
+  return Boolean(
+    validated &&
+    sameScheduleRootIdentity(validated.rootIdentity, dirIdentity) &&
+    Buffer.from(`${JSON.stringify(validated)}\n`, 'utf8').equals(bytes)
+  );
+}
+
+function defaultInspectRuntimeScheduleLineage({ source, uid, gid, image, execFile = execFileSync }) {
+  if (typeof image !== 'string' || !image || !Number.isInteger(uid) || !Number.isInteger(gid)) return null;
+  try {
+    return execFile('docker', [
+      'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
+      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+      '--user', `${uid}:${gid}`,
+      '--mount', `type=bind,src=${source},dst=/state,readonly`,
+      '--entrypoint', 'node', image,
+      '-e', RUNTIME_SCHEDULE_READ_SCRIPT, '/state', String(SCHEDULE_MAX_JOURNAL_BYTES), String(uid)
+    ], {
+      env: { PATH: process.env.PATH, LC_ALL: 'C', DOCKER_HOST: process.env.DOCKER_HOST, DOCKER_CONFIG: process.env.DOCKER_CONFIG },
+      maxBuffer: SCHEDULE_MAX_JOURNAL_BYTES + 4096,
+      timeout: 15000
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+function hasValidatedScheduleStateLineage({
+  source, uid, gid, image, lstatSync = fs.lstatSync,
+  inspectRuntimeLineage = defaultInspectRuntimeScheduleLineage
+}) {
+  let dirIdentity;
   try {
     const dirStat = lstatSync(source);
-    const dirIdentity = {
+    dirIdentity = {
       dev: Number(dirStat.dev), ino: Number(dirStat.ino),
       uid: Number(dirStat.uid), mode: Number(dirStat.mode) & 0o7777
     };
+  } catch (_) {
+    return false;
+  }
+  try {
     try {
       lstatSync(path.join(source, SCHEDULE_JOURNAL_TEMP));
       return false;
     } catch (tmpErr) {
+      if (tmpErr?.code === 'EACCES' || tmpErr?.code === 'EPERM') throw tmpErr;
       if (tmpErr?.code !== 'ENOENT') return false;
     }
     const journalPath = path.join(source, SCHEDULE_JOURNAL_FILE);
     const { bytes } = readExactPrivateScheduleFile(
       fs, journalPath, uid, SCHEDULE_MAX_JOURNAL_BYTES, 'BACKUP_SCHEDULE_JOURNAL_UNAVAILABLE'
     );
-    const parsed = JSON.parse(bytes.toString('utf8'));
-    const validated = validateScheduleJournalState(parsed, uid);
-    return Boolean(
-      validated &&
-      sameScheduleRootIdentity(validated.rootIdentity, dirIdentity) &&
-      Buffer.from(`${JSON.stringify(validated)}\n`, 'utf8').equals(bytes)
-    );
-  } catch (_) {
+    return validateScheduleJournalBytes(bytes, uid, dirIdentity);
+  } catch (error) {
+    if (error?.code === 'EACCES' || error?.code === 'EPERM') {
+      try {
+        const raw = inspectRuntimeLineage({ source, uid, gid, image, dirIdentity });
+        if (!raw) return false;
+        const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8');
+        if (bytes.length === 0 || bytes.length > SCHEDULE_MAX_JOURNAL_BYTES) return false;
+        return validateScheduleJournalBytes(bytes, uid, dirIdentity);
+      } catch (_) {
+        return false;
+      }
+    }
     return false;
   }
 }
@@ -558,24 +620,29 @@ function validateScheduleStateMount(opts) {
     legacyDirValues: [undefined]
   });
   if (active) {
+    const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
+    if (acknowledged) return true;
     const readdirSync = opts.readdirSync || fs.readdirSync;
     const lstatSync = opts.lstatSync || fs.lstatSync;
     const app = opts.composeConfig?.services?.app || {};
     const env = app.environment || {};
-    const [uid] = String(app.user).split(':').map(Number);
+    const [uid, gid] = String(app.user).split(':').map(Number);
     const host = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
     const source = path.resolve(opts.cwd, host || './data/backup-scheduler-state');
-    const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
     const notesDir = env.NOTES_DIR || parseEnvValue(opts.envContent, 'NOTES_DIR') || '/data/notes';
-    if (path.dirname(path.resolve(notesDir)) !== '/data' && !acknowledged) {
+    if (path.dirname(path.resolve(notesDir)) !== '/data') {
       throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env.');
     }
-    try { readdirSync(source); }
-    catch (_) { throw new Error('Compose preflight failed: backup scheduler state host directory could not be inspected.'); }
-    const hasValidatedLineage = hasValidatedScheduleStateLineage({ source, uid, lstatSync });
-    if (!hasValidatedLineage && !acknowledged && hasExistingInstallationData({
+    if (!hasExistingInstallationData({
       cwd: opts.cwd, envContent: opts.envContent, composeConfig: opts.composeConfig, readdirSync
     })) {
+      return true;
+    }
+    const hasValidatedLineage = hasValidatedScheduleStateLineage({
+      source, uid, gid, image: app.image, lstatSync,
+      ...(typeof opts.inspectRuntimeLineage === 'function' ? { inspectRuntimeLineage: opts.inspectRuntimeLineage } : {})
+    });
+    if (!hasValidatedLineage) {
       throw new Error('Compose preflight failed: existing installation lacks validated backup scheduler state lineage; migrate or explicitly reconcile any prior BW-C10 scheduler state (even if scheduling is currently disabled) into BACKUP_SCHEDULE_STATE_HOST_DIR or set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env before switching.');
     }
   }

@@ -159,3 +159,28 @@ test('fresh provenance requires exact keys and format 2', () => {
   expect(() => validateMarker({ ...value, migration_operation_id: 'x' })).toThrow();
   expect(() => validateMarker({ ...value, initialized_at: 'bad' })).toThrow();
 });
+
+test('safely resumes fresh-install publication after a crash between app-data-format marker and schedule journal', () => {
+  const originalLink = fs.linkSync;
+  let links = 0;
+  const spy = jest.spyOn(fs, 'linkSync').mockImplementation((source, target) => {
+    links++;
+    if (links === 2) throw Object.assign(new Error('interrupted during schedule journal'), { code: 'EIO' });
+    return originalLink(source, target);
+  });
+  try {
+    expect(() => run(options)).toThrow();
+  } finally { spy.mockRestore(); }
+  const stateDir = path.join(root, 'data', 'evergreen-installation-state');
+  const schedDir = path.join(root, 'data', 'backup-scheduler-state');
+  expect(fs.readdirSync(stateDir)).toEqual(['app-data-format.json']);
+  expect(fs.readdirSync(schedDir)).toEqual([]);
+
+  // Retry cleanly resumes without duplicating marker and completes schedule journal publication!
+  const resumed = run(options);
+  expect(resumed).toEqual(readMarker({ stateDir }));
+  expect(fs.readdirSync(schedDir)).toEqual(['.backup-schedule-journal.json']);
+
+  // Once both publications are complete, a subsequent run still refuses!
+  expect(() => run(options)).toThrow();
+});

@@ -8,7 +8,7 @@ const { FILE, FRESH_SOURCE, readRaw } = require('../lib/app-data-format-marker-c
 const {
   JOURNAL_FILE, JOURNAL_VERSION, MAX_JOURNAL_BYTES,
   validateState, readExactPrivateFile, sameRootIdentity
-} = require('../lib/backup-schedule-journal');
+} = require('../lib/backup-schedule-journal-schema');
 const { fsyncDirectory } = require('../lib/atomic-write');
 const { openPrivateStagingRoot } = require('../lib/backup-managed-export-staging');
 
@@ -90,7 +90,20 @@ function checkConfiguration(root, config, envContent, uid, gid) {
   }
 }
 
-function inspectRoots({ data, names }, uid, gid, allowedTemp) {
+function readResumableFreshMarker(stateDir, uid, gid) {
+  try {
+    const stat = fs.lstatSync(path.join(stateDir, FILE));
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== uid || stat.gid !== gid ||
+        (stat.mode & 0o777) !== 0o600 || stat.nlink !== 1) return null;
+    const raw = readRaw(stateDir);
+    if (raw.value?.initialized_from !== FRESH_SOURCE || raw.value?.app_data_format_version !== 2) return null;
+    return raw.value;
+  } catch (_) {
+    return null;
+  }
+}
+
+function inspectRoots({ data, names }, uid, gid, allowedStateEntry = null) {
   const dirs = [data, ...names.map(name => path.join(data, name))];
   const identities = dirs.map(dir => {
     const stat = fs.lstatSync(dir);
@@ -103,8 +116,8 @@ function inspectRoots({ data, names }, uid, gid, allowedTemp) {
   if (entries.join('\0') !== [...names].sort().join('\0')) refuse();
   for (const name of names) {
     const entriesInDir = fs.readdirSync(path.join(data, name));
-    if (name === STATE_ROOT && allowedTemp) {
-      if (entriesInDir.length !== 1 || entriesInDir[0] !== allowedTemp) refuse();
+    if (name === STATE_ROOT && allowedStateEntry) {
+      if (entriesInDir.length !== 1 || entriesInDir[0] !== allowedStateEntry) refuse();
     } else if (entriesInDir.length) refuse();
   }
   return identities;
@@ -190,8 +203,28 @@ function publishFreshScheduleJournal(schedDir, uid, gid) {
 }
 
 function publishMarker(layout, uid, gid, now) {
-  const identities = inspectRoots(layout, uid, gid);
   const state = path.join(layout.data, STATE_ROOT);
+  const needsScheduleJournal = layout.names.includes('backup-scheduler-state');
+  const existingStateEntries = (() => {
+    try { return fs.readdirSync(state); } catch (_) { return []; }
+  })();
+  // Safely resume an interrupted fresh-install publication where app-data-format.json was
+  // committed with fresh_source_install provenance before backup-scheduler-state was initialized,
+  // while every other root remains strictly empty and verified against its exact identity.
+  if (needsScheduleJournal && existingStateEntries.length === 1 && existingStateEntries[0] === FILE) {
+    const identities = inspectRoots(layout, uid, gid, FILE);
+    const resumed = readResumableFreshMarker(state, uid, gid);
+    if (!resumed) refuse();
+    publishFreshScheduleJournal(path.join(layout.data, 'backup-scheduler-state'), uid, gid);
+    const afterDirs = [layout.data, ...layout.names.map(name => path.join(layout.data, name))];
+    const afterIds = afterDirs.map(dir => {
+      const st = fs.lstatSync(dir);
+      return `${st.dev}:${st.ino}`;
+    });
+    if (afterIds.some((id, i) => id !== identities[i])) refuse();
+    return resumed;
+  }
+  const identities = inspectRoots(layout, uid, gid);
   const tempName = `.fresh-source-${crypto.randomBytes(16).toString('hex')}.tmp`;
   const temp = path.join(state, tempName);
   const bytes = Buffer.from(`${JSON.stringify({ schema_version: 1, app_data_format_version: 2,
@@ -220,7 +253,8 @@ function publishMarker(layout, uid, gid, now) {
     const result = readRaw(state);
     const stat = fs.lstatSync(path.join(state, FILE));
     if (stat.uid !== uid || stat.gid !== gid || !result.bytes.equals(bytes)) refuse();
-    if (layout.names.includes('backup-scheduler-state')) {
+    if (needsScheduleJournal) {
+      if (inspectRoots(layout, uid, gid, FILE).some((id, i) => id !== identities[i])) refuse();
       publishFreshScheduleJournal(path.join(layout.data, 'backup-scheduler-state'), uid, gid);
     }
     return result.value;
