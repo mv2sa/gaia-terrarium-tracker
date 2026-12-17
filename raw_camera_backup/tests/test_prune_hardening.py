@@ -468,6 +468,35 @@ class PruneHardeningTests(unittest.TestCase):
         dry_unlinked, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
         self.assertGreaterEqual(dry_unlinked["reclaimable_bytes_estimate"], 4096)
 
+        # Corrupt live receipt alongside .c15-prune-journal.json (pre-rename crash) MUST report corrupt in status!
+        pt1 = self.dest / f"point-{p1}"
+        rc1 = self.dest / f"receipt-{p1}.json"
+        pt1_st, rc1_st = pt1.stat(), rc1.stat()
+        rc1_raw = rc1.read_bytes()
+        rc1_obj = json.loads(rc1_raw)
+        q_empty = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'7' * 32}.d"
+        q_empty.mkdir(mode=0o700)
+        jpath = self.dest / prune.PRUNE_JOURNAL_FILENAME
+        jpath.write_bytes(framing.canonical_json({
+            "version": 1, "run_id": p1, "manifest_sha256": rc1_obj["manifest_sha256"],
+            "point_ino": pt1_st.st_ino, "receipt_ino": rc1_st.st_ino, "phase": "retiring",
+            "quarantine_dir": q_empty.name, "quarantine_dir_ino": os.stat(q_empty).st_ino,
+            "allowed_paths": ["expected.json", "frames"],
+            "entry_identities": {
+                "expected.json": {"ino": (pt1 / "expected.json").stat().st_ino, "is_dir": False},
+                "frames": {"ino": (pt1 / "frames").stat().st_ino, "is_dir": True},
+            },
+        }))
+        os.chmod(jpath, 0o600)
+        rc1.write_bytes(b"{corrupt")
+        os.chmod(rc1, 0o600)
+        st_corrupt, _ = self.call("status", "--dest", str(self.dest))
+        self.assertTrue(any(c["run_id"] == p1 for c in st_corrupt["corrupt_points"]))
+        rc1.write_bytes(rc1_raw)
+        os.chmod(rc1, 0o600)
+        jpath.unlink()
+        q_empty.rmdir()
+
 
 if __name__ == "__main__":
     unittest.main()

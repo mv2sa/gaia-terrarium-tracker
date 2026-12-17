@@ -541,4 +541,172 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
       restoreStagingDir: null, cameraScratchDirs: [lockScratch], signal: ac.signal
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ABORTED' });
   });
+
+  test('revalidates survivors after rename, honors syncPreUnlinkGuard in sync unlink, separates scheduler state from its own exclusions, and rechecks Owner after async root lookup', async () => {
+    const { unlinkPinnedArchivePointAsync } = require('../lib/backup-retention-apply');
+    const { renameAt2NoReplaceAsync } = require('../lib/backup-retention-fences');
+    const {
+      buildBackupDestinationComposition,
+      buildBackupSchedulerComposition
+    } = require('../lib/route-wiring/backup-diagnostics-routes');
+    const { createBackupDestinationService } = require('../lib/services/backup-destinations');
+
+    // 1. asyncPostRenameCheck catches survivor corruption during awaited rename and rolls back atomically!
+    const dirSurv = mkPrivateDir('post-rename-surv');
+    const ptS = writeValidArchive(dirSurv, ID_OLD, 's-old', '2026-01-01T00:00:00.000Z');
+    const sessS = openApplyDestinationRoot({ destination: { id: 'dest-q', root: dirSurv }, openDestination: openDirHandle(dirSurv) });
+    try {
+      let postRenameCalls = 0;
+      await expect(unlinkPinnedArchivePointAsync({
+        fs, session: sessS, rootDev: sessS.dev, point: ptS, uid: process.getuid(),
+        renameNoReplaceAsyncFn: renameAt2NoReplaceAsync,
+        asyncPostRenameCheck: async () => {
+          postRenameCalls++;
+          throw Object.assign(new Error('corrupt'), { code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+        }
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+      expect(postRenameCalls).toBe(1);
+      expect(fs.existsSync(ptS.recPath)).toBe(true);
+      expect(fs.existsSync(ptS.zipPath)).toBe(true);
+
+      // Sync unlinkPinnedArchivePoint also honors syncPreUnlinkGuard and rolls back!
+      ptS.receipt_stat = fs.lstatSync(ptS.recPath, { bigint: true });
+      let syncGuardCalls = 0;
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: sessS, rootDev: sessS.dev, point: ptS, uid: process.getuid(),
+        syncPreUnlinkGuard: () => {
+          syncGuardCalls++;
+          throw Object.assign(new Error('stale'), { code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
+        }
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 }));
+      expect(syncGuardCalls).toBe(1);
+      expect(fs.existsSync(ptS.recPath)).toBe(true);
+    } finally { sessS.close(); }
+
+    // 2. Production composition: enabled C10 using default <parent>/backup-scheduler-state does NOT collide
+    //    with persistentRoots, while a backup destination targeting that scheduler state dir STILL fails closed!
+    const wireRoot = mkPrivateDir('wire-sched-root');
+    const wireNotes = mkPrivateDir('wire-sched-root/notes');
+    const wireTl = mkPrivateDir('wire-sched-root/timelapse');
+    const wirePub = mkPrivateDir('wire-sched-root/public');
+    const wireStage = mkPrivateDir('wire-sched-root/staging');
+    const wireDemo = mkPrivateDir('wire-sched-root/demo');
+    const wireProf = mkPrivateDir('wire-sched-root/profile');
+    const wireLc = mkPrivateDir('wire-sched-root/lifecycle');
+    const wireExport = mkPrivateDir('wire-sched-root/backup-export-staging');
+    const wireRestore = mkPrivateDir('wire-sched-root/backup-restore-staging');
+    const wireAudit = mkPrivateDir('wire-sched-root/backup-retention-audit');
+    const wireSched = mkPrivateDir('wire-sched-root/backup-scheduler-state');
+    const wireCamDest = mkPrivateDir('wire-sched-root/camera-dest');
+    const wireAppDest = mkPrivateDir('wire-sched-root/app-dest');
+    const appDestSt = fs.lstatSync(wireAppDest, { bigint: true });
+    const schedSt = fs.lstatSync(wireSched, { bigint: true });
+    const wireEnv = {
+      BACKUP_EXPORT_STAGING_DIR: wireExport,
+      BACKUP_RESTORE_STAGING_DIR: wireRestore,
+      BACKUP_RETENTION_AUDIT_DIR: wireAudit,
+      BACKUP_SCHEDULE_STATE_DIR: wireSched,
+      BACKUP_DESTINATIONS_ENABLED: '1',
+      BACKUP_DESTINATIONS_JSON: JSON.stringify({
+        version: 1,
+        destinations: [{
+          id: 'app-a', label: 'App A', root: wireAppDest, kind: 'local', mount: null,
+          expectedRoot: { dev: String(appDestSt.dev), ino: String(appDestSt.ino), uid: String(appDestSt.uid), mode: 0o700 }
+        }]
+      }),
+      BACKUP_SCHEDULE_ENABLED: '1',
+      BACKUP_SCHEDULE_JSON: JSON.stringify({
+        version: 1,
+        encryptionMode: 'plain',
+        hour: 3,
+        minute: 0,
+        destinationId: 'app-a',
+        camera: { sourceMode: 'local', sourceDir: wireTl, dest: wireCamDest },
+        pythonBin: '/usr/bin/python3',
+        scriptMode: 'module'
+      })
+    };
+    const fakeDeps = {
+      core: { fs, path, crypto, spawn: require('node:child_process').spawn },
+      paths: {
+        NOTES_DIR: wireNotes, TIMELAPSE_DIR: wireTl, PUBLIC_DIR: wirePub,
+        STAGING_DIR: wireStage, DEMO_NOTES_DIR: wireDemo,
+        RESIDENT_PROFILE_AUTHORITY_DIR: wireProf, LIFECYCLE_DIR: wireLc
+      },
+      rootDir: path.resolve(__dirname, '..'),
+      restoreStagingDir: wireRestore,
+      persistentRoots: [wireNotes, wireAudit, wireSched, wireExport, wireRestore],
+      auth: { localAuthEnabled: () => false },
+      routeRuntime: {},
+      registry: { loadRegistry: () => ({ terrariums: [] }) },
+      observability: { backupLogger: { info() {}, warn() {}, error() {} } }
+    };
+    const destRt = buildBackupDestinationComposition(fakeDeps, new Map(), wireEnv);
+    const schedSvc = buildBackupSchedulerComposition({
+      deps: fakeDeps, destinationRuntime: destRt, backupExportState: { activeJobId: null },
+      env: wireEnv, installationTimezone: 'Etc/UTC'
+    });
+    expect(schedSvc.config.state).toBe('available');
+    expect(schedSvc.config.stateDir).toBe(wireSched);
+    // Destination overlapping backup-scheduler-state STILL fails closed!
+    const badDestRt = buildBackupDestinationComposition(fakeDeps, new Map(), {
+      ...wireEnv,
+      BACKUP_DESTINATIONS_JSON: JSON.stringify({
+        version: 1,
+        destinations: [{
+          id: 'bad-a', label: 'Bad', root: wireSched, kind: 'local', mount: null,
+          expectedRoot: { dev: String(schedSt.dev), ino: String(schedSt.ino), uid: String(schedSt.uid), mode: 0o700 }
+        }]
+      })
+    });
+    expect(badDestRt.destinationConfig.snapshot()).toMatchObject({
+      state: 'invalid-configuration',
+      destinations: []
+    });
+
+    // 3. Revoked Owner during async rootForAttempt in reconcileExisting closes session and rejects without mutating!
+    const dRoot = mkPrivateDir('dest-auth-race');
+    const dStat = fs.lstatSync(dRoot, { bigint: true });
+    const dIdentity = { dev: String(dStat.dev), ino: String(dStat.ino), uid: Number(dStat.uid), mode: 0o700 };
+    let ownerLive = true;
+    let sessionClosed = 0;
+    let journalUpdated = 0;
+    const fakeAttemptId = '33333333-3333-4333-8333-333333333333';
+    const fakeAttempt = {
+      attemptId: fakeAttemptId, destinationId: 'dest-a', configRevision: 'a'.repeat(64),
+      destinationIdentity: { ...dIdentity, rootSha256: sha256(Buffer.from(dRoot)) },
+      status: 'accepted', phase: 'accepted', sourceJobId: 'job-1', sourceSha256: 'b'.repeat(64), sourceBytes: 10
+    };
+    const destSvc = createBackupDestinationService({
+      fs, path, crypto, now: () => NOW,
+      getOwner: () => ({ userId: 'owner-1', sessionId: 's1', authorityRevision: 1 }),
+      isOwnerLive: () => ownerLive,
+      config: {
+        snapshot: () => ({
+          enabled: true, state: 'available', revision: 'a'.repeat(64),
+          destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: dRoot, identity: dIdentity }]
+        }),
+        openDestination: () => ({
+          fd: 3, identity: dIdentity, assertPlacement() {},
+          close() { sessionClosed++; }
+        })
+      },
+      acquireSharedFenceFn: async () => { ownerLive = false; return true; },
+      journal: {
+        getAttempt: () => fakeAttempt,
+        findByIdempotencyKey: () => null,
+        status: () => ({ loaded: true, blocked: false }),
+        listPending: () => [fakeAttempt],
+        createAttempt: () => { journalUpdated++; },
+        updateAttempt: () => { journalUpdated++; },
+        needsSourceReleaseReconciliation: () => false
+      },
+      assessFutureAllocations: () => ({ status: 'ok' }),
+      artifactProvider: { acquire: () => {} }
+    });
+    await expect(destSvc.cancel({}, fakeAttemptId, {}))
+      .rejects.toMatchObject({ status: 403 });
+    expect(sessionClosed).toBe(1);
+    expect(journalUpdated).toBe(0);
+  });
 });

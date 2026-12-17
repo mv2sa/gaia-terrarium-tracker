@@ -580,20 +580,24 @@ class DestinationGuard:
             return False
         has_any_ret_receipt = has_ret_receipt or q_kind == "RECEIPT"
         if has_live_point:
-            return bool(has_live_receipt and not has_ret_point and not has_any_ret_receipt and q_kind in (None, "EMPTY"))
-        if has_live_receipt and has_any_ret_receipt:
-            return False
-        if has_ret_receipt and q_kind == "RECEIPT":
-            return False
-        if has_live_receipt and not has_ret_point:
-            return False
-        if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
-            return False
-        if not has_ret_point and not has_any_ret_receipt and q_kind not in ("FILE", "EMPTY"):
-            return False
+            if not (has_live_receipt and not has_ret_point and not has_any_ret_receipt and q_kind in (None, "EMPTY")):
+                return False
+        else:
+            if has_live_receipt and has_any_ret_receipt:
+                return False
+            if has_ret_receipt and q_kind == "RECEIPT":
+                return False
+            if has_live_receipt and not has_ret_point:
+                return False
+            if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
+                return False
+            if not has_ret_point and not has_any_ret_receipt and q_kind not in ("FILE", "EMPTY"):
+                return False
         try:
-            if has_ret_point:
-                pst = os.stat(ret_point, dir_fd=self._dest_fd, follow_symlinks=False)
+            for pname, present in ((point_name, has_live_point), (ret_point, has_ret_point)):
+                if not present:
+                    continue
+                pst = os.stat(pname, dir_fd=self._dest_fd, follow_symlinks=False)
                 if (not stat.S_ISDIR(pst.st_mode) or pst.st_uid != os.geteuid()
                         or pst.st_dev != self._dest_key[0] or stat.S_IMODE(pst.st_mode) != 0o700
                         or pst.st_ino != journal["point_ino"]):

@@ -623,7 +623,12 @@ function createBackupRouter(deps) {
       }
       return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
     }
-    const postFenceLock = readRestoreLock(restoreLockPath(restoreStagingDir));
+    let postFenceLock;
+    try { postFenceLock = readRestoreLock(restoreLockPath(restoreStagingDir)); }
+    catch (lockReadErr) {
+      try { stagingFence.close(); } catch (_) { /* best effort */ }
+      throw lockReadErr;
+    }
     const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;
     if (postFenceHeldBy) {
       try { stagingFence.close(); } catch (_) { /* best effort */ }

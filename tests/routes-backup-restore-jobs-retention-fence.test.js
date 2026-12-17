@@ -366,6 +366,50 @@ describe('Restore job routes retention staging fence', () => {
         const conflictRes = r1.status === 409 ? r1 : r2;
         expect(conflictRes.body.code).toBe('RESTORE_LOCKED');
         expect(legacyFenceClosed).toBe(2);
+
+        // Post-fence readRestoreLock() throw closes stagingFence before propagating!
+        let errFenceClosed = 0;
+        let readLockCalls = 0;
+        const lockThrowFs = new Proxy(fs, {
+          get(target, key) {
+            if (key === 'readFileSync') {
+              return (p, ...rest) => {
+                if (String(p).endsWith('restore.lock')) {
+                  readLockCalls++;
+                  if (readLockCalls >= 2) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+                }
+                return target.readFileSync(p, ...rest);
+              };
+            }
+            return target[key];
+          }
+        });
+        const lockThrowRouter = createBackupRouter({
+          fs: lockThrowFs, path, crypto, notesDir: legacyNotes, restoreStagingDir: legacyRest,
+          env: { BACKUP_EXPORT_STAGING_DIR: legacyExport, BACKUP_RESTORE_STAGING_DIR: legacyRest },
+          logger: { info() {}, warn() {}, error() {} },
+          setImmediateFn: setImmediate, setIntervalFn: () => ({ unref() {} }), clearIntervalFn: clearInterval,
+          nowFn: Date.now, dateFactory: () => new Date(),
+          loadRegistry: () => ({ default_terrarium: 'primary', terrariums: [] }),
+          getRegistryTerrariums: r => r.terrariums || [], saveRegistry: () => {},
+          getTerrariumPathsStrict: () => ({}), decodeBackupBase64, RestorePreviewError,
+          parseRestoreArchiveUpload: createBackupService({ multer }).parseRestoreArchiveUpload,
+          backupExportService: { createBackupArchiveToFile: () => {} },
+          acquireRestoreFenceFn: async () => ({ close() { errFenceClosed++; } }),
+          buildRestorePreview: async () => { throw new Error('must not reach preview'); }
+        });
+        const lockThrowApp = express();
+        lockThrowApp.use(express.json({ limit: '5mb' }));
+        lockThrowApp.use(lockThrowRouter);
+        fs.writeFileSync(path.join(legacyRest, 'restore.lock'), '{}', { mode: 0o600 });
+        try {
+          const errRes = await supertest(lockThrowApp).post('/api/backup/restore/apply')
+            .send({ archiveBase64: legacyZip.toString('base64'), mode: 'additive' });
+          expect(errRes.status).toBe(500);
+          expect(errFenceClosed).toBe(1);
+        } finally {
+          fs.unlinkSync(path.join(legacyRest, 'restore.lock'));
+        }
       } finally {
         for (const d of [legacyNotes, legacyExport, legacyRest]) fs.rmSync(d, { recursive: true, force: true });
       }
