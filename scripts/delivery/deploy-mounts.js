@@ -205,7 +205,7 @@ function verifySeparation(descriptors, protectedPathsInput, customFs) {
   assertDistinctPrivateRoot(rootEntries);
 }
 
-const STRICT_PRIVATE_ROLES = new Set(['media-quality-cache', 'backup-retention-audit']);
+const STRICT_PRIVATE_ROLES = new Set(['media-quality-cache', 'backup-retention-audit', 'backup-scheduler-state']);
 
 function assertDistinctPrivateRoot(entries) {
   for (const role of STRICT_PRIVATE_ROLES) {
@@ -269,6 +269,12 @@ function createMountBoundary(deps = {}) {
       if ((auditTarget !== undefined && auditTarget !== '/data/backup-retention-audit') ||
           expectedMap.has('/data/backup-retention-audit')) fail('DEPLOY_PATH');
       expectedMap.set('/data/backup-retention-audit', 'backup-retention-audit');
+    }
+    const schedTarget = env.BACKUP_SCHEDULE_STATE_DIR;
+    if (schedTarget !== undefined || volumes.some(v => v?.target === '/data/backup-scheduler-state')) {
+      if ((schedTarget !== undefined && schedTarget !== '/data/backup-scheduler-state') ||
+          expectedMap.has('/data/backup-scheduler-state')) fail('DEPLOY_PATH');
+      expectedMap.set('/data/backup-scheduler-state', 'backup-scheduler-state');
     }
 
     const hasRecovery = volumes.some(v => v?.target === '/data/sensor-recovery');

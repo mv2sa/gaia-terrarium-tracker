@@ -326,6 +326,10 @@ function checkPrivateMountPermissions(item, matchVol, rStat, addBlocker) {
     addBlocker('mutableRoots', 'BACKUP_RETENTION_AUDIT_INVALID_PERMISSIONS', 'RESTRICT_BACKUP_RETENTION_AUDIT_PERMISSIONS');
     return true;
   }
+  if (item.role === 'backup-scheduler-state' && (matchVol.readOnly || badOwnerOrMode)) {
+    addBlocker('mutableRoots', 'BACKUP_SCHEDULE_STATE_INVALID_PERMISSIONS', 'RESTRICT_BACKUP_SCHEDULE_STATE_PERMISSIONS');
+    return true;
+  }
   return false;
 }
 
@@ -368,6 +372,10 @@ function checkMutableRoots({
   const auditDirectory = configuredEnvironment.BACKUP_RETENTION_AUDIT_DIR;
   if (auditDirectory || declaredVolumes.has('/data/backup-retention-audit')) {
     mountRoles.push({ role: 'backup-retention-audit', fallback: '/data/backup-retention-audit' });
+  }
+  const scheduleStateDirectory = configuredEnvironment.BACKUP_SCHEDULE_STATE_DIR;
+  if (scheduleStateDirectory || declaredVolumes.has('/data/backup-scheduler-state')) {
+    mountRoles.push({ role: 'backup-scheduler-state', fallback: '/data/backup-scheduler-state' });
   }
 
   for (const item of mountRoles) {

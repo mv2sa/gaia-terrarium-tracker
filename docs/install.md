@@ -49,6 +49,7 @@ Edit `.env` and review at least:
 | `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera or external upload job writes frames. |
 | `TIMELAPSE_DIR` | `/data/timelapse` | In-container runtime path read by the app. Keep this matched to the Compose volume target unless you intentionally change both sides. |
 | `BACKUP_RETENTION_AUDIT_HOST_DIR` | `./data/backup-retention-audit` | Pre-create this private directory for the configured runtime user as described below. |
+| `BACKUP_SCHEDULE_STATE_HOST_DIR` | `./data/backup-scheduler-state` | Pre-create this private directory for the configured runtime user as described below. |
 | `MEDIA_QUALITY_CACHE_HOST_DIR` | `./data/media-quality-cache` | Pre-create this private directory for the configured runtime user as described below. |
 | `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
 
@@ -77,13 +78,15 @@ directories from the fresh checkout:
 ```bash
 (umask 077; mkdir -p data/notes data/resident-profile-authority data/demo-notes \
   data/timelapse data/generated-timelapse data/sensor-authority \
-  data/evergreen-installation-state data/backup-retention-audit data/media-quality-cache)
+  data/evergreen-installation-state data/backup-retention-audit \
+  data/backup-scheduler-state data/media-quality-cache)
 ```
 
-The `data/` parent and all nine roots must be canonical, private directories with mode `0700`,
-owned by the same non-root host and configured runtime IDs, with no POSIX ACLs on the private cache
-or retention audit directories. The nine roots must be distinct and
-empty, including the [backup retention audit directory](#backup-retention-audit-directory) and the
+The `data/` parent and all ten roots must be canonical, private directories with mode `0700`,
+owned by the same non-root host and configured runtime IDs, with no POSIX ACLs on the private cache,
+retention audit, or scheduler state directories. The ten roots must be distinct and
+empty, including the [backup retention audit directory](#backup-retention-audit-directory),
+the [backup scheduler state directory](#backup-scheduler-state-directory), and the
 [timelapse quality cache](#timelapse-quality-cache). Check ownership and mode
 against `id -u` and `id -g`; `mkdir -p` does not fix pre-existing directories. Stop if any root
 is not suitable rather than changing another installation's files. This recipe assumes no
@@ -290,6 +293,7 @@ The default Compose setup stores private app data in gitignored project-local fo
 | `./data/timelapse` | `/data/timelapse` | Original camera frames read by history and timelapse. The left side is `TIMELAPSE_HOST_DIR`; the right side is `TIMELAPSE_DIR`. |
 | `./data/generated-timelapse` | `/app/public/timelapse` | Generated MP4 timelapse files. |
 | `./data/backup-retention-audit` | `/data/backup-retention-audit` | Durable backup retention apply audit ledger (private, outside Backup/Restore). |
+| `./data/backup-scheduler-state` | `/data/backup-scheduler-state` | Durable backup scheduler lineage and retention fence root (private, outside Backup/Restore). |
 | `./data/media-quality-cache` | `/data/media-quality-cache` | Reusable timelapse quality measurements (derived, outside Backup/Restore). |
 
 The repository ignores `./data/` and `.env` so real animal records, photos, reports, and secrets are not committed or copied into Docker images by the default flow.
@@ -320,6 +324,21 @@ data. Native deployments can select a dedicated absolute path with `BACKUP_RETEN
 On an existing guarded deployment, adding the audit bind is a topology change, not an image-only
 update. Provision the empty private `0700` `10001:10001` host directory and authorize a same-image
 baseline with the new bind before running the normal image-only release.
+
+### Backup scheduler state directory
+
+Before starting with the new Compose layout, create `BACKUP_SCHEDULE_STATE_HOST_DIR` (default
+`./data/backup-scheduler-state`) with mode `0700`, owned by `TERRARIUM_UID:TERRARIUM_GID`
+(`10001:10001` for the internal profile), and with no POSIX access or default ACLs. Compose does not
+create it automatically (`create_host_path: false`). Retention apply fences this root even while
+`BW-C10` scheduling is disabled, and enabling `BW-C10` persists schedule journals and reconciliation
+lineage across container replacement. Use a canonical, dedicated directory that does not overlap any
+other mount or data root. Native deployments can select a dedicated absolute path with
+`BACKUP_SCHEDULE_STATE_DIR`.
+
+On an existing guarded deployment, adding the scheduler state bind is a topology change, not an
+image-only update. Provision the empty private `0700` `10001:10001` host directory and authorize a
+same-image baseline with the new bind before running the normal image-only release.
 
 ### Timelapse quality cache
 

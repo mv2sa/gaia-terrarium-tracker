@@ -250,7 +250,7 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     }
   });
 
-  test('passes configured scrubMaxDurationMs to camera session budget', async () => {
+  test('gives camera session a separate lifetime budget exceeding scrubMaxDurationMs and honors explicit override', async () => {
     const camDir = mkPrivateDir('cam-budget');
     const scratch = mkPrivateDir('cam-budget-scratch');
     const aud = mkPrivateDir('cam-budget-aud');
@@ -275,26 +275,163 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
       policy: { keep_last: 1 }, categories: ['raw_camera_media'],
       confirm_preview_digest: preview.preview_digest
     }, NOW);
-    let observedTimeoutMs = null;
-    await executeRetentionApply({
-      applyRequest: req, nowMs: NOW, nowFn: () => NOW, interfaceKind: 'http', actorId: 'owner-1',
-      scrubMaxDurationMs: 1800000,
-      archiveTargets: { earlyFailure: false, destinations: [] },
-      cameraTarget: { configState: 'idle', destRoot: camDir, targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: '/tmp/w.json' } },
-      scratchContext: { resolvedScratchDirs: [scratch], scratchResolveFailed: false, cameraAnchorsInspected: true },
-      auditStore: createBackupRetentionAuditStore({ auditDir: aud }),
-      inspectCameraAsync: async () => camScope,
-      inspectRestoreAsync: async () => ({ appAnchors: [], cameraAnchors: [], appFailClosedReason: null, cameraFailClosedReason: null }),
-      openCameraSessionFn: async opts => {
-        observedTimeoutMs = opts.timeoutMs;
-        return {
-          survivingPointsVerified: 1, assertAlive() {},
-          async awaitReadyForPoint() {},
-          async authorizeRetire(cand) { return { run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, reclaimed_bytes: 10, preserved_shared_links: 0 }; },
-          async finish() {}, async abort() {}
-        };
-      }
+    const runWithBudgets = async extra => {
+      let observed = null;
+      await executeRetentionApply({
+        applyRequest: req, nowMs: NOW, nowFn: () => NOW, interfaceKind: 'http', actorId: 'owner-1',
+        archiveTargets: { earlyFailure: false, destinations: [] },
+        cameraTarget: { configState: 'idle', destRoot: camDir, targetConfig: { dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: '/tmp/w.json' } },
+        scratchContext: { resolvedScratchDirs: [scratch], scratchResolveFailed: false, cameraAnchorsInspected: true },
+        auditStore: createBackupRetentionAuditStore({ auditDir: aud }),
+        inspectCameraAsync: async () => camScope,
+        inspectRestoreAsync: async () => ({ appAnchors: [], cameraAnchors: [], appFailClosedReason: null, cameraFailClosedReason: null }),
+        openCameraSessionFn: async opts => {
+          observed = opts.timeoutMs;
+          return {
+            survivingPointsVerified: 1, assertAlive() {},
+            async awaitReadyForPoint() {},
+            async authorizeRetire(cand) { return { run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, reclaimed_bytes: 10, preserved_shared_links: 0 }; },
+            async finish() {}, async abort() {}
+          };
+        },
+        ...extra
+      });
+      return observed;
+    };
+    // Default session lifetime strictly exceeds scrubMaxDurationMs (2x scrub or >= 20 min)
+    expect(await runWithBudgets({ scrubMaxDurationMs: 1800000 })).toBe(3600000);
+    // Explicit cameraSessionMaxDurationMs overrides independently
+    expect(await runWithBudgets({ scrubMaxDurationMs: 600000, cameraSessionMaxDurationMs: 2400000 })).toBe(2400000);
+  });
+
+  test('verifies all selected destinations before deleting any point in multi-destination recovery', async () => {
+    const dirA = mkPrivateDir('multi-phase1-a');
+    const dirB = mkPrivateDir('multi-phase1-b');
+    const rest = mkPrivateDir('multi-phase1-rest');
+    const sched = mkPrivateDir('multi-phase1-sched');
+    const aud = mkPrivateDir('multi-phase1-aud');
+    const ptA = writeValidArchive(dirA, ID_OLD, 'old-a', '2026-01-01T00:00:00.000Z', 'dest-a');
+    writeValidArchive(dirA, ID_SURV, 'surv-a', '2026-01-10T00:00:00.000Z', 'dest-a');
+    const ptB = writeValidArchive(dirB, ID_OLD, 'old-b', '2026-01-01T00:00:00.000Z', 'dest-b');
+    const survB = writeValidArchive(dirB, ID_SURV, 'surv-b', '2026-01-10T00:00:00.000Z', 'dest-b');
+    const quarantinePoint = (d, id, pt) => {
+      const s = openApplyDestinationRoot({ destination: { id, root: d }, openDestination: openDirHandle(d) });
+      try {
+        expect(() => unlinkPinnedArchivePoint({
+          fs, session: s, rootDev: s.dev, point: pt, uid: process.getuid(),
+          renameNoReplaceFn: opts => { renameAt2NoReplaceSync(opts); throw Object.assign(new Error('timeout'), { code: 'EIO' }); }
+        })).toThrow();
+      } finally { s.close(); }
+    };
+    quarantinePoint(dirA, 'dest-a', ptA);
+    quarantinePoint(dirB, 'dest-b', ptB);
+    // Corrupt survivor in destination B -> Phase 1 fails closed 409 with ZERO deletions in destination A!
+    const origSurvB = fs.readFileSync(survB.zipPath);
+    fs.writeFileSync(survB.zipPath, 'corrupt-b', { mode: 0o600 });
+    const openByDest = d => openDirHandle(d.root)();
+    const auditStore = createBackupRetentionAuditStore({ auditDir: aud });
+    await expect(recoverArchiveQuarantine({
+      destinations: [{ id: 'dest-a', root: dirA }, { id: 'dest-b', root: dirB }],
+      openDestination: openByDest, apply: true,
+      restoreStagingDir: rest, scheduleStateDir: sched, auditStore
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    expect(fs.existsSync(ptA.zipPath)).toBe(true);
+    expect(fs.existsSync(path.join(dirA, ARCHIVE_JOURNAL_LEAF))).toBe(true);
+
+    // Restore survivor B -> both pass Phase 1; pin dest-b mid-Phase 2 -> dest-a recovers and partialApply is returned!
+    fs.writeFileSync(survB.zipPath, origSurvB, { mode: 0o600 });
+    let progressCount = 0;
+    const midPinStore = {
+      auditDir: auditStore.auditDir,
+      acquireRunLockAsync: id => auditStore.acquireRunLockAsync(id),
+      recordIntent: (r, o) => auditStore.recordIntent(r, o),
+      recordProgress: async (id, r) => {
+        progressCount++;
+        const out = await auditStore.recordProgress(id, r);
+        if (progressCount === 2) {
+          fs.writeFileSync(path.join(dirB, '.retention-pins.json'),
+            JSON.stringify({ version: 1, pinned_point_ids: [ptB.sha256] }), { mode: 0o600 });
+        }
+        return out;
+      },
+      recordOutcome: (id, r) => auditStore.recordOutcome(id, r)
+    };
+    let partErr;
+    try {
+      await recoverArchiveQuarantine({
+        destinations: [{ id: 'dest-a', root: dirA }, { id: 'dest-b', root: dirB }],
+        openDestination: openByDest, apply: true,
+        restoreStagingDir: rest, scheduleStateDir: sched, auditStore: midPinStore
+      });
+    } catch (e) { partErr = e; }
+    expect(partErr).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503, auditPersisted: true });
+    expect(partErr.partialApply.totals).toMatchObject({ deleted_points: 1, failed_points: 1 });
+    expect(fs.existsSync(ptA.zipPath)).toBe(false);
+    expect(fs.existsSync(ptB.zipPath)).toBe(true);
+  });
+
+  test('executes async flock and renameat2 off the event loop and enforces per-line streaming stdout cap', async () => {
+    const {
+      acquireFdFlockAsync,
+      acquireDirectoryFenceAsync,
+      acquireDestinationSharedFenceAsync,
+      acquireRestoreStagingSharedFenceAsync,
+      renameAt2NoReplaceAsync
+    } = require('../lib/backup-retention-fences');
+    const { runCameraCli } = require('../lib/backup-schedule-runner');
+    const { validateScheduleStateMount } = require('../scripts/check-compose-env');
+
+    const d = mkPrivateDir('async-fences');
+    fs.writeFileSync(path.join(d, 'src.txt'), 'hello', { mode: 0o600 });
+    const dfd = fs.openSync(d, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+    try {
+      await expect(acquireFdFlockAsync({ fd: dfd, shared: true })).resolves.toBe(true);
+      await expect(acquireDestinationSharedFenceAsync({ fd: dfd })).resolves.toBe(true);
+      await expect(renameAt2NoReplaceAsync({ srcDirFd: dfd, srcLeaf: 'src.txt', dstDirFd: dfd, dstLeaf: 'dst.txt' })).resolves.toBe(true);
+      expect(fs.readFileSync(path.join(d, 'dst.txt'), 'utf8')).toBe('hello');
+    } finally { fs.closeSync(dfd); }
+
+    const dirFence = await acquireDirectoryFenceAsync({ root: d, shared: true });
+    const restFence = await acquireRestoreStagingSharedFenceAsync({ restoreStagingDir: d });
+    restFence.close();
+    dirFence.close();
+
+    // Streaming stdout exceeds 512 KiB cumulatively across many lines (< 512 KiB each) -> succeeds cleanly!
+    const lines = [];
+    const okStream = await runCameraCli({
+      pythonBin: '/usr/bin/python3',
+      args: ['-c', 'import sys\nfor i in range(700):\n    print("{\\"i\\":" + str(i) + ",\\"p\\":\\"" + ("a"*1000) + "\\"}", flush=True)'],
+      cwd: root, env: { LC_ALL: 'C' }, timeoutMs: 15000, streamEvents: true,
+      onStdoutLine: line => lines.push(line)
     });
-    expect(observedTimeoutMs).toBe(1800000);
+    expect(lines).toHaveLength(700);
+    expect(okStream.rawStdout.length).toBeLessThanOrEqual(512 * 1024);
+
+    // Single streaming event line exceeding 512 KiB -> rejected with BACKUP_SCHEDULE_CAMERA_OUTPUT_EXCEEDED!
+    await expect(runCameraCli({
+      pythonBin: '/usr/bin/python3',
+      args: ['-c', 'print("x" * (600 * 1024), flush=True)'],
+      cwd: root, env: { LC_ALL: 'C' }, timeoutMs: 15000, streamEvents: true,
+      onStdoutLine: () => {}
+    })).rejects.toMatchObject({ code: 'BACKUP_SCHEDULE_CAMERA_OUTPUT_EXCEEDED' });
+
+    // Compose preflight validates persistent /data/backup-scheduler-state bind mount!
+    const schedSrc = mkPrivateDir('compose-sched-state');
+    const composeCfg = {
+      services: {
+        app: {
+          user: `${process.getuid()}:${process.getgid()}`,
+          environment: { BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [{ type: 'bind', source: schedSrc, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
+        }
+      }
+    };
+    expect(validateScheduleStateMount({
+      cwd: root, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedSrc}`, composeConfig: composeCfg
+    })).toBe(true);
+    fs.chmodSync(schedSrc, 0o755);
+    expect(() => validateScheduleStateMount({
+      cwd: root, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedSrc}`, composeConfig: composeCfg
+    })).toThrow(/0700/);
   });
 });

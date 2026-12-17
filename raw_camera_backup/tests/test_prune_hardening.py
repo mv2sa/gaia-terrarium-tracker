@@ -334,6 +334,23 @@ class PruneHardeningTests(unittest.TestCase):
                                             success=False, include_coordinator=False)
         self.assertEqual(err_no_coord["code"], "ORCHESTRATOR_REQUIRED")
 
+        # Audit-dir aliased to destination root is rejected by AuditCoordinatorBinding (dest_key[:2] match)!
+        alias_aid = str(uuid.uuid4())
+        alias_lock = self.dest / f".retention-apply-{alias_aid}.lock"
+        alias_fd = os.open(str(alias_lock), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(alias_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _, err_alias = self.call(
+                "prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                "--apply-id", alias_aid, "--audit-dir", str(self.dest), "--audit-run-lock-fd", str(alias_fd),
+                "--mount-witness-file", str(self.witness_file), "--camera-scratch-dir", str(self.scratch),
+                success=False,
+            )
+            self.assertEqual(err_alias["code"], "ORCHESTRATOR_REQUIRED")
+        finally:
+            os.close(alias_fd)
+            alias_lock.unlink()
+
         # Empty prepared .c15-q-<32hex>.d (crash before journal publish) is NOT corrupt in status and recovers cleanly!
         prep_q = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'d' * 32}.d"
         prep_q.mkdir(mode=0o700)

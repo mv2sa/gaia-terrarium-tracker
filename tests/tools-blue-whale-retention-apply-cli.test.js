@@ -865,24 +865,94 @@ describe('tools/blue-whale/retention-apply.js', () => {
     expect(qPinBlock.code).toBe(1);
     expect(JSON.parse(qPinBlock.stderr)).toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', ok: false });
 
-    // Multi-destination apply: q-a recovers cleanly, q-b fails (no survivor) -> emits sanitized partial_apply + persists audit!
-    const qPartial = await runCli([
+    // Multi-destination apply where q-b has NO survivor -> Phase 1 fails closed 409 BEFORE deleting q-a!
+    const qBlocked = await runCli([
       '--recover-archive-quarantine', '--archive-destinations-file', qMultiCfg,
       '--restore-staging-dir', modeRestore, '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
       '--audit-dir', qMultiAud, '--apply'
     ]);
-    expect(qPartial.code).toBe(1);
-    expect(qPartial.stderr).not.toContain(qMultiDirA);
-    expect(qPartial.stderr).not.toContain(qMultiDirB);
-    expect(qPartial.stderr).not.toContain('Secret Multi');
-    const parsedPartial = JSON.parse(qPartial.stderr);
-    expect(parsedPartial).toMatchObject({
-      ok: false, code: 'BACKUP_RETENTION_APPLY_PARTIAL',
-      partial_apply: expect.objectContaining({
-        status: 'partial_failure', audit_persisted: true,
-        totals: expect.objectContaining({ deleted_points: 1, failed_points: 1 })
-      })
+    expect(qBlocked.code).toBe(1);
+    expect(qBlocked.stderr).not.toContain(qMultiDirA);
+    expect(qBlocked.stderr).not.toContain(qMultiDirB);
+    expect(qBlocked.stderr).not.toContain('Secret Multi');
+    expect(JSON.parse(qBlocked.stderr)).toEqual({ ok: false, code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED' });
+    // Destination A remained completely untouched!
+    expect(fs.existsSync(path.join(qMultiDirA, `backup-delivery-${qIdA}.zip`))).toBe(true);
+
+    // Recovering q-a individually succeeds cleanly and persists audit!
+    const qSingleOk = await runCli([
+      '--recover-archive-quarantine', '--archive-destinations-file', qMultiCfg,
+      '--destination-id', 'q-a',
+      '--restore-staging-dir', modeRestore, '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
+      '--audit-dir', qMultiAud, '--apply'
+    ]);
+    expect(qSingleOk.code).toBe(0);
+    expect(JSON.parse(qSingleOk.stdout)).toMatchObject({
+      ok: true, dry_run: false, recover_archive_quarantine: true, audit_persisted: true,
+      destinations: [expect.objectContaining({ state: 'recovered' })]
     });
+
+    // Camera recovery audit-persistence failure & unknown-child-exit regressions (Findings 4 & 5)!
+    const { runCameraRetiringRecoveryCli } = require('../tools/blue-whale/retention-apply');
+    const camFaultDest = mkSubDir('cam-fault-dest');
+    const camFaultAud = mkSubDir('cam-fault-aud');
+    const camFaultScratch = mkSubDir('cam-fault-scratch');
+    const camFaultWit = writeCameraMountWitnessSync(camFaultDest, path.join(mkSubDir('cam-fault-wit'), 'w.json'));
+    const fakeRunId = 'f'.repeat(32);
+    const fakeSha = 'e'.repeat(64);
+    const baseCamRecOpts = {
+      apply: true, cameraDestination: camFaultDest, mountWitnessFile: camFaultWit,
+      cameraScratchDirs: [camFaultScratch], scheduleStateDir: modeSched, auditDir: camFaultAud,
+      pythonBin: '/usr/bin/python3', scrubTimeoutSeconds: 60, pins: [], anchors: []
+    };
+    const realFaultStore = createBackupRetentionAuditStore({ auditDir: camFaultAud });
+
+    // Finding 4: audit recordOutcome failure AFTER child succeeded preserves completed deleted_points & reclaimed_bytes!
+    let auditFailErr;
+    try {
+      await runCameraRetiringRecoveryCli({
+        options: baseCamRecOpts, now: () => Date.parse(NOW), repoRoot: REPO_ROOT, signal: null,
+        ioOpts: { fs, effectiveUid: () => process.getuid() },
+        invokeCameraFn: async ({ schedule }) => (
+          schedule.prune.apply
+            ? { parsed: { ok: true, dry_run: false, surviving_points_verified: 2, reclaimed_bytes: 777, preserved_shared_links: 1, recovered_points: [{ run_id: fakeRunId, reclaimed_bytes: 777, preserved_shared_links: 1 }] } }
+            : { parsed: { ok: true, dry_run: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha } }
+        ),
+        createAuditStoreFn: () => ({
+          acquireRunLock: id => realFaultStore.acquireRunLock(id),
+          recordIntent: (r, o) => realFaultStore.recordIntent(r, o),
+          recordOutcome: async () => { throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' }); }
+        })
+      });
+    } catch (e) { auditFailErr = e; }
+    expect(auditFailErr).toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', auditPersisted: false });
+    expect(auditFailErr.partialApply).toMatchObject({
+      status: 'applied', audit_persisted: false,
+      totals: expect.objectContaining({ deleted_points: 1, failed_points: 0, reclaimed_bytes: 777 })
+    });
+
+    // Finding 5: child killed without final JSON retains in_progress checkpoint and returns partialApply with mutation_uncertain!
+    const camKillAud = mkSubDir('cam-kill-aud');
+    let killErr;
+    try {
+      await runCameraRetiringRecoveryCli({
+        options: { ...baseCamRecOpts, auditDir: camKillAud }, now: () => Date.parse(NOW), repoRoot: REPO_ROOT, signal: null,
+        ioOpts: { fs, effectiveUid: () => process.getuid() },
+        invokeCameraFn: async ({ schedule }) => {
+          if (!schedule.prune.apply) {
+            return { parsed: { ok: true, dry_run: true, retiring_points: [fakeRunId], retiring_manifest_sha256: fakeSha } };
+          }
+          throw Object.assign(new Error('killed'), { code: 'BACKUP_SCHEDULE_CAMERA_FAILED', rawStdout: '' });
+        }
+      });
+    } catch (e) { killErr = e; }
+    expect(killErr.code).toBe('BACKUP_RETENTION_APPLY_PARTIAL');
+    expect(killErr.partialApply).toMatchObject({ status: 'partial_failure', audit_persisted: false });
+    expect(killErr.partialApply.scopes[0].failed_points[0]).toMatchObject({ point_id: fakeRunId, mutation_uncertain: true });
+    // Durable in_progress checkpoint with pending_point was retained in audit ledger for reconciliation!
+    const retained = createBackupRetentionAuditStore({ auditDir: camKillAud }).listInterrupted();
+    expect(retained).toHaveLength(1);
+    expect(retained[0].scopes[0].pending_point).toMatchObject({ point_id: fakeRunId });
 
     // CLI --recover-camera-retiring dry-run and audited --apply persist durable audit records!
     const camRecSrc = mkSubDir('cam-rec-src');

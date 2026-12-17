@@ -43,7 +43,7 @@ const {
   restoreLockPath
 } = require('../lib/restore-jobs');
 const { registerBackupOperation, applyRegistryPlan, registryEntryMatches } = require('../lib/restore-job-routes');
-const { acquireRestoreStagingSharedFence } = require('../lib/backup-retention-fences');
+const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retention-fences');
 const { classifyRestoreManifest } = require('../lib/restore-protected-preview');
 const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
 
@@ -615,8 +615,8 @@ function createBackupRouter(deps) {
     // another legacy apply, or confirmed BW-C15-b retention apply.
     let stagingFence;
     const acquireLegacyFence = typeof deps.acquireRestoreFenceFn === 'function'
-      ? deps.acquireRestoreFenceFn : acquireRestoreStagingSharedFence;
-    try { stagingFence = acquireLegacyFence({ restoreStagingDir, fs, spawnSync: deps.spawnSync }); }
+      ? deps.acquireRestoreFenceFn : acquireRestoreStagingSharedFenceAsync;
+    try { stagingFence = await acquireLegacyFence({ restoreStagingDir, fs, spawn: deps.spawn, spawnSync: deps.spawnSync }); }
     catch (fenceErr) {
       if (fenceErr?.code === 'RESTORE_LOCKED') {
         return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' });

@@ -266,6 +266,8 @@ describe('read-only inventory', () => {
     ['retiring point', dir => fs.mkdirSync(path.join(dir, `retiring-point-${C}`), { mode: 0o700 }), 'retiring_point_cleanup_pending'],
     ['retiring receipt', dir => write(path.join(dir, `retiring-receipt-${C}.json`), ''), 'retiring_point_cleanup_pending'],
     ['prune journal', dir => write(path.join(dir, '.c15-prune-journal.json'), '{}'), 'retiring_point_cleanup_pending'],
+    ['prune journal stage', dir => write(path.join(dir, '.c15-prune-journal.json.stage'), '{}'), 'retiring_point_cleanup_pending'],
+    ['quarantine dir', dir => fs.mkdirSync(path.join(dir, `.c15-q-${'a'.repeat(32)}.d`), { mode: 0o700 }), 'retiring_point_cleanup_pending'],
     ['unexpected', dir => write(path.join(dir, 'other'), ''), 'unexpected_entry'],
     ['manifest', dir => { const p = cameraPoint(dir, C); write(path.join(p, 'expected.json'), '{}'); }, 'corrupt_point'],
     ['index', dir => { const p = cameraPoint(dir, C, true); write(path.join(p, 'source-index.json'), '{}'); }, 'corrupt_point'],

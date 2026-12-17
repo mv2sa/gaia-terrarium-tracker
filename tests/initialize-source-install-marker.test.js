@@ -24,6 +24,7 @@ beforeEach(() => {
       SENSOR_AUTHORITY_DIR: '/data/sensor-authority',
       EVERGREEN_INSTALLATION_STATE_DIR: '/data/evergreen-installation-state',
       BACKUP_RETENTION_AUDIT_DIR: '/data/backup-retention-audit',
+      BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state',
       MEDIA_QUALITY_CACHE_DIR: '/data/media-quality-cache'
     },
     volumes: BINDS.map(([name, target]) => ({ type: 'bind', source: path.join(root, 'data', name), target }))

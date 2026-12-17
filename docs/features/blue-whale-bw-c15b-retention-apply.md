@@ -48,10 +48,12 @@ destructive operations for the entire destructive interval:
   restore job upload, job apply (`lib/restore-job-routes.js`), and legacy restore apply
   (`routes/backup.js`) take `LOCK_SH`, returning HTTP 409 (`RESTORE_LOCKED`) on active contention
   and HTTP 503 (`RESTORE_FENCE_UNAVAILABLE`) on operational lock or staging errors.
-- C10 schedule state (`scheduleStateDir`) takes `LOCK_SH` during retention apply, mutually excluding
-  C10 scheduled runs (`LOCK_EX` in `lib/backup-schedule-journal.js`), and durable C10 lineage is
-  still read and fenced even when scheduling is disabled (HTTP composition atomically provisions
-  a private `0700` schedule fence root on fresh disabled-C10 installs while CLI `--schedule-state-dir`
+- C10 schedule state (`scheduleStateDir`, persistently bound at `/data/backup-scheduler-state` via
+  `BACKUP_SCHEDULE_STATE_HOST_DIR` with `create_host_path: false`, mode `0700`, runtime-user
+  ownership, and no ACLs in Compose and deployment preflight) takes `LOCK_SH` during retention apply,
+  mutually excluding C10 scheduled runs (`LOCK_EX` in `lib/backup-schedule-journal.js`), and durable
+  C10 lineage is still read and fenced even when scheduling is disabled (HTTP composition atomically
+  provisions a private `0700` schedule fence root on native installs while CLI `--schedule-state-dir`
   requires an existing directory).
 - C13 camera destination (`dest_root` + `.c13-backup.lock`, `LOCK_EX`, mutually excluding C14
   `restore_stage` read-only `LOCK_SH` on `dest_root`) and every configured C14 camera scratch root

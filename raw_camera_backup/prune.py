@@ -866,7 +866,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         with admission.DestinationGuard(
                 dest_root, lock="exclusive" if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
-            coord_ctx = (AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key)
+            coord_ctx = (AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
                          if apply_changes else contextlib.nullcontext(None))
             with coord_ctx as coordinator:
                 return recover_retiring_points(

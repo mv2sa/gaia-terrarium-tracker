@@ -294,7 +294,7 @@ function volumeTargets(app = {}) {
 }
 
 function validateInternalRuntimePolicy(composeConfig, {
-  sensorRecoveryProfile = false, mediaCache = false, retentionAudit = false
+  sensorRecoveryProfile = false, mediaCache = false, retentionAudit = false, scheduleState = false
 } = {}) {
   const app = composeConfig?.services?.app || {};
   const environment = app.environment || {};
@@ -316,6 +316,7 @@ function validateInternalRuntimePolicy(composeConfig, {
   if (sensorRecoveryProfile) expectedTargets.push('/data/sensor-recovery');
   if (mediaCache) expectedTargets.push('/data/media-quality-cache');
   if (retentionAudit) expectedTargets.push('/data/backup-retention-audit');
+  if (scheduleState) expectedTargets.push('/data/backup-scheduler-state');
   const renderedVolumes = Array.isArray(app.volumes) ? app.volumes : [];
   const missing = expectedTargets.filter(target => !targets.has(target));
   if (missing.length) throw new Error('Compose preflight failed: internal runtime is missing required persistent mounts.');
@@ -412,6 +413,18 @@ function validateRetentionAuditMount(opts) {
   });
 }
 
+function validateScheduleStateMount(opts) {
+  return validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'BACKUP_SCHEDULE_STATE_HOST_DIR',
+    dirEnvKey: 'BACKUP_SCHEDULE_STATE_DIR',
+    target: '/data/backup-scheduler-state',
+    defaultHostRel: './data/backup-scheduler-state',
+    label: 'backup scheduler state',
+    legacyDirValues: [undefined]
+  });
+}
+
 function validateReleaseMetadataOverrides(envContent) {
   for (const key of ['IMAGE_VERSION', 'IMAGE_REVISION', 'APP_DATA_FORMAT_VERSION']) {
     if (parseEnvValue(envContent, key) !== '') throw new Error(`Compose preflight failed: .env must not override image-owned ${key}.`);
@@ -435,6 +448,8 @@ function expectedVolumeSources({ cwd, envContent, composeConfig }) {
     resolve(value('MEDIA_QUALITY_CACHE_HOST_DIR', './data/media-quality-cache')));
   if (environment.BACKUP_RETENTION_AUDIT_DIR === '/data/backup-retention-audit') expected.set(environment.BACKUP_RETENTION_AUDIT_DIR,
     resolve(value('BACKUP_RETENTION_AUDIT_HOST_DIR', './data/backup-retention-audit')));
+  if (environment.BACKUP_SCHEDULE_STATE_DIR === '/data/backup-scheduler-state') expected.set(environment.BACKUP_SCHEDULE_STATE_DIR,
+    resolve(value('BACKUP_SCHEDULE_STATE_HOST_DIR', './data/backup-scheduler-state')));
   return expected;
 }
 
@@ -461,6 +476,7 @@ function validateResidentProfileHostBase({
     'BACKUP_EXPORT_STAGING_HOST_DIR',
     'BACKUP_RESTORE_STAGING_HOST_DIR',
     'BACKUP_RETENTION_AUDIT_HOST_DIR',
+    'BACKUP_SCHEDULE_STATE_HOST_DIR',
     'EVERGREEN_INSTALLATION_STATE_HOST_DIR'
   ];
   const defaultValues = {
@@ -473,6 +489,7 @@ function validateResidentProfileHostBase({
     BACKUP_EXPORT_STAGING_HOST_DIR: './data/backup-export-staging',
     BACKUP_RESTORE_STAGING_HOST_DIR: './data/backup-restore-staging',
     BACKUP_RETENTION_AUDIT_HOST_DIR: './data/backup-retention-audit',
+    BACKUP_SCHEDULE_STATE_HOST_DIR: './data/backup-scheduler-state',
     EVERGREEN_INSTALLATION_STATE_HOST_DIR: './data/evergreen-installation-state'
   };
   const configuredPaths = hostDirKeys.map(key => parseEnvValue(envContent, key) || defaultValues[key]);
@@ -568,8 +585,9 @@ function run({
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
   const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync });
+  const scheduleState = validateScheduleStateMount({ cwd, envContent, composeConfig, lstatSync, realpathSync });
   if (imageMode === 'internal') {
-    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit });
+    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit, scheduleState });
     validateInternalSources({ cwd, envContent, composeConfig, sensorRecoveryProfile });
     if (sensorRecoveryProfile) {
       validateSensorRecoveryProfile({
@@ -649,4 +667,5 @@ module.exports = {
   ,runCli
   ,validateMediaQualityCache
   ,validateRetentionAuditMount
+  ,validateScheduleStateMount
 };

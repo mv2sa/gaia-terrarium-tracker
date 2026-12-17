@@ -107,7 +107,7 @@ describe('Restore job routes retention staging fence', () => {
       });
       try {
         const res = createResponseMock();
-        opFail.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {});
+        await opFail.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {});
         expect(res.statusCode).toBe(503);
         expect(res.body.code).toBe('RESTORE_FENCE_UNAVAILABLE');
       } finally {
@@ -123,7 +123,7 @@ describe('Restore job routes retention staging fence', () => {
       try {
         const res = createResponseMock();
         let nextErr = null;
-        cbErr.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, err => { nextErr = err; });
+        await cbErr.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, err => { nextErr = err; });
         expect(nextErr).toBeInstanceOf(Error);
         expect(closedCb).toBe(1);
       } finally {
@@ -153,8 +153,8 @@ describe('Restore job routes retention staging fence', () => {
       });
       try {
         const res = createResponseMock();
-        expect(() => syncErr.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {}))
-          .toThrow('sync parser crash');
+        await expect(syncErr.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {}))
+          .rejects.toThrow('sync parser crash');
         expect(closedSync).toBe(1);
       } finally {
         clearInterval(syncErr.registered.restoreJobCleanupTimer);
