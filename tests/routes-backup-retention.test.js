@@ -497,6 +497,7 @@ describe('router and authorization', () => {
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
       expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
       expect(fs.readdirSync(audDir).filter(f => f.endsWith('.lock'))).toEqual([]);
+      fs.unlinkSync(path.join(archDir, '.retention-pins.json'));
 
       // Camera survivor revalidation runs AFTER persistProgress checkpoint before authorizeRetire!
       const camDir = path.join(root, 'cam'), scratchDir = path.join(root, 'scratch'), audCam = path.join(root, 'aud-cam');
@@ -565,6 +566,44 @@ describe('router and authorization', () => {
       expect(events).not.toContain('retire');
       expect(events.lastIndexOf('reval_cam')).toBeGreaterThan(events.indexOf('checkpoint'));
       expect(fs.readdirSync(audCam).filter(f => f.endsWith('.lock'))).toEqual([]);
+
+      // Pass 6 Finding 1: Archive survivor modified DURING camera revalidateSurvivors() is caught BEFORE unlinking ID1!
+      const audBoth = path.join(root, 'aud-both');
+      fs.mkdirSync(audBoth, { mode: 0o700 });
+      let tamperOnSecondReval = 0;
+      const svcBoth = createBackupRetentionService({
+        getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+        destinationConfig: {
+          snapshot: () => ({ enabled: true, state: 'available', revision: 'a'.repeat(64), destinations: [destObj] }),
+          openDestination: () => { const fd = fs.openSync(archDir, 'r'); return { fd, close: () => fs.closeSync(fd) }; }
+        },
+        getCameraDestRoot: () => camDir, getCameraConfigState: () => 'idle',
+        getCameraTargetConfig: () => ({ dest: camDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: witFile }),
+        restoreStagingDir: restDir, cameraScratchDirs: [scratchDir], auditDir: audBoth,
+        repoRoot: path.resolve(__dirname, '..'),
+        openCameraSessionFn: async () => ({
+          survivingPointsVerified: 1,
+          isAlive: () => true,
+          assertAlive: () => {},
+          awaitReadyForPoint: async () => {},
+          revalidateSurvivors: async () => {
+            tamperOnSecondReval++;
+            // Tamper with surviving archive ID2 right during the post-checkpoint camera revalidation wait!
+            if (tamperOnSecondReval >= 3) {
+              fs.appendFileSync(path.join(archDir, `backup-delivery-${ID2}.zip`), 'X');
+            }
+          },
+          authorizeRetire: async () => { throw new Error('should not retire'); },
+          finish: async () => {},
+          abort: async () => {}
+        })
+      });
+      const prevBoth = await svcBoth.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['application_archives', 'raw_camera_media'] });
+      await expect(svcBoth.apply({ user: OWNER }, {
+        policy: { keep_last: 1 }, categories: ['application_archives', 'raw_camera_media'],
+        confirm_preview_digest: prevBoth.preview_digest
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+      expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
 
       // Fresh destination journal port fails closed when staging root is replaced between calls!
       const expDir = path.join(root, 'export-staging');

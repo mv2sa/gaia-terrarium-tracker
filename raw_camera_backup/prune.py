@@ -382,14 +382,18 @@ def _scrub_surviving_points(guard, protected_points):
             if (fst.st_uid != os.geteuid() or fst.st_dev != guard.dest_key[0]
                     or stat.S_IMODE(fst.st_mode) != 0o700 or admission.fd_mount_id(frames_fd) != mount_id):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
+            point_entries = tuple(sorted(os.listdir(pfd)))
             expected_dirs = {"/".join(rel.split("/")[:d]) for rel in expected_map for d in (1, 2, 3)}
             found = set()
             frame_meta = {}
+            dir_meta = {}
 
             def walk(cur_fd, prefix="", depth=1):
                 if depth > MAX_DEPTH:
                     raise PruneError("SURVIVING_POINT_CORRUPT")
-                for leaf in os.listdir(cur_fd):
+                entries = sorted(os.listdir(cur_fd))
+                dir_meta[prefix] = (receiver.object_key(os.fstat(cur_fd)), tuple(entries))
+                for leaf in entries:
                     guard.charge(0)
                     rel = f"{prefix}/{leaf}" if prefix else leaf
                     st = os.stat(leaf, dir_fd=cur_fd, follow_symlinks=False)
@@ -453,10 +457,12 @@ def _scrub_surviving_points(guard, protected_points):
                 "point_name": point["point_name"],
                 "receipt_name": point["receipt_name"],
                 "point_obj_key": receiver.object_key(pst),
+                "point_entries": point_entries,
                 "receipt_obj_key": receiver.object_key(rst),
                 "expected_json_key": receiver.object_key(est),
                 "source_index_key": source_index_key,
                 "frames_dir_key": receiver.object_key(fst),
+                "dirs": dir_meta,
                 "frames": frame_meta,
             })
         except PruneError:
@@ -799,7 +805,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         caller_pins = _validate_id_list(pins)
         caller_anchors = _validate_id_list(active_anchors)
         with admission.DestinationGuard(
-                dest_root, lock=True if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
+                dest_root, lock="exclusive" if apply_changes else "shared", min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
             return recover_retiring_points(
                 guard, apply_changes=bool(apply_changes),
@@ -860,7 +866,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
         raise PruneError("ORCHESTRATOR_REQUIRED")
 
     with admission.DestinationGuard(
-            dest_root, lock=True if needs_confirm else "shared", min_free_bytes=0, min_free_inodes=0,
+            dest_root, lock="exclusive" if needs_confirm else "shared", min_free_bytes=0, min_free_inodes=0,
             deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard, (
             AuditCoordinatorBinding(audit_dir, apply_id, audit_run_lock_fd, guard.dest_key[:2])
             if apply_changes else contextlib.nullcontext(None)) as coordinator:
@@ -869,6 +875,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 or any(n.startswith(RETIRING_POINT_PREFIX) or n.startswith(RETIRING_RECEIPT_PREFIX)
                        for n in names)):
             raise PruneError("RETIRING_CLEANUP_REQUIRED")
+        if any(n.startswith("pending-") for n in names):
+            raise PruneError("INCOMPLETE_PUBLICATION")
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=needs_confirm) as scratch_locks:
             file_pins = _read_pins(guard._dest_fd)
             inspected = guard.inspect_points()

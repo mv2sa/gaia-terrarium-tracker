@@ -22,6 +22,8 @@ const {
 const { openStrictPrivateDir } = require('../../lib/backup-retention-fences');
 const { createBackupRetentionAuditStore } = require('../../lib/backup-retention-audit');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
+const { evergreenCutover } = require('../../lib/evergreen-cutover');
+const { resolveInstallationTimezone } = require('../../lib/trend-window');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const MAX_CONFIG_FILE_BYTES = 64 * 1024;
@@ -94,6 +96,8 @@ function parseApplyCliArgs(args) {
     pythonBin: '/usr/bin/python3',
     mountWitnessFile: null,
     scrubTimeoutSeconds: null,
+    installationMode: null,
+    installationTimezone: null,
     archiveDestinationsFile: null,
     destinationIds: [],
     cameraDestination: null,
@@ -125,6 +129,8 @@ function parseApplyCliArgs(args) {
     '--confirm-preview-digest': 'confirmPreviewDigest',
     '--python-bin': 'pythonBin',
     '--scrub-timeout-seconds': 'scrubTimeoutSeconds',
+    '--installation-mode': 'installationMode',
+    '--installation-timezone': 'installationTimezone',
     '--now': 'now'
   };
   const policies = {
@@ -179,14 +185,18 @@ function parseApplyCliArgs(args) {
   if (result.apply && result.dryRun) throw cliError('INVALID_ARGUMENT');
   if (result.apply && result.now !== undefined) throw cliError('INVALID_ARGUMENT');
   if (result.reconcileApplyId !== null && !result.reconcileInterrupted) throw cliError('INVALID_ARGUMENT');
-  if (result.reconcileInterrupted) {
+    if (result.reconcileInterrupted) {
     if (!result.auditDir || result.confirmPreviewDigest !== null || result.archiveDestinationsFile ||
         result.cameraDestination || Object.keys(result.policy).length > 0 || result.destinationIds.length > 0 ||
         result.pins.length > 0 || result.anchors.length > 0 ||
+        result.installationMode !== null || result.installationTimezone !== null ||
         (result.reconcileApplyId !== null && !UUID_RE.test(result.reconcileApplyId))) {
       throw cliError('INVALID_ARGUMENT');
     }
   } else {
+    if (result.installationMode !== null && result.installationMode !== 'authority' && result.installationMode !== 'legacy') {
+      throw cliError('INVALID_ARGUMENT');
+    }
     if (!result.apply && result.confirmPreviewDigest !== null) throw cliError('INVALID_ARGUMENT');
     if (result.exportStagingDir && result.noExportStaging) throw cliError('INVALID_ARGUMENT');
     if (result.scheduleStateDir && result.noScheduleState) throw cliError('INVALID_ARGUMENT');
@@ -350,7 +360,7 @@ function buildCliJournalPorts(options, { requireExisting = false, fs = defaultFs
   let destinationJournal = null;
   if (options.exportStagingDir) {
     let pinnedIdentity = null;
-    const loadFresh = () => {
+    const readCombined = () => {
       if (requireExisting) assertExistingSafeContentionDir(options.exportStagingDir, { fs, effectiveUid });
       const journal = createBackupDestinationJournal({ stagingDir: options.exportStagingDir, fs, path });
       const st = journal.loadBeforeCleanup();
@@ -358,17 +368,25 @@ function buildCliJournalPorts(options, { requireExisting = false, fs = defaultFs
           pinnedIdentity.dev !== st.stagingIdentity.dev || pinnedIdentity.ino !== st.stagingIdentity.ino ||
           pinnedIdentity.uid !== st.stagingIdentity.uid || pinnedIdentity.mode !== st.stagingIdentity.mode)) {
         return {
-          status: () => Object.freeze({ loaded: true, blocked: true, preserveAll: true, hasSourceHolds: true }),
-          listPending: () => Object.freeze([])
+          status: Object.freeze({ loaded: true, blocked: true, preserveAll: true, hasSourceHolds: true }),
+          pending: Object.freeze([])
         };
       }
       if (!pinnedIdentity && st.stagingIdentity) pinnedIdentity = st.stagingIdentity;
-      return journal;
+      return {
+        status: journal.status(),
+        pending: st.blocked ? Object.freeze([]) : journal.listPending()
+      };
     };
-    destinationJournal = {
-      status: () => loadFresh().status(),
-      listPending: () => loadFresh().listPending()
-    };
+    destinationJournal = Object.freeze({
+      snapshot: () => readCombined(),
+      status: () => readCombined().status,
+      listPending: () => {
+        const combined = readCombined();
+        if (combined.status.blocked) throw new Error('destination journal unavailable');
+        return combined.pending;
+      }
+    });
   }
   let inspectScheduleStatus = null;
   if (options.scheduleStateDir) {
@@ -650,8 +668,31 @@ function buildArchiveApplyTargets(options, archiveLoaded, request, ioOpts) {
   };
 }
 
+function resolveCliRuntimeSettings(options, env = {}) {
+  let authorityEnabled;
+  if (options.installationMode === 'authority') authorityEnabled = true;
+  else if (options.installationMode === 'legacy') authorityEnabled = false;
+  else {
+    try {
+      authorityEnabled = evergreenCutover(env?.EVERGREEN_CUTOVER).baseline_migration === true;
+    } catch (_) {
+      throw cliError('INVALID_ARGUMENT');
+    }
+  }
+  let installationTimezone;
+  try {
+    const rawTz = options.installationTimezone !== null ? options.installationTimezone : env?.TZ;
+    if (typeof rawTz === 'string' && rawTz.includes('\0')) throw new Error('null byte');
+    installationTimezone = resolveInstallationTimezone(rawTz);
+  } catch (_) {
+    throw cliError('INVALID_ARGUMENT');
+  }
+  return { authorityEnabled, installationTimezone };
+}
+
 async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = process.stdout,
   stderr = process.stderr, now = Date.now, repoRoot = REPO_ROOT, proc = process,
+  env = proc?.env || process.env,
   fs = defaultFs, effectiveUid, readMountInfo,
   executeRetentionApplyFn = executeRetentionApply } = {}) {
   const controller = new AbortController();
@@ -723,6 +764,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       return 0;
     }
     validateApplyContentionFlags(options, ioOpts);
+    const { authorityEnabled, installationTimezone } = resolveCliRuntimeSettings(options, env);
     if (cameraWitnessCheck && !cameraWitnessCheck.ok) {
       throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
     }
@@ -753,7 +795,7 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
         scriptMode: 'module',
         zipappPath: null,
         zipappSha256: null,
-        timezone: 'Etc/UTC',
+        timezone: installationTimezone,
         mountWitnessFile: options.mountWitnessFile
       },
       repoRoot,
@@ -763,6 +805,8 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
     const result = await executeRetentionApplyFn({
       applyRequest, nowMs, nowFn: now, interfaceKind: 'cli', actorId: null,
       archiveTargets, cameraTarget,
+      authorityEnabled,
+      installationTimezone,
       restoreStagingDir: options.restoreStagingDir,
       scheduleStateDir: options.scheduleStateDir,
       requireExistingContentionRoots: true,

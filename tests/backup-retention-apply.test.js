@@ -367,16 +367,47 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
         deadlineMs: 0, nowFn: () => ++tick
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
 
-      // Short read specifically on the .zip fd -> 409
+      // Short read specifically on the .zip fd (async fs.read) -> 409
       let zipFdShort;
       const shortFs = fsOverrides({
         openSync: (p, ...a) => { const fd = fs.openSync(p, ...a); if (String(p).endsWith('.zip')) zipFdShort = fd; return fd; },
-        readSync: (fd, ...a) => fd === zipFdShort ? 0 : fs.readSync(fd, ...a)
+        read: (fd, buf, off, len, pos, cb) => fd === zipFdShort ? setImmediate(() => cb(null, 0, buf)) : fs.read(fd, buf, off, len, pos, cb)
       });
       await expect(scrubSurvivingArchivePointAsync({
         session, rootDev: session.dev, point: { ...point, archive_stat: validStat },
         expectedDestinationId: 'dest-a', enforceDestinationId: true, uid: process.getuid(), fs: shortFs, crypto
       })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+
+      // Stalled async fs.read aborts promptly via AbortSignal without blocking the event loop!
+      let zipFdStall, releaseStall = null;
+      const stallFs = fsOverrides({
+        openSync: (p, ...a) => { const fd = fs.openSync(p, ...a); if (String(p).endsWith('.zip')) zipFdStall = fd; return fd; },
+        read: (fd, buf, off, len, pos, cb) => {
+          if (fd === zipFdStall) { releaseStall = () => cb(null, 0, buf); return; }
+          fs.read(fd, buf, off, len, pos, cb);
+        }
+      });
+      const acStall = new AbortController();
+      const stallPromise = scrubSurvivingArchivePointAsync({
+        session, rootDev: session.dev, point: { ...point, archive_stat: validStat },
+        expectedDestinationId: 'dest-a', enforceDestinationId: true, uid: process.getuid(), fs: stallFs, crypto,
+        signal: acStall.signal
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      acStall.abort();
+      await expect(stallPromise).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+      if (releaseStall) releaseStall();
+      await new Promise(resolve => setImmediate(resolve));
+
+      // Strict readArchivePins rejects duplicate JSON keys and unknown fields (matching preview pinsAtGen)!
+      const pinFile = path.join(dir, '.retention-pins.json');
+      fs.writeFileSync(pinFile, '{"version":1,"pinned_point_ids":["a"],"pinned_point_ids":[]}', { mode: 0o600 });
+      expect(() => readArchivePins({ session, uid: process.getuid(), fs }))
+        .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 }));
+      fs.writeFileSync(pinFile, '{"version":1,"pinned_point_ids":[],"extra":true}', { mode: 0o600 });
+      expect(() => readArchivePins({ session, uid: process.getuid(), fs }))
+        .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 }));
+      fs.unlinkSync(pinFile);
 
       // Hardlink (nlink=2), stat drift mid-scrub on .zip fd, and unexpected read error on .zip fd -> 409
       const validZip = path.join(dir, `backup-delivery-${A}.zip`);
@@ -395,7 +426,10 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       let zipFdDrift, zipReadsDone = false;
       const driftFs = fsOverrides({
         openSync: (p, ...a) => { const fd = fs.openSync(p, ...a); if (String(p).endsWith('.zip')) zipFdDrift = fd; return fd; },
-        readSync: (fd, ...a) => { const n = fs.readSync(fd, ...a); if (fd === zipFdDrift && n === 0) zipReadsDone = true; return n; },
+        read: (fd, buf, off, len, pos, cb) => fs.read(fd, buf, off, len, pos, (err, n, b) => {
+          if (!err && fd === zipFdDrift && n === 0) zipReadsDone = true;
+          cb(err, n, b);
+        }),
         fstatSync: (fd, opts) => {
           const st = fs.fstatSync(fd, opts);
           return fd === zipFdDrift && zipReadsDone
@@ -410,7 +444,9 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       let zipFdThrow;
       const throwFs = fsOverrides({
         openSync: (p, ...a) => { const fd = fs.openSync(p, ...a); if (String(p).endsWith('.zip')) zipFdThrow = fd; return fd; },
-        readSync: (fd, ...a) => { if (fd === zipFdThrow) throw new Error('eio'); return fs.readSync(fd, ...a); }
+        read: (fd, buf, off, len, pos, cb) => fd === zipFdThrow
+          ? setImmediate(() => cb(new Error('eio')))
+          : fs.read(fd, buf, off, len, pos, cb)
       });
       await expect(scrubSurvivingArchivePointAsync({
         session, rootDev: session.dev, point: { ...point, archive_stat: freshAfterUnlink },
@@ -421,7 +457,10 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       let zipFdBudget, budgetTick = 0;
       const budgetFs = fsOverrides({
         openSync: (p, ...a) => { const fd = fs.openSync(p, ...a); if (String(p).endsWith('.zip')) zipFdBudget = fd; return fd; },
-        readSync: (fd, ...a) => { if (fd === zipFdBudget) budgetTick = 500; return fs.readSync(fd, ...a); }
+        read: (fd, buf, off, len, pos, cb) => {
+          if (fd === zipFdBudget) budgetTick = 500;
+          fs.read(fd, buf, off, len, pos, cb);
+        }
       });
       await expect(scrubSurvivingArchivePointAsync({
         session, rootDev: session.dev, point: { ...point, archive_stat: freshAfterUnlink },

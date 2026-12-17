@@ -360,6 +360,8 @@ def revalidate_camera_survivors(guard, survivor_records, *, unlinked_inodes=None
                     or receiver.object_key(plst) != rec["point_obj_key"]
                     or admission.fd_mount_id(pfd) != mount_id):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
+            if "point_entries" in rec and tuple(sorted(os.listdir(pfd))) != rec["point_entries"]:
+                raise PruneError("SURVIVING_POINT_CORRUPT")
             est = os.stat("expected.json", dir_fd=pfd, follow_symlinks=False)
             if receiver.object_key(est) != rec["expected_json_key"]:
                 raise PruneError("SURVIVING_POINT_CORRUPT")
@@ -372,6 +374,31 @@ def revalidate_camera_survivors(guard, survivor_records, *, unlinked_inodes=None
             if (receiver.object_key(fst) != rec["frames_dir_key"]
                     or admission.fd_mount_id(frames_fd) != mount_id):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
+            dir_meta = rec.get("dirs") or {}
+            if dir_meta:
+                for rel_dir in sorted(dir_meta, key=lambda s: (s.count("/"), s)):
+                    guard.charge(0)
+                    exp_dir_key, exp_entries = dir_meta[rel_dir]
+                    if not rel_dir:
+                        if (receiver.object_key(os.fstat(frames_fd)) != exp_dir_key
+                                or tuple(sorted(os.listdir(frames_fd))) != exp_entries):
+                            raise PruneError("SURVIVING_POINT_CORRUPT")
+                        continue
+                    d_cur = frames_fd
+                    d_opened = []
+                    try:
+                        for seg in rel_dir.split("/"):
+                            nxt = os.open(seg, _DIR_FLAGS, dir_fd=d_cur)
+                            d_opened.append(nxt)
+                            d_cur = nxt
+                            if admission.fd_mount_id(nxt) != mount_id:
+                                raise PruneError("SURVIVING_POINT_CORRUPT")
+                        if (receiver.object_key(os.fstat(d_cur)) != exp_dir_key
+                                or tuple(sorted(os.listdir(d_cur))) != exp_entries):
+                            raise PruneError("SURVIVING_POINT_CORRUPT")
+                    finally:
+                        for fd in reversed(d_opened):
+                            os.close(fd)
             for rel, expected_meta in list(rec["frames"].items()):
                 guard.charge(0)
                 exp_dev, exp_ino, exp_uid, exp_mode, exp_size, exp_mtime, exp_ctime, exp_nlink, exp_sha = expected_meta
@@ -556,7 +583,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
 
     with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
         inspected = guard.inspect_points()
-        if inspected["incomplete_publications"]:
+        if inspected["incomplete_publications"] or any(n.startswith("pending-") for n in os.listdir(dest_fd)):
             raise PruneError("INCOMPLETE_PUBLICATION")
         if inspected["corrupt"] or not inspected["verified"]:
             raise PruneError("INTEGRITY")
@@ -577,18 +604,20 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             surviving_verified, survivor_records = scrub_res
         else:
             surviving_verified, survivor_records = scrub_res, []
+        if has_ret_point:
+            _verify_retiring_tree_subset(
+                dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
+                allowed_paths, entry_identities, journal["manifest_sha256"])
         scratch_locks.reverify()
         guard.revalidate()
+        if any(n.startswith("pending-") for n in os.listdir(dest_fd)):
+            raise PruneError("INCOMPLETE_PUBLICATION")
         if survivor_records:
             revalidate_camera_survivors(guard, survivor_records)
         if callable(read_pins_fn):
             fresh_pins = set(read_pins_fn(dest_fd))
             if run_id in fresh_pins or journal["manifest_sha256"] in fresh_pins:
                 raise PruneError("PROTECTED_POINT_REFUSED")
-        if has_ret_point:
-            _verify_retiring_tree_subset(
-                dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
-                allowed_paths, entry_identities, journal["manifest_sha256"])
         progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
         receipt_renamed = False
         mutation_uncertain = False

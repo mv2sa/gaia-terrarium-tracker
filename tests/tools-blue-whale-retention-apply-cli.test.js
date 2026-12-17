@@ -700,5 +700,68 @@ describe('tools/blue-whale/retention-apply.js', () => {
     expect(sigOut).toBe('');
     expect(JSON.parse(sigErr)).toEqual({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', ok: false });
     expect(recStore.listInterrupted().map(r => r.apply_id)).toEqual([ID2]);
+
+    // (c) Pass 6: CLI forwards validated installation mode + timezone (flags or env) to orchestrator and rejects invalid values!
+    const modeRestore = dir('mode-restore');
+    let capturedApplyOpts = null;
+    const modeRes = await runRetentionApplyCli({
+      args: [
+        '--archive-destinations-file', destFile,
+        '--restore-staging-dir', modeRestore,
+        '--no-export-staging', '--no-schedule-state',
+        '--audit-dir', recAudit,
+        '--keep-last', '1',
+        '--confirm-preview-digest', dig,
+        '--installation-mode', 'legacy',
+        '--installation-timezone', 'America/New_York',
+        '--apply'
+      ],
+      stdout: { write() {} },
+      stderr: { write() {} },
+      executeRetentionApplyFn: async opts => {
+        capturedApplyOpts = opts;
+        return { contract_version: 1, apply_id: ID1, status: 'noop', audit_persisted: true, scopes: [] };
+      }
+    });
+    expect(modeRes).toBe(0);
+    expect(capturedApplyOpts).toMatchObject({ authorityEnabled: false, installationTimezone: 'America/New_York' });
+
+    const envModeRes = await runRetentionApplyCli({
+      args: [
+        '--archive-destinations-file', destFile,
+        '--restore-staging-dir', modeRestore,
+        '--no-export-staging', '--no-schedule-state',
+        '--audit-dir', recAudit,
+        '--keep-last', '1',
+        '--confirm-preview-digest', dig,
+        '--apply'
+      ],
+      env: { EVERGREEN_CUTOVER: '0', TZ: 'Europe/Berlin' },
+      stdout: { write() {} },
+      stderr: { write() {} },
+      executeRetentionApplyFn: async opts => {
+        capturedApplyOpts = opts;
+        return { contract_version: 1, apply_id: ID1, status: 'noop', audit_persisted: true, scopes: [] };
+      }
+    });
+    expect(envModeRes).toBe(0);
+    expect(capturedApplyOpts).toMatchObject({ authorityEnabled: false, installationTimezone: 'Europe/Berlin' });
+
+    let badTzErr = '';
+    expect(await runRetentionApplyCli({
+      args: [
+        '--archive-destinations-file', destFile,
+        '--restore-staging-dir', modeRestore,
+        '--no-export-staging', '--no-schedule-state',
+        '--audit-dir', recAudit,
+        '--keep-last', '1',
+        '--confirm-preview-digest', dig,
+        '--installation-timezone', 'Not/A_Real_Zone',
+        '--apply'
+      ],
+      stdout: { write() {} },
+      stderr: { write: s => { badTzErr += s; } }
+    })).toBe(1);
+    expect(JSON.parse(badTzErr)).toEqual({ code: 'INVALID_ARGUMENT', ok: false });
   });
 });
