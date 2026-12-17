@@ -1,18 +1,18 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const path = require('node:path');
-const { ID, SHA40, KINDS, BASE_MODES, TERMINAL } = require('./state');
+const { ID, LEGACY_ID, PR_NUMBER, LABEL_PATTERN, SHA40, KINDS, BASE_MODES, TERMINAL, composeLabel, buildRequestId } = require('./state');
 
-const HELP = 'Usage: queue <help|profile-init|profile-verify|profile-migrate|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
+const HELP = 'Usage: queue <help|profile-init|profile-verify|profile-migrate|readable-ids-enable|submit|status|wait|cancel|stop|reconcile|worker> [options]\n' +
   'Budget >= 180s timeout for submit on prepared toolsets. Do not run git fetch origin while a run is active.\n';
 const definitions = {
   'profile-init': { binary: 'value', 'service-checkout': 'value', 'scratch-parent': 'value', port: 'port', 'tailscale-port': 'port', json: 'bool' },
   'profile-verify': { json: 'bool' },
   'profile-migrate': { apply: 'bool', json: 'bool' },
+  'readable-ids-enable': { apply: 'bool', json: 'bool' },
   submit: { cwd: 'value', kind: 'kind', 'prepare-toolset': 'bool', 'toolset-only': 'bool',
     'node-distribution': 'value', shellcheck: 'value', hadolint: 'value', 'base-mode': 'base',
-    'expected-base': 'sha', 'allow-reuse': 'bool', 'design-reviewed': 'bool', label: 'label',
+    'expected-base': 'sha', 'allow-reuse': 'bool', 'design-reviewed': 'bool', label: 'label', pr: 'pr',
     'max-wait-min': 'wait', 'runtime-min': 'runtime', 'allow-offline-enqueue': 'bool', json: 'bool' },
   status: { 'check-base': 'bool', json: 'bool' },
   wait: { 'no-cancel-on-stale-base': 'bool', 'poll-sec': 'poll', 'check-base-sec': 'positive', 'timeout-min': 'positive', json: 'bool' },
@@ -27,7 +27,11 @@ function parseValue(type, value) {
   if (type === 'kind' && !KINDS.includes(value)) invalid();
   if (type === 'base' && !BASE_MODES.includes(value)) invalid();
   if (type === 'sha' && !SHA40.test(value)) invalid();
-  if (type === 'label' && !/^[A-Za-z0-9._:/-]{1,120}$/.test(value)) invalid();
+  if (type === 'label' && !LABEL_PATTERN.test(value)) invalid();
+  if (type === 'pr') {
+    if (!PR_NUMBER.test(value)) invalid();
+    return Number(value);
+  }
   const ranges = { port: [1024, 65535], wait: [15, 720], runtime: [60, 240], poll: [1, 300], positive: [1, 525600] };
   if (ranges[type]) {
     if (!/^\d+$/.test(value)) invalid();
@@ -77,11 +81,18 @@ function createCli(deps = {}) {
     const toolset = { nodeDistribution: o.nodeDistribution, shellcheck: o.shellcheck, hadolint: o.hadolint };
     const inspected = await deps.inspectCandidateForSubmit({ checkout, kind, baseMode, expectedBase: o.expectedBase,
       designReviewed: !!o.designReviewed, toolset, serviceCheckout: p.serviceCheckout, commonDir: store.commonDir });
-    const id = deps.randomId ? deps.randomId() : crypto.randomBytes(16).toString('hex');
-    await store.reserve({ id, kind, checkout: inspected.checkout, label: o.label || null, baseMode,
+    const label = composeLabel({ pr: o.pr ?? null, label: o.label ?? null, branch: inspected.branch ?? null });
+    const readable = typeof deps.serviceCheckoutSupportsReadableId === 'function'
+      ? deps.serviceCheckoutSupportsReadableId(p.serviceCheckout) : true;
+    const candidateId = deps.randomId ? deps.randomId({ pr: o.pr ?? null, label, branch: inspected.branch ?? null, readable })
+      : buildRequestId({ label: readable ? label : null });
+    const fallbackId = LEGACY_ID.test(candidateId) ? null : buildRequestId({ label: null });
+    const reserved = await store.reserve({ id: candidateId, ...(fallbackId ? { fallbackId } : {}),
+      kind, checkout: inspected.checkout, label, baseMode,
       expectedBase: inspected.expectedBase, force: !o.allowReuse, designReviewed: !!o.designReviewed,
       toolset: inspected.toolset, sourcePin: inspected.sourcePin, candidatePin: inspected.candidatePin,
       maxWaitMs: (o.maxWaitMin || 360) * 60000, runtimeMs: (o.runtimeMin || 150) * 60000 });
+    const id = reserved?.requests?.[0]?.id || candidateId;
     const result = await attempt(async () => (await transport()).submit(id));
     if (!result?.ok) { write({ ok: false, id, phase: 'submitting', outcome: 'unknown', code: 'GAIA_QUEUE_SUBMIT_UNCERTAIN' }); return 1; }
     const view = await store.confirm(id);
@@ -174,6 +185,13 @@ function createCli(deps = {}) {
       const view = Object.fromEntries(allowed.filter(k => result[k] !== undefined).map(k => [k, result[k]]));
       write(view);
       return result.ok ? 0 : 1;
+    }
+    if (command === 'readable-ids-enable') {
+      const result = deps.enableReadableIds({
+        store, profile: await profile(), apply: !!o.apply,
+        supportsReadableId: deps.serviceCheckoutSupportsReadableId
+      });
+      write(result); return result.ok ? 0 : 1;
     }
     if (command === 'submit') return submit(o);
     if (command === 'status') return status(id, o);

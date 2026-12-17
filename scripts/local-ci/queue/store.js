@@ -41,10 +41,30 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
     if (commonStat.uid !== process.getuid()) s.fail('PATH_INVALID');
   } catch (_) { s.fail('PATH_INVALID'); }
   const directory = path.join(common, 'gaia-ci-queue-v1'), file = path.join(directory, 'state.json');
+  const cutoverFile = path.join(directory, 'readable-ids-cutover.json');
   const anchor = path.join(common, 'gaia-ci-queue-v1-anchor'), bindingFile = path.join(anchor, 'binding.json');
   const commonIdentity = { device: commonStat.dev, inode: commonStat.ino };
   const admissionCheck = () => (inspectAdmission || require('../resource-readiness').inspectHeavyRunAdmission)();
   let observedDirectory = null;
+
+  function hasReadableIdsCutover(dirStat) {
+    if (!dirStat || !present(cutoverFile)) return false;
+    let marker;
+    try { marker = JSON.parse(readPrivateRegularFile(cutoverFile, { maxBytes: 1024 }).text); }
+    catch (_) { s.fail('STATE_INVALID'); }
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker) ||
+        Object.keys(marker).sort().join(',') !== 'enabledAt,scope,version' ||
+        marker.version !== 1 || !Number.isSafeInteger(marker.enabledAt) || marker.enabledAt < 0 ||
+        !marker.scope || typeof marker.scope !== 'object' || Array.isArray(marker.scope) ||
+        Object.keys(marker.scope).sort().join(',') !== 'device,inode' ||
+        marker.scope.device !== dirStat.dev || marker.scope.inode !== dirStat.ino) s.fail('STATE_INVALID');
+    return true;
+  }
+  function writeCutover(dirStat, time) {
+    writeFileAtomicDurable(fs, cutoverFile, JSON.stringify({
+      version: 1, enabledAt: time.wall, scope: { device: dirStat.dev, inode: dirStat.ino }
+    }));
+  }
 
   function readSnapshot() {
     const exists = present(directory), anchored = present(anchor);
@@ -100,14 +120,17 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
           scope: { device: dirStat.dev, inode: dirStat.ino }, blocked: null, requests: [] };
       }
       const dirty = fence(state, time);
-      const result = action(state, time);
+      const result = action(state, time, { dirStat, initializing });
       if (result.write || dirty) {
         s.validateState(state, time);
         state.monotonic = time.monotonic; state.wall = time.wall;
         const data = JSON.stringify(state);
         if (Buffer.byteLength(data) > s.STATE_MAX_BYTES) s.fail('STATE_LIMIT');
         if (initializing) initialize(dirStat);
+        if (result.enableCutover) writeCutover(dirStat, time);
         writeFileAtomicDurable(fs, file, data);
+      } else if (result.enableCutover) {
+        writeCutover(dirStat, time);
       }
       return result.value;
     }, { expected: commonIdentity });
@@ -137,19 +160,48 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
     const { state } = view();
     return structuredClone(request(state, id));
   }
+  function readableIdsEnabled() {
+    const { dirStat } = view();
+    return hasReadableIdsCutover(dirStat);
+  }
+  function enableReadableIds({ beforeCommit } = {}) {
+    return tx((state, time, { dirStat, initializing }) => {
+      if (hasReadableIdsCutover(dirStat)) {
+        return { write: false, value: { alreadyEnabled: true, enabled: true, state: s.projection(state) } };
+      }
+      const pendingRuns = state.requests.filter(r => !s.TERMINAL.has(r.phase)).length;
+      const pendingDequeues = state.requests.filter(r => r.dequeue === 'pending').length;
+      if (pendingRuns > 0 || pendingDequeues > 0 || state.blocked) s.fail('READABLE_IDS_CUTOVER_REFUSED');
+      if (typeof beforeCommit === 'function') {
+        beforeCommit({ state: s.projection(state), dirStat, time });
+      }
+      return { write: initializing, enableCutover: true, value: { alreadyEnabled: false, enabled: true, state: s.projection(state) } };
+    }, { allowInitialize: true });
+  }
   function reserve(spec) {
-    const { id, kind, checkout, label = null, baseMode = 'live-master', expectedBase, force = true,
+    const { id, fallbackId = null, kind, checkout, label = null, baseMode = 'live-master', expectedBase, force = true,
       designReviewed = false, toolset = null, sourcePin, candidatePin = null,
       maxWaitMs = s.DEFAULT_MAX_WAIT_MS, runtimeMs = s.DEFAULT_RUNTIME_MS, allowWhileBlocked = false } = spec;
+    if (typeof id !== 'string' || !s.ID.test(id)) s.fail('ID_INVALID');
+    if (fallbackId !== null && (typeof fallbackId !== 'string' || !s.LEGACY_ID.test(fallbackId))) s.fail('ID_INVALID');
     if (!Number.isSafeInteger(maxWaitMs) || maxWaitMs < s.MIN_MAX_WAIT_MS || maxWaitMs > s.MAX_MAX_WAIT_MS ||
         !Number.isSafeInteger(runtimeMs) || runtimeMs < s.MIN_RUNTIME_MS || runtimeMs > s.MAX_RUNTIME_MS) s.fail('SPEC_INVALID');
-    return tx((state, time) => {
+    return tx((state, time, { dirStat, initializing }) => {
       if (state.blocked && !allowWhileBlocked) s.fail('QUEUE_BLOCKED');
-      if (state.requests.some(r => r.id === id)) s.fail('ID_EXISTS');
+      const cutoverActive = hasReadableIdsCutover(dirStat);
+      const freshEmptyStore = initializing || (state.requests.length === 0 && state.next === 1);
+      const hasPendingLegacy = state.requests.some(r => (!s.TERMINAL.has(r.phase) || r.dequeue === 'pending') && s.LEGACY_ID.test(r.id)) ||
+        Boolean(state.blocked && s.LEGACY_ID.test(state.blocked.requestId));
+      let chosenId = id;
+      if (!s.LEGACY_ID.test(id) && (hasPendingLegacy || (!cutoverActive && !freshEmptyStore))) {
+        if (!fallbackId) s.fail(hasPendingLegacy ? 'LEGACY_RUN_ACTIVE' : 'READABLE_IDS_NOT_ENABLED');
+        chosenId = fallbackId;
+      }
+      if (state.requests.some(r => r.id === chosenId)) s.fail('ID_EXISTS');
       if (state.requests.some(r => r.phase === 'submitting')) s.fail('SUBMISSION_UNRESOLVED');
       s.prune(state, time);
       if (state.requests.length >= s.LIMIT || state.next >= Number.MAX_SAFE_INTEGER) s.fail('STATE_LIMIT');
-      state.requests.push({ id, sequence: state.next++, kind, checkout, label, baseMode, expectedBase, force,
+      state.requests.push({ id: chosenId, sequence: state.next++, kind, checkout, label, baseMode, expectedBase, force,
         designReviewed, toolset, sourcePin, candidatePin, phase: 'submitting', consumed: false,
         createdAt: time.wall, createdMono: time.monotonic, deadlineAt: time.wall + maxWaitMs,
         deadlineMono: time.monotonic + maxWaitMs, runtimeMs, boot: time.boot, claimedAt: null,
@@ -157,7 +209,8 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
       const pendingCount = state.requests.filter(r => !s.TERMINAL.has(r.phase)).length;
       if (Buffer.byteLength(JSON.stringify(state)) + pendingCount * s.PER_PENDING_HEADROOM_BYTES +
           s.BASE_RESERVE_HEADROOM_BYTES > s.STATE_MAX_BYTES) s.fail('STATE_LIMIT');
-      return { write: true, value: s.projection(state, id) };
+      const enableCutover = !cutoverActive && freshEmptyStore && !s.LEGACY_ID.test(chosenId);
+      return { write: true, enableCutover, value: s.projection(state, chosenId) };
     }, { allowInitialize: true });
   }
   function change(id, action) {
@@ -254,7 +307,8 @@ function createQueueStore({ cwd, clock = s.now, commonDir, inspectAdmission } = 
       r.reason = reason; r.result = result; state.blocked = null;
     });
   }
-  return Object.freeze({ directory, commonDir: common, status, getRequest, reserve, confirm, cancel, noteDequeue,
-    requestStop, beginExecution, updateExecution, finishExecution, markBlockedOnCrash, applyReconcile });
+  return Object.freeze({ directory, commonDir: common, status, getRequest, readableIdsEnabled, enableReadableIds,
+    reserve, confirm, cancel, noteDequeue, requestStop, beginExecution, updateExecution, finishExecution,
+    markBlockedOnCrash, applyReconcile });
 }
 module.exports = { createQueueStore };

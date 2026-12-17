@@ -15,7 +15,7 @@ const { createReadonlyRemote } = require('../../delivery/readonly-remote');
 const { trustedDirectory } = require('../../delivery/admin-store-private');
 const { readChecked, safeArgument } = require('../ae02/profile');
 const { createAdmissionStore } = require('../ae02/store');
-const { SHA40, KINDS, BASE_MODES, CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS } = require('./state');
+const { SHA40, KINDS, BASE_MODES, TERMINAL, CANDIDATE_PIN_KEYS, SOURCE_PIN_KEYS } = require('./state');
 
 const COORDINATOR_ROOTS = Object.freeze(['scripts/local-ci/full-gate.js', 'scripts/local-ci/snapshot-runner.js',
   'scripts/local-ci/toolset-prepare.js', 'scripts/local-ci/gate-status.js']);
@@ -126,6 +126,13 @@ function checkCheckout({ checkout, commonDir, resolveCommonDir }) {
 
 function readLocalBase(cwd) {
   return git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}'], { noLazyFetch: true }).trim();
+}
+
+function readLocalBranch(cwd) {
+  try {
+    const name = git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { noLazyFetch: true }).trim();
+    return name && name !== 'HEAD' ? name : null;
+  } catch (_) { return null; }
 }
 
 function readSourcePin(cwd, comparisonBase) {
@@ -241,6 +248,7 @@ async function inspectCandidateForSubmit({ checkout, kind = 'validate', baseMode
     if (remote.sha !== localBase) throw Object.assign(new Error('GAIA_QUEUE_LIVE_BASE_STALE'),
       { code: 'GAIA_QUEUE_LIVE_BASE_STALE', observedRemoteMaster: remote.sha, expectedBase: localBase });
   }
+  const branch = (deps.readLocalBranch || readLocalBranch)(canonical);
   const toolRoot = kind === 'prepare-and-validate' ? (deps.defaultToolRoot || defaultToolRoot)(canonical) : null;
   const ready = Boolean(toolRoot && fs.existsSync(path.join(toolRoot, 'ready.json')));
   let verifiedReady = null;
@@ -258,11 +266,11 @@ async function inspectCandidateForSubmit({ checkout, kind = 'validate', baseMode
       }
     }
     const project = keys => Object.fromEntries(keys.map(key => [key, cand[key]]));
-    return { checkout: canonical, expectedBase: localBase, sourcePin: project(SOURCE_PIN_KEYS),
+    return { checkout: canonical, branch, expectedBase: localBase, sourcePin: project(SOURCE_PIN_KEYS),
       candidatePin: project(CANDIDATE_PIN_KEYS), toolset: verifiedReady ? verifiedReady.spec : null };
   }
   const sourcePin = (deps.readSourcePin || readSourcePin)(canonical, localBase);
-  return { checkout: canonical, expectedBase: localBase, sourcePin, candidatePin: null,
+  return { checkout: canonical, branch, expectedBase: localBase, sourcePin, candidatePin: null,
     toolset: toolsetForSubmit(canonical, kind, toolset, deps) };
 }
 
@@ -575,5 +583,91 @@ function reconcileQueue({ store, requestId = null, apply = false, quarantineLeas
   }, beforeCommit });
   return { ok: true, dryRun: false, targetId, reconciled: true, quarantinedTo, status };
 }
-module.exports = { COORDINATOR_FILES, discoverCoordinatorClosure, checkCoordinatorParity, checkCheckout, readLocalBase, readSourcePin,
-  readRemoteMaster, currentWorkerIdentity, inspectCandidateForSubmit, inspectWorktreeLock, scanWorktreeProcesses, reconcileQueue };
+const QUEUE_PATH_RE = /(?:^|\/)scripts\/local-ci\/queue(?:\/|$)/;
+const QUEUE_REL_RE = /(?:^|\/)local-ci\/queue(?:\/|$)/;
+function matchesQueueArg(arg, cwd) {
+  if (!arg) return false;
+  if (QUEUE_PATH_RE.test(arg) || QUEUE_REL_RE.test(arg)) return true;
+  if (!cwd || !path.isAbsolute(cwd)) return false;
+  const candidates = arg.includes('=') ? [arg, arg.slice(arg.indexOf('=') + 1)] : [arg];
+  return candidates.some(candidate => candidate && QUEUE_PATH_RE.test(path.resolve(cwd, candidate)));
+}
+
+function scanQueueClientProcesses(deps = {}) {
+  const procRoot = deps.procRoot || '/proc', uid = deps.uid ?? process.getuid();
+  const idFn = deps.identity || identity, ignored = ancestorPids(deps.currentPid ?? process.pid, idFn);
+  const matchedPids = [];
+  let entries;
+  try { entries = fs.readdirSync(procRoot); } catch (_) { return { status: 'unknown', matchedPids }; }
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    const pid = Number(entry);
+    if (pid < 2 || ignored.has(pid)) continue;
+    let stat, info;
+    try { stat = fs.lstatSync(path.join(procRoot, entry)); }
+    catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
+    if (stat.uid !== uid) continue;
+    try { info = idFn(pid); }
+    catch (error) { if (isProcGone(error)) continue; return { status: 'unknown', matchedPids }; }
+    if (['Z', 'X'].includes(info.state)) continue;
+    const cmdRead = readProcField(() => fs.readFileSync(path.join(procRoot, entry, 'cmdline'), 'utf8'), pid, idFn);
+    if (!cmdRead.ok) return { status: 'unknown', matchedPids };
+    if (cmdRead.exited) continue;
+    const commRead = readProcField(() => fs.readFileSync(path.join(procRoot, entry, 'comm'), 'utf8').trim(), pid, idFn);
+    if (!commRead.ok) return { status: 'unknown', matchedPids };
+    if (commRead.exited) continue;
+    const cmdline = cmdRead.value, comm = commRead.value;
+    const argv = cmdline.split('\0').filter(Boolean);
+    if (argv.some(arg => matchesQueueArg(arg, null))) {
+      matchedPids.push(pid); continue;
+    }
+    if (comm === 'node' || cmdline.includes('node') || cmdline.includes('queue')) {
+      const cwdRead = readProcField(() => fs.readlinkSync(path.join(procRoot, entry, 'cwd')), pid, idFn);
+      if (!cwdRead.ok) return { status: 'unknown', matchedPids };
+      if (!cwdRead.exited && (QUEUE_PATH_RE.test(cwdRead.value) ||
+          argv.slice(1).some(arg => matchesQueueArg(arg, cwdRead.value)))) {
+        matchedPids.push(pid);
+      }
+    }
+  }
+  return { status: matchedPids.length ? 'active' : 'clear', matchedPids };
+}
+
+function enableReadableIds({ store, profile, apply = false, supportsReadableId,
+  scanQueueClients = scanQueueClientProcesses }, deps = {}) {
+  const alreadyEnabled = Boolean(store.readableIdsEnabled?.());
+  const serviceCheckoutReady = typeof supportsReadableId === 'function' ? Boolean(supportsReadableId(profile.serviceCheckout)) : false;
+  const view = store.status();
+  const requests = view.requests || [];
+  const pendingRuns = requests.filter(r => !TERMINAL.has(r.phase)).length;
+  const pendingDequeues = requests.filter(r => r.dequeue === 'pending').length;
+  const blocked = Boolean(view.blocked);
+  const idle = pendingRuns === 0 && pendingDequeues === 0 && !blocked;
+  const scan = () => { try { return scanQueueClients(deps); } catch (_) { return { status: 'unknown', matchedPids: [] }; } };
+  const readers = scan();
+  const readersClear = readers.status === 'clear';
+  const canEnable = !alreadyEnabled && serviceCheckoutReady && idle && readersClear;
+  if (!apply) {
+    return { ok: true, dryRun: true, alreadyEnabled, enabled: alreadyEnabled, canEnable,
+      serviceCheckoutReady, readersClear, readerScanStatus: readers.status, pendingRuns, pendingDequeues, blocked };
+  }
+  if (alreadyEnabled) {
+    return { ok: true, dryRun: false, alreadyEnabled: true, enabled: true, canEnable: false,
+      serviceCheckoutReady, readersClear, readerScanStatus: readers.status, pendingRuns, pendingDequeues, blocked };
+  }
+  if (!serviceCheckoutReady) throw new Error('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+  if (!idle || !readersClear) throw new Error('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
+  const committed = store.enableReadableIds({
+    beforeCommit: () => {
+      if (!supportsReadableId(profile.serviceCheckout)) throw new Error('GAIA_QUEUE_SERVICE_CHECKOUT_OUTDATED');
+      if (scan().status !== 'clear') throw new Error('GAIA_QUEUE_READABLE_IDS_CUTOVER_REFUSED');
+    }
+  });
+  return { ok: true, dryRun: false, alreadyEnabled: committed.alreadyEnabled, enabled: committed.enabled,
+    canEnable: false, serviceCheckoutReady: true, readersClear: true, readerScanStatus: 'clear',
+    pendingRuns: 0, pendingDequeues: 0, blocked: false };
+}
+
+module.exports = { COORDINATOR_FILES, discoverCoordinatorClosure, checkCoordinatorParity, checkCheckout, readLocalBase, readLocalBranch, readSourcePin,
+  readRemoteMaster, currentWorkerIdentity, inspectCandidateForSubmit, inspectWorktreeLock, scanWorktreeProcesses,
+  scanQueueClientProcesses, enableReadableIds, reconcileQueue };
