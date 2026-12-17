@@ -11,6 +11,8 @@ import re
 import stat
 import time
 
+from . import camera_contract
+
 DEFAULT_MIN_FREE_BYTES = 32 * 2**30
 DEFAULT_MIN_FREE_INODES = 25000
 LOCK_FILENAME = ".c13-backup.lock"
@@ -38,7 +40,6 @@ def _strict_json(data):
     return json.loads(data, object_pairs_hook=pairs, parse_constant=reject)
 
 
-_SAFE_REL_PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 MAX_PRUNE_JOURNAL_BYTES = 32 * 1024 * 1024
 MAX_PRUNE_JOURNAL_PATHS = 500000
 
@@ -50,10 +51,21 @@ def _valid_journal_rel_path(value):
         return True
     if not value.startswith("frames/"):
         return False
-    parts = value.split("/")
-    return 2 <= len(parts) <= 6 and all(
-        part not in ("", ".", "..") and _SAFE_REL_PART_RE.fullmatch(part) for part in parts[1:]
-    )
+    rel = value[len("frames/"):]
+    parts = rel.split("/")
+    if not (1 <= len(parts) <= 4) or any(part in ("", ".", "..") or camera_contract._unsafe(part) for part in parts):
+        return False
+    if len(parts) == 1:
+        return camera_contract._digits(parts[0], 4)
+    if len(parts) == 2:
+        return camera_contract._digits(parts[0], 4) and camera_contract._digits(parts[1], 2)
+    if len(parts) == 3:
+        return camera_contract.is_valid_date_parts(parts[0], parts[1], parts[2])
+    try:
+        camera_contract.validate_relative_frame_path(rel)
+        return True
+    except camera_contract.ContractError:
+        return False
 
 
 def read_prune_journal(dest_fd):

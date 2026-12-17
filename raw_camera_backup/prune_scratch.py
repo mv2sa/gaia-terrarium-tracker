@@ -93,20 +93,10 @@ def open_private_dir_path(path_str):
 
 def _open_scratch_lock_fd(dir_fd, dir_dev, dir_mount_id, *, create_lock):
     lock_fd = None
-    created_by_prune = False
     try:
         if create_lock:
             try:
-                lock_fd = os.open(RESTORE_LOCK_FILENAME, _LOCK_CREATE_FLAGS | os.O_EXCL, 0o600, dir_fd=dir_fd)
-                created_by_prune = True
-            except FileExistsError:
-                try:
-                    lock_fd = os.open(RESTORE_LOCK_FILENAME, _LOCK_CREATE_FLAGS, 0o600, dir_fd=dir_fd)
-                except OSError as exc:
-                    if exc.errno in (errno.EACCES, errno.EROFS):
-                        lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
-                    else:
-                        raise
+                lock_fd = os.open(RESTORE_LOCK_FILENAME, _LOCK_CREATE_FLAGS, 0o600, dir_fd=dir_fd)
             except OSError as exc:
                 if exc.errno in (errno.EACCES, errno.EROFS):
                     lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
@@ -116,7 +106,7 @@ def _open_scratch_lock_fd(dir_fd, dir_dev, dir_mount_id, *, create_lock):
             try:
                 lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
             except FileNotFoundError:
-                return None, None, False
+                return None, None
         st = os.fstat(lock_fd)
         lst = os.stat(RESTORE_LOCK_FILENAME, dir_fd=dir_fd, follow_symlinks=False)
         if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
@@ -125,7 +115,7 @@ def _open_scratch_lock_fd(dir_fd, dir_dev, dir_mount_id, *, create_lock):
                 or receiver.object_key(st) != receiver.object_key(lst)
                 or admission.fd_mount_id(lock_fd) != dir_mount_id):
             raise PruneError("ACTIVE_RESTORE_LOCK")
-        return lock_fd, st, created_by_prune
+        return lock_fd, st
     except PruneError:
         if lock_fd is not None:
             os.close(lock_fd)
@@ -169,11 +159,10 @@ def verify_one_scratch(scratch_path, *, hold_locks=False, expected_lock_key=None
     except OSError as exc:
         raise PruneError("ACTIVE_RESTORE_LOCK") from exc
     lock_fd = None
-    created_by_prune = False
     try:
         dir_stat = os.fstat(dir_fd)
         dir_mount_id = admission.fd_mount_id(dir_fd)
-        lock_fd, lock_stat, created_by_prune = _open_scratch_lock_fd(
+        lock_fd, lock_stat = _open_scratch_lock_fd(
             dir_fd, dir_stat.st_dev, dir_mount_id, create_lock=hold_locks)
         if expected_lock_key is not None:
             if lock_stat is None or receiver.object_key(lock_stat) != expected_lock_key:
@@ -202,7 +191,7 @@ def verify_one_scratch(scratch_path, *, hold_locks=False, expected_lock_key=None
             if hold_locks:
                 held_fd = lock_fd
                 lock_fd = None
-                return held_fd, receiver.object_key(lock_stat), created_by_prune
+                return held_fd, receiver.object_key(lock_stat)
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
         else:
             try:
@@ -211,24 +200,19 @@ def verify_one_scratch(scratch_path, *, hold_locks=False, expected_lock_key=None
                 pass
             else:
                 raise PruneError("ACTIVE_RESTORE_LOCK")
-        return None, None, False
+        return None, None
     except PruneError:
         raise
     except (OSError, admission.AdmissionError) as exc:
         raise PruneError("ACTIVE_RESTORE_LOCK") from exc
     finally:
         if lock_fd is not None:
-            if created_by_prune:
-                try:
-                    os.unlink(RESTORE_LOCK_FILENAME, dir_fd=dir_fd)
-                except OSError:
-                    pass
             os.close(lock_fd)
         os.close(dir_fd)
 
 
 class HoldCameraScratchLocks:
-    """Verify configured C14 scratch roots and hold shared .c14-restore.lock flocks."""
+    """Verify configured C14 scratch roots and hold shared .c14-restore.lock flocks on a stable inode."""
 
     def __init__(self, scratch_dirs, *, hold_locks=False):
         self.scratch_dirs = list(scratch_dirs or ())
@@ -238,11 +222,11 @@ class HoldCameraScratchLocks:
     def __enter__(self):
         try:
             for scratch_path in self.scratch_dirs:
-                fd, key, created_by_prune = verify_one_scratch(scratch_path, hold_locks=self.hold_locks)
+                fd, key = verify_one_scratch(scratch_path, hold_locks=self.hold_locks)
                 if self.hold_locks and fd is None:
                     raise PruneError("ACTIVE_RESTORE_LOCK")
                 if fd is not None:
-                    self._held.append((scratch_path, fd, key, created_by_prune))
+                    self._held.append((scratch_path, fd, key))
             return self
         except BaseException:
             self.close()
@@ -250,7 +234,7 @@ class HoldCameraScratchLocks:
 
     def reverify(self):
         if self.hold_locks:
-            for scratch_path, held_fd, held_key, _ in self._held:
+            for scratch_path, held_fd, held_key in self._held:
                 try:
                     if receiver.object_key(os.fstat(held_fd)) != held_key:
                         raise PruneError("ACTIVE_RESTORE_LOCK")
@@ -262,26 +246,9 @@ class HoldCameraScratchLocks:
                 verify_one_scratch(scratch_path, hold_locks=False)
 
     def close(self):
+        # Never unlink .c14-restore.lock so C14 restore and C15 prune always synchronize on one stable inode.
         while self._held:
-            scratch_path, fd, held_key, created_by_prune = self._held.pop()
-            if created_by_prune:
-                dfd = None
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    dfd = open_private_dir_path(scratch_path)
-                    entries = set(os.listdir(dfd))
-                    st = os.fstat(fd)
-                    lst = os.stat(RESTORE_LOCK_FILENAME, dir_fd=dfd, follow_symlinks=False)
-                    if (entries == {RESTORE_LOCK_FILENAME} and st.st_size == 0
-                            and receiver.object_key(st) == held_key
-                            and receiver.object_key(lst) == held_key):
-                        os.unlink(RESTORE_LOCK_FILENAME, dir_fd=dfd)
-                        os.fsync(dfd)
-                except (OSError, PruneError):
-                    pass
-                finally:
-                    if dfd is not None:
-                        os.close(dfd)
+            _, fd, _ = self._held.pop()
             try:
                 fcntl.flock(fd, fcntl.LOCK_UN)
             except OSError:

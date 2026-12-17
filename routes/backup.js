@@ -43,6 +43,7 @@ const {
   restoreLockPath
 } = require('../lib/restore-jobs');
 const { registerBackupOperation, applyRegistryPlan, registryEntryMatches } = require('../lib/restore-job-routes');
+const { acquireRestoreStagingSharedFence } = require('../lib/backup-retention-fences');
 const { classifyRestoreManifest } = require('../lib/restore-protected-preview');
 const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
 
@@ -610,7 +611,11 @@ function createBackupRouter(deps) {
     }
     // The legacy endpoint's archive exists only in this request's memory, so it cannot be
     // resumed after a process crash. It still participates in the router-wide in-process guard
-    // so it never races a durable BW-02 job apply or another legacy apply.
+    // and the shared kernel restoreStagingDir flock so it never races a durable BW-02 job apply,
+    // another legacy apply, or confirmed BW-C15-b retention apply.
+    let stagingFence;
+    try { stagingFence = acquireRestoreStagingSharedFence({ restoreStagingDir, fs, spawnSync: deps.spawnSync }); }
+    catch (_) { return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' }); }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
     try {
@@ -769,6 +774,7 @@ function createBackupRouter(deps) {
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     } finally {
       restoreLockState.activeJobId = null;
+      stagingFence.close();
     }
     } catch (err) {
       if (err instanceof RestorePreviewError || err.name === 'ProtectedRestorePreviewError' || err.name === 'ArchiveValidationError') {

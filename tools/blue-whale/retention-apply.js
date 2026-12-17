@@ -37,11 +37,14 @@ const ALLOWED_CLI_ERROR_CODES = new Set([
 const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?)$/;
 
 const SENSITIVE_LEAK_PATTERNS = [
-  /\b(?:(?:10|127)(?:\.\d{1,3}){3}|(?:172\.(?:1[6-9]|2\d|3[0-1])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2})\b/,
+  /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/,
+  /(?:^|[^0-9A-Za-z:])(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}(?:%[A-Za-z0-9._-]+)?(?=$|[^0-9A-Za-z:])/i,
+  /(?:^|[^0-9A-Za-z:])(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4}::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?(?:%[A-Za-z0-9._-]+)?(?=$|[^0-9A-Za-z:])/i,
+  /(?:^|[^0-9A-Za-z:])::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})(?:%[A-Za-z0-9._-]+)?(?=$|[^0-9A-Za-z:])/i,
   /\b[a-z0-9-]+\.local\b/i,
   /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/i,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
-  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]+|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{12,}|(?:password|passwd|passphrase|secret|token|api_?key)\s*[:=]\s*\S+)/i
+  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]+|Basic\s+[A-Za-z0-9+/=]{8,}|Digest\s+(?:username|realm|nonce|uri|response)\s*=|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{12,}|(?:password|passwd|passphrase|secret|token|api_?key)\s*[:=]\s*\S+)/i
 ];
 
 function cliError(code) {

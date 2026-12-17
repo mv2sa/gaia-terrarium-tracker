@@ -307,7 +307,22 @@ describe('tools/blue-whale/retention-apply.js', () => {
     expect(JSON.parse(dryLeaky.stdout).scopes[0].unverified_entries[0].leaf).toBe('<REDACTED_LEAF>');
     fs.unlinkSync(path.join(archives, leakyLeaf));
     expect(() => assertNoSensitiveLeak('{"x":"10.0.0.5"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"169.254.1.2"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"8.8.8.8"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"fe80::1%eth0"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"2001:db8::1"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"::1"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"2001:0db8:85a3:0000:0000:8a2e:0370:7334"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak('{"x":"Digest username=\\"admin\\""}', [])).toThrow();
     expect(() => assertNoSensitiveLeak(`{"x":"${archives}"}`, [archives])).toThrow();
+    // Ordinary timestamps, UUIDs, 64-hex digests, and scope IDs MUST NOT trigger false positives!
+    expect(() => assertNoSensitiveLeak(JSON.stringify({
+      ts: '2026-01-15T00:00:00.000Z',
+      id: ID1,
+      digest: '5048e8fc51cc04ae1f0e36480140cc9a9c976273569d9a7dfef2a5882aad61a8',
+      scope_id: 'dest:archive-1',
+      cam: 'camera:default'
+    }), [])).not.toThrow();
 
     // 3. SIGINT before first mutation and SIGTERM between archive candidates cleanly abort and remove signal listeners!
     const baseReal = [

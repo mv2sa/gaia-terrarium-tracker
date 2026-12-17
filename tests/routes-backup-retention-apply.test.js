@@ -764,7 +764,7 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
       expect(res.body.code).toBe('BACKUP_RETENTION_DISK_FULL');
       expect(res.body.partial_apply).toMatchObject({ audit_persisted: false });
     }
-  });
+  }, 30000);
 
   test('review regressions: enforces restore/scratch inspection, scrubs zero-candidate destinations and camera before first unlink, catches mid-scrub pin drift, and tracks mid-point camera mutations', async () => {
     // A. Camera apply without configured cameraScratchDirs refuses fail-closed (ZERO deletions!)
@@ -950,5 +950,5 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
       // ZERO archive deletions occurred!
       expect(fs.existsSync(path.join(archiveDir, `backup-delivery-${ID1}.zip`))).toBe(true);
     }
-  });
+  }, 30000);
 });

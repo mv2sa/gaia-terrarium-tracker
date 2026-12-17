@@ -560,6 +560,68 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
         self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
 
+        # 7. Unicode + spaces in camera frame filenames work cleanly through journaled prune & crash recovery (#8),
+        #    and .c14-restore.lock retains a stable inode across operations (#9)!
+        unicode_frame = "2025/01/01/cam café 1_20250101000006.jpg"
+        self.write_frame(unicode_frame, b"U" * 120)
+        p6 = self.backup()
+        self.write_frame("2025/01/01/cam café 1_20250101000007.jpg", b"V" * 120)
+        p7 = self.backup()
+        stable_scratch = self.root / "stable-lock-scratch"
+        stable_scratch.mkdir(mode=0o700)
+        with prune.HoldCameraScratchLocks([str(stable_scratch)], hold_locks=True):
+            ino_first = os.stat(stable_scratch / ".c14-restore.lock").st_ino
+        self.assertTrue((stable_scratch / ".c14-restore.lock").exists())
+        with prune.HoldCameraScratchLocks([str(stable_scratch)], hold_locks=True):
+            ino_second = os.stat(stable_scratch / ".c14-restore.lock").st_ino
+        self.assertEqual(ino_first, ino_second)
+
+        plan_uni, _ = self.call("prune", "--dest", str(self.dest), "--point", p6)
+        hits_uni = [0]
+
+        def crash_uni_unlink(path_name, *args, **kwargs):
+            hits_uni[0] += 1
+            if hits_uni[0] == 2:
+                raise OSError(errno.ENOSPC, "crash unicode")
+            return orig_unlink(path_name, *args, **kwargs)
+
+        with patch.object(prune.os, "unlink", side_effect=crash_uni_unlink):
+            self.call("prune", "--dest", str(self.dest), "--point", p6,
+                      "--apply", "--confirm-plan", plan_uni["plan_sha256"],
+                      "--camera-scratch-dir", str(stable_scratch), success=False)
+        status_uni, _ = self.call("status", "--dest", str(self.dest))
+        self.assertEqual(status_uni["corrupt_points"], [])
+        self.assertEqual(status_uni["retiring_points"], [p6])
+        rec_uni, _ = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                               "--camera-scratch-dir", str(stable_scratch))
+        self.assertEqual([r["run_id"] for r in rec_uni["recovered_points"]], [p6])
+
+        # 8. Deferred cancellation during rename/unlink (#13) and interruption during point_deleted emit (#14)
+        #    never lose mutation state or double-count reclaimed_bytes!
+        plan_p4, _ = self.call("prune", "--dest", str(self.dest), "--point", p4)
+        orig_emit = prune._emit_event
+
+        def fail_on_point_deleted(stream, payload):
+            if payload.get("event") == "point_deleted":
+                raise prune.PruneError("CANCELLED")
+            return orig_emit(stream, payload)
+
+        ev_buf2 = io.StringIO()
+        cmd_buf2 = io.StringIO(json.dumps({"command": "retire", "run_id": p4}) + "\n")
+        with patch.object(prune, "_emit_event", side_effect=fail_on_point_deleted):
+            with self.assertRaises(prune.PruneError) as cm2:
+                prune.prune_points(
+                    str(self.dest), explicit_points=[p4], apply_changes=True, authorize_each_point=True,
+                    confirm_plan=plan_p4["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
+                    event_stream=ev_buf2, command_stream=cmd_buf2,
+                )
+        self.assertEqual(cm2.exception.code, "CANCELLED")
+        part2 = cm2.exception.partial_result
+        self.assertEqual([d["run_id"] for d in part2["deleted_points"]], [p4])
+        self.assertEqual(part2["failed_points"], [])
+        self.assertEqual(part2["reclaimed_bytes"], part2["deleted_points"][0]["reclaimed_bytes"])
+        self.assertTrue((self.dest / f"point-{p7}").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

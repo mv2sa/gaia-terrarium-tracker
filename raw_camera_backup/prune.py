@@ -1,5 +1,6 @@
 """Explicit, dry-run-default, crash-safe pruning for verified raw camera backup points."""
 
+import contextlib
 import datetime
 import hashlib
 import os
@@ -34,6 +35,30 @@ MAX_POINTS = 500
 MAX_KEEP_LAST = 10000
 MAX_KEEP_DAYS = 36500
 MAX_AUTH_LINE_BYTES = 4096
+
+_cancel_state = {"requested": False, "defer_depth": 0}
+
+
+def reset_cancel_state():
+    _cancel_state["requested"] = False
+    _cancel_state["defer_depth"] = 0
+
+
+def request_cancel():
+    _cancel_state["requested"] = True
+    if _cancel_state["defer_depth"] == 0:
+        raise PruneError("CANCELLED")
+
+
+@contextlib.contextmanager
+def _defer_cancel():
+    _cancel_state["defer_depth"] += 1
+    try:
+        yield
+    finally:
+        _cancel_state["defer_depth"] -= 1
+        if _cancel_state["defer_depth"] == 0 and _cancel_state["requested"]:
+            raise PruneError("CANCELLED")
 
 
 def parse_canonical_iso_ms(value):
@@ -452,13 +477,27 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                 or admission.fd_mount_id(fd) != mount_id):
             raise PruneError("UNSAFE_ENTRY")
         before_nlink, size = st.st_nlink, st.st_size
-        os.unlink(leaf, dir_fd=dir_fd)
-        freed = size if before_nlink == 1 else 0
-        shared = 1 if before_nlink > 1 else 0
-        if progress is not None:
-            progress["reclaimed_bytes"] += freed
-            progress["preserved_shared_links"] += shared
-            progress["files_unlinked"] += 1
+        accounted = False
+        try:
+            with _defer_cancel():
+                os.unlink(leaf, dir_fd=dir_fd)
+                freed = size if before_nlink == 1 else 0
+                shared = 1 if before_nlink > 1 else 0
+                if progress is not None:
+                    progress["reclaimed_bytes"] += freed
+                    progress["preserved_shared_links"] += shared
+                    progress["files_unlinked"] += 1
+                accounted = True
+        except Exception:
+            if not accounted and progress is not None:
+                try:
+                    if os.fstat(fd).st_nlink < before_nlink:
+                        progress["reclaimed_bytes"] += (size if before_nlink == 1 else 0)
+                        progress["preserved_shared_links"] += (1 if before_nlink > 1 else 0)
+                        progress["files_unlinked"] += 1
+                except OSError:
+                    pass
+            raise
         if os.fstat(fd).st_nlink != before_nlink - 1:
             raise PruneError("UNSAFE_ENTRY")
         return freed, shared
@@ -561,20 +600,24 @@ def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratc
         "allowed_paths": sorted(candidate_identity["allowed_paths"]),
     })
     try:
-        receiver.rename_exclusive(guard.dest_root, point_name, retiring_point,
-                                  expected_parent_key=guard.dest_key,
-                                  expected_obj_key=candidate_identity["point_obj_key"])
-        progress["retired"] = True
-        receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
-                                  expected_parent_key=guard.dest_key,
-                                  expected_obj_key=candidate_identity["receipt_obj_key"])
-    except (receiver.ReceiverError, OSError) as exc:
+        with _defer_cancel():
+            receiver.rename_exclusive(guard.dest_root, point_name, retiring_point,
+                                      expected_parent_key=guard.dest_key,
+                                      expected_obj_key=candidate_identity["point_obj_key"])
+            progress["retired"] = True
+        with _defer_cancel():
+            receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
+                                      expected_parent_key=guard.dest_key,
+                                      expected_obj_key=candidate_identity["receipt_obj_key"])
+    except Exception as exc:
         try:
             cur_names = set(os.listdir(dest_fd))
             if retiring_point in cur_names or retiring_receipt in cur_names:
                 progress["retired"] = True
         except OSError:
             pass
+        if isinstance(exc, PruneError):
+            raise
         if isinstance(exc, receiver.ReceiverError):
             raise PruneError(exc.code) from exc
         raise PruneError(map_os_error(exc)) from exc
@@ -815,13 +858,15 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
 
                 progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0,
                             "files_unlinked": 0, "retired": False}
+                point_completed = False
                 try:
                     outcome = _retire_and_delete_point(
                         guard, point, candidate_identities[point["run_id"]],
                         file_pins, scratch_locks, progress)
                     deleted.append(outcome)
-                    total_reclaimed += outcome["reclaimed_bytes"]
-                    total_shared += outcome["preserved_shared_links"]
+                    point_completed = True
+                    total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
+                    total_shared = sum(d["preserved_shared_links"] for d in deleted)
                     if authorize_each_point:
                         _emit_event(ev_out, {
                             "event": "point_deleted",
@@ -833,17 +878,21 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     code = getattr(exc, "code", None)
                     if not isinstance(code, str):
                         code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
-                    total_reclaimed += progress["reclaimed_bytes"]
-                    total_shared += progress["preserved_shared_links"]
+                    total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
+                    total_shared = sum(d["preserved_shared_links"] for d in deleted)
+                    if not point_completed:
+                        total_reclaimed += progress["reclaimed_bytes"]
+                        total_shared += progress["preserved_shared_links"]
+                        failed.append({"run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
+                                       "error_code": code, "retired": progress["retired"],
+                                       "files_unlinked": progress["files_unlinked"]})
                     mutated = bool(deleted or progress["retired"] or progress["files_unlinked"] > 0)
-                    failed.append({"run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
-                                   "error_code": code, "retired": progress["retired"],
-                                   "files_unlinked": progress["files_unlinked"]})
                     partial = _build_partial(
                         code, plan_sha256, surviving_verified, deleted, failed,
                         protected, oldest_first[idx + 1:], total_reclaimed, total_shared, mutated)
                     if authorize_each_point:
-                        _emit_event(ev_out, {"event": "final", "result": partial})
+                        with contextlib.suppress(Exception):
+                            _emit_event(ev_out, {"event": "final", "result": partial})
                     raise PruneError(code, partial_result=partial) from exc
 
             final = {

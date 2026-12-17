@@ -510,6 +510,126 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
       archiveFdPath: badComp, receiptSource: { encryption: 'plain' }
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
 
+    // Non-object selective baselines (null, false, array, number), invalid registry (empty/default mismatch),
+    // invalid resident-care preferences/orphan ledger, and DLA foreign-key violation MUST fail closed 409!
+    for (const badBaseline of ['null', 'false', '[]', '42']) {
+      const f = writeTmpZip(`bad-base-${badBaseline}.zip`, buildValidSelectiveArchiveSync('b', {
+        baselineBuf: Buffer.from(badBaseline, 'utf8')
+      }));
+      await expect(verifySurvivingArchiveRestoreEquivalentAsync({ archiveFdPath: f, receiptSource: {} }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+    }
+    const mismatchedRegistry = writeTmpZip('bad-reg-default.zip', buildValidSelectiveArchiveSync('r', {
+      registryBuf: Buffer.from(JSON.stringify({
+        default_terrarium: 'other',
+        terrariums: [{ id: 'primary', name: 'Primary', role: 'animal', has_camera: true, has_sensors: true }]
+      }), 'utf8')
+    }));
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({ archiveFdPath: mismatchedRegistry, receiptSource: {} }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+
+    // Invalid resident care preferences (weight + length) & invalid weight/length ledgers rejected without touching live host files!
+    const carePayload = Buffer.from('{"date":"2026-01-01","resident_sighted":true}\n', 'utf8');
+    const baseFiles = JSON.parse(
+      buildValidSelectiveArchiveSync('care-base', { payload: carePayload }).toString('utf8').match(/\{"format":.*?"sensor_authority":null\}/)[0]
+    ).files;
+    const withCareFile = (tag, relPath, buf, baselineBuf = null) => {
+      const base = baselineBuf || Buffer.from(JSON.stringify({
+        schema_version: 1, terrarium_id: 'primary', bioactive: true,
+        residents: [{ id: 'res-1', name: 'Rex' }]
+      }), 'utf8');
+      const updatedFiles = baseFiles.map(f => f.path === 'notes/primary/enclosure_baseline.json'
+        ? { ...f, size: base.length, sha256: hash(base) } : f);
+      return buildValidSelectiveArchiveSync(tag, {
+        payload: carePayload,
+        baselineBuf: base,
+        manifestOverrides: {
+          files: [
+            ...updatedFiles,
+            { path: relPath, category: 'core', terrarium_id: 'primary', size: buf.length, sha256: hash(buf), transform: 'verbatim' }
+          ]
+        },
+        extraEntries: [{ name: relPath, content: buf }]
+      });
+    };
+    const badCareCases = [
+      ['bad-w-pref.zip', 'notes/primary/care/resident-weight-preferences.json', Buffer.from('{"unit":"invalid"}')],
+      ['bad-l-pref.zip', 'notes/primary/care/resident-length-preferences.json', Buffer.from('{"unit":"invalid"}')],
+      ['bad-w-ledger.zip', 'notes/primary/care/resident-weights.jsonl', Buffer.from('{"type":"resident_weight","version":1}\n')],
+      ['bad-l-ledger.zip', 'notes/primary/care/resident-lengths.jsonl', Buffer.from('{"type":"resident_length","version":999}\n')]
+    ];
+    for (const [fname, relPath, buf] of badCareCases) {
+      const f = writeTmpZip(fname, withCareFile(fname, relPath, buf));
+      await expect(verifySurvivingArchiveRestoreEquivalentAsync({ archiveFdPath: f, receiptSource: {} }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+    }
+
+    // Full DLA table foreign-key / closure check catches a hashed provisioning ack referencing a nonexistent generation!
+    const ackTableSrc = 'sensor_provisioning_acknowledgments';
+    const { chunkPath } = require('../lib/sensor-authority-dla/archive-contract');
+    const { hashRow } = require('../lib/sensor-authority-dla/evidence');
+    const { encodeRow } = require('../lib/sensor-authority-dla/codec');
+    const ackCols = DESCRIPTORS[ackTableSrc].projectedColumns;
+    const rawAckRow = Object.fromEntries(ackCols.map(c => [c.name, c.type === 'INTEGER' ? 1 : 'missing-fk']));
+    const syntheticCells = encodeRow(rawAckRow, ackCols);
+    const ackLine = Buffer.from(`${JSON.stringify(syntheticCells)}\n`, 'utf8');
+    const ackRoot = hashTable(ackTableSrc, [hashRow(syntheticCells, ackCols)]);
+    const ackChunkPath = chunkPath(ackTableSrc, 1);
+    const tablesBadFk = TABLES.map(source => source === ackTableSrc
+      ? {
+        source, dla_table: DESCRIPTORS[source].dlaTable, root: ackRoot, rows: 1,
+        chunks: [{ path: ackChunkPath, size: ackLine.length, sha256: dlaSha256(ackLine) }]
+      }
+      : { source, dla_table: DESCRIPTORS[source].dlaTable, root: hashTable(source, []), rows: 0, chunks: [] });
+    const compPayloadFk = {
+      format: 'gaia-sensor-logical-series', version: 2,
+      generated_at: '2026-01-01T00:00:00.000Z', source_schema: 10,
+      series: [], name_events: [], rename_requests: [],
+      purpose_events: [], purpose_requests: [], name_reservations: [], memberships: []
+    };
+    const companionDocFk = canonicalCompanionArchiveV2({
+      ...compPayloadFk, document_sha256: dlaSha256(canonicalBytes(compPayloadFk))
+    });
+    const badSa = {
+      format: 'gaia-sensor-authority-logical', version: 1,
+      context: {
+        source_fingerprint: dlaSha256('fixture'), snapshot_time: '2026-01-01T00:00:00.000Z',
+        export_operation_id: ID1, app_version: '1.0.0', terrariums: ['primary'],
+        physical_counts: Object.fromEntries(TABLES.map(t => [t, t === ackTableSrc ? 1 : 0])), unresolved: 0
+      },
+      tables: tablesBadFk,
+      companion: { path: COMPANION_PATH, sha256: dlaSha256(companionDocFk.bytes) },
+      digest_classes: [...CLASSES],
+      dla_root: hashOverallRoot(tablesBadFk.map(t => ({ tableName: t.source, rowCount: t.rows, tableRoot: t.root })))
+    };
+    const badFkZip = writeTmpZip('bad-dla-fk.zip', buildValidSelectiveArchiveSync('dla-fk', {
+      manifestOverrides: {
+        selection: { terrariums: ['primary'], categories: ['core', 'observations', 'sensor_authority'] },
+        categories: [
+          { id: 'core', status: 'included' }, { id: 'observations', status: 'included' },
+          { id: 'reports', status: 'excluded', reason: 'not-selected' },
+          { id: 'uploads', status: 'excluded', reason: 'not-selected' },
+          { id: 'sensor_cache', status: 'excluded', reason: 'not-selected' },
+          { id: 'sensor_authority', status: 'included' }
+        ],
+        sensor_authority: badSa
+      },
+      extraEntries: [
+        { name: 'sensor-authority/manifest.json', content: Buffer.from(`${JSON.stringify(badSa)}\n`, 'utf8') },
+        { name: COMPANION_PATH, content: companionDocFk.bytes },
+        { name: ackChunkPath, content: ackLine }
+      ]
+    }));
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({ archiveFdPath: badFkZip, receiptSource: {} }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+
+    // AbortSignal cancels verifySurvivingArchiveRestoreEquivalentAsync promptly with 503!
+    const abortedCtrl = new AbortController();
+    abortedCtrl.abort();
+    await expect(verifySurvivingArchiveRestoreEquivalentAsync({
+      archiveFdPath: validDla, receiptSource: {}, signal: abortedCtrl.signal
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+
     // Missing backup-manifest.json, malformed JSON manifest, invalid schema, and entry size / budget limits!
     const noManifest = writeTmpZip('no-manifest.zip', buildStoredZipSync([{ name: 'notes/terrariums.json', content: '{}' }]));
     await expect(verifySurvivingArchiveRestoreEquivalentAsync({ archiveFdPath: noManifest, receiptSource: null }))
@@ -630,6 +750,9 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     });
     await expect(sessBrokenPipe.awaitReadyForPoint(cand.point_id))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' });
+    expect(sessBrokenPipe.isAlive()).toBe(false);
+    expect(() => sessBrokenPipe.assertAlive()).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' }));
+    await expect(sessBrokenPipe.finish()).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' });
     await expect(sessBrokenPipe.authorizeRetire(cand))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' });
 
@@ -687,5 +810,193 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     expect(resProg.status).toBe(507);
     expect(resProg.body.partial_apply.totals.deleted_points).toBe(1);
     expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID2}.zip`))).toBe(true);
-  });
+
+    // 6. Owner revoked DURING failing audit write returns 403 minimal audit_reference (NEVER partial_apply!) (#7)
+    let ownerLiveOnAuditFail = true;
+    const revokingAudit = {
+      recordIntent: rec => realAudit.recordIntent(rec),
+      recordProgress: async () => {
+        ownerLiveOnAuditFail = false;
+        throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      },
+      recordOutcome: async () => { throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 }); }
+    };
+    const archRev = mkDir('rev-audit-arch');
+    const restRev = mkDir('rev-audit-rest');
+    writeArchive(archRev, ID1, 'r1', '2026-01-01T00:00:00.000Z');
+    writeArchive(archRev, ID2, 'r2', '2026-01-10T00:00:00.000Z');
+    const svcRev = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => ownerLiveOnAuditFail, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({
+          enabled: true, state: 'available', revision: 'a'.repeat(64),
+          destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: archRev }]
+        }),
+        openDestination: openDest(archRev)
+      },
+      restoreStagingDir: restRev, auditStore: revokingAudit, repoRoot: REPO_ROOT
+    });
+    const appRev = buildApp(svcRev);
+    const prevRev = await request(appRev).post(PREVIEW_URL).send(bodyProg);
+    const resRev = await request(appRev).post(APPLY_URL).send({ ...bodyProg, confirm_preview_digest: prevRev.body.preview_digest });
+    expect(resRev.status).toBe(403);
+    expect(resRev.body.code).toBe('BACKUP_RETENTION_AUTHORITY_REQUIRED');
+    expect(resRev.body.partial_apply).toBeUndefined();
+    expect(resRev.body.audit_reference).toMatchObject({ status: 'partial_failure', audit_persisted: false });
+    expect(JSON.stringify(resRev.body)).not.toContain(ID1);
+
+    // 7. Cumulative partial camera failure after earlier point_deleted does NOT double-count reclaimed_bytes (#11)
+    //    AND dead camera session / failing finish() is detected before archive unlink & completion (#1)!
+    const archDead = mkDir('dead-cam-arch');
+    const camDead = mkDir('dead-cam-dst');
+    const camDeadSrc = mkDir('dead-cam-src');
+    const restDead = mkDir('dead-cam-rest');
+    const scratchDead = mkDir('dead-cam-scratch');
+    const auditDead = mkDir('dead-cam-audit');
+    writeArchive(archDead, ID1, 'd1', '2026-01-01T00:00:00.000Z');
+    writeArchive(archDead, ID2, 'd2', '2026-01-10T00:00:00.000Z');
+    const [cp1, cp2, cp3] = createRealCameraPoints(camDeadSrc, camDead, 3);
+    let sessionAlive = true;
+    const svcCumul = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({
+          enabled: true, state: 'available', revision: 'a'.repeat(64),
+          destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: archDead }]
+        }),
+        openDestination: openDest(archDead)
+      },
+      getCameraDestRoot: () => camDead,
+      getCameraConfigState: () => 'idle',
+      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' }),
+      restoreStagingDir: restDead, cameraScratchDirs: [scratchDead], auditDir: auditDead, repoRoot: REPO_ROOT,
+      openCameraSessionFn: async () => ({
+        survivingPointsVerified: 1,
+        assertAlive: () => { if (!sessionAlive) throw Object.assign(new Error('dead'), { code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }); },
+        awaitReadyForPoint: async id => ({ event: 'ready_for_point', run_id: id }),
+        authorizeRetire: async c => {
+          if (c.point_id === cp1) return { run_id: cp1, manifest_sha256: c.manifest_sha256, reclaimed_bytes: 100, preserved_shared_links: 2 };
+          throw Object.assign(new Error('enospc'), {
+            code: 'BACKUP_RETENTION_DISK_FULL', status: 507,
+            partialCameraResult: {
+              ok: false, partial: true, mutated: true, surviving_points_verified: 1,
+              deleted_points: [{ run_id: cp1, manifest_sha256: 'a'.repeat(64), reclaimed_bytes: 100, preserved_shared_links: 2 }],
+              failed_points: [{ run_id: cp2, manifest_sha256: c.manifest_sha256, error_code: 'DISK_FULL', retired: true, files_unlinked: 1 }],
+              preserved_points: [], reclaimed_bytes: 120, preserved_shared_links: 3
+            }
+          });
+        },
+        finish: async () => {},
+        abort: async () => {}
+      })
+    });
+    const appCumul = buildApp(svcCumul);
+    const bodyBoth = { policy: { keep_last: 1 } };
+    const prevBoth = await request(appCumul).post(PREVIEW_URL).send(bodyBoth);
+    const resBoth = await request(appCumul).post(APPLY_URL).send({ ...bodyBoth, confirm_preview_digest: prevBoth.body.preview_digest });
+    expect(resBoth.status).toBe(507);
+    const camState = resBoth.body.partial_apply.scopes.find(s => s.category === 'raw_camera_media');
+    // Cumulative 120 minus already-recorded 100 = 120 total (NOT 220!), shared links = 3 (NOT 5)!
+    expect(camState.reclaimed_bytes).toBe(120);
+    expect(camState.preserved_shared_links).toBe(3);
+    void cp3;
+
+    // Dead camera session detected before archive unlink stops with ZERO archive deletions!
+    const archDead2 = mkDir('dead-cam-arch2');
+    writeArchive(archDead2, ID1, 'd1', '2026-01-01T00:00:00.000Z');
+    writeArchive(archDead2, ID2, 'd2', '2026-01-10T00:00:00.000Z');
+    sessionAlive = true;
+    let checksBeforeDead = 0;
+    const svcDead = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({
+          enabled: true, state: 'available', revision: 'a'.repeat(64),
+          destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: archDead2 }]
+        }),
+        openDestination: openDest(archDead2)
+      },
+      getCameraDestRoot: () => camDead,
+      getCameraConfigState: () => 'idle',
+      getCameraTargetConfig: () => ({ dest: camDead, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' }),
+      restoreStagingDir: restDead, cameraScratchDirs: [scratchDead], auditDir: auditDead, repoRoot: REPO_ROOT,
+      openCameraSessionFn: async () => ({
+        survivingPointsVerified: 1,
+        assertAlive: () => {
+          checksBeforeDead++;
+          if (checksBeforeDead >= 2) throw Object.assign(new Error('dead'), { code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 });
+        },
+        awaitReadyForPoint: async () => {},
+        authorizeRetire: async () => {},
+        finish: async () => {},
+        abort: async () => {}
+      })
+    });
+    const appDead = buildApp(svcDead);
+    const prevDead = await request(appDead).post(PREVIEW_URL).send(bodyBoth);
+    const resDead = await request(appDead).post(APPLY_URL).send({ ...bodyBoth, confirm_preview_digest: prevDead.body.preview_digest });
+    expect(resDead.status).toBe(503);
+    expect(fs.existsSync(path.join(archDead2, `backup-delivery-${ID1}.zip`))).toBe(true);
+
+    // 8. Legacy POST /api/backup/restore/apply participates in the shared restoreStagingDir kernel flock in BOTH directions (#6)!
+    const legacyNotes = mkDir('legacy-notes');
+    const legacyRest = mkDir('legacy-rest');
+    const legacyExport = mkDir('legacy-export');
+    const { WIRE_FORMAT } = require('../lib/keeper-continuity-schema');
+    const legacyZip = buildStoredZipSync([{
+      name: 'backup-manifest.json',
+      content: JSON.stringify({ format: WIRE_FORMAT, version: 1, files: [], terrariums: [] })
+    }]);
+    let observedRetentionBlockedDuringLegacy = false;
+    const { createBackupRouter } = require('../routes/backup');
+    const { createBackupService } = require('../lib/services/backup');
+    const { decodeBackupBase64, RestorePreviewError } = require('../lib/restore-preview');
+    const multer = require('multer');
+    const legacyRouter = createBackupRouter({
+      fs, path, crypto, notesDir: legacyNotes, restoreStagingDir: legacyRest,
+      env: { BACKUP_EXPORT_STAGING_DIR: legacyExport, BACKUP_RESTORE_STAGING_DIR: legacyRest },
+      logger: { info() {}, warn() {}, error() {} },
+      setImmediateFn: setImmediate, setIntervalFn: () => ({ unref() {} }), clearIntervalFn: clearInterval,
+      nowFn: () => NOW, dateFactory: () => new Date(NOW),
+      loadRegistry: () => ({ default_terrarium: 'primary', terrariums: [] }),
+      getRegistryTerrariums: r => r.terrariums || [],
+      saveRegistry: () => {},
+      getTerrariumPathsStrict: () => ({}),
+      decodeBackupBase64,
+      RestorePreviewError,
+      parseRestoreArchiveUpload: createBackupService({ multer }).parseRestoreArchiveUpload,
+      backupExportService: { createBackupArchiveToFile: () => {} },
+      buildRestorePreview: async () => {
+        // Direction B: While legacy restore apply is running, retention LOCK_EX MUST be blocked (409)!
+        expect(() => acquireDirectoryFence({ root: legacyRest, shared: false }))
+          .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_ACTIVE_CONTENTION', status: 409 }));
+        observedRetentionBlockedDuringLegacy = true;
+        throw Object.assign(new Error('stop-after-fence-check'), { name: 'ArchiveValidationError', code: 'TEST_STOP', status: 400 });
+      }
+    });
+    const legacyApp = express();
+    legacyApp.use(express.json({ limit: '5mb' }));
+    legacyApp.use(legacyRouter);
+
+    // Direction A: While retention holds LOCK_EX on legacyRest, legacy restore apply returns 409 RESTORE_LOCKED!
+    const retHold = acquireDirectoryFence({ root: legacyRest, shared: false });
+    try {
+      const blocked = await request(legacyApp)
+        .post('/api/backup/restore/apply')
+        .send({ archiveBase64: legacyZip.toString('base64'), mode: 'additive' });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.code).toBe('RESTORE_LOCKED');
+    } finally {
+      retHold.close();
+    }
+
+    // Direction B: Legacy restore acquires LOCK_SH and blocks retention LOCK_EX, then releases cleanly in finally!
+    const dirB = await request(legacyApp)
+      .post('/api/backup/restore/apply')
+      .send({ archiveBase64: legacyZip.toString('base64'), mode: 'additive' });
+    expect(dirB.status).toBe(400);
+    expect(observedRetentionBlockedDuringLegacy).toBe(true);
+    const afterRelease = acquireDirectoryFence({ root: legacyRest, shared: false });
+    afterRelease.close();
+  }, 30000);
 });

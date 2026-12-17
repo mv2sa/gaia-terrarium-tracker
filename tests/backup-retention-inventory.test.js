@@ -697,7 +697,21 @@ describe('new fail-closed inventory safeguards', () => {
   test('empty camera scratch is safe', () => {
     expect(restore({ cameraScratchDirs: [directory('scratch')] })).toMatchObject({ ok: true, cameraAnchors: [] });
   });
-  test.each(['.c14-restore.lock', 'pending-restore-abc', '.c14-journal.tmp', 'merge-journal.json'])(
+  test('validated unlocked .c14-restore.lock-only scratch is safe, while locked/unsafe lock fails closed', () => {
+    const dir = directory('scratch-lock-only');
+    const lockPath = path.join(dir, '.c14-restore.lock');
+    write(lockPath, '');
+    expect(restore({ cameraScratchDirs: [dir] })).toMatchObject({ ok: true, cameraAnchors: [] });
+    // Exclusively held lock with no receipt MUST fail closed!
+    expect(restore({ cameraScratchDirs: [dir], spawnSync: () => ({ status: 75 }) }))
+      .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+    // Unsafe permissions (0644) MUST fail closed!
+    fs.chmodSync(lockPath, 0o644);
+    expect(restore({ cameraScratchDirs: [dir] }))
+      .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+    fs.chmodSync(lockPath, 0o600);
+  });
+  test.each(['pending-restore-abc', '.c14-journal.tmp', 'merge-journal.json'])(
     'scratch with %s and no receipt fails closed', leaf => {
       const dir = directory('scratch');
       write(path.join(dir, leaf), leaf === 'merge-journal.json' ? { status: 'completed' } : '');

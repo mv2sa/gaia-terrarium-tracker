@@ -552,9 +552,10 @@ def _prune(args):
         deadline = time.monotonic() + args.wall_seconds
         now_ms = prune.parse_canonical_iso_ms(args.now) if args.now is not None else None
         prev_handlers = {}
+        prune.reset_cancel_state()
         if threading.current_thread() is threading.main_thread():
             def on_cancel(signum, frame):
-                raise prune.PruneError("CANCELLED")
+                prune.request_cancel()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 prev_handlers[sig] = signal.getsignal(sig)
                 signal.signal(sig, on_cancel)
@@ -570,6 +571,7 @@ def _prune(args):
                 mount_witness=_witness_arg(args),
             )
         finally:
+            prune.reset_cancel_state()
             for sig, prev in prev_handlers.items():
                 signal.signal(sig, prev)
     return _with_wall_timeout(args.wall_seconds, run)
