@@ -201,6 +201,10 @@ function fail(model, kind, status, code, scope, meta, extra = null) {
     }
   }
   if (kind === 'overrideStart') {
+    if (status === 409 && code === 'SMART_PLUG_SYNC_COOLDOWN') {
+      model.overrideErrors.set(meta?.target, 'Override ON declined. Wait for the current run and cooldown to finish.');
+      return;
+    }
     if (status === 409 && code === 'SMART_PLUG_SYNC_NEAR_EDGE') {
       const cap = Number.isInteger(extra?.maxAllowedSec) && extra.maxAllowedSec > 0
         ? ` Choose at most ${extra.maxAllowedSec} seconds before the next scheduled switch.`

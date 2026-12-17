@@ -55,6 +55,9 @@ data. These checks are not a full CI receipt or any evidence of real firmware be
   changed automatic restart settings through service-first cleanup. Guard hybrid OFF corrections
   at dispatch, drain successive urgent stops and skip negative probes on failed actuation.
   Desktop and mobile pairing and isolation messages were reviewed and approved.
+- PR #79 follow-up: exercise protective OFF on unsafe activation, independent cleanup of known
+  ON jobs, NTP recovery after cold-boot failures, periodic stop retries, explicit cooldown refusal,
+  IPv6 scrubbing, physical prompt expiry and protected-state byte limits with synthetic fixtures.
 
 ### BA-02 operator-assisted isolated-bulb bench qualification harness (2026-12-15)
 

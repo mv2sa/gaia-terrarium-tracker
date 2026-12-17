@@ -57,7 +57,32 @@ test.each(['disable', 'tag', 'extra-call', 'quarantine', 'foreign'])('disarm can
   expect(outlet.setOutput).toHaveBeenCalledWith(false);
   for (const fn of [outlet.updateJob, outlet.deleteJob]) {
     expect(fn.mock.calls.some(([id]) => id === 1)).toBe(false);
-    expect(fn).toHaveBeenCalledTimes(['tag', 'extra-call', 'foreign'].includes(scenario) ? 0 : 1);
+    expect(fn).toHaveBeenCalledTimes(['tag', 'extra-call'].includes(scenario) ? 0 : 1);
+  }
+});
+
+test.each(['foreign', 'unknown', 'duplicate', 'two-failures'])('cleanup isolates %s and still removes provable ON jobs', async scenario => {
+  const { ctx, actual, outlet } = bench();
+  const second = structuredClone(actual[0]);
+  second.id = 2;
+  second.calls[0].params.tag = 'gaia0000000000000002';
+  ctx.state.createdJobs.set(2, { ...ctx.state.createdJobs.get(0), id: 2, tag: second.calls[0].params.tag });
+  actual.push(second);
+  if (scenario === 'foreign') ctx.state.foreignJobsBaseline = [{ id: 3, enable: false, signature: '[]' }];
+  if (scenario !== 'two-failures') actual.push({ ...structuredClone(second), id: scenario === 'duplicate' ? 0 : 3 });
+  outlet.updateJob.mockImplementation(async (id, enable) => {
+    if (scenario === 'two-failures' && id === 2) throw Error('disable failed');
+    actual.find(j => j.id === id).enable = enable;
+  });
+  outlet.deleteJob.mockImplementation(async id => {
+    if (scenario === 'two-failures' && id === 0) throw Error('delete failed');
+    actual.splice(actual.findIndex(j => j.id === id), 1);
+  });
+  expect(await performSafeDisarm(ctx)).toMatchObject({ status: 'failed', relayVerifiedOff: true });
+  expect(actual.some(j => j.id === 2)).toBe(false);
+  expect(actual.find(j => j.id === 1).enable).toBe(true);
+  for (const fn of [outlet.updateJob, outlet.deleteJob]) {
+    expect(fn.mock.calls.map(([id]) => id)).toEqual(scenario === 'duplicate' ? [2] : [0, 2]);
   }
 });
 
@@ -99,6 +124,16 @@ test.each(['resync', 'partial', 'restore', 'still-null'])('cold boot is write-ve
   for (const method of ['setOutput', 'createJob', 'updateJob', 'deleteJob']) expect(outlet[method]).not.toHaveBeenCalled();
 });
 
+test('cold boot with an auto-ON timer fails before clock diagnostics or an operator wait', async () => {
+  const { ctx, outlet } = bench();
+  outlet.getSwitch = async () => ({ output: false, apower: 0, timer_started_at: now / 1000, timer_duration: 10 });
+  ctx.operator.restoreClockCheckpoint = jest.fn();
+  expect((await runColdBootFailClosedCheck(ctx, QUALIFICATION_CHECKS[3])).status).toBe('fail');
+  expect(outlet.getClock).not.toHaveBeenCalled();
+  expect(ctx.operator.restoreClockCheckpoint).not.toHaveBeenCalled();
+  expect(ctx.state.restoreClockPending).toBe(true);
+});
+
 test('future edges or empty jobs do not establish autonomy', async () => {
   const { ctx, actual } = bench();
   const check = () => runOfflineAutonomyCheck(ctx, QUALIFICATION_CHECKS[2]);
@@ -114,6 +149,31 @@ test('pending override stops Check 6 before further starts and button prompt', a
   expect((await runManualOverrideLifecycleCheck(ctx, QUALIFICATION_CHECKS[5])).status).toBe('fail');
   expect(ctx.service.startOverride).toHaveBeenCalledTimes(1);
   expect(ctx.operator.physicalShutoffCheckpoint).not.toHaveBeenCalled();
+});
+
+test('real button prompt expires once, ignores late input and cancels a normally answered deadline', async () => {
+  jest.useFakeTimers();
+  try {
+    const input = new PassThrough(), output = new PassThrough(), onInterrupt = jest.fn();
+    const hooks = createInteractiveOperatorHooks({ input, output, onInterrupt });
+    const ask = () => hooks.physicalShutoffCheckpoint({ overrideDurationSec: 10 });
+    const first = ask();
+    input.write('y\n');
+    expect(await first).toEqual({ status: 'confirmed' });
+    expect(jest.getTimerCount()).toBe(0);
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(onInterrupt).not.toHaveBeenCalled();
+    const expired = ask();
+    await jest.advanceTimersByTimeAsync(9999);
+    expect(onInterrupt).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await expired).toMatchObject({ status: 'failed' });
+    expect(output.read().toString()).toContain('Stop. Do not press the button.');
+    input.end('y\n');
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(onInterrupt).toHaveBeenCalledTimes(1);
+    expect(input.listenerCount('data')).toBe(0);
+  } finally { jest.useRealTimers(); }
 });
 
 test('terminal errors interrupt rather than escape a checkpoint', async () => {
@@ -143,10 +203,15 @@ test('TTY input is hidden, decodes split UTF-8, removes whole characters and ref
 
 test('report and audit both scrub recovered credentials and private identifiers', () => {
   const secret = 'Café-Blue+2026';
+  expect(redactAuditText('2026-12-16T12:00:00.000Z 12:00:01')).toBe('2026-12-16T12:00:00.000Z 12:00:01');
+  expect(redactAuditText('fd00::1: label')).toBe('[REDACTED]: label');
+  expect(redactAuditText('addr:fd00::1 [::ffff:192.168.1.1] 01:02:03:04:05:06:07:08'))
+    .toBe('addr:[REDACTED] [[REDACTED]] [REDACTED]');
   expect(redactAuditText('plug test%20pw', ['test%20pw'])).toBe('[REDACTED]');
   const redactor = createRedactor({ initialSensitive: [{ kind: 'password', value: secret }] });
   for (const sample of [secret, secret.normalize('NFD'), encodeURIComponent(secret), secret.slice(0, -1),
-    '00aa11bb22cc', 'AA-BB-CC-DD-EE-FF', 'SN: BR-TEST334455', 'shellyplugusg4-00aa11bb22cc', 'fd00::1/64', '/opt/lab-fixture/notes']) {
+    '00aa11bb22cc', 'AA-BB-CC-DD-EE-FF', 'SN: BR-TEST334455', 'shellyplugusg4-00aa11bb22cc', 'fd00::1/64',
+    'fd00::1', 'fe80::1234%eth0', '2001:db8:0:1:2:3:4:5', '::1', '/opt/lab-fixture/notes']) {
     expect(redactor.findSensitiveLeaks(sample).length).toBeGreaterThan(0);
     expect(redactor.redactValue({ note: sample }).note).not.toContain(sample);
     expect(redactAuditText(sample, [secret])).not.toContain(sample);

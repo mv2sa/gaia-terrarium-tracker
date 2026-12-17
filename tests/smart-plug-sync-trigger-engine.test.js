@@ -35,16 +35,27 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
     }
   });
 
-  test.each(['absent', 'partial', 'wrong-duration', 'wrong-type', 'lost', 'stale', 'expired', 'fault'])(
+  test.each(['absent', 'partial', 'wrong-duration', 'wrong-type', 'lost', 'lost-off-failed', 'active-fault',
+    'stale', 'expired', 'fault', 'after-fault'])(
     'fails closed on %s countdown or dispatch evidence', async scenario => {
       let now = NOW;
       let sw = { output: false, errors: scenario === 'fault' ? ['overtemp'] : [] };
-      let journal;
+      let journal, storedTrigger;
       const writes = [];
+      const reads = [];
       const outlet = {
-        deviceId: 'fixture', getSwitch: async () => sw, listJobs: async () => ({ jobs: [] }),
+        deviceId: 'fixture', getSwitch: async () => {
+          reads.push(sw.output);
+          if (writes.at(-1) === false) now += 30000;
+          return sw;
+        }, listJobs: async () => ({ jobs: [] }),
         getConfig: async () => ({ initial_state: 'off', auto_on: false, auto_off: false }),
         setOutput: async (on, before, opts) => {
+          if (!on) {
+            writes.push(false);
+            if (scenario !== 'lost-off-failed') sw = { output: false, apower: 0 };
+            return;
+          }
           if (scenario === 'stale') now += 7500;
           if (scenario === 'expired') now += 121000;
           const duration = opts.toggleAfterSec(5000);
@@ -54,10 +65,11 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
           if (scenario === 'partial') delete sw.timer_started_at;
           if (scenario === 'wrong-duration') sw.timer_duration++;
           if (scenario === 'wrong-type') sw.timer_type = 'auto_on';
+          if (scenario === 'after-fault') sw.errors = ['overcurrent'];
         }
       };
       const args = {
-        outlet, nowMs: () => now, persist: async next => { journal = next; },
+        outlet, nowMs: () => now, persist: async (next, trigger) => { journal = next; storedTrigger = trigger; },
         desired: { kind: 'trigger', generation: 'one', triggers: [{ ...RULE_MIST, max_stale_sec: 60 }] },
         readTelemetry: async () => [{ label: RULE_MIST.sensor_label, humidity_pct: 30, capturedAtMs: NOW - (scenario === 'stale' ? 59000 : 0) }]
       };
@@ -66,15 +78,21 @@ describe('Phase 2 Babylon safe sensor-trigger engine', () => {
         expect(writes).toEqual([]);
         expect(result.status).not.toBe('synced');
         expect(journal?.inFlight).toBeFalsy();
-      } else if (scenario === 'lost') {
+      } else if (['lost', 'lost-off-failed', 'active-fault'].includes(scenario)) {
         expect(result.status).toBe('synced');
-        sw = { output: true };
+        sw = scenario === 'active-fault' ? { ...sw, errors: ['overtemp'] } : { output: true };
         expect(await reconcileTriggerShelly({ ...args, journal, triggerState: result.triggerState }))
-          .toMatchObject({ status: 'attention', reason: 'timer' });
-        expect(writes).toEqual([115]);
+          .toMatchObject({ status: 'attention', reason: { lost: 'timer', 'lost-off-failed': 'unknown-mutation', 'active-fault': 'plug-fault' }[scenario] });
+        expect(writes).toEqual([115, false]);
+        expect(reads).toEqual([false, true, true, scenario === 'lost-off-failed']);
+        expect(journal.inFlight).toEqual(scenario === 'lost-off-failed' ? { action: 'output', on: false } : null);
+        expect(storedTrigger?.lastEndedMs).toBe(scenario === 'lost-off-failed' ? undefined : NOW + 30000);
       } else {
         expect(result).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
         expect(journal.inFlight.action).toBe('trigger_on');
+        const foreign = scenario.startsWith('wrong-');
+        expect(writes).toEqual(foreign ? [115] : [115, false]);
+        expect(reads).toEqual(foreign ? [false, true] : [false, true, false]);
       }
     });
 

@@ -28,6 +28,8 @@ See [Smart Plug Sync](smart-plug-sync.md) and the [Babylon tracker](../projects/
   preserving pre-existing disabled foreign jobs. Only a fresh identity match permits authenticated
   cleanup. OFF protection remains until the ON jobs are gone. Unresolved writes, changed ownership,
   unreadable journals, protection faults and contradictory power readings prevent verified disarm.
+  A changed inventory or a failed deletion does not prevent attempts to retire other individually
+  verified session ON jobs. Ambiguous jobs stay untouched.
   **Disconnect the test lamp immediately** if disarm fails. Inspect relay, schedules and timers
   locally. A momentary OFF reading cannot settle a delayed command. The private report retains
   the failure reason and inventory count when available, not the temporary credentials.
@@ -77,6 +79,8 @@ cleanup. A missing session journal or unanswered write prevents certification ev
 reads OFF. The silent interval must actually span the reported pair of edges in the
 device timezone. Both cold-boot clock fields must be null; the diagnostic cannot write even if
 time synchronizes during the check. Confirm restoration and wait for a synchronized readback.
+If the cold-boot relay or diagnostics fail, disarm takes priority over restoring NTP. Restore the
+bench clock service after verified cleanup, or after physically isolating the load if disarm fails.
 For Check 6c, press once only while the isolated bulb is visibly lit and the verified prompt
 is current. If it is dark or the window has expired, do not press. A skipped audit check is
 reported as `not-run` (JSON `null`).

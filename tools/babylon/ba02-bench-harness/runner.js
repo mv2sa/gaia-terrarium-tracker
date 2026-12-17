@@ -175,22 +175,29 @@ function buildDryRunPlan(options = {}) {
   return { report, redactor };
 }
 
-async function clearSessionJobs(ctx, outlet, errors) {
+function inspectSessionJobs(ctx, response, errors) {
   const baseline = ctx.state.foreignJobsBaseline || [];
-  const inspect = async () => {
-    const jobs = validateDeviceJobs(await outlet.listJobs());
-    if (!jobs || !foreignJobsPreserved(jobs, baseline)) throw new Error('inventory');
-    const owned = jobs.filter(job => !baseline.some(item => item.id === job.id));
-    for (const job of owned) {
-      const spec = ctx.state.createdJobs?.get(job.id);
-      if (!spec || !sameJob(job, { ...spec, enable: job.enable })) throw new Error('ownership');
-    }
-    return owned;
-  };
+  const jobs = response?.jobs;
+  if (!Array.isArray(jobs)) throw new Error('inventory');
+  if (!validateDeviceJobs(response) || !foreignJobsPreserved(jobs, baseline)) errors.push('inventory-unverified');
+  return jobs.filter(job => {
+    if (!job || baseline.some(item => item.id === job.id)) return false;
+    const spec = ctx.state.createdJobs?.get(job.id);
+    if (spec && typeof job.enable === 'boolean' && jobs.filter(item => item?.id === job.id).length === 1 &&
+        sameJob(job, { ...spec, enable: job.enable })) return true;
+    errors.push('ownership');
+    return false;
+  });
+}
+
+async function clearSessionJobs(ctx, outlet, errors) {
+  const inspect = async () => inspectSessionJobs(ctx, await outlet.listJobs(), errors);
   const isOn = job => job.calls[0].params.on;
   try {
     for (const job of (await inspect()).filter(j => j.enable && isOn(j))) {
-      try { await outlet.updateJob(job.id, false); }
+      try {
+        if ((await inspect()).some(j => j.id === job.id && j.enable)) await outlet.updateJob(job.id, false);
+      }
       catch (_) { errors.push('disable-on-failed'); }
     }
   } catch (_) { errors.push('inventory-unverified'); }
@@ -199,23 +206,27 @@ async function clearSessionJobs(ctx, outlet, errors) {
   try {
     const jobs = await inspect();
     // Keep every OFF job if an ON may still run, including a delayed, unanswered write.
-    for (const job of jobs.sort((a, b) => Number(isOn(b)) - Number(isOn(a)))) {
+    for (const job of jobs.filter(isOn)) {
+      try {
+        if ((await inspect()).some(j => j.id === job.id)) await outlet.deleteJob(job.id);
+      } catch (_) { errors.push('delete-on-failed'); }
+    }
+    for (const job of jobs.filter(j => !isOn(j))) {
       const current = await inspect();
-      if (!isOn(job)) {
-        if (errors.length || current.some(isOn)) break;
-        if (!safeOffConfiguration(await outlet.getConfig()) || !verifiedBenchOff(await outlet.getSwitch())) {
-          errors.push('off-unverified');
-          break;
-        }
+      if (errors.length || current.some(isOn)) break;
+      if (!safeOffConfiguration(await outlet.getConfig()) || !verifiedBenchOff(await outlet.getSwitch())) {
+        errors.push('off-unverified');
+        break;
       }
       const found = current.find(j => j.id === job.id);
       if (!found) throw new Error('ownership');
-      if (found.enable && !isOn(job)) await outlet.updateJob(job.id, false);
+      if (found.enable) await outlet.updateJob(job.id, false);
       const verified = await inspect();
-      if (!isOn(job) && (verified.some(isOn) || verified.find(j => j.id === job.id)?.enable !== false)) break;
+      if (errors.length || verified.some(isOn) || verified.find(j => j.id === job.id)?.enable !== false) break;
       await outlet.deleteJob(job.id);
     }
-    return (await inspect()).length;
+    const remaining = await inspect();
+    return errors.includes('inventory-unverified') || errors.includes('ownership') ? null : remaining.length;
   } catch (_) {
     errors.push('inventory-unverified');
     return null;
@@ -251,9 +262,9 @@ async function performSafeDisarm(ctx) {
   // 1. Prefer Gaia's own verified stop/disarm workflow when scratch state is readable.
   // Only invoke runOnce() if EVERY remaining binding is durably marked stopping=true so the worker
   // can never apply an ON override or enable schedules during shutdown cleanup.
-  const stepErrors = [];
+  const stepErrors = ctx.state.inventoryFailure ? ['inventory-unverified'] : [];
   const binding = cleanupBinding(ctx, stepErrors);
-  if (ctx.service && binding) {
+  if (ctx.service && binding && !stepErrors.length) {
     try {
       if (!binding.stopping) {
         await ctx.service.stop(ctx.tPaths, { target: binding.target, bindingId: binding.id }, 'ba02-finally-disarm');
@@ -269,6 +280,8 @@ async function performSafeDisarm(ctx) {
     if (!stepErrors.length) cleanupBinding(ctx, stepErrors);
   }
 
+  if (ctx.state.inventoryFailure) stepErrors.push('inventory-unverified');
+  ctx.state.directCleanup = true;
   // 2. Directly read back the plug and remove any remaining owned gaia* jobs created in this run + confirm relay OFF.
   // Isolate every individual RPC failure so schedule-enumeration or status-read errors never skip setOutput(false).
   try {
@@ -453,6 +466,20 @@ async function runBenchQualification(rawOptions = {}) {
     };
     return Object.freeze({
       ...outlet,
+      listJobs: async () => {
+        const response = await outlet.listJobs();
+        // Guard all service passes, including the intermediate Stop/rebind
+        // and reconnect checks. Only direct cleanup can handle partial ownership.
+        if (ctx.state.mutated && !ctx.state.directCleanup) {
+          const errors = [];
+          inspectSessionJobs(ctx, response, errors);
+          if (errors.length) {
+            ctx.state.inventoryFailure = true;
+            throw new Error('inventory');
+          }
+        }
+        return response;
+      },
       createJob: async (job, beforeSend) => {
         const result = await write(beforeSend, guard => outlet.createJob(job, guard));
         const { on, tag } = job.calls[0].params;
@@ -673,6 +700,18 @@ async function runBenchQualification(rawOptions = {}) {
         };
       }
     }
+  }
+
+  // Never wait for an operator with a relay hazard or credentials left to clean up.
+  if (ctx.state.restoreClockPending) {
+    let restored = false;
+    if (disarm.status === 'verified-off' && !aborted()) {
+      try {
+        const reply = await ctx.operator.restoreClockCheckpoint?.({ afterDisarm: true });
+        restored = reply?.status === 'confirmed';
+      } catch (_) { /* Keep the explicit recovery instruction in the report. */ }
+    }
+    checks[3].details.clockRestoration = restored ? 'operator-confirmed' : 'required-after-isolation';
   }
 
   const report = buildQualificationReport({

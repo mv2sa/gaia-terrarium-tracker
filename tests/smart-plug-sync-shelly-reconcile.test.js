@@ -62,6 +62,17 @@ test.each([
   expect(f.calls).toHaveLength(calls);
 });
 
+test.each([desired, { kind: 'steady', output: true, generation: 'one' }])('post-ON fault triggers OFF and retains the fence for %j', async target => {
+  const f = fixture();
+  f.outlet.getSwitch.mockImplementation(async () => {
+    const output = f.calls.at(-1) === 'output:true';
+    return { output, errors: output ? ['overtemp'] : [], apower: output ? 8 : 0 };
+  });
+  expect(await f.run(target)).toMatchObject({ status: 'attention', reason: 'unknown-mutation' });
+  expect(f.calls.slice(-2)).toEqual(['output:true', 'output:false']);
+  expect(f.getJournal().inFlight).toMatchObject({ action: 'output', on: true });
+});
+
 test.each([{ errors: ['overtemp'] }, { errors: 'overtemp' }, { apower: 30 }])('electrical interlock inhibits ON (%j)', async fault => {
   const f = fixture();
   f.outlet.getSwitch.mockResolvedValue({ output: false, ...fault });

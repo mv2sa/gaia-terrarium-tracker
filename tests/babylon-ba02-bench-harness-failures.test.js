@@ -327,7 +327,7 @@ describe('BA-02 fail-closed preflight and negative safety boundaries', () => {
 });
 
 describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () => {
-  test.each(['deleted-journal', 'missing-power', 'auto-on', 'config-unreadable'])(
+  test.each(['deleted-journal', 'missing-power', 'auto-on', 'config-unreadable', 'changed-foreign'])(
     'service and direct cleanup preserve OFF protection on %s', async scenario => {
       const plug = createMockPlug();
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-incomplete-'));
@@ -356,6 +356,7 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
               }
               if (scenario === 'auto-on') plug.state.autoOn = true;
               if (scenario === 'missing-power') plug.state.apower = undefined;
+              if (scenario === 'changed-foreign') plug.state.jobs[0].timespec = '0 0 4 * * *';
             }
             return response;
           },
@@ -451,10 +452,16 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
     }
   }, 15000);
 
-  test('fails Check 4 when cold boot stays synchronized and inhibits subsequent actuation', async () => {
+  test.each(['synced', 'partial', 'diagnostic', 'auto-on', 'failed', 'throw'])('restores NTP after emergency cleanup on %s cold boot', async scenario => {
     const plug = createMockPlug();
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-cb-phys-'));
     const outDir = path.join(tempRoot, 'out');
+    const restored = jest.fn(async () => {
+      const { output, timerDuration, jobs } = plug.state;
+      restored.observed = { output, timerDuration, jobs: jobs.map(j => j.id) };
+      return { status: 'confirmed' };
+    });
+    let rebooted = false, clockReads = 0;
     await plug.start();
     try {
       const res = await runBenchQualification({
@@ -464,17 +471,40 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
         password: PASSWORD,
         outputDir: outDir,
         nowMs: plug.getNowMs,
-        request: plug.request,
+        request: async args => {
+          const response = await plug.request(args);
+          if (rebooted && JSON.parse(args.body).method === 'Sys.GetStatus' && args.headers.authorization) {
+            clockReads++;
+            if (scenario === 'diagnostic' && clockReads === 2) throw new Error('clock offline');
+            if (scenario === 'partial') {
+              const frame = JSON.parse(response.body);
+              frame.result.time = '12:00';
+              return { ...response, body: JSON.stringify(frame) };
+            }
+          }
+          return response;
+        },
         operator: {
           autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
             plug.advanceMs(6 * 3600 * 1000);
             return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
           },
-          // Clock stays synced after reboot -> Check 4 must fail honestly!
           coldBootCheckpoint: async () => {
+            rebooted = true;
+            plug.state.clockSynced = scenario === 'synced';
+            if (scenario === 'throw') throw Error('terminal disconnected');
+            if (scenario === 'failed') {
+              plug.state.output = true;
+              return { status: 'failed' };
+            }
             plug.state.output = false;
+            if (scenario === 'auto-on') {
+              plug.state.timerDuration = 30;
+              plug.state.timerStartedAt = Math.floor(plug.getNowMs() / 1000);
+            }
             return { status: 'confirmed' };
           },
+          restoreClockCheckpoint: restored,
           waitForOverrideExpiry: async ({ expiresAtMs }) => {
             plug.advanceMs(Math.max(1000, expiresAtMs - plug.getNowMs() + 1000));
           },
@@ -492,6 +522,10 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
       });
       expect(res.report.verdict).toBe('fail');
       expect(res.report.checks.find(c => c.id === 'cold-boot-clock-fail-closed').status).toBe('fail');
+      expect(restored).toHaveBeenCalledTimes(1);
+      expect(restored).toHaveBeenCalledWith({ afterDisarm: true });
+      expect(restored.observed).toEqual({ output: false, timerDuration: null, jobs: [900] });
+      expect(clockReads).toBe(({ synced: 1, partial: 1, diagnostic: 2 })[scenario] ?? 0);
       expect(res.report.checks.find(c => c.id === 'manual-override-lifecycle').status).toBe('skipped');
       expect(res.report.auditSummary.canaryLeakCheckPassed).toBeNull();
       expect(plug.state.output).toBe(false);

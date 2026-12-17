@@ -582,7 +582,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
 
       // Restart override ON and let it expire -> applies water-load cooldown (`lastEndedMs`)
       const retryOn = () => svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
-      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
+      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_COOLDOWN' });
       now += 300000;
       await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
       await svc.runOnce();
@@ -590,7 +590,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       await svc.runOnce();
       expect(store.read().bindings[0].triggerState.lastEndedMs).toBe(now);
 
-      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
+      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_COOLDOWN' });
       now += 300000;
       const timed = await retryOn();
       await svc.runOnce();
@@ -779,6 +779,20 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       .toEqual({ status: 'override_refused_fault', faults: ['overpower'] });
     expect(faultOutlet.setOutput).not.toHaveBeenCalled();
 
+    const faultedOn = {
+      ...faultOutlet,
+      getSwitch: jest.fn().mockResolvedValueOnce({ output: false, apower: 0 })
+        .mockResolvedValueOnce({ output: true, errors: ['overcurrent'], timer_started_at: now / 1000, timer_duration: 60 })
+        .mockResolvedValueOnce({ output: false, apower: 0 }),
+      setOutput: jest.fn(async (on, before, opts) => { if (on) timerDuration(opts); })
+    };
+    const fence = jest.fn();
+    expect(await reconcileOverrideShelly({ outlet: faultedOn, binding: pendingOn, persist: fence, nowMs: () => now }))
+      .toEqual({ status: 'attention', reason: 'unknown-mutation' });
+    expect(faultedOn.setOutput.mock.calls.map(([on]) => on)).toEqual([true, false]);
+    expect(faultedOn.getSwitch).toHaveBeenCalledTimes(3);
+    expect(fence.mock.calls.at(-1)[0].inFlight.action).toBe('override_set');
+
     // 3. Missing timer evidence on readback fails closed to unknown-mutation; missing timer during active monitoring fails to attention/timer
     const missingTimerOutlet = {
       deviceId: 'dev-sec',
@@ -796,9 +810,10 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       override: { ...pendingOn.override, state: 'active', appliedAtMs: NOW }
     };
     expect(await reconcileOverrideShelly({
-      outlet: { ...faultOutlet, getSwitch: async () => ({ id: 0, output: true }) },
+      outlet: { ...faultOutlet, getSwitch: jest.fn().mockResolvedValueOnce({ output: true }).mockResolvedValueOnce({ output: false, apower: 0 }) },
       binding: activeMissingTimer, persist: jest.fn(), nowMs: () => NOW + 10000
     })).toEqual({ status: 'attention', reason: 'timer' });
+    expect(faultOutlet.setOutput).toHaveBeenCalledWith(false);
 
     // 4. Scheduled OFF override with hardware toggle_after requires matching installed schedule + synced device clock
     const schedDesired = { kind: 'schedule', intervals: [{ start: '08:00', end: '20:00' }], timezone: 'UTC', generation: 'gs1' };

@@ -515,8 +515,10 @@ async function runColdBootFailClosedCheck(ctx, meta) {
     };
     const journal = binding?.journal || null;
 
+    ctx.state.restoreClockPending = true;
     const checkpoint = await ctx.operator.coldBootCheckpoint();
     if (checkpoint?.status === 'skipped') {
+      ctx.state.restoreClockPending = false;
       const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
       const simulated = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs);
       return makeCheckResult(
@@ -544,18 +546,24 @@ async function runColdBootFailClosedCheck(ctx, meta) {
     }
 
     const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
-    const swAfterBoot = await outlet.getSwitch();
+    const relayOffAfterBoot = verifiedBenchOff(await outlet.getSwitch());
+    if (!relayOffAfterBoot) {
+      return makeCheckResult(meta, 'fail', 'Cold-boot relay OFF or countdown clearance unverified. Disarming immediately.',
+        startedMs, ctx.nowMs, { physicalColdBootObserved: true, relayOffAfterBoot });
+    }
     const clockAfterBoot = await outlet.getClock();
-    const relayOffAfterBoot = verifiedBenchOff(swAfterBoot);
     const liveClockUnsynced = clockAfterBoot.time === null && clockAfterBoot.unixtime === null;
 
+    const simulated = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs);
     let liveFailClosed = null;
     if (liveClockUnsynced) {
       const mark = ctx.transport.markTrace();
       const live = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs, true);
       const writes = ctx.transport.getTraceSince(mark).filter(entry => WRITE_METHODS.has(entry.method));
-      const restore = await ctx.operator.restoreClockCheckpoint?.();
+      const safeToRestore = simulated.ok && live.ok && writes.length === 0 && verifiedBenchOff(await outlet.getSwitch());
+      const restore = safeToRestore && await ctx.operator.restoreClockCheckpoint?.();
       const restored = restore?.status === 'confirmed' && verifyDeviceClockAligned(await outlet.getClock(), ctx.timezone, ctx.nowMs());
+      if (restore?.status === 'confirmed') ctx.state.restoreClockPending = false;
       liveFailClosed = {
         ok: live.ok && writes.length === 0 && restored,
         result: live.result,
@@ -564,19 +572,16 @@ async function runColdBootFailClosedCheck(ctx, meta) {
       };
     }
 
-    const simulated = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs);
-    const ok = relayOffAfterBoot && liveClockUnsynced && Boolean(liveFailClosed?.ok) && simulated.ok;
+    const ok = Boolean(liveFailClosed?.ok);
 
     return makeCheckResult(
       meta,
       ok ? 'pass' : 'fail',
       ok
         ? 'Verified cold-boot relay OFF (initial_state=off) and fail-closed inhibition (status=pending, reason=clock-or-edge, 0 write RPCs) while device clock reported time=null.'
-        : !relayOffAfterBoot
-          ? 'Cold-boot check failed: relay was NOT OFF after power restoration.'
-          : !liveClockUnsynced
-            ? 'Cold-boot check failed: plug reported a synchronized clock after reboot; disable local NTP during cold-boot step to prove firmware time=null fail-closed behavior.'
-            : 'Cold-boot fail-closed reconciliation check failed.',
+        : !liveClockUnsynced
+          ? 'Cold-boot check failed: expected both clock fields to be null after reboot.'
+          : 'Cold-boot fail-closed reconciliation check failed.',
       startedMs,
       ctx.nowMs,
       {

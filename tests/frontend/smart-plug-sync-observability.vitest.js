@@ -127,6 +127,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
 
     const calls = [];
     let nearEdgeOnce = true;
+    let cooling = true;
     let statusUnavailable = false;
     let bindingStatus = 'synced';
     let linked = true;
@@ -181,6 +182,10 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
               if (nearEdgeOnce) {
                 nearEdgeOnce = false;
                 return response({ code: 'SMART_PLUG_SYNC_NEAR_EDGE', maxAllowedSec: 240 }, 409);
+              }
+              if (cooling) {
+                cooling = false;
+                return response({ code: 'SMART_PLUG_SYNC_COOLDOWN' }, 409);
               }
               const body = JSON.parse(options.body);
               activeOverride = {
@@ -247,7 +252,12 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     document.querySelector('#smart-plug-fan-section [data-plug-override-start]').click();
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-error]').textContent).toContain('240 seconds'));
 
-    // Second Start Override succeeds -> active override banner + live countdown + Cancel button render
+    // A known refusal must not present an uncertain mutation or stale the snapshot.
+    document.querySelector('#smart-plug-fan-section [data-plug-override-start]').click();
+    await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-override-error]').textContent).toContain('cooldown'));
+    expect(document.querySelector('#smart-plug-fan-section [data-plug-status]').dataset.state).not.toBe('stale');
+    expect(document.querySelector('#smart-plug-fan-section').textContent).not.toContain('Unplug the test bulb now');
+    // Start Override succeeds -> active override banner + live countdown + Cancel button render
     const start = document.querySelector('#smart-plug-fan-section [data-plug-override-start]');
     start.closest('details').open = true;
     start.focus();

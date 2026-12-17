@@ -497,8 +497,10 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
       promptOut.write('\n[Check 4] Disable local NTP on the isolated bench LAN, power-cycle the plug, wait for LAN link, and confirm bulb stays OFF.\n');
       return askCheckpoint('Power-cycle completed with NTP blocked and isolated lamp OFF?');
     },
-    restoreClockCheckpoint: async () => {
-      promptOut.write('\n[Check 4] Re-enable local NTP so the plug synchronizes its clock before Check 5.\n');
+    restoreClockCheckpoint: async ({ afterDisarm = false } = {}) => {
+      promptOut.write(afterDisarm
+        ? '\n[Cleanup] Disarm verified. Re-enable local NTP on the isolated bench LAN now.\n'
+        : '\n[Check 4] Re-enable local NTP so the plug synchronizes its clock before Check 5.\n');
       return askCheckpoint('Local NTP restored and plug clock synchronized?');
     },
     physicalShutoffCheckpoint: async ({ overrideDurationSec }) => {
@@ -645,6 +647,9 @@ async function runCli(argv, deps = {}) {
     });
 
     if (result.report.disarm?.status === 'failed') stderr.write(FAILED_DISARM_WARNING);
+    if (result.report.checks[3]?.details?.clockRestoration === 'required-after-isolation') {
+      stderr.write('WARNING: Physically isolate the test load before restoring local NTP on the bench LAN.\n');
+    }
     if (result.report.scratchCleanup?.status === 'failed') stderr.write(formatScratchCleanupWarning(result.report.scratchCleanup));
     if (parsed.json) {
       const safeJsonReport = redactor.redactValue(result.report);
