@@ -12,6 +12,9 @@ pass the report test, then explicitly enable Keeper AI. Gaia never switches prov
   not need `npm install` on the host for this Compose path; the image build installs its own runtime
   dependencies. The separate [controlled test toolset](agent/validation-evidence.md) uses Node
   22.22.1; that tested version is not a separate install minimum.
+- Python 3 at `/usr/bin/python3` on the host (standard library only; no pip packages required) so
+  Compose preflight can verify that private `0700` host bind mounts carry no POSIX access or
+  default ACLs.
 - A fresh checkout on a disposable Linux Docker host or VM, with a non-root user able to use Docker.
   Image building requires network access to public image and package sources.
 - A browser on the same trusted LAN/Tailscale/private network.
@@ -337,16 +340,17 @@ other mount or data root. Native deployments can select a dedicated absolute pat
 `BACKUP_SCHEDULE_STATE_DIR`.
 
 On an existing guarded deployment, adding the scheduler state bind is a topology change, not an
-image-only update. If `BW-C10` has never run, provision an empty private `0700` `10001:10001`
-host directory with no POSIX ACLs and authorize a same-image baseline with the new bind before
-running the normal image-only release. If an existing installation already has `BW-C10` schedule
-state under a prior `BACKUP_SCHEDULE_STATE_DIR` override or previous mount, stop scheduled runs,
-migrate or explicitly reconcile all existing schedule journals (including interrupted cycles and the
-latest verified recovery pair) into `BACKUP_SCHEDULE_STATE_HOST_DIR` while preserving `0700`/`0600`
-ownership and ACL-free permissions, and remove or update the legacy `BACKUP_SCHEDULE_STATE_DIR`
-override in `.env` before starting Compose or running retention apply. Compose preserves any
-explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and preflight refuses to switch until old state
-is migrated or reconciled.
+image-only update. Regardless of `NOTES_DIR` or whether `BW-C10` scheduling is currently enabled,
+check for any prior `BW-C10` schedule state (under `/data/backup-scheduler-state`, a prior
+`BACKUP_SCHEDULE_STATE_DIR` override, or a previous container/mount). Stop scheduled runs, migrate
+or explicitly reconcile all existing schedule journals (including interrupted cycles and the latest
+verified recovery pair) into `BACKUP_SCHEDULE_STATE_HOST_DIR` while preserving `0700`/`0600`
+ownership and ACL-free permissions, remove or update any legacy `BACKUP_SCHEDULE_STATE_DIR`
+override in `.env`, and if `BACKUP_SCHEDULE_STATE_HOST_DIR` is intentionally empty after
+reconciliation (or when moving away from a non-`/data` `NOTES_DIR` sibling state path), set
+`BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting Compose or authorizing
+a same-image baseline. Compose preserves any explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and
+preflight refuses to switch an existing installation onto an unacknowledged empty bind.
 
 ### Timelapse quality cache
 

@@ -1004,6 +1004,39 @@ describe('tools/blue-whale/retention-apply.js', () => {
       ok: true, dry_run: true, recover_camera_retiring: true, retiring_points: [camP1]
     });
 
+    // Latest verified scheduled camera run in schedule-journal MUST protect retiring point even when a newer manual point exists!
+    const protNow = Date.parse('2026-01-12T00:00:00.000Z');
+    const protSched = mkSubDir('cam-rec-prot-sched');
+    const pj = createBackupScheduleJournal({ stateDir: protSched, nowFn: () => protNow });
+    pj.load();
+    pj.beginCycle({ cycleId: ID1, attemptId: ID2, scheduleDay: '2026-01-05', trigger: 'scheduled', startedAt: protNow - 1000 });
+    const pt1 = {
+      status: 'verified', phase: 'verified', attemptId: ID2, destinationId: 'nas-primary',
+      archiveLeaf: `scheduled-backup-${ID2}.zip`, archiveTempLeaf: null,
+      receiptLeaf: `scheduled-backup-${ID2}.receipt.json`, sha256: hash('prot-sched'), bytes: 16,
+      generatedAt: '2026-01-05T00:00:00.000Z', sensorSnapshotTime: '2026-01-05T00:00:00.000Z',
+      verifiedAt: '2026-01-05T00:00:00.000Z', riskCondition: 'same-filesystem', independence: 'unverified', errorCode: null
+    };
+    const pt2 = {
+      status: 'verified', runId: camP1, mode: 'full', files: 1, bytes: 10,
+      transferredFiles: 1, transferredBytes: 10, reusedFiles: 0, manifestSha256: rc1Obj.manifest_sha256,
+      inventoryIso: '2026-01-05T00:00:00.000Z', publishedSeq: 1, errorCode: null
+    };
+    pj.updateActiveCycle({ phase: 'committing', updatedAt: protNow - 500, track1: pt1, track2: pt2 });
+    pj.completeCycleVerified({
+      cutoff: '2026-01-05T00:00:00.000Z', track1Cutoff: '2026-01-05T00:00:00.000Z',
+      track2Cutoff: '2026-01-05T00:00:00.000Z', trackSkewSeconds: 0, completedAt: protNow, track1: pt1, track2: pt2
+    });
+    const protAud = mkSubDir('cam-rec-prot-aud');
+    const camProtBlocked = await runCli([
+      '--recover-camera-retiring', '--camera-dest', camRecDest, '--mount-witness-file', camRecWit,
+      '--camera-scratch-dir', camRecScratch, '--schedule-state-dir', protSched,
+      '--audit-dir', protAud, '--apply'
+    ]);
+    expect(camProtBlocked.code).toBe(1);
+    expect(JSON.parse(camProtBlocked.stderr).code).toBe('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+    expect(fs.existsSync(path.join(camRecDest, `retiring-point-${camP1}`))).toBe(true);
+
     const camApply = await runCli([
       '--recover-camera-retiring', '--camera-dest', camRecDest, '--mount-witness-file', camRecWit,
       '--camera-scratch-dir', camRecScratch, '--schedule-state-dir', modeSched,

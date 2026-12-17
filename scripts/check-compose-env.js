@@ -377,10 +377,17 @@ const POSIX_ACL_CHECK_SCRIPT = [
 ].join('\n');
 
 function assertNoPosixAcls({ source, stat, uid, gid, execFile = execFileSync }) {
-  execFile('/usr/bin/python3', [
-    '-I', '-S', '-B', '-c', POSIX_ACL_CHECK_SCRIPT,
-    source, String(stat.dev), String(stat.ino), String(uid), String(gid)
-  ], { env: { LC_ALL: 'C' }, stdio: 'ignore', timeout: 5000 });
+  try {
+    execFile('/usr/bin/python3', [
+      '-I', '-S', '-B', '-c', POSIX_ACL_CHECK_SCRIPT,
+      source, String(stat.dev), String(stat.ino), String(uid), String(gid)
+    ], { env: { LC_ALL: 'C' }, stdio: 'ignore', timeout: 5000 });
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw Object.assign(new Error('MISSING_ACL_INSPECTOR'), { code: 'MISSING_ACL_INSPECTOR' });
+    }
+    throw error;
+  }
 }
 
 function validateStrictPrivateBindMount({
@@ -414,7 +421,10 @@ function validateStrictPrivateBindMount({
       throw new Error('invalid');
     }
     checkPosixAcls({ source, stat, uid, gid });
-  } catch (_) {
+  } catch (error) {
+    if (error?.code === 'MISSING_ACL_INSPECTOR') {
+      throw new Error(`Compose preflight failed: cannot verify POSIX ACLs on ${label} host directory because /usr/bin/python3 is missing on the host; install Python 3 on the host and re-run preflight.`);
+    }
     throw new Error(`Compose preflight failed: ${label} host directory must exist, be canonical, non-symlink, 0700, owned by rendered app uid:gid, and have no POSIX access or default ACLs; preflight never provisions it.`);
   }
   for (const other of volumes) {
@@ -460,6 +470,46 @@ function validateRetentionAuditMount(opts) {
   });
 }
 
+function hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSync = fs.readdirSync }) {
+  const app = composeConfig?.services?.app || {};
+  const env = app.environment || {};
+  const volumes = Array.isArray(app.volumes) ? app.volumes : [];
+  const existingTargets = new Set([
+    env.NOTES_DIR || '/data/notes',
+    env.EVERGREEN_INSTALLATION_STATE_DIR || '/data/evergreen-installation-state',
+    env.SENSOR_AUTHORITY_DIR || '/data/sensor-authority',
+    env.BACKUP_EXPORT_STAGING_DIR || '/data/backup-export-staging'
+  ]);
+  const candidateSources = new Set();
+  for (const vol of volumes) {
+    if (vol?.type === 'bind' && typeof vol.source === 'string' && existingTargets.has(vol.target)) {
+      candidateSources.add(path.resolve(cwd, vol.source));
+    }
+  }
+  for (const [hostKey, fallback] of [
+    ['NOTES_HOST_DIR', './data/notes'],
+    ['EVERGREEN_INSTALLATION_STATE_HOST_DIR', './data/evergreen-installation-state'],
+    ['SENSOR_AUTHORITY_HOST_DIR', './data/sensor-authority'],
+    ['BACKUP_EXPORT_STAGING_HOST_DIR', './data/backup-export-staging']
+  ]) {
+    const val = parseEnvValue(envContent, hostKey);
+    if (val) candidateSources.add(path.resolve(cwd, val));
+    else {
+      const defPath = path.resolve(cwd, fallback);
+      if (fs.existsSync(defPath)) candidateSources.add(defPath);
+    }
+  }
+  for (const dir of candidateSources) {
+    try {
+      if (readdirSync(dir).length > 0) return true;
+    } catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 function validateScheduleStateMount(opts) {
   const active = validateStrictPrivateBindMount({
     ...opts,
@@ -471,14 +521,22 @@ function validateScheduleStateMount(opts) {
     legacyDirValues: [undefined]
   });
   if (active) {
+    const readdirSync = opts.readdirSync || fs.readdirSync;
     const env = opts.composeConfig?.services?.app?.environment || {};
-    const scheduleEnabled = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
-      env.BACKUP_SCHEDULE_ENABLED === '1';
+    const host = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
+    const source = path.resolve(opts.cwd, host || './data/backup-scheduler-state');
+    const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
     const notesDir = env.NOTES_DIR || parseEnvValue(opts.envContent, 'NOTES_DIR') || '/data/notes';
-    const explicitStateDir = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_DIR');
-    if (scheduleEnabled && path.dirname(path.resolve(notesDir)) !== '/data' &&
-        explicitStateDir !== '/data/backup-scheduler-state') {
-      throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and confirm BACKUP_SCHEDULE_STATE_DIR=/data/backup-scheduler-state.');
+    if (path.dirname(path.resolve(notesDir)) !== '/data' && !acknowledged) {
+      throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env.');
+    }
+    let stateEntries;
+    try { stateEntries = readdirSync(source); }
+    catch (_) { throw new Error('Compose preflight failed: backup scheduler state host directory could not be inspected.'); }
+    if (stateEntries.length === 0 && !acknowledged && hasExistingInstallationData({
+      cwd: opts.cwd, envContent: opts.envContent, composeConfig: opts.composeConfig, readdirSync
+    })) {
+      throw new Error('Compose preflight failed: existing installation has an empty backup scheduler state bind; migrate or explicitly reconcile any prior BW-C10 scheduler state (even if scheduling is currently disabled) into BACKUP_SCHEDULE_STATE_HOST_DIR and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env before switching.');
     }
   }
   return active;
@@ -728,4 +786,5 @@ module.exports = {
   ,validateMediaQualityCache
   ,validateRetentionAuditMount
   ,validateScheduleStateMount
+  ,assertNoPosixAcls
 };

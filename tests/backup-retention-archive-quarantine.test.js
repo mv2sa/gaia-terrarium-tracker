@@ -635,7 +635,7 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
       },
       rootDir: path.resolve(__dirname, '..'),
       restoreStagingDir: wireRestore,
-      persistentRoots: [wireNotes, wireAudit, wireExport, wireRestore],
+      persistentRoots: [wireNotes, wireExport, wireRestore],
       auth: { localAuthEnabled: () => false },
       routeRuntime: {},
       registry: { loadRegistry: () => ({ terrariums: [] }) },
@@ -904,5 +904,95 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     } finally {
       sessKill.close();
     }
+
+    // 3. Recovery preserves point_id, sha256, mutation_uncertain, and partialApply when live archive rename times out after moving OR rollback fails!
+    const dirRecUnc = mkPrivateDir('rec-uncertain');
+    const restRecUnc = mkPrivateDir('rec-uncertain-rest');
+    const schedRecUnc = mkPrivateDir('rec-uncertain-sched');
+    const audRecUnc = mkPrivateDir('rec-uncertain-aud');
+    const ptRecUnc = writeValidArchive(dirRecUnc, ID_OLD, 'ru-old', '2026-01-01T00:00:00.000Z');
+    writeValidArchive(dirRecUnc, ID_SURV, 'ru-surv', '2026-01-10T00:00:00.000Z');
+    const qUncName = `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'8'.repeat(32)}.d`;
+    const qUncPath = path.join(dirRecUnc, qUncName);
+    fs.mkdirSync(qUncPath, { mode: 0o700 });
+    fs.chmodSync(qUncPath, 0o700);
+    const rUncSt = fs.lstatSync(ptRecUnc.recPath, { bigint: true });
+    const zUncSt = fs.lstatSync(ptRecUnc.zipPath, { bigint: true });
+    fs.unlinkSync(ptRecUnc.recPath);
+    fs.writeFileSync(path.join(dirRecUnc, ARCHIVE_JOURNAL_LEAF), JSON.stringify({
+      version: 1, state: 'retiring_point', apply_id: 'apply-ru',
+      quarantine_dir: qUncName, quarantine_dir_ino: String(fs.lstatSync(qUncPath, { bigint: true }).ino),
+      point_id: ID_OLD, archive_prefix: 'backup-delivery',
+      sha256: ptRecUnc.sha256, source_job_id: ptRecUnc.source_job_id, cycle_id: null,
+      timestamp_ms: ptRecUnc.timestamp_ms,
+      receipt: {
+        leaf: `backup-delivery-${ID_OLD}.receipt.json`, dev: String(rUncSt.dev), ino: String(rUncSt.ino),
+        size: Number(rUncSt.size), mtime_ns: String(rUncSt.mtimeNs), status: 'unlinked', quarantine_entry: null
+      },
+      archive: {
+        leaf: `backup-delivery-${ID_OLD}.zip`, dev: String(zUncSt.dev), ino: String(zUncSt.ino),
+        size: Number(zUncSt.size), mtime_ns: String(zUncSt.mtimeNs), status: 'live', quarantine_entry: null
+      }
+    }), { mode: 0o600 });
+    const recUncAuditStore = createBackupRetentionAuditStore({ auditDir: audRecUnc });
+    let recUncErr = null;
+    try {
+      await recoverArchiveQuarantine({
+        destination: { id: 'dest-q', root: dirRecUnc }, openDestination: openDirHandle(dirRecUnc), apply: true,
+        restoreStagingDir: restRecUnc, scheduleStateDir: schedRecUnc, auditStore: recUncAuditStore,
+        renameNoReplaceAsyncFn: async opts => {
+          renameAt2NoReplaceSync(opts);
+          throw Object.assign(new Error('timeout after rename'), { code: 'EIO' });
+        }
+      });
+    } catch (err) { recUncErr = err; }
+    expect(recUncErr).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503 });
+    expect(recUncErr.partialApply).toMatchObject({
+      status: 'partial_failure',
+      scopes: [expect.objectContaining({
+        status: 'partial_failure',
+        failed_points: [expect.objectContaining({
+          point_id: ID_OLD, sha256: ptRecUnc.sha256, mutation_uncertain: true
+        })]
+      })]
+    });
+    const recUncRecords = recUncAuditStore.readRecords();
+    expect(recUncRecords[0].status).toBe('partial_failure');
+    expect(recUncRecords[0].scopes[0].failed_points[0]).toMatchObject({
+      point_id: ID_OLD, sha256: ptRecUnc.sha256, mutation_uncertain: true
+    });
+
+    // 4. resolveRetentionAuditDir and production composition REJECT BACKUP_RETENTION_AUDIT_DIR inside PUBLIC_DIR or protected roots!
+    const { resolveRetentionAuditDir } = require('../lib/backup-retention-audit');
+    const pubRoot = mkPrivateDir('audit-pub-root');
+    const pubDir = mkPrivateDir('audit-pub-root/public');
+    const pubNotes = mkPrivateDir('audit-pub-root/notes');
+    const pubAuditInside = path.join(pubDir, 'retention-audit');
+    expect(() => resolveRetentionAuditDir({
+      notesDir: pubNotes, env: { BACKUP_RETENTION_AUDIT_DIR: pubAuditInside, PUBLIC_DIR: pubDir }
+    })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 }));
+    expect(() => resolveRetentionAuditDir({
+      notesDir: pubNotes, env: { BACKUP_RETENTION_AUDIT_DIR: pubAuditInside }, excludedRoots: [pubDir]
+    })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 }));
+    expect(fs.existsSync(pubAuditInside)).toBe(false);
+    const { buildBackupDestinationComposition, buildBackupRetentionComposition } = require('../lib/route-wiring/backup-diagnostics-routes');
+    const pubFakeDeps = {
+      core: { fs, path, crypto, spawn: require('node:child_process').spawn },
+      paths: { NOTES_DIR: pubNotes, PUBLIC_DIR: pubDir, TIMELAPSE_DIR: mkPrivateDir('audit-pub-root/tl'), STAGING_DIR: mkPrivateDir('audit-pub-root/st'), DEMO_NOTES_DIR: mkPrivateDir('audit-pub-root/demo') },
+      rootDir: pubRoot, restoreStagingDir: mkPrivateDir('audit-pub-root/rest'),
+      persistentRoots: [pubNotes, pubDir],
+      auth: { localAuthEnabled: () => false }, routeRuntime: {},
+      registry: { loadRegistry: () => ({ terrariums: [] }) },
+      observability: { backupLogger: { info() {}, warn() {}, error() {} } }
+    };
+    const pubEnv = { BACKUP_RETENTION_AUDIT_DIR: pubAuditInside };
+    const pubDestRt = buildBackupDestinationComposition(pubFakeDeps, new Map(), pubEnv);
+    const pubRet = buildBackupRetentionComposition({
+      deps: pubFakeDeps, destinationRuntime: pubDestRt, backupScheduler: { config: {}, inspectStatus: () => ({ state: 'disabled' }) },
+      getCameraDestRoot: () => null, getCameraConfigState: () => ({ state: 'disabled' }), getCameraTargetConfig: () => null,
+      env: pubEnv
+    });
+    expect(pubRet).toBeDefined();
+    expect(fs.existsSync(pubAuditInside)).toBe(false);
   });
 });

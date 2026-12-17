@@ -857,6 +857,11 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             if is_live:
                 live_receipt_stat = rst
 
+        file_pins = read_pins_fn(dest_fd) if callable(read_pins_fn) else []
+        protected_ids = set(file_pins) | set(caller_pins) | set(caller_anchors)
+        if run_id in protected_ids or journal["manifest_sha256"] in protected_ids:
+            raise PruneError("PROTECTED_POINT_REFUSED")
+
         if not apply_changes:
             return {
                 "ok": True, "dry_run": True, "recover_retiring": True,

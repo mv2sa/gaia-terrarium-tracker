@@ -211,6 +211,42 @@ describe('Restore job routes retention staging fence', () => {
       } finally {
         clearInterval(discMount.registered.restoreJobCleanupTimer);
       }
+
+      // Client disconnect DURING async acquireRestoreFence immediately closes fence on resolution without invoking parser!
+      let closedDuringAcquire = 0;
+      let parserCalledAfterDisconnect = false;
+      let resolveFence;
+      const pendingFence = new Promise(resolve => { resolveFence = resolve; });
+      const acqDiscMount = mountDirectRestoreJobRoutes(restDir, {
+        acquireRestoreFenceFn: () => pendingFence,
+        parseRestoreJobUpload: () => { parserCalledAfterDisconnect = true; }
+      });
+      try {
+        const res = createResponseMock();
+        const op = acqDiscMount.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {});
+        res.emit('close');
+        resolveFence({ close() { closedDuringAcquire++; } });
+        await op;
+        expect(closedDuringAcquire).toBe(1);
+        expect(parserCalledAfterDisconnect).toBe(false);
+      } finally {
+        clearInterval(acqDiscMount.registered.restoreJobCleanupTimer);
+      }
+
+      // Pre-destroyed response before fence acquisition also closes fence without leaking!
+      let closedPreDestroyed = 0;
+      const preDestMount = mountDirectRestoreJobRoutes(restDir, {
+        acquireRestoreFenceFn: async () => ({ close() { closedPreDestroyed++; } }),
+        parseRestoreJobUpload: () => { throw new Error('must not parse'); }
+      });
+      try {
+        const res = createResponseMock();
+        res.destroyed = true;
+        await preDestMount.fakeRouter.routes['POST /api/backup/restore/jobs'][0]({}, res, () => {});
+        expect(closedPreDestroyed).toBe(1);
+      } finally {
+        clearInterval(preDestMount.registered.restoreJobCleanupTimer);
+      }
     } finally {
       fs.rmSync(restDir, { recursive: true, force: true });
     }

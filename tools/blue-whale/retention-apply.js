@@ -737,8 +737,18 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
   });
   if (!options.apply) {
     try {
+      let dryAnchors = options.anchors;
+      if (options.scheduleStateDir) {
+        const dryPorts = buildCliJournalPorts(options, { requireExisting: false, ...ioOpts });
+        const dryJAnchors = inspectScheduleAndDeliveryAnchorsReadOnly({
+          destinationJournal: null, inspectScheduleStatus: dryPorts.inspectScheduleStatus
+        });
+        if (dryJAnchors.latestScheduledRunId) {
+          dryAnchors = [...new Set([...(options.anchors || []), dryJAnchors.latestScheduledRunId])];
+        }
+      }
       const { parsed } = await runChild({
-        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: options.anchors,
+        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: dryAnchors,
         cameraScratchDirs: options.cameraScratchDirs
       });
       return { ...parsed, recover_camera_retiring: true };
@@ -767,10 +777,14 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     if (jAnchors.scheduleUnavailable || jAnchors.scheduleActiveRunUnresolved || jAnchors.scheduleCameraAnchors.length > 0) {
       throw cliError('BACKUP_RETENTION_ACTIVE_CONTENTION');
     }
+    const effectiveAnchors = [...new Set([
+      ...(options.anchors || []),
+      ...(jAnchors.latestScheduledRunId ? [jAnchors.latestScheduledRunId] : [])
+    ])];
     let dry;
     try {
       dry = (await runChild({
-        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: options.anchors,
+        recoverRetiring: true, apply: false, pins: options.pins, activeAnchors: effectiveAnchors,
         cameraScratchDirs: options.cameraScratchDirs
       })).parsed;
     } catch (err) { throw mapCameraPruneError(err?.code); }
@@ -813,7 +827,7 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     try {
       parsed = (await runChild({
         recoverRetiring: true, apply: true, applyId, auditDir: options.auditDir,
-        pins: options.pins, activeAnchors: options.anchors, cameraScratchDirs: options.cameraScratchDirs
+        pins: options.pins, activeAnchors: effectiveAnchors, cameraScratchDirs: options.cameraScratchDirs
       }, runLock.fd)).parsed;
     } catch (childErr) {
       const mapped = mapCameraPruneError(childErr?.code);

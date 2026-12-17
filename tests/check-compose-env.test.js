@@ -581,13 +581,44 @@ describe('Compose environment preflight', () => {
 
         expect(() => validateScheduleStateMount({
           cwd: scratch,
-          envContent: `BACKUP_SCHEDULE_ENABLED=1\nNOTES_DIR=/srv/gaia/notes\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_DIR=/srv/gaia/notes\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
           composeConfig: developmentComposeConfig({
             user: `${process.getuid()}:${process.getgid()}`,
             environment: { NOTES_DIR: '/srv/gaia/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
             volumes: [{ type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
           })
-        })).toThrow(/migrate or explicitly reconcile/);
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+
+        // Existing installation with default NOTES_DIR=/data/notes and scheduling disabled MUST acknowledge or migrate!
+        const notesHost = path.join(scratch, 'data', 'notes');
+        fs.mkdirSync(notesHost, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(path.join(notesHost, 'terrariums.json'), '{"terrariums":[]}', { mode: 0o600 });
+        const existingCfg = developmentComposeConfig({
+          user: `${process.getuid()}:${process.getgid()}`,
+          environment: { NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: notesHost, target: '/data/notes' },
+            { type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        });
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+        // Explicit migration acknowledgment permits intentionally empty bind on existing install!
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\n`,
+          composeConfig: existingCfg
+        })).toBe(true);
+        // Migrated schedule state files in BACKUP_SCHEDULE_STATE_HOST_DIR also satisfy preflight!
+        fs.writeFileSync(path.join(schedHost, '.backup-schedule-journal.json'), '{}', { mode: 0o600 });
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toBe(true);
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
@@ -650,6 +681,17 @@ describe('Compose environment preflight', () => {
           composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
           checkPosixAcls: () => { throw new Error('EOPNOTSUPP'); }
         })).toThrow(/POSIX access or default ACLs/);
+
+        // Missing host /usr/bin/python3 reports a distinct actionable error!
+        const { assertNoPosixAcls } = require('../scripts/check-compose-env');
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${cleanHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
+          checkPosixAcls: args => assertNoPosixAcls({
+            ...args,
+            execFile: () => { throw Object.assign(new Error('spawn /usr/bin/python3 ENOENT'), { code: 'ENOENT' }); }
+          })
+        })).toThrow(/\/usr\/bin\/python3 is missing on the host/);
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }
