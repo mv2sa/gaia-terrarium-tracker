@@ -893,7 +893,7 @@ describe('Compose environment preflight', () => {
         }, 10001))}\n`, 'utf8');
         const defEnv = [
           'TERRARIUM_IMAGE_MODE=development',
-          'TERRARIUM_IMAGE_REF=terrarium-tracker-dev:local',
+          `TERRARIUM_IMAGE_REF=${DEFAULT_DEVELOPMENT_IMAGE}`,
           'TERRARIUM_PULL_POLICY=build',
           'TERRARIUM_BUILD_TARGET=development',
           'TERRARIUM_UID=10001',
