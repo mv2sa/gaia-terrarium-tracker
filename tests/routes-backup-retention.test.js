@@ -1118,9 +1118,53 @@ describe('router and authorization', () => {
         });
       } catch (e) { slotErr = e; }
       expect(slotErr).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503 });
+      expect(slotErr.partialApply.scopes[0].reclaimed_bytes).toBe(Number(rSt.size) + Number(zSt.size));
       expect(slotErr.partialApply.scopes[0].failed_points[0]).toMatchObject({
-        point_id: ID1, receipt_unlinked: true, archive_unlinked: true, mutation_uncertain: true
+        point_id: ID1, receipt_unlinked: true, archive_unlinked: true, mutation_uncertain: true,
+        reclaimed_bytes: Number(rSt.size) + Number(zSt.size)
       });
+
+      // Normal apply post-unlink fstatSync failure also preserves unlinked file size + mutationUncertain!
+      const { openApplyDestinationRoot, unlinkPinnedArchivePointAsync } = require('../lib/backup-retention-apply');
+      const jDir = path.join(root, 'j-fault-dir');
+      fs.mkdirSync(jDir, { mode: 0o700 }); fs.chmodSync(jDir, 0o700);
+      const jBuf = buildValidSelectiveArchiveSync(ID4, { payload: ID4 });
+      const jSha = crypto.createHash('sha256').update(jBuf).digest('hex');
+      const jZip = path.join(jDir, `backup-delivery-${ID4}.zip`), jRec = path.join(jDir, `backup-delivery-${ID4}.receipt.json`);
+      fs.writeFileSync(jZip, jBuf, { mode: 0o600 });
+      fs.writeFileSync(jRec, JSON.stringify({
+        version: 1, attempt_id: ID4, destination: { id: 'dest-q' },
+        source: { sha256: jSha, bytes: jBuf.length, archive_version: 2, encryption: 'plain', job_id: 'job-j' },
+        verification: { outcome: 'verified', verified_at: '2026-01-02T00:00:00.000Z' }
+      }), { mode: 0o600 });
+      const jrSt = fs.lstatSync(jRec, { bigint: true }), jzSt = fs.lstatSync(jZip, { bigint: true });
+      let jFault = false;
+      const jFaultFs = Object.assign(Object.create(fs), {
+        unlinkSync: p => { const r = fs.unlinkSync(p); if (String(p).includes('/proc/self/fd/')) jFault = true; return r; },
+        fstatSync: (fd, o) => { if (jFault) { jFault = false; throw Object.assign(new Error('EIO'), { code: 'EIO' }); } return fs.fstatSync(fd, o); }
+      });
+      const sessJ = openApplyDestinationRoot({
+        destination: { id: 'dest-q', root: jDir },
+        openDestination: () => { const fd = fs.openSync(jDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY); return { fd, close: () => fs.closeSync(fd) }; }
+      });
+      try {
+        let jErr = null;
+        try {
+          await unlinkPinnedArchivePointAsync({
+            fs: jFaultFs, session: sessJ, rootDev: sessJ.dev, uid: process.getuid(),
+            point: {
+              point_id: ID4, archive_prefix: 'backup-delivery', sha256: jSha,
+              source_job_id: 'job-j', cycle_id: null, timestamp_ms: Date.parse('2026-01-02T00:00:00.000Z'),
+              receipt_stat: jrSt, archive_stat: jzSt
+            }
+          });
+        } catch (e) { jErr = e; }
+        expect(jErr).toMatchObject({
+          code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
+          partialUnlink: true, receiptUnlinked: true, archiveUnlinked: false,
+          reclaimedBytes: Number(jrSt.size), mutationUncertain: true
+        });
+      } finally { sessJ.close(); }
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
