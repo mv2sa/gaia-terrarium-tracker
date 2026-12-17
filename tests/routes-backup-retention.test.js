@@ -748,6 +748,28 @@ describe('router and authorization', () => {
       expect(fs.existsSync(path.join(compArch, `backup-delivery-${id1}.zip`))).toBe(false);
       expect(fs.existsSync(path.join(compArch, `backup-delivery-${id2}.zip`))).toBe(true);
 
+      // Durable .backup-schedule.restore-fenced marker blocks destructive apply with 409 ACTIVE_CONTENTION
+      // while read-only preview remains available!
+      const id3 = '33333333-3333-4333-8333-333333333333';
+      const buf3 = buildValidSelectiveArchiveSync(id3, { payload: 'c3' });
+      const sha3 = crypto.createHash('sha256').update(buf3).digest('hex');
+      fs.writeFileSync(path.join(compArch, `backup-delivery-${id3}.zip`), buf3, { mode: 0o600 });
+      fs.writeFileSync(path.join(compArch, `backup-delivery-${id3}.receipt.json`), JSON.stringify({
+        version: 1, attempt_id: id3, destination: { id: 'dest-a' },
+        source: { sha256: sha3, bytes: buf3.length, archive_version: 2, encryption: 'plain', job_id: 'job-c3' },
+        verification: { outcome: 'verified', verified_at: '2026-01-12T00:00:00.000Z' }
+      }), { mode: 0o600 });
+      const fenceMarkerPath = path.join(compSched, '.backup-schedule.restore-fenced');
+      fs.writeFileSync(fenceMarkerPath, '{"version":1}\n', { mode: 0o600 });
+      const fencedPrev = await request(compApp).post('/api/backup/retention/preview')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'] });
+      expect(fencedPrev.status).toBe(200);
+      const fencedApply = await request(compApp).post('/api/backup/retention/apply')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: fencedPrev.body.preview_digest });
+      expect(fencedApply.status).toBe(409);
+      expect(fencedApply.body.code).toBe('BACKUP_RETENTION_ACTIVE_CONTENTION');
+      fs.unlinkSync(fenceMarkerPath);
+
       // Invalid BACKUP_SCHEDULE_STATE_DIR with C10 disabled fails closed on apply instead of skipping the fence!
       const badSchedEnv = { ...compEnv, BACKUP_SCHEDULE_STATE_DIR: 'relative/invalid-sched-dir' };
       const badRouter = buildBackupRetentionComposition({

@@ -11,6 +11,7 @@ AUDIT_LEDGER_FILENAME = "retention-audit.json"
 MAX_AUDIT_LEDGER_BYTES = 4 * 1024 * 1024
 SCHEDULE_JOURNAL_FILENAME = ".backup-schedule-journal.json"
 SCHEDULE_JOURNAL_TMP = ".backup-schedule-journal.json.tmp"
+SCHEDULE_RESTORE_FENCE_FILENAME = ".backup-schedule.restore-fenced"
 MAX_SCHEDULE_HISTORY_RUNS = 90
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -359,11 +360,12 @@ class AuditCoordinatorBinding:
                 self._schedule_fence_fd, {"READ", "WRITE"}, fst.st_ino,
                 err_cls=self._err, err_code="ACTIVE_RESTORE_LOCK",
             )
-            try:
-                os.stat(SCHEDULE_JOURNAL_TMP, dir_fd=self._schedule_fd, follow_symlinks=False)
-                raise self._err("ACTIVE_RESTORE_LOCK")
-            except FileNotFoundError:
-                pass
+            for marker_leaf in (SCHEDULE_JOURNAL_TMP, SCHEDULE_RESTORE_FENCE_FILENAME):
+                try:
+                    os.stat(marker_leaf, dir_fd=self._schedule_fd, follow_symlinks=False)
+                    raise self._err("ACTIVE_RESTORE_LOCK")
+                except FileNotFoundError:
+                    pass
             try:
                 raw, _ = self._read_private_file(self._schedule_fd, SCHEDULE_JOURNAL_FILENAME, MAX_AUDIT_LEDGER_BYTES)
             except FileNotFoundError:

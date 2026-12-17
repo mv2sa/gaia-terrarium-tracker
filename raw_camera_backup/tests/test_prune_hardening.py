@@ -733,12 +733,19 @@ class PruneHardeningTests(unittest.TestCase):
                         mount_witness=self.witness, event_stream=io.StringIO(), command_stream=io.StringIO(),
                     )
                 self.assertEqual(cm_badj.exception.code, "ACTIVE_RESTORE_LOCK")
-                # Valid journal loads cleanly, then disappearing mid-session fails closed!
+                # Valid journal loads cleanly, then .backup-schedule.restore-fenced marker OR disappearance fails closed!
                 jfile.write_bytes(framing.canonical_json(valid_journal))
                 os.chmod(jfile, 0o600)
                 with prune_scratch.AuditCoordinatorBinding(
                         adir, aid, lfd, (0, 0),
                         schedule_state_dir=str(sched_jdir), schedule_fence_fd=sfd_j) as coord:
+                    fence_marker = sched_jdir / ".backup-schedule.restore-fenced"
+                    fence_marker.write_bytes(b'{"version":1}\n')
+                    os.chmod(fence_marker, 0o600)
+                    with self.assertRaises(prune.PruneError) as cm_fenced:
+                        coord.assert_schedule_fence_safe(p1)
+                    self.assertEqual(cm_fenced.exception.code, "ACTIVE_RESTORE_LOCK")
+                    fence_marker.unlink()
                     jfile.unlink()
                     with self.assertRaises(prune.PruneError) as cm_gone:
                         coord.assert_schedule_fence_safe(p1)

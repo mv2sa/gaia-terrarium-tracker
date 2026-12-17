@@ -422,12 +422,13 @@ function buildCliJournalPorts(options, { requireExisting = false, fs = defaultFs
       const read = readScheduleJournalReadOnly({ stateDir: options.scheduleStateDir });
       if (!read.ok) return { schedule_enabled: true, state: 'journal-unavailable', history_visibility: 'unavailable' };
       const st = read.state;
-      if (!st) return { schedule_enabled: false, state: 'disabled' };
+      const fenced = Boolean(read.restoreFenceMarker || st?.restoreFenced);
+      if (!st) return fenced ? { schedule_enabled: false, state: 'restore-fenced', restore_fenced: true } : { schedule_enabled: false, state: 'disabled' };
       const latest = st.latestVerifiedCycle;
       return {
         schedule_enabled: true,
-        state: st.reconciliationLatched ? 'reconciliation-required' : st.activeCycle ? 'running' : 'ready',
-        history_visibility: 'inspected',
+        state: fenced ? 'restore-fenced' : (st.reconciliationLatched ? 'reconciliation-required' : st.activeCycle ? 'running' : 'ready'),
+        restore_fenced: fenced, history_visibility: 'inspected',
         reconciliation_latched: st.reconciliationLatched || null,
         active_run: st.activeCycle ? {
           cycle_id: st.activeCycle.cycleId, attempt_id: st.activeCycle.attemptId,
@@ -789,7 +790,7 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
       const fresh = inspectScheduleAndDeliveryAnchorsReadOnly({
         destinationJournal: null, inspectScheduleStatus: journalPorts.inspectScheduleStatus
       });
-      if (fresh.scheduleUnavailable || fresh.scheduleActiveRunUnresolved || fresh.scheduleCameraAnchors.length > 0) {
+      if (fresh.scheduleUnavailable || fresh.scheduleRestoreFenced || fresh.scheduleActiveRunUnresolved || fresh.scheduleCameraAnchors.length > 0) {
         throw cliError('BACKUP_RETENTION_ACTIVE_CONTENTION');
       }
       return fresh;
