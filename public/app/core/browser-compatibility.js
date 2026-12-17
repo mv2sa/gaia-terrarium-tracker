@@ -30,7 +30,7 @@ const INSTALL_WIDE_API_PATHS = new Set(['/api/version', '/api/sensors/map', '/ap
   '/api/fleet-review', '/api/fleet-review/review',
   '/api/experimental-features', '/api/keeper-ai/care/test', '/api/smart-plug-sync', '/api/smart-plug-sync/plugs',
   '/api/smart-plug-sync/plugs/probe', '/api/smart-plug-sync/audit', '/api/smart-plug-sync/audit/download',
-  '/api/diagnostics/client-telemetry', '/api/backup/retention/preview']);
+  '/api/diagnostics/client-telemetry', '/api/backup/retention/preview', '/api/backup/retention/apply']);
 
 export function installScopedFetch(ctx, windowObj = window) {
   const originalFetch = windowObj.fetch;

@@ -18,6 +18,7 @@ from . import (
     admission,
     camera_contract,
     framing,
+    prune,
     receiver,
     restore_merge,
     restore_stage,
@@ -27,7 +28,8 @@ from . import (
 
 MODULES = sorted(("__init__.py", "__main__.py", "camera_contract.py", "framing.py",
                   "admission.py", "source.py", "receiver.py", "transport.py",
-                  "dispatch_ssh.py", "restore_stage.py", "restore_merge.py", "cli.py"))
+                  "dispatch_ssh.py", "restore_stage.py", "restore_merge.py",
+                  "prune.py", "cli.py"))
 
 
 class CliError(Exception):
@@ -136,6 +138,23 @@ def _parser():
     mapply.add_argument("--target", required=True)
     mapply.add_argument("--confirm-plan")
     _capacity_options(mapply)
+    pprune = commands.add_parser("prune")
+    _dest_options(pprune)
+    pprune.add_argument("--point", action="append", dest="points")
+    pprune.add_argument("--keep-last", type=_positive)
+    pprune.add_argument("--keep-days", type=_positive)
+    pprune.add_argument("--older-than")
+    pprune.add_argument("--pin", action="append", dest="pins")
+    pprune.add_argument("--active-anchor", action="append", dest="active_anchors")
+    pprune.add_argument("--camera-scratch-dir", action="append", dest="camera_scratch_dirs")
+    pprune.add_argument("--recover-retiring", action="store_true")
+    pprune.add_argument("--verify-only", action="store_true")
+    pprune.add_argument("--apply", action="store_true")
+    pprune.add_argument("--allow-no-scratch", action="store_true")
+    pprune.add_argument("--confirm-plan")
+    pprune.add_argument("--now")
+    pprune.add_argument("--wall-seconds", type=_positive, default=7200)
+    pprune.add_argument("--mount-witness-file")
     bundle = commands.add_parser("bundle")
     bundle.add_argument("--output", required=True)
     commands.add_parser("source-serve")
@@ -406,6 +425,7 @@ def _status(args):
         return {"ok": True, "verified_point_count": len(points), "latest_point": latest,
                 "corrupt_points": inspected["corrupt"],
                 "incomplete_publications": inspected["incomplete_publications"],
+                "retiring_points": inspected.get("retiring", []),
                 "rpo_age_seconds": age, "pending_dirs": guard.stats["pending_dirs"],
                 "allocation": guard.stats,
                 "bitrot_scrub_note": "routine_incremental_reuses_hashes_run_verify_for_full_readback_scrub",
@@ -523,6 +543,35 @@ def _merge_apply(args):
     return _with_wall_timeout(args.wall_seconds, run)
 
 
+def _prune(args):
+    if (args.apply or args.verify_only) and args.now is not None:
+        raise CliError("INVALID_ARGUMENT")
+
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        now_ms = prune.parse_canonical_iso_ms(args.now) if args.now is not None else None
+        prev_term = None
+        if threading.current_thread() is threading.main_thread():
+            prev_term = signal.getsignal(signal.SIGTERM)
+            def on_term(signum, frame):
+                raise prune.PruneError("CANCELLED")
+            signal.signal(signal.SIGTERM, on_term)
+        try:
+            return prune.prune_points(
+                args.dest, explicit_points=args.points, keep_last=args.keep_last,
+                keep_days=args.keep_days, older_than=args.older_than, pins=args.pins,
+                active_anchors=args.active_anchors, camera_scratch_dirs=args.camera_scratch_dirs,
+                recover_retiring=args.recover_retiring, verify_only=args.verify_only,
+                apply_changes=args.apply, allow_no_scratch=args.allow_no_scratch,
+                confirm_plan=args.confirm_plan, now_ms=now_ms, deadline=deadline,
+                mount_witness=_witness_arg(args),
+            )
+        finally:
+            if prev_term is not None:
+                signal.signal(signal.SIGTERM, prev_term)
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     old_umask = os.umask(0o077)
@@ -534,10 +583,14 @@ def main(argv=None):
         result = {"backup": _backup, "verify": _verify, "status": _status,
                   "recover-publication": _recover, "restore-stage": _restore_stage,
                   "restore-verify": _restore_verify, "merge-preview": _merge_preview,
-                  "merge-apply": _merge_apply, "bundle": _bundle}[parsed.command](parsed)
+                  "merge-apply": _merge_apply, "prune": _prune,
+                  "bundle": _bundle}[parsed.command](parsed)
         sys.stdout.write(framing.canonical_json(result).decode("ascii"))
         return 0
     except Exception as exc:
+        partial = getattr(exc, "partial_result", None)
+        if isinstance(partial, dict):
+            sys.stdout.write(framing.canonical_json(partial).decode("ascii"))
         code = getattr(exc, "code", "OPERATION_FAILED")
         if not isinstance(code, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", code):
             code = "OPERATION_FAILED"

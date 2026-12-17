@@ -14,6 +14,7 @@ import time
 DEFAULT_MIN_FREE_BYTES = 32 * 2**30
 DEFAULT_MIN_FREE_INODES = 25000
 LOCK_FILENAME = ".c13-backup.lock"
+PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 VERIFIED_RECEIPT_STATUSES = frozenset({
     "VERIFIED_AS_FOUND", "VERIFIED_INCREMENTAL_POINT", "VERIFIED_RAW_CAMERA_POINT"
 })
@@ -35,6 +36,32 @@ def _strict_json(data):
     def reject(value):
         raise ValueError("invalid constant")
     return json.loads(data, object_pairs_hook=pairs, parse_constant=reject)
+
+
+def read_prune_journal(dest_fd):
+    """Read and strictly validate an in-progress C15 prune retirement journal if present."""
+    try:
+        raw = DestinationGuard._read_private(dest_fd, PRUNE_JOURNAL_FILENAME, 65536)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return "INVALID"
+    try:
+        obj = _strict_json(raw)
+    except (ValueError, UnicodeError):
+        return "INVALID"
+    if (not isinstance(obj, dict)
+            or set(obj) != {"version", "run_id", "manifest_sha256", "point_ino",
+                            "receipt_ino", "phase"}
+            or type(obj["version"]) is not int or obj["version"] != 1
+            or not isinstance(obj["run_id"], str) or not RUN_ID_RE.fullmatch(obj["run_id"])
+            or not isinstance(obj["manifest_sha256"], str)
+            or not SHA256_RE.fullmatch(obj["manifest_sha256"])
+            or type(obj["point_ino"]) is not int or obj["point_ino"] < 0
+            or type(obj["receipt_ino"]) is not int or obj["receipt_ino"] < 0
+            or obj["phase"] != "retiring"):
+        return "INVALID"
+    return obj
 
 
 class AdmissionError(Exception):
@@ -374,17 +401,45 @@ class DestinationGuard:
         finally:
             os.close(child)
 
+    def _is_journaled_retiring_pair(self, run_id, receipt_name, names, journal):
+        retiring_name = f"retiring-point-{run_id}"
+        if (not isinstance(journal, dict) or journal.get("run_id") != run_id
+                or f"point-{run_id}" in names or receipt_name not in names
+                or retiring_name not in names):
+            return False
+        try:
+            pst = os.stat(retiring_name, dir_fd=self._dest_fd, follow_symlinks=False)
+            rst = os.stat(receipt_name, dir_fd=self._dest_fd, follow_symlinks=False)
+            return (stat.S_ISDIR(pst.st_mode) and pst.st_uid == os.geteuid()
+                    and pst.st_dev == self._dest_key[0] and stat.S_IMODE(pst.st_mode) == 0o700
+                    and pst.st_ino == journal["point_ino"]
+                    and stat.S_ISREG(rst.st_mode) and rst.st_uid == os.geteuid()
+                    and rst.st_dev == self._dest_key[0] and stat.S_IMODE(rst.st_mode) == 0o600
+                    and rst.st_nlink == 1 and rst.st_ino == journal["receipt_ino"])
+        except OSError:
+            return False
+
     def inspect_points(self):
         points, corrupt, incomplete = [], [], []
-        ids = set()
+        ids, retiring_ids = set(), set()
         names = set(os.listdir(self._dest_fd))
+        journal = read_prune_journal(self._dest_fd)
         for name in names:
             match = re.fullmatch(r"(?:point-([0-9a-f]{32})|receipt-([0-9a-f]{32})\.json)", name)
             if match:
                 ids.add(match.group(1) or match.group(2))
+            else:
+                rmatch = re.fullmatch(
+                    r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)",
+                    name)
+                if rmatch:
+                    retiring_ids.add(rmatch.group(1) or rmatch.group(2))
         for run_id in sorted(ids):
             name = f"point-{run_id}"
             receipt_name = f"receipt-{run_id}.json"
+            if self._is_journaled_retiring_pair(run_id, receipt_name, names, journal):
+                retiring_ids.add(run_id)
+                continue
             pending_name = f"pending-receipt-{run_id}.json"
             pending = receipt_name not in names and name in names and pending_name in names
             actual_receipt = pending_name if pending else receipt_name
@@ -461,7 +516,8 @@ class DestinationGuard:
                     os.close(fd)
         points.sort(key=lambda item: (item["published_seq"], item["published_ns"],
                                       item["inventory_ns"], item["run_id"]))
-        return {"verified": points, "corrupt": corrupt, "incomplete_publications": incomplete}
+        return {"verified": points, "corrupt": corrupt, "incomplete_publications": incomplete,
+                "retiring": sorted(retiring_ids)}
 
     def discover_verified_points(self):
         return self.inspect_points()["verified"]

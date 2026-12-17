@@ -3,13 +3,40 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "C02-C14, C15-a, C16-a, C17-C19, C20 (F+I) merged (C10 default-off); C15-b/C16-b apply, C10-activation, live camera, and deploy holds remain."
-current: "BW-C16-a proof-bound read-only sensor prune preview implemented on top of BW-C19 and BW-C15-a."
-next: "Hold for C15-b/C16-b destructive retention authorization; keep C10-activation, live camera, and deploy holds."
-updated: "2026-12-15"
+availability_note: "C02-C15, C16-a, C17-C19, C20 (F+I) merged (C10 default-off); C16-b/c sensor prune apply, C10-activation, live camera, and deploy holds remain."
+current: "BW-C15-b confirmed archive and raw camera retention apply implemented on top of BW-C15-a."
+next: "Hold for C16-b/c sensor prune apply authorization; keep C10-activation, live camera, and deploy holds."
+updated: "2026-12-16"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C15-b confirmed archive and raw camera retention apply (2026-12-16)
+
+Explicitly authorized, preview-bound retention apply for application archives and raw camera media
+(`lib/backup-retention-apply.js`, `lib/backup-retention-apply-orchestrator.js`,
+`lib/backup-retention-audit.js`, `lib/services/backup-retention.js`, `routes/backup-retention.js`,
+operator CLI `tools/blue-whale/retention-apply.js`, and crash-safe `raw_camera_backup/prune.py`)
+is implemented and documented in
+[`docs/features/blue-whale-bw-c15b-retention-apply.md`](../features/blue-whale-bw-c15b-retention-apply.md).
+Apply introduces no default retention period or automatic background deletion: callers must supply
+an explicit retention policy and exact `confirm_preview_digest`, recomputed under exclusive
+destination locks (kernel `flock` on verified `0700` archive roots and `.c13-backup.lock` for raw
+camera media) alongside live contention checks for `restore.lock`, C14 `.c14-restore.lock` kernel
+`flock`, and C09/C10 journals. Before unlinking any candidate, surviving `latest_verified` and
+protected/pinned archives undergo full-content SHA-256 and exact-byte readback scrubbing against
+their verified receipts; candidate archive removal is descriptor-pinned with `O_NOFOLLOW`.
+`raw_camera_backup prune` respects shared hardlinks (`st_nlink > 1`), retires point directories
+atomically via `.c15-prune-journal.json` and `retiring-*` renames so mid-delete crashes never mark
+`corrupt_points` in `status` or latch BW-C10 preflight shut, and supports explicit crash recovery
+(`--recover-retiring --apply`). Every confirmed apply writes an atomic, bounded, mode-`0600` audit
+record and preserves accurate partial-apply state on mid-apply errors or `ENOSPC`. HTTP
+`POST /api/backup/retention/apply` is classified Owner-only in `lib/application-authorization.js`,
+refuses Demo Mode and restored read-only mode, revalidates live Owner authority before and after
+execution, sends `Cache-Control: private, no-store`, and leaks zero host paths. `package.json`,
+`package-lock.json`, `lib/authorization.js`, `lib/services/sensor-authority.js`,
+`lib/source-ownership.js`, and all frozen `BW-C20` pins remain untouched. BW-C16-b/c sensor prune
+apply, C10-activation, live camera, and deploy holds remain in force.
 
 ## BW-C16-a proof-bound read-only sensor prune preview (2026-12-15)
 

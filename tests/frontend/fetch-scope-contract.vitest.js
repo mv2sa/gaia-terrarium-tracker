@@ -146,6 +146,12 @@ describe('terrarium-scoped window.fetch contract', () => {
 
     await window.fetch('/api/backup/export/jobs', { method: 'POST' });
     expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/export/jobs', { method: 'POST' });
+
+    await window.fetch('/api/backup/retention/preview', { method: 'POST' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/retention/preview', { method: 'POST' });
+
+    await window.fetch('/api/backup/retention/apply', { method: 'POST' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/retention/apply', { method: 'POST' });
   });
 
   it('does not scope install-wide /api/version when an active terrarium is set', async () => {
