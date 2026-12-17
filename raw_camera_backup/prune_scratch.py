@@ -1,0 +1,524 @@
+"""C14 scratch lock fencing and crash-safe retirement recovery for raw camera pruning."""
+
+import errno
+import fcntl
+import hashlib
+import os
+import re
+import stat
+
+from . import admission, framing, receiver
+
+PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
+PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
+RESTORE_LOCK_FILENAME = ".c14-restore.lock"
+RETIRING_POINT_PREFIX = "retiring-point-"
+RETIRING_RECEIPT_PREFIX = "retiring-receipt-"
+_RETIRING_RE = re.compile(r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)")
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+_LOCK_CREATE_FLAGS = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+MAX_DEPTH = 16
+MAX_ENTRIES = 200000
+MAX_MERGE_JOURNAL_BYTES = 16 * 1024 * 1024
+
+
+class PruneError(Exception):
+    def __init__(self, code, *, partial_result=None):
+        self.code = code
+        self.partial_result = partial_result
+        super().__init__(code)
+
+
+def map_os_error(exc, default_code="PRUNE_IO_FAILED"):
+    err = getattr(exc, "errno", None)
+    if err == errno.ENOSPC:
+        return "DISK_FULL"
+    if err == errno.ELOOP:
+        return "UNSAFE_ENTRY"
+    return default_code
+
+
+def read_private_file(dir_fd, filename, max_bytes, *, allow_readonly_mode=False):
+    fd = os.open(filename, _FILE_FLAGS, dir_fd=dir_fd)
+    try:
+        st = os.fstat(fd)
+        mode_ok = (stat.S_IMODE(st.st_mode) & 0o077) == 0 if allow_readonly_mode else (
+            stat.S_IMODE(st.st_mode) == 0o600
+        )
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                or not mode_ok or st.st_nlink != 1 or st.st_size > max_bytes):
+            raise ValueError("unsafe file")
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("oversized file")
+            chunks.append(chunk)
+        return b"".join(chunks), st
+    finally:
+        os.close(fd)
+
+
+def open_private_dir_path(path_str):
+    if (not isinstance(path_str, str) or not os.path.isabs(path_str)
+            or os.path.normpath(path_str) != path_str):
+        raise PruneError("INVALID_ARGUMENT")
+    fd = os.open("/", _DIR_FLAGS)
+    try:
+        parts = path_str.strip("/").split("/") if path_str != "/" else []
+        cursor = ""
+        for idx, part in enumerate(parts):
+            cursor = cursor + "/" + part
+            new_fd = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = new_fd
+            st = os.fstat(fd)
+            is_target = idx == len(parts) - 1
+            if is_target:
+                safe = st.st_uid == os.geteuid() and (stat.S_IMODE(st.st_mode) & 0o077) == 0
+            else:
+                sticky = st.st_uid == 0 and bool(st.st_mode & stat.S_ISVTX)
+                safe = st.st_uid in (0, os.geteuid()) and (not (st.st_mode & 0o022) or sticky)
+            if not safe or os.path.realpath(f"/proc/self/fd/{fd}") != cursor:
+                raise PruneError("ACTIVE_RESTORE_LOCK")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _open_scratch_lock_fd(dir_fd, dir_dev, dir_mount_id, *, create_lock):
+    lock_fd = None
+    created_by_prune = False
+    try:
+        if create_lock:
+            try:
+                lock_fd = os.open(RESTORE_LOCK_FILENAME, _LOCK_CREATE_FLAGS | os.O_EXCL, 0o600, dir_fd=dir_fd)
+                created_by_prune = True
+            except FileExistsError:
+                try:
+                    lock_fd = os.open(RESTORE_LOCK_FILENAME, _LOCK_CREATE_FLAGS, 0o600, dir_fd=dir_fd)
+                except OSError as exc:
+                    if exc.errno in (errno.EACCES, errno.EROFS):
+                        lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
+                    else:
+                        raise
+            except OSError as exc:
+                if exc.errno in (errno.EACCES, errno.EROFS):
+                    lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
+                else:
+                    raise
+        else:
+            try:
+                lock_fd = os.open(RESTORE_LOCK_FILENAME, _FILE_FLAGS, dir_fd=dir_fd)
+            except FileNotFoundError:
+                return None, None, False
+        st = os.fstat(lock_fd)
+        lst = os.stat(RESTORE_LOCK_FILENAME, dir_fd=dir_fd, follow_symlinks=False)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                or (stat.S_IMODE(st.st_mode) & 0o077) != 0
+                or st.st_nlink != 1 or st.st_dev != dir_dev
+                or receiver.object_key(st) != receiver.object_key(lst)
+                or admission.fd_mount_id(lock_fd) != dir_mount_id):
+            raise PruneError("ACTIVE_RESTORE_LOCK")
+        return lock_fd, st, created_by_prune
+    except PruneError:
+        if lock_fd is not None:
+            os.close(lock_fd)
+        raise
+    except (OSError, admission.AdmissionError) as exc:
+        if lock_fd is not None:
+            os.close(lock_fd)
+        raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+
+
+def _verify_completed_scratch_records(dir_fd):
+    try:
+        receipt_raw, receipt_stat = read_private_file(
+            dir_fd, "restore-receipt.json", 65536, allow_readonly_mode=True)
+        receipt = framing.parse_strict_json(receipt_raw)
+        journal_raw, journal_stat = read_private_file(
+            dir_fd, "merge-journal.json", MAX_MERGE_JOURNAL_BYTES, allow_readonly_mode=True)
+        journal = framing.parse_strict_json(journal_raw)
+    except (OSError, ValueError, framing.FramingError) as exc:
+        raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+    if (not isinstance(receipt, dict) or not isinstance(receipt.get("run_id"), str)
+            or not isinstance(receipt.get("manifest_sha256"), str)
+            or not admission.SHA256_RE.fullmatch(receipt["manifest_sha256"])
+            or not isinstance(journal, dict) or journal.get("status") != "completed"
+            or (journal.get("run_id") is not None and journal.get("run_id") != receipt["run_id"])
+            or (journal.get("manifest_sha256") is not None
+                and journal.get("manifest_sha256") != receipt["manifest_sha256"])
+            or (journal.get("completed_mask") is not None
+                and (not isinstance(journal["completed_mask"], str)
+                     or not re.fullmatch(r"1*", journal["completed_mask"])))
+            or journal.get("last_error") is not None):
+        raise PruneError("ACTIVE_RESTORE_LOCK")
+    return receipt_stat, journal_stat
+
+
+def verify_one_scratch(scratch_path, *, hold_locks=False, expected_lock_key=None):
+    try:
+        dir_fd = open_private_dir_path(scratch_path)
+    except PruneError:
+        raise
+    except OSError as exc:
+        raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+    lock_fd = None
+    created_by_prune = False
+    try:
+        dir_stat = os.fstat(dir_fd)
+        dir_mount_id = admission.fd_mount_id(dir_fd)
+        lock_fd, lock_stat, created_by_prune = _open_scratch_lock_fd(
+            dir_fd, dir_stat.st_dev, dir_mount_id, create_lock=hold_locks)
+        if expected_lock_key is not None:
+            if lock_stat is None or receiver.object_key(lock_stat) != expected_lock_key:
+                raise PruneError("ACTIVE_RESTORE_LOCK")
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+        entries = set(os.listdir(dir_fd))
+        non_lock_entries = entries - {RESTORE_LOCK_FILENAME}
+        if non_lock_entries:
+            if any(name == ".c14-journal.tmp" or name.startswith("pending-restore-")
+                   for name in non_lock_entries):
+                raise PruneError("ACTIVE_RESTORE_LOCK")
+            receipt_stat, journal_stat = _verify_completed_scratch_records(dir_fd)
+            checks = (("restore-receipt.json", receipt_stat), ("merge-journal.json", journal_stat))
+        else:
+            checks = ()
+        if lock_fd is not None:
+            checks = ((RESTORE_LOCK_FILENAME, lock_stat),) + checks
+            for fname, before_st in checks:
+                after_st = os.stat(fname, dir_fd=dir_fd, follow_symlinks=False)
+                if receiver.object_key(after_st) != receiver.object_key(before_st):
+                    raise PruneError("ACTIVE_RESTORE_LOCK")
+            if hold_locks:
+                held_fd = lock_fd
+                lock_fd = None
+                return held_fd, receiver.object_key(lock_stat), created_by_prune
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        else:
+            try:
+                os.stat(RESTORE_LOCK_FILENAME, dir_fd=dir_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise PruneError("ACTIVE_RESTORE_LOCK")
+        return None, None, False
+    except PruneError:
+        raise
+    except (OSError, admission.AdmissionError) as exc:
+        raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+    finally:
+        if lock_fd is not None:
+            if created_by_prune:
+                try:
+                    os.unlink(RESTORE_LOCK_FILENAME, dir_fd=dir_fd)
+                except OSError:
+                    pass
+            os.close(lock_fd)
+        os.close(dir_fd)
+
+
+class HoldCameraScratchLocks:
+    """Verify configured C14 scratch roots and hold shared .c14-restore.lock flocks."""
+
+    def __init__(self, scratch_dirs, *, hold_locks=False):
+        self.scratch_dirs = list(scratch_dirs or ())
+        self.hold_locks = bool(hold_locks)
+        self._held = []
+
+    def __enter__(self):
+        try:
+            for scratch_path in self.scratch_dirs:
+                fd, key, created_by_prune = verify_one_scratch(scratch_path, hold_locks=self.hold_locks)
+                if self.hold_locks and fd is None:
+                    raise PruneError("ACTIVE_RESTORE_LOCK")
+                if fd is not None:
+                    self._held.append((scratch_path, fd, key, created_by_prune))
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def reverify(self):
+        if self.hold_locks:
+            for scratch_path, held_fd, held_key, _ in self._held:
+                try:
+                    if receiver.object_key(os.fstat(held_fd)) != held_key:
+                        raise PruneError("ACTIVE_RESTORE_LOCK")
+                except OSError as exc:
+                    raise PruneError("ACTIVE_RESTORE_LOCK") from exc
+                verify_one_scratch(scratch_path, hold_locks=False, expected_lock_key=held_key)
+        else:
+            for scratch_path in self.scratch_dirs:
+                verify_one_scratch(scratch_path, hold_locks=False)
+
+    def close(self):
+        while self._held:
+            scratch_path, fd, held_key, created_by_prune = self._held.pop()
+            if created_by_prune:
+                dfd = None
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    dfd = open_private_dir_path(scratch_path)
+                    entries = set(os.listdir(dfd))
+                    st = os.fstat(fd)
+                    lst = os.stat(RESTORE_LOCK_FILENAME, dir_fd=dfd, follow_symlinks=False)
+                    if (entries == {RESTORE_LOCK_FILENAME} and st.st_size == 0
+                            and receiver.object_key(st) == held_key
+                            and receiver.object_key(lst) == held_key):
+                        os.unlink(RESTORE_LOCK_FILENAME, dir_fd=dfd)
+                        os.fsync(dfd)
+                except (OSError, PruneError):
+                    pass
+                finally:
+                    if dfd is not None:
+                        os.close(dfd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def _stat_private_match(dest_fd, name, dest_dev, *, is_dir, expected_ino):
+    st = os.stat(name, dir_fd=dest_fd, follow_symlinks=False)
+    type_ok = stat.S_ISDIR(st.st_mode) if is_dir else (stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
+    mode_ok = stat.S_IMODE(st.st_mode) == (0o700 if is_dir else 0o600)
+    if not type_ok or not mode_ok or st.st_uid != os.geteuid() or st.st_dev != dest_dev or st.st_ino != expected_ino:
+        raise PruneError("INTEGRITY")
+    return st
+
+
+def _verify_retiring_tree_subset(dest_fd, dir_name, dest_dev, mount_id, expected_root_ino,
+                                 allowed_paths, expected_manifest_sha256):
+    entries_seen = 0
+
+    def walk(parent_fd, name, depth, rel_prefix=""):
+        nonlocal entries_seen
+        if depth > MAX_DEPTH:
+            raise PruneError("INVENTORY_BUDGET_EXCEEDED")
+        child_fd = os.open(name, _DIR_FLAGS, dir_fd=parent_fd)
+        try:
+            st = os.fstat(child_fd)
+            lst = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            if (st.st_uid != os.geteuid() or st.st_dev != dest_dev
+                    or stat.S_IMODE(st.st_mode) != 0o700
+                    or (st.st_dev, st.st_ino) != (lst.st_dev, lst.st_ino)
+                    or (depth == 0 and st.st_ino != expected_root_ino)
+                    or admission.fd_mount_id(child_fd) != mount_id):
+                raise PruneError("UNSAFE_ENTRY")
+            for leaf in sorted(os.listdir(child_fd)):
+                entries_seen += 1
+                if entries_seen > MAX_ENTRIES:
+                    raise PruneError("INVENTORY_BUDGET_EXCEEDED")
+                rel = f"{rel_prefix}/{leaf}" if rel_prefix else leaf
+                if rel not in allowed_paths:
+                    raise PruneError("UNSAFE_ENTRY")
+                est = os.stat(leaf, dir_fd=child_fd, follow_symlinks=False)
+                if est.st_uid != os.geteuid() or est.st_dev != dest_dev:
+                    raise PruneError("UNSAFE_ENTRY")
+                if stat.S_ISDIR(est.st_mode):
+                    walk(child_fd, leaf, depth + 1, rel)
+                elif stat.S_ISREG(est.st_mode):
+                    if stat.S_IMODE(est.st_mode) != 0o600:
+                        raise PruneError("UNSAFE_ENTRY")
+                    if rel == "expected.json":
+                        raw, _ = read_private_file(child_fd, leaf, framing.DEFAULT_MAX_METADATA_JSON)
+                        if hashlib.sha256(raw).hexdigest() != expected_manifest_sha256:
+                            raise PruneError("INTEGRITY")
+                else:
+                    raise PruneError("UNSAFE_ENTRY")
+        finally:
+            os.close(child_fd)
+
+    try:
+        walk(dest_fd, dir_name, 0)
+    except PruneError:
+        raise
+    except (OSError, ValueError, admission.AdmissionError) as exc:
+        raise PruneError("INTEGRITY") from exc
+
+
+def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, allow_no_scratch=False,
+                     scrub_fn, remove_tree_fn, unlink_file_fn, unlink_journal_fn):
+    if apply_changes and not camera_scratch_dirs and not allow_no_scratch:
+        raise PruneError("SCRATCH_INSPECTION_REQUIRED")
+    dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
+    names = set(os.listdir(dest_fd))
+    journal = admission.read_prune_journal(dest_fd)
+    if journal == "INVALID":
+        raise PruneError("INTEGRITY")
+
+    retiring_ids = set()
+    for name in names:
+        m = _RETIRING_RE.fullmatch(name)
+        if m:
+            retiring_ids.add(m.group(1) or m.group(2))
+    has_tmp = PRUNE_JOURNAL_TMP in names
+    if journal is None:
+        if retiring_ids:
+            raise PruneError("INTEGRITY")
+        if not apply_changes:
+            return {
+                "ok": True, "dry_run": True, "recover_retiring": True,
+                "retiring_points": [], "stale_journal_tmp": has_tmp,
+                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+            }
+        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+            if has_tmp:
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+                os.fsync(dest_fd)
+        return {
+            "ok": True, "dry_run": False, "recover_retiring": True,
+            "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+        }
+
+    run_id = journal["run_id"]
+    allowed_paths = set(journal["allowed_paths"])
+    if retiring_ids - {run_id}:
+        raise PruneError("INTEGRITY")
+    point_name, receipt_name = f"point-{run_id}", f"receipt-{run_id}.json"
+    retiring_point = RETIRING_POINT_PREFIX + run_id
+    retiring_receipt = RETIRING_RECEIPT_PREFIX + run_id + ".json"
+    has_live_point, has_live_receipt = point_name in names, receipt_name in names
+    has_ret_point, has_ret_receipt = retiring_point in names, retiring_receipt in names
+
+    if has_live_point and has_ret_point:
+        raise PruneError("INTEGRITY")
+    if has_live_receipt and has_ret_receipt:
+        raise PruneError("INTEGRITY")
+    if has_live_point and has_ret_receipt:
+        raise PruneError("INTEGRITY")
+
+    if has_live_point:
+        if not has_live_receipt:
+            raise PruneError("INTEGRITY")
+        _stat_private_match(dest_fd, point_name, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
+        _stat_private_match(dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
+        if not apply_changes:
+            return {
+                "ok": True, "dry_run": True, "recover_retiring": True,
+                "retiring_points": [], "stale_journal_tmp": has_tmp,
+                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+            }
+        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+            unlink_journal_fn(dest_fd)
+            if has_tmp:
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+                os.fsync(dest_fd)
+        return {
+            "ok": True, "dry_run": False, "recover_retiring": True,
+            "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+        }
+
+    if has_live_receipt and not has_ret_point:
+        raise PruneError("INTEGRITY")
+    if has_ret_point and not has_live_receipt and not has_ret_receipt:
+        raise PruneError("INTEGRITY")
+    if has_ret_point:
+        _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
+        _verify_retiring_tree_subset(
+            dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
+            allowed_paths, journal["manifest_sha256"])
+    live_receipt_stat = None
+    for rname, present, is_live in ((receipt_name, has_live_receipt, True),
+                                    (retiring_receipt, has_ret_receipt, False)):
+        if not present:
+            continue
+        rst = _stat_private_match(dest_fd, rname, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
+        raw_rec, _ = read_private_file(dest_fd, rname, 65536)
+        rec_obj = framing.parse_strict_json(raw_rec)
+        if (not isinstance(rec_obj, dict) or rec_obj.get("run_id") != run_id
+                or rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
+            raise PruneError("INTEGRITY")
+        if is_live:
+            live_receipt_stat = rst
+
+    if not apply_changes:
+        return {
+            "ok": True, "dry_run": True, "recover_retiring": True,
+            "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
+            "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+        }
+
+    with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
+        inspected = guard.inspect_points()
+        if inspected["corrupt"] or not inspected["verified"]:
+            raise PruneError("INTEGRITY")
+        latest_id = inspected["verified"][-1]["run_id"]
+        if run_id == latest_id:
+            raise PruneError("PROTECTED_POINT_REFUSED")
+        surviving_verified = scrub_fn(guard, inspected["verified"])
+        scratch_locks.reverify()
+        guard.revalidate()
+        if has_ret_point:
+            _verify_retiring_tree_subset(
+                dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
+                allowed_paths, journal["manifest_sha256"])
+        progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
+        receipt_renamed = False
+        try:
+            if has_live_receipt:
+                receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
+                                          expected_parent_key=guard.dest_key,
+                                          expected_obj_key=receiver.object_key(live_receipt_stat))
+                receipt_renamed = True
+                has_ret_receipt = True
+            if has_ret_point:
+                remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
+                               expected_root_ino=journal["point_ino"],
+                               allowed_paths=allowed_paths, progress=progress)
+            if has_ret_receipt:
+                unlink_file_fn(dest_fd, retiring_receipt, dest_dev, mount_id,
+                               expected_ino=journal["receipt_ino"], require_nlink_one=True,
+                               progress=progress)
+            if has_tmp:
+                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
+            os.fsync(dest_fd)
+            unlink_journal_fn(dest_fd)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if not isinstance(code, str):
+                code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
+            mutated = bool(receipt_renamed or progress["files_unlinked"] > 0)
+            partial = {
+                "ok": False, "dry_run": False, "recover_retiring": True,
+                "partial": True, "mutated": mutated,
+                "automatic_deletion_enabled": False, "error_code": code,
+                "surviving_points_verified": surviving_verified,
+                "retiring_points": [run_id],
+                "recovered_points": [],
+                "deleted_points": [],
+                "failed_points": [{
+                    "run_id": run_id,
+                    "manifest_sha256": journal["manifest_sha256"],
+                    "error_code": code,
+                    "retired": True,
+                    "files_unlinked": progress["files_unlinked"],
+                }],
+                "preserved_points": [],
+                "reclaimed_bytes": progress["reclaimed_bytes"],
+                "preserved_shared_links": progress["preserved_shared_links"],
+            }
+            raise PruneError(code, partial_result=partial) from exc
+    return {
+        "ok": True, "dry_run": False, "recover_retiring": True,
+        "surviving_points_verified": surviving_verified,
+        "retiring_points": [run_id],
+        "recovered_points": [{"run_id": run_id, "reclaimed_bytes": progress["reclaimed_bytes"],
+                              "preserved_shared_links": progress["preserved_shared_links"]}],
+        "reclaimed_bytes": progress["reclaimed_bytes"],
+        "preserved_shared_links": progress["preserved_shared_links"],
+    }

@@ -12,6 +12,7 @@ const {
   inspectArchiveDestinationReadOnly, inspectRawCameraDestReadOnly,
   inspectActiveRestoreAnchorsReadOnly, inspectScheduleAndDeliveryAnchorsReadOnly
 } = require('../../lib/backup-retention-inventory');
+const { openStrictPrivateDir } = require('../../lib/backup-retention-fences');
 const { createBackupRetentionAuditStore } = require('../../lib/backup-retention-audit');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
 
@@ -33,11 +34,22 @@ const ALLOWED_CLI_ERROR_CODES = new Set([
   'BACKUP_RETENTION_PREVIEW_UNAVAILABLE'
 ]);
 
+const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?)$/;
+
+const SENSITIVE_LEAK_PATTERNS = [
+  /\b(?:(?:10|127)(?:\.\d{1,3}){3}|(?:172\.(?:1[6-9]|2\d|3[0-1])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2})\b/,
+  /\b[a-z0-9-]+\.local\b/i,
+  /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/i,
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
+  /\b(?:Bearer\s+[A-Za-z0-9._~+/-]+|(?:github_pat|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{12,}|(?:password|passwd|passphrase|secret|token|api_?key)\s*[:=]\s*\S+)/i
+];
+
 function cliError(code) {
   return Object.assign(new Error(code), { code });
 }
 
 function parseApplyCliArgs(args) {
+  if (!Array.isArray(args)) throw cliError('INVALID_ARGUMENT');
   const result = {
     apply: false,
     dryRun: false,
@@ -47,6 +59,7 @@ function parseApplyCliArgs(args) {
     auditDir: null,
     pythonBin: '/usr/bin/python3',
     mountWitnessFile: null,
+    scrubTimeoutSeconds: null,
     archiveDestinations: [],
     cameraDestination: null,
     restoreStagingDir: null,
@@ -74,6 +87,7 @@ function parseApplyCliArgs(args) {
     '--audit-dir': 'auditDir',
     '--confirm-preview-digest': 'confirmPreviewDigest',
     '--python-bin': 'pythonBin',
+    '--scrub-timeout-seconds': 'scrubTimeoutSeconds',
     '--now': 'now'
   };
   const policies = {
@@ -82,12 +96,21 @@ function parseApplyCliArgs(args) {
     '--older-than': 'older_than_iso',
     '--resolved-cutoff': 'resolved_cutoff_iso'
   };
-  const seen = new Set();
+  const allowedFlags = new Set([
+    ...presenceFlags, ...Object.keys(repeated), ...Object.keys(singular), ...Object.keys(policies)
+  ]);
 
+  // Pre-scan argv before consuming any values so forbidden short/long secret flags like
+  // `--pin -pSECRET` or `--passphrase=...` are rejected immediately without echoing them.
+  for (const token of args) {
+    if (typeof token !== 'string' || !token) throw cliError('INVALID_ARGUMENT');
+    if (token.startsWith('-') && !allowedFlags.has(token)) throw cliError('INVALID_ARGUMENT');
+  }
+
+  const seen = new Set();
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
-    if (typeof flag !== 'string' || !flag.startsWith('--')) throw cliError('INVALID_ARGUMENT');
-    if (flag.includes('=')) throw cliError('INVALID_ARGUMENT');
+    if (!allowedFlags.has(flag)) throw cliError('INVALID_ARGUMENT');
     if (presenceFlags.has(flag)) {
       if (seen.has(flag)) throw cliError('INVALID_ARGUMENT');
       seen.add(flag);
@@ -97,15 +120,17 @@ function parseApplyCliArgs(args) {
       else result.noScheduleState = true;
       continue;
     }
-    if (!Object.hasOwn(repeated, flag) && !Object.hasOwn(singular, flag) && !Object.hasOwn(policies, flag)) {
-      throw cliError('INVALID_ARGUMENT');
-    }
     const value = args[++index];
-    if (!value || value.startsWith('--')) throw cliError('INVALID_ARGUMENT');
+    if (!value || value.startsWith('-')) throw cliError('INVALID_ARGUMENT');
     if (!Object.hasOwn(repeated, flag) && seen.has(flag)) throw cliError('INVALID_ARGUMENT');
     seen.add(flag);
     if (Object.hasOwn(repeated, flag)) result[repeated[flag]].push(value);
-    else if (Object.hasOwn(singular, flag)) result[singular[flag]] = value;
+    else if (flag === '--scrub-timeout-seconds') {
+      if (!/^[1-9][0-9]*$/.test(value)) throw cliError('INVALID_ARGUMENT');
+      const sec = Number(value);
+      if (!Number.isSafeInteger(sec) || sec < 1 || sec > 3600) throw cliError('INVALID_ARGUMENT');
+      result.scrubTimeoutSeconds = sec;
+    } else if (Object.hasOwn(singular, flag)) result[singular[flag]] = value;
     else if (flag === '--older-than' || flag === '--resolved-cutoff') result.policy[policies[flag]] = value;
     else {
       if (!/^[1-9][0-9]*$/.test(value)) throw cliError('INVALID_ARGUMENT');
@@ -121,12 +146,7 @@ function parseApplyCliArgs(args) {
   if (!result.archiveDestinations.length && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
   if (!APPROVED_PYTHON_BINS.has(result.pythonBin)) throw cliError('INVALID_ARGUMENT');
 
-  const allPaths = [
-    ...result.archiveDestinations, ...result.cameraScratchDirs,
-    result.cameraDestination, result.restoreStagingDir,
-    result.exportStagingDir, result.scheduleStateDir,
-    result.mountWitnessFile, result.auditDir
-  ].filter(Boolean);
+  const allPaths = collectConfiguredPaths(result);
   for (const value of allPaths) {
     if (value.includes('\0') || !path.isAbsolute(value) || path.resolve(value) !== value ||
         path.normalize(value) !== value) {
@@ -149,11 +169,35 @@ function parseApplyCliArgs(args) {
   return result;
 }
 
-function buildCliJournalPorts(options) {
+function collectConfiguredPaths(options) {
+  return [
+    ...options.archiveDestinations, ...options.cameraScratchDirs,
+    options.cameraDestination, options.restoreStagingDir,
+    options.exportStagingDir, options.scheduleStateDir,
+    options.mountWitnessFile, options.auditDir
+  ].filter(Boolean);
+}
+
+function assertExistingSafeContentionDir(dirPath) {
+  let handle;
+  try {
+    handle = openStrictPrivateDir({
+      root: dirPath,
+      allowMissing: false,
+      unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED',
+      unavailableStatus: 409
+    });
+    handle.assertPlacement();
+  } finally {
+    if (handle) { try { handle.close(); } catch (_) { /* best effort */ } }
+  }
+}
+
+function buildCliJournalPorts(options, { requireExisting = false } = {}) {
   let destinationJournal = null;
   if (options.exportStagingDir) {
-    // Reload fresh from disk on every status/listPending call so concurrent deliveries are never missed.
     const loadFresh = () => {
+      if (requireExisting) assertExistingSafeContentionDir(options.exportStagingDir);
       const journal = createBackupDestinationJournal({ stagingDir: options.exportStagingDir });
       journal.loadBeforeCleanup();
       return journal;
@@ -166,6 +210,10 @@ function buildCliJournalPorts(options) {
   let inspectScheduleStatus = null;
   if (options.scheduleStateDir) {
     inspectScheduleStatus = () => {
+      if (requireExisting) {
+        try { assertExistingSafeContentionDir(options.scheduleStateDir); }
+        catch (_) { return { schedule_enabled: true, state: 'journal-unavailable', history_visibility: 'unavailable' }; }
+      }
       const read = readScheduleJournalReadOnly({ stateDir: options.scheduleStateDir });
       if (!read.ok) return { schedule_enabled: true, state: 'journal-unavailable', history_visibility: 'unavailable' };
       const st = read.state;
@@ -200,6 +248,39 @@ function resolveNowMs(options, now) {
   }
   if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
   return nowMs;
+}
+
+function redactDiagnosticLeaf(leaf) {
+  if (typeof leaf !== 'string' || !leaf) return '<REDACTED_LEAF>';
+  return KNOWN_SAFE_ARTIFACT_LEAF_RE.test(leaf) ? leaf : '<REDACTED_LEAF>';
+}
+
+function redactDryRunReport(preview) {
+  return {
+    ...preview,
+    scopes: (preview.scopes || []).map(scope => ({
+      ...scope,
+      unverified_entries: (scope.unverified_entries || []).map(entry => (
+        Object.hasOwn(entry, 'leaf')
+          ? { ...entry, leaf: redactDiagnosticLeaf(entry.leaf) }
+          : entry
+      ))
+    })),
+    dry_run: true
+  };
+}
+
+function assertNoSensitiveLeak(serializedJson, configuredPaths) {
+  for (const hostPath of configuredPaths) {
+    if (hostPath.length > 1 && serializedJson.includes(hostPath)) {
+      throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+    }
+  }
+  for (const pattern of SENSITIVE_LEAK_PATTERNS) {
+    if (pattern.test(serializedJson)) {
+      throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+    }
+  }
 }
 
 function runDryRun(options, nowMs, journalPorts) {
@@ -250,7 +331,9 @@ function runDryRun(options, nowMs, journalPorts) {
       scope.fail_closed_reason = failure;
     }
   }
-  return { ...evaluateRetentionPreview({ request, scopes, nowMs }), dry_run: true };
+  // Bind preview_digest to the original unredacted inventory, then redact diagnostic fields for output.
+  const evaluated = evaluateRetentionPreview({ request, scopes, nowMs });
+  return redactDryRunReport(evaluated);
 }
 
 function validateApplyContentionFlags(options) {
@@ -262,24 +345,40 @@ function validateApplyContentionFlags(options) {
     throw cliError('INVALID_ARGUMENT');
   }
   if (!options.scheduleStateDir && !options.noScheduleState) throw cliError('INVALID_ARGUMENT');
+
+  // Every explicitly supplied contention directory must exist and pass private directory checks!
+  const suppliedContentionRoots = [
+    options.restoreStagingDir,
+    ...options.cameraScratchDirs,
+    options.exportStagingDir,
+    options.scheduleStateDir
+  ].filter(Boolean);
+  for (const dirPath of suppliedContentionRoots) {
+    assertExistingSafeContentionDir(dirPath);
+  }
 }
 
 async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = process.stdout,
-  stderr = process.stderr, now = Date.now, repoRoot = REPO_ROOT, proc = process } = {}) {
+  stderr = process.stderr, now = Date.now, repoRoot = REPO_ROOT, proc = process,
+  executeRetentionApplyFn = executeRetentionApply } = {}) {
   const controller = new AbortController();
   const onSignal = () => controller.abort();
   const hasSignals = typeof proc?.on === 'function' && typeof proc?.off === 'function';
   if (hasSignals) { proc.on('SIGINT', onSignal); proc.on('SIGTERM', onSignal); }
   try {
     const options = parseApplyCliArgs(args);
+    const configuredPaths = collectConfiguredPaths(options);
     const nowMs = resolveNowMs(options, now);
-    const journalPorts = buildCliJournalPorts(options);
     if (!options.apply) {
+      const journalPorts = buildCliJournalPorts(options, { requireExisting: false });
       const dryRun = runDryRun(options, nowMs, journalPorts);
-      stdout.write(`${canonicalJson(dryRun)}\n`);
+      const encoded = canonicalJson(dryRun);
+      assertNoSensitiveLeak(encoded, configuredPaths);
+      stdout.write(`${encoded}\n`);
       return 0;
     }
     validateApplyContentionFlags(options);
+    const journalPorts = buildCliJournalPorts(options, { requireExisting: true });
     const categories = [];
     if (options.archiveDestinations.length) categories.push('application_archives');
     if (options.cameraDestination) categories.push('raw_camera_media');
@@ -323,12 +422,16 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       excludedRoots: [options.auditDir]
     } : { configState: null, destRoot: null, targetConfig: null };
 
-    const result = await executeRetentionApply({
+    const result = await executeRetentionApplyFn({
       applyRequest, nowMs, nowFn: now, interfaceKind: 'cli', actorId: null,
-      archiveTargets, cameraTarget, restoreStagingDir: options.restoreStagingDir,
+      archiveTargets, cameraTarget,
+      restoreStagingDir: options.restoreStagingDir,
+      scheduleStateDir: options.scheduleStateDir,
+      requireExistingContentionRoots: true,
       destinationJournal: journalPorts.destinationJournal,
       inspectScheduleStatus: journalPorts.inspectScheduleStatus,
       signal: controller.signal,
+      ...(options.scrubTimeoutSeconds !== null ? { scrubMaxDurationMs: options.scrubTimeoutSeconds * 1000 } : {}),
       scratchContext: {
         resolvedScratchDirs: options.cameraScratchDirs,
         scratchResolveFailed: false,
@@ -336,7 +439,9 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       },
       auditStore
     });
-    stdout.write(`${canonicalJson(result)}\n`);
+    const encoded = canonicalJson(result);
+    assertNoSensitiveLeak(encoded, configuredPaths);
+    stdout.write(`${encoded}\n`);
     return 0;
   } catch (error) {
     const code = ALLOWED_CLI_ERROR_CODES.has(error?.code)
@@ -354,4 +459,9 @@ if (require.main === module) {
   runRetentionApplyCli().then(code => { process.exitCode = code; });
 }
 
-module.exports = { parseApplyCliArgs, runRetentionApplyCli };
+module.exports = Object.freeze({
+  parseApplyCliArgs,
+  redactDryRunReport,
+  assertNoSensitiveLeak,
+  runRetentionApplyCli
+});

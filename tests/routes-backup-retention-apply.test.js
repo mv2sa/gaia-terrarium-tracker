@@ -13,6 +13,7 @@ const { createBackupRetentionRouter, statusFor } = require('../routes/backup-ret
 const { createBackupRetentionAuditStore, AUDIT_FILE } = require('../lib/backup-retention-audit');
 const { decideApplicationAccess } = require('../lib/application-authorization');
 const { createAuthorizationGate } = require('../lib/middleware/authorization-gate');
+const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -38,11 +39,11 @@ function mkPrivateDir(name) {
 
 function writeArchivePoint(dir, id, content, verifiedAt, { scheduled = false, destId = 'dest-a' } = {}) {
   const prefix = scheduled ? 'scheduled-backup' : 'backup-delivery';
-  const buf = Buffer.from(content, 'utf8');
+  const buf = buildValidSelectiveArchiveSync(id, { payload: content });
   fs.writeFileSync(path.join(dir, `${prefix}-${id}.zip`), buf, { mode: 0o600 });
   fs.writeFileSync(path.join(dir, `${prefix}-${id}.receipt.json`), JSON.stringify({
     version: 1, attempt_id: id, destination: { id: destId },
-    source: { sha256: hash(buf), bytes: buf.length, archive_version: 2, job_id: `job-${id.slice(-1)}` },
+    source: { sha256: hash(buf), bytes: buf.length, archive_version: 2, encryption: 'plain', job_id: `job-${id.slice(-1)}` },
     verification: { outcome: 'verified', verified_at: verifiedAt },
     ...(scheduled ? { kind: 'scheduled_backup_app_archive', cycle_id: ID1 } : {})
   }), { mode: 0o600 });
@@ -387,6 +388,10 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
     });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('BACKUP_RETENTION_AUTHORITY_REQUIRED');
+    // Revoked 403 NEVER leaks partial_apply point IDs/hashes/labels — only minimal audit_reference!
+    expect(res.body.partial_apply).toBeUndefined();
+    expect(res.body.audit_reference).toMatchObject({ status: 'partial_failure', audit_persisted: true });
+    expect(JSON.stringify(res.body)).not.toContain(ID1);
     // At most 1 deleted, ID2 + ID3 preserved
     expect(fs.existsSync(path.join(archiveDir, `scheduled-backup-${ID2}.zip`))).toBe(true);
     expect(fs.existsSync(path.join(archiveDir, `backup-delivery-${ID3}.zip`))).toBe(true);
@@ -828,7 +833,10 @@ describe('POST /api/backup/retention/apply end-to-end safety and audit', () => {
       const body = { policy: { keep_last: 1 }, categories: ['application_archives'] };
       const prev = await request(app).post(PREVIEW_URL).send(body);
       // Corrupt sole survivor in dest-b preserving exact byte length
-      fs.writeFileSync(path.join(d2, `backup-delivery-${ID3}.zip`), 'B-SOLE', { mode: 0o600 });
+      const solePath = path.join(d2, `backup-delivery-${ID3}.zip`);
+      const soleBytes = Buffer.from(fs.readFileSync(solePath));
+      soleBytes[10] ^= 0xff;
+      fs.writeFileSync(solePath, soleBytes, { mode: 0o600 });
       const res = await request(app).post(APPLY_URL).send({ ...body, confirm_preview_digest: prev.body.preview_digest });
       expect(res.status).toBe(409);
       expect(res.body.code).toBe('BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT');

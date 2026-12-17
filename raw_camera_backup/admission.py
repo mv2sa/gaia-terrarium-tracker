@@ -38,10 +38,28 @@ def _strict_json(data):
     return json.loads(data, object_pairs_hook=pairs, parse_constant=reject)
 
 
+_SAFE_REL_PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+MAX_PRUNE_JOURNAL_BYTES = 32 * 1024 * 1024
+MAX_PRUNE_JOURNAL_PATHS = 500000
+
+
+def _valid_journal_rel_path(value):
+    if not isinstance(value, str) or not value or "\\" in value or value.startswith("/"):
+        return False
+    if value in ("expected.json", "source-index.json", "frames"):
+        return True
+    if not value.startswith("frames/"):
+        return False
+    parts = value.split("/")
+    return 2 <= len(parts) <= 6 and all(
+        part not in ("", ".", "..") and _SAFE_REL_PART_RE.fullmatch(part) for part in parts[1:]
+    )
+
+
 def read_prune_journal(dest_fd):
     """Read and strictly validate an in-progress C15 prune retirement journal if present."""
     try:
-        raw = DestinationGuard._read_private(dest_fd, PRUNE_JOURNAL_FILENAME, 65536)
+        raw = DestinationGuard._read_private(dest_fd, PRUNE_JOURNAL_FILENAME, MAX_PRUNE_JOURNAL_BYTES)
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
@@ -52,14 +70,23 @@ def read_prune_journal(dest_fd):
         return "INVALID"
     if (not isinstance(obj, dict)
             or set(obj) != {"version", "run_id", "manifest_sha256", "point_ino",
-                            "receipt_ino", "phase"}
+                            "receipt_ino", "phase", "allowed_paths"}
             or type(obj["version"]) is not int or obj["version"] != 1
             or not isinstance(obj["run_id"], str) or not RUN_ID_RE.fullmatch(obj["run_id"])
             or not isinstance(obj["manifest_sha256"], str)
             or not SHA256_RE.fullmatch(obj["manifest_sha256"])
             or type(obj["point_ino"]) is not int or obj["point_ino"] < 0
             or type(obj["receipt_ino"]) is not int or obj["receipt_ino"] < 0
-            or obj["phase"] != "retiring"):
+            or obj["phase"] != "retiring"
+            or not isinstance(obj["allowed_paths"], list)
+            or len(obj["allowed_paths"]) > MAX_PRUNE_JOURNAL_PATHS):
+        return "INVALID"
+    seen = set()
+    for rel in obj["allowed_paths"]:
+        if not _valid_journal_rel_path(rel) or rel in seen:
+            return "INVALID"
+        seen.add(rel)
+    if "expected.json" not in seen or "frames" not in seen:
         return "INVALID"
     return obj
 
@@ -401,29 +428,53 @@ class DestinationGuard:
         finally:
             os.close(child)
 
-    def _is_journaled_retiring_pair(self, run_id, receipt_name, names, journal):
-        retiring_name = f"retiring-point-{run_id}"
-        if (not isinstance(journal, dict) or journal.get("run_id") != run_id
-                or f"point-{run_id}" in names or receipt_name not in names
-                or retiring_name not in names):
+    def _validate_retiring_state(self, run_id, names, journal):
+        if not isinstance(journal, dict) or journal.get("run_id") != run_id:
+            return False
+        point_name = f"point-{run_id}"
+        receipt_name = f"receipt-{run_id}.json"
+        ret_point = f"retiring-point-{run_id}"
+        ret_receipt = f"retiring-receipt-{run_id}.json"
+        has_live_point, has_live_receipt = point_name in names, receipt_name in names
+        has_ret_point, has_ret_receipt = ret_point in names, ret_receipt in names
+        if has_live_point or (has_live_receipt and has_ret_receipt):
+            return False
+        if has_live_receipt and not has_ret_point:
+            return False
+        if has_ret_point and not has_live_receipt and not has_ret_receipt:
+            return False
+        if not has_ret_point and not has_ret_receipt:
             return False
         try:
-            pst = os.stat(retiring_name, dir_fd=self._dest_fd, follow_symlinks=False)
-            rst = os.stat(receipt_name, dir_fd=self._dest_fd, follow_symlinks=False)
-            return (stat.S_ISDIR(pst.st_mode) and pst.st_uid == os.geteuid()
-                    and pst.st_dev == self._dest_key[0] and stat.S_IMODE(pst.st_mode) == 0o700
-                    and pst.st_ino == journal["point_ino"]
-                    and stat.S_ISREG(rst.st_mode) and rst.st_uid == os.geteuid()
-                    and rst.st_dev == self._dest_key[0] and stat.S_IMODE(rst.st_mode) == 0o600
-                    and rst.st_nlink == 1 and rst.st_ino == journal["receipt_ino"])
-        except OSError:
+            if has_ret_point:
+                pst = os.stat(ret_point, dir_fd=self._dest_fd, follow_symlinks=False)
+                if (not stat.S_ISDIR(pst.st_mode) or pst.st_uid != os.geteuid()
+                        or pst.st_dev != self._dest_key[0] or stat.S_IMODE(pst.st_mode) != 0o700
+                        or pst.st_ino != journal["point_ino"]):
+                    return False
+            for rname, present in ((receipt_name, has_live_receipt), (ret_receipt, has_ret_receipt)):
+                if not present:
+                    continue
+                rst = os.stat(rname, dir_fd=self._dest_fd, follow_symlinks=False)
+                if (not stat.S_ISREG(rst.st_mode) or rst.st_uid != os.geteuid()
+                        or rst.st_dev != self._dest_key[0] or stat.S_IMODE(rst.st_mode) != 0o600
+                        or rst.st_nlink != 1 or rst.st_ino != journal["receipt_ino"]):
+                    return False
+                rec = _strict_json(self._read_private(self._dest_fd, rname, 65536))
+                if (not isinstance(rec, dict) or rec.get("run_id") != run_id
+                        or rec.get("manifest_sha256") != journal["manifest_sha256"]):
+                    return False
+            return True
+        except (OSError, ValueError, TypeError, UnicodeError):
             return False
 
     def inspect_points(self):
         points, corrupt, incomplete = [], [], []
-        ids, retiring_ids = set(), set()
+        ids, raw_retiring_ids, retiring_ids = set(), set(), set()
         names = set(os.listdir(self._dest_fd))
         journal = read_prune_journal(self._dest_fd)
+        if journal == "INVALID":
+            corrupt.append({"run_id": "__prune_journal__", "reason": "INTEGRITY"})
         for name in names:
             match = re.fullmatch(r"(?:point-([0-9a-f]{32})|receipt-([0-9a-f]{32})\.json)", name)
             if match:
@@ -433,13 +484,17 @@ class DestinationGuard:
                     r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)",
                     name)
                 if rmatch:
-                    retiring_ids.add(rmatch.group(1) or rmatch.group(2))
+                    raw_retiring_ids.add(rmatch.group(1) or rmatch.group(2))
+        for run_id in sorted(raw_retiring_ids):
+            if self._validate_retiring_state(run_id, names, journal):
+                retiring_ids.add(run_id)
+                ids.discard(run_id)
+            else:
+                corrupt.append({"run_id": run_id, "reason": "INTEGRITY"})
+                ids.discard(run_id)
         for run_id in sorted(ids):
             name = f"point-{run_id}"
             receipt_name = f"receipt-{run_id}.json"
-            if self._is_journaled_retiring_pair(run_id, receipt_name, names, journal):
-                retiring_ids.add(run_id)
-                continue
             pending_name = f"pending-receipt-{run_id}.json"
             pending = receipt_name not in names and name in names and pending_name in names
             actual_receipt = pending_name if pending else receipt_name

@@ -251,15 +251,26 @@ class PruneTests(unittest.TestCase):
 
     def test_crash_recovery_journal_authority_and_stray_retiring_refusal(self):
         p1, p2, p3 = self.create_three_hardlinked_points()
-        # Stray unjournaled retiring-point-<latest> alongside live latest point MUST be refused!
+        # Stray unjournaled retiring-point-<latest> alongside live latest point MUST be reported corrupt in status and refused by recovery!
         stray_retiring = self.dest / f"retiring-point-{p3}"
         stray_retiring.mkdir(mode=0o700)
+        status_stray, _ = self.call("status", "--dest", str(self.dest))
+        self.assertIn(p3, [c["run_id"] for c in status_stray["corrupt_points"]])
         _, err = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
                            "--camera-scratch-dir", str(self.scratch), success=False)
         self.assertEqual(err["code"], "INTEGRITY")
         self.assertTrue((self.dest / f"point-{p3}").exists())
         self.assertTrue((self.dest / f"receipt-{p3}.json").exists())
         stray_retiring.rmdir()
+
+        # Both point & receipt renamed WITHOUT valid journal MUST be reported corrupt by status (never ignored as clean)!
+        (self.dest / f"point-{p1}").rename(self.dest / f"retiring-point-{p1}")
+        (self.dest / f"receipt-{p1}.json").rename(self.dest / f"retiring-receipt-{p1}.json")
+        status_unjournaled, _ = self.call("status", "--dest", str(self.dest))
+        self.assertEqual([c["run_id"] for c in status_unjournaled["corrupt_points"]], [p1])
+        self.assertEqual(status_unjournaled["retiring_points"], [])
+        (self.dest / f"retiring-point-{p1}").rename(self.dest / f"point-{p1}")
+        (self.dest / f"retiring-receipt-{p1}.json").rename(self.dest / f"receipt-{p1}.json")
 
         # Crash State A: journal exists BEFORE rename (live point + receipt intact) -> recovery aborts retirement cleanly without deleting!
         pst1 = os.stat(self.dest / f"point-{p1}")
@@ -268,7 +279,8 @@ class PruneTests(unittest.TestCase):
         jpath = self.dest / ".c15-prune-journal.json"
         jpath.write_bytes(framing.canonical_json({
             "version": 1, "run_id": p1, "manifest_sha256": r1_obj["manifest_sha256"],
-            "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring"
+            "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring",
+            "allowed_paths": ["expected.json", "frames", "source-index.json"],
         }))
         jpath.chmod(0o600)
         rec_a, _ = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
@@ -288,7 +300,8 @@ class PruneTests(unittest.TestCase):
         (self.dest / f"receipt-{p1}.json").unlink()
         jpath.write_bytes(framing.canonical_json({
             "version": 1, "run_id": p1, "manifest_sha256": r1_obj["manifest_sha256"],
-            "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring"
+            "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring",
+            "allowed_paths": ["expected.json", "frames", "source-index.json"],
         }))
         jpath.chmod(0o600)
         _, err = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
@@ -369,6 +382,7 @@ class PruneTests(unittest.TestCase):
         pyz = self.root / "cam.pyz"
         bundle_res, _ = self.call("bundle", "--output", str(pyz))
         self.assertIn("prune.py", bundle_res["modules"])
+        self.assertIn("prune_scratch.py", bundle_res["modules"])
         base = ["/usr/bin/python3", "-I", "-S", "-B", str(pyz)]
         dry = json.loads(subprocess.run(base + ["prune", "--dest", str(self.dest), "--point", p1],
                                         check=True, capture_output=True, text=True).stdout)
@@ -380,6 +394,171 @@ class PruneTests(unittest.TestCase):
         ).stdout)
         self.assertTrue(done["ok"])
         self.assertEqual([d["run_id"] for d in done["deleted_points"]], [p1])
+
+    def test_empty_and_missing_scratch_fence_recovery_scrub_subset_pins_sigint_and_auth_session(self):
+        import io
+        import signal
+        from raw_camera_backup import restore_stage
+
+        p1, p2, p3 = self.create_three_hardlinked_points()
+
+        # 1. Missing configured scratch root FAILS CLOSED (never treated as clean)!
+        missing_scratch = self.root / "does-not-exist-scratch"
+        plan_all, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
+        _, err = self.call("prune", "--dest", str(self.dest), "--keep-last", "1",
+                           "--apply", "--confirm-plan", plan_all["plan_sha256"],
+                           "--camera-scratch-dir", str(missing_scratch), success=False)
+        self.assertEqual(err["code"], "ACTIVE_RESTORE_LOCK")
+
+        # 2. Empty configured scratch root creates and holds shared .c14-restore.lock blocking C14 restore_stage!
+        empty_scratch = self.root / "empty-scratch"
+        empty_scratch.mkdir(mode=0o700)
+        with prune.HoldCameraScratchLocks([str(empty_scratch)], hold_locks=True):
+            self.assertTrue((empty_scratch / ".c14-restore.lock").exists())
+            dfd = os.open(str(empty_scratch), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(restore_stage.RestoreError) as cm:
+                    restore_stage.acquire_scratch_lock(dfd, create=True)
+                self.assertEqual(cm.exception.code, "SCRATCH_BUSY")
+            finally:
+                os.close(dfd)
+        # After release, C14 restore_stage cleanly accepts the scratch dir containing only .c14-restore.lock!
+        staged = restore_stage.stage_restore(str(self.dest), str(empty_scratch), point=p3,
+                                             min_free_bytes=0, min_free_inodes=0)
+        self.assertEqual(staged["run_id"], p3)
+
+        # 3. Standalone multi-point prune rechecks .retention-pins.json before EACH retirement!
+        orig_retire = prune._retire_and_delete_point
+        pinned_after_first = [False]
+
+        def pin_p2_after_p1(guard, point, candidate_identity, file_pins, scratch_locks, progress):
+            res = orig_retire(guard, point, candidate_identity, file_pins, scratch_locks, progress)
+            if not pinned_after_first[0]:
+                pinned_after_first[0] = True
+                pin_file = self.dest / ".retention-pins.json"
+                pin_file.write_bytes(framing.canonical_json({"version": 1, "pinned_point_ids": [p2]}))
+                pin_file.chmod(0o600)
+            return res
+
+        with patch.object(prune, "_retire_and_delete_point", side_effect=pin_p2_after_p1):
+            partial_pin, err_pin = self.call(
+                "prune", "--dest", str(self.dest), "--keep-last", "1",
+                "--apply", "--confirm-plan", plan_all["plan_sha256"],
+                "--camera-scratch-dir", str(self.scratch), success=False)
+            self.assertEqual(err_pin["code"], "PLAN_MISMATCH")
+            self.assertTrue(partial_pin["mutated"])
+            self.assertEqual([d["run_id"] for d in partial_pin["deleted_points"]], [p1])
+        self.assertTrue((self.dest / f"point-{p2}").exists())
+        (self.dest / ".retention-pins.json").unlink()
+
+        # 4. Recovery enforces full-frame survivor scrub, durable allowed_paths subset, AND partial-result on ENOSPC!
+        plan_p2, _ = self.call("prune", "--dest", str(self.dest), "--point", p2)
+        orig_unlink = os.unlink
+        hits = [0]
+
+        def crash_mid_p2(path_name, *args, **kwargs):
+            hits[0] += 1
+            if hits[0] == 2:
+                raise OSError(errno.ENOSPC, "crash")
+            return orig_unlink(path_name, *args, **kwargs)
+
+        with patch.object(prune.os, "unlink", side_effect=crash_mid_p2):
+            self.call("prune", "--dest", str(self.dest), "--point", p2,
+                      "--apply", "--confirm-plan", plan_p2["plan_sha256"],
+                      "--camera-scratch-dir", str(self.scratch), success=False)
+
+        # 4a. Unmanifested file inserted into retiring-point-p2 after crash MUST be refused and NEVER deleted!
+        intruder = self.dest / f"retiring-point-{p2}" / "intruder.bin"
+        intruder.write_bytes(b"keep-me")
+        intruder.chmod(0o600)
+        _, err_sub = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                               "--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_sub["code"], "UNSAFE_ENTRY")
+        self.assertTrue(intruder.exists())
+        intruder.unlink()
+
+        # 4b. Same-size bit-rot on sole surviving point p3 blocks recovery cleanup!
+        p3_frame = self.dest / f"point-{p3}" / "frames" / self.frames[3]
+        orig_bytes = p3_frame.read_bytes()
+        st = p3_frame.stat()
+        p3_frame.write_bytes(b"X" * len(orig_bytes))
+        os.utime(p3_frame, ns=(st.st_atime_ns, st.st_mtime_ns))
+        _, err_rot = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                               "--camera-scratch-dir", str(self.scratch), success=False)
+        self.assertEqual(err_rot["code"], "SURVIVING_POINT_CORRUPT")
+        self.assertTrue((self.dest / f"retiring-point-{p2}").exists())
+        p3_frame.write_bytes(orig_bytes)
+        os.utime(p3_frame, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+        # 4c. Recovery ENOSPC after unlinking files emits structured partial_result with reclaimed_bytes!
+        rec_hits = [0]
+
+        def fail_rec_unlink(path_name, *args, **kwargs):
+            rec_hits[0] += 1
+            if rec_hits[0] == 2:
+                raise OSError(errno.ENOSPC, "recovery enospc")
+            return orig_unlink(path_name, *args, **kwargs)
+
+        with patch.object(prune.os, "unlink", side_effect=fail_rec_unlink):
+            rec_partial, rec_err = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                                             "--camera-scratch-dir", str(self.scratch), success=False)
+            self.assertEqual(rec_err["code"], "DISK_FULL")
+            self.assertTrue(rec_partial["partial"])
+            self.assertTrue(rec_partial["mutated"])
+            self.assertGreaterEqual(rec_partial["failed_points"][0]["files_unlinked"], 1)
+
+        # Finish recovery cleanly!
+        rec_done, _ = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                                "--camera-scratch-dir", str(self.scratch))
+        self.assertEqual(rec_done["surviving_points_verified"], 1)
+        self.assertEqual([r["run_id"] for r in rec_done["recovered_points"]], [p2])
+
+        # 5. Persistent --authorize-each-point session scrubs ONCE and supports per-point parent handshake & abort!
+        self.write_frame(self.frames[0], b"E" * 100)
+        p4 = self.backup()
+        self.write_frame(self.frames[1], b"F" * 100)
+        p5 = self.backup()
+        plan_sess, _ = self.call("prune", "--dest", str(self.dest), "--keep-last", "1")
+        ev_buf = io.StringIO()
+        cmd_buf = io.StringIO(
+            json.dumps({"command": "retire", "run_id": p3}) + "\n"
+            + json.dumps({"command": "abort"}) + "\n"
+        )
+        scrub_calls = [0]
+        orig_scrub = prune._scrub_surviving_points
+
+        def count_scrub(*args, **kwargs):
+            scrub_calls[0] += 1
+            return orig_scrub(*args, **kwargs)
+
+        with patch.object(prune, "_scrub_surviving_points", side_effect=count_scrub):
+            with self.assertRaises(prune.PruneError) as cm:
+                prune.prune_points(
+                    str(self.dest), keep_last=1, apply_changes=True, authorize_each_point=True,
+                    confirm_plan=plan_sess["plan_sha256"], camera_scratch_dirs=[str(self.scratch)],
+                    event_stream=ev_buf, command_stream=cmd_buf,
+                )
+        self.assertEqual(cm.exception.code, "CANCELLED")
+        self.assertEqual(scrub_calls[0], 1)
+        events = [json.loads(line) for line in ev_buf.getvalue().strip().splitlines()]
+        self.assertEqual([e["event"] for e in events],
+                         ["preflight_ready", "ready_for_point", "point_deleted", "ready_for_point", "final"])
+        self.assertFalse((self.dest / f"point-{p3}").exists())
+        self.assertTrue((self.dest / f"point-{p4}").exists())
+        self.assertTrue((self.dest / f"point-{p5}").exists())
+
+        # 6. SIGINT installs structured CANCELLED handler and restores prior SIGINT/SIGTERM handlers!
+        prev_int = signal.getsignal(signal.SIGINT)
+        prev_term = signal.getsignal(signal.SIGTERM)
+
+        def raise_sigint(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGINT)
+
+        with patch.object(prune, "prune_points", side_effect=raise_sigint):
+            _, err_int = self.call("prune", "--dest", str(self.dest), "--keep-last", "1", success=False)
+            self.assertEqual(err_int["code"], "CANCELLED")
+        self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
 
 
 if __name__ == "__main__":

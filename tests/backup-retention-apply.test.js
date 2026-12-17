@@ -12,8 +12,12 @@ const {
 const {
   openStrictPrivateRoot, openApplyDestinationRoot, acquireDestinationExclusiveLock,
   detectApplyContention, readArchivePins, scrubSurvivingArchivePointAsync, unlinkPinnedArchivePoint,
-  mapCameraPruneError, executeCameraPruneApply
+  mapCameraPruneError, executeCameraPruneApply, reconcileCameraDestAfterIncompleteChild
 } = require('../lib/backup-retention-apply');
+const {
+  acquireDirectoryFence, acquireDestinationSharedFence, acquireRestoreStagingSharedFence
+} = require('../lib/backup-retention-fences');
+const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -33,16 +37,20 @@ function fsOverrides(overrides) {
   });
 }
 
-function writeArchive(dir, id, content, { scheduled = false, destId = 'dest-a', verifiedAt = '2026-01-05T00:00:00.000Z', badSha = null } = {}) {
+function writeArchive(dir, id, content, { scheduled = false, destId = 'dest-a',
+  verifiedAt = '2026-01-05T00:00:00.000Z', badSha = null, rawBytes = false, encryption = 'plain',
+  archiveOptions = {} } = {}) {
   const prefix = scheduled ? 'scheduled-backup' : 'backup-delivery';
-  const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+  const buf = rawBytes
+    ? (Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8'))
+    : buildValidSelectiveArchiveSync(id, { payload: content, ...archiveOptions });
   const zipPath = path.join(dir, `${prefix}-${id}.zip`);
   const receiptPath = path.join(dir, `${prefix}-${id}.receipt.json`);
   fs.writeFileSync(zipPath, buf, { mode: 0o600 });
   const sha = badSha || hash(buf);
   fs.writeFileSync(receiptPath, JSON.stringify({
     version: 1, attempt_id: id, destination: { id: destId },
-    source: { sha256: sha, bytes: buf.length, archive_version: 2, job_id: 'job-1' },
+    source: { sha256: sha, bytes: buf.length, archive_version: 2, encryption, job_id: 'job-1' },
     verification: { outcome: 'verified', verified_at: verifiedAt },
     ...(scheduled ? { kind: 'scheduled_backup_app_archive', cycle_id: A } : {})
   }), { mode: 0o600 });
@@ -52,6 +60,7 @@ function writeArchive(dir, id, content, { scheduled = false, destId = 'dest-a', 
     source_kind: scheduled ? 'scheduled_cycle' : 'manual_delivery',
     sha256: sha,
     archive_prefix: prefix,
+    archive_bytes: buf,
     archive_stat: fs.lstatSync(zipPath, { bigint: true }),
     receipt_stat: fs.lstatSync(receiptPath, { bigint: true })
   };
@@ -262,9 +271,10 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
   test('scrubs multi-chunk archive cooperatively and rejects bit-rot, size mismatch, symlink, hardlink, stat drift, and budget exhaustion', async () => {
     const dir = path.join(root, 'archives');
     fs.mkdirSync(dir, { mode: 0o700 });
-    // >256 KiB archive exercises multi-chunk streaming + yielding
-    const payload = Buffer.alloc(300 * 1024, 0x42);
-    const point = writeArchive(dir, A, payload);
+    // >256 KiB valid v2 selective archive exercises multi-chunk streaming + yielding + restore-equivalent ZIP validation
+    const rawPayload = Buffer.alloc(300 * 1024, 0x42);
+    const point = writeArchive(dir, A, rawPayload);
+    const payload = point.archive_bytes;
     const session = openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true });
     let yields = 0;
     try {
@@ -275,6 +285,26 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       });
       expect(ok).toEqual({ point_id: A, bytes: payload.length, sha256: point.sha256 });
       expect(yields).toBeGreaterThan(0);
+
+      // Restore-equivalent survivor checks: matching receipt SHA-256 on non-ZIP, corrupt checksum,
+      // invalid bioactive baseline, forbidden journal entry, symlink entry, or corrupt sensor_authority MUST fail closed (409)!
+      const badCases = [
+        { id: '66666666-6666-4666-8666-666666666661', opts: { rawBytes: true }, content: 'not-a-zip-even-with-valid-receipt', code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666662', opts: { archiveOptions: { corruptChecksum: true } }, content: 'ok', code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666663', opts: { archiveOptions: { baselineBuf: Buffer.from(JSON.stringify({ schema_version: 1, terrarium_id: 'primary', bioactive: 'invalid-string' })) } }, content: 'ok', code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666664', opts: { archiveOptions: { registryBuf: Buffer.from('{"terrariums":"not-array"}') } }, content: 'ok', code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666665', opts: { archiveOptions: { extraEntries: [{ name: 'notes/primary/enclosure_baseline.json.lifecycle-journals/x.json', content: '{}' }] } }, content: 'ok', code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666666', opts: { rawBytes: true }, content: buildStoredZipSync([{ name: 'backup-manifest.json', content: '{}', isSymlink: true }]), code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT' },
+        { id: '66666666-6666-4666-8666-666666666667', opts: { encryption: 'managed' }, content: 'ok', code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED' },
+        { id: '66666666-6666-4666-8666-666666666668', opts: { rawBytes: true }, content: buildStoredZipSync([{ name: 'backup-manifest.json', content: '{}', isEncrypted: true }]), code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED' }
+      ];
+      for (const tc of badCases) {
+        const ptBad = writeArchive(dir, tc.id, tc.content, tc.opts);
+        await expect(scrubSurvivingArchivePointAsync({
+          session, rootDev: session.dev, point: ptBad, expectedDestinationId: 'dest-a',
+          enforceDestinationId: true, uid: process.getuid(), fs, crypto
+        })).rejects.toMatchObject({ code: tc.code, status: 409 });
+      }
 
       // Scheduled archive without explicit archive_prefix works
       const sched = writeArchive(dir, B, 'sched-data', { scheduled: true });
@@ -704,6 +734,52 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
       expect(error.partialCameraResult).toMatchObject({ mutated: true, reclaimed_bytes: 99 });
       expect(error.partialCameraResult.deleted_points).toHaveLength(1);
     }
+
+    // SIGKILL/cancellation with EMPTY stdout reconciles durable on-disk state and marks mutation_uncertain: true!
+    const killCamDir = path.join(root, 'kill-cam');
+    fs.mkdirSync(killCamDir, { mode: 0o700 });
+    fs.mkdirSync(path.join(killCamDir, `retiring-point-${'1'.repeat(32)}`), { mode: 0o700 });
+    try {
+      await executeCameraPruneApply({
+        targetConfig: { dest: killCamDir, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC' },
+        cameraScope: doneScope,
+        repoRoot: REPO_ROOT,
+        invokeCameraFn: async () => {
+          throw Object.assign(new Error('killed'), { code: 'BACKUP_SCHEDULE_CANCELLED', rawStdout: '' });
+        }
+      });
+      throw new Error('expected throw');
+    } catch (error) {
+      expect(error.partialCameraResult).toMatchObject({ mutated: true, mutation_uncertain: true });
+      expect(error.partialCameraResult.failed_points[0]).toMatchObject({
+        run_id: '1'.repeat(32), retired: true, mutation_uncertain: true
+      });
+    }
+    const recMissingDir = reconcileCameraDestAfterIncompleteChild({
+      destRoot: path.join(root, 'missing-cam'),
+      candidates: [{ point_id: '1'.repeat(32), manifest_sha256: DIGEST }]
+    });
+    expect(recMissingDir).toMatchObject({ mutated: true, mutation_uncertain: true });
+
+    // Shared admission fences exclude conflicting exclusive/shared operations cleanly
+    const fenceDir = path.join(root, 'fence-dir');
+    fs.mkdirSync(fenceDir, { mode: 0o700 });
+    const exFence = acquireDirectoryFence({ root: fenceDir, shared: false });
+    try {
+      expect(() => acquireDirectoryFence({ root: fenceDir, shared: true }))
+        .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_ACTIVE_CONTENTION', status: 409 }));
+      expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: fenceDir }))
+        .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
+      const fd = fs.openSync(fenceDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+      try {
+        expect(() => acquireDestinationSharedFence({ fd }))
+          .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));
+      } finally { fs.closeSync(fd); }
+    } finally { exFence.close(); }
+    // Missing directory returns null when allowMissing: true and throws when allowMissing: false
+    expect(acquireDirectoryFence({ root: path.join(root, 'absent-fence'), allowMissing: true })).toBeNull();
+    expect(() => acquireDirectoryFence({ root: path.join(root, 'absent-fence'), allowMissing: false }))
+      .toThrow(expect.objectContaining({ status: 503 }));
 
     // Invalid response shape from camera CLI fails closed with 503
     await expect(executeCameraPruneApply({

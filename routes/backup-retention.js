@@ -57,6 +57,22 @@ function extractSafePartialApply(error) {
   };
 }
 
+function extractAuditReference(error) {
+  if (!error || typeof error !== 'object') return null;
+  const refDesc = Object.getOwnPropertyDescriptor(error, 'auditReference');
+  const direct = refDesc && Object.hasOwn(refDesc, 'value') ? refDesc.value : null;
+  const partialDesc = Object.getOwnPropertyDescriptor(error, 'partialApply');
+  const fallback = partialDesc && Object.hasOwn(partialDesc, 'value') ? partialDesc.value : null;
+  const source = (direct && typeof direct === 'object' && !Array.isArray(direct)) ? direct
+    : ((fallback && typeof fallback === 'object' && !Array.isArray(fallback)) ? fallback : null);
+  if (!source || typeof source.apply_id !== 'string' || !source.apply_id) return null;
+  return {
+    apply_id: source.apply_id,
+    status: typeof source.status === 'string' ? source.status : 'partial_failure',
+    audit_persisted: Boolean(source.audit_persisted)
+  };
+}
+
 function sendFailure(res, error, fallbackCode = 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE') {
   if (res.headersSent) {
     if (typeof res.destroy === 'function') res.destroy();
@@ -65,8 +81,13 @@ function sendFailure(res, error, fallbackCode = 'BACKUP_RETENTION_PREVIEW_UNAVAI
   const code = errorCode(error) || fallbackCode;
   const payload = { code, error: SAFE_COPY_MAP[code] };
   if (fallbackCode === 'BACKUP_RETENTION_APPLY_UNAVAILABLE') {
-    const partial = extractSafePartialApply(error);
-    if (partial) payload.partial_apply = partial;
+    if (code === 'BACKUP_RETENTION_AUTHORITY_REQUIRED') {
+      const ref = extractAuditReference(error);
+      if (ref) payload.audit_reference = ref;
+    } else {
+      const partial = extractSafePartialApply(error);
+      if (partial) payload.partial_apply = partial;
+    }
   }
   return res.status(statusFor(code)).json(payload);
 }

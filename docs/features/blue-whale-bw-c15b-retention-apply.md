@@ -22,94 +22,121 @@ HTTP apply (`POST /api/backup/retention/apply`) is classified as Owner-only in
 an installation-wide path in `public/app/core/browser-compatibility.js`. It requires live Local Auth
 Owner authority, refuses Demo Mode and restored-installation read-only mode
 (`BACKUP_RETENTION_RESTORED_READ_ONLY`, HTTP 403), revalidates live Owner authority before, during
-(before every archive and camera point deletion), and after execution, returns
-`Cache-Control: private, no-store`, and maps errors to fixed safe copy with zero host-path leakage.
+(after every awaited contention scan and immediately before every archive unlink or camera point
+retirement), and after execution, returns `Cache-Control: private, no-store`, and maps errors to
+fixed safe copy with zero host-path leakage. If Owner authority is revoked mid-apply or after
+completion, the HTTP 403 response omits detailed point lists and returns only a minimal
+`audit_reference` (`apply_id`, `status`, `audit_persisted`).
 
 Camera restore scratch roots are configured via `BACKUP_CAMERA_RESTORE_SCRATCH_DIRS` (JSON array of
-canonical absolute paths) and excluded from backup destinations. Destructive camera apply refuses
-fail-closed unless C14 camera restore scratch inspection is established, and destructive archive
-apply refuses fail-closed unless `restoreStagingDir` inspection is established.
+canonical absolute paths) and excluded from backup destinations. Destructive apply refuses
+fail-closed unless required restore/scratch inspection is established, and requires camera survivor
+verification whenever any selected scope has deletion candidates and the selected camera scope has
+protected or candidate points.
 
-## Full-content scrub, locking, and descriptor-pinned deletion
+## Shared admission fences, restore-equivalent scrub, and pinned deletion
 
-Under exclusive destination locks (kernel `flock` on verified private `0700` archive destination
-root descriptors via `/usr/bin/flock`, and `.c13-backup.lock` in `raw_camera_backup`), apply:
+Apply coordinates shared kernel `flock` admission fences (`lib/backup-retention-fences.js`) across
+destructive operations for the entire destructive interval:
+
+- Archive destination root descriptors take `LOCK_EX` during retention apply while C09 delivery
+  (`lib/services/backup-destinations.js`) and C10 Track 1 publication
+  (`lib/backup-schedule-publication.js`) take `LOCK_SH`.
+- App restore staging (`restoreStagingDir`) takes `LOCK_EX` during archive retention apply while
+  restore job upload and apply admission (`lib/restore-job-routes.js`) take `LOCK_SH`.
+- C10 schedule state (`scheduleStateDir`) takes `LOCK_SH` during retention apply, mutually excluding
+  C10 scheduled runs (`LOCK_EX` in `lib/backup-schedule-journal.js`).
+- C13 camera destination (`.c13-backup.lock`, `LOCK_EX`) and every configured C14 camera scratch
+  root (`.c14-restore.lock`, `LOCK_SH`, failing closed if a configured scratch root is missing) are
+  held continuously by a single locked `raw_camera_backup prune --apply --authorize-each-point`
+  session from preflight through the final point or abort.
+
+Under those fences, apply:
 
 1. Re-verifies destination root identity (`dev`, `ino`, `uid`, exact mode `0700`), ancestor trust,
    and mount placement witnesses (including `--mount-witness-file` forwarded to `raw_camera_backup`).
 2. Re-inspects live restore staging (`restore.lock` and active restore jobs), active C14 camera
-   restore kernel `flock` (`.c14-restore.lock` and `merge-journal.json`), and C09/C10
-   delivery/schedule journals. Any active restore, pending delivery, active scheduled run, or
-   unreadable journal fails closed with HTTP 409 (`BACKUP_RETENTION_ACTIVE_CONTENTION`) and zero
-   deletions.
+   restore state, and C09/C10 delivery/schedule journals. Any active restore, pending delivery, active
+   scheduled run, or unreadable journal fails closed with HTTP 409
+   (`BACKUP_RETENTION_ACTIVE_CONTENTION`) and zero deletions.
 3. Recomputes the canonical preview through the already-locked descriptors and compares
    `preview_digest` in constant time; any drift fails closed with HTTP 409
    (`BACKUP_RETENTION_PREVIEW_STALE`). Any fail-closed scope fails closed with HTTP 409
    (`BACKUP_RETENTION_SCOPE_FAIL_CLOSED`).
-4. Before unlinking any candidate in any scope, performs a full-content SHA-256 and exact-byte-length
-   streaming readback scrub of every surviving protected application archive across all selected
-   archive destinations against its verified `.receipt.json` (covering both plain and C06/C07
-   encrypted archives without decryption keys; sensor-lineage proof verification remains in BW-C16),
-   and runs `raw_camera_backup prune --verify-only` under `.c13-backup.lock` to scrub every
-   surviving protected camera point before any archive or camera deletion begins. Any bit-rot,
-   truncation, hardlink, symlink, or identity mismatch fails closed with HTTP 409
-   (`BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT`) and zero deletions.
-5. Revalidates destination configuration, live contention, `.retention-pins.json`, placement, and
-   Owner authority immediately after scrubbing and before the first deletion.
-6. Unlinks each candidate archive pair (`.receipt.json`, then `.zip`) cooperatively through
-   `/proc/self/fd/<fd>` using `O_NOFOLLOW` descriptor pinning, `fstat`/`lstat` identity matching,
-   post-unlink `nlink == 0` verification, immediate mutation accounting, and directory `fsync`.
+4. Before unlinking any candidate in any scope, performs full-content SHA-256 and exact-byte-length
+   readback PLUS restore-equivalent validation (`lib/backup-retention-archive-verify.js`) of every
+   surviving protected application archive across all selected archive destinations under a separate
+   configurable scrub budget (`BACKUP_RETENTION_SCRUB_TIMEOUT_MS` / `--scrub-timeout-seconds`,
+   default 10 minutes): ZIP entry safety, `backup-manifest.json` strict schema and entry closure,
+   terrarium IDs, allowed paths, per-file SHA-256 checksums, `enclosure_baseline.json` bioactive
+   validation, and full `sensor_authority` DLA manifest/companion/chunk/lineage verification when
+   present. Encrypted surviving archives that cannot be inspected without decryption keys fail closed
+   with HTTP 409 (`BACKUP_RETENTION_SCOPE_FAIL_CLOSED`). Any corrupt survivor fails closed with HTTP
+   409 (`BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT`) and zero deletions.
+5. Opens the single locked camera prune session (`lib/backup-retention-camera-session.js`) to scrub
+   all surviving camera points once (shared inode cache) while retaining C13/C14 locks, recording
+   exact `surviving_verified` counts even when only archives have candidates.
+6. Before every archive unlink (including the first candidate in every destination), re-checks
+   contention, then synchronously revalidates cancellation, Owner authority, destination config
+   revision, root placement, and `.retention-pins.json`, then unlinks `.receipt.json` and `.zip`
+   through `/proc/self/fd/<fd>` with `O_NOFOLLOW`, `fstat`/`lstat` identity checks, post-unlink
+   `nlink == 0` verification, per-file mutation tracking, and directory `fsync`.
 
 ## Crash-safe raw camera pruning
 
-`raw_camera_backup/prune.py` (invoked via `raw_camera_backup prune` and included in `bundle`
-zipapps) provides explicit, bounded, dry-run-default pruning for raw camera backup points:
+`raw_camera_backup/prune.py` and `raw_camera_backup/prune_scratch.py` (bundled into `bundle` `.pyz`
+zipapps) provide explicit, bounded, dry-run-default pruning for raw camera backup points:
 
-- Protects `latest_verified`, `.retention-pins.json`, caller `--pin`, and caller `--active-anchor`
-  points, holds shared `fcntl.flock` locks (`LOCK_SH`) on configured C14 `.c14-restore.lock` files
-  across scrub and deletion, requires `--apply --confirm-plan <sha256>` plus `--camera-scratch-dir`
-  (or explicit `--allow-no-scratch`), rejects `--now` clock overrides on `--apply`, validates exact
-  candidate manifest tree membership (refusing unmanifested extra files), and scrubs every surviving
-  protected point before retiring any candidate.
-- Respects shared hardlinks (`st_nlink > 1`): unlinking decrements link counts without mutating
-  shared inodes, and reclaimed bytes count only inodes whose link count reaches zero.
-- Retires each candidate atomically by writing a private `0600` `.c15-prune-journal.json` with exact
-  inodes and `manifest_sha256`, renaming `point-<id>` to `retiring-point-<id>` and
-  `receipt-<id>.json` to `retiring-receipt-<id>.json` via `renameat2(RENAME_NOREPLACE)` with
-  `expected_obj_key`, recursively unlinking `retiring-point-<id>` pinned to the journaled root inode
-  with `O_NOFOLLOW`, removing `retiring-receipt-<id>.json`, and clearing the journal.
-- A mid-delete crash never leaves a half-deleted `point-*` directory that marks `corrupt_points` in
-  `raw_camera_backup status` or latches BW-C10 preflight shut. Interrupted retirements require a
-  valid matching journal and exact inode/manifest verification during explicit recovery
-  (`raw_camera_backup prune --recover-retiring --apply`), refusing stray unjournaled `retiring-*`
-  entries and aborting pre-rename journals without deleting live points.
+- Protects `latest_verified`, `.retention-pins.json` (rechecked before every point retirement),
+  caller `--pin`, and caller `--active-anchor` points; holds shared `.c14-restore.lock` locks
+  across all configured scratch roots (cleaning up empty prune-created lock files on normal exit);
+  requires `--apply --confirm-plan <sha256>` plus `--camera-scratch-dir` (or `--allow-no-scratch`);
+  rejects `--now` on `--apply`; handles both `SIGTERM` and `SIGINT` with structured partial JSON;
+  validates and retains exact candidate identities and `allowed_paths` before scrubbing; and scrubs
+  every surviving protected point once before retiring any candidate.
+- Supports `--authorize-each-point` so the parent process performs a live contention and Owner
+  reauthorization handshake immediately before each point retirement without releasing C13/C14 locks
+  or repeating survivor scrubs. If a child terminates abnormally without a final JSON event, the
+  parent reconciles durable on-disk destination state and records `mutation_uncertain: true`.
+- Respects shared hardlinks (`st_nlink > 1`) and retires candidates atomically via a private `0600`
+  `.c15-prune-journal.json` recording exact inodes, `manifest_sha256`, and `allowed_paths`, renaming
+  via `renameat2(RENAME_NOREPLACE)` with `expected_obj_key`, removing only journal-authorized paths
+  under the pinned root inode, and clearing the journal.
+- `raw_camera_backup status` excludes retiring entries from `corrupt_points` only when backed by a
+  valid matching `.c15-prune-journal.json` and verified inode/receipt identities; unmatched retiring
+  entries or invalid journals are reported as corrupt. Explicit recovery (`--recover-retiring
+  --apply`) enforces scratch fencing, performs a full-frame scrub of surviving verified points,
+  restricts deletion to the journal's `allowed_paths` subset, and emits structured partial results
+  on mid-recovery faults.
 
 ## Durable audit and partial-failure preservation
 
-Before the first deletion, `lib/backup-retention-audit.js` acquires a cross-process exclusive kernel
-`flock` on the private `0700` audit directory and writes an atomic, bounded, mode-`0600`
-`in_progress` intent record into `retention-audit.json` (default sibling `backup-retention-audit` or
-`BACKUP_RETENTION_AUDIT_DIR`, excluded from backup destinations). Trimming preserves active
-`in_progress` intents. After execution, the record is atomically updated with final status
-(`applied`, `noop`, `partial_failure`, or `failed`), exact policy, `preview_digest`, deleted point
-IDs and digests, reclaimed bytes, preserved/failed points, and outcomes without storing host paths
-or secrets.
+`lib/backup-retention-audit.js` serializes atomic, bounded, mode-`0600` `retention-audit.json`
+updates under a non-blocking asynchronous `/usr/bin/flock` lock on the private `0700` audit
+directory (default sibling `backup-retention-audit` or `BACKUP_RETENTION_AUDIT_DIR`, excluded from
+backup destinations). Before the first deletion it records an `in_progress` intent including exact
+`planned_candidates`, updates per-point progress after each archive or camera mutation, preserves
+active `in_progress` records during trimming (readable via `listInterrupted()` for interrupted-apply
+reconciliation), omits user-configured `destination_label` to avoid host-path leakage, and preserves
+exact per-file mutation evidence (`sync_uncertain`, `receipt_unlinked`, `archive_unlinked`,
+`retired`, `files_unlinked`, `mutation_uncertain`).
 
 On mid-apply error, timeout, cancellation, or `ENOSPC` (`BACKUP_RETENTION_DISK_FULL`, HTTP 507),
 deletion stops immediately, remaining points stay intact, exact incremental partial progress is
-persisted to the audit ledger, and the caller receives a fail-closed response with a sanitized
-`partial_apply` summary.
+persisted to the audit ledger, and an authorized Owner receives a fail-closed response with a
+sanitized `partial_apply` summary.
 
 ## Interfaces and remaining holds
 
 - **HTTP:** `POST /api/backup/retention/apply` (`routes/backup-retention.js`,
   `lib/services/backup-retention.js`).
-- **Operator CLI:** `tools/blue-whale/retention-apply.js` (dry-run by default; `--apply` requires
-  `--confirm-preview-digest <sha256>`, `--audit-dir <path>`, `--restore-staging-dir` /
-  `--camera-scratch-dir`, and `--export-staging-dir` / `--schedule-state-dir` or explicit
-  `--no-export-staging` / `--no-schedule-state`; rejects `--now` on `--apply` and inline values on
-  presence-only flags such as `--apply=false`; propagates `SIGINT`/`SIGTERM` cancellation to child
-  processes). `tools/blue-whale/retention-preview.js` remains strictly read-only.
+- **Operator CLI:** `tools/blue-whale/retention-apply.js` (dry-run by default with structured
+  redaction of unexpected diagnostic filenames and an output leak canary while keeping
+  `preview_digest` bound to the original inventory; pre-scans argv to reject forbidden short/long
+  secret flags before consuming values; `--apply` requires existing private contention directories
+  unless explicitly opted out with `--no-export-staging` / `--no-schedule-state`; supports
+  `--scrub-timeout-seconds` and propagates `SIGINT`/`SIGTERM` cancellation).
+  `tools/blue-whale/retention-preview.js` remains strictly read-only.
 - **Unchanged holds:** BW-C16-b/c live `sensor-authority.db` pruning, BW-C10 live scheduling
   activation, live camera merges, and live deployment remain held. Frozen `package.json`,
   `package-lock.json`, `lib/authorization.js`, `lib/services/sensor-authority.js`,

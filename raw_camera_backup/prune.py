@@ -1,24 +1,31 @@
 """Explicit, dry-run-default, crash-safe pruning for verified raw camera backup points."""
 
 import datetime
-import errno
-import fcntl
 import hashlib
 import os
 import re
 import stat
+import sys
 import time
 
 from . import admission, framing, receiver
+from .prune_scratch import (
+    MAX_DEPTH,
+    MAX_ENTRIES,
+    PRUNE_JOURNAL_FILENAME,
+    PRUNE_JOURNAL_TMP,
+    RETIRING_POINT_PREFIX,
+    RETIRING_RECEIPT_PREFIX,
+    HoldCameraScratchLocks,
+    PruneError,
+    map_os_error,
+    read_private_file,
+    recover_retiring as recover_retiring_points,
+)
 
-PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
-PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
 PINS_FILENAME = ".retention-pins.json"
-RETIRING_POINT_PREFIX = "retiring-point-"
-RETIRING_RECEIPT_PREFIX = "retiring-receipt-"
 _ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$")
-_RETIRING_RE = re.compile(r"(?:retiring-point-([0-9a-f]{32})|retiring-receipt-([0-9a-f]{32})\.json)")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
 _CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -26,25 +33,7 @@ MAX_PINS = 512
 MAX_POINTS = 500
 MAX_KEEP_LAST = 10000
 MAX_KEEP_DAYS = 36500
-MAX_DEPTH = 16
-MAX_ENTRIES = 200000
-MAX_MERGE_JOURNAL_BYTES = 16 * 1024 * 1024
-
-
-class PruneError(Exception):
-    def __init__(self, code, *, partial_result=None):
-        self.code = code
-        self.partial_result = partial_result
-        super().__init__(code)
-
-
-def _map_os_error(exc, default_code="PRUNE_IO_FAILED"):
-    err = getattr(exc, "errno", None)
-    if err == errno.ENOSPC:
-        return "DISK_FULL"
-    if err == errno.ELOOP:
-        return "UNSAFE_ENTRY"
-    return default_code
+MAX_AUTH_LINE_BYTES = 4096
 
 
 def parse_canonical_iso_ms(value):
@@ -110,33 +99,9 @@ def validate_prune_policy(*, keep_last=None, keep_days=None, older_than=None, no
     }
 
 
-def _read_private_file(dir_fd, filename, max_bytes, *, allow_readonly_mode=False):
-    fd = os.open(filename, _FILE_FLAGS, dir_fd=dir_fd)
-    try:
-        st = os.fstat(fd)
-        mode_ok = (stat.S_IMODE(st.st_mode) & 0o077) == 0 if allow_readonly_mode else (
-            stat.S_IMODE(st.st_mode) == 0o600
-        )
-        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
-                or not mode_ok or st.st_nlink != 1 or st.st_size > max_bytes):
-            raise ValueError("unsafe file")
-        chunks, total = [], 0
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError("oversized file")
-            chunks.append(chunk)
-        return b"".join(chunks), st
-    finally:
-        os.close(fd)
-
-
 def _read_pins(dest_fd):
     try:
-        raw, _ = _read_private_file(dest_fd, PINS_FILENAME, 65536, allow_readonly_mode=True)
+        raw, _ = read_private_file(dest_fd, PINS_FILENAME, 65536, allow_readonly_mode=True)
     except FileNotFoundError:
         return []
     except (OSError, ValueError) as exc:
@@ -156,160 +121,6 @@ def _read_pins(dest_fd):
     if len(set(ids)) != len(ids):
         raise PruneError("PINS_UNREADABLE")
     return list(ids)
-
-
-def _open_private_dir_path(path_str):
-    if (not isinstance(path_str, str) or not os.path.isabs(path_str)
-            or os.path.normpath(path_str) != path_str):
-        raise PruneError("INVALID_ARGUMENT")
-    fd = os.open("/", _DIR_FLAGS)
-    try:
-        parts = path_str.strip("/").split("/") if path_str != "/" else []
-        cursor = ""
-        for idx, part in enumerate(parts):
-            cursor = cursor + "/" + part
-            new_fd = os.open(part, _DIR_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = new_fd
-            st = os.fstat(fd)
-            is_target = idx == len(parts) - 1
-            if is_target:
-                safe = st.st_uid == os.geteuid() and (stat.S_IMODE(st.st_mode) & 0o077) == 0
-            else:
-                sticky = st.st_uid == 0 and bool(st.st_mode & stat.S_ISVTX)
-                safe = st.st_uid in (0, os.geteuid()) and (not (st.st_mode & 0o022) or sticky)
-            if not safe or os.path.realpath(f"/proc/self/fd/{fd}") != cursor:
-                raise PruneError("ACTIVE_RESTORE_LOCK")
-        return fd
-    except BaseException:
-        os.close(fd)
-        raise
-
-
-def _verify_one_scratch(scratch_path, *, hold_locks=False):
-    try:
-        dir_fd = _open_private_dir_path(scratch_path)
-    except FileNotFoundError:
-        return None
-    except PruneError:
-        raise
-    except OSError as exc:
-        raise PruneError("ACTIVE_RESTORE_LOCK") from exc
-    lock_fd = None
-    try:
-        dir_stat = os.fstat(dir_fd)
-        entries = os.listdir(dir_fd)
-        if not entries:
-            return None
-        if any(name == ".c14-journal.tmp" or name.startswith("pending-restore-") for name in entries):
-            raise PruneError("ACTIVE_RESTORE_LOCK")
-        try:
-            lock_fd = os.open(".c14-restore.lock", _FILE_FLAGS, dir_fd=dir_fd)
-            lock_stat = os.fstat(lock_fd)
-            if (not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_uid != os.geteuid()
-                    or (stat.S_IMODE(lock_stat.st_mode) & 0o077) != 0
-                    or lock_stat.st_nlink != 1 or lock_stat.st_dev != dir_stat.st_dev):
-                raise PruneError("ACTIVE_RESTORE_LOCK")
-        except FileNotFoundError:
-            lock_stat = None
-        try:
-            receipt_raw, receipt_stat = _read_private_file(
-                dir_fd, "restore-receipt.json", 65536, allow_readonly_mode=True)
-            receipt = framing.parse_strict_json(receipt_raw)
-            journal_raw, journal_stat = _read_private_file(
-                dir_fd, "merge-journal.json", MAX_MERGE_JOURNAL_BYTES, allow_readonly_mode=True)
-            journal = framing.parse_strict_json(journal_raw)
-        except (OSError, ValueError, framing.FramingError) as exc:
-            raise PruneError("ACTIVE_RESTORE_LOCK") from exc
-        if (not isinstance(receipt, dict) or not isinstance(receipt.get("run_id"), str)
-                or not isinstance(receipt.get("manifest_sha256"), str)
-                or not admission.SHA256_RE.fullmatch(receipt["manifest_sha256"])
-                or not isinstance(journal, dict) or journal.get("status") != "completed"
-                or (journal.get("run_id") is not None and journal.get("run_id") != receipt["run_id"])
-                or (journal.get("manifest_sha256") is not None
-                    and journal.get("manifest_sha256") != receipt["manifest_sha256"])
-                or (journal.get("completed_mask") is not None
-                    and (not isinstance(journal["completed_mask"], str)
-                         or not re.fullmatch(r"1*", journal["completed_mask"])))
-                or journal.get("last_error") is not None):
-            raise PruneError("ACTIVE_RESTORE_LOCK")
-        if lock_fd is not None:
-            try:
-                fcntl.flock(lock_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise PruneError("ACTIVE_RESTORE_LOCK") from exc
-            for fname, before_st in ((".c14-restore.lock", lock_stat),
-                                     ("restore-receipt.json", receipt_stat),
-                                     ("merge-journal.json", journal_stat)):
-                after_st = os.stat(fname, dir_fd=dir_fd, follow_symlinks=False)
-                if receiver.object_key(after_st) != receiver.object_key(before_st):
-                    raise PruneError("ACTIVE_RESTORE_LOCK")
-            if hold_locks:
-                held = lock_fd
-                lock_fd = None
-                return held
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        else:
-            try:
-                os.stat(".c14-restore.lock", dir_fd=dir_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                pass
-            else:
-                raise PruneError("ACTIVE_RESTORE_LOCK")
-        return None
-    finally:
-        if lock_fd is not None:
-            os.close(lock_fd)
-        os.close(dir_fd)
-
-
-class HoldCameraScratchLocks:
-    """Verify C14 camera scratch directories and hold shared flocks across destructive prune."""
-
-    def __init__(self, scratch_dirs, *, hold_locks=False):
-        self.scratch_dirs = list(scratch_dirs or ())
-        self.hold_locks = bool(hold_locks)
-        self._held_fds = []
-        self._dir_fds = []
-
-    def __enter__(self):
-        try:
-            for scratch_path in self.scratch_dirs:
-                try:
-                    dfd = _open_private_dir_path(scratch_path)
-                except FileNotFoundError:
-                    dfd = None
-                if dfd is not None:
-                    self._dir_fds.append(dfd)
-                    if self.hold_locks:
-                        try:
-                            fcntl.flock(dfd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                        except BlockingIOError as exc:
-                            raise PruneError("ACTIVE_RESTORE_LOCK") from exc
-                fd = _verify_one_scratch(scratch_path, hold_locks=self.hold_locks)
-                if fd is not None:
-                    self._held_fds.append(fd)
-            return self
-        except BaseException:
-            self.close()
-            raise
-
-    def reverify(self):
-        for scratch_path in self.scratch_dirs:
-            _verify_one_scratch(scratch_path, hold_locks=False)
-
-    def close(self):
-        for bucket in (self._held_fds, self._dir_fds):
-            while bucket:
-                fd = bucket.pop()
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-                except OSError:
-                    pass
-                os.close(fd)
-
-    def __exit__(self, *args):
-        self.close()
 
 
 def compute_plan_sha256(protected_points, candidate_points):
@@ -359,20 +170,19 @@ def _plan_points(verified_points, *, explicit_points=None, policy=None,
                 candidates.append(dict(point, reason="explicit_selection"))
             else:
                 protected.append(dict(point, protection_reasons=reasons or ["not_selected"]))
+            continue
+        if policy["keep_last"] is not None and idx < policy["keep_last"]:
+            reasons.append("within_keep_last")
+        point_ms = point["inventory_ns"] // 1_000_000
+        if policy["resolved_cutoff_ms"] is not None and point_ms >= policy["resolved_cutoff_ms"]:
+            reasons.append("within_age_window")
+        if reasons:
+            protected.append(dict(point, protection_reasons=reasons))
         else:
-            if policy["keep_last"] is not None and idx < policy["keep_last"]:
-                reasons.append("within_keep_count")
-            point_ms = point["inventory_ns"] // 1_000_000
-            if policy["resolved_cutoff_ms"] is not None and point_ms >= policy["resolved_cutoff_ms"]:
-                reasons.append("within_cutoff")
-            if reasons:
-                protected.append(dict(point, protection_reasons=reasons))
-            else:
-                reason = ("exceeds_keep_count_and_older_than_cutoff"
-                          if policy["keep_last"] is not None and policy["resolved_cutoff_ms"] is not None
-                          else "exceeds_keep_count" if policy["keep_last"] is not None
-                          else "older_than_cutoff")
-                candidates.append(dict(point, reason=reason))
+            reason = ("outside_keep_last_and_age_window"
+                      if policy["keep_last"] is not None and policy["resolved_cutoff_ms"] is not None
+                      else ("exceeds_keep_last" if policy["keep_last"] is not None else "older_than_cutoff"))
+            candidates.append(dict(point, reason=reason))
     return protected, candidates
 
 
@@ -391,7 +201,7 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
         expected_top = {"expected.json", "frames"} | ({"source-index.json"} if point["has_source_index"] else set())
         if set(os.listdir(pfd)) != expected_top:
             raise PruneError("INTEGRITY")
-        raw_expected, est = _read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
+        raw_expected, est = read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
         if hashlib.sha256(raw_expected).hexdigest() != point["manifest_sha256"]:
             raise PruneError("INTEGRITY")
         manifest = framing.parse_strict_json(raw_expected)
@@ -400,7 +210,7 @@ def _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, 
         keys.add(ekey)
         inode_sizes[ekey] = est.st_size
         if point["has_source_index"]:
-            raw_idx, ist = _read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
+            raw_idx, ist = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
             if hashlib.sha256(raw_idx).hexdigest() != point["source_index_sha256"]:
                 raise PruneError("INTEGRITY")
             receiver._index(framing.parse_strict_json(raw_idx), manifest)
@@ -509,13 +319,13 @@ def _scrub_surviving_points(guard, protected_points):
             if (pst.st_uid != os.geteuid() or pst.st_dev != guard.dest_key[0]
                     or stat.S_IMODE(pst.st_mode) != 0o700 or admission.fd_mount_id(pfd) != mount_id):
                 raise PruneError("SURVIVING_POINT_CORRUPT")
-            raw_expected, _ = _read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
+            raw_expected, _ = read_private_file(pfd, "expected.json", framing.DEFAULT_MAX_METADATA_JSON)
             if hashlib.sha256(raw_expected).hexdigest() != point["manifest_sha256"]:
                 raise PruneError("SURVIVING_POINT_CORRUPT")
             manifest = framing.parse_strict_json(raw_expected)
             expected_map = receiver._manifest(manifest, point["run_id"])
             if point["has_source_index"]:
-                raw_index, _ = _read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
+                raw_index, _ = read_private_file(pfd, "source-index.json", framing.DEFAULT_MAX_METADATA_JSON)
                 if hashlib.sha256(raw_index).hexdigest() != point["source_index_sha256"]:
                     raise PruneError("SURVIVING_POINT_CORRUPT")
                 receiver._index(framing.parse_strict_json(raw_index), manifest)
@@ -617,7 +427,7 @@ def _write_prune_journal(dest_fd, record):
         created = False
         os.fsync(dest_fd)
     except OSError as exc:
-        raise PruneError(_map_os_error(exc, "WRITE_FAILED")) from exc
+        raise PruneError(map_os_error(exc, "WRITE_FAILED")) from exc
     finally:
         if fd is not None:
             os.close(fd)
@@ -655,7 +465,7 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
     except PruneError:
         raise
     except OSError as exc:
-        raise PruneError(_map_os_error(exc)) from exc
+        raise PruneError(map_os_error(exc)) from exc
     finally:
         os.close(fd)
 
@@ -707,7 +517,7 @@ def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
             os.rmdir(name, dir_fd=parent_fd)
             os.fsync(parent_fd)
         except OSError as exc:
-            raise PruneError(_map_os_error(exc)) from exc
+            raise PruneError(map_os_error(exc)) from exc
 
     walk_remove(dest_fd, dir_name, 0)
     return reclaimed, shared
@@ -720,10 +530,10 @@ def _unlink_journal_if_present(dest_fd):
     except FileNotFoundError:
         pass
     except OSError as exc:
-        raise PruneError(_map_os_error(exc)) from exc
+        raise PruneError(map_os_error(exc)) from exc
 
 
-def _retire_and_delete_point(guard, point, candidate_identity, progress):
+def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratch_locks, progress):
     run_id = point["run_id"]
     point_name, receipt_name = point["point_name"], point["receipt_name"]
     retiring_point = RETIRING_POINT_PREFIX + run_id
@@ -731,12 +541,14 @@ def _retire_and_delete_point(guard, point, candidate_identity, progress):
     dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
 
     guard.revalidate()
-    # Revalidate exact candidate manifest membership and pinned object keys right before retirement.
+    scratch_locks.reverify()
     _, fresh_identity = _validate_point_tree_and_collect_inodes(dest_fd, point, dest_dev, mount_id, {})
     if (fresh_identity["point_obj_key"] != candidate_identity["point_obj_key"]
             or fresh_identity["receipt_obj_key"] != candidate_identity["receipt_obj_key"]
             or fresh_identity["allowed_paths"] != candidate_identity["allowed_paths"]):
         raise PruneError("UNSAFE_ENTRY")
+    if _read_pins(dest_fd) != file_pins:
+        raise PruneError("PLAN_MISMATCH")
     pst = os.stat(point_name, dir_fd=dest_fd, follow_symlinks=False)
     rst = os.stat(receipt_name, dir_fd=dest_fd, follow_symlinks=False)
     if (receiver.object_key(pst) != candidate_identity["point_obj_key"]
@@ -746,6 +558,7 @@ def _retire_and_delete_point(guard, point, candidate_identity, progress):
     _write_prune_journal(dest_fd, {
         "version": 1, "run_id": run_id, "manifest_sha256": point["manifest_sha256"],
         "point_ino": pst.st_ino, "receipt_ino": rst.st_ino, "phase": "retiring",
+        "allowed_paths": sorted(candidate_identity["allowed_paths"]),
     })
     try:
         receiver.rename_exclusive(guard.dest_root, point_name, retiring_point,
@@ -764,7 +577,7 @@ def _retire_and_delete_point(guard, point, candidate_identity, progress):
             pass
         if isinstance(exc, receiver.ReceiverError):
             raise PruneError(exc.code) from exc
-        raise PruneError(_map_os_error(exc)) from exc
+        raise PruneError(map_os_error(exc)) from exc
 
     _remove_tree_pinned(dest_fd, retiring_point, dest_dev, mount_id, guard,
                         expected_root_ino=pst.st_ino,
@@ -782,170 +595,73 @@ def _retire_and_delete_point(guard, point, candidate_identity, progress):
     }
 
 
-def _stat_private_match(dest_fd, name, dest_dev, *, is_dir, expected_ino):
-    st = os.stat(name, dir_fd=dest_fd, follow_symlinks=False)
-    type_ok = stat.S_ISDIR(st.st_mode) if is_dir else (stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
-    mode_ok = stat.S_IMODE(st.st_mode) == (0o700 if is_dir else 0o600)
-    if not type_ok or not mode_ok or st.st_uid != os.geteuid() or st.st_dev != dest_dev or st.st_ino != expected_ino:
-        raise PruneError("INTEGRITY")
-    return st
+def _emit_event(stream, payload):
+    raw = framing.canonical_json(payload).decode("ascii")
+    stream.write(raw if raw.endswith("\n") else raw + "\n")
+    stream.flush()
 
 
-def _recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, allow_no_scratch=False):
-    if apply_changes and not camera_scratch_dirs and not allow_no_scratch:
-        raise PruneError("SCRATCH_INSPECTION_REQUIRED")
-    dest_fd, dest_dev, mount_id = guard._dest_fd, guard.dest_key[0], guard._mount_id
-    names = set(os.listdir(dest_fd))
-    journal = admission.read_prune_journal(dest_fd)
-    if journal == "INVALID":
-        raise PruneError("INTEGRITY")
+def _read_parent_command(stream):
+    raw = stream.readline(MAX_AUTH_LINE_BYTES + 1)
+    if not raw:
+        return {"command": "abort"}
+    if len(raw) > MAX_AUTH_LINE_BYTES:
+        raise PruneError("INVALID_ARGUMENT")
+    try:
+        parsed = framing.parse_strict_json(raw.encode("utf-8"))
+    except (framing.FramingError, UnicodeError) as exc:
+        raise PruneError("INVALID_ARGUMENT") from exc
+    if not isinstance(parsed, dict) or parsed.get("command") not in ("retire", "abort", "finish"):
+        raise PruneError("INVALID_ARGUMENT")
+    return parsed
 
-    retiring_ids = set()
-    for name in names:
-        m = _RETIRING_RE.fullmatch(name)
-        if m:
-            retiring_ids.add(m.group(1) or m.group(2))
-    has_tmp = PRUNE_JOURNAL_TMP in names
-    if journal is None:
-        if retiring_ids:
-            # Never treat stray unjournaled retiring-* entries as deletion authority.
-            raise PruneError("INTEGRITY")
-        if not apply_changes:
-            return {
-                "ok": True, "dry_run": True, "recover_retiring": True,
-                "retiring_points": [], "stale_journal_tmp": has_tmp,
-                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-            }
-        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
-            if has_tmp:
-                _unlink_file_pinned(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
-                os.fsync(dest_fd)
-        return {
-            "ok": True, "dry_run": False, "recover_retiring": True,
-            "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-        }
 
-    run_id = journal["run_id"]
-    if retiring_ids - {run_id}:
-        raise PruneError("INTEGRITY")
-    point_name, receipt_name = f"point-{run_id}", f"receipt-{run_id}.json"
-    retiring_point = RETIRING_POINT_PREFIX + run_id
-    retiring_receipt = RETIRING_RECEIPT_PREFIX + run_id + ".json"
-    has_live_point, has_live_receipt = point_name in names, receipt_name in names
-    has_ret_point, has_ret_receipt = retiring_point in names, retiring_receipt in names
-
-    # Validate exact legal crash states against journaled inodes and manifest hash.
-    if has_live_point and has_ret_point:
-        raise PruneError("INTEGRITY")
-    if has_live_receipt and has_ret_receipt:
-        raise PruneError("INTEGRITY")
-    if has_live_point and has_ret_receipt:
-        raise PruneError("INTEGRITY")
-
-    if has_live_point:
-        # State A: crashed before point rename; verify live pair matches journal and abort retirement cleanly.
-        if not has_live_receipt:
-            raise PruneError("INTEGRITY")
-        _stat_private_match(dest_fd, point_name, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
-        _stat_private_match(dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
-        if not apply_changes:
-            return {
-                "ok": True, "dry_run": True, "recover_retiring": True,
-                "retiring_points": [], "stale_journal_tmp": has_tmp,
-                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-            }
-        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
-            _unlink_journal_if_present(dest_fd)
-            if has_tmp:
-                _unlink_file_pinned(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
-                os.fsync(dest_fd)
-        return {
-            "ok": True, "dry_run": False, "recover_retiring": True,
-            "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-        }
-
-    # State B (between renames) or State C (post-rename cleanup):
-    if has_live_receipt and not has_ret_point:
-        raise PruneError("INTEGRITY")
-    if has_ret_point and not has_live_receipt and not has_ret_receipt:
-        # Deletion order removes retiring-point before retiring-receipt; a retiring point without either receipt is illegal.
-        raise PruneError("INTEGRITY")
-    if has_ret_point:
-        _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
-    live_receipt_stat = None
-    if has_live_receipt:
-        live_receipt_stat = _stat_private_match(
-            dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
-        raw_rec, _ = _read_private_file(dest_fd, receipt_name, 65536)
-        rec_obj = framing.parse_strict_json(raw_rec)
-        if (not isinstance(rec_obj, dict) or rec_obj.get("run_id") != run_id
-                or rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
-            raise PruneError("INTEGRITY")
-    if has_ret_receipt:
-        _stat_private_match(dest_fd, retiring_receipt, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
-        raw_ret_rec, _ = _read_private_file(dest_fd, retiring_receipt, 65536)
-        ret_rec_obj = framing.parse_strict_json(raw_ret_rec)
-        if (not isinstance(ret_rec_obj, dict) or ret_rec_obj.get("run_id") != run_id
-                or ret_rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
-            raise PruneError("INTEGRITY")
-
-    if not apply_changes:
-        return {
-            "ok": True, "dry_run": True, "recover_retiring": True,
-            "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
-            "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-        }
-
-    with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
-        inspected = guard.inspect_points()
-        if inspected["corrupt"] or not inspected["verified"]:
-            raise PruneError("INTEGRITY")
-        latest_id = inspected["verified"][-1]["run_id"]
-        if run_id == latest_id:
-            raise PruneError("PROTECTED_POINT_REFUSED")
-        guard.revalidate()
-        progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
-        if has_live_receipt:
-            receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
-                                      expected_parent_key=guard.dest_key,
-                                      expected_obj_key=receiver.object_key(live_receipt_stat))
-            has_ret_receipt = True
-        if has_ret_point:
-            _remove_tree_pinned(dest_fd, retiring_point, dest_dev, mount_id, guard,
-                                expected_root_ino=journal["point_ino"], progress=progress)
-        if has_ret_receipt:
-            _unlink_file_pinned(dest_fd, retiring_receipt, dest_dev, mount_id,
-                                expected_ino=journal["receipt_ino"], require_nlink_one=True, progress=progress)
-        if has_tmp:
-            _unlink_file_pinned(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, require_nlink_one=True)
-        os.fsync(dest_fd)
-        _unlink_journal_if_present(dest_fd)
+def _build_partial(code, plan_sha256, surviving_verified, deleted, failed, protected, remaining,
+                   total_reclaimed, total_shared, mutated):
+    preserved = [
+        {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
+         "reason": "protected"} for p in protected
+    ] + [
+        {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
+         "reason": "aborted_after_prior_error"} for p in remaining
+    ]
     return {
-        "ok": True, "dry_run": False, "recover_retiring": True,
-        "retiring_points": [run_id],
-        "recovered_points": [{"run_id": run_id, "reclaimed_bytes": progress["reclaimed_bytes"],
-                              "preserved_shared_links": progress["preserved_shared_links"]}],
-        "reclaimed_bytes": progress["reclaimed_bytes"],
-        "preserved_shared_links": progress["preserved_shared_links"],
+        "ok": False, "dry_run": False, "partial": True, "mutated": mutated,
+        "automatic_deletion_enabled": False, "error_code": code,
+        "plan_sha256": plan_sha256,
+        "surviving_points_verified": surviving_verified,
+        "deleted_points": deleted, "failed_points": failed,
+        "preserved_points": preserved,
+        "reclaimed_bytes": total_reclaimed,
+        "preserved_shared_links": total_shared,
     }
 
 
 def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=None,
                  older_than=None, pins=None, active_anchors=None, camera_scratch_dirs=None,
                  recover_retiring=False, verify_only=False, apply_changes=False,
-                 allow_no_scratch=False, confirm_plan=None, now_ms=None,
-                 deadline=None, mount_witness=None):
+                 authorize_each_point=False, allow_no_scratch=False, confirm_plan=None,
+                 now_ms=None, deadline=None, mount_witness=None,
+                 event_stream=None, command_stream=None):
     if recover_retiring:
-        if any(x is not None for x in (explicit_points, keep_last, keep_days, older_than)) or verify_only:
+        if any(x is not None for x in (explicit_points, keep_last, keep_days, older_than)) or verify_only or authorize_each_point:
             raise PruneError("INVALID_ARGUMENT")
         with admission.DestinationGuard(
                 dest_root, lock=bool(apply_changes), min_free_bytes=0, min_free_inodes=0,
                 deadline=deadline, mount_witness=mount_witness, require_private_root=True) as guard:
-            return _recover_retiring(guard, apply_changes=bool(apply_changes),
-                                     camera_scratch_dirs=camera_scratch_dirs,
-                                     allow_no_scratch=bool(allow_no_scratch))
+            return recover_retiring_points(
+                guard, apply_changes=bool(apply_changes),
+                camera_scratch_dirs=camera_scratch_dirs,
+                allow_no_scratch=bool(allow_no_scratch),
+                scrub_fn=_scrub_surviving_points,
+                remove_tree_fn=_remove_tree_pinned,
+                unlink_file_fn=_unlink_file_pinned,
+                unlink_journal_fn=_unlink_journal_if_present,
+            )
 
     if apply_changes and verify_only:
+        raise PruneError("INVALID_ARGUMENT")
+    if authorize_each_point and not apply_changes:
         raise PruneError("INVALID_ARGUMENT")
     if explicit_points is not None:
         if any(x is not None for x in (keep_last, keep_days, older_than)):
@@ -955,8 +671,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 or len(set(explicit_points)) != len(explicit_points)):
             raise PruneError("INVALID_ARGUMENT")
         policy = None
-    elif verify_only and all(x is None for x in (keep_last, keep_days, older_than)):
-        # Verify-only mode with no --point / policy verifies ALL surviving points (empty candidate set).
+    elif (verify_only or authorize_each_point) and all(x is None for x in (keep_last, keep_days, older_than)):
         explicit_points = []
         policy = None
     else:
@@ -974,6 +689,9 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             raise PruneError("SCRATCH_INSPECTION_REQUIRED")
     elif confirm_plan is not None:
         raise PruneError("INVALID_ARGUMENT")
+
+    ev_out = event_stream if event_stream is not None else sys.stdout
+    cmd_in = command_stream if command_stream is not None else sys.stdin
 
     with admission.DestinationGuard(
             dest_root, lock=needs_confirm, min_free_bytes=0, min_free_inodes=0,
@@ -1019,9 +737,8 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             if plan_sha256 != confirm_plan:
                 raise PruneError("PLAN_MISMATCH")
 
-            should_scrub = bool(candidates or (verify_only and protected))
+            should_scrub = bool(candidates or ((verify_only or authorize_each_point) and protected))
             surviving_verified = _scrub_surviving_points(guard, protected) if should_scrub else 0
-            # Re-verify pins and scratch directories immediately after scrubbing before any mutation.
             if _read_pins(guard._dest_fd) != file_pins:
                 raise PruneError("PLAN_MISMATCH")
             scratch_locks.reverify()
@@ -1035,50 +752,101 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     "surviving_points_verified": surviving_verified,
                 }
 
+            if authorize_each_point:
+                _emit_event(ev_out, {
+                    "event": "preflight_ready",
+                    "plan_sha256": plan_sha256,
+                    "surviving_points_verified": surviving_verified,
+                })
+                if not candidates:
+                    _read_parent_command(cmd_in)
+                    final = {
+                        "ok": True, "dry_run": False, "automatic_deletion_enabled": False,
+                        "plan_sha256": plan_sha256,
+                        "surviving_points_verified": surviving_verified,
+                        "deleted_points": [], "failed_points": [],
+                        "preserved_points": [
+                            {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
+                             "protection_reasons": p["protection_reasons"]} for p in protected
+                        ],
+                        "reclaimed_bytes": 0, "preserved_shared_links": 0,
+                    }
+                    _emit_event(ev_out, {"event": "final", "result": final})
+                    return final
+
             deleted, failed = [], []
             total_reclaimed, total_shared = 0, 0
             oldest_first = list(reversed(candidates))
             for idx, point in enumerate(oldest_first):
+                if authorize_each_point:
+                    _emit_event(ev_out, {
+                        "event": "ready_for_point",
+                        "run_id": point["run_id"],
+                        "manifest_sha256": point["manifest_sha256"],
+                    })
+                    cmd = _read_parent_command(cmd_in)
+                    if cmd["command"] in ("abort", "finish"):
+                        remaining = oldest_first[idx:]
+                        if deleted:
+                            partial = _build_partial(
+                                "CANCELLED", plan_sha256, surviving_verified, deleted, failed,
+                                protected, remaining, total_reclaimed, total_shared, True)
+                            _emit_event(ev_out, {"event": "final", "result": partial})
+                            raise PruneError("CANCELLED", partial_result=partial)
+                        final = {
+                            "ok": True, "dry_run": False, "aborted": True,
+                            "automatic_deletion_enabled": False,
+                            "plan_sha256": plan_sha256,
+                            "surviving_points_verified": surviving_verified,
+                            "deleted_points": [], "failed_points": [],
+                            "preserved_points": [
+                                {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
+                                 "protection_reasons": p["protection_reasons"]} for p in protected
+                            ] + [
+                                {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
+                                 "protection_reasons": ["aborted_before_mutation"]} for p in remaining
+                            ],
+                            "reclaimed_bytes": 0, "preserved_shared_links": 0,
+                        }
+                        _emit_event(ev_out, {"event": "final", "result": final})
+                        return final
+                    if cmd["command"] != "retire" or cmd.get("run_id") != point["run_id"]:
+                        raise PruneError("INVALID_ARGUMENT")
+
                 progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0,
                             "files_unlinked": 0, "retired": False}
                 try:
-                    scratch_locks.reverify()
                     outcome = _retire_and_delete_point(
-                        guard, point, candidate_identities[point["run_id"]], progress)
+                        guard, point, candidate_identities[point["run_id"]],
+                        file_pins, scratch_locks, progress)
                     deleted.append(outcome)
                     total_reclaimed += outcome["reclaimed_bytes"]
                     total_shared += outcome["preserved_shared_links"]
+                    if authorize_each_point:
+                        _emit_event(ev_out, {
+                            "event": "point_deleted",
+                            "point": outcome,
+                            "reclaimed_bytes": total_reclaimed,
+                            "preserved_shared_links": total_shared,
+                        })
                 except Exception as exc:
                     code = getattr(exc, "code", None)
                     if not isinstance(code, str):
-                        code = _map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
+                        code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
                     total_reclaimed += progress["reclaimed_bytes"]
                     total_shared += progress["preserved_shared_links"]
                     mutated = bool(deleted or progress["retired"] or progress["files_unlinked"] > 0)
                     failed.append({"run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
                                    "error_code": code, "retired": progress["retired"],
                                    "files_unlinked": progress["files_unlinked"]})
-                    remaining = oldest_first[idx + 1:]
-                    preserved = [
-                        {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
-                         "reason": "protected"} for p in protected
-                    ] + [
-                        {"run_id": p["run_id"], "manifest_sha256": p["manifest_sha256"],
-                         "reason": "aborted_after_prior_error"} for p in remaining
-                    ]
-                    partial = {
-                        "ok": False, "dry_run": False, "partial": True, "mutated": mutated,
-                        "automatic_deletion_enabled": False, "error_code": code,
-                        "plan_sha256": plan_sha256,
-                        "surviving_points_verified": surviving_verified,
-                        "deleted_points": deleted, "failed_points": failed,
-                        "preserved_points": preserved,
-                        "reclaimed_bytes": total_reclaimed,
-                        "preserved_shared_links": total_shared,
-                    }
+                    partial = _build_partial(
+                        code, plan_sha256, surviving_verified, deleted, failed,
+                        protected, oldest_first[idx + 1:], total_reclaimed, total_shared, mutated)
+                    if authorize_each_point:
+                        _emit_event(ev_out, {"event": "final", "result": partial})
                     raise PruneError(code, partial_result=partial) from exc
 
-            return {
+            final = {
                 "ok": True, "dry_run": False, "automatic_deletion_enabled": False,
                 "plan_sha256": plan_sha256,
                 "surviving_points_verified": surviving_verified,
@@ -1091,3 +859,6 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 "reclaimed_bytes": total_reclaimed,
                 "preserved_shared_links": total_shared,
             }
+            if authorize_each_point:
+                _emit_event(ev_out, {"event": "final", "result": final})
+            return final

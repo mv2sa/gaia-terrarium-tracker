@@ -29,7 +29,7 @@ from . import (
 MODULES = sorted(("__init__.py", "__main__.py", "camera_contract.py", "framing.py",
                   "admission.py", "source.py", "receiver.py", "transport.py",
                   "dispatch_ssh.py", "restore_stage.py", "restore_merge.py",
-                  "prune.py", "cli.py"))
+                  "prune_scratch.py", "prune.py", "cli.py"))
 
 
 class CliError(Exception):
@@ -152,6 +152,7 @@ def _parser():
     pprune.add_argument("--apply", action="store_true")
     pprune.add_argument("--allow-no-scratch", action="store_true")
     pprune.add_argument("--confirm-plan")
+    pprune.add_argument("--authorize-each-point", action="store_true")
     pprune.add_argument("--now")
     pprune.add_argument("--wall-seconds", type=_positive, default=7200)
     pprune.add_argument("--mount-witness-file")
@@ -544,52 +545,57 @@ def _merge_apply(args):
 
 
 def _prune(args):
-    if (args.apply or args.verify_only) and args.now is not None:
+    if (args.apply or args.verify_only or args.authorize_each_point) and args.now is not None:
         raise CliError("INVALID_ARGUMENT")
 
     def run():
         deadline = time.monotonic() + args.wall_seconds
         now_ms = prune.parse_canonical_iso_ms(args.now) if args.now is not None else None
-        prev_term = None
+        prev_handlers = {}
         if threading.current_thread() is threading.main_thread():
-            prev_term = signal.getsignal(signal.SIGTERM)
-            def on_term(signum, frame):
+            def on_cancel(signum, frame):
                 raise prune.PruneError("CANCELLED")
-            signal.signal(signal.SIGTERM, on_term)
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                prev_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, on_cancel)
         try:
             return prune.prune_points(
                 args.dest, explicit_points=args.points, keep_last=args.keep_last,
                 keep_days=args.keep_days, older_than=args.older_than, pins=args.pins,
                 active_anchors=args.active_anchors, camera_scratch_dirs=args.camera_scratch_dirs,
                 recover_retiring=args.recover_retiring, verify_only=args.verify_only,
-                apply_changes=args.apply, allow_no_scratch=args.allow_no_scratch,
+                apply_changes=args.apply, authorize_each_point=args.authorize_each_point,
+                allow_no_scratch=args.allow_no_scratch,
                 confirm_plan=args.confirm_plan, now_ms=now_ms, deadline=deadline,
                 mount_witness=_witness_arg(args),
             )
         finally:
-            if prev_term is not None:
-                signal.signal(signal.SIGTERM, prev_term)
+            for sig, prev in prev_handlers.items():
+                signal.signal(sig, prev)
     return _with_wall_timeout(args.wall_seconds, run)
 
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     old_umask = os.umask(0o077)
+    streamed = False
     try:
         if args and args[0] == "source-serve":
             from . import dispatch_ssh
             return dispatch_ssh.main(args[1:])
         parsed = _parser().parse_args(args)
+        streamed = parsed.command == "prune" and bool(getattr(parsed, "authorize_each_point", False))
         result = {"backup": _backup, "verify": _verify, "status": _status,
                   "recover-publication": _recover, "restore-stage": _restore_stage,
                   "restore-verify": _restore_verify, "merge-preview": _merge_preview,
                   "merge-apply": _merge_apply, "prune": _prune,
                   "bundle": _bundle}[parsed.command](parsed)
-        sys.stdout.write(framing.canonical_json(result).decode("ascii"))
+        if not streamed:
+            sys.stdout.write(framing.canonical_json(result).decode("ascii"))
         return 0
     except Exception as exc:
         partial = getattr(exc, "partial_result", None)
-        if isinstance(partial, dict):
+        if isinstance(partial, dict) and not streamed:
             sys.stdout.write(framing.canonical_json(partial).decode("ascii"))
         code = getattr(exc, "code", "OPERATION_FAILED")
         if not isinstance(code, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", code):

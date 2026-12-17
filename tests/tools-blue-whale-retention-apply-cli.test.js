@@ -4,12 +4,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const createTempDirCleanup = require('./temp-dir-cleanup');
-const { parseApplyCliArgs, runRetentionApplyCli } = require('../tools/blue-whale/retention-apply');
+const { parseApplyCliArgs, assertNoSensitiveLeak, runRetentionApplyCli } = require('../tools/blue-whale/retention-apply');
 const { runRetentionPreviewCli } = require('../tools/blue-whale/retention-preview');
 const { createBackupRetentionAuditStore, AUDIT_FILE } = require('../lib/backup-retention-audit');
 const { createBackupScheduleJournal } = require('../lib/backup-schedule-journal');
+const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
 
 const cleanup = createTempDirCleanup(fs, { restoreWritable: true });
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -30,14 +32,15 @@ function dir(name) {
 
 function writeArchive(dest, id, data, verifiedAt, scheduled = false) {
   const prefix = scheduled ? 'scheduled-backup' : 'backup-delivery';
-  const buf = Buffer.from(data, 'utf8');
+  const buf = buildValidSelectiveArchiveSync(id, { payload: data });
   fs.writeFileSync(path.join(dest, `${prefix}-${id}.zip`), buf, { mode: 0o600 });
   fs.writeFileSync(path.join(dest, `${prefix}-${id}.receipt.json`), JSON.stringify({
     version: 1, attempt_id: id, destination: { id: 'archive-1' },
-    source: { sha256: hash(buf), bytes: buf.length, archive_version: 2 },
+    source: { sha256: hash(buf), bytes: buf.length, archive_version: 2, encryption: 'plain' },
     verification: { outcome: 'verified', verified_at: verifiedAt },
     ...(scheduled ? { kind: 'scheduled_backup_app_archive', cycle_id: ID1 } : {})
   }), { mode: 0o600 });
+  return buf;
 }
 
 function createCameraPoints(src, dst) {
@@ -208,14 +211,18 @@ describe('tools/blue-whale/retention-apply.js', () => {
       cutoff: '2026-01-05T00:00:00.000Z', track1Cutoff: '2026-01-05T00:00:00.000Z',
       track2Cutoff: '2026-01-05T00:00:00.000Z', trackSkewSeconds: 0, completedAt: t0, track1: t1, track2: t2
     });
+    // Also pin ID2 explicitly on disk (.retention-pins.json): removing synthetic prefix preserves genuine file pin without false 409 STALE!
+    fs.writeFileSync(path.join(schedArch, '.retention-pins.json'),
+      JSON.stringify({ version: 1, pinned_point_ids: [ID2] }), { mode: 0o600 });
     const schedArgs = [
       '--archive-dest', schedArch, '--restore-staging-dir', schedRest,
-      '--schedule-state-dir', schedDir, '--no-export-staging', '--keep-last', '1'
+      '--schedule-state-dir', schedDir, '--no-export-staging', '--keep-last', '1',
+      '--scrub-timeout-seconds', '120'
     ];
     const schedDry = await runCli(schedArgs, () => t0);
     expect(schedDry.code).toBe(0);
     const schedPlan = JSON.parse(schedDry.stdout);
-    // ID2 (latest scheduled in real 'nas-primary') is PROTECTED, only ID1 is candidate!
+    // ID2 (latest scheduled in real 'nas-primary' AND pinned on disk) is PROTECTED, only ID1 is candidate!
     expect(schedPlan.scopes[0].protected_points.map(p => p.point_id)).toContain(ID2);
     expect(schedPlan.scopes[0].candidates.map(p => p.point_id)).toEqual([ID1]);
     const schedApp = await runCli([
@@ -232,7 +239,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const restore = dir('bitrot-restore');
     const auditDir = path.join(root, 'bitrot-audit');
     writeArchive(archives, ID1, 'older', '2026-01-01T00:00:00.000Z');
-    writeArchive(archives, ID2, 'latest', '2026-01-10T00:00:00.000Z');
+    const origId2 = writeArchive(archives, ID2, 'latest', '2026-01-10T00:00:00.000Z');
 
     const base = [
       '--archive-dest', archives, '--restore-staging-dir', restore,
@@ -241,7 +248,9 @@ describe('tools/blue-whale/retention-apply.js', () => {
     const dry = await runCli(base);
     const digest = JSON.parse(dry.stdout).preview_digest;
 
-    fs.writeFileSync(path.join(archives, `backup-delivery-${ID2}.zip`), 'LATEST', { mode: 0o600 });
+    const rotted = Buffer.from(origId2);
+    rotted[10] ^= 0xff;
+    fs.writeFileSync(path.join(archives, `backup-delivery-${ID2}.zip`), rotted, { mode: 0o600 });
     const rot = await runCli([
       ...base, '--apply', '--confirm-preview-digest', digest, '--audit-dir', auditDir
     ]);
@@ -249,7 +258,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
     expect(JSON.parse(rot.stderr)).toEqual({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', ok: false });
     expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(true);
 
-    fs.writeFileSync(path.join(archives, `backup-delivery-${ID2}.zip`), 'latest', { mode: 0o600 });
+    fs.writeFileSync(path.join(archives, `backup-delivery-${ID2}.zip`), origId2, { mode: 0o600 });
     fs.writeFileSync(path.join(restore, 'restore.lock'), JSON.stringify({ jobId: ID1 }), { mode: 0o600 });
     fs.writeFileSync(path.join(restore, `restore-job-${ID1}.json`),
       JSON.stringify({ id: ID1, status: 'running', sha256: 'a'.repeat(64) }), { mode: 0o600 });
@@ -259,6 +268,107 @@ describe('tools/blue-whale/retention-apply.js', () => {
     expect(cont.code).toBe(1);
     expect(JSON.parse(cont.stderr)).toEqual({ code: 'BACKUP_RETENTION_ACTIVE_CONTENTION', ok: false });
     expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(true);
+  });
+
+  test('refuses nonexistent contention dirs on --apply, redacts dry-run diagnostic leaves + leak canary, and exercises SIGINT/SIGTERM cancellation', async () => {
+    const archives = dir('cancel-arch');
+    const restore = dir('cancel-rest');
+    const auditDir = path.join(root, 'cancel-audit');
+    writeArchive(archives, ID1, 'a1', '2026-01-01T00:00:00.000Z');
+    writeArchive(archives, ID2, 'a2', '2026-01-05T00:00:00.000Z');
+    writeArchive(archives, ID3, 'a3', '2026-01-10T00:00:00.000Z');
+
+    // 1. Nonexistent supplied contention root fails closed on --apply!
+    const missingRestore = path.join(root, 'mistyped-restore-dir');
+    const baseMissing = [
+      '--archive-dest', archives, '--restore-staging-dir', missingRestore,
+      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+    ];
+    const dryMissing = await runCli(baseMissing);
+    const missingRes = await runCli([
+      ...baseMissing, '--apply', '--confirm-preview-digest', JSON.parse(dryMissing.stdout).preview_digest,
+      '--audit-dir', auditDir
+    ]);
+    expect(missingRes.code).toBe(1);
+    expect(JSON.parse(missingRes.stderr)).toEqual({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', ok: false });
+    expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(true);
+
+    // 2. Dry-run redacts unexpected filenames containing IPs/credentials while binding digest to original inventory!
+    const leakyLeaf = '192.168.1.42-token=ghp_1234567890abcdef1234-terra.local.tmp';
+    fs.writeFileSync(path.join(archives, leakyLeaf), 'stray', { mode: 0o600 });
+    const dryLeaky = await runCli([
+      '--archive-dest', archives, '--restore-staging-dir', restore,
+      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+    ]);
+    expect(dryLeaky.code).toBe(0);
+    expect(dryLeaky.stdout).not.toContain('192.168.1.42');
+    expect(dryLeaky.stdout).not.toContain('ghp_1234567890');
+    expect(dryLeaky.stdout).not.toContain('terra.local');
+    expect(JSON.parse(dryLeaky.stdout).scopes[0].unverified_entries[0].leaf).toBe('<REDACTED_LEAF>');
+    fs.unlinkSync(path.join(archives, leakyLeaf));
+    expect(() => assertNoSensitiveLeak('{"x":"10.0.0.5"}', [])).toThrow();
+    expect(() => assertNoSensitiveLeak(`{"x":"${archives}"}`, [archives])).toThrow();
+
+    // 3. SIGINT before first mutation and SIGTERM between archive candidates cleanly abort and remove signal listeners!
+    const baseReal = [
+      '--archive-dest', archives, '--restore-staging-dir', restore,
+      '--no-export-staging', '--no-schedule-state', '--keep-last', '1'
+    ];
+    const dryReal = await runCli(baseReal);
+    const digestReal = JSON.parse(dryReal.stdout).preview_digest;
+
+    // 3a. Abort BEFORE first mutation via proc SIGINT
+    const procBefore = new EventEmitter();
+    let stderrBefore = '';
+    const codeBefore = await runRetentionApplyCli({
+      args: [...baseReal, '--apply', '--confirm-preview-digest', digestReal, '--audit-dir', auditDir],
+      now: () => Date.parse(NOW),
+      proc: procBefore,
+      stdout: { write: () => {} },
+      stderr: { write: c => { stderrBefore += c; } },
+      executeRetentionApplyFn: async opts => {
+        procBefore.emit('SIGINT');
+        return require('../lib/backup-retention-apply-orchestrator').executeRetentionApply(opts);
+      }
+    });
+    expect(codeBefore).toBe(1);
+    expect(JSON.parse(stderrBefore)).toEqual({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', ok: false });
+    expect(procBefore.listenerCount('SIGINT')).toBe(0);
+    expect(procBefore.listenerCount('SIGTERM')).toBe(0);
+    expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(true);
+
+    // 3b. Abort BETWEEN candidates via proc SIGTERM -> ID1 deleted, ID2 preserved, partial_apply + audit exact!
+    const procMid = new EventEmitter();
+    let stderrMid = '';
+    const origUnlink = require('../lib/backup-retention-apply').unlinkPinnedArchivePoint;
+    const codeMid = await runRetentionApplyCli({
+      args: [...baseReal, '--apply', '--confirm-preview-digest', digestReal, '--audit-dir', auditDir],
+      now: () => Date.parse(NOW),
+      proc: procMid,
+      stdout: { write: () => {} },
+      stderr: { write: c => { stderrMid += c; } },
+      executeRetentionApplyFn: async opts => require('../lib/backup-retention-apply-orchestrator').executeRetentionApply({
+        ...opts,
+        unlinkArchiveFn: args => {
+          const out = origUnlink(args);
+          procMid.emit('SIGTERM');
+          return out;
+        }
+      })
+    });
+    expect(codeMid).toBe(1);
+    expect(procMid.listenerCount('SIGINT')).toBe(0);
+    expect(procMid.listenerCount('SIGTERM')).toBe(0);
+    const midErr = JSON.parse(stderrMid);
+    expect(midErr.code).toBe('BACKUP_RETENTION_APPLY_PARTIAL');
+    expect(midErr.partial_apply).toMatchObject({
+      status: 'partial_failure', audit_persisted: true,
+      totals: { deleted_points: 1, failed_points: 0 }
+    });
+    expect(stderrMid).not.toContain(root);
+    expect(fs.existsSync(path.join(archives, `backup-delivery-${ID1}.zip`))).toBe(false);
+    expect(fs.existsSync(path.join(archives, `backup-delivery-${ID2}.zip`))).toBe(true);
+    expect(fs.existsSync(path.join(archives, `backup-delivery-${ID3}.zip`))).toBe(true);
   });
 
   test('enforces fail-closed flag parsing without echoing unrecognized tokens or host paths', async () => {
@@ -285,6 +395,10 @@ describe('tools/blue-whale/retention-apply.js', () => {
       [['--archive-dest', dest, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig], 'BACKUP_RETENTION_AUDIT_UNAVAILABLE'],
       [['--archive-dest', dest, '--keep-last', '1', '--apply', '--confirm-preview-digest', dig, '--audit-dir', auditOverlap], 'INVALID_ARGUMENT'],
       [['--archive-dest', dest, '--keep-last', '1', '--secret-unknown-flag', 'token123'], 'INVALID_ARGUMENT'],
+      // Attached short secret flag passed as a value to --pin MUST be rejected by argv pre-scan without echoing!
+      [['--archive-dest', dest, '--keep-last', '1', '--pin', '-pSECRET_TOKEN_CANARY'], 'INVALID_ARGUMENT'],
+      [['--archive-dest', dest, '--keep-last', '1', '--scrub-timeout-seconds', '0'], 'INVALID_ARGUMENT'],
+      [['--archive-dest', dest, '--keep-last', '1', '--scrub-timeout-seconds', '99999'], 'INVALID_ARGUMENT'],
       [['--archive-dest', dest, '--keep-last', '1', '--python-bin', '/tmp/evil-python'], 'INVALID_ARGUMENT'],
       [['--archive-dest', 'relative/path', '--keep-last', '1'], 'INVALID_ARGUMENT'],
       [['--archive-dest', dest, '--archive-dest', dest, '--keep-last', '1'], 'INVALID_ARGUMENT'],
@@ -301,6 +415,7 @@ describe('tools/blue-whale/retention-apply.js', () => {
       expect(JSON.parse(res.stderr)).toEqual({ code: expectedCode, ok: false });
       expect(res.stderr).not.toContain('secret-unknown-flag');
       expect(res.stderr).not.toContain('token123');
+      expect(res.stderr).not.toContain('SECRET_TOKEN_CANARY');
       expect(res.stderr).not.toContain(root);
     }
     expect(() => parseApplyCliArgs(['--archive-dest', dest, '--keep-last', '1', '--older-than', '2025-01-01T00:00:00.000Z']))
