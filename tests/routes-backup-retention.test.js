@@ -1017,6 +1017,110 @@ describe('router and authorization', () => {
       // Candidate ID1 was NOT unlinked (receipt rolled back cleanly, archive untouched)!
       expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.receipt.json`))).toBe(true);
       expect(fs.existsSync(path.join(archDir, `backup-delivery-${ID1}.zip`))).toBe(true);
+
+      // Older pinned survivor (NEITHER newest NOR required scheduled!) mutated during post-rename contention
+      // scan is ALSO caught by post-contention cooperative survivor revalidation before candidate unlink!
+      const pinArchDir = path.join(root, 'pin-arch');
+      const pinAudDir = path.join(root, 'pin-aud');
+      for (const d of [pinArchDir, pinAudDir]) { fs.mkdirSync(d, { mode: 0o700 }); fs.chmodSync(d, 0o700); }
+      const ID4 = '44444444-4444-4444-8444-444444444444';
+      const writePinPt = (id, at) => {
+        const buf = buildValidSelectiveArchiveSync(id, { payload: id });
+        const sha = crypto.createHash('sha256').update(buf).digest('hex');
+        fs.writeFileSync(path.join(pinArchDir, `backup-delivery-${id}.zip`), buf, { mode: 0o600 });
+        fs.writeFileSync(path.join(pinArchDir, `backup-delivery-${id}.receipt.json`), JSON.stringify({
+          version: 1, attempt_id: id, destination: { id: 'dest-a' },
+          source: { sha256: sha, bytes: buf.length, archive_version: 2, encryption: 'plain' },
+          verification: { outcome: 'verified', verified_at: at }
+        }), { mode: 0o600 });
+      };
+      // ID1 oldest pinned survivor, ID2 middle candidate, ID4 newest keep-last survivor!
+      writePinPt(ID1, '2025-01-01T00:00:00.000Z');
+      writePinPt(ID2, '2025-01-05T00:00:00.000Z');
+      writePinPt(ID4, '2025-01-10T00:00:00.000Z');
+      fs.writeFileSync(path.join(pinArchDir, '.retention-pins.json'),
+        JSON.stringify({ version: 1, pinned_point_ids: [ID1] }), { mode: 0o600 });
+      let pinMutated = false;
+      const pinSvc = createBackupRetentionService({
+        getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+        destinationConfig: {
+          snapshot: () => ({
+            enabled: true, state: 'available', revision: 'e'.repeat(64),
+            destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: pinArchDir }]
+          }),
+          openDestination: () => {
+            const fd = fs.openSync(pinArchDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+            return { fd, close: () => fs.closeSync(fd) };
+          }
+        },
+        inspectActiveRestoreAnchorsFn: async () => {
+          if (!pinMutated && !fs.existsSync(path.join(pinArchDir, `backup-delivery-${ID2}.receipt.json`))) {
+            pinMutated = true;
+            fs.appendFileSync(path.join(pinArchDir, `backup-delivery-${ID1}.zip`), 'Z');
+          }
+          return { appAnchors: [], cameraAnchors: [], appFailClosedReason: null, cameraFailClosedReason: null };
+        },
+        restoreStagingDir: restDir, auditDir: pinAudDir, repoRoot: path.resolve(__dirname, '..')
+      });
+      const pinPrev = await pinSvc.preview({ user: OWNER }, { policy: { keep_last: 1 }, categories: ['application_archives'] });
+      expect(pinPrev.scopes[0].candidates.map(c => c.point_id)).toEqual([ID2]);
+      await expect(pinSvc.apply({ user: OWNER }, {
+        policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: pinPrev.preview_digest
+      })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
+      expect(pinMutated).toBe(true);
+      expect(fs.existsSync(path.join(pinArchDir, `backup-delivery-${ID2}.receipt.json`))).toBe(true);
+      expect(fs.existsSync(path.join(pinArchDir, `backup-delivery-${ID2}.zip`))).toBe(true);
+
+      // Recovery archive post-unlink fstatSync failure AFTER receipt unlink still records archive_unlinked + mutation_uncertain!
+      const { recoverArchiveQuarantine, ARCHIVE_JOURNAL_LEAF, ARCHIVE_QUARANTINE_DIR_PREFIX } = require('../lib/backup-retention-apply');
+      const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
+      const slotDir = path.join(root, 'slot-dir'), slotSched = path.join(root, 'slot-sched'), slotAud = path.join(root, 'slot-aud');
+      for (const d of [slotDir, slotSched, slotAud]) { fs.mkdirSync(d, { mode: 0o700 }); fs.chmodSync(d, 0o700); }
+      const writeSlotPt = (id, at) => {
+        const buf = buildValidSelectiveArchiveSync(id, { payload: id });
+        const sha = crypto.createHash('sha256').update(buf).digest('hex');
+        const zipPath = path.join(slotDir, `backup-delivery-${id}.zip`);
+        const recPath = path.join(slotDir, `backup-delivery-${id}.receipt.json`);
+        fs.writeFileSync(zipPath, buf, { mode: 0o600 });
+        fs.writeFileSync(recPath, JSON.stringify({
+          version: 1, attempt_id: id, destination: { id: 'dest-q' },
+          source: { sha256: sha, bytes: buf.length, archive_version: 2, encryption: 'plain', job_id: 'job-sl' },
+          verification: { outcome: 'verified', verified_at: at }
+        }), { mode: 0o600 });
+        return { zipPath, recPath, sha256: sha, timestamp_ms: Date.parse(at) };
+      };
+      const ptSlot = writeSlotPt(ID1, '2026-01-01T00:00:00.000Z');
+      writeSlotPt(ID2, '2026-01-10T00:00:00.000Z');
+      const qName = `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'d'.repeat(32)}.d`, qPath = path.join(slotDir, qName);
+      fs.mkdirSync(qPath, { mode: 0o700 }); fs.chmodSync(qPath, 0o700);
+      const rSt = fs.lstatSync(ptSlot.recPath, { bigint: true }), zSt = fs.lstatSync(ptSlot.zipPath, { bigint: true });
+      fs.renameSync(ptSlot.recPath, path.join(qPath, '1'.repeat(32)));
+      fs.writeFileSync(path.join(slotDir, ARCHIVE_JOURNAL_LEAF), JSON.stringify({
+        version: 1, state: 'retiring_point', apply_id: 'apply-slot',
+        quarantine_dir: qName, quarantine_dir_ino: String(fs.lstatSync(qPath, { bigint: true }).ino),
+        point_id: ID1, archive_prefix: 'backup-delivery', sha256: ptSlot.sha256,
+        source_job_id: 'job-sl', cycle_id: null, timestamp_ms: ptSlot.timestamp_ms,
+        receipt: { leaf: `backup-delivery-${ID1}.receipt.json`, dev: String(rSt.dev), ino: String(rSt.ino), size: Number(rSt.size), mtime_ns: String(rSt.mtimeNs), status: 'quarantining', quarantine_entry: '1'.repeat(32) },
+        archive: { leaf: `backup-delivery-${ID1}.zip`, dev: String(zSt.dev), ino: String(zSt.ino), size: Number(zSt.size), mtime_ns: String(zSt.mtimeNs), status: 'live', quarantine_entry: null }
+      }), { mode: 0o600 });
+      let unlinkHits = 0, throwNextFstat = false;
+      const slotFs = Object.assign(Object.create(fs), {
+        unlinkSync: p => { const r = fs.unlinkSync(p); if (String(p).includes('/proc/self/fd/') && ++unlinkHits === 2) throwNextFstat = true; return r; },
+        fstatSync: (fd, o) => { if (throwNextFstat) { throwNextFstat = false; throw Object.assign(new Error('EIO'), { code: 'EIO' }); } return fs.fstatSync(fd, o); }
+      });
+      let slotErr = null;
+      try {
+        await recoverArchiveQuarantine({
+          destination: { id: 'dest-q', root: slotDir },
+          openDestination: () => { const fd = fs.openSync(slotDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY); return { fd, close: () => fs.closeSync(fd) }; },
+          apply: true, restoreStagingDir: restDir, scheduleStateDir: slotSched,
+          auditStore: createBackupRetentionAuditStore({ auditDir: slotAud }), fs: slotFs
+        });
+      } catch (e) { slotErr = e; }
+      expect(slotErr).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503 });
+      expect(slotErr.partialApply.scopes[0].failed_points[0]).toMatchObject({
+        point_id: ID1, receipt_unlinked: true, archive_unlinked: true, mutation_uncertain: true
+      });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
