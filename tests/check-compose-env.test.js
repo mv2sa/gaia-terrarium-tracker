@@ -612,13 +612,80 @@ describe('Compose environment preflight', () => {
           envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\n`,
           composeConfig: existingCfg
         })).toBe(true);
-        // Migrated schedule state files in BACKUP_SCHEDULE_STATE_HOST_DIR also satisfy preflight!
+        // Arbitrary stray file or unvalidated JSON in BACKUP_SCHEDULE_STATE_HOST_DIR does NOT bypass migration check!
+        fs.writeFileSync(path.join(schedHost, 'lost+found'), '', { mode: 0o600 });
         fs.writeFileSync(path.join(schedHost, '.backup-schedule-journal.json'), '{}', { mode: 0o600 });
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+        fs.unlinkSync(path.join(schedHost, 'lost+found'));
+        fs.unlinkSync(path.join(schedHost, '.backup-schedule-journal.json'));
+
+        // Validated root-bound .backup-schedule-journal.json satisfies preflight without acknowledgment!
+        const { createBackupScheduleJournal } = require('../lib/backup-schedule-journal');
+        const sj = createBackupScheduleJournal({ stateDir: schedHost });
+        sj.load();
+        sj.setRestoreFenced(false);
         expect(validateScheduleStateMount({
           cwd: scratch,
           envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
           composeConfig: existingCfg
         })).toBe(true);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
+    test('preserves fresh-install provenance across preflight -> initialize-source-install-marker -> preflight', () => {
+      const { BINDS, run: initFreshMarker } = require('../scripts/initialize-source-install-marker');
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-fresh-seq-'));
+      try {
+        const uid = process.getuid();
+        const gid = process.getgid();
+        fs.mkdirSync(path.join(scratch, 'data'), { mode: 0o700 });
+        fs.chmodSync(path.join(scratch, 'data'), 0o700);
+        for (const [name] of BINDS) {
+          const p = path.join(scratch, 'data', name);
+          fs.mkdirSync(p, { mode: 0o700 });
+          fs.chmodSync(p, 0o700);
+        }
+        const envContent = `TERRARIUM_UID=${uid}\nTERRARIUM_GID=${gid}\n`;
+        fs.writeFileSync(path.join(scratch, '.env'), envContent);
+        fs.writeFileSync(path.join(scratch, 'docker-compose.yml'), '');
+        const freshCfg = developmentComposeConfig({
+          user: `${uid}:${gid}`,
+          build: { context: scratch, target: 'development' },
+          environment: {
+            PORT: '3003',
+            NOTES_DIR: '/data/notes',
+            RESIDENT_PROFILE_AUTHORITY_DIR: '/data/resident-profile-authority',
+            DEMO_NOTES_DIR: '/data/demo-notes',
+            TIMELAPSE_DIR: '/data/timelapse',
+            PUBLIC_DIR: '/app/public',
+            SENSOR_AUTHORITY_DIR: '/data/sensor-authority',
+            EVERGREEN_INSTALLATION_STATE_DIR: '/data/evergreen-installation-state',
+            BACKUP_RETENTION_AUDIT_DIR: '/data/backup-retention-audit',
+            BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state',
+            MEDIA_QUALITY_CACHE_DIR: '/data/media-quality-cache'
+          },
+          volumes: BINDS.map(([name, target]) => ({
+            type: 'bind', source: path.join(scratch, 'data', name), target, bind: { create_host_path: false }
+          }))
+        });
+        // 1. First preflight on fresh empty dirs passes
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
+        // 2. Fresh-install marker initializer runs and publishes both markers
+        const marker = initFreshMarker({
+          argv: ['--apply'], cwd: scratch, environment: {}, execFile: () => JSON.stringify(freshCfg)
+        });
+        expect(marker.initialized_from).toBe('fresh_source_install');
+        // 3. Second preflight (deploy:app) passes without BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
+        // 4. Subsequent preflight after app creates notes data still passes
+        fs.writeFileSync(path.join(scratch, 'data', 'notes', 'terrariums.json'), '{"terrariums":[]}', { mode: 0o600 });
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }

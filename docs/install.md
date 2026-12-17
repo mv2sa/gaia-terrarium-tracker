@@ -346,11 +346,13 @@ check for any prior `BW-C10` schedule state (under `/data/backup-scheduler-state
 or explicitly reconcile all existing schedule journals (including interrupted cycles and the latest
 verified recovery pair) into `BACKUP_SCHEDULE_STATE_HOST_DIR` while preserving `0700`/`0600`
 ownership and ACL-free permissions, remove or update any legacy `BACKUP_SCHEDULE_STATE_DIR`
-override in `.env`, and if `BACKUP_SCHEDULE_STATE_HOST_DIR` is intentionally empty after
-reconciliation (or when moving away from a non-`/data` `NOTES_DIR` sibling state path), set
-`BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting Compose or authorizing
-a same-image baseline. Compose preserves any explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and
-preflight refuses to switch an existing installation onto an unacknowledged empty bind.
+override in `.env`, and when `BACKUP_SCHEDULE_STATE_HOST_DIR` does not yet hold a validated
+root-bound `.backup-schedule-journal.json` (or when moving away from a non-`/data` `NOTES_DIR`
+sibling state path), set `BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting
+Compose or authorizing a same-image baseline. Fresh installs initialized via
+`scripts/initialize-source-install-marker.js --apply` record validated initial scheduler lineage
+automatically. Compose preserves any explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and
+preflight refuses to switch an existing installation without validated lineage or acknowledgment.
 
 ### Timelapse quality cache
 

@@ -5,6 +5,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { validateImagePolicy, imageModeConfig, renderComposeJson } = require('./check-compose-env');
 const { FILE, FRESH_SOURCE, readRaw } = require('../lib/app-data-format-marker-core');
+const {
+  JOURNAL_FILE, JOURNAL_VERSION, MAX_JOURNAL_BYTES,
+  validateState, readExactPrivateFile, sameRootIdentity
+} = require('../lib/backup-schedule-journal');
 const { fsyncDirectory } = require('../lib/atomic-write');
 const { openPrivateStagingRoot } = require('../lib/backup-managed-export-staging');
 
@@ -138,6 +142,53 @@ function nativeLayout(environment, uid, gid) {
   return { data, names: Object.values(NATIVE_ROOTS) };
 }
 
+function publishFreshScheduleJournal(schedDir, uid, gid) {
+  const dirStat = fs.lstatSync(schedDir);
+  if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || fs.realpathSync(schedDir) !== schedDir ||
+      (dirStat.mode & 0o7777) !== 0o700 || dirStat.uid !== uid || dirStat.gid !== gid) refuse();
+  const rootIdentity = { dev: dirStat.dev, ino: dirStat.ino, uid: dirStat.uid, mode: dirStat.mode & 0o7777 };
+  const initialState = validateState({
+    version: JOURNAL_VERSION, rootIdentity,
+    latestVerifiedCycle: null, activeCycle: null, retryState: null,
+    reconciliationLatched: null, restoreFenced: false, runs: []
+  }, uid);
+  if (!initialState) refuse();
+  const bytes = Buffer.from(`${JSON.stringify(initialState)}\n`, 'utf8');
+  const tempName = `.fresh-schedule-${crypto.randomBytes(16).toString('hex')}.tmp`;
+  const temp = path.join(schedDir, tempName);
+  let owned = false;
+  let tempIdentity;
+  try {
+    const fd = fs.openSync(temp, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY |
+      (fs.constants.O_NOFOLLOW || 0), 0o600);
+    owned = true;
+    try {
+      fs.fchmodSync(fd, 0o600);
+      const stat = fs.fstatSync(fd);
+      if (stat.uid !== uid || stat.gid !== gid || stat.nlink !== 1) refuse();
+      tempIdentity = `${stat.dev}:${stat.ino}`;
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    fs.linkSync(temp, path.join(schedDir, JOURNAL_FILE));
+    owned = false;
+    fs.unlinkSync(temp);
+    fsyncDirectory(fs, schedDir);
+    const { bytes: verifiedBytes } = readExactPrivateFile(
+      fs, path.join(schedDir, JOURNAL_FILE), uid, MAX_JOURNAL_BYTES, 'BACKUP_SCHEDULE_JOURNAL_UNAVAILABLE'
+    );
+    const verified = validateState(JSON.parse(verifiedBytes.toString('utf8')), uid);
+    if (!verified || !sameRootIdentity(verified.rootIdentity, rootIdentity) || !verifiedBytes.equals(bytes)) refuse();
+  } finally {
+    if (owned && tempIdentity) {
+      try {
+        const stat = fs.lstatSync(temp);
+        if (stat.isFile() && `${stat.dev}:${stat.ino}` === tempIdentity) fs.unlinkSync(temp);
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+  }
+}
+
 function publishMarker(layout, uid, gid, now) {
   const identities = inspectRoots(layout, uid, gid);
   const state = path.join(layout.data, STATE_ROOT);
@@ -169,6 +220,9 @@ function publishMarker(layout, uid, gid, now) {
     const result = readRaw(state);
     const stat = fs.lstatSync(path.join(state, FILE));
     if (stat.uid !== uid || stat.gid !== gid || !result.bytes.equals(bytes)) refuse();
+    if (layout.names.includes('backup-scheduler-state')) {
+      publishFreshScheduleJournal(path.join(layout.data, 'backup-scheduler-state'), uid, gid);
+    }
     return result.value;
   } finally {
     if (owned && tempIdentity) {

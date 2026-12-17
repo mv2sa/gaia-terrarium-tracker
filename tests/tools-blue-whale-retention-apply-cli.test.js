@@ -1057,5 +1057,63 @@ describe('tools/blue-whale/retention-apply.js', () => {
       apply_id: camParsed.apply_id, status: 'applied',
       totals: expect.objectContaining({ deleted_points: 1, surviving_verified: 1 })
     });
+
+    // Camera recovery revalidates schedule fence placement before destructive apply AND preserves completed recovered_points on post-output cancellation!
+    const swapSched = mkSubDir('cam-swap-sched');
+    const swapSchedMoved = path.join(root, 'cam-swap-sched-moved');
+    const swapAud = mkSubDir('cam-swap-aud');
+    let swapCalls = 0;
+    const camRecSwapOpts = {
+      apply: true, cameraDestination: camRecDest, mountWitnessFile: camRecWit,
+      cameraScratchDirs: [camRecScratch], pins: [], anchors: [],
+      pythonBin: '/usr/bin/python3', scrubTimeoutSeconds: 60
+    };
+    await expect(runCameraRetiringRecoveryCli({
+      options: { ...camRecSwapOpts, scheduleStateDir: swapSched, auditDir: swapAud },
+      now: Date.now, repoRoot: path.resolve(__dirname, '..'), signal: null, ioOpts: { fs },
+      invokeCameraFn: async ({ schedule }) => {
+        swapCalls++;
+        if (!schedule.prune.apply) {
+          fs.renameSync(swapSched, swapSchedMoved);
+          fs.mkdirSync(swapSched, { mode: 0o700 });
+          return { parsed: { ok: true, dry_run: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256 } };
+        }
+        throw new Error('destructive apply must not launch after schedule dir swap');
+      }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED' });
+    expect(swapCalls).toBe(1);
+
+    const cancelAud = mkSubDir('cam-post-out-cancel-aud');
+    let cancelErr = null;
+    try {
+      await runCameraRetiringRecoveryCli({
+        options: { ...camRecSwapOpts, scheduleStateDir: modeSched, auditDir: cancelAud },
+        now: Date.now, repoRoot: path.resolve(__dirname, '..'), signal: null, ioOpts: { fs },
+        invokeCameraFn: async ({ schedule }) => {
+          if (!schedule.prune.apply) {
+            return { parsed: { ok: true, dry_run: true, retiring_points: [camP1], retiring_manifest_sha256: rc1Obj.manifest_sha256 } };
+          }
+          throw Object.assign(new Error('killed after stdout'), {
+            code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE',
+            rawStdout: JSON.stringify({
+              ok: true, dry_run: false, recover_retiring: true,
+              surviving_points_verified: 1, reclaimed_bytes: 2048, preserved_shared_links: 0,
+              recovered_points: [{ run_id: camP1, reclaimed_bytes: 2048, preserved_shared_links: 0 }]
+            })
+          });
+        }
+      });
+    } catch (err) { cancelErr = err; }
+    expect(cancelErr).toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL' });
+    expect(cancelErr.partialApply).toMatchObject({
+      status: 'partial_failure',
+      totals: expect.objectContaining({ deleted_points: 1, reclaimed_bytes: 2048, surviving_verified: 1 }),
+      scopes: [expect.objectContaining({
+        deleted_points: [expect.objectContaining({ point_id: camP1, reclaimed_bytes: 2048 })]
+      })]
+    });
+    const cancelRecords = createBackupRetentionAuditStore({ auditDir: cancelAud }).readRecords();
+    expect(cancelRecords[0].totals.deleted_points).toBe(1);
+    expect(cancelRecords[0].scopes[0].deleted_points[0].point_id).toBe(camP1);
   });
 });

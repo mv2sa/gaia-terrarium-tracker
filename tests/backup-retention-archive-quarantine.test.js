@@ -995,4 +995,74 @@ describe('Archive quarantine durability, pair recovery, and camera scrub budget'
     expect(pubRet).toBeDefined();
     expect(fs.existsSync(pubAuditInside)).toBe(false);
   });
+
+  test('normalizes absent quarantining receipt across repeated crashes, matches equal-timestamp ordering, and grants recovery artifact headroom', async () => {
+    const dirNorm = mkPrivateDir('norm-repeat-crash');
+    const restNorm = mkPrivateDir('norm-rest');
+    const schedNorm = mkPrivateDir('norm-sched');
+    const audNorm = mkPrivateDir('norm-aud');
+    // Equal millisecond timestamp: ID_OLD (1111...) < ID_SURV (2222...), so preview authorizes deleting ID_OLD!
+    const sameTs = '2026-01-10T00:00:00.000Z';
+    const ptLow = writeValidArchive(dirNorm, ID_OLD, 'eq-low', sameTs);
+    writeValidArchive(dirNorm, ID_SURV, 'eq-high', sameTs);
+    const qNormName = `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'a'.repeat(32)}.d`;
+    const qNormPath = path.join(dirNorm, qNormName);
+    fs.mkdirSync(qNormPath, { mode: 0o700 });
+    fs.chmodSync(qNormPath, 0o700);
+    const rLowSt = fs.lstatSync(ptLow.recPath, { bigint: true });
+    const zLowSt = fs.lstatSync(ptLow.zipPath, { bigint: true });
+    // Simulate Crash 1: receipt unlinked from quarantine, but journal still has receipt.status === 'quarantining'!
+    fs.unlinkSync(ptLow.recPath);
+    const normJournalPath = path.join(dirNorm, ARCHIVE_JOURNAL_LEAF);
+    fs.writeFileSync(normJournalPath, JSON.stringify({
+      version: 1, state: 'retiring_point', apply_id: 'apply-norm',
+      quarantine_dir: qNormName, quarantine_dir_ino: String(fs.lstatSync(qNormPath, { bigint: true }).ino),
+      point_id: ID_OLD, archive_prefix: 'backup-delivery',
+      sha256: ptLow.sha256, source_job_id: ptLow.source_job_id, cycle_id: null,
+      timestamp_ms: ptLow.timestamp_ms,
+      receipt: {
+        leaf: `backup-delivery-${ID_OLD}.receipt.json`, dev: String(rLowSt.dev), ino: String(rLowSt.ino),
+        size: Number(rLowSt.size), mtime_ns: String(rLowSt.mtimeNs), status: 'quarantining', quarantine_entry: 'b'.repeat(32)
+      },
+      archive: {
+        leaf: `backup-delivery-${ID_OLD}.zip`, dev: String(zLowSt.dev), ino: String(zLowSt.ino),
+        size: Number(zLowSt.size), mtime_ns: String(zLowSt.mtimeNs), status: 'live', quarantine_entry: null
+      }
+    }), { mode: 0o600 });
+
+    const normStore = createBackupRetentionAuditStore({ auditDir: audNorm });
+    // Ordinary entries in dirNorm: 3 (ptLow.zip + ptSurv.zip + ptSurv.receipt) + 2 recovery artifacts (journal + qDir) = 5 total.
+    // With maxOrdinaryEntries = 3 (exact ordinary boundary!), recovery headroom allows the 2 validated recovery artifacts,
+    // while maxOrdinaryEntries = 2 STILL fails closed!
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dirNorm }, openDestination: openDirHandle(dirNorm), apply: true,
+      restoreStagingDir: restNorm, scheduleStateDir: schedNorm, auditStore: normStore, maxOrdinaryEntries: 2
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+
+    // Simulate Crash 2: fail during archive rename AFTER receipt was normalized to 'unlinked' and archive marked 'quarantining'!
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dirNorm }, openDestination: openDirHandle(dirNorm), apply: true,
+      restoreStagingDir: restNorm, scheduleStateDir: schedNorm, auditStore: normStore, maxOrdinaryEntries: 3,
+      renameNoReplaceAsyncFn: async opts => {
+        renameAt2NoReplaceSync(opts);
+        throw Object.assign(new Error('crash after archive quarantine'), { code: 'EIO' });
+      }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503 });
+    // Journal on disk MUST have receipt.status === 'unlinked' and archive.status === 'quarantining' (valid schema)!
+    const midJournal = JSON.parse(fs.readFileSync(normJournalPath, 'utf8'));
+    expect(midJournal.receipt.status).toBe('unlinked');
+    expect(midJournal.receipt.quarantine_entry).toBeNull();
+    expect(midJournal.archive.status).toBe('quarantining');
+
+    // Retry recovery MUST succeed cleanly on the equal-timestamp point and clean up journal + quarantine dir!
+    const finalRec = await recoverArchiveQuarantine({
+      destination: { id: 'dest-q', root: dirNorm }, openDestination: openDirHandle(dirNorm), apply: true,
+      restoreStagingDir: restNorm, scheduleStateDir: schedNorm, auditStore: normStore, maxOrdinaryEntries: 3
+    });
+    expect(finalRec.ok).toBe(true);
+    expect(finalRec.destinations[0]).toMatchObject({ state: 'recovered', point_id: ID_OLD, surviving_verified: 1 });
+    expect(fs.existsSync(ptLow.zipPath)).toBe(false);
+    expect(fs.existsSync(normJournalPath)).toBe(false);
+    expect(fs.existsSync(qNormPath)).toBe(false);
+  });
 });

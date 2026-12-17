@@ -588,6 +588,16 @@ def _open_existing_quarantine_dir(dest_fd, q_name, dest_dev, mount_id, expected_
         raise
 
 
+def _unlink_stale_stage_if_present(dest_fd, dest_dev):
+    try:
+        st = os.stat(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    _stat_private_match(dest_fd, PRUNE_JOURNAL_STAGE, dest_dev, is_dir=False, expected_ino=st.st_ino)
+    os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
+    os.fsync(dest_fd)
+
+
 def _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn,
                                  existing_q=None, journal=None):
     if journal is not None and journal.get("phase") == "cleanup_tmp":
@@ -613,6 +623,7 @@ def _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, un
                 os.close(q_fd)
                 q_fd = None
                 os.rmdir(q_name, dir_fd=dest_fd)
+            _unlink_stale_stage_if_present(dest_fd, dest_dev)
             unlink_journal_fn(dest_fd)
             os.fsync(dest_fd)
         finally:
@@ -620,10 +631,13 @@ def _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, un
                 os.close(q_fd)
         return
 
-    tmp_st = _stat_private_match(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, is_dir=False,
-                                 expected_ino=os.stat(PRUNE_JOURNAL_TMP, dir_fd=dest_fd, follow_symlinks=False).st_ino)
-    q_name, q_fd, q_ino = existing_q if existing_q is not None else open_quarantine_dir(dest_fd, dest_dev, mount_id)
+    q_name, q_fd, q_ino = existing_q if existing_q is not None else (None, None, None)
     try:
+        tmp_st = _stat_private_match(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, is_dir=False,
+                                     expected_ino=os.stat(PRUNE_JOURNAL_TMP, dir_fd=dest_fd, follow_symlinks=False).st_ino)
+        _unlink_stale_stage_if_present(dest_fd, dest_dev)
+        if q_fd is None:
+            q_name, q_fd, q_ino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
         write_prune_journal(dest_fd, {
             "version": 1, "phase": "cleanup_tmp",
             "quarantine_dir": q_name, "quarantine_dir_ino": q_ino, "tmp_ino": tmp_st.st_ino,
@@ -675,9 +689,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
             _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn, unlink_journal_fn, journal=journal)
             if has_stage:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
-                os.fsync(dest_fd)
+                _unlink_stale_stage_if_present(dest_fd, dest_dev)
         return {
             "ok": True, "dry_run": False, "recover_retiring": True,
             "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
@@ -704,18 +716,16 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 }
             coordinator.verify_recovery_authorized(None, None)
             with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+                if has_stage:
+                    _unlink_stale_stage_if_present(dest_fd, dest_dev)
                 if has_tmp:
+                    q_arg, prep_q = prep_q, None
                     _cleanup_stale_tmp_journaled(dest_fd, dest_dev, mount_id, unlink_file_fn,
-                                                 unlink_journal_fn, existing_q=prep_q)
-                    prep_q = None
+                                                 unlink_journal_fn, existing_q=q_arg)
                 elif prep_q is not None:
                     os.close(prep_q[1])
                     os.rmdir(prep_q[0], dir_fd=dest_fd)
                     prep_q = None
-                    os.fsync(dest_fd)
-                if has_stage:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
                     os.fsync(dest_fd)
             return {
                 "ok": True, "dry_run": False, "recover_retiring": True,
@@ -808,6 +818,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 }
             coordinator.verify_recovery_authorized(None, None)
             with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+                if has_stage:
+                    _unlink_stale_stage_if_present(dest_fd, dest_dev)
                 if has_tmp:
                     if q_dir_fd is not None:
                         unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
@@ -821,9 +833,6 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
                 unlink_journal_fn(dest_fd)
-                if has_stage:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
                 os.fsync(dest_fd)
             return {
                 "ok": True, "dry_run": False, "recover_retiring": True,
@@ -945,6 +954,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 active_qfd = q_dir_fd
                 active_qino = q_dir_ino
                 if active_qfd is None and (has_ret_point or has_ret_receipt or has_tmp):
+                    if has_stage:
+                        _unlink_stale_stage_if_present(dest_fd, dest_dev)
                     created_temp_q, q_dir_fd, active_qino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
                     active_qfd = q_dir_fd
                     updated_journal = dict(journal)
@@ -976,8 +987,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                 if has_q_dir:
                     os.rmdir(q_dir_name, dir_fd=dest_fd)
                 if has_stage:
-                    with contextlib.suppress(FileNotFoundError):
-                        os.unlink(PRUNE_JOURNAL_STAGE, dir_fd=dest_fd)
+                    _unlink_stale_stage_if_present(dest_fd, dest_dev)
                 os.fsync(dest_fd)
                 unlink_journal_fn(dest_fd)
             except Exception as exc:

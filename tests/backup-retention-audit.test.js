@@ -192,6 +192,7 @@ describe('createBackupRetentionAuditStore', () => {
     expect(done.status).toBe('applied');
     expect(store.listInterrupted()).toEqual([]);
 
+    await store.recordIntent(sampleRecord('apply-2', { status: 'noop' }));
     await store.recordOutcome('apply-2', sampleRecord('apply-2', { status: 'noop' }));
     const records = store.readRecords();
     expect(records.map(r => [r.apply_id, r.status])).toEqual([
@@ -205,11 +206,13 @@ describe('createBackupRetentionAuditStore', () => {
   test('bounds records to MAX_AUDIT_RECORDS and MAX_AUDIT_BYTES', async () => {
     const auditDir = path.join(root, 'bounded');
     const store = createBackupRetentionAuditStore({ auditDir });
+    await store.recordIntent(sampleRecord('seed-0'));
     await store.recordOutcome('seed-0', sampleRecord('seed-0'));
     const ledgerPath = path.join(auditDir, AUDIT_FILE);
     const current = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
     current.records = Array.from({ length: MAX_AUDIT_RECORDS }, (_, i) => sanitizeAuditRecord(sampleRecord(`old-${i}`)));
     fs.writeFileSync(ledgerPath, `${JSON.stringify(current)}\n`, { mode: 0o600 });
+    await store.recordIntent(sampleRecord('newest'));
     await store.recordOutcome('newest', sampleRecord('newest'));
     const after = store.readRecords();
     expect(after).toHaveLength(MAX_AUDIT_RECORDS);
@@ -225,7 +228,7 @@ describe('createBackupRetentionAuditStore', () => {
         preserved_points: [], failed_points: []
       }]
     });
-    await expect(store.recordOutcome('huge', huge)).rejects.toMatchObject({
+    await expect(store.recordIntent(huge)).rejects.toMatchObject({
       code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503
     });
     expect(store.readRecords()[0].apply_id).toBe('newest');
@@ -245,6 +248,7 @@ describe('createBackupRetentionAuditStore', () => {
 
     const goodDir = path.join(root, 'good');
     const store = createBackupRetentionAuditStore({ auditDir: goodDir });
+    await store.recordIntent(sampleRecord('ok'));
     await store.recordOutcome('ok', sampleRecord('ok'));
     const ledgerPath = path.join(goodDir, AUDIT_FILE);
 
@@ -281,13 +285,14 @@ describe('createBackupRetentionAuditStore', () => {
 
     const writeDir = path.join(root, 'write-enospc');
     const realStore = createBackupRetentionAuditStore({ auditDir: writeDir });
+    await realStore.recordIntent(sampleRecord('keep'));
     await realStore.recordOutcome('keep', sampleRecord('keep'));
     const writeFail = fsOverrides({
       write: (_fd, _buf, _off, _len, _pos, cb) => cb(enospc()),
       writeSync: () => { throw enospc(); }
     });
     await expect(createBackupRetentionAuditStore({ auditDir: writeDir, fs: writeFail })
-      .recordOutcome('next', sampleRecord('next'))).rejects.toMatchObject({
+      .recordIntent(sampleRecord('next'))).rejects.toMatchObject({
       code: 'BACKUP_RETENTION_DISK_FULL', status: 507
     });
     expect(fs.readdirSync(writeDir)).toEqual([AUDIT_FILE]);
@@ -297,6 +302,7 @@ describe('createBackupRetentionAuditStore', () => {
   test('handles injected read/write/close/stat/placement faults and non-blocking async flock/IO cleanly', async () => {
     const dir = path.join(root, 'faults');
     const realStore = createBackupRetentionAuditStore({ auditDir: dir });
+    await realStore.recordIntent(sampleRecord('init'));
     await realStore.recordOutcome('init', sampleRecord('init'));
 
     // Pass 10 Finding 9: 4 MiB CSPRNG reservation and ledger write run off the event loop (timer fires during I/O)!
@@ -364,7 +370,7 @@ describe('createBackupRetentionAuditStore', () => {
         return st;
       }
     });
-    await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: badPostStat }).recordOutcome('bad', sampleRecord('bad')))
+    await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: badPostStat }).recordIntent(sampleRecord('bad')))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' });
 
     let wrote = false;
@@ -377,7 +383,7 @@ describe('createBackupRetentionAuditStore', () => {
         return st;
       }
     });
-    await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: badWritten }).recordOutcome('bad2', sampleRecord('bad2')))
+    await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: badWritten }).recordIntent(sampleRecord('bad2')))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' });
 
     expect(() => createBackupRetentionAuditStore({ auditDir: dir, effectiveUid: () => process.getuid() + 1 }).readRecords())
@@ -443,6 +449,7 @@ describe('createBackupRetentionAuditStore', () => {
     // Trimming preserves active in_progress records even when older than MAX_AUDIT_RECORDS terminal records
     const trimDir = path.join(root, 'trim-active');
     const trimStore = createBackupRetentionAuditStore({ auditDir: trimDir });
+    await trimStore.recordIntent(sampleRecord('seed'));
     await trimStore.recordOutcome('seed', sampleRecord('seed'));
     const trimLedger = path.join(trimDir, AUDIT_FILE);
     const data = JSON.parse(fs.readFileSync(trimLedger, 'utf8'));
@@ -451,6 +458,7 @@ describe('createBackupRetentionAuditStore', () => {
       sanitizeAuditRecord(sampleRecord('still-active', { status: 'in_progress' }))
     ];
     fs.writeFileSync(trimLedger, `${JSON.stringify(data)}\n`, { mode: 0o600 });
+    await trimStore.recordIntent(sampleRecord('brand-new'));
     await trimStore.recordOutcome('brand-new', sampleRecord('brand-new'));
     const retainedIds = trimStore.readRecords().map(r => r.apply_id);
     expect(retainedIds).toContain('brand-new');
@@ -745,4 +753,64 @@ describe('createBackupRetentionAuditStore', () => {
     expect(badSpecRc).toBe(1);
     expect(JSON.parse(cliOut)).toEqual({ ok: false, code: 'VERIFY_FAILED' });
   }, 30000);
+
+  test('binds progress and outcome updates to acquired root, run-lock inode, existing in_progress intent, and reservation', async () => {
+    const bindDir = path.join(root, 'bound-audit');
+    const bindStore = createBackupRetentionAuditStore({ auditDir: bindDir });
+    const id1 = '11111111-1111-4111-8111-111111111111';
+    const id2 = '22222222-2222-4222-8222-222222222222';
+    const id3 = '33333333-3333-4333-8333-333333333333';
+
+    // Missing applyId rejected by both recordProgress and recordOutcome (never silently inserted!)
+    await expect(bindStore.recordProgress(id1, sampleRecord(id1)))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    await expect(bindStore.recordOutcome(id1, sampleRecord(id1)))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+
+    // Terminal record rejected by recordProgress, recordOutcome, and duplicate recordIntent!
+    const lk1 = bindStore.acquireRunLock(id1);
+    try {
+      await bindStore.recordIntent(sampleRecord(id1));
+      await bindStore.recordOutcome(id1, sampleRecord(id1, { status: 'applied' }));
+      await expect(bindStore.recordProgress(id1, sampleRecord(id1)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      await expect(bindStore.recordOutcome(id1, sampleRecord(id1, { status: 'failed' })))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      await expect(bindStore.recordIntent(sampleRecord(id1)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    } finally { lk1.close({ unlink: true }); }
+
+    // Missing/deleted reservation rejected BEFORE progress mutation!
+    const lk2 = bindStore.acquireRunLock(id2);
+    try {
+      await bindStore.recordIntent(sampleRecord(id2));
+      const resPath = path.join(bindDir, `.retention-audit-${id2}.reserve`);
+      const origRes = fs.readFileSync(resPath);
+      fs.unlinkSync(resPath);
+      await expect(bindStore.recordProgress(id2, sampleRecord(id2)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      fs.writeFileSync(resPath, origRes, { mode: 0o600 });
+      // Unlinked/replaced run-lock inode rejected!
+      const lockPath = path.join(bindDir, `.retention-apply-${id2}.lock`);
+      fs.unlinkSync(lockPath);
+      fs.writeFileSync(lockPath, '', { mode: 0o600 });
+      await expect(bindStore.recordProgress(id2, sampleRecord(id2)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    } finally { lk2.close({ unlink: false }); }
+
+    // Replaced audit root directory after intent publication rejected!
+    const swapDir = path.join(root, 'swap-audit');
+    const movedDir = path.join(root, 'swap-audit-old');
+    const swapStore = createBackupRetentionAuditStore({ auditDir: swapDir });
+    const lk3 = swapStore.acquireRunLock(id3);
+    try {
+      await swapStore.recordIntent(sampleRecord(id3));
+      fs.renameSync(swapDir, movedDir);
+      fs.mkdirSync(swapDir, { mode: 0o700 });
+      await expect(swapStore.recordProgress(id3, sampleRecord(id3)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+      await expect(swapStore.recordOutcome(id3, sampleRecord(id3, { status: 'applied' })))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+    } finally { lk3.close({ unlink: false }); }
+  });
 });

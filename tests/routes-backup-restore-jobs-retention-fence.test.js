@@ -247,6 +247,28 @@ describe('Restore job routes retention staging fence', () => {
       } finally {
         clearInterval(preDestMount.registered.restoreJobCleanupTimer);
       }
+
+      // Fully consumed JSON request (req.destroyed === true && req.complete === true) MUST NOT be treated as disconnected!
+      let closedJsonReq = 0;
+      let parserInvokedForJson = false;
+      const jsonMount = mountDirectRestoreJobRoutes(restDir, {
+        acquireRestoreFenceFn: async () => ({ close() { closedJsonReq++; } }),
+        parseRestoreJobUpload: (_req, _res, cb) => { parserInvokedForJson = true; return cb(); }
+      });
+      try {
+        const res = createResponseMock();
+        const consumedReq = { destroyed: true, complete: true, aborted: false };
+        await jsonMount.fakeRouter.routes['POST /api/backup/restore/jobs'][0](consumedReq, res, () => {});
+        expect(parserInvokedForJson).toBe(true);
+        // Route handler returns 400 RESTORE_JOB_UPLOAD_MISSING and response finish releases fence
+        jsonMount.fakeRouter.routes['POST /api/backup/restore/jobs'][1](consumedReq, res);
+        expect(res.statusCode).toBe(400);
+        expect(res.body.code).toBe('RESTORE_JOB_UPLOAD_MISSING');
+        res.emit('finish');
+        expect(closedJsonReq).toBe(1);
+      } finally {
+        clearInterval(jsonMount.registered.restoreJobCleanupTimer);
+      }
     } finally {
       fs.rmSync(restDir, { recursive: true, force: true });
     }

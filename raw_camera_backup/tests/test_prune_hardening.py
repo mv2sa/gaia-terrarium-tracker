@@ -497,6 +497,21 @@ class PruneHardeningTests(unittest.TestCase):
         jpath.unlink()
         q_empty.rmdir()
 
+        # Stale .c15-prune-journal.json.tmp + .c15-prune-journal.json.stage left by interrupted recovery MUST recover cleanly!
+        tmp_j = self.dest / prune.PRUNE_JOURNAL_TMP
+        stage_j = self.dest / prune.PRUNE_JOURNAL_STAGE
+        q_stale = self.dest / f"{prune.QUARANTINE_DIR_PREFIX}{'9' * 32}.d"
+        q_stale.mkdir(mode=0o700)
+        tmp_j.write_bytes(b'{"partial":true}')
+        os.chmod(tmp_j, 0o600)
+        stage_j.write_bytes(b'{"stale_stage":true}')
+        os.chmod(stage_j, 0o600)
+        rec_out, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
+        self.assertTrue(rec_out["ok"])
+        self.assertFalse(tmp_j.exists())
+        self.assertFalse(stage_j.exists())
+        self.assertFalse(q_stale.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

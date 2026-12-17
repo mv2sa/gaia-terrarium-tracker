@@ -14,6 +14,14 @@ const {
   SENSOR_HISTORY_PROFILES,
   validateSensorRecoveryProfile
 } = require('./compose-sensor-recovery-profile');
+const {
+  JOURNAL_FILE: SCHEDULE_JOURNAL_FILE,
+  JOURNAL_TEMP: SCHEDULE_JOURNAL_TEMP,
+  MAX_JOURNAL_BYTES: SCHEDULE_MAX_JOURNAL_BYTES,
+  validateState: validateScheduleJournalState,
+  readExactPrivateFile: readExactPrivateScheduleFile,
+  sameRootIdentity: sameScheduleRootIdentity
+} = require('../lib/backup-schedule-journal');
 
 const DEFAULT_DEVELOPMENT_IMAGE = 'terrarium-tracker-dev:local';
 const INTERNAL_IMAGE_RE = /^ghcr\.io\/mv2sa\/(?:terrarium-tracker|gaia-terrarium-tracker)@sha256:[a-f0-9]{64}$/;
@@ -510,6 +518,35 @@ function hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSy
   return false;
 }
 
+function hasValidatedScheduleStateLineage({ source, uid, lstatSync = fs.lstatSync }) {
+  try {
+    const dirStat = lstatSync(source);
+    const dirIdentity = {
+      dev: Number(dirStat.dev), ino: Number(dirStat.ino),
+      uid: Number(dirStat.uid), mode: Number(dirStat.mode) & 0o7777
+    };
+    try {
+      lstatSync(path.join(source, SCHEDULE_JOURNAL_TEMP));
+      return false;
+    } catch (tmpErr) {
+      if (tmpErr?.code !== 'ENOENT') return false;
+    }
+    const journalPath = path.join(source, SCHEDULE_JOURNAL_FILE);
+    const { bytes } = readExactPrivateScheduleFile(
+      fs, journalPath, uid, SCHEDULE_MAX_JOURNAL_BYTES, 'BACKUP_SCHEDULE_JOURNAL_UNAVAILABLE'
+    );
+    const parsed = JSON.parse(bytes.toString('utf8'));
+    const validated = validateScheduleJournalState(parsed, uid);
+    return Boolean(
+      validated &&
+      sameScheduleRootIdentity(validated.rootIdentity, dirIdentity) &&
+      Buffer.from(`${JSON.stringify(validated)}\n`, 'utf8').equals(bytes)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 function validateScheduleStateMount(opts) {
   const active = validateStrictPrivateBindMount({
     ...opts,
@@ -522,7 +559,10 @@ function validateScheduleStateMount(opts) {
   });
   if (active) {
     const readdirSync = opts.readdirSync || fs.readdirSync;
-    const env = opts.composeConfig?.services?.app?.environment || {};
+    const lstatSync = opts.lstatSync || fs.lstatSync;
+    const app = opts.composeConfig?.services?.app || {};
+    const env = app.environment || {};
+    const [uid] = String(app.user).split(':').map(Number);
     const host = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
     const source = path.resolve(opts.cwd, host || './data/backup-scheduler-state');
     const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
@@ -530,13 +570,13 @@ function validateScheduleStateMount(opts) {
     if (path.dirname(path.resolve(notesDir)) !== '/data' && !acknowledged) {
       throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env.');
     }
-    let stateEntries;
-    try { stateEntries = readdirSync(source); }
+    try { readdirSync(source); }
     catch (_) { throw new Error('Compose preflight failed: backup scheduler state host directory could not be inspected.'); }
-    if (stateEntries.length === 0 && !acknowledged && hasExistingInstallationData({
+    const hasValidatedLineage = hasValidatedScheduleStateLineage({ source, uid, lstatSync });
+    if (!hasValidatedLineage && !acknowledged && hasExistingInstallationData({
       cwd: opts.cwd, envContent: opts.envContent, composeConfig: opts.composeConfig, readdirSync
     })) {
-      throw new Error('Compose preflight failed: existing installation has an empty backup scheduler state bind; migrate or explicitly reconcile any prior BW-C10 scheduler state (even if scheduling is currently disabled) into BACKUP_SCHEDULE_STATE_HOST_DIR and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env before switching.');
+      throw new Error('Compose preflight failed: existing installation lacks validated backup scheduler state lineage; migrate or explicitly reconcile any prior BW-C10 scheduler state (even if scheduling is currently disabled) into BACKUP_SCHEDULE_STATE_HOST_DIR or set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env before switching.');
     }
   }
   return active;

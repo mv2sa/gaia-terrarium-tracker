@@ -716,6 +716,20 @@ function resolveCliRuntimeSettings(options, env = {}) {
   return { authorityEnabled, installationTimezone };
 }
 
+function recordRecoveredCameraPoints(scopeState, payload, retiringId, retiringSha) {
+  scopeState.pending_point = null;
+  scopeState.surviving_verified = payload.surviving_points_verified || 0;
+  scopeState.reclaimed_bytes = payload.reclaimed_bytes || 0;
+  scopeState.preserved_shared_links = payload.preserved_shared_links || 0;
+  for (const rec of payload.recovered_points || []) {
+    scopeState.deleted_points.push({
+      point_id: rec.run_id || retiringId || '', category: 'raw_camera_media', source_kind: 'raw_camera_point',
+      sha256: null, manifest_sha256: retiringSha,
+      reclaimed_bytes: rec.reclaimed_bytes || 0, preserved_shared_links: rec.preserved_shared_links || 0
+    });
+  }
+}
+
 async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, ioOpts,
   invokeCameraFn = invokeCameraWithVerifiedSource, createAuditStoreFn = createBackupRetentionAuditStore }) {
   const { fs, effectiveUid } = ioOpts;
@@ -771,12 +785,17 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
   let intentRecorded = false;
   let outcomeRecorded = false;
   try {
-    const jAnchors = inspectScheduleAndDeliveryAnchorsReadOnly({
-      destinationJournal: null, inspectScheduleStatus: journalPorts.inspectScheduleStatus
-    });
-    if (jAnchors.scheduleUnavailable || jAnchors.scheduleActiveRunUnresolved || jAnchors.scheduleCameraAnchors.length > 0) {
-      throw cliError('BACKUP_RETENTION_ACTIVE_CONTENTION');
-    }
+    const readFreshScheduleAnchors = () => {
+      schedFence.assertPlacement();
+      const fresh = inspectScheduleAndDeliveryAnchorsReadOnly({
+        destinationJournal: null, inspectScheduleStatus: journalPorts.inspectScheduleStatus
+      });
+      if (fresh.scheduleUnavailable || fresh.scheduleActiveRunUnresolved || fresh.scheduleCameraAnchors.length > 0) {
+        throw cliError('BACKUP_RETENTION_ACTIVE_CONTENTION');
+      }
+      return fresh;
+    };
+    const jAnchors = readFreshScheduleAnchors();
     const effectiveAnchors = [...new Set([
       ...(options.anchors || []),
       ...(jAnchors.latestScheduledRunId ? [jAnchors.latestScheduledRunId] : [])
@@ -788,6 +807,13 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
         cameraScratchDirs: options.cameraScratchDirs
       })).parsed;
     } catch (err) { throw mapCameraPruneError(err?.code); }
+    const assertScheduleUnchanged = () => {
+      const rechecked = readFreshScheduleAnchors();
+      if (rechecked.latestScheduledRunId !== jAnchors.latestScheduledRunId) {
+        throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      }
+    };
+    assertScheduleUnchanged();
     const retiringId = Array.isArray(dry?.retiring_points) && dry.retiring_points.length === 1
       ? dry.retiring_points[0] : null;
     const retiringSha = typeof dry?.retiring_manifest_sha256 === 'string' ? dry.retiring_manifest_sha256 : null;
@@ -820,9 +846,13 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
       scopes: [scopeState]
     });
     await auditStore.recordIntent(buildRec('in_progress'), {
-      beforeWrite: () => { if (signal?.aborted) throw cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE'); }
+      beforeWrite: () => {
+        if (signal?.aborted) throw cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE');
+        assertScheduleUnchanged();
+      }
     });
     intentRecorded = true;
+    assertScheduleUnchanged();
     let parsed;
     try {
       parsed = (await runChild({
@@ -855,18 +885,28 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
         outErr.partialApply = Object.freeze({ ...finalRec, audit_persisted: false });
         throw outErr;
       }
-      scopeState.pending_point = null;
-      const mutated = Boolean(partial.mutated);
-      scopeState.reclaimed_bytes = partial.reclaimed_bytes || 0;
-      scopeState.preserved_shared_links = partial.preserved_shared_links || 0;
-      scopeState.surviving_verified = partial.surviving_points_verified || 0;
-      scopeState.status = mutated ? 'partial_failure' : 'failed';
-      scopeState.failed_points.push({
-        point_id: retiringId || '', category: 'raw_camera_media', source_kind: 'raw_camera_point',
-        sha256: null, manifest_sha256: retiringSha, error_code: mapped.code,
-        retired: true, files_unlinked: partial.failed_points?.[0]?.files_unlinked || 0,
-        ...(partial.mutation_uncertain ? { mutation_uncertain: true } : {})
-      });
+      const completedOutput = Boolean(
+        partial.ok === true && partial.dry_run === false && Array.isArray(partial.recovered_points)
+      );
+      let mutated;
+      if (completedOutput) {
+        recordRecoveredCameraPoints(scopeState, partial, retiringId, retiringSha);
+        mutated = scopeState.deleted_points.length > 0 || scopeState.reclaimed_bytes > 0;
+        scopeState.status = mutated ? 'partial_failure' : 'failed';
+      } else {
+        scopeState.pending_point = null;
+        mutated = Boolean(partial.mutated);
+        scopeState.reclaimed_bytes = partial.reclaimed_bytes || 0;
+        scopeState.preserved_shared_links = partial.preserved_shared_links || 0;
+        scopeState.surviving_verified = partial.surviving_points_verified || 0;
+        scopeState.status = mutated ? 'partial_failure' : 'failed';
+        scopeState.failed_points.push({
+          point_id: retiringId || '', category: 'raw_camera_media', source_kind: 'raw_camera_point',
+          sha256: null, manifest_sha256: retiringSha, error_code: mapped.code,
+          retired: true, files_unlinked: partial.failed_points?.[0]?.files_unlinked || 0,
+          ...(partial.mutation_uncertain ? { mutation_uncertain: true } : {})
+        });
+      }
       const finalRec = buildRec(scopeState.status, mapped.code, new Date(now()).toISOString());
       let persisted = false;
       try { await auditStore.recordOutcome(applyId, finalRec); persisted = true; outcomeRecorded = true; }
@@ -877,17 +917,7 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
       if (mutated) outErr.partialApply = Object.freeze({ ...finalRec, audit_persisted: persisted });
       throw outErr;
     }
-    scopeState.pending_point = null;
-    scopeState.surviving_verified = parsed.surviving_points_verified || 0;
-    scopeState.reclaimed_bytes = parsed.reclaimed_bytes || 0;
-    scopeState.preserved_shared_links = parsed.preserved_shared_links || 0;
-    for (const rec of parsed.recovered_points || []) {
-      scopeState.deleted_points.push({
-        point_id: rec.run_id, category: 'raw_camera_media', source_kind: 'raw_camera_point',
-        sha256: null, manifest_sha256: retiringSha,
-        reclaimed_bytes: rec.reclaimed_bytes || 0, preserved_shared_links: rec.preserved_shared_links || 0
-      });
-    }
+    recordRecoveredCameraPoints(scopeState, parsed, retiringId, retiringSha);
     scopeState.status = scopeState.deleted_points.length > 0 ? 'applied' : 'noop';
     const completedRec = buildRec(scopeState.status, null, new Date(now()).toISOString());
     try {
