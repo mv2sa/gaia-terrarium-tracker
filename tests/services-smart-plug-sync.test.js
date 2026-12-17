@@ -275,6 +275,8 @@ test('private-LAN view inhibits legacy or allowlist bindings and store rejects i
   const snap = await upgraded.service.snapshot();
   expect(snap.bindings[0]).toMatchObject({ status: 'attention', reason: 'host-policy' });
   expect(snap.bindings[0]).not.toHaveProperty('output');
+  await expect(upgraded.raw.probePlug({ plugId: state.plugs[0].id }, issuer)).rejects.toMatchObject(expected('SMART_PLUG_SYNC_ACTIVE'));
+  expect(upgraded.connect).not.toHaveBeenCalled();
 
   expect(() => f.store.write({ ...state, bindings: [{ ...state.bindings[0], hostMode: 'invalid' }] })).toThrow();
 });

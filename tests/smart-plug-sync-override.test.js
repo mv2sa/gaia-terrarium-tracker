@@ -64,6 +64,13 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
     const tooClose = Date.parse('2026-07-01T19:59:00Z');
     expect(planManualOverride({ binding: scheduleBinding, output: false, durationSec: 30, nowMs: tooClose, overrideId: 'ov-5' }))
       .toMatchObject({ ok: false, code: 'SMART_PLUG_SYNC_NEAR_EDGE', maxAllowedSec: 0 });
+    const midnight = { ...scheduleBinding, desired: { ...scheduleBinding.desired, timezone: 'America/New_York',
+      intervals: [{ start: '22:15', end: '00:00' }] } };
+    for (const offset of [1, 94, 95]) {
+      const plan = planManualOverride({ binding: midnight, output: true, durationSec: 300,
+        nowMs: Date.parse('2026-12-16T05:00:00Z') + offset * 1000, overrideId: 'near-midnight' });
+      expect(plan.ok).toBe(offset === 95);
+    }
 
     // Steady ON pump: Override OFF -> hardwareTimerExpected = true; Override ON -> redundant invalid
     const steadyOn = {
@@ -414,6 +421,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: { ...badOv, durationSec: 60, state: 'bad' } }] })).toThrow();
       expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: { ...badOv, durationSec: 60, expiresAtMs: 0 } }] })).toThrow();
       expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: { ...badOv, durationSec: 60, hardwareTimerExpected: 'yes' } }] })).toThrow();
+      expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: { ...badOv, durationSec: 60, hardwareTimerExpected: false } }] })).toThrow();
       expect(() => store.write({ version: 4, plugs: [p1], bindings: [{ ...bInvalid, override: 'not-obj' }] })).toThrow();
 
       // Worker audit events for faults, recovery, power faults, power-while-off, interruption, and water cooldown
@@ -573,13 +581,18 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       await svc.runOnce();
 
       // Restart override ON and let it expire -> applies water-load cooldown (`lastEndedMs`)
+      const retryOn = () => svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
+      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
+      now += 300000;
       await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
       await svc.runOnce();
       now += 31000;
       await svc.runOnce();
       expect(store.read().bindings[0].triggerState.lastEndedMs).toBe(now);
 
-      const timed = await svc.startOverride(tPaths, { target: `hardware:${HW_MISTER}`, bindingId, output: true, durationSec: 30 }, issuer);
+      await expect(retryOn()).rejects.toMatchObject({ code: 'SMART_PLUG_SYNC_ACTIVE' });
+      now += 300000;
+      const timed = await retryOn();
       await svc.runOnce();
       const { id: overrideId, expiresAtMs } = timed.bindings[0].override;
       now += 1000;
@@ -639,7 +652,7 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
             getSwitch: async () => ({ ...steadySw }),
             setOutput: async (on, _b, opts) => {
               steadySw = {
-                ...steadySw, output: on,
+                ...steadySw, output: on, apower: on ? 10 : 0,
                 ...(opts?.toggleAfterSec
                   ? { timer_duration: timerDuration(opts), timer_started_at: Math.floor(now / 1000), timer_type: 'toggle_after' }
                   : { timer_duration: undefined, timer_started_at: undefined, timer_type: undefined })
@@ -705,12 +718,13 @@ describe('Bounded auto-expiring manual override (Babylon Decision #2)', () => {
       const resumeOverrideId = pause.bindings.find(b => b.id === resumedBinding.id).override.id;
       await steadySvc.runOnce();
       await steadySvc.cancelOverride(tPaths, { target: steadyTarget, bindingId: resumedBinding.id, overrideId: resumeOverrideId }, issuer);
-      failConfigRead = configReads + 2; // The cancellation readback succeeds, the attempt to resume fails.
+      failConfigRead = configReads + 1; // Even the first config failure must not strand auto-ON.
       await steadySvc.runOnce();
       expect((await steadySvc.snapshot()).bindings.find(b => b.id === resumedBinding.id)).toMatchObject({
         status: 'pending', override: { id: resumeOverrideId, state: 'resuming' }
       });
-      expect(steadySw.timer_duration).toBe(120);
+      expect(steadySw.timer_duration).toBeUndefined();
+      expect(steadySw.output).toBe(false);
 
       steadySw = { id: 0, output: false, source: 'button', errors: [] };
       await steadySvc.runOnce();

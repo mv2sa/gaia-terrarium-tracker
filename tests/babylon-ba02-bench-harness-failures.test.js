@@ -327,10 +327,65 @@ describe('BA-02 fail-closed preflight and negative safety boundaries', () => {
 });
 
 describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () => {
-  test('fails Check 7 on electrical fault (overtemp) and on power-while-off anomaly, then disarms cleanly', async () => {
-    for (const [faultSetup, expectedToken] of [
-      [p => { p.state.errors = ['overtemp']; }, 'electrical-faults:overtemp'],
-      [p => { p.state.apower = 14.8; }, 'power-while-off:14.8W']
+  test.each(['deleted-journal', 'missing-power', 'auto-on', 'config-unreadable'])(
+    'service and direct cleanup preserve OFF protection on %s', async scenario => {
+      const plug = createMockPlug();
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-incomplete-'));
+      const scratchParent = path.join(root, 'scratch');
+      fs.mkdirSync(scratchParent);
+      let injected = false;
+      const after = [];
+      await plug.start();
+      try {
+        const res = await runBenchQualification({
+          apply: true, confirmIsolatedTestBulb: true, host: HOST, password: PASSWORD,
+          scratchParent, outputDir: path.join(root, 'out'), nowMs: plug.getNowMs,
+          wrongDeviceHost: '10.42.99.16',
+          request: async args => {
+            const { method, params } = JSON.parse(args.body);
+            if (injected) {
+              after.push({ method, params, address: args.address });
+              if (scenario === 'config-unreadable' && method === 'Switch.GetConfig') throw new Error('offline');
+            }
+            const response = await plug.request(args);
+            if (!injected && method === 'Switch.Set' && params.on && args.headers.authorization) {
+              injected = true;
+              if (scenario === 'deleted-journal') {
+                fs.unlinkSync(path.join(scratchParent, fs.readdirSync(scratchParent)[0], 'auth', 'smart-plug-sync.json'));
+                throw new Error('lost response');
+              }
+              if (scenario === 'auto-on') plug.state.autoOn = true;
+              if (scenario === 'missing-power') plug.state.apower = undefined;
+            }
+            return response;
+          },
+          operator: { autonomyCheckpoint: async () => ({ status: 'failed' }) }
+        });
+        expect(injected).toBe(true);
+        expect(res.report.disarm.status).toBe('failed');
+        expect(res.report.checks[8].status).toBe('skipped');
+        expect(after.every(r => r.address === HOST)).toBe(true);
+        expect(after.some(r => r.method === 'Switch.Set' && r.params.on === false)).toBe(true);
+        expect(plug.state.output).toBe(false);
+        expect(plug.state.jobs.slice(1)).toMatchObject([{ enable: true, calls: [{ params: { on: false } }] }]);
+        if (scenario === 'deleted-journal') {
+          expect(res.report.disarm.reason).toBe('unknown-mutation');
+          expect(after.filter(r => r.method === 'Shelly.GetDeviceInfo')).toHaveLength(2);
+        } else {
+          expect(res.report.disarm.remainingOwnedJobs).not.toBe(0);
+          expect(res.report.disarm.reason).not.toBe('journal-missing');
+        }
+        expect(fs.readdirSync(scratchParent)).toEqual([]);
+      } finally {
+        await plug.stop();
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }, 15000);
+
+  test('stops before rebinding on electrical fault or power while off and refuses verified disarm', async () => {
+    for (const faultSetup of [
+      p => { p.state.errors = ['overtemp']; },
+      p => { p.state.apower = 14.8; }
     ]) {
       const plug = createMockPlug();
       const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-fault-'));
@@ -346,11 +401,10 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
           nowMs: plug.getNowMs,
           request: plug.request,
           operator: {
-            autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
-              status: 'confirmed',
-              observedOnTime: expectedOnTime,
-              observedOffTime: expectedOffTime
-            }),
+            autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
+              plug.advanceMs(6 * 3600 * 1000);
+              return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
+            },
             coldBootCheckpoint: async () => {
               plug.state.output = false;
               plug.state.clockSynced = false;
@@ -383,10 +437,12 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
         });
         const check7 = res.report.checks.find(c => c.id === 'telemetry-and-audit-redaction');
         expect(res.report.verdict).toBe('fail');
-        expect(check7.status).toBe('fail');
-        expect(check7.observed).toContain(expectedToken);
+        expect(res.report.checks[5].observed).toContain('Physical OFF');
+        expect(check7.status).toBe('skipped');
+        expect(res.report.disarm.status).toBe('failed');
         expect(plug.state.output).toBe(false);
-        expect(plug.state.jobs).toHaveLength(1);
+        expect(plug.state.jobs.length).toBeGreaterThan(1);
+        expect(plug.state.jobs.slice(1).every(job => job.enable && job.calls[0].params.on === false)).toBe(true);
         expect(plug.state.jobs[0].id).toBe(900);
       } finally {
         await plug.stop();
@@ -395,7 +451,7 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
     }
   }, 15000);
 
-  test('fails Check 4 when cold boot fails to report unsynchronized clock (time !== null) and Check 6 when physical shutoff does not turn relay OFF', async () => {
+  test('fails Check 4 when cold boot stays synchronized and inhibits subsequent actuation', async () => {
     const plug = createMockPlug();
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-cb-phys-'));
     const outDir = path.join(tempRoot, 'out');
@@ -410,11 +466,10 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
         nowMs: plug.getNowMs,
         request: plug.request,
         operator: {
-          autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => ({
-            status: 'confirmed',
-            observedOnTime: expectedOnTime,
-            observedOffTime: expectedOffTime
-          }),
+          autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
+            plug.advanceMs(6 * 3600 * 1000);
+            return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
+          },
           // Clock stays synced after reboot -> Check 4 must fail honestly!
           coldBootCheckpoint: async () => {
             plug.state.output = false;
@@ -437,7 +492,8 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
       });
       expect(res.report.verdict).toBe('fail');
       expect(res.report.checks.find(c => c.id === 'cold-boot-clock-fail-closed').status).toBe('fail');
-      expect(res.report.checks.find(c => c.id === 'manual-override-lifecycle').status).toBe('fail');
+      expect(res.report.checks.find(c => c.id === 'manual-override-lifecycle').status).toBe('skipped');
+      expect(res.report.auditSummary.canaryLeakCheckPassed).toBeNull();
       expect(plug.state.output).toBe(false);
       expect(plug.state.jobs).toHaveLength(1);
       expect(plug.state.jobs[0].id).toBe(900);
@@ -493,7 +549,7 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
     }
   }, 15000);
 
-  test('direct-disarm fallback removes orphaned session-created jobs after mid-write transport failure', async () => {
+  test('direct disarm removes orphaned ON jobs but retains OFF protection and uncertainty after a lost update', async () => {
     const plug = createMockPlug();
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ba02-midwrite-'));
     const outDir = path.join(tempRoot, 'out');
@@ -512,15 +568,17 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
       });
       expect(res.report.verdict).toBe('fail');
       expect(res.report.checks[1].status).toBe('fail');
-      // Journal was quarantined (unknown-mutation), so finally fell back to direct disarm via created tags.
+      // Journal was quarantined. Even verified relay OFF cannot prove a delayed write has settled.
       expect(res.report.disarm).toMatchObject({
         attempted: true,
-        status: 'verified-off',
-        remainingOwnedJobs: 0,
+        status: 'failed',
+        reason: 'unknown-mutation',
+        remainingOwnedJobs: 1,
         relayVerifiedOff: true
       });
       expect(plug.state.output).toBe(false);
-      expect(plug.state.jobs).toHaveLength(1);
+      expect(plug.state.jobs).toHaveLength(2);
+      expect(plug.state.jobs[1].calls[0].params.on).toBe(false);
       expect(plug.state.jobs[0].id).toBe(900);
     } finally {
       await plug.stop();
@@ -655,9 +713,10 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
           }
         }
       });
-      // Relay MUST be turned OFF and owned jobs deleted despite connect()'s authenticated Switch.GetStatus failing!
+      // Attempt relay OFF and remove ON jobs, but retain OFF protection without readback.
       expect(plug.state.output).toBe(false);
-      expect(plug.state.jobs).toHaveLength(1);
+      expect(plug.state.jobs).toHaveLength(3);
+      expect(plug.state.jobs.slice(1).every(job => job.enable && job.calls[0].params.on === false)).toBe(true);
       expect(plug.state.jobs[0].id).toBe(900);
       expect(res.report.disarm.status).toBe('failed');
       expect(res.report.verdict).toBe('fail');
@@ -756,9 +815,9 @@ describe('BA-02 runtime fault detection and guaranteed finally safe disarm', () 
         nowMs: plug.getNowMs,
         request: plug.request,
         operator: {
-          // Also advance clock by 5 hours during Check 3 (20:00 -> 01:00 UTC) to verify Check 5 rebuilds overnight/Check 6 schedules!
+          // Observe both edges across midnight before rebuilding the next check's schedules.
           autonomyCheckpoint: async ({ expectedOnTime, expectedOffTime }) => {
-            plug.advanceMs(5 * 3600 * 1000);
+            plug.advanceMs(6 * 3600 * 1000);
             return { status: 'confirmed', observedOnTime: expectedOnTime, observedOffTime: expectedOffTime };
           },
           coldBootCheckpoint: async () => {

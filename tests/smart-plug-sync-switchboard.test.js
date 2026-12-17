@@ -94,7 +94,7 @@ describe('Smart Plug Sync v3 per-card targets, steady mode, fences, and auth', (
       deviceId: 'dev-1',
       listJobs: jest.fn(async () => ({ jobs: structuredClone(jobs), rev: 1 })),
       getConfig: jest.fn(async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'America/New_York' })),
-      getSwitch: jest.fn(async () => ({ id: 0, output })),
+      getSwitch: jest.fn(async () => ({ id: 0, output, apower: output ? 8 : 0 })),
       updateJob: jest.fn(async (id, enable) => { jobs.find(j => j.id === id).enable = enable; return { rev: 1 }; }),
       deleteJob: jest.fn(async id => { jobs = jobs.filter(j => j.id !== id); return { rev: 1 }; }),
       setOutput: jest.fn(async on => { const was_on = output; output = on; return { was_on }; })

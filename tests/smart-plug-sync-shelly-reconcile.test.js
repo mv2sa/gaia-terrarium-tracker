@@ -14,7 +14,7 @@ function fixture(output = false) {
     listJobs: jest.fn(async () => ({ jobs: structuredClone(jobs), rev: 1 })),
     getConfig: jest.fn(async () => ({ initial_state: 'off', auto_on: false, auto_off: false, timezone: 'UTC' })),
     getClock: jest.fn(async () => ({ time: '12:00', unixtime: now / 1000 })),
-    getSwitch: jest.fn(async () => ({ id: 0, output })),
+    getSwitch: jest.fn(async () => ({ id: 0, output, apower: output ? 8 : 0 })),
     createJob: jest.fn(async (job) => {
       calls.push(`create:${job.calls[0].params.on}`);
       const id = nextId++;
@@ -60,6 +60,39 @@ test.each([
   const calls = f.calls.length;
   expect(await f.run(schedule)).toEqual({ status: 'synced', output: expected });
   expect(f.calls).toHaveLength(calls);
+});
+
+test.each([{ errors: ['overtemp'] }, { errors: 'overtemp' }, { apower: 30 }])('electrical interlock inhibits ON (%j)', async fault => {
+  const f = fixture();
+  f.outlet.getSwitch.mockResolvedValue({ output: false, ...fault });
+  for (const goal of [desired, { kind: 'steady', output: true, generation: 'one' }]) {
+    expect(await f.run(goal)).toEqual({ status: 'attention', reason: 'plug-fault' });
+  }
+  expect(f.calls).toEqual([]);
+});
+
+test('an owned auto-ON pause is cancelled before a changed edge defers resume', async () => {
+  const f = fixture();
+  await f.run();
+  const journal = f.getJournal();
+  journal.activeOverride = { overrideId: 'test', output: false, duration: 40, startedAt: now / 1000 - 3 };
+  f.setPhysical(false);
+  const timer = { output: false, timer_started_at: now / 1000 - 3, timer_duration: 40 };
+  f.outlet.getSwitch.mockResolvedValueOnce(timer).mockResolvedValueOnce(timer);
+  const edited = { ...desired, generation: 'two', intervals: [{ start: '09:00', end: '12:00' }] };
+  expect(await f.run(edited)).toEqual({ status: 'pending', reason: 'clock-or-edge' });
+  expect(f.calls.at(-1)).toBe('output:false');
+  expect(f.getJournal().activeOverride).toBeNull();
+});
+
+test.each(['auto_on', 'missing-power', 'unreadable'])('stop preserves OFF protection on %s', async scenario => {
+  const f = fixture();
+  await f.run();
+  if (scenario === 'missing-power') f.outlet.getSwitch.mockImplementation(async () => ({ output: false }));
+  if (scenario === 'auto_on') f.outlet.getConfig.mockResolvedValue({ initial_state: 'off', auto_on: true, auto_off: false });
+  if (scenario === 'unreadable') f.outlet.getConfig.mockRejectedValue(new Error('unreadable'));
+  expect((await f.run(null)).status).not.toBe('stopped');
+  expect(f.getJobs()).toMatchObject([{ enable: true, calls: [{ params: { on: false } }] }]);
 });
 
 test('edit disables ON then verifies OFF before deleting and replacing jobs', async () => {

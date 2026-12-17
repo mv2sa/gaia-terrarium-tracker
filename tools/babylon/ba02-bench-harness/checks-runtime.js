@@ -3,12 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createShellyClient } = require('../../../lib/smart-plug-sync/shelly-client');
-const { POWER_WHILE_OFF_THRESHOLD_W } = require('../../../lib/smart-plug-sync/telemetry');
+const { POWER_WHILE_OFF_THRESHOLD_W, electricalFault, safeOffConfiguration } = require('../../../lib/smart-plug-sync/telemetry');
+const { matchesOwnedActiveTimer } = require('../../../lib/smart-plug-sync/shelly-reconcile');
 const { AUDIT_LOG_FILE } = require('../../../lib/smart-plug-sync/audit-log');
 const { createInstrumentedTransport } = require('./transport');
 const {
   WRITE_METHODS,
   foreignJobsPreserved,
+  verifiedBenchOff,
   sessionOwnedJobs,
   makeCheckResult
 } = require('./checks-core');
@@ -21,7 +23,10 @@ async function verifyArmedOverrideOn(ctx, traceMark, expectedMinTimerSec = 1) {
     entry => entry.method === 'Switch.Set' && entry.status === 200 &&
       entry.paramsSummary?.on === true && Number.isInteger(entry.paramsSummary?.toggle_after)
   );
-  const ok = sw.output === true &&
+  const binding = ctx.store.read().bindings.find(b => b.id === ctx.state.bindingId);
+  const timer = binding?.journal?.activeOverride;
+  const ok = sw.output === true && !electricalFault(sw) && binding?.override?.state === 'active' &&
+    timer?.overrideId === binding.override.id && matchesOwnedActiveTimer(sw, timer) &&
     Number.isInteger(sw.timer_duration) &&
     sw.timer_duration >= expectedMinTimerSec &&
     Number.isFinite(sw.timer_started_at) &&
@@ -35,6 +40,7 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
   const { overrideDurationSec, expiryDurationSec } = ctx.options;
   const subchecks = {};
+  const failed = reason => makeCheckResult(meta, 'fail', reason, startedMs, ctx.nowMs, { subchecks });
 
   try {
     // 6a. Override ON + hardware toggle_after readback + explicit Cancel.
@@ -48,6 +54,7 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     const cancelOverrideId = startedCancel.bindings[0]?.override?.id;
     const applyCancelRes = await ctx.service.runOnce();
     const armedCancel = await verifyArmedOverrideOn(ctx, cancelMark);
+    if (applyCancelRes.results?.[0]?.status !== 'synced' || !armedCancel.ok) return failed('Cancel test ON was not verified.');
 
     await ctx.service.cancelOverride(ctx.tPaths, {
       target: 'ventilation',
@@ -62,13 +69,12 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
         armedCancel.ok &&
         afterCancelRes.results?.[0]?.status === 'synced' &&
         afterCancelRes.results?.[0]?.output === false &&
-        swAfterCancel.output === false &&
-        swAfterCancel.timer_duration == null &&
-        swAfterCancel.timer_started_at == null,
+        verifiedBenchOff(swAfterCancel),
       toggleAfterSent: armedCancel.toggleAfterSent,
       relayAfterCancel: swAfterCancel.output
     };
 
+    if (!subchecks.cancel.ok) return failed('Cancel did not verify safe OFF.');
     if (ctx.isAborted?.()) {
       return makeCheckResult(meta, 'fail', 'Manual override check aborted by operator.', startedMs, ctx.nowMs, { aborted: true, subchecks });
     }
@@ -84,6 +90,7 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     const expiryOverride = startedExpiry.bindings[0]?.override;
     const applyExpiryRes = await ctx.service.runOnce();
     const armedExpiry = await verifyArmedOverrideOn(ctx, expiryMark);
+    if (applyExpiryRes.results?.[0]?.status !== 'synced' || !armedExpiry.ok) return failed('Expiry test ON was not verified.');
 
     await ctx.operator.waitForOverrideExpiry({
       expiresAtMs: expiryOverride.expiresAtMs,
@@ -102,6 +109,7 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
       swBeforeReconcile.timer_started_at == null &&
       naturalTimerSource;
 
+    if (!naturalHardwareExpiryObserved || electricalFault(swBeforeReconcile)) return failed('Hardware timer expiry was not verified.');
     const afterExpiryRes = await ctx.service.runOnce();
     const outletAfterExpiry = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const swAfterExpiry = await outletAfterExpiry.getSwitch();
@@ -125,12 +133,14 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
       relayAfterExpiry: swAfterExpiry.output
     };
 
+    if (!subchecks.expiry.ok || !verifiedBenchOff(swAfterExpiry)) return failed('Expiry did not verify safe OFF.');
     if (ctx.isAborted?.()) {
       return makeCheckResult(meta, 'fail', 'Manual override check aborted by operator.', startedMs, ctx.nowMs, { aborted: true, subchecks });
     }
 
     // 6c. Physical button shutoff detection during active Override ON.
     const shutoffMark = ctx.transport.markTrace();
+    const requestedAt = ctx.nowMs();
     const startedShutoff = await ctx.service.startOverride(ctx.tPaths, {
       target: 'ventilation',
       bindingId: ctx.state.bindingId,
@@ -141,14 +151,21 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     const applyShutoffRes = await ctx.service.runOnce();
     const armedShutoff = await verifyArmedOverrideOn(ctx, shutoffMark);
 
-    const checkpoint = await ctx.operator.physicalShutoffCheckpoint({ overrideDurationSec });
+    const safeUntil = Math.min(requestedAt, armedShutoff.sw.timer_started_at * 1000) + armedShutoff.toggleAfterSent * 1000 - 2000;
+    const remaining = Math.floor((safeUntil - ctx.nowMs()) / 1000);
+    if (applyShutoffRes.results?.[0]?.status !== 'synced' || !armedShutoff.ok || remaining < 3 || ctx.isAborted?.()) {
+      return failed('No verified ON window for physical shutoff.');
+    }
+    const checkpoint = await ctx.operator.physicalShutoffCheckpoint({ overrideDurationSec: remaining });
+    if (ctx.nowMs() >= safeUntil) return failed('Physical shutoff window expired.');
     if (checkpoint?.status === 'skipped') {
       await ctx.service.cancelOverride(ctx.tPaths, {
         target: 'ventilation',
         bindingId: ctx.state.bindingId,
         overrideId: shutoffOverrideId
       }, ctx.issuer);
-      await ctx.service.runOnce();
+      const cancelled = await ctx.service.runOnce();
+      if (cancelled.results?.[0]?.status !== 'synced' || cancelled.results[0].output !== false) return failed('Skip did not verify OFF.');
       subchecks.physicalShutoff = { ok: false, skipped: true };
       const autoOk = subchecks.cancel.ok && subchecks.expiry.ok;
       return makeCheckResult(
@@ -164,12 +181,6 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     }
 
     if (checkpoint?.status !== 'confirmed') {
-      await ctx.service.cancelOverride(ctx.tPaths, {
-        target: 'ventilation',
-        bindingId: ctx.state.bindingId,
-        overrideId: shutoffOverrideId
-      }, ctx.issuer);
-      await ctx.service.runOnce();
       subchecks.physicalShutoff = { ok: false, operatorStatus: checkpoint?.status || 'failed' };
       return makeCheckResult(
         meta,
@@ -182,6 +193,9 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     }
 
     const detectRes = await ctx.service.runOnce();
+    const interrupted = result => result.results?.[0]?.status === 'attention' &&
+      result.results[0].reason === 'external-override-interrupted';
+    if (!interrupted(detectRes)) return failed('Physical shutoff was not detected.');
     const repeatRes = await ctx.service.runOnce();
     const outletAfterShutoff = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const swAfterShutoff = await outletAfterShutoff.getSwitch();
@@ -194,8 +208,14 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
     );
 
     // Clear the paused interruption fence via verified Stop sync, then re-bind cleanly for Checks 7-8.
+    if (!interrupted(repeatRes) || !verifiedBenchOff(swAfterShutoff) || !anomalyLogged || !cancelLogged) {
+      return failed('Physical OFF or interruption evidence failed verification.');
+    }
     await ctx.service.stop(ctx.tPaths, { target: 'ventilation', bindingId: ctx.state.bindingId }, 'ba02-operator');
     const disarmAfterShutoff = await ctx.service.runOnce();
+    if (disarmAfterShutoff.results?.[0]?.status !== 'stopped') return failed('Stop after interruption was not verified.');
+    ctx.state.bindingId = null;
+    ctx.state.mutated = false;
     const rebound = await ctx.service.bind(ctx.tPaths, {
       target: 'ventilation',
       plugId: ctx.state.plugId,
@@ -203,6 +223,7 @@ async function runManualOverrideLifecycleCheck(ctx, meta) {
       expectedSchedule: { intervals: ctx.state.schedules.multiCycleEdit.intervals, timezone: ctx.timezone }
     }, ctx.issuer);
     ctx.state.bindingId = rebound.bindings[0]?.id;
+    ctx.state.mutated = true;
     const rebindRes = await ctx.service.runOnce();
 
     subchecks.physicalShutoff = {
@@ -420,9 +441,9 @@ async function runOfflineStopReconnectDisarmCheck(ctx, meta) {
     const disarmedOk = reconnectRun.results?.[0]?.status === 'stopped' &&
       snapAfter.bindings.length === 0 &&
       remainingOwned.length === 0 &&
-      swAfter.output === false &&
-      swAfter.timer_duration == null &&
-      foreignPreserved;
+      jobsAfter.length === ctx.state.foreignJobsBaseline.length &&
+      verifiedBenchOff(swAfter) &&
+      foreignPreserved && safeOffConfiguration(await outlet.getConfig());
 
     if (disarmedOk) {
       await ctx.service.remove({ plugId: ctx.state.plugId }, ctx.issuer);
@@ -490,7 +511,7 @@ async function runNegativeWrongDeviceAndAuthCheck(ctx, meta) {
     try {
       await ctx.client.connect({
         address: ctx.host,
-        password: ctx.password,
+        password: 'ba02-identity-test-placeholder',
         deviceId: 'shellyplugusg4-000000000000-wrong-identity'
       });
     } catch (err) {

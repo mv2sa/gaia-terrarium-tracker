@@ -18,14 +18,19 @@ See [Smart Plug Sync](smart-plug-sync.md) and the [Babylon tracker](../projects/
 - **No CLI password flags:** Passing `--password`, `-p`, `--pass`, `--secret`, or similar flags is
   refused immediately (exit code `2`) without echoing the value so credentials never appear in
   process listings (`ps`) or shell history. Supply the local device password via
-  `SHELLY_BENCH_PASSWORD`, `--password-stdin`, or the hidden interactive TTY prompt.
+  `SHELLY_BENCH_PASSWORD`, non-TTY `--password-stdin`, or the hidden interactive TTY prompt.
+  The hidden prompt rejects input over 128 UTF-8 bytes rather than truncating it.
 - **Zero persistent credentials:** The harness runs Gaia's protected store inside a temporary
   mode `0700` scratch directory and removes it unconditionally in `finally`.
 - **Guaranteed best-effort safe disarm:** On any failure, abort (`SIGINT` / `SIGTERM`), or
   interruption after mutation, the `finally` handler attempts verified stop through Gaia's service
   and falls back to direct `createShellyClient` disarm for every session-created `gaia*` job while
-  preserving pre-existing disabled foreign jobs. If the plug stays unreachable during disarm, the
-  verdict fails and stderr instructs the operator to physically disconnect the test lamp.
+  preserving pre-existing disabled foreign jobs. Only a fresh identity match permits authenticated
+  cleanup. OFF protection remains until the ON jobs are gone. Unresolved writes, changed ownership,
+  unreadable journals, protection faults and contradictory power readings prevent verified disarm.
+  **Disconnect the test lamp immediately** if disarm fails. Inspect relay, schedules and timers
+  locally. A momentary OFF reading cannot settle a delayed command. The private report retains
+  the failure reason and inventory count when available, not the temporary credentials.
 - **Unchanged product holds:** Shipping this harness does not establish physical BA-02
   qualification. `bulbOnly: true`, Local Auth Owner-only access, the four-load product release
   hold, and the live enclosure actuation hold remain active.
@@ -65,6 +70,16 @@ Passing `--skip-manual-checkpoints` runs only the automated checks and records s
 checkpoints honestly as `skipped`, producing an overall `incomplete` verdict (never `pass`).
 
 ## Qualification checks
+
+Start with the relay OFF, no countdown and no electrical anomaly. A failed prerequisite stops
+further activation. After a failed actuation check the harness skips negative probes and starts
+cleanup. A missing session journal or unanswered write prevents certification even if the relay
+reads OFF. The silent interval must actually span the reported pair of edges in the
+device timezone. Both cold-boot clock fields must be null; the diagnostic cannot write even if
+time synchronizes during the check. Confirm restoration and wait for a synchronized readback.
+For Check 6c, press once only while the isolated bulb is visibly lit and the verified prompt
+is current. If it is dark or the window has expired, do not press. A skipped audit check is
+reported as `not-run` (JSON `null`).
 
 | # | Check ID | What it proves |
 | --- | --- | --- |

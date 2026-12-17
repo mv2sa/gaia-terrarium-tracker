@@ -279,9 +279,12 @@ function readHiddenTtyPassword(stdin, stderr, abortSignal = null) {
     }
     stderr.write('Shelly local device password (input hidden): ');
     let password = '';
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const invalid = () => Object.assign(new Error('Invalid password encoding or length.'), { code: 'BA02_PASSWORD_INVALID' });
     let settled = false;
     const wasRaw = Boolean(stdin.isRaw);
-    if (typeof stdin.setRawMode === 'function') stdin.setRawMode(true);
+    if (typeof stdin.setRawMode !== 'function') return reject(invalid());
+    stdin.setRawMode(true);
     stdin.resume();
 
     const finish = (err, value) => {
@@ -289,6 +292,8 @@ function readHiddenTtyPassword(stdin, stderr, abortSignal = null) {
       settled = true;
       stdin.off('data', onData);
       stdin.off('end', onEnd);
+      stdin.off('error', onEnd);
+      stdin.off('close', onEnd);
       abortSignal?.removeEventListener('abort', onAbort);
       if (typeof stdin.setRawMode === 'function') stdin.setRawMode(wasRaw);
       stdin.pause();
@@ -300,7 +305,9 @@ function readHiddenTtyPassword(stdin, stderr, abortSignal = null) {
     const onAbort = () => finish(Object.assign(new Error('Password entry aborted.'), { code: 'BA02_ABORTED' }));
     const onEnd = () => finish(Object.assign(new Error('Terminal closed during password entry.'), { code: 'BA02_ABORTED' }));
     const onData = chunk => {
-      const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+      let text;
+      try { text = decoder.decode(Buffer.from(chunk), { stream: true }); }
+      catch (_) { return finish(invalid()); }
       for (const ch of text) {
         if (ch === '\r' || ch === '\n') {
           finish(null, password);
@@ -313,20 +320,24 @@ function readHiddenTtyPassword(stdin, stderr, abortSignal = null) {
           return;
         }
         if (ch === '\u007f' || ch === '\b') {
-          password = password.slice(0, -1);
+          password = Array.from(password).slice(0, -1).join('');
           continue;
         }
-        if (Buffer.byteLength(password + ch) <= 128) password += ch;
+        if (Buffer.byteLength(password + ch) > 128) return finish(invalid());
+        password += ch;
       }
     };
     stdin.on('data', onData);
     stdin.once('end', onEnd);
+    stdin.once('error', onEnd);
+    stdin.once('close', onEnd);
     abortSignal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 async function resolvePassword({ passwordStdin, env, stdin, stderr, abortSignal = null }) {
   if (passwordStdin) {
+    if (stdin?.isTTY) throw Object.assign(new Error('--password-stdin requires a pipe. Use the hidden prompt instead.'), { code: 'BA02_PASSWORD_INVALID' });
     const value = await readPasswordFromStream(stdin, 256, abortSignal);
     if (!value) {
       const err = new Error('Empty password received from stdin.');
@@ -392,7 +403,7 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
   const promptOut = output || stdout;
   if (skipManualCheckpoints || !input) return null;
 
-  async function askLine(promptText) {
+  async function askLine(promptText, timeoutMs) {
     if (abortSignal?.aborted) return { status: 'aborted', value: '' };
     if (input.readableEnded || input.destroyed) {
       try { onInterrupt?.(); } catch (_) { /* ignore */ }
@@ -405,9 +416,13 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
     });
     return new Promise(resolve => {
       let settled = false;
+      let timer;
       const done = result => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        rl.off('error', onClosed);
+        promptOut.off?.('error', onClosed);
         abortSignal?.removeEventListener('abort', onAbort);
         input.off?.('end', onClosed);
         input.off?.('close', onClosed);
@@ -430,6 +445,9 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
       };
       abortSignal?.addEventListener('abort', onAbort, { once: true });
       rl.once('close', onClosed);
+      rl.once('error', onClosed);
+      promptOut.once?.('error', onClosed);
+      if (timeoutMs) timer = setTimeout(onSigint, timeoutMs);
       rl.once('SIGINT', onSigint);
       input.once?.('end', onClosed);
       input.once?.('close', onClosed);
@@ -439,8 +457,8 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
     });
   }
 
-  async function askCheckpoint(promptText) {
-    const reply = await askLine(`${promptText} [y=confirm / s=skip / f=fail]: `);
+  async function askCheckpoint(promptText, timeoutMs) {
+    const reply = await askLine(`${promptText} [y=confirm / s=skip / f=fail]: `, timeoutMs);
     if (reply.status === 'aborted') return { status: 'failed', note: 'aborted' };
     if (reply.status === 'closed') return { status: 'failed', note: 'stdin-closed' };
     const norm = reply.value.toLowerCase();
@@ -484,8 +502,10 @@ function createInteractiveOperatorHooks({ input, output, stdout, skipManualCheck
       return askCheckpoint('Local NTP restored and plug clock synchronized?');
     },
     physicalShutoffCheckpoint: async ({ overrideDurationSec }) => {
-      promptOut.write(`\n[Check 6c] Bounded Override ON is armed (${overrideDurationSec}s). Press the physical button on the Shelly plug now.\n`);
-      return askCheckpoint('Physical button pressed and isolated lamp turned OFF?');
+      promptOut.write(`\n[Check 6c] Verified ON. Only while the lamp is visibly lit, press once now (${overrideDurationSec}s window). If dark or late, do not press.\n`);
+      const response = await askCheckpoint('Physical button pressed and isolated lamp turned OFF?', overrideDurationSec * 1000);
+      if (response.status === 'failed') promptOut.write('Stop. Do not press the button.\n');
+      return response;
     },
     offlineCheckpoint: async () => {
       promptOut.write('\n[Check 8] Disconnect or block LAN access to the Shelly plug to verify stop_pending deferral.\n');
@@ -624,6 +644,8 @@ async function runCli(argv, deps = {}) {
       operator
     });
 
+    if (result.report.disarm?.status === 'failed') stderr.write(FAILED_DISARM_WARNING);
+    if (result.report.scratchCleanup?.status === 'failed') stderr.write(formatScratchCleanupWarning(result.report.scratchCleanup));
     if (parsed.json) {
       const safeJsonReport = redactor.redactValue(result.report);
       redactor.assertNoSensitiveValueLeaks(safeJsonReport, 'CLI JSON output');
@@ -632,12 +654,6 @@ async function runCli(argv, deps = {}) {
       stdout.write(redactor.redactMultilineText(formatHumanSummary(result)));
     }
 
-    if (result.report.disarm?.status === 'failed') {
-      stderr.write(FAILED_DISARM_WARNING);
-    }
-    if (result.report.scratchCleanup?.status === 'failed') {
-      stderr.write(formatScratchCleanupWarning(result.report.scratchCleanup));
-    }
 
     const exitCode = result.report.verdict === 'pass' || result.report.verdict === 'dry-run' ? 0 : 1;
     return { exitCode, report: result.report, files: result.files };
@@ -663,8 +679,10 @@ if (require.main === module) {
   const handleSignal = () => {
     controller.abort();
   };
-  process.once('SIGINT', handleSignal);
-  process.once('SIGTERM', handleSignal);
+  process.on('SIGINT', handleSignal);
+  process.on('SIGTERM', handleSignal);
+  process.on('SIGHUP', handleSignal);
+  for (const stream of [process.stdin, process.stdout, process.stderr]) stream.on('error', handleSignal);
   runCli(process.argv.slice(2), { abortSignal: controller.signal })
     .then(({ exitCode }) => {
       process.exitCode = exitCode;

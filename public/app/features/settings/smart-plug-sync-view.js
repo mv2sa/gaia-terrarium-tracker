@@ -18,6 +18,7 @@ const STATES = {
   pending: ['Pending', `Waiting for schedule verification. ${LAST_SCHEDULE}`],
   synced: ['Synced', 'Schedule verified on the plug. This is not a power reading.'],
   attention: ['Needs attention', `Gaia couldn’t verify the schedule. ${LAST_SCHEDULE}`],
+  uncertain: ['Needs attention', 'Unplug the test bulb now. A plug command may still take effect. Gaia has paused writes. Inspect the relay, timers and schedules locally before recovery.'],
   override_interrupted: ['Needs attention', `The relay changed during a temporary override. Gaia has paused its relay writes. ${LAST_SCHEDULE} Stop sync and verify disarm before linking again.`],
   legacy_binding: ['Needs attention', 'This link uses an older schedule format. Stop sync and link the saved schedule again.'],
   host_policy: ['Needs attention', 'This schedule was linked under an earlier server host list. Isolate the test bulb, click Stop sync first, then restore that host list on the server to verify disarm.'],
@@ -246,7 +247,7 @@ export function hardwareCardInfo(model, cardId) {
   const check = scheduleIntervalsForHardwareCard(saved);
   const armable = check.ok && triggers.length > 0 && draftErrors.length === 0;
   const precedence = saved.trigger_precedence || 'window_gated';
-  const hours = armable ? `${check.intervals.length} daily cycle${check.intervals.length === 1 ? '' : 's'} · ${triggers.length} trigger${triggers.length === 1 ? '' : 's'}` : '';
+  const hours = armable ? `${check.intervals.map(i => `${i.start}–${i.end}`).join(', ')} · ${triggers.length} trigger${triggers.length === 1 ? '' : 's'}` : '';
   return {
     label, hardwareType: saved.type, clean, reason: armable ? null : (check.reason || 'invalid'), armable, kind: 'timer_and_trigger', hours,
     message: armable ? '' : 'Save disjoint daily timers and valid sensor trigger rules before linking a plug.',
@@ -257,6 +258,7 @@ export function hardwareCardInfo(model, cardId) {
 }
 
 function statusKey(model, binding) {
+  if (binding.uncertain) return 'uncertain';
   if (model.request?.kind === 'stop' && model.request.meta?.bindingId === binding.id) return 'stopping';
   if (binding.status === 'stop_pending') return binding.status;
   if (model.stale) return 'stale';
@@ -281,7 +283,7 @@ function renderBinding(element, model, binding, name, suffix = '') {
     detail = inhibit
       ? `${inhibit} · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`
       : binding.triggerState.activeRuleId
-        ? `Trigger active (hardware countdown armed) · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`
+        ? `Trigger active at last readback · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`
         : `Sensor triggers armed · ${runs} run${runs === 1 ? '' : 's'} in last 24h.`;
   }
   if (binding.override && (key === 'synced' || key === 'pending')) {
@@ -294,7 +296,7 @@ function renderBinding(element, model, binding, name, suffix = '') {
   }
   element.dataset.state = binding.override && key === 'synced'
     ? 'override'
-    : ['host_policy', 'legacy_binding', 'feature_disabled', 'override_interrupted'].includes(key) ? 'attention' : key;
+    : ['uncertain', 'host_policy', 'legacy_binding', 'feature_disabled', 'override_interrupted'].includes(key) ? 'attention' : key;
   setText(element.querySelector('[data-plug-status-label]'), binding.override && key === 'synced' ? `Override ${binding.override.output ? 'On' : 'Off'}` : label);
   setText(element.querySelector('[data-plug-status-detail]'), `${name}${suffix} · ${detail}`);
 }

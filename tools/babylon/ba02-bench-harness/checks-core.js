@@ -1,8 +1,9 @@
 'use strict';
 
-const { reconcileShelly, sameJob } = require('../../../lib/smart-plug-sync/shelly-reconcile');
-const { extractSwitchTelemetry } = require('../../../lib/smart-plug-sync/telemetry');
-const { isValidIanaTimezone } = require('../../../lib/trend-window');
+const { reconcileShelly, sameJob, matchingSchedule } = require('../../../lib/smart-plug-sync/shelly-reconcile');
+const { extractSwitchTelemetry, electricalFault, verifiedOff: verifiedBenchOff } = require('../../../lib/smart-plug-sync/telemetry');
+const { verifyDeviceClockAligned } = require('../../../lib/smart-plug-sync/override');
+const { isValidIanaTimezone, civilDate, civilDateAdd, zonedWallTimeToInstant } = require('../../../lib/trend-window');
 const {
   makeVentilationBaseline,
   buildSafeBenchSchedules,
@@ -172,6 +173,8 @@ async function runPreflightCheck(ctx, meta) {
   const initialTelemetry = extractSwitchTelemetry(outlet.initialSwitch, hostNow);
   if (!initialTelemetry) failures.push('invalid-switch-status');
   else if (initialTelemetry.errors.length > 0) failures.push(`electrical-faults=${initialTelemetry.errors.join(',')}`);
+  const sw = outlet.initialSwitch;
+  if (!verifiedBenchOff(sw)) failures.push('unsafe-initial-switch');
 
   if (failures.length > 0) {
     return makeCheckResult(
@@ -256,7 +259,8 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
     const prevOnIds = ownedSingle.filter(j => j.calls[0]?.params?.on === true).map(j => j.id);
     const singleOk = firstResult?.status === 'synced' &&
       firstResult?.output === true &&
-      swAfterSingle.output === true &&
+      swAfterSingle.output === true && !electricalFault(swAfterSingle) &&
+      swAfterSingle.timer_started_at == null && swAfterSingle.timer_duration == null &&
       ownedSingle.length === 2 &&
       ownedSingle.every(j => j.enable === true) &&
       foreignJobsPreserved(jobsAfterSingle, ctx.state.foreignJobsBaseline);
@@ -305,7 +309,7 @@ async function runScheduleSyncAndCutoverCheck(ctx, meta) {
 
     const multiOk = secondResult?.status === 'synced' &&
       secondResult?.output === false &&
-      swAfterMulti.output === false &&
+      verifiedBenchOff(swAfterMulti) &&
       ownedMulti.length === multiCycleEdit.intervals.length * 2 &&
       ownedMulti.every(j => j.enable === true) &&
       !oldJobIdsStillPresent &&
@@ -346,6 +350,18 @@ function validObservedClock(value) {
   return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
 }
 
+function observedCycle(interval, zone, from, until) {
+  if (!interval) return false;
+  const date = civilDate(from, zone);
+  const day = zonedWallTimeToInstant(date, interval.start, zone) > from ? date : civilDateAdd(date, 1);
+  const endDay = interval.end > interval.start ? day : civilDateAdd(day, 1);
+  const on = zonedWallTimeToInstant(day, interval.start, zone);
+  const off = zonedWallTimeToInstant(endDay, interval.end, zone);
+  return from < on && on < off && off <= until &&
+    on === zonedWallTimeToInstant(day, interval.start, zone, { disambiguation: 'later' }) &&
+    off === zonedWallTimeToInstant(endDay, interval.end, zone, { disambiguation: 'later' });
+}
+
 async function runOfflineAutonomyCheck(ctx, meta) {
   const startedMs = ctx.nowMs();
   const intervals = ctx.state.schedules.multiCycleEdit.intervals;
@@ -353,15 +369,17 @@ async function runOfflineAutonomyCheck(ctx, meta) {
   try {
     const outletBefore = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsBefore = (await outletBefore.listJobs()).jobs;
-    const expectedOwned = sessionOwnedJobs(ctx, jobsBefore).map(j => ({
-      id: j.id,
-      enable: j.enable,
-      timespec: j.timespec,
-      on: j.calls[0]?.params?.on,
-      tag: j.calls[0]?.params?.tag
-    }));
+    const binding = ctx.store.read().bindings.find(b => b.id === ctx.state.bindingId);
+    const expectedOwned = binding?.journal?.jobs || [];
+    const intact = jobs => jobs.length === expectedOwned.length + ctx.state.foreignJobsBaseline.length &&
+      foreignJobsPreserved(jobs, ctx.state.foreignJobsBaseline) &&
+      expectedOwned.every(exp => sameJob(jobs.find(j => j.id === exp.id), exp));
+    if (!binding?.journal || !matchingSchedule(binding.journal, { ...binding.desired, intervals }) || !intact(jobsBefore)) {
+      return makeCheckResult(meta, 'fail', 'Cannot verify installed schedule before observation.', startedMs, ctx.nowMs);
+    }
 
     const silentMark = ctx.transport.markTrace();
+    const silentStart = ctx.nowMs();
     const checkpoint = await ctx.operator.autonomyCheckpoint({
       intervals,
       expectedOnTime: firstInterval?.start || null,
@@ -369,6 +387,7 @@ async function runOfflineAutonomyCheck(ctx, meta) {
       timezone: ctx.timezone,
       autonomyWindowSec: ctx.options.autonomyWindowSec
     });
+    const silentEnd = ctx.nowMs();
     const rpcsDuringWindow = ctx.transport.getTraceSince(silentMark).length;
 
     if (checkpoint?.status === 'skipped') {
@@ -416,9 +435,10 @@ async function runOfflineAutonomyCheck(ctx, meta) {
     );
     const outletAfter = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const jobsAfter = (await outletAfter.listJobs()).jobs;
-    const allOwnedIntact = expectedOwned.every(exp => sameJob(jobsAfter.find(j => j.id === exp.id), exp));
+    const allOwnedIntact = intact(jobsAfter);
     const foreignIntact = foreignJobsPreserved(jobsAfter, ctx.state.foreignJobsBaseline);
-    const ok = rpcsDuringWindow === 0 && Boolean(matchedInterval) && allOwnedIntact && foreignIntact;
+    const crossed = observedCycle(matchedInterval, ctx.timezone, silentStart, silentEnd);
+    const ok = rpcsDuringWindow === 0 && crossed && allOwnedIntact && foreignIntact;
 
     return makeCheckResult(
       meta,
@@ -427,7 +447,7 @@ async function runOfflineAutonomyCheck(ctx, meta) {
         ? `Confirmed autonomous schedule execution with Gaia silent (${rpcsDuringWindow} RPCs; expected ${matchedInterval.start}->${matchedInterval.end}, observed ON ${observedOnTime} / OFF ${observedOffTime}) and intact readback (${expectedOwned.length} owned jobs).`
         : !matchedInterval
           ? `Observed autonomous switching (ON ${observedOnTime} / OFF ${observedOffTime}) did not match any installed schedule interval (${intervals.map(i => `${i.start}->${i.end}`).join(', ')}).`
-          : `Offline autonomy verification failed (rpcsDuringWindow=${rpcsDuringWindow}, allOwnedIntact=${allOwnedIntact}, foreignIntact=${foreignIntact}).`,
+          : `Offline autonomy verification failed (observed full cycle=${crossed}, rpcsDuringWindow=${rpcsDuringWindow}, allOwnedIntact=${allOwnedIntact}, foreignIntact=${foreignIntact}).`,
       startedMs,
       ctx.nowMs,
       {
@@ -454,11 +474,16 @@ async function runOfflineAutonomyCheck(ctx, meta) {
   }
 }
 
-async function verifyReconcileFailClosedOnNullClock(outlet, desired, journal, nowMs) {
+async function verifyReconcileFailClosedOnNullClock(outlet, desired, journal, nowMs, live = false) {
   const writeAttempts = [];
+  let nullClock = false;
   const wrappedOutlet = {
     ...outlet,
-    getClock: async () => ({ time: null, unixtime: null }),
+    getClock: async () => {
+      const clock = live ? await outlet.getClock() : { time: null, unixtime: null };
+      nullClock = clock.time === null && clock.unixtime === null;
+      return clock;
+    },
     createJob: async () => { writeAttempts.push('createJob'); throw new Error('unexpected-write'); },
     updateJob: async () => { writeAttempts.push('updateJob'); throw new Error('unexpected-write'); },
     deleteJob: async () => { writeAttempts.push('deleteJob'); throw new Error('unexpected-write'); },
@@ -472,7 +497,7 @@ async function verifyReconcileFailClosedOnNullClock(outlet, desired, journal, no
     nowMs
   });
   return {
-    ok: result?.status === 'pending' && result?.reason === 'clock-or-edge' && writeAttempts.length === 0,
+    ok: nullClock && result?.status === 'pending' && result?.reason === 'clock-or-edge' && writeAttempts.length === 0,
     result,
     writeAttempts
   };
@@ -496,7 +521,7 @@ async function runColdBootFailClosedCheck(ctx, meta) {
       const simulated = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs);
       return makeCheckResult(
         meta,
-        'skipped',
+        simulated.ok ? 'skipped' : 'fail',
         `Physical cold-boot checkpoint skipped; reconcileShelly null-clock fail-closed guard ${simulated.ok ? 'verified' : 'failed'}.`,
         startedMs,
         ctx.nowMs,
@@ -521,28 +546,22 @@ async function runColdBootFailClosedCheck(ctx, meta) {
     const outlet = await ctx.client.connect({ address: ctx.host, password: ctx.password, deviceId: ctx.state.deviceId });
     const swAfterBoot = await outlet.getSwitch();
     const clockAfterBoot = await outlet.getClock();
-    const relayOffAfterBoot = swAfterBoot.output === false;
-    const liveClockUnsynced = clockAfterBoot.time === null || clockAfterBoot.unixtime === null;
+    const relayOffAfterBoot = verifiedBenchOff(swAfterBoot);
+    const liveClockUnsynced = clockAfterBoot.time === null && clockAfterBoot.unixtime === null;
 
     let liveFailClosed = null;
     if (liveClockUnsynced) {
       const mark = ctx.transport.markTrace();
-      const liveRes = await reconcileShelly({
-        outlet,
-        desired,
-        journal,
-        persist: async () => {},
-        nowMs: ctx.nowMs
-      });
+      const live = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs, true);
       const writes = ctx.transport.getTraceSince(mark).filter(entry => WRITE_METHODS.has(entry.method));
+      const restore = await ctx.operator.restoreClockCheckpoint?.();
+      const restored = restore?.status === 'confirmed' && verifyDeviceClockAligned(await outlet.getClock(), ctx.timezone, ctx.nowMs());
       liveFailClosed = {
-        ok: liveRes?.status === 'pending' && liveRes?.reason === 'clock-or-edge' && writes.length === 0,
-        result: liveRes,
+        ok: live.ok && writes.length === 0 && restored,
+        result: live.result,
+        restored,
         writeRpcCount: writes.length
       };
-      if (typeof ctx.operator.restoreClockCheckpoint === 'function') {
-        await ctx.operator.restoreClockCheckpoint();
-      }
     }
 
     const simulated = await verifyReconcileFailClosedOnNullClock(outlet, desired, journal, ctx.nowMs);
@@ -608,6 +627,9 @@ async function runOvernightAndDstCheck(ctx, meta) {
       foreignJobsPreserved(jobs, ctx.state.foreignJobsBaseline);
 
     const dstEval = evaluateDstAndOvernightContract({ timezone: ctx.timezone, nowMs: ctx.nowMs() });
+    if (!overnightSynced || !dstEval.ok || electricalFault(sw)) {
+      return makeCheckResult(meta, 'fail', 'Overnight or DST safety verification failed.', startedMs, ctx.nowMs, { dstEval, overnightSynced });
+    }
 
     // Restore OFF-window multi-cycle baseline cleanly for Check 6 manual override lifecycle.
     const restoreBaseline = makeVentilationBaseline(multiCycleEdit.intervals);
@@ -653,6 +675,7 @@ module.exports = {
   WRITE_METHODS,
   fingerprintJob,
   foreignJobsPreserved,
+  verifiedBenchOff,
   sessionOwnedTags,
   sessionOwnedJobs,
   makeCheckResult,

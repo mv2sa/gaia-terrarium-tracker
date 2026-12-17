@@ -425,6 +425,7 @@ describe('Smart Plug Sync telemetry, manual override, and operational audit UI',
     // Attention binding blocks override and offers View recent faults deep link
     await vi.waitFor(() => expect(document.querySelector('#smart-plug-fan-section [data-plug-open-audit]')).not.toBeNull());
     expect(document.querySelector('#smart-plug-fan-section [data-plug-status-detail]').textContent).not.toContain('active on plug');
+    expect(document.querySelector('#smart-plug-fan-section [data-plug-status-detail]').textContent).toContain('Unplug the test bulb now');
     document.querySelector('#smart-plug-fan-section [data-plug-open-audit]').click();
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-details').open).toBe(true));
     await vi.waitFor(() => expect(document.getElementById('smart-plug-audit-list').children).toHaveLength(1));

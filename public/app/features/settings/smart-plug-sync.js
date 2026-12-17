@@ -100,6 +100,7 @@ function verifiedSnapshot(source) {
       ...(binding.triggerState && typeof binding.triggerState === 'object' ? { triggerState: binding.triggerState } : {}),
       ...(ov ? { override: ov } : {}),
       hostPolicyBlocked: status === 'attention' && binding.reason === 'host-policy',
+      uncertain: status === 'attention' && binding.reason === 'unknown-mutation',
       legacyBinding: status === 'attention' && binding.reason === 'legacy-binding',
       featureDisabled: status === 'attention' && binding.reason === 'feature-disabled',
       overrideInterrupted: status === 'attention' && binding.reason === 'external-override-interrupted'
@@ -543,7 +544,12 @@ async function arm(model, target, plugId) {
   const plugLabel = plugDisplayLabel(candidate.plug, model.snapshot?.plugs);
   const message = candidate.kind === 'steady'
     ? `${plugLabel} will link to ${candidate.label} in Always On mode (0 schedule jobs). Gaia requests Off on the first sync unless you switch Power On. Stopping a link before its first sync can release it without verifying the relay.`
-    : candidate.kind === 'trigger' || candidate.kind === 'timer_and_trigger'
+    : candidate.kind === 'timer_and_trigger'
+      ? `${plugLabel} will link to ${candidate.label} (${candidate.hours}, ${candidate.expectedTrigger.timezone}). ${
+        candidate.expectedTrigger.precedence === 'timer_plus_override'
+          ? 'The plug turns on during these hours even offline. Sensors can also turn it on outside them with a countdown.'
+          : 'Sensors can turn the plug on only during these hours. No autonomous schedule runs on the plug.'}`
+    : candidate.kind === 'trigger'
       ? `${plugLabel} will link to ${candidate.label} (${candidate.hours}, ${candidate.expectedTrigger.timezone}) with bounded sensor-trigger actuation and hardware countdown auto-off.`
       : `${plugLabel} will follow ${candidate.label} (${candidate.hours}, ${candidate.expectedSchedule.timezone}). The bulb turns on inside the saved hours and off outside them. The last verified schedule can run while Gaia is offline.`;
   const approved = await confirm({
