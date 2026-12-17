@@ -87,11 +87,11 @@ function createSensorsRouter(deps) {
     const terrarium = req.tPaths.terrarium;
     const formatV2 = req.query.format === 'v2';
     const parsedDate = parseDate(date);
-    if (!parsedDate) {
+    const nextDate = parsedDate ? parseDate(civilDateAdd(parsedDate, 1)) : undefined;
+    if (!parsedDate || !nextDate) {
       return res.status(400).json({ error: 'Valid date query param required.' });
     }
 
-    const nextDate = civilDateAdd(parsedDate, 1);
     if (sensorHistorySource === 'server') {
       const start = localDayStart(parsedDate);
       const end = localDayStart(nextDate);

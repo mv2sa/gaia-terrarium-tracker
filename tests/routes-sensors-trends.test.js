@@ -236,6 +236,7 @@ describe('sensors router', () => {
       'date=2026-13-01',
       'date=2026-00-10',
       'date=2026-01-00',
+      'date=9999-12-31',
       'date=2026-06-22&date=2026-06-23'
     ];
     for (const query of invalidQueries) {

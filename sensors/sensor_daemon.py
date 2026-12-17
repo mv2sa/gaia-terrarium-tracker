@@ -747,28 +747,38 @@ def main():
 
             # Midday Heater Cycle (12:30 PM - 12:45 PM)
             if now.hour == 12 and 30 <= now.minute < 45:
+                # Record dry-down markers before energizing heaters so blocking SQLite/file I/O
+                # stays outside the energized heater shutdown window.
+                if active_terrariums:
+                    record_heater_markers(
+                        now_iso,
+                        active_terrariums,
+                        last_read_timestamps=last_read_timestamps,
+                        last_readings=last_readings,
+                    )
+                if not running:
+                    break
                 logging.info("Midday dry-down: Activating SHT31 heaters.")
+                activated_probes = []
                 try:
                     for ch, probe in probes_by_channel.items():
+                        if not running:
+                            break
+                        activated_probes.append((ch, probe))
                         try:
                             probe.heater = True
                         except Exception as e:
                             logging.error(f"Failed to turn on heater for channel {ch}: {e}")
-                    if active_terrariums:
-                        record_heater_markers(
-                            now_iso,
-                            active_terrariums,
-                            last_read_timestamps=last_read_timestamps,
-                            last_readings=last_readings,
-                        )
-                    interruptible_sleep(720)  # Keep heaters active for 12 minutes
+                    if running:
+                        interruptible_sleep(720)  # Keep heaters active for 12 minutes
                 finally:
-                    logging.info("Deactivating SHT31 heaters.")
-                    for ch, probe in probes_by_channel.items():
-                        try:
-                            probe.heater = False
-                        except Exception as e:
-                            logging.error(f"Failed to turn off heater for channel {ch}: {e}")
+                    if activated_probes:
+                        logging.info("Deactivating SHT31 heaters.")
+                        for ch, probe in activated_probes:
+                            try:
+                                probe.heater = False
+                            except Exception as e:
+                                logging.error(f"Failed to turn off heater for channel {ch}: {e}")
                 if not running:
                     break
                 interruptible_sleep(180)  # Settle before taking readings

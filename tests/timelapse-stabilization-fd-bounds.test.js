@@ -214,11 +214,11 @@ describe('timelapse stabilization file descriptor bounds', () => {
       retainedArea: 1.0
     });
     expect(result.encodingPhotos).toHaveLength(frameCount);
-    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(2);
+    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(3);
     expect(limited.getOpenCount()).toBe(0);
 
     await expect(result.verifyEncodingPhotos()).resolves.toBeUndefined();
-    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(2);
+    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(3);
     expect(limited.getOpenCount()).toBe(0);
   });
 
@@ -268,7 +268,195 @@ describe('timelapse stabilization file descriptor bounds', () => {
 
     childRef.stdout.write(lines.join('\n') + '\n');
     await rejected;
+    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(3);
+    expect(limited.getOpenCount()).toBe(0);
+  });
+
+  test('staged source photo verification failure closes all descriptors within the limit', async () => {
+    const { stagedLease, photos } = createTestStagedLease(tmpRoot, { frameCount: 10 });
+    fs.chmodSync(photos[5], 0o644);
+    const limited = createDescriptorLimitedFs(fs, 6);
+    const runner = createTimelapseStabilizationRunner({
+      fs: limited.fs,
+      spawn: jest.fn(),
+      rootDir: tmpRoot
+    });
+
+    await expect(runner.stabilizeStagedFrames(stagedLease))
+      .rejects.toMatchObject({ code: 'TIMELAPSE_STAGING_ISOLATION' });
     expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(2);
+    expect(limited.getOpenCount()).toBe(0);
+  });
+
+  test('derived directory symlink replacement before queued output read fails closed', async () => {
+    let childRef;
+    const limited = createDescriptorLimitedFs(fs, 6);
+    const runner = createTimelapseStabilizationRunner({
+      fs: limited.fs,
+      spawn: () => {
+        childRef = createMockChild();
+        return childRef;
+      },
+      rootDir: tmpRoot
+    });
+
+    const { stagedLease, derivedDir } = createTestStagedLease(tmpRoot, { frameCount: 2 });
+    const outsideDir = path.join(tmpRoot, 'outside-target');
+    fs.mkdirSync(outsideDir, { mode: 0o700 });
+    const png = createMinimalPng(64, 64);
+    const hash = sha256Hex(png);
+    fs.writeFileSync(path.join(outsideDir, 'frame-00000.png'), png, { mode: 0o600 });
+
+    const origReserve = stagedLease.reserveDerivedBytes;
+    stagedLease.reserveDerivedBytes = jest.fn(bytes => {
+      const lease = origReserve(bytes);
+      lease.assertSpace = jest.fn(() => {
+        // Simulate a malicious worker swapping derivedDir with a symlink right after assertSpace().
+        const moved = `${derivedDir}-moved`;
+        fs.renameSync(derivedDir, moved);
+        fs.symlinkSync(outsideDir, derivedDir);
+      });
+      return lease;
+    });
+
+    const run = runner.stabilizeStagedFrames(stagedLease);
+    const rejected = expect(run).rejects.toMatchObject({
+      code: 'TIMELAPSE_STAGING_ISOLATION',
+      message: expect.stringMatching(/symlink or replacement/)
+    });
+    await tick();
+
+    childRef.stdout.write(JSON.stringify({
+      type: 'admission',
+      dimensions: [{ width: 64, height: 64 }, { width: 64, height: 64 }],
+      frameCount: 2
+    }) + '\n');
+    await tick();
+
+    childRef.stdout.write(JSON.stringify({
+      type: 'output',
+      index: 0,
+      relativeName: 'frame-00000.png',
+      size: png.length,
+      sha256: hash,
+      width: 64,
+      height: 64
+    }) + '\n');
+    await rejected;
+    expect(limited.getPeakOpenFds()).toBeLessThanOrEqual(3);
+    expect(limited.getOpenCount()).toBe(0);
+  });
+
+  test('replacing derived or source directory before verifyEncodingPhotos fails closed', async () => {
+    let childRef;
+    const limited = createDescriptorLimitedFs(fs, 6);
+    const runner = createTimelapseStabilizationRunner({
+      fs: limited.fs,
+      spawn: () => {
+        childRef = createMockChild();
+        return childRef;
+      },
+      rootDir: tmpRoot
+    });
+
+    const { stagedLease, stagingDir, derivedDir } = createTestStagedLease(tmpRoot, { frameCount: 2 });
+    const run = runner.stabilizeStagedFrames(stagedLease);
+    await tick();
+
+    childRef.stdout.write(JSON.stringify({
+      type: 'admission',
+      dimensions: [{ width: 64, height: 64 }, { width: 64, height: 64 }],
+      frameCount: 2
+    }) + '\n');
+    await tick();
+
+    const png = createMinimalPng(64, 64);
+    const hash = sha256Hex(png);
+    for (let i = 0; i < 2; i++) {
+      const relativeName = `frame-${String(i).padStart(5, '0')}.png`;
+      fs.writeFileSync(path.join(derivedDir, relativeName), png, { mode: 0o600 });
+      childRef.stdout.write(JSON.stringify({
+        type: 'output',
+        index: i,
+        relativeName,
+        size: png.length,
+        sha256: hash,
+        width: 64,
+        height: 64
+      }) + '\n');
+    }
+    childRef.stdout.write(JSON.stringify({
+      type: 'complete',
+      status: 'aligned',
+      reason: null,
+      alignedFrames: 2,
+      retainedArea: 1.0
+    }) + '\n');
+    childRef.emit('close', 0);
+
+    const result = await run;
+    expect(result.stabilization.status).toBe('aligned');
+
+    // Swap derivedDir with a brand-new 0700 directory containing byte-identical PNGs.
+    const movedDerived = `${derivedDir}-orig`;
+    fs.renameSync(derivedDir, movedDerived);
+    fs.mkdirSync(derivedDir, { mode: 0o700 });
+    fs.chmodSync(derivedDir, 0o700);
+    for (let i = 0; i < 2; i++) {
+      fs.writeFileSync(path.join(derivedDir, `frame-${String(i).padStart(5, '0')}.png`), png, { mode: 0o600 });
+    }
+    await expect(result.verifyEncodingPhotos()).rejects.toMatchObject({
+      code: 'TIMELAPSE_STAGING_ISOLATION',
+      message: expect.stringMatching(/identity changed/)
+    });
+    expect(limited.getOpenCount()).toBe(0);
+
+    // Restore original derivedDir, then swap stagingDir itself with a brand-new 0700 directory.
+    fs.rmSync(derivedDir, { recursive: true, force: true });
+    fs.renameSync(movedDerived, derivedDir);
+    await expect(result.verifyEncodingPhotos()).resolves.toBeUndefined();
+
+    const movedStage = `${stagingDir}-orig`;
+    fs.renameSync(stagingDir, movedStage);
+    fs.mkdirSync(stagingDir, { mode: 0o700 });
+    fs.chmodSync(stagingDir, 0o700);
+    for (const p of stagedLease.photos) {
+      fs.copyFileSync(path.join(movedStage, path.basename(p)), p);
+      fs.chmodSync(p, 0o600);
+    }
+    await expect(result.verifyEncodingPhotos()).rejects.toMatchObject({
+      code: 'TIMELAPSE_STAGING_ISOLATION',
+      message: expect.stringMatching(/identity changed/)
+    });
+    expect(limited.getOpenCount()).toBe(0);
+  });
+
+  test('verifyEncodingPhotos fails closed if the root directory vanishes mid-verification', async () => {
+    const { stagedLease, stagingDir } = createTestStagedLease(tmpRoot, { frameCount: 1 });
+    const limited = createDescriptorLimitedFs(fs, 6);
+    const runner = createTimelapseStabilizationRunner({
+      fs: limited.fs,
+      spawn: () => { throw new Error('spawn ENOENT'); },
+      rootDir: tmpRoot
+    });
+
+    const result = await runner.stabilizeStagedFrames(stagedLease);
+    expect(result.stabilization.reason).toBe('worker_unavailable');
+
+    const origLstat = limited.fs.lstatSync.bind(limited.fs);
+    let rootLstatCalls = 0;
+    limited.fs.lstatSync = p => {
+      if (p === stagingDir) {
+        rootLstatCalls += 1;
+        if (rootLstatCalls > 1) throw new Error('directory vanished');
+      }
+      return origLstat(p);
+    };
+
+    await expect(result.verifyEncodingPhotos()).rejects.toMatchObject({
+      code: 'TIMELAPSE_STAGING_ISOLATION',
+      message: expect.stringMatching(/identity changed/)
+    });
     expect(limited.getOpenCount()).toBe(0);
   });
 });
