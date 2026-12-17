@@ -19,7 +19,7 @@ const { contextEpoch } = require('../lib/occupancy-authority');
 const LABEL = 'org.gaia.delivery-engine-rehearsal';
 const REPOSITORY = 'ghcr.io/mv2sa/gaia-terrarium-tracker';
 const DATA = ['notes', 'resident-profile-authority', 'demo-notes', 'timelapse', 'generated-timelapse',
-  'sensor-authority', 'backup-export-staging', 'backup-restore-staging', 'evergreen-installation-state'];
+  'sensor-authority', 'backup-export-staging', 'backup-restore-staging', 'backup-retention-audit', 'evergreen-installation-state'];
 const own = (value, message) => { if (!value) throw new Error(message); };
 const execute = promisify(execFile);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

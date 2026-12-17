@@ -64,15 +64,19 @@ Under those fences, apply:
    (`BACKUP_RETENTION_PREVIEW_STALE`). Any fail-closed scope fails closed with HTTP 409
    (`BACKUP_RETENTION_SCOPE_FAIL_CLOSED`).
 4. Before unlinking any candidate in any scope, performs full-content SHA-256 and exact-byte-length
-   readback PLUS restore-equivalent validation (`lib/backup-retention-archive-verify.js`) of every
-   surviving protected application archive across all selected archive destinations under a separate
-   configurable scrub budget (`BACKUP_RETENTION_SCRUB_TIMEOUT_MS` / `--scrub-timeout-seconds`,
-   default 10 minutes): ZIP entry safety, `backup-manifest.json` strict schema and entry closure,
-   terrarium IDs, allowed paths, per-file SHA-256 checksums, `enclosure_baseline.json` bioactive
-   validation, and full `sensor_authority` DLA manifest/companion/chunk/lineage verification when
-   present. Encrypted surviving archives that cannot be inspected without decryption keys fail closed
-   with HTTP 409 (`BACKUP_RETENTION_SCOPE_FAIL_CLOSED`). Any corrupt survivor fails closed with HTTP
-   409 (`BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT`) and zero deletions.
+   readback PLUS restore-equivalent validation (`lib/backup-retention-archive-verify.js` and
+   `lib/backup-retention-verify-worker.js`) of every surviving protected application archive across
+   all selected archive destinations under a separate configurable scrub budget
+   (`BACKUP_RETENTION_SCRUB_TIMEOUT_MS` / `--scrub-timeout-seconds`, default 10 minutes): ZIP entry
+   safety, `backup-manifest.json` strict schema and entry closure, terrarium IDs, allowed paths,
+   per-file SHA-256 checksums, live `enclosure_baseline.json` bioactive and occupancy schema
+   classification (`classifyBaseline`), and off-thread memory-bounded, `SIGKILL`-cancellable
+   child-process verification of resident-care ledgers and full `sensor_authority` DLA SQLite
+   reconstruction, integrity, foreign-key, and closure checks directly over the pinned archive file
+   descriptor at live restore's 50 MiB per-entry limit. Encrypted surviving archives that cannot be
+   inspected without decryption keys fail closed with HTTP 409
+   (`BACKUP_RETENTION_SCOPE_FAIL_CLOSED`). Any corrupt survivor fails closed with HTTP 409
+   (`BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT`) and zero deletions.
 5. Opens the single locked camera prune session (`lib/backup-retention-camera-session.js`) to scrub
    all surviving camera points once (shared inode cache) while retaining C13/C14 locks, recording
    exact `surviving_verified` counts even when only archives have candidates.
@@ -113,13 +117,17 @@ zipapps) provide explicit, bounded, dry-run-default pruning for raw camera backu
 
 `lib/backup-retention-audit.js` serializes atomic, bounded, mode-`0600` `retention-audit.json`
 updates under a non-blocking asynchronous `/usr/bin/flock` lock on the private `0700` audit
-directory (default sibling `backup-retention-audit` or `BACKUP_RETENTION_AUDIT_DIR`, excluded from
-backup destinations). Before the first deletion it records an `in_progress` intent including exact
-`planned_candidates`, updates per-point progress after each archive or camera mutation, preserves
-active `in_progress` records during trimming (readable via `listInterrupted()` for interrupted-apply
-reconciliation), omits user-configured `destination_label` to avoid host-path leakage, and preserves
-exact per-file mutation evidence (`sync_uncertain`, `receipt_unlinked`, `archive_unlinked`,
-`retired`, `files_unlinked`, `mutation_uncertain`).
+directory (provisioned persistently at `/data/backup-retention-audit` in `Dockerfile`,
+`docker-compose.yml` with `create_host_path: false`, and `docker-compose.internal.yml`, validated
+for `10001:10001` ownership, mode `0700`, and no ACLs in Compose/deployment preflight, or overridden
+via `BACKUP_RETENTION_AUDIT_DIR`, excluded from backup destinations). Before the first deletion,
+`recordIntent` atomically verifies worst-case completed/partial byte capacity across all active
+`in_progress` records and records an `in_progress` intent including exact `planned_candidates`,
+updates per-point progress after each archive or camera mutation, preserves active `in_progress`
+records during trimming (readable via `listInterrupted()` for interrupted-apply reconciliation),
+omits user-configured `destination_label` to avoid host-path leakage, and preserves exact per-file
+mutation evidence (`sync_uncertain`, `receipt_unlinked`, `archive_unlinked`, `retired`,
+`files_unlinked`, `mutation_uncertain`).
 
 On mid-apply error, timeout, cancellation, or `ENOSPC` (`BACKUP_RETENTION_DISK_FULL`, HTTP 507),
 deletion stops immediately, remaining points stay intact, exact incremental partial progress is
@@ -130,13 +138,18 @@ sanitized `partial_apply` summary.
 
 - **HTTP:** `POST /api/backup/retention/apply` (`routes/backup-retention.js`,
   `lib/services/backup-retention.js`).
-- **Operator CLI:** `tools/blue-whale/retention-apply.js` (dry-run by default with structured
-  redaction of unexpected diagnostic filenames and an output leak canary while keeping
-  `preview_digest` bound to the original inventory; pre-scans argv to reject forbidden short/long
-  secret flags before consuming values; `--apply` requires existing private contention directories
-  unless explicitly opted out with `--no-export-staging` / `--no-schedule-state`; supports
-  `--scrub-timeout-seconds` and propagates `SIGINT`/`SIGTERM` cancellation).
-  `tools/blue-whale/retention-preview.js` remains strictly read-only.
+- **Operator CLI:** `tools/blue-whale/retention-apply.js` (dry-run by default; requires a private
+  `0600` C09 destination registry via `--archive-destinations-file` with verified `expectedRoot`
+  and mount witnesses for mounted archive destinations, optional `--destination-id`, and enforces
+  camera `--mount-witness-file` in both dry-run and apply; honors `--resolved-cutoff` in both
+  dry-run and apply; redacts unexpected diagnostic filenames and runs the output leak canary on
+  dry-run stdout, post-apply stdout, and stderr `partial_apply` payloads, falling back to an
+  apply-specific error code plus validated `audit_reference` on post-apply or partial-apply leaks;
+  pre-scans argv to reject forbidden short/long secret flags before consuming values; `--apply`
+  requires existing private contention directories unless explicitly opted out with
+  `--no-export-staging` / `--no-schedule-state`; supports `--scrub-timeout-seconds` and propagates
+  `SIGINT`/`SIGTERM` cancellation). `tools/blue-whale/retention-preview.js` remains strictly
+  read-only.
 - **Unchanged holds:** BW-C16-b/c live `sensor-authority.db` pruning, BW-C10 live scheduling
   activation, live camera merges, and live deployment remain held. Frozen `package.json`,
   `package-lock.json`, `lib/authorization.js`, `lib/services/sensor-authority.js`,

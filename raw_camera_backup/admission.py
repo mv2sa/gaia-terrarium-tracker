@@ -82,7 +82,7 @@ def read_prune_journal(dest_fd):
         return "INVALID"
     if (not isinstance(obj, dict)
             or set(obj) != {"version", "run_id", "manifest_sha256", "point_ino",
-                            "receipt_ino", "phase", "allowed_paths"}
+                            "receipt_ino", "phase", "allowed_paths", "entry_identities"}
             or type(obj["version"]) is not int or obj["version"] != 1
             or not isinstance(obj["run_id"], str) or not RUN_ID_RE.fullmatch(obj["run_id"])
             or not isinstance(obj["manifest_sha256"], str)
@@ -91,11 +91,19 @@ def read_prune_journal(dest_fd):
             or type(obj["receipt_ino"]) is not int or obj["receipt_ino"] < 0
             or obj["phase"] != "retiring"
             or not isinstance(obj["allowed_paths"], list)
-            or len(obj["allowed_paths"]) > MAX_PRUNE_JOURNAL_PATHS):
+            or len(obj["allowed_paths"]) > MAX_PRUNE_JOURNAL_PATHS
+            or not isinstance(obj["entry_identities"], dict)
+            or len(obj["entry_identities"]) != len(obj["allowed_paths"])):
         return "INVALID"
     seen = set()
+    identities = obj["entry_identities"]
     for rel in obj["allowed_paths"]:
-        if not _valid_journal_rel_path(rel) or rel in seen:
+        if not _valid_journal_rel_path(rel) or rel in seen or rel not in identities:
+            return "INVALID"
+        ident = identities[rel]
+        if (not isinstance(ident, dict) or set(ident) != {"ino", "is_dir"}
+                or type(ident["ino"]) is not int or ident["ino"] < 0
+                or type(ident["is_dir"]) is not bool):
             return "INVALID"
         seen.add(rel)
     if "expected.json" not in seen or "frames" not in seen:

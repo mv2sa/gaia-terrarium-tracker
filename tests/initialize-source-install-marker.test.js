@@ -23,6 +23,7 @@ beforeEach(() => {
       DEMO_NOTES_DIR: '/data/demo-notes', TIMELAPSE_DIR: '/data/timelapse', PUBLIC_DIR: '/app/public',
       SENSOR_AUTHORITY_DIR: '/data/sensor-authority',
       EVERGREEN_INSTALLATION_STATE_DIR: '/data/evergreen-installation-state',
+      BACKUP_RETENTION_AUDIT_DIR: '/data/backup-retention-audit',
       MEDIA_QUALITY_CACHE_DIR: '/data/media-quality-cache'
     },
     volumes: BINDS.map(([name, target]) => ({ type: 'bind', source: path.join(root, 'data', name), target }))

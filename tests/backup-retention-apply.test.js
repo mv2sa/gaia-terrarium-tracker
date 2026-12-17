@@ -10,12 +10,12 @@ const {
   validateApplyPolicy, validateApplyRequest, computeCameraPrunePlanSha256, evaluateRetentionPreview
 } = require('../lib/backup-retention-preview');
 const {
-  openStrictPrivateRoot, openApplyDestinationRoot, acquireDestinationExclusiveLock,
+  openApplyDestinationRoot, acquireDestinationExclusiveLock,
   detectApplyContention, readArchivePins, scrubSurvivingArchivePointAsync, unlinkPinnedArchivePoint,
   mapCameraPruneError, executeCameraPruneApply, reconcileCameraDestAfterIncompleteChild
 } = require('../lib/backup-retention-apply');
 const {
-  acquireDirectoryFence, acquireDestinationSharedFence, acquireRestoreStagingSharedFence
+  openStrictPrivateDir, acquireDirectoryFence, acquireDestinationSharedFence, acquireRestoreStagingSharedFence
 } = require('../lib/backup-retention-fences');
 const { buildStoredZipSync, buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
 
@@ -35,6 +35,14 @@ function fsOverrides(overrides) {
       return Object.hasOwn(overrides, key) ? overrides[key] : target[key];
     }
   });
+}
+
+function c09Dest(dir, id = 'dest-a') {
+  const st = fs.lstatSync(dir, { bigint: true });
+  return {
+    id, label: id, kind: 'local', root: dir, mount: null,
+    expectedRoot: { dev: String(st.dev), ino: String(st.ino), uid: String(st.uid), mode: 0o700 }
+  };
 }
 
 function writeArchive(dir, id, content, { scheduled = false, destId = 'dest-a',
@@ -130,7 +138,10 @@ describe('strict private root opening and exclusive flock', () => {
   test('enforces exact mode 0700 and detects placement drift', () => {
     const dir = path.join(root, 'dest');
     fs.mkdirSync(dir, { mode: 0o700 });
-    const session = openStrictPrivateRoot({ root: dir, fs, path, uid: process.getuid() });
+    const session = openStrictPrivateDir({
+      root: dir, fs, path, uid: process.getuid(),
+      unavailableCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', unavailableStatus: 503
+    });
     session.assertPlacement();
     // Mode change after open caught by assertPlacement
     fs.chmodSync(dir, 0o755);
@@ -143,15 +154,22 @@ describe('strict private root opening and exclusive flock', () => {
     expect(() => session.close()).not.toThrow();
 
     // Read-only 0500 dir rejected for apply
+    const expected = c09Dest(dir);
     fs.chmodSync(dir, 0o500);
-    expect(() => openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true }))
+    expect(() => openApplyDestinationRoot({ destination: expected }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503 }));
     fs.chmodSync(dir, 0o700);
 
     // Relative path and missing path rejected
-    expect(() => openStrictPrivateRoot({ root: 'relative', fs, path, uid: process.getuid() }))
+    expect(() => openStrictPrivateDir({
+      root: 'relative', fs, path, uid: process.getuid(),
+      unavailableCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', unavailableStatus: 503
+    }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' }));
-    expect(() => openStrictPrivateRoot({ root: path.join(root, 'nonexistent'), fs, path, uid: process.getuid() }))
+    expect(() => openStrictPrivateDir({
+      root: path.join(root, 'nonexistent'), fs, path, uid: process.getuid(),
+      unavailableCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', unavailableStatus: 503
+    }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' }));
 
     // Custom openDestination returning bad session or non-0700 mode rejected (and closed cleanly)
@@ -170,13 +188,7 @@ describe('strict private root opening and exclusive flock', () => {
     })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' }));
     expect(closedPub).toHaveBeenCalledTimes(1);
     // Real C09 destination descriptor with valid expectedRoot uses openDestinationRoot cleanly
-    const dstStat = fs.lstatSync(dir, { bigint: true });
-    const c09Session = openApplyDestinationRoot({
-      destination: {
-        id: 'dest-c09', label: 'C09', kind: 'local', root: dir, mount: null,
-        expectedRoot: { dev: String(dstStat.dev), ino: String(dstStat.ino), uid: String(dstStat.uid), mode: 0o700 }
-      }
-    });
+    const c09Session = openApplyDestinationRoot({ destination: c09Dest(dir, 'dest-c09') });
     c09Session.assertPlacement();
     c09Session.close();
     expect(() => openApplyDestinationRoot({ destination: { id: 'x', root: dir } }))
@@ -184,7 +196,10 @@ describe('strict private root opening and exclusive flock', () => {
 
     // Close error on strict root fails closed
     const closeFail = fsOverrides({ closeSync: fd => { fs.closeSync(fd); throw new Error('close'); } });
-    const s2 = openStrictPrivateRoot({ root: dir, fs: closeFail, path, uid: process.getuid() });
+    const s2 = openStrictPrivateDir({
+      root: dir, fs: closeFail, path, uid: process.getuid(),
+      unavailableCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', unavailableStatus: 503
+    });
     expect(() => s2.close()).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE' }));
 
     // openApplyDestinationRoot detects post-open mode drift via assertPlacement
@@ -205,7 +220,7 @@ describe('strict private root opening and exclusive flock', () => {
   test('acquires real kernel exclusive flock and rejects concurrent lock holder with 409', async () => {
     const dir = path.join(root, 'locked');
     fs.mkdirSync(dir, { mode: 0o700 });
-    const s1 = openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true });
+    const s1 = openApplyDestinationRoot({ destination: c09Dest(dir) });
     try {
       expect(acquireDestinationExclusiveLock({ fd: s1.fd })).toBe(true);
       // Spawn a separate process that tries to lock the same directory -> must fail while s1 holds flock
@@ -224,7 +239,7 @@ describe('strict private root opening and exclusive flock', () => {
       'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY); ' +
       'fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); print("ready", flush=True); sys.stdin.read()', dir],
     { stdio: ['pipe', 'pipe', 'pipe'] });
-    const s2 = openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true });
+    const s2 = openApplyDestinationRoot({ destination: c09Dest(dir) });
     try {
       await new Promise((resolve, reject) => {
         child.stdout.once('data', resolve);
@@ -275,7 +290,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
     const rawPayload = Buffer.alloc(300 * 1024, 0x42);
     const point = writeArchive(dir, A, rawPayload);
     const payload = point.archive_bytes;
-    const session = openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true });
+    const session = openApplyDestinationRoot({ destination: c09Dest(dir) });
     let yields = 0;
     try {
       const ok = await scrubSurvivingArchivePointAsync({
@@ -283,7 +298,11 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
         enforceDestinationId: true, uid: process.getuid(), fs, crypto,
         yieldEvery: 1, yieldFn: async () => { yields++; }
       });
-      expect(ok).toEqual({ point_id: A, bytes: payload.length, sha256: point.sha256 });
+      expect(ok).toMatchObject({
+        point_id: A, bytes: payload.length, sha256: point.sha256, archive_prefix: 'backup-delivery'
+      });
+      expect(ok.archive_stat).toBeDefined();
+      expect(ok.receipt_stat).toBeDefined();
       expect(yields).toBeGreaterThan(0);
 
       // Restore-equivalent survivor checks: matching receipt SHA-256 on non-ZIP, corrupt checksum,
@@ -432,7 +451,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
     const dir = path.join(root, 'unlink');
     fs.mkdirSync(dir, { mode: 0o700 });
     const pt = writeArchive(dir, A, 'archive-bytes');
-    const session = openApplyDestinationRoot({ destination: { root: dir }, allowDirectRoot: true });
+    const session = openApplyDestinationRoot({ destination: c09Dest(dir) });
     try {
       // Inode swap caught BEFORE unlink
       const zipPath = path.join(dir, `backup-delivery-${A}.zip`);

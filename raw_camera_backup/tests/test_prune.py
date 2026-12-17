@@ -281,6 +281,11 @@ class PruneTests(unittest.TestCase):
             "version": 1, "run_id": p1, "manifest_sha256": r1_obj["manifest_sha256"],
             "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring",
             "allowed_paths": ["expected.json", "frames", "source-index.json"],
+            "entry_identities": {
+                "expected.json": {"ino": 1, "is_dir": False},
+                "frames": {"ino": 2, "is_dir": True},
+                "source-index.json": {"ino": 3, "is_dir": False},
+            },
         }))
         jpath.chmod(0o600)
         rec_a, _ = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
@@ -302,6 +307,11 @@ class PruneTests(unittest.TestCase):
             "version": 1, "run_id": p1, "manifest_sha256": r1_obj["manifest_sha256"],
             "point_ino": pst1.st_ino, "receipt_ino": rst1.st_ino, "phase": "retiring",
             "allowed_paths": ["expected.json", "frames", "source-index.json"],
+            "entry_identities": {
+                "expected.json": {"ino": 1, "is_dir": False},
+                "frames": {"ino": 2, "is_dir": True},
+                "source-index.json": {"ino": 3, "is_dir": False},
+            },
         }))
         jpath.chmod(0o600)
         _, err = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
@@ -621,6 +631,217 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(part2["failed_points"], [])
         self.assertEqual(part2["reclaimed_bytes"], part2["deleted_points"][0]["reclaimed_bytes"])
         self.assertTrue((self.dest / f"point-{p7}").exists())
+
+        # 9. Malformed command after deleting a point emits final partial preserving accumulated progress (#10)!
+        self.write_frame(self.frames[0], b"W" * 100)
+        p8 = self.backup()
+        self.write_frame(self.frames[1], b"X" * 100)
+        p9 = self.backup()
+        plan_p78, _ = self.call("prune", "--dest", str(self.dest), "--point", p7, "--point", p8)
+        ev_buf3 = io.StringIO()
+        cmd_buf3 = io.StringIO(json.dumps({"command": "retire", "run_id": p7}) + "\n{bad-json\n")
+        with self.assertRaises(prune.PruneError) as cm3:
+            prune.prune_points(
+                str(self.dest), explicit_points=[p7, p8], apply_changes=True, authorize_each_point=True,
+                confirm_plan=plan_p78["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
+                event_stream=ev_buf3, command_stream=cmd_buf3,
+            )
+        self.assertEqual(cm3.exception.code, "INVALID_ARGUMENT")
+        self.assertEqual([d["run_id"] for d in cm3.exception.partial_result["deleted_points"]], [p7])
+        self.assertEqual(cm3.exception.partial_result["failed_points"], [])
+        self.assertTrue(any(p["run_id"] == p8 for p in cm3.exception.partial_result["preserved_points"]))
+        self.assertTrue((self.dest / f"point-{p8}").exists())
+        self.assertTrue((self.dest / f"point-{p9}").exists())
+        ev3 = [json.loads(line) for line in ev_buf3.getvalue().strip().splitlines()]
+        self.assertEqual(ev3[-1]["event"], "final")
+        self.assertEqual([d["run_id"] for d in ev3[-1]["result"]["deleted_points"]], [p7])
+
+        # 10. Recovery receipt rename_exclusive failure after on-disk move reconciles inode -> mutated=True (#12)!
+        from raw_camera_backup import prune_scratch, receiver
+        p10 = self.backup()
+        self.write_frame(self.frames[0], b"Z" * 100)
+        _p11 = self.backup()
+        rec_name = f"receipt-{p10}.json"
+        pt_name = f"point-{p10}"
+        ret_pt = f"retiring-{pt_name}"
+        ret_rec = f"retiring-{rec_name}"
+        pt_stat = (self.dest / pt_name).stat()
+        rec_stat = (self.dest / rec_name).stat()
+        allowed = []
+        identities = {}
+        for walk_root, dirs, files in os.walk(self.dest / pt_name):
+            rel_base = os.path.relpath(walk_root, self.dest / pt_name)
+            for name in dirs:
+                rel = name if rel_base == "." else f"{rel_base}/{name}"
+                allowed.append(rel)
+                identities[rel] = {"ino": os.stat(os.path.join(walk_root, name)).st_ino, "is_dir": True}
+            for name in files:
+                rel = name if rel_base == "." else f"{rel_base}/{name}"
+                allowed.append(rel)
+                identities[rel] = {"ino": os.stat(os.path.join(walk_root, name)).st_ino, "is_dir": False}
+        (self.dest / pt_name).rename(self.dest / ret_pt)
+        journal_doc = {
+            "version": 1, "run_id": p10,
+            "manifest_sha256": json.loads((self.dest / rec_name).read_text())["manifest_sha256"],
+            "point_ino": pt_stat.st_ino, "receipt_ino": rec_stat.st_ino, "phase": "retiring",
+            "allowed_paths": sorted(allowed), "entry_identities": identities,
+        }
+        (self.dest / prune.PRUNE_JOURNAL_FILENAME).write_text(json.dumps(journal_doc))
+        os.chmod(self.dest / prune.PRUNE_JOURNAL_FILENAME, 0o600)
+        orig_rename_ex = receiver.rename_exclusive
+
+        def rename_then_fail(dest_root, src, dst, **kwargs):
+            orig_rename_ex(dest_root, src, dst, **kwargs)
+            raise prune.PruneError("PRUNE_IO_FAILED")
+
+        with patch.object(receiver, "rename_exclusive", side_effect=rename_then_fail):
+            with self.assertRaises(prune.PruneError) as cm_rec:
+                prune.prune_points(
+                    str(self.dest), recover_retiring=True, apply_changes=True,
+                    camera_scratch_dirs=[str(stable_scratch)],
+                )
+        self.assertEqual(cm_rec.exception.code, "PRUNE_IO_FAILED")
+        self.assertTrue(cm_rec.exception.partial_result["mutated"])
+        self.assertTrue((self.dest / ret_rec).exists())
+        # Finish recovery cleanly now that receipt was moved
+        done_rec = prune.prune_points(
+            str(self.dest), recover_retiring=True, apply_changes=True,
+            camera_scratch_dirs=[str(stable_scratch)],
+        )
+        self.assertTrue(done_rec["ok"])
+        self.assertEqual([r["run_id"] for r in done_rec["recovered_points"]], [p10])
+        self.assertTrue(callable(prune_scratch.recover_retiring))
+
+        # 11. In --authorize-each-point mode, full candidate-tree traversal runs BEFORE ready_for_point,
+        #     NEVER after parent authorizes retirement (eliminates mid-walk revocation window)!
+        self.write_frame(self.frames[0], b"Q" * 100)
+        p12 = self.backup()
+        self.write_frame(self.frames[1], b"R" * 100)
+        _p13 = self.backup()
+        plan_p12, _ = self.call("prune", "--dest", str(self.dest), "--point", p12)
+        order = []
+        orig_validate = prune._validate_point_tree_and_collect_inodes
+        orig_emit = prune._emit_event
+        orig_read = prune._read_parent_command
+
+        def spy_validate(*a, **kw):
+            order.append("validate_tree")
+            return orig_validate(*a, **kw)
+
+        def spy_emit(stream, payload):
+            if payload.get("event") in ("ready_for_point", "point_deleted"):
+                order.append(payload["event"])
+            return orig_emit(stream, payload)
+
+        def spy_read(stream):
+            cmd = orig_read(stream)
+            order.append(f"cmd:{cmd.get('command')}")
+            return cmd
+
+        ev_ord = io.StringIO()
+        cmd_ord = io.StringIO(json.dumps({"command": "retire", "run_id": p12}) + "\n")
+        with (patch.object(prune, "_validate_point_tree_and_collect_inodes", side_effect=spy_validate),
+              patch.object(prune, "_emit_event", side_effect=spy_emit),
+              patch.object(prune, "_read_parent_command", side_effect=spy_read)):
+            res_ord = prune.prune_points(
+                str(self.dest), explicit_points=[p12], apply_changes=True, authorize_each_point=True,
+                confirm_plan=plan_p12["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
+                event_stream=ev_ord, command_stream=cmd_ord,
+            )
+        self.assertTrue(res_ord["ok"])
+        ready_idx = order.index("ready_for_point")
+        retire_idx = order.index("cmd:retire")
+        self.assertIn("validate_tree", order[:ready_idx])
+        self.assertNotIn("validate_tree", order[retire_idx:])
+
+        # 12. JSON null mount witness is rejected (NEVER disables witness verification)!
+        null_witness = self.root / "null-witness.json"
+        null_witness.write_text("null\n")
+        os.chmod(null_witness, 0o600)
+        _, err_null = self.call("prune", "--dest", str(self.dest), "--keep-last", "1",
+                                "--mount-witness-file", str(null_witness), success=False)
+        self.assertEqual(err_null["code"], "MOUNT_WITNESS_MISMATCH")
+
+        # 13. Pre-auth journal is written BEFORE ready_for_point and cleanly unlinked on abort;
+        #     recovery refuses caller --pin, --active-anchor, .retention-pins.json, replaced frame inode,
+        #     incomplete publications, and newest-point-disappeared!
+        self.write_frame(self.frames[0], b"A1" * 60)
+        p14 = self.backup()
+        self.write_frame(self.frames[1], b"B2" * 60)
+        p15 = self.backup()
+        plan_p14, _ = self.call("prune", "--dest", str(self.dest), "--point", p14)
+        ev_ab = io.StringIO()
+        cmd_ab = io.StringIO(json.dumps({"command": "abort"}) + "\n")
+        res_ab = prune.prune_points(
+            str(self.dest), explicit_points=[p14], apply_changes=True, authorize_each_point=True,
+            confirm_plan=plan_p14["plan_sha256"], camera_scratch_dirs=[str(stable_scratch)],
+            event_stream=ev_ab, command_stream=cmd_ab,
+        )
+        self.assertTrue(res_ab["aborted"])
+        self.assertFalse((self.dest / prune.PRUNE_JOURNAL_FILENAME).exists())
+
+        # Create real retiring state for p14 (with p15 newer on disk)
+        pt14 = self.dest / f"point-{p14}"
+        rc14 = self.dest / f"receipt-{p14}.json"
+        pt14_st, rc14_st = pt14.stat(), rc14.stat()
+        rc14_obj = json.loads(rc14.read_text())
+        all14, id14 = [], {}
+        for wr, ds, fs_list in os.walk(pt14):
+            rb = os.path.relpath(wr, pt14)
+            for nm in ds:
+                rl = nm if rb == "." else f"{rb}/{nm}"
+                all14.append(rl)
+                id14[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": True}
+            for nm in fs_list:
+                rl = nm if rb == "." else f"{rb}/{nm}"
+                all14.append(rl)
+                id14[rl] = {"ino": os.stat(os.path.join(wr, nm)).st_ino, "is_dir": False}
+        pt14.rename(self.dest / f"retiring-point-{p14}")
+        (self.dest / prune.PRUNE_JOURNAL_FILENAME).write_text(json.dumps({
+            "version": 1, "run_id": p14, "manifest_sha256": rc14_obj["manifest_sha256"],
+            "point_ino": pt14_st.st_ino, "receipt_ino": rc14_st.st_ino, "phase": "retiring",
+            "allowed_paths": sorted(all14), "entry_identities": id14,
+        }))
+        os.chmod(self.dest / prune.PRUNE_JOURNAL_FILENAME, 0o600)
+
+        # 13a. Caller --pin (by run_id and manifest_sha256) and --active-anchor refuse destructive recovery!
+        _, e_pin = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             "--camera-scratch-dir", str(stable_scratch), "--pin", p14, success=False)
+        self.assertEqual(e_pin["code"], "PROTECTED_POINT_REFUSED")
+        _, e_anc = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                             "--camera-scratch-dir", str(stable_scratch), "--active-anchor", rc14_obj["manifest_sha256"], success=False)
+        self.assertEqual(e_anc["code"], "PROTECTED_POINT_REFUSED")
+        # 13b. .retention-pins.json refuses destructive recovery!
+        pins_file = self.dest / ".retention-pins.json"
+        pins_file.write_text(json.dumps({"version": 1, "pinned_point_ids": [p14]}))
+        os.chmod(pins_file, 0o600)
+        _, e_fpin = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                              "--camera-scratch-dir", str(stable_scratch), success=False)
+        self.assertEqual(e_fpin["code"], "PROTECTED_POINT_REFUSED")
+        pins_file.unlink()
+        # 13c. If newer survivor p15 disappears, retiring p14 is now newest -> PROTECTED_POINT_REFUSED!
+        tmp_p15 = self.root / f"moved-point-{p15}"
+        tmp_r15 = self.root / f"moved-receipt-{p15}.json"
+        (self.dest / f"point-{p15}").rename(tmp_p15)
+        (self.dest / f"receipt-{p15}.json").rename(tmp_r15)
+        _, e_newest = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                                "--camera-scratch-dir", str(stable_scratch), success=False)
+        self.assertEqual(e_newest["code"], "PROTECTED_POINT_REFUSED")
+        tmp_p15.rename(self.dest / f"point-{p15}")
+        tmp_r15.rename(self.dest / f"receipt-{p15}.json")
+        # 13d. Replacing a frame at an authorized path with a new inode is refused (replacement NEVER unlinked)!
+        frame_rel = next(r for r, v in id14.items() if r.startswith("frames/") and not v["is_dir"])
+        frame_path = self.dest / f"retiring-point-{p14}" / frame_rel
+        orig_frame_bytes = frame_path.read_bytes()
+        frame_path.unlink()
+        frame_path.write_bytes(b"REPLACEMENT_DATA")
+        os.chmod(frame_path, 0o600)
+        _, e_swap = self.call("prune", "--dest", str(self.dest), "--recover-retiring", "--apply",
+                              "--camera-scratch-dir", str(stable_scratch), success=False)
+        self.assertEqual(e_swap["code"], "UNSAFE_ENTRY")
+        self.assertTrue(frame_path.exists())
+        self.assertEqual(frame_path.read_bytes(), b"REPLACEMENT_DATA")
+        self.assertGreater(len(orig_frame_bytes), 0)
 
 
 if __name__ == "__main__":

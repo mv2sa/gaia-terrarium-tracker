@@ -281,9 +281,13 @@ def _with_wall_timeout(wall_seconds, fn):
 
 
 def _witness_arg(args):
-    return (framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
-                                                    limit=65536))
-            if args.mount_witness_file else None)
+    if not args.mount_witness_file:
+        return None
+    parsed = framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
+                                                     limit=65536))
+    if not isinstance(parsed, dict):
+        raise admission.AdmissionError("MOUNT_WITNESS_MISMATCH")
+    return parsed
 
 
 def _backup(args):

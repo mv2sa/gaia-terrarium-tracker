@@ -9,6 +9,7 @@ services:
       TMPDIR: /tmp
       BACKUP_EXPORT_STAGING_DIR: /data/backup-export-staging
       BACKUP_RESTORE_STAGING_DIR: /data/backup-restore-staging
+      BACKUP_RETENTION_AUDIT_DIR: /data/backup-retention-audit
     volumes:
       - ${BACKUP_EXPORT_STAGING_HOST_DIR:-./data/backup-export-staging}:/data/backup-export-staging
       - ${BACKUP_RESTORE_STAGING_HOST_DIR:-./data/backup-restore-staging}:/data/backup-restore-staging

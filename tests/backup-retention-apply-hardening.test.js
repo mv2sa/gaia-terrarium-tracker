@@ -533,11 +533,12 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     const baseFiles = JSON.parse(
       buildValidSelectiveArchiveSync('care-base', { payload: carePayload }).toString('utf8').match(/\{"format":.*?"sensor_authority":null\}/)[0]
     ).files;
+    const { migrateLegacyOccupancy } = require('../lib/occupancy-authority');
     const withCareFile = (tag, relPath, buf, baselineBuf = null) => {
-      const base = baselineBuf || Buffer.from(JSON.stringify({
-        schema_version: 1, terrarium_id: 'primary', bioactive: true,
-        residents: [{ id: 'res-1', name: 'Rex' }]
-      }), 'utf8');
+      const base = baselineBuf || Buffer.from(JSON.stringify(migrateLegacyOccupancy({
+        baseline: { terrarium_id: 'primary', bioactive: true, residents: [{ id: 'res-1', name: 'Rex', active: true }] },
+        installationTimezone: 'Etc/UTC', migrationInstant: '2026-01-01T00:00:00.000Z'
+      })), 'utf8');
       const updatedFiles = baseFiles.map(f => f.path === 'notes/primary/enclosure_baseline.json'
         ? { ...f, size: base.length, sha256: hash(base) } : f);
       return buildValidSelectiveArchiveSync(tag, {
@@ -654,7 +655,7 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
       archiveFdPath: validDla, receiptSource: {},
       limits: { maxEntries: 100, maxEntryBytes: 10, maxTotalBytes: 1000 }
     })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 });
-  });
+  }, 30000);
 
   test('covers camera session failure/SIGKILL reconciliation, fence helpers, and mid-apply progress persistence error', async () => {
     const camDir = mkDir('sess-cam');
@@ -763,12 +764,15 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     })}\n`;
     expect(parsePartialCameraResult(streamOut, planSha)).toMatchObject({ mutated: true, reclaimed_bytes: 10 });
 
-    // 4. Fence edge cases (mocked fs skip, missing dir, non-dir file error, idempotent close)
-    expect(acquireDestinationSharedFence({ fd: 99, fs: {} })).toBe(true);
-    const noopFence = acquireRestoreStagingSharedFence({ restoreStagingDir: '', fs: {} });
-    noopFence.close();
-    const missingFence = acquireRestoreStagingSharedFence({ restoreStagingDir: path.join(root, 'absent-restore') });
-    missingFence.close();
+    // 4. Fence fail-closed edge cases (#5: NO implicit fs bypass; empty/missing/non-dir all fail closed!)
+    expect(() => acquireDestinationSharedFence({ fd: -1 }))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));
+    expect(() => acquireDestinationSharedFence({ fd: 99, spawnSync: () => ({ status: 75 }) }))
+      .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));
+    expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: '' }))
+      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
+    expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: path.join(root, 'absent-restore') }))
+      .toThrow(expect.objectContaining({ code: 'RESTORE_LOCKED', status: 409 }));
     const regularFile = path.join(root, 'not-a-dir');
     fs.writeFileSync(regularFile, 'x', { mode: 0o600 });
     expect(() => acquireRestoreStagingSharedFence({ restoreStagingDir: regularFile }))

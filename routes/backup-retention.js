@@ -74,8 +74,8 @@ function extractAuditReference(error) {
 }
 
 function sendFailure(res, error, fallbackCode = 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE') {
-  if (res.headersSent) {
-    if (typeof res.destroy === 'function') res.destroy();
+  if (res.headersSent || res.writableEnded || res.destroyed) {
+    if (!res.writableEnded && typeof res.destroy === 'function') res.destroy();
     return undefined;
   }
   const code = errorCode(error) || fallbackCode;
@@ -97,22 +97,50 @@ function noStore(_req, res, next) {
   return next();
 }
 
+function attachDisconnectAbort(req, res) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  const onClose = () => { if (!res.writableEnded) controller.abort(); };
+  if (typeof req?.on === 'function') req.on('aborted', onAbort);
+  if (typeof res?.on === 'function') res.on('close', onClose);
+  const detach = () => {
+    if (typeof req?.removeListener === 'function') req.removeListener('aborted', onAbort);
+    if (typeof res?.removeListener === 'function') res.removeListener('close', onClose);
+  };
+  return { signal: controller.signal, detach };
+}
+
 function createBackupRetentionRouter(deps = {}) {
   const { createRouter = express.Router } = deps;
   const service = deps.service || (deps.serviceDeps ? createBackupRetentionService(deps.serviceDeps) : null);
   if (!service || typeof service.preview !== 'function') throw new TypeError('Backup retention service is required.');
   const router = createRouter();
   router.post('/api/backup/retention/preview', noStore, async (req, res) => {
-    try { return res.status(200).json(await service.preview(req, req.body)); }
-    catch (error) { return sendFailure(res, error, 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE'); }
+    const { signal, detach } = attachDisconnectAbort(req, res);
+    try {
+      const result = await service.preview(req, req.body, { signal });
+      if (signal.aborted || res.destroyed || res.writableEnded) return undefined;
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendFailure(res, error, 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+    } finally {
+      detach();
+    }
   });
   router.post('/api/backup/retention/apply', noStore, async (req, res) => {
+    if (typeof service.apply !== 'function') {
+      return sendFailure(res, null, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
+    }
+    const { signal, detach } = attachDisconnectAbort(req, res);
     try {
-      if (typeof service.apply !== 'function') {
-        return sendFailure(res, null, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
-      }
-      return res.status(200).json(await service.apply(req, req.body));
-    } catch (error) { return sendFailure(res, error, 'BACKUP_RETENTION_APPLY_UNAVAILABLE'); }
+      const result = await service.apply(req, req.body, { signal });
+      if (signal.aborted || res.destroyed || res.writableEnded) return undefined;
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendFailure(res, error, 'BACKUP_RETENTION_APPLY_UNAVAILABLE');
+    } finally {
+      detach();
+    }
   });
   return router;
 }

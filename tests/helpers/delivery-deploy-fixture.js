@@ -52,16 +52,19 @@ function fixture(options = {}) {
   const state = { startFailure: false, daemon: 'synthetic-daemon', healthFailure: false, proof: {}, descriptor: false,
     indexAsImage: false, apiWrong: false, partialStart: false };
   const mediaCacheRoot = path.join(installation, 'data', 'media-quality-cache');
+  const retentionAuditRoot = path.join(installation, 'data', 'backup-retention-audit');
   if (options.realCompose) {
     // Compose resolves the named context even for config-only operations.
     execFileSync('/usr/bin/docker', ['context', 'create', input.context,
       '--docker', `host=unix://${path.join(base, 'unused.sock')}`],
     { env: { PATH: '/usr/bin:/bin', HOME: home }, stdio: 'pipe' });
     fs.mkdirSync(mediaCacheRoot, { mode: 0o700 });
+    fs.mkdirSync(retentionAuditRoot, { mode: 0o700 });
     const injected = Object.create(fs);
     injected.lstatSync = file => {
       const stat = fs.lstatSync(file);
-      return file === mediaCacheRoot ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
+      return (file === mediaCacheRoot || file === retentionAuditRoot)
+        ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
     };
     state.injectedFs = injected;
   }

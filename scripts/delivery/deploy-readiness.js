@@ -19,6 +19,7 @@ const CLOSED_ACTIONS = Object.freeze(new Set([
   'PROVIDE_MUTABLE_DATA_DIRECTORIES',
   'RESTRICT_SENSOR_RECOVERY_PERMISSIONS',
   'RESTRICT_MEDIA_QUALITY_CACHE_PERMISSIONS',
+  'RESTRICT_BACKUP_RETENTION_AUDIT_PERMISSIONS',
   'CONFIGURE_VALID_COMPOSE_PLUGIN',
   'RESTRICT_PLUGIN_PERMISSIONS',
   'SYNCHRONIZE_TIMEZONE_ENVELOPE',
@@ -309,6 +310,25 @@ function resolveDeclaredVolumesAndEnv({ parsedComposeDocs, envConfig, installati
   return { configuredEnvironment, declaredVolumes, volumeSyntaxUnknown };
 }
 
+function checkPrivateMountPermissions(item, matchVol, rStat, addBlocker) {
+  const mode = rStat.mode & 0o7777;
+  const badOwnerOrMode = mode !== 0o700 || rStat.uid !== 10001 || rStat.gid !== 10001 || Boolean(rStat.mode & 0o7000);
+  if (item.role === 'sensor-recovery' && badOwnerOrMode) {
+    addBlocker('mutableRoots', 'SENSOR_RECOVERY_ROOT_INVALID_PERMISSIONS', 'RESTRICT_SENSOR_RECOVERY_PERMISSIONS');
+    return true;
+  }
+  if (item.role === 'media-quality-cache' && (matchVol.readOnly ||
+      mode !== 0o700 || rStat.uid !== 10001 || rStat.gid !== 10001)) {
+    addBlocker('mutableRoots', 'MEDIA_QUALITY_CACHE_INVALID_PERMISSIONS', 'RESTRICT_MEDIA_QUALITY_CACHE_PERMISSIONS');
+    return true;
+  }
+  if (item.role === 'backup-retention-audit' && (matchVol.readOnly || badOwnerOrMode)) {
+    addBlocker('mutableRoots', 'BACKUP_RETENTION_AUDIT_INVALID_PERMISSIONS', 'RESTRICT_BACKUP_RETENTION_AUDIT_PERMISSIONS');
+    return true;
+  }
+  return false;
+}
+
 function checkMutableRoots({
   installation,
   stateDir,
@@ -344,6 +364,10 @@ function checkMutableRoots({
   const cacheDirectory = configuredEnvironment.MEDIA_QUALITY_CACHE_DIR;
   if ((cacheDirectory && cacheDirectory !== '/tmp/gaia-media-quality-cache') || declaredVolumes.has('/data/media-quality-cache')) {
     mountRoles.push({ role: 'media-quality-cache', fallback: '/data/media-quality-cache' });
+  }
+  const auditDirectory = configuredEnvironment.BACKUP_RETENTION_AUDIT_DIR;
+  if (auditDirectory || declaredVolumes.has('/data/backup-retention-audit')) {
+    mountRoles.push({ role: 'backup-retention-audit', fallback: '/data/backup-retention-audit' });
   }
 
   for (const item of mountRoles) {
@@ -394,16 +418,7 @@ function checkMutableRoots({
 
     if (item.role === 'evergreen-installation-state') markerRoot = rawSource;
 
-    if (item.role === 'sensor-recovery') {
-      const mode = rStat.mode & 0o7777;
-      if (mode !== 0o700 || rStat.uid !== 10001 || rStat.gid !== 10001 || (rStat.mode & 0o7000)) {
-        addBlocker('mutableRoots', 'SENSOR_RECOVERY_ROOT_INVALID_PERMISSIONS', 'RESTRICT_SENSOR_RECOVERY_PERMISSIONS');
-        mutableRootsBlocked = true;
-      }
-    }
-    if (item.role === 'media-quality-cache' && (matchVol.readOnly ||
-        (rStat.mode & 0o7777) !== 0o700 || rStat.uid !== 10001 || rStat.gid !== 10001)) {
-      addBlocker('mutableRoots', 'MEDIA_QUALITY_CACHE_INVALID_PERMISSIONS', 'RESTRICT_MEDIA_QUALITY_CACHE_PERMISSIONS');
+    if (checkPrivateMountPermissions(item, matchVol, rStat, addBlocker)) {
       mutableRootsBlocked = true;
     }
 

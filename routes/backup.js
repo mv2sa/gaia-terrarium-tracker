@@ -614,7 +614,9 @@ function createBackupRouter(deps) {
     // and the shared kernel restoreStagingDir flock so it never races a durable BW-02 job apply,
     // another legacy apply, or confirmed BW-C15-b retention apply.
     let stagingFence;
-    try { stagingFence = acquireRestoreStagingSharedFence({ restoreStagingDir, fs, spawnSync: deps.spawnSync }); }
+    const acquireLegacyFence = typeof deps.acquireRestoreFenceFn === 'function'
+      ? deps.acquireRestoreFenceFn : acquireRestoreStagingSharedFence;
+    try { stagingFence = acquireLegacyFence({ restoreStagingDir, fs, spawnSync: deps.spawnSync }); }
     catch (_) { return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' }); }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;

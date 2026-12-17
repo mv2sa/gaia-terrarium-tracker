@@ -1,22 +1,34 @@
 'use strict';
 
+const defaultFs = require('node:fs');
 const path = require('node:path');
-const { pathsOverlap } = require('../../lib/backup-destination-config');
+const {
+  pathsOverlap,
+  destinationSnapshot,
+  openDestinationRoot,
+  parseMountInfo
+} = require('../../lib/backup-destination-config');
 const { APPROVED_PYTHON_BINS } = require('../../lib/backup-schedule-config');
 const { createBackupDestinationJournal } = require('../../lib/backup-destination-journal');
 const { readScheduleJournalReadOnly } = require('../../lib/backup-health-schedule-readonly');
 const {
-  validatePreviewRequest, validateApplyRequest, evaluateRetentionPreview, canonicalJson
+  validatePreviewRequest, validateApplyPolicy, validateApplyRequest, evaluateRetentionPreview, canonicalJson
 } = require('../../lib/backup-retention-preview');
 const {
   inspectArchiveDestinationReadOnly, inspectRawCameraDestReadOnly,
-  inspectActiveRestoreAnchorsReadOnly, inspectScheduleAndDeliveryAnchorsReadOnly
+  inspectActiveRestoreAnchorsReadOnly, inspectScheduleAndDeliveryAnchorsReadOnly,
+  sameStat, privateStat
 } = require('../../lib/backup-retention-inventory');
 const { openStrictPrivateDir } = require('../../lib/backup-retention-fences');
 const { createBackupRetentionAuditStore } = require('../../lib/backup-retention-audit');
 const { executeRetentionApply } = require('../../lib/backup-retention-apply-orchestrator');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const MAX_CONFIG_FILE_BYTES = 64 * 1024;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SAFE_AUDIT_STATUS = new Set(['in_progress', 'applied', 'noop', 'partial_failure', 'failed']);
+const CAMERA_WITNESS_KEYS = ['fs_type', 'major_minor', 'mount_point', 'root', 'source'];
+
 const ALLOWED_CLI_ERROR_CODES = new Set([
   'INVALID_ARGUMENT',
   'BACKUP_RETENTION_INVALID_INPUT',
@@ -51,6 +63,18 @@ function cliError(code) {
   return Object.assign(new Error(code), { code });
 }
 
+function buildValidatedAuditReference(record) {
+  if (!record || typeof record !== 'object') return null;
+  if (typeof record.apply_id !== 'string' || !UUID_RE.test(record.apply_id)) return null;
+  if (typeof record.status !== 'string' || !SAFE_AUDIT_STATUS.has(record.status)) return null;
+  if (typeof record.audit_persisted !== 'boolean') return null;
+  return {
+    apply_id: record.apply_id,
+    status: record.status,
+    audit_persisted: record.audit_persisted
+  };
+}
+
 function parseApplyCliArgs(args) {
   if (!Array.isArray(args)) throw cliError('INVALID_ARGUMENT');
   const result = {
@@ -63,7 +87,8 @@ function parseApplyCliArgs(args) {
     pythonBin: '/usr/bin/python3',
     mountWitnessFile: null,
     scrubTimeoutSeconds: null,
-    archiveDestinations: [],
+    archiveDestinationsFile: null,
+    destinationIds: [],
     cameraDestination: null,
     restoreStagingDir: null,
     exportStagingDir: null,
@@ -76,12 +101,13 @@ function parseApplyCliArgs(args) {
   };
   const presenceFlags = new Set(['--apply', '--dry-run', '--no-export-staging', '--no-schedule-state']);
   const repeated = {
-    '--archive-dest': 'archiveDestinations',
+    '--destination-id': 'destinationIds',
     '--camera-scratch-dir': 'cameraScratchDirs',
     '--pin': 'pins',
     '--active-anchor': 'anchors'
   };
   const singular = {
+    '--archive-destinations-file': 'archiveDestinationsFile',
     '--camera-dest': 'cameraDestination',
     '--restore-staging-dir': 'restoreStagingDir',
     '--export-staging-dir': 'exportStagingDir',
@@ -146,7 +172,9 @@ function parseApplyCliArgs(args) {
   if (!result.apply && result.confirmPreviewDigest !== null) throw cliError('INVALID_ARGUMENT');
   if (result.exportStagingDir && result.noExportStaging) throw cliError('INVALID_ARGUMENT');
   if (result.scheduleStateDir && result.noScheduleState) throw cliError('INVALID_ARGUMENT');
-  if (!result.archiveDestinations.length && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
+  if (result.destinationIds.length && !result.archiveDestinationsFile) throw cliError('INVALID_ARGUMENT');
+  if (result.mountWitnessFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
+  if (!result.archiveDestinationsFile && !result.cameraDestination) throw cliError('INVALID_ARGUMENT');
   if (!APPROVED_PYTHON_BINS.has(result.pythonBin)) throw cliError('INVALID_ARGUMENT');
 
   const allPaths = collectConfiguredPaths(result);
@@ -156,14 +184,11 @@ function parseApplyCliArgs(args) {
       throw cliError('INVALID_ARGUMENT');
     }
   }
-  if (new Set(result.archiveDestinations).size !== result.archiveDestinations.length) {
-    throw cliError('INVALID_ARGUMENT');
-  }
   if (result.auditDir) {
     const dataRoots = [
-      ...result.archiveDestinations, ...result.cameraScratchDirs,
-      result.cameraDestination, result.restoreStagingDir,
-      result.exportStagingDir, result.scheduleStateDir
+      ...result.cameraScratchDirs, result.cameraDestination, result.restoreStagingDir,
+      result.exportStagingDir, result.scheduleStateDir, result.archiveDestinationsFile,
+      result.mountWitnessFile
     ].filter(Boolean);
     if (dataRoots.some(root => pathsOverlap(result.auditDir, root, path))) {
       throw cliError('INVALID_ARGUMENT');
@@ -172,23 +197,128 @@ function parseApplyCliArgs(args) {
   return result;
 }
 
-function collectConfiguredPaths(options) {
-  return [
-    ...options.archiveDestinations, ...options.cameraScratchDirs,
+function collectConfiguredPaths(options, extraPaths = []) {
+  return [...new Set([
+    options.archiveDestinationsFile, ...options.cameraScratchDirs,
     options.cameraDestination, options.restoreStagingDir,
     options.exportStagingDir, options.scheduleStateDir,
-    options.mountWitnessFile, options.auditDir
-  ].filter(Boolean);
+    options.mountWitnessFile, options.auditDir,
+    ...extraPaths
+  ].filter(v => typeof v === 'string' && v.length > 1))];
 }
 
-function assertExistingSafeContentionDir(dirPath) {
+function readPrivateTextFile({ filePath, maxBytes = MAX_CONFIG_FILE_BYTES, fs = defaultFs, effectiveUid }) {
+  const uid = typeof effectiveUid === 'function' ? effectiveUid() : process.getuid();
+  const dirHandle = openStrictPrivateDir({
+    root: path.dirname(filePath), fs, path, uid, allowMissing: false,
+    unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', unavailableStatus: 409
+  });
+  let fd;
+  try {
+    const procPath = `/proc/self/fd/${dirHandle.fd}/${path.basename(filePath)}`;
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_CLOEXEC | fs.constants.O_NONBLOCK;
+    fd = fs.openSync(procPath, flags);
+    const stat = fs.fstatSync(fd, { bigint: true });
+    const lstat = fs.lstatSync(procPath, { bigint: true });
+    if (!privateStat(stat, uid) || Number(stat.nlink) !== 1 ||
+        stat.size <= 0n || stat.size > BigInt(maxBytes) || !sameStat(stat, lstat)) {
+      throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+    }
+    const buf = Buffer.alloc(Number(stat.size));
+    let offset = 0;
+    while (offset < buf.length) {
+      const read = fs.readSync(fd, buf, offset, buf.length - offset, offset);
+      if (!Number.isInteger(read) || read <= 0) throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+      offset += read;
+    }
+    if (!sameStat(stat, fs.fstatSync(fd, { bigint: true })) ||
+        !sameStat(stat, fs.lstatSync(procPath, { bigint: true }))) {
+      throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+    }
+    dirHandle.assertPlacement();
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch (error) {
+    if (error?.code?.startsWith('BACKUP_RETENTION_')) throw error;
+    throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) { /* best effort */ } }
+    try { dirHandle.close(); } catch (_) { /* best effort */ }
+  }
+}
+
+function loadArchiveDestinationsSnapshot(options, { fs = defaultFs, effectiveUid, readMountInfo } = {}) {
+  const excludedRoots = [
+    options.auditDir, options.restoreStagingDir, options.exportStagingDir,
+    options.scheduleStateDir, options.cameraDestination, ...options.cameraScratchDirs
+  ].filter(Boolean);
+  const text = readPrivateTextFile({ filePath: options.archiveDestinationsFile, fs, effectiveUid });
+  const extraPaths = [];
+  try {
+    const raw = JSON.parse(text);
+    for (const d of raw?.destinations || []) {
+      if (typeof d?.root === 'string') extraPaths.push(d.root);
+      if (typeof d?.mount?.mountPoint === 'string') extraPaths.push(d.mount.mountPoint);
+      if (typeof d?.mount?.source === 'string') extraPaths.push(d.mount.source);
+    }
+  } catch (_) { /* destinationSnapshot will fail closed below */ }
+  const snapshot = destinationSnapshot({
+    env: { BACKUP_DESTINATIONS_ENABLED: '1', BACKUP_DESTINATIONS_JSON: text },
+    excludedRoots, fs, path,
+    ...(typeof effectiveUid === 'function' ? { effectiveUid } : {}),
+    ...(typeof readMountInfo === 'function' ? { readMountInfo } : {})
+  });
+  return { snapshot, extraPaths };
+}
+
+function verifyCameraMountWitnessReadOnly({ destRoot, mountWitnessFile, fs = defaultFs, effectiveUid, readMountInfo }) {
+  const uid = typeof effectiveUid === 'function' ? effectiveUid() : process.getuid();
+  const extraPaths = [];
+  let handle;
+  try {
+    const rawText = readPrivateTextFile({ filePath: mountWitnessFile, fs, effectiveUid });
+    const witness = JSON.parse(rawText);
+    if (!witness || typeof witness !== 'object' || Array.isArray(witness) ||
+        Object.keys(witness).sort().join(',') !== CAMERA_WITNESS_KEYS.join(',') ||
+        CAMERA_WITNESS_KEYS.some(k => typeof witness[k] !== 'string' || !witness[k])) {
+      return { ok: false, extraPaths };
+    }
+    extraPaths.push(witness.mount_point, witness.source);
+    handle = openStrictPrivateDir({
+      root: destRoot, fs, path, uid, allowMissing: false,
+      unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', unavailableStatus: 409
+    });
+    const fdinfo = fs.readFileSync(`/proc/self/fdinfo/${handle.fd}`, 'utf8');
+    const mntMatch = /^mnt_id:\s*(\d+)\s*$/m.exec(fdinfo);
+    if (!mntMatch) return { ok: false, extraPaths };
+    const mountId = mntMatch[1];
+    const mountText = typeof readMountInfo === 'function'
+      ? readMountInfo('/proc/self/mountinfo')
+      : fs.readFileSync('/proc/self/mountinfo', 'utf8');
+    const matchingLines = String(mountText || '').split('\n').filter(line => line.split(' ')[0] === mountId);
+    if (matchingLines.length !== 1) return { ok: false, extraPaths };
+    const parsed = parseMountInfo(matchingLines[0]);
+    if (!parsed || parsed.length !== 1) return { ok: false, extraPaths };
+    const info = parsed[0];
+    const ok = info.mountPoint === witness.mount_point &&
+      info.root === witness.root &&
+      info.fsType === witness.fs_type &&
+      info.source === witness.source &&
+      info.majorMinor === witness.major_minor;
+    return { ok, extraPaths };
+  } catch (_) {
+    return { ok: false, extraPaths };
+  } finally {
+    if (handle) { try { handle.close(); } catch (_) { /* best effort */ } }
+  }
+}
+
+function assertExistingSafeContentionDir(dirPath, { fs = defaultFs, effectiveUid } = {}) {
+  const uid = typeof effectiveUid === 'function' ? effectiveUid() : process.getuid();
   let handle;
   try {
     handle = openStrictPrivateDir({
-      root: dirPath,
-      allowMissing: false,
-      unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED',
-      unavailableStatus: 409
+      root: dirPath, fs, path, uid, allowMissing: false,
+      unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', unavailableStatus: 409
     });
     handle.assertPlacement();
   } finally {
@@ -196,13 +326,23 @@ function assertExistingSafeContentionDir(dirPath) {
   }
 }
 
-function buildCliJournalPorts(options, { requireExisting = false } = {}) {
+function buildCliJournalPorts(options, { requireExisting = false, fs = defaultFs, effectiveUid } = {}) {
   let destinationJournal = null;
   if (options.exportStagingDir) {
+    let pinnedIdentity = null;
     const loadFresh = () => {
-      if (requireExisting) assertExistingSafeContentionDir(options.exportStagingDir);
-      const journal = createBackupDestinationJournal({ stagingDir: options.exportStagingDir });
-      journal.loadBeforeCleanup();
+      if (requireExisting) assertExistingSafeContentionDir(options.exportStagingDir, { fs, effectiveUid });
+      const journal = createBackupDestinationJournal({ stagingDir: options.exportStagingDir, fs, path });
+      const st = journal.loadBeforeCleanup();
+      if (requireExisting && pinnedIdentity && (!st.stagingIdentity ||
+          pinnedIdentity.dev !== st.stagingIdentity.dev || pinnedIdentity.ino !== st.stagingIdentity.ino ||
+          pinnedIdentity.uid !== st.stagingIdentity.uid || pinnedIdentity.mode !== st.stagingIdentity.mode)) {
+        return {
+          status: () => Object.freeze({ loaded: true, blocked: true, preserveAll: true, hasSourceHolds: true }),
+          listPending: () => Object.freeze([])
+        };
+      }
+      if (!pinnedIdentity && st.stagingIdentity) pinnedIdentity = st.stagingIdentity;
       return journal;
     };
     destinationJournal = {
@@ -214,7 +354,7 @@ function buildCliJournalPorts(options, { requireExisting = false } = {}) {
   if (options.scheduleStateDir) {
     inspectScheduleStatus = () => {
       if (requireExisting) {
-        try { assertExistingSafeContentionDir(options.scheduleStateDir); }
+        try { assertExistingSafeContentionDir(options.scheduleStateDir, { fs, effectiveUid }); }
         catch (_) { return { schedule_enabled: true, state: 'journal-unavailable', history_visibility: 'unavailable' }; }
       }
       const read = readScheduleJournalReadOnly({ stateDir: options.scheduleStateDir });
@@ -273,50 +413,104 @@ function redactDryRunReport(preview) {
   };
 }
 
-function assertNoSensitiveLeak(serializedJson, configuredPaths) {
+function hasSensitiveLeak(serializedJson, configuredPaths) {
   for (const hostPath of configuredPaths) {
-    if (hostPath.length > 1 && serializedJson.includes(hostPath)) {
-      throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
-    }
+    if (hostPath.length > 1 && serializedJson.includes(hostPath)) return true;
   }
   for (const pattern of SENSITIVE_LEAK_PATTERNS) {
-    if (pattern.test(serializedJson)) {
-      throw cliError('BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
-    }
+    if (pattern.test(serializedJson)) return true;
+  }
+  return false;
+}
+
+function assertNoSensitiveLeak(serializedJson, configuredPaths, errorCode = 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE') {
+  if (hasSensitiveLeak(serializedJson, configuredPaths)) {
+    throw cliError(errorCode);
   }
 }
 
-function runDryRun(options, nowMs, journalPorts) {
+function failClosedScope(category, scopeId, destinationId, label, reason, anchorsInspected) {
+  return {
+    category, scope_id: scopeId, destination_id: destinationId, destination_label: label,
+    status: reason, fail_closed_reason: reason, verification_mode: 'receipt_metadata_only',
+    points: [], unverified_entries: [], pinned_ids: [], active_anchors: [],
+    required_latest_point_id: null, restore_anchors_inspected: anchorsInspected
+  };
+}
+
+function validateDryRunRequest(options, categories, nowMs) {
+  const input = {
+    policy: options.policy.resolved_cutoff_iso !== undefined
+      ? { keep_last: options.policy.keep_last, keep_days: options.policy.keep_days, older_than_iso: options.policy.older_than_iso }
+      : options.policy,
+    categories,
+    ...(options.destinationIds.length ? { destination_ids: options.destinationIds } : {}),
+    pinned_point_ids: options.pins,
+    active_restore_anchors: options.anchors
+  };
+  const base = validatePreviewRequest(input, nowMs);
+  if (options.policy.resolved_cutoff_iso === undefined) return base;
+  const policy = validateApplyPolicy(options.policy, nowMs);
+  return Object.freeze({ ...base, policy });
+}
+
+function runDryRun(options, nowMs, journalPorts, { archiveLoaded, cameraWitnessCheck, fs = defaultFs, effectiveUid, readMountInfo } = {}) {
   const categories = [];
-  if (options.archiveDestinations.length) categories.push('application_archives');
+  if (options.archiveDestinationsFile) categories.push('application_archives');
   if (options.cameraDestination) categories.push('raw_camera_media');
-  const previewPolicy = { ...options.policy };
-  delete previewPolicy.resolved_cutoff_iso;
-  const request = validatePreviewRequest({
-    policy: previewPolicy, categories,
-    pinned_point_ids: options.pins, active_restore_anchors: options.anchors
-  }, nowMs);
+  const request = validateDryRunRequest(options, categories, nowMs);
   const restore = inspectActiveRestoreAnchorsReadOnly({
     restoreStagingDir: options.restoreStagingDir,
     cameraScratchDirs: options.cameraScratchDirs
   });
   const journalAnchors = inspectScheduleAndDeliveryAnchorsReadOnly(journalPorts);
-  const scheduledAttemptPins = journalAnchors.latestScheduledAttemptId ? [journalAnchors.latestScheduledAttemptId] : [];
-  const scopes = options.archiveDestinations.map((root, index) => {
-    const id = `archive-${index + 1}`;
-    return inspectArchiveDestinationReadOnly({
-      destination: { id, label: id, root }, allowReadOnlyRoot: true, enforceDestinationId: false,
-      latestScheduledAttemptId: null,
-      pinnedIds: scheduledAttemptPins,
-      activeAnchors: [...restore.appAnchors, ...journalAnchors.deliveryAnchors, ...journalAnchors.scheduleAppAnchors]
-    });
-  });
+  const scopes = [];
+  if (options.archiveDestinationsFile) {
+    const snap = archiveLoaded.snapshot;
+    if (snap.state !== 'available' || !Array.isArray(snap.destinations)) {
+      scopes.push(failClosedScope('application_archives', 'dest:invalid', null,
+        'Application Archives', 'destination_config_invalid', Boolean(options.restoreStagingDir)));
+    } else {
+      const selected = request.destination_ids
+        ? request.destination_ids.map(id => snap.destinations.find(d => d.id === id) || { id, label: id, state: 'unavailable' })
+        : snap.destinations;
+      if (!selected.length) {
+        scopes.push(failClosedScope('application_archives', 'dest:none', null,
+          'Application Archives', null, Boolean(options.restoreStagingDir)));
+        scopes[scopes.length - 1].status = 'not_configured';
+      }
+      for (const destination of selected) {
+        if (destination.state !== 'available') {
+          scopes.push(failClosedScope('application_archives', `dest:${destination.id}`, destination.id,
+            destination.label || destination.id, 'destination_unavailable', Boolean(options.restoreStagingDir)));
+        } else {
+          scopes.push(inspectArchiveDestinationReadOnly({
+            destination,
+            openDestination: d => openDestinationRoot({
+              destination: d, fs, path,
+              ...(typeof effectiveUid === 'function' ? { effectiveUid } : {}),
+              ...(typeof readMountInfo === 'function' ? { readMountInfo } : {})
+            }),
+            enforceDestinationId: true,
+            latestScheduledAttemptId: journalAnchors.latestScheduledDestinationId === destination.id
+              ? journalAnchors.latestScheduledAttemptId : null,
+            activeAnchors: [...restore.appAnchors, ...journalAnchors.deliveryAnchors, ...journalAnchors.scheduleAppAnchors]
+          }));
+        }
+      }
+    }
+  }
   if (options.cameraDestination) {
-    scopes.push(inspectRawCameraDestReadOnly({
-      destRoot: options.cameraDestination, scopeId: 'camera', destinationLabel: 'camera',
-      latestScheduledRunId: journalAnchors.latestScheduledRunId,
-      activeAnchors: [...restore.cameraAnchors, ...journalAnchors.scheduleCameraAnchors]
-    }));
+    if (cameraWitnessCheck && !cameraWitnessCheck.ok) {
+      scopes.push(failClosedScope('raw_camera_media', 'camera', null, 'camera',
+        'destination_unavailable', options.cameraScratchDirs.length > 0));
+    } else {
+      scopes.push(inspectRawCameraDestReadOnly({
+        destRoot: options.cameraDestination, scopeId: 'camera', destinationLabel: 'camera',
+        latestScheduledRunId: journalAnchors.latestScheduledRunId,
+        activeAnchors: [...restore.cameraAnchors, ...journalAnchors.scheduleCameraAnchors]
+      }));
+    }
   }
   for (const scope of scopes) {
     scope.restore_anchors_inspected = scope.category === 'application_archives'
@@ -334,22 +528,20 @@ function runDryRun(options, nowMs, journalPorts) {
       scope.fail_closed_reason = failure;
     }
   }
-  // Bind preview_digest to the original unredacted inventory, then redact diagnostic fields for output.
   const evaluated = evaluateRetentionPreview({ request, scopes, nowMs });
   return redactDryRunReport(evaluated);
 }
 
-function validateApplyContentionFlags(options) {
+function validateApplyContentionFlags(options, ioOpts) {
   if (!options.confirmPreviewDigest) throw cliError('BACKUP_RETENTION_CONFIRMATION_REQUIRED');
   if (!options.auditDir) throw cliError('BACKUP_RETENTION_AUDIT_UNAVAILABLE');
-  if (options.archiveDestinations.length && !options.restoreStagingDir) throw cliError('INVALID_ARGUMENT');
+  if (options.archiveDestinationsFile && !options.restoreStagingDir) throw cliError('INVALID_ARGUMENT');
   if (options.cameraDestination && !options.cameraScratchDirs.length) throw cliError('INVALID_ARGUMENT');
-  if (options.archiveDestinations.length && !options.exportStagingDir && !options.noExportStaging) {
+  if (options.archiveDestinationsFile && !options.exportStagingDir && !options.noExportStaging) {
     throw cliError('INVALID_ARGUMENT');
   }
   if (!options.scheduleStateDir && !options.noScheduleState) throw cliError('INVALID_ARGUMENT');
 
-  // Every explicitly supplied contention directory must exist and pass private directory checks!
   const suppliedContentionRoots = [
     options.restoreStagingDir,
     ...options.cameraScratchDirs,
@@ -357,56 +549,95 @@ function validateApplyContentionFlags(options) {
     options.scheduleStateDir
   ].filter(Boolean);
   for (const dirPath of suppliedContentionRoots) {
-    assertExistingSafeContentionDir(dirPath);
+    assertExistingSafeContentionDir(dirPath, ioOpts);
   }
+}
+
+function buildArchiveApplyTargets(options, archiveLoaded, request, ioOpts) {
+  if (!options.archiveDestinationsFile) return { earlyFailure: false, destinations: [] };
+  const snap = archiveLoaded.snapshot;
+  if (snap.state !== 'available' || !Array.isArray(snap.destinations)) {
+    return { earlyFailure: true, destinations: [] };
+  }
+  const selected = request.destination_ids
+    ? request.destination_ids.map(id => snap.destinations.find(d => d.id === id) || { id, state: 'unavailable' })
+    : snap.destinations;
+  const openDest = d => openDestinationRoot({
+    destination: d, fs: ioOpts.fs, path,
+    ...(typeof ioOpts.effectiveUid === 'function' ? { effectiveUid: ioOpts.effectiveUid } : {}),
+    ...(typeof ioOpts.readMountInfo === 'function' ? { readMountInfo: ioOpts.readMountInfo } : {})
+  });
+  return {
+    earlyFailure: false,
+    destinations: selected,
+    openDestination: openDest,
+    enforceDestinationId: true,
+    verifyConfigUnchanged: () => {
+      try {
+        const fresh = loadArchiveDestinationsSnapshot(options, ioOpts);
+        return fresh.snapshot.state === 'available' && fresh.snapshot.revision === snap.revision;
+      } catch (_) { return false; }
+    }
+  };
 }
 
 async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = process.stdout,
   stderr = process.stderr, now = Date.now, repoRoot = REPO_ROOT, proc = process,
+  fs = defaultFs, effectiveUid, readMountInfo,
   executeRetentionApplyFn = executeRetentionApply } = {}) {
   const controller = new AbortController();
   const onSignal = () => controller.abort();
   const hasSignals = typeof proc?.on === 'function' && typeof proc?.off === 'function';
   if (hasSignals) { proc.on('SIGINT', onSignal); proc.on('SIGTERM', onSignal); }
+  let configuredPaths = [];
+  const ioOpts = { fs, effectiveUid, readMountInfo };
   try {
     const options = parseApplyCliArgs(args);
-    const configuredPaths = collectConfiguredPaths(options);
+    configuredPaths = collectConfiguredPaths(options);
     const nowMs = resolveNowMs(options, now);
+    const archiveLoaded = options.archiveDestinationsFile
+      ? loadArchiveDestinationsSnapshot(options, ioOpts) : null;
+    if (archiveLoaded) {
+      configuredPaths = collectConfiguredPaths(options, archiveLoaded.extraPaths);
+    }
+    const cameraWitnessCheck = (options.cameraDestination && options.mountWitnessFile)
+      ? verifyCameraMountWitnessReadOnly({
+        destRoot: options.cameraDestination, mountWitnessFile: options.mountWitnessFile, ...ioOpts
+      })
+      : null;
+    if (cameraWitnessCheck) {
+      configuredPaths = collectConfiguredPaths(options, [
+        ...(archiveLoaded?.extraPaths || []), ...cameraWitnessCheck.extraPaths
+      ]);
+    }
     if (!options.apply) {
-      const journalPorts = buildCliJournalPorts(options, { requireExisting: false });
-      const dryRun = runDryRun(options, nowMs, journalPorts);
+      const journalPorts = buildCliJournalPorts(options, { requireExisting: false, ...ioOpts });
+      const dryRun = runDryRun(options, nowMs, journalPorts, { archiveLoaded, cameraWitnessCheck, ...ioOpts });
       const encoded = canonicalJson(dryRun);
-      assertNoSensitiveLeak(encoded, configuredPaths);
+      assertNoSensitiveLeak(encoded, configuredPaths, 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
       stdout.write(`${encoded}\n`);
       return 0;
     }
-    validateApplyContentionFlags(options);
-    const journalPorts = buildCliJournalPorts(options, { requireExisting: true });
+    validateApplyContentionFlags(options, ioOpts);
+    if (cameraWitnessCheck && !cameraWitnessCheck.ok) {
+      throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
+    }
+    const journalPorts = buildCliJournalPorts(options, { requireExisting: true, ...ioOpts });
     const categories = [];
-    if (options.archiveDestinations.length) categories.push('application_archives');
+    if (options.archiveDestinationsFile) categories.push('application_archives');
     if (options.cameraDestination) categories.push('raw_camera_media');
 
     const applyRequest = validateApplyRequest({
       policy: options.policy,
       confirm_preview_digest: options.confirmPreviewDigest,
       categories,
+      ...(options.destinationIds.length ? { destination_ids: options.destinationIds } : {}),
       pinned_point_ids: options.pins,
       active_restore_anchors: options.anchors
     }, nowMs);
 
     const auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir });
-    const initialScheduleAnchors = inspectScheduleAndDeliveryAnchorsReadOnly(journalPorts);
-    const extraPinnedIds = initialScheduleAnchors.latestScheduledAttemptId
-      ? [initialScheduleAnchors.latestScheduledAttemptId] : [];
-    const archiveTargets = {
-      earlyFailure: false,
-      destinations: options.archiveDestinations.map((root, index) => ({
-        id: `archive-${index + 1}`, label: `archive-${index + 1}`, root, state: 'available'
-      })),
-      allowDirectRoot: true,
-      enforceDestinationId: false,
-      extraPinnedIds
-    };
+    const archiveTargets = buildArchiveApplyTargets(options, archiveLoaded, applyRequest.previewRequest, ioOpts);
     const cameraTarget = options.cameraDestination ? {
       configState: 'idle',
       destRoot: options.cameraDestination,
@@ -443,15 +674,27 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       auditStore
     });
     const encoded = canonicalJson(result);
-    assertNoSensitiveLeak(encoded, configuredPaths);
+    if (hasSensitiveLeak(encoded, configuredPaths)) {
+      const ref = buildValidatedAuditReference(result);
+      const leakErr = cliError('BACKUP_RETENTION_APPLY_UNAVAILABLE');
+      if (ref) leakErr.auditReference = ref;
+      throw leakErr;
+    }
     stdout.write(`${encoded}\n`);
     return 0;
   } catch (error) {
     const code = ALLOWED_CLI_ERROR_CODES.has(error?.code)
       ? error.code : 'BACKUP_RETENTION_APPLY_UNAVAILABLE';
     const payload = { code, ok: false };
+    if (error?.auditReference) payload.audit_reference = error.auditReference;
     if (error?.partialApply) payload.partial_apply = error.partialApply;
-    stderr.write(`${canonicalJson(payload)}\n`);
+    let encoded = canonicalJson(payload);
+    if (hasSensitiveLeak(encoded, configuredPaths)) {
+      const ref = error?.auditReference || buildValidatedAuditReference(error?.partialApply);
+      const fallback = { code, ok: false, ...(ref ? { audit_reference: ref } : {}) };
+      encoded = canonicalJson(fallback);
+    }
+    stderr.write(`${encoded}\n`);
     return 1;
   } finally {
     if (hasSignals) { proc.off('SIGINT', onSignal); proc.off('SIGTERM', onSignal); }
@@ -465,6 +708,8 @@ if (require.main === module) {
 module.exports = Object.freeze({
   parseApplyCliArgs,
   redactDryRunReport,
+  hasSensitiveLeak,
   assertNoSensitiveLeak,
+  buildValidatedAuditReference,
   runRetentionApplyCli
 });

@@ -269,10 +269,10 @@ def _stat_private_match(dest_fd, name, dest_dev, *, is_dir, expected_ino):
 
 
 def _verify_retiring_tree_subset(dest_fd, dir_name, dest_dev, mount_id, expected_root_ino,
-                                 allowed_paths, expected_manifest_sha256):
+                                 allowed_paths, entry_identities, expected_manifest_sha256):
     entries_seen = 0
 
-    def walk(parent_fd, name, depth, rel_prefix=""):
+    def walk(parent_fd, name, depth, rel_prefix="", expected_dir_ino=None):
         nonlocal entries_seen
         if depth > MAX_DEPTH:
             raise PruneError("INVENTORY_BUDGET_EXCEEDED")
@@ -284,6 +284,7 @@ def _verify_retiring_tree_subset(dest_fd, dir_name, dest_dev, mount_id, expected
                     or stat.S_IMODE(st.st_mode) != 0o700
                     or (st.st_dev, st.st_ino) != (lst.st_dev, lst.st_ino)
                     or (depth == 0 and st.st_ino != expected_root_ino)
+                    or (depth > 0 and expected_dir_ino is not None and st.st_ino != expected_dir_ino)
                     or admission.fd_mount_id(child_fd) != mount_id):
                 raise PruneError("UNSAFE_ENTRY")
             for leaf in sorted(os.listdir(child_fd)):
@@ -291,15 +292,18 @@ def _verify_retiring_tree_subset(dest_fd, dir_name, dest_dev, mount_id, expected
                 if entries_seen > MAX_ENTRIES:
                     raise PruneError("INVENTORY_BUDGET_EXCEEDED")
                 rel = f"{rel_prefix}/{leaf}" if rel_prefix else leaf
-                if rel not in allowed_paths:
+                if rel not in allowed_paths or rel not in entry_identities:
                     raise PruneError("UNSAFE_ENTRY")
+                expected_ident = entry_identities[rel]
                 est = os.stat(leaf, dir_fd=child_fd, follow_symlinks=False)
-                if est.st_uid != os.geteuid() or est.st_dev != dest_dev:
+                if est.st_uid != os.geteuid() or est.st_dev != dest_dev or est.st_ino != expected_ident["ino"]:
                     raise PruneError("UNSAFE_ENTRY")
                 if stat.S_ISDIR(est.st_mode):
-                    walk(child_fd, leaf, depth + 1, rel)
+                    if not expected_ident["is_dir"]:
+                        raise PruneError("UNSAFE_ENTRY")
+                    walk(child_fd, leaf, depth + 1, rel, expected_dir_ino=expected_ident["ino"])
                 elif stat.S_ISREG(est.st_mode):
-                    if stat.S_IMODE(est.st_mode) != 0o600:
+                    if expected_ident["is_dir"] or stat.S_IMODE(est.st_mode) != 0o600:
                         raise PruneError("UNSAFE_ENTRY")
                     if rel == "expected.json":
                         raw, _ = read_private_file(child_fd, leaf, framing.DEFAULT_MAX_METADATA_JSON)
@@ -318,7 +322,21 @@ def _verify_retiring_tree_subset(dest_fd, dir_name, dest_dev, mount_id, expected
         raise PruneError("INTEGRITY") from exc
 
 
+def _receipt_order_key(rec_obj, rec_stat, run_id):
+    inventory_ns = rec_obj.get("inventory_ns")
+    if type(inventory_ns) is not int or inventory_ns < 0:
+        raise PruneError("INTEGRITY")
+    published_seq = rec_obj.get("published_seq", 0)
+    if type(published_seq) is not int or published_seq < 0:
+        raise PruneError("INTEGRITY")
+    published_ns = rec_obj.get("published_ns")
+    if type(published_ns) is not int or published_ns <= 0:
+        published_ns = rec_stat.st_mtime_ns
+    return (published_seq, published_ns, inventory_ns, run_id)
+
+
 def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, allow_no_scratch=False,
+                     caller_pins=(), caller_anchors=(), read_pins_fn=None,
                      scrub_fn, remove_tree_fn, unlink_file_fn, unlink_journal_fn):
     if apply_changes and not camera_scratch_dirs and not allow_no_scratch:
         raise PruneError("SCRATCH_INSPECTION_REQUIRED")
@@ -354,6 +372,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
 
     run_id = journal["run_id"]
     allowed_paths = set(journal["allowed_paths"])
+    entry_identities = journal["entry_identities"]
     if retiring_ids - {run_id}:
         raise PruneError("INTEGRITY")
     point_name, receipt_name = f"point-{run_id}", f"receipt-{run_id}.json"
@@ -398,8 +417,10 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
         _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
         _verify_retiring_tree_subset(
             dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
-            allowed_paths, journal["manifest_sha256"])
+            allowed_paths, entry_identities, journal["manifest_sha256"])
     live_receipt_stat = None
+    retiring_receipt_obj = None
+    retiring_receipt_stat = None
     for rname, present, is_live in ((receipt_name, has_live_receipt, True),
                                     (retiring_receipt, has_ret_receipt, False)):
         if not present:
@@ -410,6 +431,8 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
         if (not isinstance(rec_obj, dict) or rec_obj.get("run_id") != run_id
                 or rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
             raise PruneError("INTEGRITY")
+        retiring_receipt_obj = rec_obj
+        retiring_receipt_stat = rst
         if is_live:
             live_receipt_stat = rst
 
@@ -422,31 +445,64 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
 
     with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
         inspected = guard.inspect_points()
+        if inspected["incomplete_publications"]:
+            raise PruneError("INCOMPLETE_PUBLICATION")
         if inspected["corrupt"] or not inspected["verified"]:
             raise PruneError("INTEGRITY")
-        latest_id = inspected["verified"][-1]["run_id"]
-        if run_id == latest_id:
+        file_pins = read_pins_fn(dest_fd) if callable(read_pins_fn) else []
+        protected_ids = set(file_pins) | set(caller_pins) | set(caller_anchors)
+        if run_id in protected_ids or journal["manifest_sha256"] in protected_ids:
             raise PruneError("PROTECTED_POINT_REFUSED")
+        newest = inspected["verified"][-1]
+        newest_order = (newest["published_seq"], newest["published_ns"], newest["inventory_ns"], newest["run_id"])
+        if run_id == newest["run_id"]:
+            raise PruneError("PROTECTED_POINT_REFUSED")
+        if (has_ret_point or has_live_receipt or has_ret_receipt) and retiring_receipt_obj is not None:
+            retiring_order = _receipt_order_key(retiring_receipt_obj, retiring_receipt_stat, run_id)
+            if retiring_order >= newest_order:
+                raise PruneError("PROTECTED_POINT_REFUSED")
         surviving_verified = scrub_fn(guard, inspected["verified"])
         scratch_locks.reverify()
         guard.revalidate()
+        if callable(read_pins_fn):
+            fresh_pins = set(read_pins_fn(dest_fd))
+            if run_id in fresh_pins or journal["manifest_sha256"] in fresh_pins:
+                raise PruneError("PROTECTED_POINT_REFUSED")
         if has_ret_point:
             _verify_retiring_tree_subset(
                 dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
-                allowed_paths, journal["manifest_sha256"])
+                allowed_paths, entry_identities, journal["manifest_sha256"])
         progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
         receipt_renamed = False
+        mutation_uncertain = False
         try:
             if has_live_receipt:
-                receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
-                                          expected_parent_key=guard.dest_key,
-                                          expected_obj_key=receiver.object_key(live_receipt_stat))
-                receipt_renamed = True
-                has_ret_receipt = True
+                try:
+                    receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
+                                              expected_parent_key=guard.dest_key,
+                                              expected_obj_key=receiver.object_key(live_receipt_stat))
+                    receipt_renamed = True
+                    has_ret_receipt = True
+                except Exception:
+                    try:
+                        cur_names = set(os.listdir(dest_fd))
+                        if retiring_receipt in cur_names:
+                            rst_after = os.stat(retiring_receipt, dir_fd=dest_fd, follow_symlinks=False)
+                            if rst_after.st_ino == journal["receipt_ino"]:
+                                receipt_renamed = True
+                            else:
+                                mutation_uncertain = True
+                        elif receipt_name not in cur_names:
+                            receipt_renamed = True
+                            mutation_uncertain = True
+                    except OSError:
+                        mutation_uncertain = True
+                    raise
             if has_ret_point:
                 remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
                                expected_root_ino=journal["point_ino"],
-                               allowed_paths=allowed_paths, progress=progress)
+                               allowed_paths=allowed_paths, entry_identities=entry_identities,
+                               progress=progress)
             if has_ret_receipt:
                 unlink_file_fn(dest_fd, retiring_receipt, dest_dev, mount_id,
                                expected_ino=journal["receipt_ino"], require_nlink_one=True,
@@ -459,7 +515,16 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
             code = getattr(exc, "code", None)
             if not isinstance(code, str):
                 code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
-            mutated = bool(receipt_renamed or progress["files_unlinked"] > 0)
+            mutated = bool(receipt_renamed or mutation_uncertain or progress["files_unlinked"] > 0)
+            failed_entry = {
+                "run_id": run_id,
+                "manifest_sha256": journal["manifest_sha256"],
+                "error_code": code,
+                "retired": True,
+                "files_unlinked": progress["files_unlinked"],
+            }
+            if mutation_uncertain:
+                failed_entry["mutation_uncertain"] = True
             partial = {
                 "ok": False, "dry_run": False, "recover_retiring": True,
                 "partial": True, "mutated": mutated,
@@ -468,17 +533,13 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None, al
                 "retiring_points": [run_id],
                 "recovered_points": [],
                 "deleted_points": [],
-                "failed_points": [{
-                    "run_id": run_id,
-                    "manifest_sha256": journal["manifest_sha256"],
-                    "error_code": code,
-                    "retired": True,
-                    "files_unlinked": progress["files_unlinked"],
-                }],
+                "failed_points": [failed_entry],
                 "preserved_points": [],
                 "reclaimed_bytes": progress["reclaimed_bytes"],
                 "preserved_shared_links": progress["preserved_shared_links"],
             }
+            if mutation_uncertain:
+                partial["mutation_uncertain"] = True
             raise PruneError(code, partial_result=partial) from exc
     return {
         "ok": True, "dry_run": False, "recover_retiring": True,

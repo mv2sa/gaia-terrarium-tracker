@@ -33,8 +33,8 @@ const INTERNAL_REQUIRED_MOUNTS = Object.freeze([
   '/app/public/timelapse',
   '/data/sensor-authority',
   '/data/backup-export-staging',
-  '/data/backup-restore-staging'
-  ,'/data/evergreen-installation-state'
+  '/data/backup-restore-staging',
+  '/data/evergreen-installation-state'
 ]);
 
 function isQuarantinedInternalImage(image) {
@@ -293,7 +293,9 @@ function volumeTargets(app = {}) {
   ).filter(Boolean));
 }
 
-function validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile = false, mediaCache = false } = {}) {
+function validateInternalRuntimePolicy(composeConfig, {
+  sensorRecoveryProfile = false, mediaCache = false, retentionAudit = false
+} = {}) {
   const app = composeConfig?.services?.app || {};
   const environment = app.environment || {};
   if (environment.AGY_CLI_PATH !== '' || environment.COPILOT_CLI_PATH !== '') {
@@ -308,11 +310,12 @@ function validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile = 
     `${environment.PUBLIC_DIR || '/app/public'}/timelapse`,
     environment.SENSOR_AUTHORITY_DIR || INTERNAL_REQUIRED_MOUNTS[5],
     environment.BACKUP_EXPORT_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[6],
-    environment.BACKUP_RESTORE_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[7]
-    ,environment.EVERGREEN_INSTALLATION_STATE_DIR || INTERNAL_REQUIRED_MOUNTS[8]
+    environment.BACKUP_RESTORE_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[7],
+    environment.EVERGREEN_INSTALLATION_STATE_DIR || INTERNAL_REQUIRED_MOUNTS[8]
   ];
   if (sensorRecoveryProfile) expectedTargets.push('/data/sensor-recovery');
   if (mediaCache) expectedTargets.push('/data/media-quality-cache');
+  if (retentionAudit) expectedTargets.push('/data/backup-retention-audit');
   const renderedVolumes = Array.isArray(app.volumes) ? app.volumes : [];
   const missing = expectedTargets.filter(target => !targets.has(target));
   if (missing.length) throw new Error('Compose preflight failed: internal runtime is missing required persistent mounts.');
@@ -343,20 +346,22 @@ function pathsOverlap(a, b) {
   return inside(a, b) || inside(b, a);
 }
 
-function validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync = fs.lstatSync, realpathSync = fs.realpathSync }) {
+function validateStrictPrivateBindMount({
+  cwd, envContent, composeConfig, hostEnvKey, dirEnvKey, target, defaultHostRel, label,
+  legacyDirValues = [undefined], lstatSync = fs.lstatSync, realpathSync = fs.realpathSync
+}) {
   const app = composeConfig?.services?.app || {};
   const env = app.environment || {};
-  const host = parseEnvValue(envContent, 'MEDIA_QUALITY_CACHE_HOST_DIR');
-  const target = '/data/media-quality-cache';
+  const host = parseEnvValue(envContent, hostEnvKey);
   const volumes = app.volumes || [];
   const matches = volumes.filter(v => v?.target === target);
-  if (!host && !matches.length && [undefined, '/tmp/gaia-media-quality-cache'].includes(env.MEDIA_QUALITY_CACHE_DIR)) return false;
-  const source = path.resolve(cwd, host || './data/media-quality-cache');
+  if (!host && !matches.length && legacyDirValues.includes(env[dirEnvKey])) return false;
+  const source = path.resolve(cwd, host || defaultHostRel);
   const volume = matches[0];
-  if (!volume || matches.length !== 1 || env.MEDIA_QUALITY_CACHE_DIR !== target ||
+  if (!volume || matches.length !== 1 || env[dirEnvKey] !== target ||
       volume.type !== 'bind' || volume.source !== source ||
       volume.read_only === true || volume.bind?.create_host_path === true) {
-    throw new Error('Compose preflight failed: media-quality cache mount differs from the reviewed writable bind configuration.');
+    throw new Error(`Compose preflight failed: ${label} mount differs from the reviewed writable bind configuration.`);
   }
   let stat;
   const [uid, gid] = String(app.user).split(':').map(Number);
@@ -365,22 +370,46 @@ function validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync =
     if (!stat.isDirectory() || realpathSync(source) !== source ||
         (stat.mode & 0o7777) !== 0o700 || stat.uid !== uid || stat.gid !== gid) throw new Error('invalid');
   } catch (_) {
-    throw new Error('Compose preflight failed: media-quality cache host directory must exist, be canonical, non-symlink, 0700, and owned by rendered app uid:gid; preflight never provisions it.');
+    throw new Error(`Compose preflight failed: ${label} host directory must exist, be canonical, non-symlink, 0700, and owned by rendered app uid:gid; preflight never provisions it.`);
   }
   for (const other of volumes) {
     if (other === volume) continue;
     if (pathsOverlap(target, other.target) || (other.type === 'bind' && pathsOverlap(source, other.source))) {
-      throw new Error('Compose preflight failed: media-quality cache overlaps another data mount.');
+      throw new Error(`Compose preflight failed: ${label} overlaps another data mount.`);
     }
     if (other.type !== 'bind') continue;
     let otherReal, otherStat;
     try { otherReal = realpathSync(other.source); otherStat = lstatSync(otherReal); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     if (pathsOverlap(source, otherReal) || (stat.dev === otherStat.dev && stat.ino === otherStat.ino)) {
-      throw new Error('Compose preflight failed: media-quality cache aliases another data mount.');
+      throw new Error(`Compose preflight failed: ${label} aliases another data mount.`);
     }
   }
   return true;
+}
+
+function validateMediaQualityCache(opts) {
+  return validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'MEDIA_QUALITY_CACHE_HOST_DIR',
+    dirEnvKey: 'MEDIA_QUALITY_CACHE_DIR',
+    target: '/data/media-quality-cache',
+    defaultHostRel: './data/media-quality-cache',
+    label: 'media-quality cache',
+    legacyDirValues: [undefined, '/tmp/gaia-media-quality-cache']
+  });
+}
+
+function validateRetentionAuditMount(opts) {
+  return validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'BACKUP_RETENTION_AUDIT_HOST_DIR',
+    dirEnvKey: 'BACKUP_RETENTION_AUDIT_DIR',
+    target: '/data/backup-retention-audit',
+    defaultHostRel: './data/backup-retention-audit',
+    label: 'backup retention audit',
+    legacyDirValues: [undefined]
+  });
 }
 
 function validateReleaseMetadataOverrides(envContent) {
@@ -399,11 +428,13 @@ function expectedVolumeSources({ cwd, envContent, composeConfig }) {
     [`${environment.PUBLIC_DIR||'/app/public'}/timelapse`,resolve(value('PUBLIC_TIMELAPSE_HOST_DIR','./data/generated-timelapse'))],
     [environment.SENSOR_AUTHORITY_DIR||'/data/sensor-authority',resolve(value('SENSOR_AUTHORITY_HOST_DIR','./data/sensor-authority'))],
     [environment.BACKUP_EXPORT_STAGING_DIR||'/data/backup-export-staging',resolve(value('BACKUP_EXPORT_STAGING_HOST_DIR','./data/backup-export-staging'))],
-    [environment.BACKUP_RESTORE_STAGING_DIR||'/data/backup-restore-staging',resolve(value('BACKUP_RESTORE_STAGING_HOST_DIR','./data/backup-restore-staging'))]
-    ,[environment.EVERGREEN_INSTALLATION_STATE_DIR||'/data/evergreen-installation-state',resolve(value('EVERGREEN_INSTALLATION_STATE_HOST_DIR','./data/evergreen-installation-state'))]
+    [environment.BACKUP_RESTORE_STAGING_DIR||'/data/backup-restore-staging',resolve(value('BACKUP_RESTORE_STAGING_HOST_DIR','./data/backup-restore-staging'))],
+    [environment.EVERGREEN_INSTALLATION_STATE_DIR||'/data/evergreen-installation-state',resolve(value('EVERGREEN_INSTALLATION_STATE_HOST_DIR','./data/evergreen-installation-state'))]
   ]);
   if (environment.MEDIA_QUALITY_CACHE_DIR === '/data/media-quality-cache') expected.set(environment.MEDIA_QUALITY_CACHE_DIR,
     resolve(value('MEDIA_QUALITY_CACHE_HOST_DIR', './data/media-quality-cache')));
+  if (environment.BACKUP_RETENTION_AUDIT_DIR === '/data/backup-retention-audit') expected.set(environment.BACKUP_RETENTION_AUDIT_DIR,
+    resolve(value('BACKUP_RETENTION_AUDIT_HOST_DIR', './data/backup-retention-audit')));
   return expected;
 }
 
@@ -429,6 +460,7 @@ function validateResidentProfileHostBase({
     'SENSOR_AUTHORITY_HOST_DIR',
     'BACKUP_EXPORT_STAGING_HOST_DIR',
     'BACKUP_RESTORE_STAGING_HOST_DIR',
+    'BACKUP_RETENTION_AUDIT_HOST_DIR',
     'EVERGREEN_INSTALLATION_STATE_HOST_DIR'
   ];
   const defaultValues = {
@@ -440,6 +472,7 @@ function validateResidentProfileHostBase({
     SENSOR_AUTHORITY_HOST_DIR: './data/sensor-authority',
     BACKUP_EXPORT_STAGING_HOST_DIR: './data/backup-export-staging',
     BACKUP_RESTORE_STAGING_HOST_DIR: './data/backup-restore-staging',
+    BACKUP_RETENTION_AUDIT_HOST_DIR: './data/backup-retention-audit',
     EVERGREEN_INSTALLATION_STATE_HOST_DIR: './data/evergreen-installation-state'
   };
   const configuredPaths = hostDirKeys.map(key => parseEnvValue(envContent, key) || defaultValues[key]);
@@ -534,8 +567,9 @@ function run({
   }
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
+  const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync });
   if (imageMode === 'internal') {
-    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache });
+    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit });
     validateInternalSources({ cwd, envContent, composeConfig, sensorRecoveryProfile });
     if (sensorRecoveryProfile) {
       validateSensorRecoveryProfile({
@@ -614,4 +648,5 @@ module.exports = {
   ,validateResidentProfileHostBase
   ,runCli
   ,validateMediaQualityCache
+  ,validateRetentionAuditMount
 };

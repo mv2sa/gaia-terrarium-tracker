@@ -3,6 +3,7 @@
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { WIRE_FORMAT } = require('../../lib/keeper-continuity-schema');
+const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -63,9 +64,15 @@ function buildValidSelectiveArchiveSync(tag = 'archive', options = {}) {
     default_terrarium: 'primary',
     terrariums: [{ id: 'primary', name: 'Primary', role: 'animal', has_camera: true, has_sensors: true }]
   }), 'utf8');
-  const base = options.baselineBuf || Buffer.from(JSON.stringify({
-    schema_version: 1, terrarium_id: 'primary', bioactive: true
-  }), 'utf8');
+  const base = options.baselineBuf || Buffer.from(JSON.stringify(migrateLegacyOccupancy({
+    baseline: {
+      terrarium_id: 'primary',
+      bioactive: true,
+      residents: [{ id: 'res-1', name: 'Rex', active: true }]
+    },
+    installationTimezone: 'Etc/UTC',
+    migrationInstant: '2026-01-01T00:00:00.000Z'
+  })), 'utf8');
   const files = [
     {
       path: 'notes/terrariums.json', category: 'core', terrarium_id: null,

@@ -16,6 +16,7 @@ const BINDS = [
   ['generated-timelapse', '/app/public/timelapse'],
   ['sensor-authority', '/data/sensor-authority'],
   ['evergreen-installation-state', '/data/evergreen-installation-state'],
+  ['backup-retention-audit', '/data/backup-retention-audit'],
   ['media-quality-cache', '/data/media-quality-cache']
 ];
 
@@ -58,6 +59,7 @@ function checkConfiguration(root, config, envContent, uid, gid) {
     DEMO_NOTES_DIR: '/data/demo-notes', TIMELAPSE_DIR: '/data/timelapse',
     PUBLIC_DIR: '/app/public', SENSOR_AUTHORITY_DIR: '/data/sensor-authority',
     EVERGREEN_INSTALLATION_STATE_DIR: '/data/evergreen-installation-state',
+    BACKUP_RETENTION_AUDIT_DIR: '/data/backup-retention-audit',
     MEDIA_QUALITY_CACHE_DIR: '/data/media-quality-cache'
   };
   for (const [key, value] of Object.entries(expectedPaths)) if (env[key] !== value) refuse();
