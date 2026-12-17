@@ -782,7 +782,6 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     unavailableCode: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', unavailableStatus: 409
   });
   let runLock = null;
-  let intentRecorded = false;
   let outcomeRecorded = false;
   try {
     const readFreshScheduleAnchors = () => {
@@ -853,7 +852,6 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
         assertScheduleUnchanged();
       }
     });
-    intentRecorded = true;
     assertScheduleUnchanged();
     let parsed;
     try {
@@ -945,7 +943,7 @@ async function runCameraRetiringRecoveryCli({ options, now, repoRoot, signal, io
     return { ...parsed, recover_camera_retiring: true, apply_id: applyId, audit_persisted: true };
   } finally {
     try { schedFence.close(); } catch (_) { /* best effort */ }
-    if (runLock) { try { runLock.close({ unlink: !intentRecorded || outcomeRecorded }); } catch (_) { /* best effort */ } }
+    if (runLock) { try { runLock.close({ unlink: outcomeRecorded }); } catch (_) { /* best effort */ } }
   }
 }
 

@@ -931,5 +931,40 @@ describe('createBackupRetentionAuditStore', () => {
       const err = await p;
       expect(err).toMatchObject({ code: 'EIO' });
     } finally { fs.closeSync(pfd); }
+
+    // Post-rename directory fsync failure during recordIntent retains reservation AND run-lock inode
+    // when orchestrator releases with { unlink: outcomeRecorded } so reconcileInterrupted succeeds cleanly!
+    const postRenameDir = path.join(root, 'post-rename-fsync-fail');
+    let renameDone = false;
+    let failNextDirFsync = false;
+    const postRenameFs = Object.assign(Object.create(fs), {
+      rename: (src, dst, cb) => {
+        if (String(dst).endsWith('retention-audit.json')) { renameDone = true; failNextDirFsync = true; }
+        fs.rename(src, dst, cb);
+      },
+      fsync: (fd, cb) => {
+        if (failNextDirFsync) { failNextDirFsync = false; return cb(Object.assign(new Error('EIO'), { code: 'EIO' })); }
+        return fs.fsync(fd, cb);
+      }
+    });
+    const prStore = createBackupRetentionAuditStore({ auditDir: postRenameDir, fs: postRenameFs });
+    const id9 = '99999999-9999-4999-8999-999999999999';
+    const lk9 = prStore.acquireRunLock(id9);
+    let outcomeRecorded = false;
+    try {
+      await expect(prStore.recordIntent(sampleRecord(id9)))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503, ledgerRenamed: true });
+    } finally {
+      lk9.close({ unlink: outcomeRecorded });
+    }
+    expect(renameDone).toBe(true);
+    expect(fs.existsSync(path.join(postRenameDir, `.retention-apply-${id9}.lock`))).toBe(true);
+    expect(fs.existsSync(path.join(postRenameDir, `.retention-audit-${id9}.reserve`))).toBe(true);
+    const cleanStore = createBackupRetentionAuditStore({ auditDir: postRenameDir });
+    const rec9 = await cleanStore.reconcileInterrupted({ applyId: id9 });
+    expect(rec9.reconciled.map(r => r.apply_id)).toEqual([id9]);
+    expect(rec9.remaining_in_progress).toBe(0);
+    expect(fs.existsSync(path.join(postRenameDir, `.retention-apply-${id9}.lock`))).toBe(false);
+    expect(fs.existsSync(path.join(postRenameDir, `.retention-audit-${id9}.reserve`))).toBe(false);
   });
 });
