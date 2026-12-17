@@ -614,9 +614,9 @@ class PruneTests(unittest.TestCase):
         pinned_after_first = [False]
 
         def pin_p2_after_p1(guard, point, candidate_identity, file_pins, scratch_locks, progress,
-                            survivor_records=(), unlinked_inodes=None):
+                            survivor_records=(), unlinked_inodes=None, q_ctx=None):
             res = orig_retire(guard, point, candidate_identity, file_pins, scratch_locks, progress,
-                              survivor_records, unlinked_inodes=unlinked_inodes)
+                              survivor_records, unlinked_inodes=unlinked_inodes, q_ctx=q_ctx)
             if not pinned_after_first[0]:
                 pinned_after_first[0] = True
                 pin_file = self.dest / ".retention-pins.json"

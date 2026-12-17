@@ -956,13 +956,13 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     let failFirstWrite = false;
     const enospcFs = new Proxy(fs, {
       get(target, key) {
-        if (key === 'writeSync') {
-          return (...a) => {
+        if (key === 'write') {
+          return (fd, buf, off, len, pos, cb) => {
             if (failFirstWrite) {
               failFirstWrite = false;
-              throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+              return cb(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
             }
-            return target.writeSync(...a);
+            return target.write(fd, buf, off, len, pos, cb);
           };
         }
         return target[key];
@@ -1113,13 +1113,13 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     let failWritesLeft = 0;
     const progFs = new Proxy(fs, {
       get(target, key) {
-        if (key === 'writeSync') {
-          return (...a) => {
+        if (key === 'write') {
+          return (fd, buf, off, len, pos, cb) => {
             if (failWritesLeft > 0) {
               failWritesLeft--;
-              throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+              return cb(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }));
             }
-            return target.writeSync(...a);
+            return target.write(fd, buf, off, len, pos, cb);
           };
         }
         return target[key];
@@ -1163,7 +1163,7 @@ describe('BW-C15-b Pass 3 hardening: audit reservation, live baseline, bounded c
     expect(missErr).toBe('');
     expect(JSON.parse(missOut)).toMatchObject({ ok: true, dry_run: true, interrupted_count: 0 });
 
-    //    (d) Pass 9 Finding 3: Absent durableScheduleStateDir fails closed on HTTP apply instead of skipping fence!
+    //    (d) Pass 9 Finding 3: Absent durableScheduleStateDir fails closed when createScheduleFenceIfMissing is false!
     const absentSchedSvc = createBackupRetentionService({
       getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
       destinationConfig: {

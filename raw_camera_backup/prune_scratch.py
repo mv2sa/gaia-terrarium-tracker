@@ -1,18 +1,20 @@
 """C14 scratch lock fencing and crash-safe retirement recovery for raw camera pruning."""
 
+import contextlib
 import ctypes
 import errno
 import fcntl
 import hashlib
 import os
 import re
+import secrets
 import stat
 
 from . import admission, framing, receiver
 
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
 PRUNE_JOURNAL_TMP = ".c15-prune-journal.json.tmp"
-QUARANTINE_ENTRY_NAME = admission.QUARANTINE_ENTRY_NAME
+QUARANTINE_DIR_PREFIX = admission.QUARANTINE_DIR_PREFIX
 RESTORE_LOCK_FILENAME = ".c14-restore.lock"
 AUDIT_LEDGER_FILENAME = "retention-audit.json"
 MAX_AUDIT_LEDGER_BYTES = 4 * 1024 * 1024
@@ -489,6 +491,53 @@ def revalidate_camera_survivors(guard, survivor_records, *, unlinked_inodes=None
                 unlinked_inodes[ikey] = remaining
 
 
+def open_quarantine_dir(dest_fd, dest_dev, mount_id):
+    name = f"{QUARANTINE_DIR_PREFIX}{secrets.token_hex(16)}.d"
+    fd = None
+    try:
+        os.mkdir(name, 0o700, dir_fd=dest_fd)
+        fd = os.open(name, _DIR_FLAGS, dir_fd=dest_fd)
+        qdst = os.fstat(fd)
+        if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                or qdst.st_dev != dest_dev or stat.S_IMODE(qdst.st_mode) != 0o700
+                or qdst.st_nlink != 2 or admission.fd_mount_id(fd) != mount_id):
+            raise PruneError("UNSAFE_ENTRY")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return name, fd, qdst.st_ino
+    except Exception as exc:
+        if fd is not None:
+            os.close(fd)
+        with contextlib.suppress(OSError):
+            os.rmdir(name, dir_fd=dest_fd)
+        if isinstance(exc, PruneError):
+            raise
+        raise PruneError(map_os_error(exc, "WRITE_FAILED")) from exc
+
+
+def verify_quarantine_dir_state(q_fd, q_ino, dest_dev, mount_id, expected_leaf):
+    qdst = os.fstat(q_fd)
+    if (qdst.st_uid != os.geteuid() or qdst.st_dev != dest_dev
+            or stat.S_IMODE(qdst.st_mode) != 0o700 or qdst.st_nlink != 2
+            or qdst.st_ino != q_ino or admission.fd_mount_id(q_fd) != mount_id
+            or os.listdir(q_fd) != [expected_leaf]):
+        raise PruneError("UNSAFE_ENTRY")
+
+
+def _unlink_file_via_temp_quarantine(dest_fd, leaf, dest_dev, mount_id, unlink_file_fn):
+    q_name, q_fd, q_ino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
+    try:
+        unlink_file_fn(dest_fd, leaf, dest_dev, mount_id,
+                       require_nlink_one=True, quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
+    finally:
+        empty = False
+        with contextlib.suppress(OSError):
+            empty = not os.listdir(q_fd)
+        os.close(q_fd)
+        if empty:
+            with contextlib.suppress(OSError):
+                os.rmdir(q_name, dir_fd=dest_fd)
+
+
 def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
                      caller_pins=(), caller_anchors=(), read_pins_fn=None,
                      scrub_fn, remove_tree_fn, unlink_file_fn, unlink_journal_fn):
@@ -506,9 +555,9 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
         if m:
             retiring_ids.add(m.group(1) or m.group(2))
     has_tmp = PRUNE_JOURNAL_TMP in names
-    has_quarantined = QUARANTINE_ENTRY_NAME in names
+    q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
     if journal is None:
-        if retiring_ids or has_quarantined:
+        if retiring_ids or q_dirs:
             raise PruneError("INTEGRITY")
         if not apply_changes:
             return {
@@ -518,8 +567,7 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
             }
         with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
             if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
-                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
+                _unlink_file_via_temp_quarantine(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, unlink_file_fn)
                 os.fsync(dest_fd)
         return {
             "ok": True, "dry_run": False, "recover_retiring": True,
@@ -537,228 +585,292 @@ def recover_retiring(guard, *, apply_changes=False, camera_scratch_dirs=None,
     has_live_point, has_live_receipt = point_name in names, receipt_name in names
     has_ret_point, has_ret_receipt = retiring_point in names, retiring_receipt in names
 
+    q_dir_name = journal.get("quarantine_dir")
+    q_dir_ino = journal.get("quarantine_dir_ino")
+    if q_dirs and (not q_dir_name or q_dirs != {q_dir_name}):
+        raise PruneError("INTEGRITY")
+    has_q_dir = bool(q_dir_name and q_dir_name in q_dirs)
+
+    q_dir_fd = None
+    quarantined_leaf = None
     quarantined_ino = None
     quarantined_is_receipt = False
     quarantined_rec_obj = None
     quarantined_stat = None
-    if has_quarantined:
-        try:
-            qst = os.stat(QUARANTINE_ENTRY_NAME, dir_fd=dest_fd, follow_symlinks=False)
-        except OSError as exc:
-            raise PruneError("UNSAFE_ENTRY") from exc
-        if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
-                or qst.st_dev != dest_dev or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
-            raise PruneError("UNSAFE_ENTRY")
-        authorized_file_inos = {v["ino"] for v in entry_identities.values() if not v["is_dir"]}
-        if qst.st_ino == journal["receipt_ino"]:
-            if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+    try:
+        if has_q_dir:
+            try:
+                q_dir_fd = os.open(q_dir_name, _DIR_FLAGS, dir_fd=dest_fd)
+                qdst = os.fstat(q_dir_fd)
+            except OSError as exc:
+                raise PruneError("UNSAFE_ENTRY") from exc
+            if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                    or qdst.st_dev != dest_dev or stat.S_IMODE(qdst.st_mode) != 0o700
+                    or qdst.st_nlink != 2 or qdst.st_ino != q_dir_ino
+                    or admission.fd_mount_id(q_dir_fd) != mount_id):
                 raise PruneError("UNSAFE_ENTRY")
             try:
-                raw_qrec, _ = read_private_file(dest_fd, QUARANTINE_ENTRY_NAME, 65536)
-                qrec = framing.parse_strict_json(raw_qrec)
-            except (OSError, ValueError, framing.FramingError) as exc:
-                raise PruneError("UNSAFE_ENTRY") from exc
-            if (not isinstance(qrec, dict) or qrec.get("run_id") != run_id
-                    or qrec.get("manifest_sha256") != journal["manifest_sha256"]):
+                fcntl.flock(q_dir_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise PruneError("DESTINATION_BUSY") from exc
+            q_entries = os.listdir(q_dir_fd)
+            if len(q_entries) > 1:
                 raise PruneError("UNSAFE_ENTRY")
-            quarantined_is_receipt = True
-            quarantined_ino = qst.st_ino
-            quarantined_rec_obj = qrec
-            quarantined_stat = qst
-        elif qst.st_ino in authorized_file_inos:
-            quarantined_ino = qst.st_ino
-            quarantined_stat = qst
-        else:
-            # Preserved racing replacement file: refuse to delete!
-            raise PruneError("UNSAFE_ENTRY")
+            if len(q_entries) == 1:
+                quarantined_leaf = q_entries[0]
+                try:
+                    qst = os.stat(quarantined_leaf, dir_fd=q_dir_fd, follow_symlinks=False)
+                except OSError as exc:
+                    raise PruneError("UNSAFE_ENTRY") from exc
+                if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
+                        or qst.st_dev != dest_dev or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
+                    raise PruneError("UNSAFE_ENTRY")
+                authorized_file_inos = {v["ino"] for v in entry_identities.values() if not v["is_dir"]}
+                if qst.st_ino == journal["receipt_ino"]:
+                    if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+                        raise PruneError("UNSAFE_ENTRY")
+                    try:
+                        raw_qrec, _ = read_private_file(q_dir_fd, quarantined_leaf, 65536)
+                        qrec = framing.parse_strict_json(raw_qrec)
+                    except (OSError, ValueError, framing.FramingError) as exc:
+                        raise PruneError("UNSAFE_ENTRY") from exc
+                    if (not isinstance(qrec, dict) or qrec.get("run_id") != run_id
+                            or qrec.get("manifest_sha256") != journal["manifest_sha256"]):
+                        raise PruneError("UNSAFE_ENTRY")
+                    quarantined_is_receipt = True
+                    quarantined_ino = qst.st_ino
+                    quarantined_rec_obj = qrec
+                    quarantined_stat = qst
+                elif qst.st_ino in authorized_file_inos:
+                    quarantined_ino = qst.st_ino
+                    quarantined_stat = qst
+                else:
+                    raise PruneError("UNSAFE_ENTRY")
 
-    has_any_ret_receipt = has_ret_receipt or quarantined_is_receipt
-    if has_live_point and (has_ret_point or has_quarantined):
-        raise PruneError("INTEGRITY")
-    if has_live_receipt and has_any_ret_receipt:
-        raise PruneError("INTEGRITY")
-    if has_ret_receipt and quarantined_is_receipt:
-        raise PruneError("INTEGRITY")
-    if has_live_point and has_any_ret_receipt:
-        raise PruneError("INTEGRITY")
-
-    if has_live_point:
-        if not has_live_receipt:
+        has_quarantined = quarantined_leaf is not None
+        has_any_ret_receipt = has_ret_receipt or quarantined_is_receipt
+        if has_live_point and (has_ret_point or has_quarantined):
             raise PruneError("INTEGRITY")
-        _stat_private_match(dest_fd, point_name, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
-        _stat_private_match(dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
-        if not apply_changes:
-            return {
-                "ok": True, "dry_run": True, "recover_retiring": True,
-                "retiring_points": [], "stale_journal_tmp": has_tmp,
-                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-            }
-        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
-            unlink_journal_fn(dest_fd)
-            if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
-                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
+        if has_live_receipt and has_any_ret_receipt:
+            raise PruneError("INTEGRITY")
+        if has_ret_receipt and quarantined_is_receipt:
+            raise PruneError("INTEGRITY")
+        if has_live_point and has_any_ret_receipt:
+            raise PruneError("INTEGRITY")
+
+        if has_live_point:
+            if not has_live_receipt:
+                raise PruneError("INTEGRITY")
+            _stat_private_match(dest_fd, point_name, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
+            _stat_private_match(dest_fd, receipt_name, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
+            if not apply_changes:
+                return {
+                    "ok": True, "dry_run": True, "recover_retiring": True,
+                    "retiring_points": [], "stale_journal_tmp": has_tmp,
+                    "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+                }
+            with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True):
+                if has_tmp:
+                    if q_dir_fd is not None:
+                        unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
+                                       require_nlink_one=True, quarantine_dir_fd=q_dir_fd,
+                                       quarantine_dir_ino=q_dir_ino)
+                    else:
+                        _unlink_file_via_temp_quarantine(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id, unlink_file_fn)
+                if q_dir_fd is not None:
+                    os.close(q_dir_fd)
+                    q_dir_fd = None
+                if has_q_dir:
+                    os.rmdir(q_dir_name, dir_fd=dest_fd)
+                unlink_journal_fn(dest_fd)
                 os.fsync(dest_fd)
-        return {
-            "ok": True, "dry_run": False, "recover_retiring": True,
-            "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-        }
+            return {
+                "ok": True, "dry_run": False, "recover_retiring": True,
+                "retiring_points": [], "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+            }
 
-    if has_live_receipt and not has_ret_point:
-        raise PruneError("INTEGRITY")
-    if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
-        raise PruneError("INTEGRITY")
-    if has_ret_point:
-        _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
-        _verify_retiring_tree_subset(
-            dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
-            allowed_paths, entry_identities, journal["manifest_sha256"])
-    live_receipt_stat = None
-    retiring_receipt_obj = quarantined_rec_obj if quarantined_is_receipt else None
-    retiring_receipt_stat = quarantined_stat if quarantined_is_receipt else None
-    for rname, present, is_live in ((receipt_name, has_live_receipt, True),
-                                    (retiring_receipt, has_ret_receipt, False)):
-        if not present:
-            continue
-        rst = _stat_private_match(dest_fd, rname, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
-        raw_rec, _ = read_private_file(dest_fd, rname, 65536)
-        rec_obj = framing.parse_strict_json(raw_rec)
-        if (not isinstance(rec_obj, dict) or rec_obj.get("run_id") != run_id
-                or rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
+        if has_live_receipt and not has_ret_point:
             raise PruneError("INTEGRITY")
-        retiring_receipt_obj = rec_obj
-        retiring_receipt_stat = rst
-        if is_live:
-            live_receipt_stat = rst
-
-    if not apply_changes:
-        return {
-            "ok": True, "dry_run": True, "recover_retiring": True,
-            "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
-            "quarantined_entry": has_quarantined,
-            "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
-        }
-
-    with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
-        inspected = guard.inspect_points()
-        if inspected["incomplete_publications"] or any(n.startswith("pending-") for n in os.listdir(dest_fd)):
-            raise PruneError("INCOMPLETE_PUBLICATION")
-        if inspected["corrupt"] or not inspected["verified"]:
+        if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
             raise PruneError("INTEGRITY")
-        file_pins = read_pins_fn(dest_fd) if callable(read_pins_fn) else []
-        protected_ids = set(file_pins) | set(caller_pins) | set(caller_anchors)
-        if run_id in protected_ids or journal["manifest_sha256"] in protected_ids:
-            raise PruneError("PROTECTED_POINT_REFUSED")
-        newest = inspected["verified"][-1]
-        newest_order = (newest["published_seq"], newest["published_ns"], newest["inventory_ns"], newest["run_id"])
-        if run_id == newest["run_id"]:
-            raise PruneError("PROTECTED_POINT_REFUSED")
-        if (has_ret_point or has_live_receipt or has_ret_receipt) and retiring_receipt_obj is not None:
-            retiring_order = _receipt_order_key(retiring_receipt_obj, retiring_receipt_stat, run_id)
-            if retiring_order >= newest_order:
-                raise PruneError("PROTECTED_POINT_REFUSED")
-        scrub_res = scrub_fn(guard, inspected["verified"])
-        if isinstance(scrub_res, tuple):
-            surviving_verified, survivor_records = scrub_res
-        else:
-            surviving_verified, survivor_records = scrub_res, []
         if has_ret_point:
+            _stat_private_match(dest_fd, retiring_point, dest_dev, is_dir=True, expected_ino=journal["point_ino"])
             _verify_retiring_tree_subset(
                 dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
                 allowed_paths, entry_identities, journal["manifest_sha256"])
-        scratch_locks.reverify()
-        guard.revalidate()
-        if any(n.startswith("pending-") for n in os.listdir(dest_fd)):
-            raise PruneError("INCOMPLETE_PUBLICATION")
-        if survivor_records:
-            revalidate_camera_survivors(guard, survivor_records)
-        if callable(read_pins_fn):
-            fresh_pins = set(read_pins_fn(dest_fd))
-            if run_id in fresh_pins or journal["manifest_sha256"] in fresh_pins:
+        live_receipt_stat = None
+        retiring_receipt_obj = quarantined_rec_obj if quarantined_is_receipt else None
+        retiring_receipt_stat = quarantined_stat if quarantined_is_receipt else None
+        for rname, present, is_live in ((receipt_name, has_live_receipt, True),
+                                        (retiring_receipt, has_ret_receipt, False)):
+            if not present:
+                continue
+            rst = _stat_private_match(dest_fd, rname, dest_dev, is_dir=False, expected_ino=journal["receipt_ino"])
+            raw_rec, _ = read_private_file(dest_fd, rname, 65536)
+            rec_obj = framing.parse_strict_json(raw_rec)
+            if (not isinstance(rec_obj, dict) or rec_obj.get("run_id") != run_id
+                    or rec_obj.get("manifest_sha256") != journal["manifest_sha256"]):
+                raise PruneError("INTEGRITY")
+            retiring_receipt_obj = rec_obj
+            retiring_receipt_stat = rst
+            if is_live:
+                live_receipt_stat = rst
+
+        if not apply_changes:
+            return {
+                "ok": True, "dry_run": True, "recover_retiring": True,
+                "retiring_points": [run_id], "stale_journal_tmp": has_tmp,
+                "quarantined_entry": has_quarantined,
+                "recovered_points": [], "reclaimed_bytes": 0, "preserved_shared_links": 0,
+            }
+
+        with HoldCameraScratchLocks(camera_scratch_dirs, hold_locks=True) as scratch_locks:
+            inspected = guard.inspect_points()
+            if inspected["incomplete_publications"] or any(n.startswith("pending-") for n in os.listdir(dest_fd)):
+                raise PruneError("INCOMPLETE_PUBLICATION")
+            if inspected["corrupt"] or not inspected["verified"]:
+                raise PruneError("INTEGRITY")
+            file_pins = read_pins_fn(dest_fd) if callable(read_pins_fn) else []
+            protected_ids = set(file_pins) | set(caller_pins) | set(caller_anchors)
+            if run_id in protected_ids or journal["manifest_sha256"] in protected_ids:
                 raise PruneError("PROTECTED_POINT_REFUSED")
-        progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
-        receipt_renamed = False
-        mutation_uncertain = False
-        try:
-            if has_live_receipt:
-                try:
-                    receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
-                                              expected_parent_key=guard.dest_key,
-                                              expected_obj_key=receiver.object_key(live_receipt_stat))
-                    receipt_renamed = True
-                    has_ret_receipt = True
-                except Exception:
-                    try:
-                        cur_names = set(os.listdir(dest_fd))
-                        if retiring_receipt in cur_names:
-                            rst_after = os.stat(retiring_receipt, dir_fd=dest_fd, follow_symlinks=False)
-                            if rst_after.st_ino == journal["receipt_ino"]:
-                                receipt_renamed = True
-                            else:
-                                mutation_uncertain = True
-                        elif receipt_name not in cur_names:
-                            receipt_renamed = True
-                            mutation_uncertain = True
-                    except OSError:
-                        mutation_uncertain = True
-                    raise
-            if has_quarantined:
-                unlink_file_fn(dest_fd, QUARANTINE_ENTRY_NAME, dest_dev, mount_id,
-                               expected_ino=quarantined_ino, require_nlink_one=quarantined_is_receipt,
-                               progress=progress, already_quarantined=True)
+            newest = inspected["verified"][-1]
+            newest_order = (newest["published_seq"], newest["published_ns"], newest["inventory_ns"], newest["run_id"])
+            if run_id == newest["run_id"]:
+                raise PruneError("PROTECTED_POINT_REFUSED")
+            if (has_ret_point or has_live_receipt or has_any_ret_receipt) and retiring_receipt_obj is not None:
+                retiring_order = _receipt_order_key(retiring_receipt_obj, retiring_receipt_stat, run_id)
+                if retiring_order >= newest_order:
+                    raise PruneError("PROTECTED_POINT_REFUSED")
+            scrub_res = scrub_fn(guard, inspected["verified"])
+            if isinstance(scrub_res, tuple):
+                surviving_verified, survivor_records = scrub_res
+            else:
+                surviving_verified, survivor_records = scrub_res, []
             if has_ret_point:
-                remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
-                               expected_root_ino=journal["point_ino"],
-                               allowed_paths=allowed_paths, entry_identities=entry_identities,
-                               progress=progress)
-            if has_ret_receipt:
-                unlink_file_fn(dest_fd, retiring_receipt, dest_dev, mount_id,
-                               expected_ino=journal["receipt_ino"], require_nlink_one=True,
-                               progress=progress, quarantine_dir_fd=dest_fd)
-            if has_tmp:
-                unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
-                               require_nlink_one=True, quarantine_dir_fd=dest_fd)
-            os.fsync(dest_fd)
-            unlink_journal_fn(dest_fd)
-        except Exception as exc:
-            code = getattr(exc, "code", None)
-            if not isinstance(code, str):
-                code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
-            mutated = bool(receipt_renamed or mutation_uncertain or progress["files_unlinked"] > 0)
-            failed_entry = {
-                "run_id": run_id,
-                "manifest_sha256": journal["manifest_sha256"],
-                "error_code": code,
-                "retired": True,
-                "files_unlinked": progress["files_unlinked"],
-            }
-            if mutation_uncertain:
-                failed_entry["mutation_uncertain"] = True
-            partial = {
-                "ok": False, "dry_run": False, "recover_retiring": True,
-                "partial": True, "mutated": mutated,
-                "automatic_deletion_enabled": False, "error_code": code,
-                "surviving_points_verified": surviving_verified,
-                "retiring_points": [run_id],
-                "recovered_points": [],
-                "deleted_points": [],
-                "failed_points": [failed_entry],
-                "preserved_points": [],
-                "reclaimed_bytes": progress["reclaimed_bytes"],
-                "preserved_shared_links": progress["preserved_shared_links"],
-            }
-            if mutation_uncertain:
-                partial["mutation_uncertain"] = True
-            raise PruneError(code, partial_result=partial) from exc
-    return {
-        "ok": True, "dry_run": False, "recover_retiring": True,
-        "surviving_points_verified": surviving_verified,
-        "retiring_points": [run_id],
-        "recovered_points": [{"run_id": run_id, "reclaimed_bytes": progress["reclaimed_bytes"],
-                              "preserved_shared_links": progress["preserved_shared_links"]}],
-        "reclaimed_bytes": progress["reclaimed_bytes"],
-        "preserved_shared_links": progress["preserved_shared_links"],
-    }
+                _verify_retiring_tree_subset(
+                    dest_fd, retiring_point, dest_dev, mount_id, journal["point_ino"],
+                    allowed_paths, entry_identities, journal["manifest_sha256"])
+            scratch_locks.reverify()
+            guard.revalidate()
+            if any(n.startswith("pending-") for n in os.listdir(dest_fd)):
+                raise PruneError("INCOMPLETE_PUBLICATION")
+            if survivor_records:
+                revalidate_camera_survivors(guard, survivor_records)
+            if callable(read_pins_fn):
+                fresh_pins = set(read_pins_fn(dest_fd))
+                if run_id in fresh_pins or journal["manifest_sha256"] in fresh_pins:
+                    raise PruneError("PROTECTED_POINT_REFUSED")
+            progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0, "retired": True}
+            receipt_renamed = False
+            mutation_uncertain = False
+            created_temp_q = None
+            try:
+                if has_live_receipt:
+                    try:
+                        receiver.rename_exclusive(guard.dest_root, receipt_name, retiring_receipt,
+                                                  expected_parent_key=guard.dest_key,
+                                                  expected_obj_key=receiver.object_key(live_receipt_stat))
+                        receipt_renamed = True
+                        has_ret_receipt = True
+                    except Exception:
+                        try:
+                            cur_names = set(os.listdir(dest_fd))
+                            if retiring_receipt in cur_names:
+                                rst_after = os.stat(retiring_receipt, dir_fd=dest_fd, follow_symlinks=False)
+                                if rst_after.st_ino == journal["receipt_ino"]:
+                                    receipt_renamed = True
+                                else:
+                                    mutation_uncertain = True
+                            elif receipt_name not in cur_names:
+                                receipt_renamed = True
+                                mutation_uncertain = True
+                        except OSError:
+                            mutation_uncertain = True
+                        raise
+                if has_quarantined:
+                    unlink_file_fn(q_dir_fd, quarantined_leaf, dest_dev, mount_id,
+                                   expected_ino=quarantined_ino, require_nlink_one=quarantined_is_receipt,
+                                   progress=progress, already_quarantined=True, quarantine_dir_ino=q_dir_ino)
+                active_qfd = q_dir_fd
+                active_qino = q_dir_ino
+                if active_qfd is None and (has_ret_point or has_ret_receipt or has_tmp):
+                    created_temp_q, q_dir_fd, active_qino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
+                    active_qfd = q_dir_fd
+                if has_ret_point:
+                    remove_tree_fn(dest_fd, retiring_point, dest_dev, mount_id, guard,
+                                   expected_root_ino=journal["point_ino"],
+                                   allowed_paths=allowed_paths, entry_identities=entry_identities,
+                                   progress=progress, quarantine_dir_fd=active_qfd,
+                                   quarantine_dir_ino=active_qino)
+                if has_ret_receipt:
+                    unlink_file_fn(dest_fd, retiring_receipt, dest_dev, mount_id,
+                                   expected_ino=journal["receipt_ino"], require_nlink_one=True,
+                                   progress=progress, quarantine_dir_fd=active_qfd,
+                                   quarantine_dir_ino=active_qino)
+                if has_tmp:
+                    unlink_file_fn(dest_fd, PRUNE_JOURNAL_TMP, dest_dev, mount_id,
+                                   require_nlink_one=True, quarantine_dir_fd=active_qfd,
+                                   quarantine_dir_ino=active_qino)
+                if q_dir_fd is not None:
+                    os.close(q_dir_fd)
+                    q_dir_fd = None
+                if has_q_dir:
+                    os.rmdir(q_dir_name, dir_fd=dest_fd)
+                elif created_temp_q:
+                    os.rmdir(created_temp_q, dir_fd=dest_fd)
+                os.fsync(dest_fd)
+                unlink_journal_fn(dest_fd)
+            except Exception as exc:
+                if created_temp_q and q_dir_fd is not None:
+                    try:
+                        if not os.listdir(q_dir_fd):
+                            os.close(q_dir_fd)
+                            q_dir_fd = None
+                            os.rmdir(created_temp_q, dir_fd=dest_fd)
+                    except OSError:
+                        pass
+                code = getattr(exc, "code", None)
+                if not isinstance(code, str):
+                    code = map_os_error(exc) if isinstance(exc, OSError) else "PRUNE_IO_FAILED"
+                mutated = bool(receipt_renamed or mutation_uncertain or progress["files_unlinked"] > 0)
+                failed_entry = {
+                    "run_id": run_id,
+                    "manifest_sha256": journal["manifest_sha256"],
+                    "error_code": code,
+                    "retired": True,
+                    "files_unlinked": progress["files_unlinked"],
+                }
+                if mutation_uncertain:
+                    failed_entry["mutation_uncertain"] = True
+                partial = {
+                    "ok": False, "dry_run": False, "recover_retiring": True,
+                    "partial": True, "mutated": mutated,
+                    "automatic_deletion_enabled": False, "error_code": code,
+                    "surviving_points_verified": surviving_verified,
+                    "retiring_points": [run_id],
+                    "recovered_points": [],
+                    "deleted_points": [],
+                    "failed_points": [failed_entry],
+                    "preserved_points": [],
+                    "reclaimed_bytes": progress["reclaimed_bytes"],
+                    "preserved_shared_links": progress["preserved_shared_links"],
+                }
+                if mutation_uncertain:
+                    partial["mutation_uncertain"] = True
+                raise PruneError(code, partial_result=partial) from exc
+        return {
+            "ok": True, "dry_run": False, "recover_retiring": True,
+            "surviving_points_verified": surviving_verified,
+            "retiring_points": [run_id],
+            "recovered_points": [{"run_id": run_id, "reclaimed_bytes": progress["reclaimed_bytes"],
+                                  "preserved_shared_links": progress["preserved_shared_links"]}],
+            "reclaimed_bytes": progress["reclaimed_bytes"],
+            "preserved_shared_links": progress["preserved_shared_links"],
+        }
+    finally:
+        if q_dir_fd is not None:
+            os.close(q_dir_fd)
 
 
 class AuditCoordinatorBinding:

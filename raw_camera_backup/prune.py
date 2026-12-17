@@ -6,6 +6,7 @@ import errno
 import hashlib
 import os
 import re
+import secrets
 import stat
 import sys
 import time
@@ -16,17 +17,19 @@ from .prune_scratch import (
     MAX_ENTRIES,
     PRUNE_JOURNAL_FILENAME,
     PRUNE_JOURNAL_TMP,
-    QUARANTINE_ENTRY_NAME,
+    QUARANTINE_DIR_PREFIX,
     RETIRING_POINT_PREFIX,
     RETIRING_RECEIPT_PREFIX,
     AuditCoordinatorBinding,
     HoldCameraScratchLocks,
     PruneError,
     map_os_error,
+    open_quarantine_dir,
     read_private_file,
     recover_retiring as recover_retiring_points,
     renameat2_noreplace,
     revalidate_camera_survivors,
+    verify_quarantine_dir_state,
 )
 
 PINS_FILENAME = ".retention-pins.json"
@@ -546,7 +549,7 @@ def _write_prune_journal(dest_fd, record):
 
 def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                         require_nlink_one=True, progress=None, unlinked_inodes=None,
-                        quarantine_dir_fd=None, already_quarantined=False):
+                        quarantine_dir_fd=None, quarantine_dir_ino=None, already_quarantined=False):
     fd = os.open(leaf, _FILE_FLAGS, dir_fd=dir_fd)
     try:
         st = os.fstat(fd)
@@ -563,7 +566,7 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
         q_parent = dir_fd if already_quarantined else (
             quarantine_dir_fd if quarantine_dir_fd is not None else dir_fd
         )
-        q_leaf = leaf if already_quarantined else QUARANTINE_ENTRY_NAME
+        q_leaf = leaf if already_quarantined else secrets.token_hex(16)
         if not already_quarantined:
             try:
                 renameat2_noreplace(dir_fd, leaf, q_parent, q_leaf)
@@ -579,8 +582,10 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
                 and qst.st_size == st.st_size and qst.st_mtime_ns == st.st_mtime_ns
             )
             if not same_identity or receiver.object_key(qst) != receiver.object_key(fd_after):
-                # Racing writer replaced leaf before quarantine rename: preserve at .c15-retiring-entry!
+                # Racing writer replaced leaf before quarantine rename: preserve inside quarantine dir!
                 raise PruneError("UNSAFE_ENTRY")
+        if quarantine_dir_ino is not None:
+            verify_quarantine_dir_state(q_parent, quarantine_dir_ino, dest_dev, mount_id, q_leaf)
         accounted = False
         try:
             with _defer_cancel():
@@ -624,7 +629,8 @@ def _unlink_file_pinned(dir_fd, leaf, dest_dev, mount_id, *, expected_ino=None,
 
 def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
                         expected_root_ino=None, allowed_paths=None, entry_identities=None,
-                        progress=None, unlinked_inodes=None):
+                        progress=None, unlinked_inodes=None,
+                        quarantine_dir_fd=None, quarantine_dir_ino=None):
     reclaimed, shared, entries_seen = 0, 0, 0
 
     def walk_remove(parent_fd, name, depth, rel_prefix="", expected_dir_ino=None):
@@ -669,7 +675,9 @@ def _remove_tree_pinned(dest_fd, dir_name, dest_dev, mount_id, guard, *,
                         child_fd, leaf, dest_dev, mount_id,
                         expected_ino=expected_ident["ino"] if expected_ident is not None else None,
                         require_nlink_one=False, progress=progress,
-                        unlinked_inodes=unlinked_inodes, quarantine_dir_fd=dest_fd)
+                        unlinked_inodes=unlinked_inodes,
+                        quarantine_dir_fd=quarantine_dir_fd if quarantine_dir_fd is not None else dest_fd,
+                        quarantine_dir_ino=quarantine_dir_ino)
                     reclaimed += bytes_freed
                     shared += shared_link
                 else:
@@ -718,15 +726,25 @@ def _prepare_candidate_for_retirement(guard, point, candidate_identity, file_pin
     if (receiver.object_key(pst) != candidate_identity["point_obj_key"]
             or receiver.object_key(rst) != candidate_identity["receipt_obj_key"]):
         raise PruneError("UNSAFE_ENTRY")
-    _write_prune_journal(dest_fd, {
-        "version": 1, "run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
-        "point_ino": pst.st_ino, "receipt_ino": rst.st_ino, "phase": "retiring",
-        "allowed_paths": sorted(candidate_identity["allowed_paths"]),
-        "entry_identities": candidate_identity["entry_identities"],
-    })
+    q_dir_name, q_fd, q_ino = open_quarantine_dir(dest_fd, dest_dev, mount_id)
+    try:
+        os.fsync(dest_fd)
+        _write_prune_journal(dest_fd, {
+            "version": 1, "run_id": point["run_id"], "manifest_sha256": point["manifest_sha256"],
+            "point_ino": pst.st_ino, "receipt_ino": rst.st_ino, "phase": "retiring",
+            "quarantine_dir": q_dir_name, "quarantine_dir_ino": q_ino,
+            "allowed_paths": sorted(candidate_identity["allowed_paths"]),
+            "entry_identities": candidate_identity["entry_identities"],
+        })
+        return {"fd": q_fd, "name": q_dir_name, "ino": q_ino}
+    except Exception:
+        os.close(q_fd)
+        with contextlib.suppress(OSError):
+            os.rmdir(q_dir_name, dir_fd=dest_fd)
+        raise
 
 
-def _cleanup_journal_if_unretired(dest_fd, point, candidate_identity, progress):
+def _cleanup_journal_if_unretired(dest_fd, point, candidate_identity, progress, q_ctx=None):
     if progress["retired"] or progress["files_unlinked"] > 0:
         return False
     run_id = point["run_id"]
@@ -744,6 +762,12 @@ def _cleanup_journal_if_unretired(dest_fd, point, candidate_identity, progress):
         if (receiver.object_key(pst) != candidate_identity["point_obj_key"]
                 or receiver.object_key(rst) != candidate_identity["receipt_obj_key"]):
             return False
+        if q_ctx is not None:
+            if q_ctx["fd"] is not None:
+                os.close(q_ctx["fd"])
+                q_ctx["fd"] = None
+            with contextlib.suppress(FileNotFoundError):
+                os.rmdir(q_ctx["name"], dir_fd=dest_fd)
         _unlink_journal_if_present(dest_fd)
         return True
     except Exception:
@@ -751,7 +775,7 @@ def _cleanup_journal_if_unretired(dest_fd, point, candidate_identity, progress):
 
 
 def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratch_locks, progress,
-                             survivor_records=(), unlinked_inodes=None):
+                             survivor_records=(), unlinked_inodes=None, q_ctx=None):
     run_id = point["run_id"]
     point_name, receipt_name = point["point_name"], point["receipt_name"]
     retiring_point = RETIRING_POINT_PREFIX + run_id
@@ -792,14 +816,22 @@ def _retire_and_delete_point(guard, point, candidate_identity, file_pins, scratc
             raise PruneError(exc.code) from exc
         raise PruneError(map_os_error(exc)) from exc
 
+    q_fd = q_ctx["fd"] if q_ctx else dest_fd
+    q_ino = q_ctx["ino"] if q_ctx else None
     _remove_tree_pinned(dest_fd, retiring_point, dest_dev, mount_id, guard,
                         expected_root_ino=pst.st_ino,
                         allowed_paths=candidate_identity["allowed_paths"],
                         entry_identities=candidate_identity["entry_identities"],
-                        progress=progress, unlinked_inodes=unlinked_inodes)
+                        progress=progress, unlinked_inodes=unlinked_inodes,
+                        quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
     _unlink_file_pinned(dest_fd, retiring_receipt, dest_dev, mount_id,
                         expected_ino=rst.st_ino, require_nlink_one=True,
-                        progress=progress, quarantine_dir_fd=dest_fd)
+                        progress=progress, quarantine_dir_fd=q_fd, quarantine_dir_ino=q_ino)
+    if q_ctx is not None:
+        if q_ctx["fd"] is not None:
+            os.close(q_ctx["fd"])
+            q_ctx["fd"] = None
+        os.rmdir(q_ctx["name"], dir_fd=dest_fd)
     os.fsync(dest_fd)
     _unlink_journal_if_present(dest_fd)
     return {
@@ -935,8 +967,9 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
             if apply_changes else contextlib.nullcontext(None)) as coordinator:
         names = set(os.listdir(guard._dest_fd))
         if (PRUNE_JOURNAL_FILENAME in names or PRUNE_JOURNAL_TMP in names
-                or QUARANTINE_ENTRY_NAME in names
-                or any(n.startswith(RETIRING_POINT_PREFIX) or n.startswith(RETIRING_RECEIPT_PREFIX)
+                or any(n.startswith(QUARANTINE_DIR_PREFIX)
+                       or n.startswith(RETIRING_POINT_PREFIX)
+                       or n.startswith(RETIRING_RECEIPT_PREFIX)
                        for n in names)):
             raise PruneError("RETIRING_CLEANUP_REQUIRED")
         if any(n.startswith("pending-") for n in names):
@@ -1037,8 +1070,9 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                 progress = {"reclaimed_bytes": 0, "preserved_shared_links": 0,
                             "files_unlinked": 0, "retired": False}
                 retirement_started = False
+                q_ctx = None
                 try:
-                    _prepare_candidate_for_retirement(
+                    q_ctx = _prepare_candidate_for_retirement(
                         guard, point, candidate_identities[point["run_id"]],
                         file_pins, scratch_locks, survivor_records, unlinked_inodes)
                     if authorize_each_point:
@@ -1060,7 +1094,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                             break
                         if cmd["command"] in ("abort", "finish"):
                             if not _cleanup_journal_if_unretired(
-                                    guard._dest_fd, point, candidate_identities[point["run_id"]], progress):
+                                    guard._dest_fd, point, candidate_identities[point["run_id"]], progress, q_ctx):
                                 raise PruneError("PRUNE_IO_FAILED")
                             remaining = oldest_first[idx:]
                             if deleted:
@@ -1100,7 +1134,7 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     outcome = _retire_and_delete_point(
                         guard, point, candidate_identities[point["run_id"]],
                         file_pins, scratch_locks, progress, survivor_records,
-                        unlinked_inodes=unlinked_inodes)
+                        unlinked_inodes=unlinked_inodes, q_ctx=q_ctx)
                     with _defer_cancel():
                         deleted.append(outcome)
                         total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
@@ -1122,7 +1156,11 @@ def prune_points(dest_root, *, explicit_points=None, keep_last=None, keep_days=N
                     total_reclaimed = sum(d["reclaimed_bytes"] for d in deleted)
                     total_shared = sum(d["preserved_shared_links"] for d in deleted)
                     unretired_cleaned = (not already_deleted and _cleanup_journal_if_unretired(
-                        guard._dest_fd, point, candidate_identities[point["run_id"]], progress))
+                        guard._dest_fd, point, candidate_identities[point["run_id"]], progress, q_ctx))
+                    if q_ctx is not None and q_ctx["fd"] is not None:
+                        with contextlib.suppress(OSError):
+                            os.close(q_ctx["fd"])
+                        q_ctx["fd"] = None
                     if retirement_started and not already_deleted and not unretired_cleaned:
                         total_reclaimed += progress["reclaimed_bytes"]
                         total_shared += progress["preserved_shared_links"]

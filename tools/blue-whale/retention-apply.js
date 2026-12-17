@@ -49,7 +49,7 @@ const ALLOWED_CLI_ERROR_CODES = new Set([
   'BACKUP_RETENTION_PREVIEW_UNAVAILABLE'
 ]);
 
-const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|\.retention-archive-journal\.json|\.retention-quarantine-(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json)|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?|\.c15-retiring-entry)$/;
+const KNOWN_SAFE_ARTIFACT_LEAF_RE = /^(?:(?:backup-delivery|scheduled-backup)-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:zip|receipt\.json|tmp|receipt\.tmp)|\.retention-archive-journal\.json|\.retention-quarantine-[0-9a-f]{32}\.d|pending-[0-9a-f]{32}|pending-receipt-[0-9a-f]{32}\.json|retiring-point-[0-9a-f]{32}|retiring-receipt-[0-9a-f]{32}\.json|\.c15-prune-journal\.json(?:\.tmp)?|\.c15-q-[0-9a-f]{32}\.d)$/;
 
 const SENSITIVE_LEAK_PATTERNS = [
   /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/,
@@ -195,8 +195,8 @@ function parseApplyCliArgs(args) {
     }
   } else if (result.recoverArchiveQuarantine) {
     if (!result.archiveDestinationsFile || result.cameraDestination || result.confirmPreviewDigest !== null ||
-        Object.keys(result.policy).length > 0 || result.pins.length > 0 || result.anchors.length > 0 ||
-        result.installationMode !== null || result.installationTimezone !== null) {
+        Object.keys(result.policy).length > 0 ||
+        (result.installationMode !== null && result.installationMode !== 'authority' && result.installationMode !== 'legacy')) {
       throw cliError('INVALID_ARGUMENT');
     }
   } else {
@@ -753,37 +753,61 @@ async function runRetentionApplyCli({ args = process.argv.slice(2), stdout = pro
       if (controller.signal.aborted) {
         throw cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
       }
-      const snap = archiveLoaded?.snapshot;
-      if (!snap || snap.state !== 'available' || !Array.isArray(snap.destinations)) {
+      const archiveTargets = buildArchiveApplyTargets(
+        options, archiveLoaded,
+        { destination_ids: options.destinationIds.length ? options.destinationIds : null },
+        ioOpts
+      );
+      if (archiveTargets.earlyFailure || !archiveTargets.destinations.length ||
+          archiveTargets.destinations.some(d => !d || d.state !== 'available')) {
         throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
       }
-      const selected = options.destinationIds.length
-        ? options.destinationIds.map(id => snap.destinations.find(d => d.id === id) || null)
-        : snap.destinations;
-      if (!selected.length || selected.some(d => !d || d.state !== 'available')) {
-        throw cliError('BACKUP_RETENTION_SCOPE_FAIL_CLOSED');
-      }
-      const openDest = d => openDestinationRoot({
-        destination: d, fs, path,
-        ...(typeof effectiveUid === 'function' ? { effectiveUid } : {}),
-        ...(typeof readMountInfo === 'function' ? { readMountInfo } : {})
-      });
-      const results = [];
-      for (const destination of selected) {
-        if (controller.signal.aborted) {
-          throw cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+      let runtimeSettings = { authorityEnabled: true, installationTimezone: 'Etc/UTC' };
+      let journalPorts = { destinationJournal: null, inspectScheduleStatus: null };
+      let auditStore = null;
+      if (options.apply) {
+        if (!options.auditDir) throw cliError('BACKUP_RETENTION_AUDIT_UNAVAILABLE');
+        if (!options.restoreStagingDir || !options.exportStagingDir || !options.scheduleStateDir) {
+          throw cliError('INVALID_ARGUMENT');
         }
-        const rec = recoverArchiveQuarantine({
-          destination, openDestination: openDest, apply: options.apply,
-          fs, path, effectiveUid
-        });
-        results.push({ ...rec, destination_id: redactDestinationIdentifier(rec.destination_id) });
+        for (const dirPath of [options.restoreStagingDir, options.exportStagingDir, options.scheduleStateDir]) {
+          assertExistingSafeContentionDir(dirPath, ioOpts);
+        }
+        runtimeSettings = resolveCliRuntimeSettings(options, env);
+        journalPorts = buildCliJournalPorts(options, { requireExisting: true, ...ioOpts });
+        auditStore = createBackupRetentionAuditStore({ auditDir: options.auditDir, fs, path, effectiveUid });
       }
-      const out = canonicalJson({
-        ok: true, dry_run: !options.apply, recover_archive_quarantine: true, destinations: results
+      const recovered = await recoverArchiveQuarantine({
+        destinations: archiveTargets.destinations,
+        openDestination: archiveTargets.openDestination,
+        apply: options.apply,
+        pins: options.pins, activeAnchors: options.anchors,
+        restoreStagingDir: options.restoreStagingDir,
+        scheduleStateDir: options.scheduleStateDir,
+        destinationJournal: journalPorts.destinationJournal,
+        inspectScheduleStatus: journalPorts.inspectScheduleStatus,
+        verifyConfigUnchanged: archiveTargets.verifyConfigUnchanged,
+        auditStore, interfaceKind: 'cli', actorId: null,
+        authorityEnabled: runtimeSettings.authorityEnabled,
+        installationTimezone: runtimeSettings.installationTimezone,
+        ...(options.scrubTimeoutSeconds !== null ? { scrubTimeoutMs: options.scrubTimeoutSeconds * 1000 } : {}),
+        signal: controller.signal, nowFn: now, fs, path, effectiveUid
       });
-      assertNoSensitiveLeak(out, configuredPaths,
-        options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+      const out = canonicalJson({
+        ...recovered,
+        recover_archive_quarantine: true,
+        destinations: recovered.destinations.map(r => ({
+          ...r, destination_id: redactDestinationIdentifier(r.destination_id)
+        }))
+      });
+      if (hasSensitiveLeak(out, configuredPaths)) {
+        const leakErr = cliError(options.apply ? 'BACKUP_RETENTION_APPLY_UNAVAILABLE' : 'BACKUP_RETENTION_PREVIEW_UNAVAILABLE');
+        if (options.apply) {
+          const ref = buildValidatedAuditReference(recovered);
+          if (ref) leakErr.auditReference = ref;
+        }
+        throw leakErr;
+      }
       stdout.write(`${out}\n`);
       return 0;
     }

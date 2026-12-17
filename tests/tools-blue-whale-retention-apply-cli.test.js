@@ -778,12 +778,110 @@ describe('tools/blue-whale/retention-apply.js', () => {
     })).toBe(1);
     expect(JSON.parse(badTzErr)).toEqual({ code: 'INVALID_ARGUMENT', ok: false });
 
-    // (d) Pass 9: CLI --recover-archive-quarantine dry-run and --apply!
+    // (d) Pass 9 & Pass 10 Findings 7 & 11: CLI --recover-archive-quarantine dry-run, contention/pin guards,
+    //     audited --apply, and multi-destination sanitized partial_apply on stderr!
     const qCliDry = await runCli(['--recover-archive-quarantine', '--archive-destinations-file', destFile]);
     expect(qCliDry.code).toBe(0);
     expect(JSON.parse(qCliDry.stdout)).toMatchObject({
       ok: true, dry_run: true, recover_archive_quarantine: true,
       destinations: [expect.objectContaining({ state: 'clean' })]
+    });
+
+    // Missing contention roots on --recover-archive-quarantine --apply -> INVALID_ARGUMENT!
+    const qMissingFence = await runCli([
+      '--recover-archive-quarantine', '--archive-destinations-file', destFile,
+      '--audit-dir', recAudit, '--apply'
+    ]);
+    expect(qMissingFence.code).toBe(1);
+    expect(JSON.parse(qMissingFence.stderr)).toEqual({ code: 'INVALID_ARGUMENT', ok: false });
+
+    // Multi-destination quarantine recovery: dest A recovers, dest B has corrupt survivor -> BACKUP_RETENTION_APPLY_PARTIAL
+    // with audited, sanitized partial_apply on stderr (zero host paths leaked)!
+    const { openApplyDestinationRoot, unlinkPinnedArchivePoint } = require('../lib/backup-retention-apply');
+    const mkSubDir = name => {
+      const p = path.join(root, name);
+      fs.mkdirSync(p, { mode: 0o700 });
+      fs.chmodSync(p, 0o700);
+      return p;
+    };
+    const qMultiDirA = mkSubDir('q-multi-a');
+    const qMultiDirB = mkSubDir('q-multi-b');
+    const qMultiAud = mkSubDir('q-multi-aud');
+    const qMultiCfg = writeDestinationsFile('q-multi', [
+      { id: 'q-a', label: 'Secret Multi A', root: qMultiDirA },
+      { id: 'q-b', label: 'Secret Multi B', root: qMultiDirB }
+    ]);
+    const qIdA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const qIdB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const qSurvA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const qShaA = '1'.repeat(64);
+    writeArchive(qMultiDirA, qSurvA, 'multi-surv-a', '2026-01-10T00:00:00.000Z', { destId: 'q-a' });
+    const { renameAt2NoReplaceSync } = require('../lib/backup-retention-fences');
+    const makeQuarantined = (dirPath, destId, ptId, sha) => {
+      const rPath = path.join(dirPath, `backup-delivery-${ptId}.receipt.json`);
+      fs.writeFileSync(rPath, '{"q":1}', { mode: 0o600 });
+      fs.writeFileSync(path.join(dirPath, `backup-delivery-${ptId}.zip`), 'zip', { mode: 0o600 });
+      const openD = () => {
+        const fd = fs.openSync(dirPath, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+        return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+      };
+      const sess = openApplyDestinationRoot({ destination: { id: destId, root: dirPath }, openDestination: openD });
+      let rnCalls = 0;
+      const failUnlink = new Proxy(fs, {
+        get(target, key) {
+          if (key === 'unlinkSync') {
+            return p => {
+              if (String(p).includes('/proc/self/fd/')) throw Object.assign(new Error('eio'), { code: 'EIO' });
+              return target.unlinkSync(p);
+            };
+          }
+          return target[key];
+        }
+      });
+      try {
+        expect(() => unlinkPinnedArchivePoint({
+          fs: failUnlink, session: sess, rootDev: sess.dev,
+          point: { point_id: ptId, sha256: sha, timestamp_ms: Date.parse('2026-01-01T00:00:00.000Z'), source_kind: 'delivery', archive_prefix: 'backup-delivery' },
+          uid: process.getuid(),
+          renameNoReplaceFn: opts => {
+            rnCalls++;
+            if (rnCalls > 1) throw Object.assign(new Error('eio'), { code: 'EIO' });
+            return renameAt2NoReplaceSync(opts);
+          }
+        })).toThrow();
+      } finally { sess.close(); }
+    };
+    makeQuarantined(qMultiDirA, 'q-a', qIdA, qShaA);
+    // Dest B has NO surviving archive -> fails closed 409 after dest A succeeds!
+    makeQuarantined(qMultiDirB, 'q-b', qIdB, '2'.repeat(64));
+
+    // Caller --pin with SHA-256 blocks recovery of q-a (zero deletions)!
+    const qPinBlock = await runCli([
+      '--recover-archive-quarantine', '--archive-destinations-file', qMultiCfg,
+      '--destination-id', 'q-a',
+      '--restore-staging-dir', modeRestore, '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
+      '--audit-dir', qMultiAud, '--pin', qShaA, '--apply'
+    ]);
+    expect(qPinBlock.code).toBe(1);
+    expect(JSON.parse(qPinBlock.stderr)).toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', ok: false });
+
+    // Multi-destination apply: q-a recovers cleanly, q-b fails (no survivor) -> emits sanitized partial_apply + persists audit!
+    const qPartial = await runCli([
+      '--recover-archive-quarantine', '--archive-destinations-file', qMultiCfg,
+      '--restore-staging-dir', modeRestore, '--export-staging-dir', modeExport, '--schedule-state-dir', modeSched,
+      '--audit-dir', qMultiAud, '--apply'
+    ]);
+    expect(qPartial.code).toBe(1);
+    expect(qPartial.stderr).not.toContain(qMultiDirA);
+    expect(qPartial.stderr).not.toContain(qMultiDirB);
+    expect(qPartial.stderr).not.toContain('Secret Multi');
+    const parsedPartial = JSON.parse(qPartial.stderr);
+    expect(parsedPartial).toMatchObject({
+      ok: false, code: 'BACKUP_RETENTION_APPLY_PARTIAL',
+      partial_apply: expect.objectContaining({
+        status: 'partial_failure', audit_persisted: true,
+        totals: expect.objectContaining({ deleted_points: 1, failed_points: 1 })
+      })
     });
   });
 });

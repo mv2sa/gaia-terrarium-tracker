@@ -652,4 +652,109 @@ describe('router and authorization', () => {
       }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
+
+  test('Pass 10 Finding 6: HTTP composition with C10 scheduling disabled and no existing schedule state dir provisions 0700 fence root and applies cleanly', async () => {
+    const { buildBackupRetentionComposition } = require('../lib/route-wiring/backup-diagnostics-routes');
+    const { createBackupSchedulerService } = require('../lib/services/backup-scheduler');
+    const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ret-comp-c10-off-'));
+    fs.chmodSync(root, 0o700);
+    try {
+      const mkDir = sub => {
+        const p = path.join(root, sub);
+        fs.mkdirSync(p, { mode: 0o700 });
+        fs.chmodSync(p, 0o700);
+        return p;
+      };
+      const compNotes = mkDir('notes');
+      const compArch = mkDir('arch');
+      const compRestore = mkDir('restore');
+      const compExport = mkDir('export');
+      const compAudit = mkDir('audit');
+      const compSched = path.join(root, 'fresh-schedule-state');
+      expect(fs.existsSync(compSched)).toBe(false);
+      const id1 = '11111111-1111-4111-8111-111111111111';
+      const id2 = '22222222-2222-4222-8222-222222222222';
+      for (const [id, tag, at] of [[id1, 'c1', '2026-01-01T00:00:00.000Z'], [id2, 'c2', '2026-01-10T00:00:00.000Z']]) {
+        const buf = buildValidSelectiveArchiveSync(id, { payload: tag });
+        const sha = crypto.createHash('sha256').update(buf).digest('hex');
+        fs.writeFileSync(path.join(compArch, `backup-delivery-${id}.zip`), buf, { mode: 0o600 });
+        fs.writeFileSync(path.join(compArch, `backup-delivery-${id}.receipt.json`), JSON.stringify({
+          version: 1, attempt_id: id, destination: { id: 'dest-a' },
+          source: { sha256: sha, bytes: buf.length, archive_version: 2, encryption: 'plain', job_id: `job-${tag}` },
+          verification: { outcome: 'verified', verified_at: at }
+        }), { mode: 0o600 });
+      }
+      const compEnv = {
+        BACKUP_SCHEDULE_ENABLED: '0',
+        BACKUP_SCHEDULE_STATE_DIR: compSched,
+        BACKUP_RESTORE_STAGING_DIR: compRestore,
+        BACKUP_EXPORT_STAGING_DIR: compExport,
+        BACKUP_RETENTION_AUDIT_DIR: compAudit
+      };
+      const disabledScheduler = createBackupSchedulerService({
+        fs, path, crypto, env: compEnv, notesDir: compNotes, logger: { info() {}, warn() {}, error() {} }
+      });
+      expect(disabledScheduler.inspectStatus().schedule_enabled).toBe(false);
+      expect(fs.existsSync(compSched)).toBe(false);
+      const compRouter = buildBackupRetentionComposition({
+        deps: {
+          core: { fs, path, crypto, spawn: require('node:child_process').spawn },
+          paths: { NOTES_DIR: compNotes },
+          rootDir: path.resolve(__dirname, '..'),
+          restoreStagingDir: compRestore,
+          constants: { EVERGREEN_CUTOVER: { baseline_migration: true }, INSTALLATION_TIMEZONE: 'Etc/UTC' },
+          auth: {
+            localAuthEnabled: () => true,
+            getLocalAuthService: () => ({
+              humanAuthAvailable: () => true,
+              sessionFromRequest: () => ({
+                user: { id: ACTOR.userId, role: 'owner', status: 'active' },
+                session: { id: ACTOR.sessionId }
+              }),
+              getAuthorityRevision: () => ACTOR.authorityRevision,
+              isLiveActiveOwnerSession: () => true
+            })
+          },
+          routeRuntime: {}
+        },
+        destinationRuntime: {
+          destinationConfig: {
+            snapshot: () => ({
+              enabled: true, state: 'available', revision: 'e'.repeat(64),
+              destinations: [{ id: 'dest-a', label: 'A', state: 'available', root: compArch }]
+            }),
+            openDestination: () => {
+              const fd = fs.openSync(compArch, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+              return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
+            }
+          },
+          destinationJournal: null,
+          excludedRoots: []
+        },
+        backupScheduler: disabledScheduler,
+        getCameraDestRoot: () => null,
+        getCameraConfigState: () => 'disabled',
+        getCameraTargetConfig: () => null,
+        env: compEnv,
+        installationTimezone: 'Etc/UTC'
+      });
+      const compApp = express();
+      compApp.use(express.json());
+      compApp.use(compRouter);
+      const compPrev = await request(compApp).post('/api/backup/retention/preview')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'] });
+      expect(compPrev.status).toBe(200);
+      const compApply = await request(compApp).post('/api/backup/retention/apply')
+        .send({ policy: { keep_last: 1 }, categories: ['application_archives'], confirm_preview_digest: compPrev.body.preview_digest });
+      expect(compApply.status).toBe(200);
+      expect(compApply.body.totals.deleted_points).toBe(1);
+      expect(fs.existsSync(compSched)).toBe(true);
+      expect(fs.lstatSync(compSched).mode & 0o7777).toBe(0o700);
+      expect(fs.existsSync(path.join(compArch, `backup-delivery-${id1}.zip`))).toBe(false);
+      expect(fs.existsSync(path.join(compArch, `backup-delivery-${id2}.zip`))).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

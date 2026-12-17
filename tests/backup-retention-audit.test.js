@@ -282,7 +282,10 @@ describe('createBackupRetentionAuditStore', () => {
     const writeDir = path.join(root, 'write-enospc');
     const realStore = createBackupRetentionAuditStore({ auditDir: writeDir });
     await realStore.recordOutcome('keep', sampleRecord('keep'));
-    const writeFail = fsOverrides({ writeSync: () => { throw enospc(); } });
+    const writeFail = fsOverrides({
+      write: (_fd, _buf, _off, _len, _pos, cb) => cb(enospc()),
+      writeSync: () => { throw enospc(); }
+    });
     await expect(createBackupRetentionAuditStore({ auditDir: writeDir, fs: writeFail })
       .recordOutcome('next', sampleRecord('next'))).rejects.toMatchObject({
       code: 'BACKUP_RETENTION_DISK_FULL', status: 507
@@ -291,10 +294,25 @@ describe('createBackupRetentionAuditStore', () => {
     expect(realStore.readRecords().map(r => r.apply_id)).toEqual(['keep']);
   });
 
-  test('handles injected read/write/close/stat/placement faults and non-blocking async flock cleanly', async () => {
+  test('handles injected read/write/close/stat/placement faults and non-blocking async flock/IO cleanly', async () => {
     const dir = path.join(root, 'faults');
     const realStore = createBackupRetentionAuditStore({ auditDir: dir });
     await realStore.recordOutcome('init', sampleRecord('init'));
+
+    // Pass 10 Finding 9: 4 MiB CSPRNG reservation and ledger write run off the event loop (timer fires during I/O)!
+    let timerTicks = 0;
+    const tickInterval = setInterval(() => { timerTicks++; }, 1);
+    const slowAsyncFs = fsOverrides({
+      write: (fd, buf, off, len, pos, cb) => setTimeout(() => fs.write(fd, buf, off, len, pos, cb), 5)
+    });
+    try {
+      const asyncDir = path.join(root, 'async-event-loop');
+      const asyncStore = createBackupRetentionAuditStore({ auditDir: asyncDir, fs: slowAsyncFs });
+      await asyncStore.recordIntent(sampleRecord('nonblock'));
+      expect(timerTicks).toBeGreaterThan(0);
+    } finally {
+      clearInterval(tickInterval);
+    }
 
     const shortRead = fsOverrides({ readSync: () => 0 });
     expect(() => createBackupRetentionAuditStore({ auditDir: dir, fs: shortRead }).readRecords())
@@ -312,7 +330,10 @@ describe('createBackupRetentionAuditStore', () => {
     expect(() => createBackupRetentionAuditStore({ auditDir: dir, fs: changedRead }).readRecords())
       .toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' }));
 
-    const shortWrite = fsOverrides({ writeSync: () => 0 });
+    const shortWrite = fsOverrides({
+      write: (_fd, _buf, _off, _len, _pos, cb) => cb(null, 0),
+      writeSync: () => 0
+    });
     await expect(createBackupRetentionAuditStore({ auditDir: dir, fs: shortWrite }).recordIntent(sampleRecord('z')))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' });
 
@@ -333,6 +354,7 @@ describe('createBackupRetentionAuditStore', () => {
 
     let renamed = false;
     const badPostStat = fsOverrides({
+      rename: (a, b, cb) => { renamed = true; return fs.rename(a, b, cb); },
       renameSync: (...a) => { renamed = true; return fs.renameSync(...a); },
       lstatSync: (p, opts) => {
         const st = fs.lstatSync(p, opts);
@@ -347,6 +369,7 @@ describe('createBackupRetentionAuditStore', () => {
 
     let wrote = false;
     const badWritten = fsOverrides({
+      write: (fd, buf, off, len, pos, cb) => { wrote = true; return fs.write(fd, buf, off, len, pos, cb); },
       writeSync: (...a) => { wrote = true; return fs.writeSync(...a); },
       fstatSync: (fd, opts) => {
         const st = fs.fstatSync(fd, opts);
@@ -364,13 +387,20 @@ describe('createBackupRetentionAuditStore', () => {
     fs.mkdirSync(driftDir, { mode: 0o700 });
     let closedTemp = false;
     const driftFs = fsOverrides({
+      close: (fd, cb) => fs.close(fd, err => {
+        if (!closedTemp) { closedTemp = true; fs.chmodSync(driftDir, 0o755); }
+        cb(err);
+      }),
       closeSync: fd => { fs.closeSync(fd); if (!closedTemp) { closedTemp = true; fs.chmodSync(driftDir, 0o755); } }
     });
     await expect(createBackupRetentionAuditStore({ auditDir: driftDir, fs: driftFs }).recordIntent(sampleRecord('d')))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' });
     fs.chmodSync(driftDir, 0o700);
 
-    const eioWrite = fsOverrides({ renameSync: () => { throw Object.assign(new Error('eio'), { code: 'EIO' }); } });
+    const eioWrite = fsOverrides({
+      rename: (_a, _b, cb) => cb(Object.assign(new Error('eio'), { code: 'EIO' })),
+      renameSync: () => { throw Object.assign(new Error('eio'), { code: 'EIO' }); }
+    });
     await expect(createBackupRetentionAuditStore({ auditDir: driftDir, fs: eioWrite }).recordIntent(sampleRecord('e')))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE' });
 

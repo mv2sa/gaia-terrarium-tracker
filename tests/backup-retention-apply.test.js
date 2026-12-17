@@ -539,7 +539,7 @@ describe('full-content archive scrub and descriptor-pinned unlink', () => {
       const resetPt3 = () => {
         for (const f of fs.readdirSync(dir)) {
           if (f === '.retention-archive-journal.json' || f.startsWith('.retention-quarantine-')) {
-            fs.unlinkSync(path.join(dir, f));
+            fs.rmSync(path.join(dir, f), { recursive: true, force: true });
           }
         }
         return writeArchive(dir, '33333333-3333-4333-8333-333333333333', 'data-3');
@@ -886,72 +886,105 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
     // computeCameraPrunePlanSha256 handles empty/null scopes safely
     expect(computeCameraPrunePlanSha256(null)).toMatch(/^[0-9a-f]{64}$/);
 
-    // Pass 8 & Pass 9: Durable inode-bound archive quarantine, atomic no-replace rollback, and guarded recovery!
+    // Pass 8, 9 & 10: Descriptor-pinned 0700 LOCK_EX archive quarantine, renameat2(RENAME_NOREPLACE),
+    // atomic no-replace rollback, SHA-256/job/cycle pin parity, survivor verification, and audited partial recovery!
     const {
       ARCHIVE_JOURNAL_LEAF,
-      ARCHIVE_QUARANTINE_PREFIX,
+      ARCHIVE_QUARANTINE_DIR_PREFIX,
       recoverArchiveQuarantine
     } = require('../lib/backup-retention-apply');
+    const { renameAt2NoReplaceSync } = require('../lib/backup-retention-fences');
+    const { createBackupRetentionAuditStore } = require('../lib/backup-retention-audit');
     const qDir = path.join(root, 'quarantine-arch');
-    fs.mkdirSync(qDir, { mode: 0o700 });
+    const qRest = path.join(root, 'quarantine-rest');
+    const qSched = path.join(root, 'quarantine-sched');
+    const qAud = path.join(root, 'quarantine-aud');
+    for (const d of [qDir, qRest, qSched, qAud]) fs.mkdirSync(d, { mode: 0o700 });
+    const qAuditStore = createBackupRetentionAuditStore({ auditDir: qAud });
     const qId = '99999999-9999-4999-8999-999999999999';
+    const qSurvId = '88888888-8888-4888-8888-888888888888';
+    const qSha = 'f'.repeat(64);
+    const qJobId = 'job-9999';
+    const qCycleId = 'cycle-9999';
     const qRecLeaf = `backup-delivery-${qId}.receipt.json`;
     const qRec = path.join(qDir, qRecLeaf);
     const qZip = path.join(qDir, `backup-delivery-${qId}.zip`);
     fs.writeFileSync(qRec, '{}', { mode: 0o600 });
     fs.writeFileSync(qZip, 'orig', { mode: 0o600 });
+    // Write a valid newer surviving archive point for destination 'q'!
+    writeArchive(qDir, qSurvId, 'q-surv', { destId: 'q', verifiedAt: '2026-01-10T00:00:00.000Z' });
+    const qSurvZipPath = path.join(qDir, `backup-delivery-${qSurvId}.zip`);
     const openQ = () => {
       const fd = fs.openSync(qDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
       return { fd, close() { try { fs.closeSync(fd); } catch (_) { /* ok */ } } };
     };
+    const findQDir = dirPath => fs.readdirSync(dirPath).find(n => n.startsWith(ARCHIVE_QUARANTINE_DIR_PREFIX));
+    const qPointObj = {
+      point_id: qId, sha256: qSha, source_job_id: qJobId, cycle_id: qCycleId,
+      timestamp_ms: Date.parse('2026-01-01T00:00:00.000Z'),
+      source_kind: 'delivery', archive_prefix: 'backup-delivery'
+    };
     const qSession = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
-      // (a) Racing replacement before renameSync -> preserved in quarantine, audited as partial/mutationUncertain,
-      //     AND guarded recovery REFUSES to delete the mismatched inode!
-      const swapFs = fsOverrides({
-        renameSync: (src, dst) => {
-          if (String(src).endsWith('.receipt.json')) {
-            fs.unlinkSync(qRec);
-            fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
-          }
-          return fs.renameSync(src, dst);
-        }
-      });
+      // (a0) Atomic no-replace quarantine transition fails closed 409 on EEXIST!
       expect(() => unlinkPinnedArchivePoint({
-        fs: swapFs, session: qSession, rootDev: qSession.dev,
-        point: { point_id: qId, source_kind: 'delivery', archive_prefix: 'backup-delivery' },
-        uid: process.getuid()
+        fs, session: qSession, rootDev: qSession.dev, point: qPointObj, uid: process.getuid(),
+        renameNoReplaceFn: () => { throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); }
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 }));
+      expect(fs.existsSync(qRec)).toBe(true);
+
+      // (a) Racing replacement before renameat2 -> preserved inside 0700 quarantine dir, audited as
+      //     partial/mutationUncertain, AND guarded recovery REFUSES to delete the mismatched inode!
+      const swapRename = opts => {
+        if (String(opts.srcLeaf).endsWith('.receipt.json')) {
+          fs.unlinkSync(qRec);
+          fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
+        }
+        return renameAt2NoReplaceSync(opts);
+      };
+      expect(() => unlinkPinnedArchivePoint({
+        fs, session: qSession, rootDev: qSession.dev, point: qPointObj, uid: process.getuid(),
+        renameNoReplaceFn: swapRename
       })).toThrow(expect.objectContaining({
         code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
         partialUnlink: true, fileQuarantined: true, mutationUncertain: true
       }));
-      const qQuarantined = path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`);
-      expect(fs.readFileSync(qQuarantined, 'utf8')).toBe('{"replacement":true}');
+      const qSubLeaf = findQDir(qDir);
+      expect(qSubLeaf).toMatch(/^\.retention-quarantine-[0-9a-f]{32}\.d$/);
+      const qSubDir = path.join(qDir, qSubLeaf);
+      const qEntries = fs.readdirSync(qSubDir);
+      expect(qEntries).toHaveLength(1);
+      expect(fs.readFileSync(path.join(qSubDir, qEntries[0]), 'utf8')).toBe('{"replacement":true}');
       expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(true);
       expect(fs.existsSync(qZip)).toBe(true);
     } finally {
       qSession.close();
     }
+    const baseRecOpts = {
+      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true,
+      restoreStagingDir: qRest, scheduleStateDir: qSched, auditStore: qAuditStore
+    };
     // Guarded recovery refuses mismatched replacement inode!
-    expect(() => recoverArchiveQuarantine({
-      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true
-    })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 }));
-    expect(fs.existsSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`))).toBe(true);
-    fs.unlinkSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`));
-    // Journal-only leftover recovers cleanly!
-    expect(recoverArchiveQuarantine({
-      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true
-    })).toMatchObject({ ok: true, dry_run: false, state: 'journal_only' });
+    await expect(recoverArchiveQuarantine(baseRecOpts))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    const qSubAfter = path.join(qDir, findQDir(qDir));
+    for (const e of fs.readdirSync(qSubAfter)) fs.unlinkSync(path.join(qSubAfter, e));
+    // Empty quarantine dir + journal recovers cleanly as journal_only!
+    await expect(recoverArchiveQuarantine(baseRecOpts)).resolves.toMatchObject({
+      ok: true, dry_run: false,
+      destinations: [expect.objectContaining({ state: 'journal_only' })]
+    });
     expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
+    expect(findQDir(qDir)).toBeUndefined();
 
-    // (b) Failed unlinkSync after another writer recreates target -> atomic no-replace linkSync fails EEXIST
-    //     WITHOUT overwriting the recreated file, and guarded recovery cleans up the verified quarantined file!
+    // (b) Failed unlinkSync after another writer recreates target -> atomic no-replace renameat2 rollback
+    //     fails EEXIST WITHOUT overwriting the recreated file and WITHOUT leaving a two-link state!
     fs.writeFileSync(qRec, '{"verified":true}', { mode: 0o600 });
     const qSession2 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
     try {
       const recreatedFs = fsOverrides({
         unlinkSync: p => {
-          if (String(p).includes(ARCHIVE_QUARANTINE_PREFIX)) {
+          if (String(p).includes('/proc/self/fd/')) {
             fs.writeFileSync(qRec, '{"recreated_must_survive":true}', { mode: 0o600 });
             throw Object.assign(new Error('eio'), { code: 'EIO' });
           }
@@ -959,24 +992,173 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
         }
       });
       expect(() => unlinkPinnedArchivePoint({
-        fs: recreatedFs, session: qSession2, rootDev: qSession2.dev,
-        point: { point_id: qId, source_kind: 'delivery', archive_prefix: 'backup-delivery' },
-        uid: process.getuid()
+        fs: recreatedFs, session: qSession2, rootDev: qSession2.dev, point: qPointObj, uid: process.getuid()
       })).toThrow(expect.objectContaining({
         code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
         partialUnlink: true, fileQuarantined: true, mutationUncertain: true
       }));
       expect(fs.readFileSync(qRec, 'utf8')).toBe('{"recreated_must_survive":true}');
-      expect(fs.readFileSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`), 'utf8')).toBe('{"verified":true}');
+      const qSub2 = path.join(qDir, findQDir(qDir));
+      const qEnt2 = fs.readdirSync(qSub2);
+      expect(qEnt2).toHaveLength(1);
+      expect(fs.lstatSync(path.join(qSub2, qEnt2[0])).nlink).toBe(1);
+      expect(fs.readFileSync(path.join(qSub2, qEnt2[0]), 'utf8')).toBe('{"verified":true}');
     } finally {
       qSession2.close();
     }
-    const recDry = recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: false });
-    expect(recDry).toMatchObject({ ok: true, dry_run: true, state: 'quarantined' });
-    const recApply = recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true });
-    expect(recApply).toMatchObject({ ok: true, dry_run: false, state: 'recovered' });
-    expect(fs.existsSync(path.join(qDir, `${ARCHIVE_QUARANTINE_PREFIX}${qRecLeaf}`))).toBe(false);
+    // Corrupt recreated receipt on disk fails closed during survivor inspection; once cleared, companion .zip is tolerated!
+    await expect(recoverArchiveQuarantine(baseRecOpts))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    fs.unlinkSync(qRec);
+
+    // Finding 4: recovery honors pins by sha256, source_job_id, AND cycle_id (not just point_id)!
+    for (const pinId of [qSha, qJobId, qCycleId]) {
+      await expect(recoverArchiveQuarantine({ ...baseRecOpts, pins: [pinId] }))
+        .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    }
+    // Finding 5: corrupt survivor blocks recovery and preserves quarantine!
+    const origSurvBytes = fs.readFileSync(qSurvZipPath);
+    fs.writeFileSync(qSurvZipPath, Buffer.from('corrupt-zip'), { mode: 0o600 });
+    await expect(recoverArchiveQuarantine(baseRecOpts))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    expect(findQDir(qDir)).toBeDefined();
+    fs.writeFileSync(qSurvZipPath, origSurvBytes, { mode: 0o600 });
+
+    // Dry-run and real apply with intact survivor succeed and persist audit!
+    const recDry = await recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: false });
+    expect(recDry).toMatchObject({ ok: true, dry_run: true, destinations: [expect.objectContaining({ state: 'quarantined' })] });
+    const recApply = await recoverArchiveQuarantine(baseRecOpts);
+    expect(recApply).toMatchObject({
+      ok: true, dry_run: false, audit_persisted: true,
+      destinations: [expect.objectContaining({ state: 'recovered', surviving_verified: 1 })]
+    });
+    expect(findQDir(qDir)).toBeUndefined();
     expect(fs.existsSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF))).toBe(false);
-    expect(fs.readFileSync(qRec, 'utf8')).toBe('{"recreated_must_survive":true}');
+
+    // Finding 11: post-unlink rmdirSync failure returns BACKUP_RETENTION_APPLY_PARTIAL with sanitized partialApply!
+    fs.writeFileSync(qRec, '{"post_unlink_test":true}', { mode: 0o600 });
+    const qSession3 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
+    try {
+      let rnCalls = 0;
+      const failUnlinkFs = fsOverrides({
+        unlinkSync: p => {
+          if (String(p).includes('/proc/self/fd/')) throw Object.assign(new Error('eio'), { code: 'EIO' });
+          return fs.unlinkSync(p);
+        }
+      });
+      expect(() => unlinkPinnedArchivePoint({
+        fs: failUnlinkFs, session: qSession3, rootDev: qSession3.dev, point: qPointObj, uid: process.getuid(),
+        renameNoReplaceFn: opts => {
+          rnCalls++;
+          if (rnCalls > 1) throw Object.assign(new Error('eio'), { code: 'EIO' });
+          return renameAt2NoReplaceSync(opts);
+        }
+      })).toThrow();
+    } finally {
+      qSession3.close();
+    }
+    const rmdirFailFs = fsOverrides({
+      rmdirSync: () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }); }
+    });
+    let postUnlinkErr;
+    try {
+      await recoverArchiveQuarantine({ ...baseRecOpts, fs: rmdirFailFs });
+    } catch (e) { postUnlinkErr = e; }
+    expect(postUnlinkErr).toMatchObject({
+      code: 'BACKUP_RETENTION_APPLY_PARTIAL', status: 503, auditPersisted: true
+    });
+    expect(postUnlinkErr.partialApply).toMatchObject({
+      status: 'partial_failure', audit_persisted: true,
+      totals: expect.objectContaining({ reclaimed_bytes: '{"post_unlink_test":true}'.length })
+    });
+    // Clean up leftover empty qDir + journal cleanly!
+    await expect(recoverArchiveQuarantine(baseRecOpts)).resolves.toMatchObject({
+      ok: true, destinations: [expect.objectContaining({ state: 'journal_only' })]
+    });
+
+    // Edge coverage for renameAt2NoReplaceSync, createTarget provisioning, and recovery fail-closed branches:
+    expect(() => renameAt2NoReplaceSync({ srcDirFd: -1, srcLeaf: 'a', dstDirFd: 1, dstLeaf: 'b' }))
+      .toThrow(expect.objectContaining({ code: 'EINVAL' }));
+    expect(() => renameAt2NoReplaceSync({
+      srcDirFd: 3, srcLeaf: 'a', dstDirFd: 4, dstLeaf: 'b',
+      spawnSync: () => { throw new Error('spawn failed'); }
+    })).toThrow(expect.objectContaining({ code: 'EIO' }));
+    expect(() => renameAt2NoReplaceSync({
+      srcDirFd: 3, srcLeaf: 'a', dstDirFd: 4, dstLeaf: 'b',
+      spawnSync: () => ({ status: 77 })
+    })).toThrow(expect.objectContaining({ code: 'ENOSPC' }));
+    expect(() => renameAt2NoReplaceSync({
+      srcDirFd: 3, srcLeaf: 'a', dstDirFd: 4, dstLeaf: 'b',
+      spawnSync: () => ({ status: 78 })
+    })).toThrow(expect.objectContaining({ code: 'EIO' }));
+
+    const createdDir = path.join(root, 'created-private-dir');
+    const createdSess = openStrictPrivateDir({ root: createdDir, createTarget: true });
+    expect(fs.lstatSync(createdDir).mode & 0o7777).toBe(0o700);
+    createdSess.close();
+    const existingRaceSess = openStrictPrivateDir({ root: createdDir, createTarget: true });
+    existingRaceSess.close();
+
+    // Missing contention root or auditStore on apply -> fail closed
+    await expect(recoverArchiveQuarantine({ destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true }))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    await expect(recoverArchiveQuarantine({
+      destination: { id: 'q', root: qDir }, openDestination: openQ, apply: true,
+      restoreStagingDir: qRest, scheduleStateDir: qSched
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
+
+    // Active delivery contention and stale config revision block recovery apply!
+    await expect(recoverArchiveQuarantine({
+      ...baseRecOpts,
+      destinationJournal: { status: () => ({ loaded: true, blocked: false }), listPending: () => [{ attemptId: qId }] }
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ACTIVE_CONTENTION', status: 409 });
+    await expect(recoverArchiveQuarantine({
+      ...baseRecOpts, verifyConfigUnchanged: () => false
+    })).rejects.toMatchObject({ code: 'BACKUP_RETENTION_PREVIEW_STALE', status: 409 });
+
+    // Orphan quarantine dir without journal -> 409; corrupt journal JSON -> 409!
+    const orphanQ = path.join(qDir, `${ARCHIVE_QUARANTINE_DIR_PREFIX}${'d'.repeat(32)}.d`);
+    fs.mkdirSync(orphanQ, { mode: 0o700 });
+    await expect(recoverArchiveQuarantine(baseRecOpts))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    fs.writeFileSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF), '{bad', { mode: 0o600 });
+    await expect(recoverArchiveQuarantine(baseRecOpts))
+      .rejects.toMatchObject({ code: 'BACKUP_RETENTION_SCOPE_FAIL_CLOSED', status: 409 });
+    fs.unlinkSync(path.join(qDir, ARCHIVE_JOURNAL_LEAF));
+    fs.rmdirSync(orphanQ);
+
+    // Post-recovery recordOutcome failure attaches sanitized partialApply with audit_persisted: false!
+    fs.writeFileSync(qRec, '{"outcome_fail":true}', { mode: 0o600 });
+    const qSession4 = openApplyDestinationRoot({ destination: { id: 'q', root: qDir }, openDestination: openQ });
+    try {
+      let rn4 = 0;
+      const failUnlink4 = fsOverrides({
+        unlinkSync: p => {
+          if (String(p).includes('/proc/self/fd/')) throw Object.assign(new Error('eio'), { code: 'EIO' });
+          return fs.unlinkSync(p);
+        }
+      });
+      expect(() => unlinkPinnedArchivePoint({
+        fs: failUnlink4, session: qSession4, rootDev: qSession4.dev, point: qPointObj, uid: process.getuid(),
+        renameNoReplaceFn: opts => {
+          rn4++;
+          if (rn4 > 1) throw Object.assign(new Error('eio'), { code: 'EIO' });
+          return renameAt2NoReplaceSync(opts);
+        }
+      })).toThrow();
+    } finally { qSession4.close(); }
+    const failingOutcomeStore = {
+      recordIntent: async rec => rec,
+      recordProgress: async (_id, rec) => rec,
+      recordOutcome: async () => { throw Object.assign(new Error('audit fail'), { code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 }); }
+    };
+    let outcomeFailErr;
+    try {
+      await recoverArchiveQuarantine({ ...baseRecOpts, auditStore: failingOutcomeStore });
+    } catch (e) { outcomeFailErr = e; }
+    expect(outcomeFailErr).toMatchObject({
+      code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503, auditPersisted: false
+    });
+    expect(outcomeFailErr.partialApply).toMatchObject({ audit_persisted: false, status: 'applied' });
   });
 });

@@ -1037,5 +1037,70 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     expect(observedRetentionBlockedDuringLegacy).toBe(true);
     const afterRelease = acquireDirectoryFence({ root: legacyRest, shared: false });
     afterRelease.close();
+
+    // 9. Pass 10 Findings 1 & 10:
+    //    (a) Archive destination config revision drift during camera retirement stops with BACKUP_RETENTION_PREVIEW_STALE!
+    const archRevDrift = mkDir('rev-drift-arch');
+    const camRevDrift = mkDir('rev-drift-cam');
+    const scratchRevDrift = mkDir('rev-drift-scratch');
+    const restRevDrift = mkDir('rev-drift-rest');
+    const audRevDrift = mkDir('rev-drift-aud');
+    const revWit = writeCameraMountWitnessSync(camRevDrift, path.join(mkDir('rev-drift-wit'), 'w.json'));
+    writeArchive(archRevDrift, ID2, 'only-surv', '2026-01-10T00:00:00.000Z');
+    createRealCameraPoints(mkDir('rev-drift-src'), camRevDrift, 2);
+    let revValue = 'a'.repeat(64);
+    let retireAuthorized = false;
+    const svcRevDrift = createBackupRetentionService({
+      getOwner: () => ACTOR, isOwnerLive: () => true, now: () => NOW,
+      destinationConfig: {
+        snapshot: () => ({
+          enabled: true, state: 'available', revision: revValue,
+          destinations: [{ id: 'dest-a', label: 'Rev', state: 'available', root: archRevDrift }]
+        }),
+        openDestination: openDest(archRevDrift)
+      },
+      getCameraDestRoot: () => camRevDrift,
+      getCameraConfigState: () => 'idle',
+      getCameraTargetConfig: () => ({ dest: camRevDrift, pythonBin: '/usr/bin/python3', scriptMode: 'module', timezone: 'Etc/UTC', mountWitnessFile: revWit }),
+      restoreStagingDir: restRevDrift, cameraScratchDirs: [scratchRevDrift], auditDir: audRevDrift, repoRoot: REPO_ROOT,
+      openCameraSessionFn: async () => ({
+        survivingPointsVerified: 1,
+        assertAlive() {},
+        async awaitReadyForPoint(id) {
+          // Mutate archive config revision right before camera retirement!
+          revValue = 'b'.repeat(64);
+          return { event: 'ready_for_point', run_id: id };
+        },
+        async authorizeRetire() { retireAuthorized = true; throw new Error('must not authorize'); },
+        async finish() {},
+        async abort() {}
+      })
+    });
+    const appRevDrift = buildApp(svcRevDrift);
+    const prevRevDrift = await request(appRevDrift).post(PREVIEW_URL).send({ policy: { keep_last: 1 } });
+    const resRevDrift = await request(appRevDrift).post(APPLY_URL)
+      .send({ policy: { keep_last: 1 }, confirm_preview_digest: prevRevDrift.body.preview_digest });
+    expect(resRevDrift.status).toBe(409);
+    expect(resRevDrift.body.code).toBe('BACKUP_RETENTION_PREVIEW_STALE');
+    expect(retireAuthorized).toBe(false);
+
+    //    (b) reconcileCameraDestAfterIncompleteChild with journal present alongside intact live point/receipt
+    //        reports retired: false (NOT retired: true)!
+    const { reconcileCameraDestAfterIncompleteChild } = require('../lib/backup-retention-apply');
+    const recCamDir = mkDir('reconcile-journal-only');
+    const [jRunId] = createRealCameraPoints(mkDir('reconcile-journal-src'), recCamDir, 1);
+    fs.writeFileSync(path.join(recCamDir, '.c15-prune-journal.json'), JSON.stringify({
+      version: 1, run_id: jRunId, manifest_sha256: 'a'.repeat(64), phase: 'retiring'
+    }), { mode: 0o600 });
+    const reconciled = reconcileCameraDestAfterIncompleteChild({
+      destRoot: recCamDir,
+      candidates: [{ point_id: jRunId, manifest_sha256: 'a'.repeat(64) }],
+      activePointId: jRunId,
+      errorCode: 'BACKUP_RETENTION_APPLY_UNAVAILABLE'
+    });
+    expect(reconciled.failed_points).toHaveLength(1);
+    expect(reconciled.failed_points[0]).toMatchObject({
+      run_id: jRunId, retired: false, mutation_uncertain: true
+    });
   }, 30000);
 });

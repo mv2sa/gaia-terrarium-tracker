@@ -217,17 +217,22 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertTrue((self.dest / f"retiring-point-{p1}").exists())
         self.assertTrue((self.dest / f"point-{p3}").exists())
 
-        # 7. Pass 8 & Pass 9 regressions:
-        #    (a) Quarantine-and-verify via renameat2_noreplace preserves a racing replacement WITHOUT unlinking,
+        # 7. Pass 8, 9 & 10 regressions:
+        #    (a) Quarantine-and-verify into a descriptor-pinned 0700 LOCK_EX quarantine directory
+        #        via renameat2_noreplace preserves a racing replacement WITHOUT unlinking,
         #        AND atomic no-replace rollback NEVER overwrites a concurrently recreated pathname!
         qtest = self.root / "qtest"
         qtest.mkdir(mode=0o700)
+        qsub = qtest / f"{prune.QUARANTINE_DIR_PREFIX}{'a' * 32}.d"
+        qsub.mkdir(mode=0o700)
         qleaf = "target.jpg"
         (qtest / qleaf).write_bytes(b"original-data")
         os.chmod(qtest / qleaf, 0o600)
         qdir_fd = os.open(str(qtest), os.O_RDONLY | os.O_DIRECTORY)
+        qsub_fd = os.open(str(qsub), os.O_RDONLY | os.O_DIRECTORY)
         try:
             qst = os.fstat(qdir_fd)
+            qsub_ino = os.fstat(qsub_fd).st_ino
             qmnt = cli.admission.fd_mount_id(qdir_fd)
             orig_rn2 = prune.renameat2_noreplace
 
@@ -240,14 +245,17 @@ class PruneHardeningTests(unittest.TestCase):
             prog = {"reclaimed_bytes": 0, "preserved_shared_links": 0, "files_unlinked": 0}
             with patch.object(prune, "renameat2_noreplace", side_effect=swap_before_rename):
                 with self.assertRaises(prune.PruneError) as cm_q:
-                    prune._unlink_file_pinned(qdir_fd, qleaf, qst.st_dev, qmnt, progress=prog, quarantine_dir_fd=qdir_fd)
+                    prune._unlink_file_pinned(qdir_fd, qleaf, qst.st_dev, qmnt, progress=prog,
+                                              quarantine_dir_fd=qsub_fd, quarantine_dir_ino=qsub_ino)
             self.assertEqual(cm_q.exception.code, "UNSAFE_ENTRY")
             self.assertEqual(prog["files_unlinked"], 0)
-            self.assertEqual((qtest / prune.QUARANTINE_ENTRY_NAME).read_bytes(), b"RACING_REPLACEMENT_MUST_SURVIVE")
-            (qtest / prune.QUARANTINE_ENTRY_NAME).unlink()
+            q_items = list(qsub.iterdir())
+            self.assertEqual(len(q_items), 1)
+            self.assertEqual(q_items[0].read_bytes(), b"RACING_REPLACEMENT_MUST_SURVIVE")
+            q_items[0].unlink()
 
             # Atomic no-replace rollback: when os.unlink fails AFTER another writer recreates qleaf,
-            # renameat2_noreplace fails EEXIST and preserves BOTH the recreated qleaf AND .c15-retiring-entry!
+            # renameat2_noreplace fails EEXIST and preserves BOTH the recreated qleaf AND quarantined file!
             (qtest / qleaf).write_bytes(b"verified-target")
             os.chmod(qtest / qleaf, 0o600)
 
@@ -258,25 +266,39 @@ class PruneHardeningTests(unittest.TestCase):
 
             with patch.object(prune.os, "unlink", side_effect=fail_unlink_after_recreate):
                 with self.assertRaises(prune.PruneError) as cm_rb:
-                    prune._unlink_file_pinned(qdir_fd, qleaf, qst.st_dev, qmnt, progress=prog, quarantine_dir_fd=qdir_fd)
+                    prune._unlink_file_pinned(qdir_fd, qleaf, qst.st_dev, qmnt, progress=prog,
+                                              quarantine_dir_fd=qsub_fd, quarantine_dir_ino=qsub_ino)
             self.assertEqual(cm_rb.exception.code, "PRUNE_IO_FAILED")
             self.assertEqual((qtest / qleaf).read_bytes(), b"CONCURRENT_RECREATED_FILE")
-            self.assertEqual((qtest / prune.QUARANTINE_ENTRY_NAME).read_bytes(), b"verified-target")
+            q_items_rb = list(qsub.iterdir())
+            self.assertEqual(len(q_items_rb), 1)
+            self.assertEqual(q_items_rb[0].read_bytes(), b"verified-target")
         finally:
+            os.close(qsub_fd)
             os.close(qdir_fd)
 
-        #    (b) Interrupted quarantine transitions (.c15-retiring-entry holding a journaled frame OR receipt)
+        #    (b) Interrupted quarantine transitions (.c15-q-<32hex>.d holding a journaled frame)
         #        report clean retiring in status and recover cleanly via --recover-retiring --apply,
-        #        while an unjournaled replacement in .c15-retiring-entry is refused (UNSAFE_ENTRY)!
+        #        while an unjournaled replacement inside .c15-q-<32hex>.d is refused (UNSAFE_ENTRY)!
         (self.dest / ".retention-pins.json").unlink()
         frame_rel = next(r for r, v in id1.items() if r.startswith("frames/") and not v["is_dir"])
         frame_path = self.dest / f"retiring-point-{p1}" / frame_rel
-        q_dest = self.dest / prune.QUARANTINE_ENTRY_NAME
+        q_dir_name = f"{prune.QUARANTINE_DIR_PREFIX}{'b' * 32}.d"
+        q_dir_path = self.dest / q_dir_name
+        q_dir_path.mkdir(mode=0o700)
+        q_dir_ino = os.stat(q_dir_path).st_ino
+        j_path = self.dest / prune.PRUNE_JOURNAL_FILENAME
+        j_doc = json.loads(j_path.read_text())
+        j_doc["quarantine_dir"] = q_dir_name
+        j_doc["quarantine_dir_ino"] = q_dir_ino
+        j_path.write_bytes(framing.canonical_json(j_doc))
+        os.chmod(j_path, 0o600)
+        q_dest = q_dir_path / ("c" * 32)
         frame_path.rename(q_dest)
         st_qfile, _ = self.call("status", "--dest", str(self.dest))
         self.assertEqual(st_qfile["corrupt_points"], [])
         self.assertEqual(st_qfile["retiring_points"], [p1])
-        # Unjournaled replacement at .c15-retiring-entry -> refused with UNSAFE_ENTRY and NOT deleted!
+        # Unjournaled replacement inside quarantine dir -> refused with UNSAFE_ENTRY and NOT deleted!
         q_bytes = q_dest.read_bytes()
         q_dest.rename(frame_path)
         q_dest.write_bytes(b"UNJOURNALED_INODE")
@@ -285,12 +307,12 @@ class PruneHardeningTests(unittest.TestCase):
         self.assertEqual(err_unj["code"], "UNSAFE_ENTRY")
         self.assertEqual(q_dest.read_bytes(), b"UNJOURNALED_INODE")
         q_dest.unlink()
-        # Crash after moving verified frame into .c15-retiring-entry -> recovers cleanly!
+        # Crash after moving verified frame into quarantine dir -> recovers cleanly and removes quarantine dir!
         frame_path.rename(q_dest)
         self.assertGreater(len(q_bytes), 0)
         rec_q, _ = self.call_recover("--camera-scratch-dir", str(self.scratch))
         self.assertTrue(rec_q["ok"])
-        self.assertFalse(q_dest.exists())
+        self.assertFalse(q_dir_path.exists())
         self.assertFalse((self.dest / f"retiring-point-{p1}").exists())
         self.assertFalse((self.dest / prune.PRUNE_JOURNAL_FILENAME).exists())
 

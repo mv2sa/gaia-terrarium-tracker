@@ -50,7 +50,9 @@ destructive operations for the entire destructive interval:
   and HTTP 503 (`RESTORE_FENCE_UNAVAILABLE`) on operational lock or staging errors.
 - C10 schedule state (`scheduleStateDir`) takes `LOCK_SH` during retention apply, mutually excluding
   C10 scheduled runs (`LOCK_EX` in `lib/backup-schedule-journal.js`), and durable C10 lineage is
-  still read and fenced even when scheduling is disabled.
+  still read and fenced even when scheduling is disabled (HTTP composition atomically provisions
+  a private `0700` schedule fence root on fresh disabled-C10 installs while CLI `--schedule-state-dir`
+  requires an existing directory).
 - C13 camera destination (`dest_root` + `.c13-backup.lock`, `LOCK_EX`, mutually excluding C14
   `restore_stage` read-only `LOCK_SH` on `dest_root`) and every configured C14 camera scratch root
   (`.c14-restore.lock`, `LOCK_SH`, failing closed if a configured scratch root is missing) are held
@@ -120,8 +122,11 @@ zipapps) provide explicit, bounded, dry-run-default pruning for raw camera backu
   so no lengthy traversal occurs after final parent retirement authorization; and cleans up the
   journal safely when retirement provably did not occur.
 - Respects shared hardlinks (`st_nlink > 1`), retires candidates via `renameat2(RENAME_NOREPLACE)`
-  with `expected_obj_key`, removes only journal-authorized paths matching recorded per-entry inode
-  identities under the pinned root inode, and clears the journal.
+  with `expected_obj_key`, moves each file into a journal-recorded descriptor-pinned `0700` `LOCK_EX`
+  quarantine directory (`.c15-q-<32hex>.d`) via `renameat2(RENAME_NOREPLACE)` with identity and
+  directory-membership re-verification before unlink (and atomic no-replace rollback on unlink
+  error), removes only journal-authorized paths matching recorded per-entry inode identities under
+  the pinned root inode, and clears the quarantine directory and journal.
 - `raw_camera_backup status` excludes retiring entries from `corrupt_points` only when backed by a
   valid matching `.c15-prune-journal.json` and verified inode/receipt identities; unmatched retiring
   entries or invalid journals are reported as corrupt. Explicit recovery (`--recover-retiring
@@ -172,7 +177,12 @@ sanitized `partial_apply` summary.
   dry-run stdout, post-apply stdout, and stderr `partial_apply` payloads, falling back to an
   apply-specific error code plus validated `audit_reference` on post-apply or partial-apply leaks;
   supports `--reconcile-interrupted` with optional `--apply-id` and `--recover-archive-quarantine`
-  (dry-run by default or `--apply` for guarded inode-bound archive quarantine recovery); pre-scans
+  (dry-run by default; `--apply` requires `--audit-dir`, contention roots `--restore-staging-dir`,
+  `--export-staging-dir`, and `--schedule-state-dir`, accepts `--pin`, `--active-anchor`,
+  `--installation-mode`, `--installation-timezone`, and `--scrub-timeout-seconds`, verifies all
+  protection IDs (`point_id`, `sha256`, `source_job_id`, `cycle_id`), scrubs surviving archives,
+  persists recovery audit intent/progress/outcome, and emits sanitized `partial_apply` on multi-destination
+  or post-unlink failure); pre-scans
   argv to reject forbidden
   short/long secret flags before consuming values; `--apply` requires existing private contention
   directories (`--restore-staging-dir` and `--export-staging-dir` for archive scopes,

@@ -17,7 +17,8 @@ DEFAULT_MIN_FREE_BYTES = 32 * 2**30
 DEFAULT_MIN_FREE_INODES = 25000
 LOCK_FILENAME = ".c13-backup.lock"
 PRUNE_JOURNAL_FILENAME = ".c15-prune-journal.json"
-QUARANTINE_ENTRY_NAME = ".c15-retiring-entry"
+QUARANTINE_DIR_PREFIX = ".c15-q-"
+QUARANTINE_DIR_RE = re.compile(r"^\.c15-q-[0-9a-f]{32}\.d$")
 VERIFIED_RECEIPT_STATUSES = frozenset({
     "VERIFIED_AS_FOUND", "VERIFIED_INCREMENTAL_POINT", "VERIFIED_RAW_CAMERA_POINT"
 })
@@ -81,9 +82,11 @@ def read_prune_journal(dest_fd):
         obj = _strict_json(raw)
     except (ValueError, UnicodeError):
         return "INVALID"
+    base_keys = {"version", "run_id", "manifest_sha256", "point_ino",
+                 "receipt_ino", "phase", "allowed_paths", "entry_identities"}
+    q_keys = {"quarantine_dir", "quarantine_dir_ino"}
     if (not isinstance(obj, dict)
-            or set(obj) != {"version", "run_id", "manifest_sha256", "point_ino",
-                            "receipt_ino", "phase", "allowed_paths", "entry_identities"}
+            or (set(obj) != base_keys and set(obj) != (base_keys | q_keys))
             or type(obj["version"]) is not int or obj["version"] != 1
             or not isinstance(obj["run_id"], str) or not RUN_ID_RE.fullmatch(obj["run_id"])
             or not isinstance(obj["manifest_sha256"], str)
@@ -96,6 +99,11 @@ def read_prune_journal(dest_fd):
             or not isinstance(obj["entry_identities"], dict)
             or len(obj["entry_identities"]) != len(obj["allowed_paths"])):
         return "INVALID"
+    if "quarantine_dir" in obj:
+        if (not isinstance(obj["quarantine_dir"], str)
+                or not QUARANTINE_DIR_RE.fullmatch(obj["quarantine_dir"])
+                or type(obj["quarantine_dir_ino"]) is not int or obj["quarantine_dir_ino"] < 0):
+            return "INVALID"
     seen = set()
     identities = obj["entry_identities"]
     for rel in obj["allowed_paths"]:
@@ -461,27 +469,46 @@ class DestinationGuard:
         finally:
             os.close(child)
 
-    def _inspect_quarantine_entry(self, journal):
-        try:
-            qst = os.stat(QUARANTINE_ENTRY_NAME, dir_fd=self._dest_fd, follow_symlinks=False)
-        except OSError:
+    def _inspect_quarantine_dir(self, journal, q_dirs):
+        if not q_dirs:
             return None
-        if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
-                or qst.st_dev != self._dest_key[0] or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
+        q_name = journal.get("quarantine_dir")
+        q_ino = journal.get("quarantine_dir_ino")
+        if not q_name or q_dirs != {q_name}:
             return "INVALID"
-        if qst.st_ino == journal["receipt_ino"]:
-            if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+        qfd = None
+        try:
+            qfd = os.open(q_name, _DIR_FLAGS, dir_fd=self._dest_fd)
+            qdst = os.fstat(qfd)
+            if (not stat.S_ISDIR(qdst.st_mode) or qdst.st_uid != os.geteuid()
+                    or qdst.st_dev != self._dest_key[0] or stat.S_IMODE(qdst.st_mode) != 0o700
+                    or qdst.st_nlink != 2 or qdst.st_ino != q_ino):
                 return "INVALID"
-            try:
-                rec = _strict_json(self._read_private(self._dest_fd, QUARANTINE_ENTRY_NAME, 65536))
-            except (OSError, ValueError, TypeError, UnicodeError):
+            entries = os.listdir(qfd)
+            if not entries:
+                return "EMPTY"
+            if len(entries) != 1:
                 return "INVALID"
-            if (not isinstance(rec, dict) or rec.get("run_id") != journal["run_id"]
-                    or rec.get("manifest_sha256") != journal["manifest_sha256"]):
+            entry = entries[0]
+            qst = os.stat(entry, dir_fd=qfd, follow_symlinks=False)
+            if (not stat.S_ISREG(qst.st_mode) or qst.st_uid != os.geteuid()
+                    or qst.st_dev != self._dest_key[0] or (stat.S_IMODE(qst.st_mode) & 0o077) != 0):
                 return "INVALID"
-            return "RECEIPT"
-        file_inos = {v["ino"] for v in journal.get("entry_identities", {}).values() if not v["is_dir"]}
-        return "FILE" if qst.st_ino in file_inos else "INVALID"
+            if qst.st_ino == journal["receipt_ino"]:
+                if stat.S_IMODE(qst.st_mode) != 0o600 or qst.st_nlink != 1:
+                    return "INVALID"
+                rec = _strict_json(self._read_private(qfd, entry, 65536))
+                if (not isinstance(rec, dict) or rec.get("run_id") != journal["run_id"]
+                        or rec.get("manifest_sha256") != journal["manifest_sha256"]):
+                    return "INVALID"
+                return "RECEIPT"
+            file_inos = {v["ino"] for v in journal.get("entry_identities", {}).values() if not v["is_dir"]}
+            return "FILE" if qst.st_ino in file_inos else "INVALID"
+        except (OSError, ValueError, TypeError, UnicodeError):
+            return "INVALID"
+        finally:
+            if qfd is not None:
+                os.close(qfd)
 
     def _validate_retiring_state(self, run_id, names, journal):
         if not isinstance(journal, dict) or journal.get("run_id") != run_id:
@@ -492,12 +519,14 @@ class DestinationGuard:
         ret_receipt = f"retiring-receipt-{run_id}.json"
         has_live_point, has_live_receipt = point_name in names, receipt_name in names
         has_ret_point, has_ret_receipt = ret_point in names, ret_receipt in names
-        has_quarantined = QUARANTINE_ENTRY_NAME in names
-        q_kind = self._inspect_quarantine_entry(journal) if has_quarantined else None
+        q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
+        q_kind = self._inspect_quarantine_dir(journal, q_dirs)
         if q_kind == "INVALID":
             return False
         has_any_ret_receipt = has_ret_receipt or q_kind == "RECEIPT"
-        if has_live_point or (has_live_receipt and has_any_ret_receipt):
+        if has_live_point:
+            return bool(has_live_receipt and not has_ret_point and not has_any_ret_receipt and q_kind in (None, "EMPTY"))
+        if has_live_receipt and has_any_ret_receipt:
             return False
         if has_ret_receipt and q_kind == "RECEIPT":
             return False
@@ -505,7 +534,7 @@ class DestinationGuard:
             return False
         if has_ret_point and not has_live_receipt and not has_any_ret_receipt:
             return False
-        if not has_ret_point and not has_any_ret_receipt and q_kind != "FILE":
+        if not has_ret_point and not has_any_ret_receipt and q_kind not in ("FILE", "EMPTY"):
             return False
         try:
             if has_ret_point:
@@ -537,8 +566,9 @@ class DestinationGuard:
         journal = read_prune_journal(self._dest_fd)
         if journal == "INVALID":
             corrupt.append({"run_id": "__prune_journal__", "reason": "INTEGRITY"})
-        if QUARANTINE_ENTRY_NAME in names:
-            if isinstance(journal, dict):
+        q_dirs = {n for n in names if n.startswith(QUARANTINE_DIR_PREFIX)}
+        if q_dirs:
+            if isinstance(journal, dict) and q_dirs == {journal.get("quarantine_dir")}:
                 raw_retiring_ids.add(journal["run_id"])
             else:
                 corrupt.append({"run_id": "__prune_quarantine__", "reason": "INTEGRITY"})
