@@ -572,3 +572,260 @@ def test_live_read_probe_failure_records_none_in_cache(mock_i2c_cls, temp_env, m
     assert cached["mode"] == "live"
     assert cached["probes"]["Upper Perch"]["temp_c"] is None
     assert cached["probes"]["Upper Perch"]["humidity_pct"] is None
+
+
+class _TrackedHeaterProbe:
+    """Simulated SHT31 probe that records heater writes and can fault or trigger callbacks."""
+
+    def __init__(self, channel, trace, *, fail_off=False, on_enable=None):
+        self.channel = channel
+        self.temperature = 23.0
+        self.relative_humidity = 50.0
+        self._heater = False
+        self._trace = trace
+        self._fail_off = fail_off
+        self._on_enable = on_enable
+
+    @property
+    def heater(self):
+        return self._heater
+
+    @heater.setter
+    def heater(self, enabled):
+        self._trace.append((self.channel, bool(enabled)))
+        if not enabled and self._fail_off:
+            raise OSError(f"I2C fault deactivating channel {self.channel}")
+        self._heater = bool(enabled)
+        if enabled and self._on_enable is not None:
+            self._on_enable()
+
+
+@patch("sensors.sensor_daemon.busio.I2C")
+def test_heater_deactivated_on_shutdown_during_drydown(mock_i2c_cls, temp_env, monkeypatch):
+    """Shutting down during the 12-minute dry-down sleep must still deactivate every probe heater."""
+    with open(temp_env["map_path"], "w") as f:
+        json.dump({"probes": [
+            {"channel": 0, "terrarium": "primary", "label": "Upper Perch"},
+            {"channel": 1, "terrarium": "primary", "label": "Forest Floor"},
+        ]}, f)
+
+    mock_i2c = MagicMock()
+    mock_i2c_cls.return_value = mock_i2c
+    mock_i2c.scan.return_value = [0x70]
+    mock_tca9548a.TCA9548A.return_value = _make_tca([0, 1])
+
+    trace = []
+    probes = {
+        0: _TrackedHeaterProbe(0, trace),
+        1: _TrackedHeaterProbe(1, trace),
+    }
+    monkeypatch.setattr(daemon, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_all_probes", lambda *_: probes)
+
+    daemon.init_db()
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        assert probes[0].heater is True
+        assert probes[1].heater is True
+        # Simulate SIGTERM arriving during the 12-minute energized window.
+        daemon.signal_handler(daemon.signal.SIGTERM, None)
+
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", fake_sleep)
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert sleeps == [720]
+    assert probes[0].heater is False
+    assert probes[1].heater is False
+    assert trace == [(0, True), (1, True), (0, False), (1, False)]
+
+
+@patch("sensors.sensor_daemon.busio.I2C")
+def test_heater_deactivation_on_shutdown_continues_after_probe_error(mock_i2c_cls, temp_env, monkeypatch):
+    """A failing probe during shutdown deactivation must not block turning off remaining probes."""
+    with open(temp_env["map_path"], "w") as f:
+        json.dump({"probes": [
+            {"channel": 0, "terrarium": "primary", "label": "Upper Perch"},
+            {"channel": 1, "terrarium": "primary", "label": "Forest Floor"},
+        ]}, f)
+
+    mock_i2c = MagicMock()
+    mock_i2c_cls.return_value = mock_i2c
+    mock_i2c.scan.return_value = [0x70]
+    mock_tca9548a.TCA9548A.return_value = _make_tca([0, 1])
+
+    trace = []
+    probes = {
+        0: _TrackedHeaterProbe(0, trace, fail_off=True),
+        1: _TrackedHeaterProbe(1, trace),
+    }
+    monkeypatch.setattr(daemon, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_all_probes", lambda *_: probes)
+
+    daemon.init_db()
+
+    def fake_sleep(_seconds):
+        daemon.running = False
+
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", fake_sleep)
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert probes[1].heater is False
+    assert trace == [(0, True), (1, True), (0, False), (1, False)]
+
+
+@patch("sensors.sensor_daemon.busio.I2C")
+def test_heater_not_energized_when_marker_recording_raises_or_shuts_down(mock_i2c_cls, temp_env, monkeypatch):
+    """Dry-down marker persistence runs before heaters are energized, keeping blocking I/O out of shutdown."""
+    with open(temp_env["map_path"], "w") as f:
+        json.dump({"probes": [
+            {"channel": 0, "terrarium": "primary", "label": "Upper Perch"},
+        ]}, f)
+
+    mock_i2c = MagicMock()
+    mock_i2c_cls.return_value = mock_i2c
+    mock_i2c.scan.return_value = [0x70]
+    mock_tca9548a.TCA9548A.return_value = _make_tca([0])
+
+    trace = []
+    probes = {0: _TrackedHeaterProbe(0, trace)}
+    monkeypatch.setattr(daemon, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "record_heater_markers", MagicMock(side_effect=RuntimeError("marker write failed")))
+
+    daemon.init_db()
+
+    def fake_sleep(_seconds):
+        daemon.running = False
+
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", fake_sleep)
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert probes[0].heater is False
+    assert trace == []
+
+    # Shutdown arriving during marker recording exits without energizing any heater.
+    def stop_during_markers(*_args, **_kwargs):
+        daemon.signal_handler(daemon.signal.SIGTERM, None)
+
+    monkeypatch.setattr(daemon, "record_heater_markers", stop_during_markers)
+    sleeps = []
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", lambda s: sleeps.append(s))
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert sleeps == []
+    assert probes[0].heater is False
+    assert trace == []
+
+
+@patch("sensors.sensor_daemon.busio.I2C")
+def test_heater_stops_activating_remaining_probes_after_sigterm_mid_activation(mock_i2c_cls, temp_env, monkeypatch):
+    """SIGTERM during probe activation stops energizing later probes and turns off already-activated ones."""
+    with open(temp_env["map_path"], "w") as f:
+        json.dump({"probes": [
+            {"channel": 0, "terrarium": "primary", "label": "Upper Perch"},
+            {"channel": 1, "terrarium": "primary", "label": "Forest Floor"},
+        ]}, f)
+
+    mock_i2c = MagicMock()
+    mock_i2c_cls.return_value = mock_i2c
+    mock_i2c.scan.return_value = [0x70]
+    mock_tca9548a.TCA9548A.return_value = _make_tca([0, 1])
+
+    trace = []
+    probes = {
+        0: _TrackedHeaterProbe(0, trace, on_enable=lambda: daemon.signal_handler(daemon.signal.SIGTERM, None)),
+        1: _TrackedHeaterProbe(1, trace),
+    }
+    monkeypatch.setattr(daemon, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_all_probes", lambda *_: probes)
+
+    daemon.init_db()
+    sleeps = []
+
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", lambda s: sleeps.append(s))
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert sleeps == []
+    assert probes[0].heater is False
+    assert probes[1].heater is False
+    assert trace == [(0, True), (0, False)]
+
+
+@patch("sensors.sensor_daemon.busio.I2C")
+def test_heater_deactivated_when_drydown_sleep_raises(mock_i2c_cls, temp_env, monkeypatch):
+    """An exception raised while heaters are energized still deactivates every activated probe."""
+    with open(temp_env["map_path"], "w") as f:
+        json.dump({"probes": [
+            {"channel": 0, "terrarium": "primary", "label": "Upper Perch"},
+        ]}, f)
+
+    mock_i2c = MagicMock()
+    mock_i2c_cls.return_value = mock_i2c
+    mock_i2c.scan.return_value = [0x70]
+    mock_tca9548a.TCA9548A.return_value = _make_tca([0])
+
+    trace = []
+    probes = {0: _TrackedHeaterProbe(0, trace)}
+    monkeypatch.setattr(daemon, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_probes", lambda *_: probes)
+    monkeypatch.setattr(daemon, "detect_all_probes", lambda *_: probes)
+    monkeypatch.setattr(support, "detect_all_probes", lambda *_: probes)
+
+    daemon.init_db()
+
+    def failing_sleep(seconds):
+        if seconds == 720:
+            raise RuntimeError("sleep interrupted")
+        daemon.running = False
+
+    try:
+        with patch("sensors.sensor_daemon.datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 6, 26, 12, 30, 0)
+            monkeypatch.setattr(daemon, "interruptible_sleep", failing_sleep)
+            daemon.running = True
+            daemon.main()
+    finally:
+        daemon.running = True
+
+    assert probes[0].heater is False
+    assert trace == [(0, True), (0, False)]

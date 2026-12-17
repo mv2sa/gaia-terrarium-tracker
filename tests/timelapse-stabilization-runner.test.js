@@ -117,10 +117,10 @@ describe('verifyAndPinStagedSource and createEncodingPhotosVerifier', () => {
       .rejects.toThrow('Photo owner mismatch');
     fstatSpy.mockRestore();
 
-    // Valid verification
+    // Valid verification: only the directory descriptor remains pinned; photo descriptors close after hashing.
     const { dirFd, pinnedFds, verifiedFrames } = await verifyAndPinStagedSource(stagedLease, { fs, path, currentUid });
     expect(dirFd).toBeDefined();
-    expect(pinnedFds.length).toBe(3); // dir + 2 photos
+    expect(pinnedFds).toEqual([dirFd]);
     expect(verifiedFrames.length).toBe(2);
     for (const fd of pinnedFds) {
       fs.closeSync(fd);
