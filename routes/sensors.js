@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { adaptLatestToV2, adaptHistoryToV2 } = require('../lib/sensor-series-adapters');
+const { parseDate, civilDateAdd } = require('../lib/trend-window');
 
 function createSensorsRouter(deps) {
   const {
@@ -85,14 +86,15 @@ function createSensorsRouter(deps) {
     const { date } = req.query; // YYYY-MM-DD
     const terrarium = req.tPaths.terrarium;
     const formatV2 = req.query.format === 'v2';
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const parsedDate = parseDate(date);
+    if (!parsedDate) {
       return res.status(400).json({ error: 'Valid date query param required.' });
     }
 
-    const start = localDayStart(date);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
+    const nextDate = civilDateAdd(parsedDate, 1);
     if (sensorHistorySource === 'server') {
+      const start = localDayStart(parsedDate);
+      const end = localDayStart(nextDate);
       try {
         const result = await sensorsService.fetchHistory(terrarium.id, start.toISOString(), end.toISOString(), {
           limit: req.query.limit === undefined ? undefined : Number(req.query.limit),
@@ -113,7 +115,7 @@ function createSensorsRouter(deps) {
     if (!fs.existsSync(logDir)) {
       fs.mkdirSync(logDir, { recursive: true });
     }
-    const logFile = path.join(logDir, `${date}-sensors.jsonl`);
+    const logFile = path.join(logDir, `${parsedDate}-sensors.jsonl`);
 
     if (fs.existsSync(logFile)) {
       try {
@@ -134,15 +136,10 @@ function createSensorsRouter(deps) {
 
     // Lazy load fallback: Fetch from Pi on demand if missing (e.g. if cron was offline/failed)
     try {
-      logger.log(`Cache miss: Fetching sensor history for ${terrarium.id} on ${date} from Pi...`);
-      const start = `${date}T00:00:00`;
-      // Calculate exclusive upper limit (next day T00:00:00) to avoid sqlite float string truncation exclusions
-      const parts = date.split('-');
-      const current = new Date(parts[0], parts[1] - 1, parts[2]);
-      const nextDay = new Date(current);
-      nextDay.setDate(nextDay.getDate() + 1);
-      const pad = (n) => String(n).padStart(2, '0');
-      const end = `${nextDay.getFullYear()}-${pad(nextDay.getMonth() + 1)}-${pad(nextDay.getDate())}T00:00:00`;
+      logger.log(`Cache miss: Fetching sensor history for ${terrarium.id} on ${parsedDate} from Pi...`);
+      const start = `${parsedDate}T00:00:00`;
+      // Exclusive upper limit (next civil day T00:00:00) avoids sqlite float string truncation exclusions
+      const end = `${nextDate}T00:00:00`;
 
       const piTerrariumParam = getSensorTerrariumParam(terrarium);
 
@@ -168,7 +165,7 @@ function createSensorsRouter(deps) {
       }
       return res.json([]);
     } catch (error) {
-      logger.error(`Failed to fetch sensor history from Pi for ${date} (${terrarium.id}):`, error.message);
+      logger.error(`Failed to fetch sensor history from Pi for ${parsedDate} (${terrarium.id}):`, error.message);
       res.status(503).json(piOfflinePayload('Pi sensors offline and no local cache available'));
     }
   });

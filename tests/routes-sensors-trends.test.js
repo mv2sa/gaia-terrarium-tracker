@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -218,6 +219,94 @@ describe('sensors router', () => {
     const start = new Date(2026, 2, 8);
     const end = new Date(2026, 2, 9);
     expect(fetchHistory).toHaveBeenCalledWith('primary', start.toISOString(), end.toISOString(), expect.any(Object));
+  });
+
+  test('rejects invalid calendar dates without rollover and accepts valid leap days', async () => {
+    const fetchHistory = jest.fn().mockResolvedValue({ rows: [], nextCursor: null });
+    const serverDeps = sensorsDeps({ sensorHistorySource: 'server', sensorsService: { fetchHistory } });
+    const serverApp = mounted(createSensorsRouter(serverDeps));
+    const piDeps = sensorsDeps();
+    piDeps.piClient.getJson.mockResolvedValue([]);
+    const piApp = mounted(createSensorsRouter(piDeps));
+
+    const invalidQueries = [
+      'date=2026-02-30',
+      'date=2026-02-29',
+      'date=2026-04-31',
+      'date=2026-13-01',
+      'date=2026-00-10',
+      'date=2026-01-00',
+      'date=2026-06-22&date=2026-06-23'
+    ];
+    for (const query of invalidQueries) {
+      const serverRes = await serverApp.get(`/api/sensors/history?${query}`);
+      expect(serverRes.status).toBe(400);
+      expect(serverRes.body).toEqual({ error: 'Valid date query param required.' });
+
+      const piRes = await piApp.get(`/api/sensors/history?${query}`);
+      expect(piRes.status).toBe(400);
+      expect(piRes.body).toEqual({ error: 'Valid date query param required.' });
+    }
+    expect(fetchHistory).not.toHaveBeenCalled();
+    expect(piDeps.piClient.getJson).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(defaultTPaths.sensorsDir, '2026-02-30-sensors.jsonl'))).toBe(false);
+
+    // Valid leap day is accepted in both server and Pi modes.
+    const leapServer = await serverApp.get('/api/sensors/history?date=2024-02-29');
+    expect(leapServer.status).toBe(200);
+    expect(fetchHistory).toHaveBeenCalledWith(
+      'primary',
+      new Date(2024, 1, 29).toISOString(),
+      new Date(2024, 2, 1).toISOString(),
+      expect.any(Object)
+    );
+
+    const leapPi = await piApp.get('/api/sensors/history?date=2024-02-29');
+    expect(leapPi.status).toBe(200);
+    expect(piDeps.piClient.getJson).toHaveBeenCalledWith(
+      '/api/sensors/history?start=2024-02-29T00:00:00&end=2024-03-01T00:00:00&terrarium=pi-primary'
+    );
+  });
+
+  test('computes exact daily UTC bounds across midnight DST transitions without including an extra hour', () => {
+    const script = [
+      "const express = require('express');",
+      "const request = require('supertest');",
+      "const { createSensorsRouter } = require('./routes/sensors');",
+      '(async () => {',
+      '  const calls = [];',
+      '  const app = express();',
+      "  app.use((req, _res, next) => { req.tPaths = { terrarium: { id: 'primary', sensor_id: 'pi-primary' }, sensorsDir: '/tmp/unused' }; next(); });",
+      "  app.use(createSensorsRouter({ sensorHistorySource: 'server', sensorsService: { fetchHistory: async (_id, s, e) => { calls.push([s, e]); return { rows: [], nextCursor: null }; } }, logger: { log() {}, error() {} } }));",
+      '  const dates = JSON.parse(process.argv[1]);',
+      '  for (const date of dates) {',
+      '    const res = await request(app).get(`/api/sensors/history?date=${date}`);',
+      '    if (res.status !== 200) throw new Error(`unexpected status ${res.status} for ${date}`);',
+      '  }',
+      '  process.stdout.write(JSON.stringify(calls));',
+      '})().catch(err => { console.error(err); process.exit(1); });'
+    ].join('\n');
+
+    const runInTz = (tz, dates) => JSON.parse(execFileSync(
+      process.execPath,
+      ['-e', script, JSON.stringify(dates)],
+      { cwd: path.resolve(__dirname, '..'), env: { ...process.env, TZ: tz }, encoding: 'utf8' }
+    ));
+
+    // Santiago springs forward at midnight on 2026-09-06 (23-hour day) and falls back on 2026-04-04 (25-hour day).
+    const santiago = runInTz('America/Santiago', ['2026-09-05', '2026-09-06', '2026-04-04']);
+    expect(santiago).toEqual([
+      ['2026-09-05T04:00:00.000Z', '2026-09-06T04:00:00.000Z'],
+      ['2026-09-06T04:00:00.000Z', '2026-09-07T03:00:00.000Z'],
+      ['2026-04-04T03:00:00.000Z', '2026-04-05T04:00:00.000Z']
+    ]);
+
+    // Havana falls back at midnight (repeated 00:00) on 2026-11-01 (25-hour day) and springs forward at midnight on 2026-03-08 (23-hour day).
+    const havana = runInTz('America/Havana', ['2026-03-08', '2026-11-01']);
+    expect(havana).toEqual([
+      ['2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'],
+      ['2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z']
+    ]);
   });
 
   test('maps server history page failures and preserves the query cursor', async () => {
