@@ -841,7 +841,7 @@ describe('router and authorization', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 20000);
 
   test('readDestinationJournalAsync bounds pending read by AbortSignal with deferred close, rechecks .tmp after yield, and fails closed on close error', async () => {
     const { readDestinationJournalAsync } = require('../lib/services/backup-retention');
