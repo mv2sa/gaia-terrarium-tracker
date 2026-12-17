@@ -837,23 +837,33 @@ describe('router and authorization', () => {
         attempts: []
       });
       fs.writeFileSync(path.join(stage, INDEX_FILE), `${JSON.stringify(state)}\n`, { mode: 0o600 });
-      // 1. Aborted signal rejects immediately while fs.read is pending, deferring closeSync until callback settles!
+      // 1. Aborted signal rejects immediately while fs.read is pending, deferring closeSync until callback settles,
+      //    and a late EIO callback MUST close readFd without triggering an unhandledRejection!
       let heldCb = null;
       let readFd = null;
       const closedFds = [];
       const hangFs = Object.create(fs);
       hangFs.read = (fd, _buf, _off, _len, _pos, cb) => { closedFds.length = 0; readFd = fd; heldCb = cb; };
       hangFs.closeSync = targetFd => { closedFds.push(targetFd); return fs.closeSync(targetFd); };
-      const ac = new AbortController();
-      const pAbort = readDestinationJournalAsync({ stagingDir: stage, fs: hangFs, path, signal: ac.signal });
-      await new Promise(resolve => setImmediate(resolve));
-      expect(typeof heldCb).toBe('function');
-      ac.abort();
-      await expect(pAbort).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ABORTED' });
-      expect(closedFds).not.toContain(readFd);
-      heldCb(null, 0);
-      await new Promise(resolve => setImmediate(resolve));
-      expect(closedFds).toContain(readFd);
+      const unhandled = [];
+      const onUnhandled = reason => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const ac = new AbortController();
+        const pAbort = readDestinationJournalAsync({ stagingDir: stage, fs: hangFs, path, signal: ac.signal });
+        await new Promise(resolve => setImmediate(resolve));
+        expect(typeof heldCb).toBe('function');
+        ac.abort();
+        await expect(pAbort).rejects.toMatchObject({ code: 'BACKUP_RETENTION_ABORTED' });
+        expect(closedFds).not.toContain(readFd);
+        heldCb(Object.assign(new Error('late EIO'), { code: 'EIO' }));
+        await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => setImmediate(resolve));
+        expect(closedFds).toContain(readFd);
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
 
       // 1b. Happy path, deadline expiry, missing staging dir, missing index, and pre-existing .tmp!
       const okSnap = await readDestinationJournalAsync({ stagingDir: stage, fs, path, deadlineMs: Date.now() + 5000 });

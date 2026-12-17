@@ -875,6 +875,65 @@ describe('Compose environment preflight', () => {
           cwd: scratch, envContent: 'BACKUP_SCHEDULE_ENABLED=1\n',
           composeConfig: developmentComposeConfig({ user: `${process.getuid()}:${process.getgid()}`, environment: {}, volumes: [] })
         })).toThrow(/mount is required for this backup-enabled configuration/);
+
+        // Default run() path automatically wires inspectRuntimeScheduleLineage via execFile on EACCES!
+        const defRoot = path.join(scratch, 'def-run');
+        const defNotes = path.join(defRoot, 'notes');
+        const defSched = path.join(defRoot, 'sched');
+        fs.mkdirSync(defNotes, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(defSched, { mode: 0o700 });
+        fs.writeFileSync(path.join(defNotes, 'existing.txt'), 'data', { mode: 0o600 });
+        const realDefSchedSt = fs.lstatSync(defSched);
+        const { validateState: valSchedState, JOURNAL_VERSION: schedJVer } = require('../lib/backup-schedule-journal-schema');
+        const validDefBytes = Buffer.from(`${JSON.stringify(valSchedState({
+          version: schedJVer,
+          rootIdentity: { dev: realDefSchedSt.dev, ino: realDefSchedSt.ino, uid: 10001, mode: 0o700 },
+          latestVerifiedCycle: null, activeCycle: null, retryState: null,
+          reconciliationLatched: null, restoreFenced: false, runs: []
+        }, 10001))}\n`, 'utf8');
+        const defEnv = [
+          'TERRARIUM_IMAGE_MODE=development',
+          'TERRARIUM_IMAGE_REF=terrarium-tracker-dev:local',
+          'TERRARIUM_PULL_POLICY=build',
+          'TERRARIUM_BUILD_TARGET=development',
+          'TERRARIUM_UID=10001',
+          'TERRARIUM_GID=10001',
+          'NOTES_HOST_DIR=./notes',
+          'BACKUP_SCHEDULE_STATE_HOST_DIR=./sched'
+        ].join('\n');
+        fs.writeFileSync(path.join(defRoot, '.env'), `${defEnv}\n`, { mode: 0o600 });
+        const defRendered = JSON.stringify(developmentComposeConfig({
+          user: '10001:10001',
+          environment: { PORT: '3003', NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: defNotes, target: '/data/notes', bind: { create_host_path: false } },
+            { type: 'bind', source: defSched, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        }));
+        const dockerCalls = [];
+        const defResult = run({
+          cwd: defRoot,
+          dockerContext: 'prod-ctx',
+          lstatSync: p => {
+            if (p.startsWith(`${defSched}${path.sep}`)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+            const st = fs.lstatSync(p);
+            if (p === defSched) return Object.assign(Object.create(st), { uid: 10001, gid: 10001 });
+            return st;
+          },
+          checkPosixAcls: () => {},
+          execFile: (cmd, args) => {
+            dockerCalls.push({ cmd, args });
+            if (args.includes('config')) return defRendered;
+            if (args.includes('run')) return validDefBytes;
+            throw new Error(`unexpected ${args.join(' ')}`);
+          },
+          logger: { log() {} }
+        });
+        expect(defResult.imageMode).toBe('development');
+        const lineageCall = dockerCalls.find(c => c.args.includes('run'));
+        expect(lineageCall).toBeDefined();
+        expect(lineageCall.args.slice(0, 3)).toEqual(['--context', 'prod-ctx', 'run']);
+        expect(lineageCall.args).toContain(`type=bind,src=${defSched},dst=/state,readonly`);
       } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
       }

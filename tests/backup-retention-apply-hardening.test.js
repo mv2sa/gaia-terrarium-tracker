@@ -814,6 +814,50 @@ describe('BW-C15-b hardening regressions (shared fences, persistent camera sessi
     expect(validateCameraRecoveryPayload({ ...baseRec, ok: false, partial: true, recovered_points: [], failed_points: [{ run_id: cand.point_id, manifest_sha256: cand.manifest_sha256, retired: 'yes', files_unlinked: -1 }] }, { expectedRetiringId: cand.point_id, expectedRetiringSha: cand.manifest_sha256, expectSuccess: false })).toBeNull();
     expect(validateCameraRecoveryPayload({ ok: true, dry_run: true, recover_retiring: true, retiring_points: [cand.point_id], retiring_manifest_sha256: 'bad', recovered_points: [], reclaimed_bytes: 0, preserved_shared_links: 0 }, { expectDryRun: true })).toBeNull();
 
+    // 3d. assertArchiveSurvivorWitnessSync stays O(1) (max 2 witnesses / 4 lstatSync calls) across 200 survivors
+    //     while still catching newest-survivor and required-scheduled-survivor corruption!
+    const { assertArchiveSurvivorWitnessSync } = require('../lib/backup-retention-apply');
+    const witRoot = mkDir('witness-o1-root');
+    const newestId = '11111111-1111-4111-8111-111111111199';
+    const schedId = '11111111-1111-4111-8111-111111111150';
+    const mkPoint = (id, prefix, ts) => {
+      const aPath = path.join(witRoot, `${prefix}-${id}.zip`);
+      const rPath = path.join(witRoot, `${prefix}-${id}.receipt.json`);
+      fs.writeFileSync(aPath, 'z', { mode: 0o600 });
+      fs.writeFileSync(rPath, '{}', { mode: 0o600 });
+      return {
+        point_id: id, archive_prefix: prefix, timestamp_ms: ts,
+        archive_stat: fs.lstatSync(aPath, { bigint: true }),
+        receipt_stat: fs.lstatSync(rPath, { bigint: true })
+      };
+    };
+    const pNew = mkPoint(newestId, 'backup-delivery', 2000);
+    const pSched = mkPoint(schedId, 'scheduled-backup', 1500);
+    const fakeBulk = Array.from({ length: 198 }, (_, i) => ({
+      point_id: `11111111-1111-4111-8111-${String(i + 1).padStart(12, '0')}`,
+      archive_prefix: 'backup-delivery', timestamp_ms: 100 + i,
+      archive_stat: pNew.archive_stat, receipt_stat: pNew.receipt_stat
+    }));
+    const witFd = fs.openSync(witRoot, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+    try {
+      const rootDev = fs.fstatSync(witFd, { bigint: true }).dev;
+      let lstatCalls = 0;
+      const countFs = Object.create(fs);
+      countFs.lstatSync = (p, opts) => { lstatCalls++; return fs.lstatSync(p, opts); };
+      expect(assertArchiveSurvivorWitnessSync({
+        session: { fd: witFd, assertPlacement() {} }, rootDev,
+        survivors: [...fakeBulk, pSched, pNew], requiredLatestPointId: schedId,
+        uid: process.getuid(), fs: countFs
+      })).toBe(true);
+      expect(lstatCalls).toBe(4); // Exactly 2 witnesses (newest + scheduled), NEVER 400!
+      fs.appendFileSync(path.join(witRoot, `scheduled-backup-${schedId}.zip`), 'X');
+      expect(() => assertArchiveSurvivorWitnessSync({
+        session: { fd: witFd, assertPlacement() {} }, rootDev,
+        survivors: [...fakeBulk, pSched, pNew], requiredLatestPointId: schedId,
+        uid: process.getuid(), fs
+      })).toThrow(expect.objectContaining({ code: 'BACKUP_RETENTION_SURVIVING_ARCHIVE_CORRUPT', status: 409 }));
+    } finally { fs.closeSync(witFd); }
+
     // 4. Fence fail-closed edge cases (#5 + #12: NO implicit fs bypass; operational error -> 503 RESTORE_FENCE_UNAVAILABLE, lock held -> 409 RESTORE_LOCKED!)
     expect(() => acquireDestinationSharedFence({ fd: -1 }))
       .toThrow(expect.objectContaining({ code: 'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', status: 503 }));

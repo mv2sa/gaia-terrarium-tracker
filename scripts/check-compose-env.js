@@ -565,25 +565,79 @@ function validateScheduleJournalBytes(bytes, uid, dirIdentity) {
   );
 }
 
-function inspectRuntimeScheduleLineage({ source, uid, gid, image, context = null, execFile = execFileSync }) {
+function buildRuntimeScheduleLineageArgs({ source, uid, gid, image, context = null }) {
   if (typeof image !== 'string' || !image || !Number.isInteger(uid) || !Number.isInteger(gid) ||
       hasUnsafeMountSourceChars(source)) return null;
   const prefix = typeof context === 'string' && context ? ['--context', context] : [];
+  return [
+    ...prefix,
+    'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
+    '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+    '--user', `${uid}:${gid}`,
+    '--mount', `type=bind,src=${source},dst=/state,readonly`,
+    '--entrypoint', 'node', image,
+    '-e', RUNTIME_SCHEDULE_READ_SCRIPT, '/state', String(SCHEDULE_MAX_JOURNAL_BYTES), String(uid)
+  ];
+}
+
+function inspectRuntimeScheduleLineage({ source, uid, gid, image, context = null, execFile = execFileSync }) {
+  const args = buildRuntimeScheduleLineageArgs({ source, uid, gid, image, context });
+  if (!args) return null;
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    LC_ALL: 'C',
+    ...(process.env.DOCKER_CONFIG ? { DOCKER_CONFIG: process.env.DOCKER_CONFIG } : {}),
+    ...(!context && process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {})
+  };
   try {
-    return execFile('docker', [
-      ...prefix,
-      'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
-      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
-      '--user', `${uid}:${gid}`,
-      '--mount', `type=bind,src=${source},dst=/state,readonly`,
-      '--entrypoint', 'node', image,
-      '-e', RUNTIME_SCHEDULE_READ_SCRIPT, '/state', String(SCHEDULE_MAX_JOURNAL_BYTES), String(uid)
-    ], {
-      env: { PATH: process.env.PATH, LC_ALL: 'C', DOCKER_HOST: process.env.DOCKER_HOST, DOCKER_CONFIG: process.env.DOCKER_CONFIG },
+    return execFile('docker', args, {
+      env,
       maxBuffer: SCHEDULE_MAX_JOURNAL_BYTES + 4096,
       timeout: 15000
     });
   } catch (_) {
+    return null;
+  }
+}
+
+function needsRuntimeScheduleLineageProbe({
+  cwd, envContent, composeConfig, lstatSync = fs.lstatSync, readdirSync = fs.readdirSync
+}) {
+  const app = composeConfig?.services?.app || {};
+  const env = app.environment || {};
+  if (env.BACKUP_SCHEDULE_STATE_DIR !== '/data/backup-scheduler-state') return null;
+  if (parseEnvValue(envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1') return null;
+  const notesDir = env.NOTES_DIR || parseEnvValue(envContent, 'NOTES_DIR') || '/data/notes';
+  if (path.dirname(path.resolve(notesDir)) !== '/data') return null;
+  if (!hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSync })) return null;
+  const [uid, gid] = String(app.user || '').split(':').map(Number);
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || typeof app.image !== 'string' || !app.image) return null;
+  const host = parseEnvValue(envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
+  const source = path.resolve(cwd, host || './data/backup-scheduler-state');
+  if (hasUnsafeMountSourceChars(source)) return null;
+  try {
+    lstatSync(path.join(source, SCHEDULE_JOURNAL_TEMP));
+    return null;
+  } catch (tmpErr) {
+    if (tmpErr?.code === 'EACCES' || tmpErr?.code === 'EPERM') {
+      return { source, uid, gid, image: app.image };
+    }
+    if (tmpErr?.code !== 'ENOENT') return null;
+  }
+  const journalPath = path.join(source, SCHEDULE_JOURNAL_FILE);
+  try {
+    const jst = lstatSync(journalPath);
+    if (jst.isFile()) {
+      const fd = fs.openSync(journalPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW |
+        fs.constants.O_CLOEXEC | (fs.constants.O_NONBLOCK || 0));
+      try { /* readable on host */ } finally { fs.closeSync(fd); }
+    }
+    return null;
+  } catch (err) {
+    if (err?.code === 'EACCES' || err?.code === 'EPERM') {
+      return { source, uid, gid, image: app.image };
+    }
     return null;
   }
 }
@@ -792,8 +846,10 @@ function run({
   existsSync = fs.existsSync,
   lstatSync = fs.lstatSync,
   realpathSync = fs.realpathSync,
+  readdirSync = fs.readdirSync,
   checkPosixAcls = assertNoPosixAcls,
-  inspectRuntimeLineage = null,
+  dockerContext = null,
+  inspectRuntimeLineage = undefined,
   execFile = execFileSync,
   logger = console
 } = {}) {
@@ -837,9 +893,12 @@ function run({
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
   const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
   const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const runtimeLineageInspector = inspectRuntimeLineage === undefined
+    ? (params => inspectRuntimeScheduleLineage({ ...params, context: dockerContext, execFile }))
+    : inspectRuntimeLineage;
   const scheduleState = validateScheduleStateMount({
-    cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls,
-    ...(typeof inspectRuntimeLineage === 'function' ? { inspectRuntimeLineage } : {})
+    cwd, envContent, composeConfig, lstatSync, realpathSync, readdirSync, checkPosixAcls,
+    ...(typeof runtimeLineageInspector === 'function' ? { inspectRuntimeLineage: runtimeLineageInspector } : {})
   });
   if (imageMode === 'internal') {
     validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit, scheduleState });
@@ -924,5 +983,7 @@ module.exports = {
   ,validateRetentionAuditMount
   ,validateScheduleStateMount
   ,assertNoPosixAcls
+  ,buildRuntimeScheduleLineageArgs
   ,inspectRuntimeScheduleLineage
+  ,needsRuntimeScheduleLineageProbe
 };
