@@ -238,7 +238,7 @@ function fixture(options = {}) {
     registerProducer: jest.fn((label, fn) => { closing = fn; })
   };
   const service = createBuzzService({
-    store, acquire, logger, setIntervalFn: set, clearIntervalFn: clear,
+    store, pushStore: options.pushStore, acquire, logger, setIntervalFn: set, clearIntervalFn: clear,
     featureEnabled: options.featureEnabled || (() => available), runtimeLifecycle: lifecycle
   });
   return { service, store, acquire, logger, set, clear, lifecycle, captured, tick: () => tick(), close: () => closing(),
@@ -560,13 +560,25 @@ test('an established ledger temporarily missing during a poll is retried without
 });
 
 test.each(['before shutdown', 'after restart'])('Pause during ledger loss survives restoration %s', async restored => {
-  const data = buzzFixture(), f = fixture({ store: data.store });
+  const data = buzzFixture();
+  const pushStore = require('../lib/buzz-push-store').createBuzzPushStore({ fs, path, notesDir: data.notesDir });
+  const f = fixture({ store: data.store, pushStore });
   const next = fixture({ store: data.openStore() });
   try {
     f.service.setMonitoring(true); f.service.start(); await settle();
+    const endpoint = 'https://web.push.apple.com/lost';
+    f.service.subscribePush('keeper', { endpoint, keys: makeKeys() });
+    f.service.subscribePush('keeper', { endpoint: 'https://web.push.apple.com/spare', keys: makeKeys() });
+    f.service.subscribePush('owner', { endpoint: 'https://web.push.apple.com/other', keys: makeKeys() });
     fs.renameSync(data.file, data.file + '.saved');
     const receipt = { monitoring: false, historyUnavailable: true };
     expect(f.service.setMonitoring(false)).toEqual(receipt);
+    expect(f.service.pushStatus('keeper')).toMatchObject({ monitoring: false, subscriptionCount: 2 });
+    expect(f.service.unsubscribePush('keeper', { endpoint }).subscriptionCount).toBe(1);
+    expect(f.service.revokeUserPush('keeper').removed).toBe(1);
+    expect(f.service.pushStatus('keeper').subscriptionCount).toBe(0);
+    expect(f.service.pushStatus('owner').subscriptionCount).toBe(1);
+    expect(() => f.service.subscribePush('keeper', { endpoint, keys: makeKeys() })).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
     expect(f.service.setMonitoring(false)).toEqual(receipt);
     expect(() => f.service.snapshot()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
     expect(() => f.service.setMonitoring(true)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
@@ -785,17 +797,18 @@ test('rechecks restoreBlocked and restoreEpoch before applying observations and 
   } finally { service.stop(); data.close(); }
 });
 
-test('closed-tab Web Push lazily initializes VAPID, fires only on newly eligible unmuted openings, prunes 404/410, and enforces account and pause revocation', async () => {
+function makeKeys() {
   const crypto = require('node:crypto');
-  const { verifyVapidJwt } = require('../lib/buzz-push-vapid');
-  const makeKeys = () => {
-    const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const jwk = publicKey.export({ format: 'jwk' });
-    return {
-      p256dh: Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url'),
-      auth: crypto.randomBytes(16).toString('base64url')
-    };
+  const { publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  return {
+    p256dh: Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url'),
+    auth: crypto.randomBytes(16).toString('base64url')
   };
+}
+
+test('closed-tab Web Push lazily initializes VAPID, fires only on newly eligible unmuted openings, prunes 404/410, and enforces account and pause revocation', async () => {
+  const { verifyVapidJwt } = require('../lib/buzz-push-vapid');
 
   const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-buzz-push-service-'));
   let enabledFlag = false;

@@ -54,6 +54,37 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test.each(['unsubscribe', 'clear', 'disable', 'handoff', 'expired'])('invalidates pending delivery after %s rename even when directory sync fails', operation => {
+    const storage = Object.create(fs);
+    const f = makeFixture();
+    const batch = new AbortController();
+    try {
+      const store = f.open({ fs: storage });
+      const input = { endpoint: 'https://web.push.apple.com/lost', keys: makeKeys() };
+      store.subscribe('keeper', input);
+      store.subscribe('owner', { endpoint: 'https://web.push.apple.com/other', keys: makeKeys() });
+      const [removed, retained] = store.listSubscriptions(batch.signal);
+      storage.fsyncSync = fd => {
+        if (fs.fstatSync(fd).isDirectory()) throw new Error('directory sync failed');
+        fs.fsyncSync(fd);
+      };
+      const mutate = {
+        unsubscribe: () => store.unsubscribe('keeper', input.endpoint),
+        clear: () => store.revokeUser('keeper'),
+        disable: () => store.pruneIneligibleUsers(new Set(['owner'])),
+        handoff: () => store.subscribe('owner', input),
+        expired: () => store.pruneByIds([removed.id])
+      };
+      expect(mutate[operation]).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+      expect(f.store.statusForUser('keeper').subscriptionCount).toBe(0);
+      expect(store.revokeUser('keeper').removed).toBe(0);
+      expect(removed.deliverySignal.aborted).toBe(true);
+      expect(store.hasActiveSubscription(removed.id, removed.userId, removed.endpointHash)).toBe(false);
+      expect(retained.deliverySignal.aborted).toBe(false);
+      expect(store.hasActiveSubscription(retained.id, retained.userId, retained.endpointHash)).toBe(true);
+    } finally { batch.abort(); f.close(); }
+  });
+
   test.each(['unsubscribe', 'clear', 'disable', 'handoff', 'restore'])('aborts affected HTTP sends on %s and releases the batch snapshot', async operation => {
     const f = makeFixture();
     try {
