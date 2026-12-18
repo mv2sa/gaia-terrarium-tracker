@@ -168,7 +168,8 @@ Adds zero-dependency self-hosted closed-tab Web Push on top of Gaia 3.24.0 witho
   dispatches strictly payloadless RFC 8030 + RFC 8292 tickle pushes (zero enclosure names, raw
   readings, keeper notes, or secrets) only on newly eligible, unmuted incident openings. Resolves
   and rejects private, loopback, link-local, CGNAT/Tailscale, multicast, and reserved IPv4/IPv6
-  targets before outbound `fetch` with `redirect: "error"`. Suppresses and aborts delivery
+  targets before outbound HTTPS delivery, pinning approved addresses without following redirects.
+  Suppresses and aborts delivery
   immediately when Buzz is paused or disabled, reconciles and revokes subscriptions on account
   disable, deletion, or role loss, prunes `404`/`410` expired subscriptions, bounds timeouts and
   concurrency, and emits only deduplicated sanitized failure categories without secrets or

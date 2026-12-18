@@ -200,9 +200,17 @@ quiet on recoveries, repeated checks, muted conditions, grouped probe incidents,
 backlogs. Delivery suppresses immediately when Buzz is paused or disabled, revokes and prunes
 subscriptions for disabled, deleted, or role-revoked accounts, prunes HTTP `404`/`410` expired
 subscriptions automatically, enforces bounded timeouts and concurrency, and logs only deduplicated
-sanitized failure categories without endpoints or keys. The service worker displays the same
-generic preview, coordinates with visible and background Gaia tabs to avoid duplicate alerts, and
-rechecks live authentication on notification click before opening the inbox. Qualify mobile
+sanitized failure categories without endpoints or keys. HTTPS connections use only the addresses
+approved during the initial lookup and retain the original hostname for certificate checks.
+Disabling an account revokes its endpoints even while paused. Reactivation requires that cleanup
+to succeed. A replacement installation key requires fresh browser opt-in.
+
+Web Locks serialize subscription changes across tabs. When the signed-in account's endpoint hash
+and browser key match, the worker owns display even with a visible tab. Polling still updates
+the inbox but does not send a second alert or replay missed pushes if the provider fails. Without
+verified ownership, open-tab alerts retain their own consent and eligibility checks. The worker
+displays only the generic preview. Gaia rechecks live authentication on notification click
+before opening the inbox. Qualify mobile
 support separately, including Home Screen requirements on iOS. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
 [WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 

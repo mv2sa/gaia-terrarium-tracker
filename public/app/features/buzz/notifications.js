@@ -59,7 +59,7 @@ function eligible(snapshot, episode) {
     && !episode.historyOnly && !episode.grouped && !snapshot.mutes.some(mute => mute.rule === episode.rule);
 }
 
-export function createBrowserAlerts({ win, account, authorized, fresh, repaint }) {
+export function createBrowserAlerts({ win, account, authorized, fresh, repaint, workerOwnsDelivery }) {
   let baseline;
   let generation = 0;
   let error = '';
@@ -131,6 +131,14 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
       if (!current() || notificationReceipt(win, id, episodeId)) return;
       const registration = await activeRegistration(win);
       if (!current()) return;
+      const workerOwned = await workerOwnsDelivery?.();
+      if (!current()) return;
+      let activePush = [];
+      if (!workerOwned && typeof registration.getNotifications === 'function') {
+        try { activePush = await registration.getNotifications({ tag: PUSH_TAG }); }
+        catch { /* Fall back to worker messages when notification history is unavailable. */ }
+        if (!current()) return;
+      }
       const latest = await fresh();
       const episode = latest?.episodes.find(item => item.id === episodeId);
       if (!current() || latest?.accountId !== id || latest.epoch !== epoch || !episode || !eligible(latest, episode)) return;
@@ -143,11 +151,8 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
       // never an older undismissed push notification from an earlier incident.
       const correlatedPush = ts => Number.isFinite(ts) && now >= ts && now - ts <= MAX_POLL_GAP &&
         ts >= episode.openedAt - MAX_POLL_GAP;
-      if (correlatedPush(lastPushDisplayedAt)) return;
-      if (typeof registration.getNotifications === 'function') {
-        const activePush = await registration.getNotifications({ tag: PUSH_TAG });
-        if (Array.isArray(activePush) && activePush.some(item => correlatedPush(item?.data?.displayedAt))) return;
-      }
+      if (workerOwned || correlatedPush(lastPushDisplayedAt)) return;
+      if (Array.isArray(activePush) && activePush.some(item => correlatedPush(item?.data?.displayedAt))) return;
       await registration.showNotification('Gaia · Monitoring incident', { body: 'A monitoring source needs review. Open Gaia for details.',
         tag: `gaia-buzz-${episodeId}`, data: { id: episodeId } });
     });

@@ -14,12 +14,7 @@ function isAppWindow(client) {
 
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const appWindows = windows.filter(isAppWindow);
-    if (appWindows.some(client => client.visibilityState === 'visible')) {
-      for (const client of appWindows) client.postMessage({ type: 'gaia-buzz-push' });
-      return;
-    }
+    // A visible client may have no tab grant. The worker owns every accepted push.
     const displayedAt = Date.now();
     await self.registration.showNotification(TITLE, {
       body: BODY,
@@ -27,7 +22,8 @@ self.addEventListener('push', event => {
       renotify: false,
       data: { source: 'push', displayedAt }
     });
-    for (const client of appWindows) {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows.filter(isAppWindow)) {
       client.postMessage({ type: 'gaia-buzz-push-displayed', at: displayedAt });
     }
   })());

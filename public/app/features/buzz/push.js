@@ -4,7 +4,7 @@ function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
     return 'Open Gaia over HTTPS or localhost to enable closed-tab Web Push.';
   }
-  if (!win.Notification?.requestPermission || !win.navigator?.serviceWorker?.register || !('PushManager' in win)) {
+  if (!win.Notification?.requestPermission || !win.navigator?.serviceWorker?.register || !win.navigator.locks?.request || !('PushManager' in win)) {
     return 'This browser does not support closed-tab Web Push. Incidents remain saved in Gaia. On iPhone or iPad, add Gaia to your Home Screen first.';
   }
   return '';
@@ -124,11 +124,13 @@ export function createPushController({ win, account, authorized, requestPush, re
       if (ticket !== generation || !authorized(id)) return;
       const hash = sub?.endpoint ? await sha256Hex(win, sub.endpoint) : null;
       if (ticket !== generation || !authorized(id)) return;
+      const key = sub?.options?.applicationServerKey;
       serverStatus = data;
       localSubscribed = Boolean(
         sub?.endpoint &&
+        (!key || uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey) &&
         win.Notification.permission === 'granted' &&
-        (hash ? data.endpointHashes.includes(hash) : data.subscriptionCount > 0)
+        hash && data.endpointHashes.includes(hash)
       );
       error = '';
     } catch {
@@ -139,11 +141,28 @@ export function createPushController({ win, account, authorized, requestPush, re
     }
   }
 
+  // The payloadless worker cannot identify an episode. Elect it before the tab claims
+  // an opening, even if another tab changed endpoint ownership since the last sync.
+  async function workerOwnsDelivery() {
+    if (!supportsWebPush(win)) return false;
+    return win.navigator.locks.request('gaia.buzz.subscription', async () => {
+      await sync();
+      return localSubscribed;
+    });
+  }
+
   async function subscribeFlow(id, ticket) {
     // Request notification permission directly in the click gesture before any async fetch.
     const permission = await win.Notification.requestPermission();
     const stillValid = () => authorized(id) && ticket === generation && win.Notification.permission === 'granted';
     if (permission !== 'granted' || !stillValid()) return;
+    // A subscription is origin-wide. Hold the lock through persistence and any rollback,
+    // so a second account cannot adopt an endpoint that is about to be removed.
+    await win.navigator.locks.request('gaia.buzz.subscription', () => saveSubscription(stillValid));
+  }
+
+  async function saveSubscription(stillValid) {
+    if (!stillValid()) return;
     const meta = await requestPush('');
     if (!stillValid() || !meta?.publicKey) return;
     const registration = await activeRegistration(win);
@@ -160,6 +179,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     const reusable = Boolean(existing && (!existingKey || existingKey === meta.publicKey));
     if (existing && !reusable && typeof existing.unsubscribe === 'function') {
       await existing.unsubscribe();
+      if (!stillValid()) return;
     }
     const sub = reusable
       ? existing
@@ -186,7 +206,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
       throw saveError;
     }
-    if (ticket !== generation || !authorized(id)) return;
+    if (!stillValid()) return;
     serverStatus = saved;
     localSubscribed = true;
   }
@@ -267,6 +287,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   return {
     supported: () => supportsWebPush(win),
+    workerOwnsDelivery,
     status,
     sync,
     toggle,

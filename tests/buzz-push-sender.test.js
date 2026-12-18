@@ -20,6 +20,27 @@ function makeSubscription(id, endpoint = `https://fcm.googleapis.com/fcm/send/se
 }
 
 describe('buzz-push-sender (payloadless RFC 8030 + RFC 8292 transport)', () => {
+  test.each([true, false])('pins the approved address set through TLS connection (all=%s)', async all => {
+    const addresses = await PUBLIC_DNS();
+    const resolveHost = jest.fn().mockResolvedValueOnce(addresses).mockResolvedValue([]);
+    const destroy = jest.fn();
+    const request = jest.spyOn(require('node:https'), 'request').mockImplementation((url, options, respond) => ({
+      once: jest.fn(), end: () => respond({ statusCode: 201, destroy })
+    }));
+    try {
+      const sender = createBuzzPushSender({ resolveHost, now: () => NOW });
+      const sub = makeSubscription('pinned');
+      expect((await sender.sendOne(sub, validateVapidRecord(generateVapidKeypair(NOW)))).ok).toBe(true);
+      const [url, options] = request.mock.calls[0];
+      expect(url).toBe(sub.endpoint);
+      expect(options.agent).toBe(false);
+      const done = jest.fn();
+      options.lookup(new URL(url).hostname, { all }, done);
+      expect(done.mock.calls[0]).toEqual(all ? [null, addresses] : [null, addresses[0].address, 4]);
+      expect(resolveHost).toHaveBeenCalledTimes(1);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    } finally { request.mockRestore(); }
+  });
   test('sends strictly payloadless RFC 8030 + VAPID ES256 tickle push with zero private data', async () => {
     const rawVapid = generateVapidKeypair(NOW);
     const vapid = validateVapidRecord(rawVapid);

@@ -317,6 +317,11 @@ function createAuthAccountsRouter(deps) {
         typeof body.grant !== 'string' || !body.grant || !Number.isSafeInteger(body.authority_revision)) {
       return res.status(400).json({ error: 'Account access could not be restored.', code: 'ACCOUNT_REENABLE_DENIED' });
     }
+    // Retry cleanup before restoring access, including after a crash or a failed disk write.
+    if (ctx.service.listAccounts().some(user => user.id === req.params.id && user.disabled)) {
+      try { deps.revokeDisabledPush?.(req.params.id); }
+      catch { return res.status(503).json({ error: 'Account access could not be restored.', code: 'ACCOUNT_REENABLE_DENIED' }); }
+    }
     const result = await ctx.service.reenableKeeper({ actorUserId: ctx.session.user.id,
       sessionId: ctx.session.session.id, targetUserId: req.params.id, grant: body.grant,
       authorityRevision: body.authority_revision });
@@ -334,6 +339,10 @@ function createAuthAccountsRouter(deps) {
       targetUserId: req.params.id,
       disabled: req.body?.disabled !== false
     });
+    if (result.status === 200 && result.body.disabled) {
+      try { deps.revokeDisabledPush?.(req.params.id); }
+      catch { logger.error('[auth/accounts] Push cleanup pending before reactivation.'); }
+    }
     res.status(result.status).json(result.body);
   }));
 

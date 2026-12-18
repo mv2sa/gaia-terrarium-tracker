@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
 import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
@@ -175,10 +176,53 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
-  it('uses the server count only as a fallback when hashing is unavailable', async () => {
+  it('rejects stale VAPID ownership and stops replacement on handoff', async () => {
+    const old = makeSubscription(VALID_ENDPOINT, OTHER_PUBLIC_KEY);
+    const f = pushFixture({ existingSub: old });
+    expect(await f.controller.workerOwnsDelivery()).toBe(false);
+    old.unsubscribe.mockImplementationOnce(async () => { f.scope.access = false; return true; });
+    await f.controller.toggle();
+    expect(old.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(f.controller.status().on).toBe(false);
+  });
+
+  it('serializes rollback and adoption across accounts and rechecks queued consent', async () => {
+    const f = pushFixture();
+    const saving = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    let tail = Promise.resolve();
+    navigator.locks.request = (key, fn) => {
+      expect(key).toBe('gaia.buzz.subscription');
+      const task = tail.then(fn);
+      tail = task.catch(() => {});
+      return task;
+    };
+    f.request.mockResolvedValueOnce(f.empty).mockImplementationOnce(() => { started.resolve(); return saving.promise; });
+    const first = f.controller.toggle();
+    await started.promise;
+    const created = await f.pushManager.subscribe.mock.results[0].value;
+    created.unsubscribe.mockImplementationOnce(async () => { f.setSub(null); return true; });
+    f.controller.reset();
+    const next = createPushController({ win: f.win, account: () => 'other', authorized: () => true,
+      requestPush: f.request, repaint: f.repaint });
+    const queued = f.controller.toggle();
+    const adopting = next.toggle();
+    await Promise.resolve();
+    f.controller.reset();
+    expect(f.request).toHaveBeenCalledTimes(2);
+    saving.reject(new Error('save rejected'));
+    await Promise.all([first, queued, adopting]);
+    expect(created.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).toHaveBeenCalledTimes(2);
+    expect(f.request).toHaveBeenCalledTimes(4);
+    expect(next.status().on).toBe(true);
+  });
+
+  it('never treats a remote count as proof of endpoint ownership without hashing', async () => {
     const f = pushFixture({ existingSub: makeSubscription(), digest: false });
     await f.controller.sync();
-    expect(f.controller.status().on).toBe(true);
+    expect(f.controller.status().on).toBe(false);
     f.request.mockResolvedValueOnce(f.empty);
     await f.controller.sync();
     expect(f.controller.status().on).toBe(false);
@@ -361,6 +405,32 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it.each(['poll', 'push'])('elects one worker display with two tabs when %s arrives first', async first => {
+    const env = installPushBrowser({ existingSub: makeSubscription() });
+    const tabs = [makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] }), makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] })];
+    const now = Date.now();
+    localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
+    for (const tab of tabs) {
+      tab.snapshot.checkedAt = now - 10000;
+      await tab.bind();
+      tab.snapshot.checkedAt = now;
+      tab.snapshot.episodes = [{ id: 'shared', rule: 'probe', kind: 'probe', source: 'Canopy', openedAt: now - 1000,
+        revision: 1, affected: [], events: [], alertEligible: true }];
+    }
+    const message = data => env.serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data }));
+    const listeners = {};
+    const self = { registration: env.registration, addEventListener: (type, fn) => { listeners[type] = fn; },
+      clients: { matchAll: async () => [{ url: 'https://gaia.test/', visibilityState: 'visible', postMessage: message }] } };
+    runInNewContext(readFileSync('public/buzz-notifications.js', 'utf8'), { self, URL, Date });
+    const push = () => new Promise(resolve => listeners.push({ waitUntil: resolve }));
+    if (first === 'push') await push();
+    else message({ type: 'gaia-buzz-push' });
+    await vi.waitFor(() => expect(localStorage.getItem(`gaia.buzz.${encodeURIComponent(accountId)}.receipts`)).toContain('shared'));
+    if (first === 'poll') await push();
+    expect(env.showNotification).toHaveBeenCalledOnce();
+    expect(env.showNotification.mock.calls[0][1].data.source).toBe('push');
+  });
+
   it('correlates a displayed push with the refreshed incident and syncs subscriptions only on real resume', async () => {
     const env = installPushBrowser();
     const f = makeIntegratedFixture();
@@ -382,7 +452,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(byId('buzz-groups').textContent).toContain('Canopy');
     window.dispatchEvent(new Event('pagehide'));
     window.dispatchEvent(new Event('pageshow'));
-    expect(f.fetchMock.mock.calls.filter(([url]) => url === '/api/buzz/push')).toHaveLength(1);
+    expect(f.fetchMock.mock.calls.filter(([url]) => url === '/api/buzz/push')).toHaveLength(2);
   });
 
   it('does not open a push inbox after authorization changes during navigation', async () => {

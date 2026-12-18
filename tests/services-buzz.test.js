@@ -1012,6 +1012,55 @@ test('closed-tab Web Push lazily initializes VAPID, fires only on newly eligible
   }
 });
 
+test('push workers respect lifecycle admission, current access and durable monitoring decisions', async () => {
+  let accepting = true, enabled = true, monitoring = true, verified = true;
+  let tick, sequence = 0;
+  const subscriptions = [];
+  const episodes = [];
+  const snapshot = () => ({ monitoring, episodes, coverage: 'available' });
+  const sendBatch = jest.fn(async () => ({ goneIds: ['expired'] }));
+  const run = jest.fn(async (_label, work) => work());
+  const eligibleIds = new Set(['owner']);
+  const service = createBuzzService({
+    featureEnabled: () => enabled,
+    runtimeLifecycle: { registerProducer: jest.fn(), isAccepting: () => accepting, run },
+    readPushEligibleUsers: () => ({ verified, eligibleIds }),
+    store: { snapshot, interrupt: jest.fn(), observe: () => {
+      episodes.push({ id: `opening-${++sequence}`, alertEligible: true, recoveredAt: null, retiredAt: null, reviewedAt: null });
+      if (sequence === 2) accepting = false;
+      return snapshot();
+    } },
+    acquire: async () => ({ status: 'ok', at: 100 }),
+    pushStore: { ensureVapidKeypair: () => ({}), listSubscriptions: () => subscriptions,
+      pruneIneligibleUsers: () => 0, pruneByIds: () => 0, hasActiveSubscription: () => true },
+    pushSender: { sendBatch }, setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn()
+  });
+  service.start();
+  await settle();
+  expect(run).toHaveBeenCalledWith('buzz-push', expect.any(Function));
+  expect(sendBatch).not.toHaveBeenCalled();
+  const sub = { id: 'device', userId: 'owner' };
+  subscriptions.push(sub);
+  await tick();
+  expect(sendBatch).not.toHaveBeenCalled();
+  accepting = true;
+  await tick();
+  const { canSend } = sendBatch.mock.calls[0][2];
+  expect(canSend(sub)).toBe(true);
+  verified = false;
+  expect(canSend(sub)).toBe(false);
+  verified = true;
+  eligibleIds.clear();
+  expect(canSend(sub)).toBe(false);
+  eligibleIds.add('owner');
+  monitoring = false;
+  expect(canSend(sub)).toBe(false);
+  monitoring = true;
+  enabled = false;
+  expect(canSend(sub)).toBe(false);
+  service.stop();
+});
+
 test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent, and push errors never break monitoring', async () => {
   const f = fixture();
   expect(() => f.service.pushStatus('owner')).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
@@ -1075,8 +1124,9 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
   let count = 0;
   let eps = [];
   let coalesceTick;
+  const mutes = [];
   const coalesceStore = {
-    snapshot: () => ({ monitoring: true, coverage: 'available', episodes: eps, mutes: [] }),
+    snapshot: () => ({ monitoring: true, coverage: 'available', episodes: eps, mutes }),
     setMonitoring: () => ({ monitoring: true, coverage: 'available', episodes: eps, mutes: [] }),
     interrupt: jest.fn(),
     observe: () => {
@@ -1091,7 +1141,7 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
       ensureVapidKeypair: () => ({ publicKey: 'k', privateKey: {} }),
       pruneIneligibleUsers: () => 0,
       listSubscriptions: () => [{ id: 's1', userId: 'owner', endpoint: 'https://fcm.googleapis.com/a', endpointHash: 'a'.repeat(64), keys: {} }],
-      hasActiveSubscription: () => { throw new Error('read failure'); }
+      hasActiveSubscription: jest.fn(() => true).mockImplementationOnce(() => { throw new Error('read failure'); })
     },
     pushSender: { sendBatch, resetLogState: jest.fn() },
     readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['owner']) }),
@@ -1106,8 +1156,19 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
   // Second incident opens while batch #1 is in flight -> sets pushPending = true and runs coalesced batch #2 after finishBatch!
   await coalesceTick();
   expect(sendBatch).toHaveBeenCalledTimes(1);
+  const [subs, , firstBatch] = sendBatch.mock.calls[0];
+  expect(firstBatch.canSend(subs[0])).toBe(true);
+  mutes.push({ rule: openEp.rule });
+  expect(firstBatch.canSend(subs[0])).toBe(false);
+  mutes.pop();
+  eps[0].reviewedAt = 101;
+  expect(firstBatch.canSend(subs[0])).toBe(false);
   finishBatch();
   await settle(); await settle();
   expect(sendBatch).toHaveBeenCalledTimes(2);
+  const secondBatch = sendBatch.mock.calls[1][2];
+  expect(secondBatch.canSend(subs[0])).toBe(true);
+  eps[1].recoveredAt = 102;
+  expect(secondBatch.canSend(subs[0])).toBe(false);
   coalesceSvc.stop();
 });

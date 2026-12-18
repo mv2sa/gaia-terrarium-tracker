@@ -30,6 +30,21 @@ function browser() {
 afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
 
 describe('browser notification consent and display', () => {
+  it.each(['cancel', 'revoke', 'reject'])('rechecks consent after notification lookup: %s', async mode => {
+    const f = browser();
+    await f.alerts.toggle();
+    await f.alerts.observe(empty);
+    f.registration.getNotifications = async () => {
+      if (mode === 'cancel') f.alerts.cancelDelivery();
+      if (mode === 'revoke') f.win.Notification.permission = 'denied';
+      if (mode === 'reject') throw new Error('lookup unavailable');
+      return [];
+    };
+    await f.alerts.observe(active);
+    expect(f.showNotification).toHaveBeenCalledTimes(mode === 'reject' ? 1 : 0);
+    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(mode === 'reject');
+  });
+
   it.each(['missing', 'redundant', 'timeout'])('cleans up a %s worker without granting consent', async kind => {
     vi.useFakeTimers();
     const f = browser();
@@ -358,18 +373,18 @@ describe('browser notification consent and display', () => {
       data: { source: 'push', displayedAt: expect.any(Number) }
     });
 
-    // Push with a visible Gaia tab open -> wakes tab without double-notifying.
+    // A visible tab cannot guarantee display, especially without an open-tab grant.
     const visibleTab = { url: 'https://gaia.test/?tab=tab-overview', visibilityState: 'visible', postMessage: vi.fn(), focus: vi.fn() };
     clients.matchAll.mockResolvedValueOnce([visibleTab]);
     await firePush();
-    expect(registration.showNotification).toHaveBeenCalledTimes(1);
-    expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push' });
+    expect(registration.showNotification).toHaveBeenCalledTimes(2);
+    expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
 
     // Push with only a hidden background Gaia tab -> displays ONE push alert and informs background tab.
     const hiddenTab = { url: 'https://gaia.test/?tab=tab-reports', visibilityState: 'hidden', postMessage: vi.fn(), focus: vi.fn() };
     clients.matchAll.mockResolvedValueOnce([hiddenTab]);
     await firePush();
-    expect(registration.showNotification).toHaveBeenCalledTimes(2);
+    expect(registration.showNotification).toHaveBeenCalledTimes(3);
     expect(hiddenTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
 
     // Notification clicks: empty data ignored; episode ID focuses or opens episode; push source opens inbox.

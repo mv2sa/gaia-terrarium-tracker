@@ -54,6 +54,16 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test('replacement keys invalidate subscriptions bound to the missing key', () => {
+    const f = makeFixture();
+    try {
+      const original = f.store.ensureVapidKeypair();
+      f.store.subscribe('owner', { endpoint: 'https://web.push.apple.com/device', keys: makeKeys() });
+      fs.unlinkSync(f.vapidPath);
+      expect(f.open().ensureVapidKeypair().publicKey).not.toBe(original.publicKey);
+      expect(f.store.listSubscriptions()).toEqual([]);
+    } finally { f.close(); }
+  });
   test('stores VAPID keypair and subscriptions under NOTES_DIR/auth with 0700/0600 modes and backup exclusion', () => {
     const f = makeFixture();
     try {

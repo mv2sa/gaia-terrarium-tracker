@@ -173,7 +173,9 @@ describe('authorization server integration', () => {
     // Disable keeper account via Owner account management route.
     await request(app).patch(`/api/auth/accounts/${keeper.id}`).set('Cookie', ownerCookie)
       .send({ disabled: true }).expect(200);
-    // Disabled keeper loses session (401) and Owner's pushStatus reconciles away disabled keeper's subscription from disk.
+    // Revocation is durable before the next push API request, even with monitoring paused.
+    expect(JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'), 'utf8'))
+      .subscriptions.map(item => item.userId)).toEqual([pushMeta.body.accountId]);
     await request(app).get('/api/buzz/push').set('Cookie', keeperCookie).expect(401);
     await request(app).get('/api/buzz/push').set('Cookie', ownerCookie).expect(200);
     const persistedSubs = JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'), 'utf8'));
