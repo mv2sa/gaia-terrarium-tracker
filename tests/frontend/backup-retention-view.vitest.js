@@ -4,6 +4,7 @@ import { createRetentionController } from '../../public/app/features/backup-rest
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { showConfirmDialog } from '../../public/components.js';
 import { appState } from '../../public/app/app-state.js';
+import { flush } from './backup-owner-test-fixtures.js';
 
 const el = selector => document.querySelector(selector);
 const owner = { enabled: true, authenticated: true, userId: 'owner', role: 'owner' };
@@ -65,8 +66,11 @@ it('preserves an in-flight write across a focus probe without exposing an unveri
   grant.request = { feature: undefined };
   grant.authorityVerified = false;
   h.controller.sync();
-  pending.resolve(response(outcome(JSON.parse(h.fetch.mock.calls[2][1].body))));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  const reply = response(outcome(JSON.parse(h.fetch.mock.calls[2][1].body)));
+  const parsed = vi.spyOn(reply, 'json');
+  pending.resolve(reply);
+  await vi.waitFor(() => expect(parsed).toHaveBeenCalledOnce());
+  await flush();
   expect(h.root.hidden).toBe(true);
   expect(h.controller.active()).toBe(true);
   expect(h.root.textContent).not.toContain('2 deleted');
@@ -108,8 +112,11 @@ it('drops stale responses and invalidates confirmation on edits, including edit/
   const field = el('#retention-backup-value');
   edit(field, '2');
   expect(h.fetch.mock.calls[0][1].signal.aborted).toBe(true);
-  deferred.resolve(response(preview(JSON.parse(h.fetch.mock.calls[0][1].body))));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  const reply = response(preview(JSON.parse(h.fetch.mock.calls[0][1].body)));
+  const parsed = vi.spyOn(reply, 'json');
+  deferred.resolve(reply);
+  await vi.waitFor(() => expect(parsed).toHaveBeenCalledOnce());
+  await flush();
   expect(el('code')).toBeNull();
   edit(field, '1');
   el('[type=submit]').click();
