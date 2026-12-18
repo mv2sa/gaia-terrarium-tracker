@@ -434,9 +434,46 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.controller.status().on).toBe(false);
     expect(await f.controller.workerOwnsDelivery(at)).toBe(false);
     expect(f.request).toHaveBeenCalledOnce();
+    expect(f.controller.status()).toMatchObject({ showClear: true, clearDisabled: false });
+    await f.controller.clearAll();
+    expect(f.request.mock.calls).toEqual([[''], ['/subscriptions', { method: 'DELETE' }]]);
+    expect(f.controller.status()).toMatchObject({ on: false, showClear: false, help: '' });
     navigator.locks.request = request;
+    f.request.mockResolvedValueOnce(f.empty);
     await f.controller.sync();
-    expect(f.controller.status().on).toBe(true);
+    expect(f.controller.status().label).toBe('Off');
+  });
+
+  it.each(['clear', 'unsubscribe'])('does not replay %s when the protected mutation rejects', async mode => {
+    const f = pushFixture({ existingSub: makeSubscription() });
+    await f.controller.sync();
+    f.request.mockClear().mockRejectedValueOnce(new Error('ambiguous outcome'));
+    if (mode === 'clear') await f.controller.clearAll();
+    else await f.controller.toggle();
+    expect(f.request).toHaveBeenCalledOnce();
+    expect(f.controller.status().help).toContain('could not');
+  });
+
+  it('rechecks the account on denied lock fallback and never removes the next account’s browsers', async () => {
+    const f = pushFixture({ existingSub: makeSubscription() });
+    const denied = Promise.withResolvers();
+    navigator.locks.request = () => denied.promise;
+    const removing = f.controller.clearAll();
+    f.scope.id = 'other';
+    denied.reject(new Error('lock denied'));
+    await removing;
+    expect(f.request).not.toHaveBeenCalled();
+  });
+
+  it('can opt out a verified endpoint when the lock request throws before entry', async () => {
+    const existingSub = makeSubscription();
+    const f = pushFixture({ existingSub });
+    await f.controller.sync();
+    navigator.locks.request = () => { throw new Error('denied'); };
+    await f.controller.toggle();
+    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT } });
+    expect(existingSub.unsubscribe).not.toHaveBeenCalled();
+    expect(f.controller.status().on).toBe(false);
   });
 
   it('discards a queued status read if the account changes before lock acquisition', async () => {

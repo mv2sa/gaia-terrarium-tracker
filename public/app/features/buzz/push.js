@@ -133,6 +133,21 @@ export function createPushController({ win, account, authorized, requestPush, re
     return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
   }
 
+  // Only account-scoped server removals can proceed without the browser lock.
+  // A rejection after entry may be a failed write; never dispatch it twice.
+  async function withRevocationLock(remove) {
+    let entered = false;
+    try {
+      await withSubscriptionLock(() => {
+        entered = true;
+        return remove();
+      });
+    } catch (error) {
+      if (entered) throw error;
+      await remove();
+    }
+  }
+
   // Coalesce before requesting the origin-wide lock, including time spent in
   // its queue. A new account or subscription change must get a fresh read.
   function sync() {
@@ -278,6 +293,15 @@ export function createPushController({ win, account, authorized, requestPush, re
     localSubscribed = true;
   }
 
+  function applyRemoval(id, ticket, saved) {
+    if (ticket !== generation || !authorized(id)) return;
+    serverStatus = saved;
+    verificationFailed = false;
+    localSubscribed = false;
+    // Publish completion inside the lock, before a queued resume read enters.
+    pending = false;
+  }
+
   async function unsubscribeFlow(id, ticket) {
     if (ticket !== generation || !authorized(id)) return;
     const sub = await existingBrowserSubscription(win);
@@ -286,15 +310,11 @@ export function createPushController({ win, account, authorized, requestPush, re
       // Rely on server-side account-scoped revocation; avoid browser-level sub.unsubscribe()
       // so a concurrent account handoff on a shared device cannot lose its browser endpoint.
       const saved = await requestPush('/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
-      if (ticket !== generation || !authorized(id)) return;
-      serverStatus = saved;
-      localSubscribed = false;
+      applyRemoval(id, ticket, saved);
       return;
     }
     const saved = await requestPush('');
-    if (ticket !== generation || !authorized(id)) return;
-    serverStatus = saved;
-    localSubscribed = false;
+    applyRemoval(id, ticket, saved);
   }
 
   async function toggle() {
@@ -306,7 +326,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     pending = true;
     repaint();
     try {
-      if (current.on) await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => unsubscribeFlow(id, ticket));
+      if (current.on) await withRevocationLock(() => unsubscribeFlow(id, ticket));
       else await subscribeFlow(id, ticket);
     } catch (err) {
       if (ticket === generation) {
@@ -334,14 +354,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     pending = true;
     repaint();
     try {
-      await withSubscriptionLock(async () => {
+      await withRevocationLock(async () => {
         if (ticket !== generation || !authorized(id)) return;
         // Revoke only the verified account's records, preserving the shared browser endpoint.
         const saved = await requestPush('/subscriptions', { method: 'DELETE' });
-        if (ticket !== generation || !authorized(id)) return;
-        serverStatus = saved;
-        verificationFailed = false;
-        localSubscribed = false;
+        applyRemoval(id, ticket, saved);
       });
     } catch {
       if (ticket === generation) {
