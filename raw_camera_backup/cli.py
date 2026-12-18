@@ -18,6 +18,7 @@ from . import (
     admission,
     camera_contract,
     framing,
+    prune,
     receiver,
     restore_merge,
     restore_stage,
@@ -27,7 +28,8 @@ from . import (
 
 MODULES = sorted(("__init__.py", "__main__.py", "camera_contract.py", "framing.py",
                   "admission.py", "source.py", "receiver.py", "transport.py",
-                  "dispatch_ssh.py", "restore_stage.py", "restore_merge.py", "cli.py"))
+                  "dispatch_ssh.py", "restore_stage.py", "restore_merge.py",
+                  "prune_coordinator.py", "prune_scratch.py", "prune.py", "cli.py"))
 
 
 class CliError(Exception):
@@ -136,6 +138,28 @@ def _parser():
     mapply.add_argument("--target", required=True)
     mapply.add_argument("--confirm-plan")
     _capacity_options(mapply)
+    pprune = commands.add_parser("prune")
+    _dest_options(pprune)
+    pprune.add_argument("--point", action="append", dest="points")
+    pprune.add_argument("--keep-last", type=_positive)
+    pprune.add_argument("--keep-days", type=_positive)
+    pprune.add_argument("--older-than")
+    pprune.add_argument("--pin", action="append", dest="pins")
+    pprune.add_argument("--active-anchor", action="append", dest="active_anchors")
+    pprune.add_argument("--camera-scratch-dir", action="append", dest="camera_scratch_dirs")
+    pprune.add_argument("--recover-retiring", action="store_true")
+    pprune.add_argument("--verify-only", action="store_true")
+    pprune.add_argument("--apply", action="store_true")
+    pprune.add_argument("--confirm-plan")
+    pprune.add_argument("--authorize-each-point", action="store_true")
+    pprune.add_argument("--apply-id")
+    pprune.add_argument("--audit-dir")
+    pprune.add_argument("--audit-run-lock-fd", type=_positive)
+    pprune.add_argument("--schedule-state-dir")
+    pprune.add_argument("--schedule-fence-fd", type=_positive)
+    pprune.add_argument("--now")
+    pprune.add_argument("--wall-seconds", type=_positive, default=7200)
+    pprune.add_argument("--mount-witness-file")
     bundle = commands.add_parser("bundle")
     bundle.add_argument("--output", required=True)
     commands.add_parser("source-serve")
@@ -261,9 +285,13 @@ def _with_wall_timeout(wall_seconds, fn):
 
 
 def _witness_arg(args):
-    return (framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
-                                                    limit=65536))
-            if args.mount_witness_file else None)
+    if not args.mount_witness_file:
+        return None
+    parsed = framing.parse_strict_json(_read_bounded(args.mount_witness_file, private=True,
+                                                     limit=65536))
+    if not isinstance(parsed, dict):
+        raise admission.AdmissionError("MOUNT_WITNESS_MISMATCH")
+    return parsed
 
 
 def _backup(args):
@@ -359,7 +387,7 @@ def _backup_impl(args):
 
 
 def _readonly_guard(args):
-    return admission.DestinationGuard(args.dest, lock=False, min_free_bytes=0, min_free_inodes=0,
+    return admission.DestinationGuard(args.dest, lock="shared", min_free_bytes=0, min_free_inodes=0,
                                       require_private_root=True)
 
 
@@ -406,6 +434,7 @@ def _status(args):
         return {"ok": True, "verified_point_count": len(points), "latest_point": latest,
                 "corrupt_points": inspected["corrupt"],
                 "incomplete_publications": inspected["incomplete_publications"],
+                "retiring_points": inspected.get("retiring", []),
                 "rpo_age_seconds": age, "pending_dirs": guard.stats["pending_dirs"],
                 "allocation": guard.stats,
                 "bitrot_scrub_note": "routine_incremental_reuses_hashes_run_verify_for_full_readback_scrub",
@@ -523,21 +552,64 @@ def _merge_apply(args):
     return _with_wall_timeout(args.wall_seconds, run)
 
 
+def _prune(args):
+    if (args.apply or args.verify_only or args.authorize_each_point) and args.now is not None:
+        raise CliError("INVALID_ARGUMENT")
+
+    def run():
+        deadline = time.monotonic() + args.wall_seconds
+        now_ms = prune.parse_canonical_iso_ms(args.now) if args.now is not None else None
+        prev_handlers = {}
+        prune.reset_cancel_state()
+        if threading.current_thread() is threading.main_thread():
+            def on_cancel(signum, frame):
+                prune.request_cancel()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                prev_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, on_cancel)
+        try:
+            return prune.prune_points(
+                args.dest, explicit_points=args.points, keep_last=args.keep_last,
+                keep_days=args.keep_days, older_than=args.older_than, pins=args.pins,
+                active_anchors=args.active_anchors, camera_scratch_dirs=args.camera_scratch_dirs,
+                recover_retiring=args.recover_retiring, verify_only=args.verify_only,
+                apply_changes=args.apply, authorize_each_point=args.authorize_each_point,
+                apply_id=args.apply_id, audit_dir=args.audit_dir,
+                audit_run_lock_fd=args.audit_run_lock_fd,
+                schedule_state_dir=args.schedule_state_dir,
+                schedule_fence_fd=args.schedule_fence_fd,
+                confirm_plan=args.confirm_plan, now_ms=now_ms, deadline=deadline,
+                mount_witness=_witness_arg(args),
+            )
+        finally:
+            prune.reset_cancel_state()
+            for sig, prev in prev_handlers.items():
+                signal.signal(sig, prev)
+    return _with_wall_timeout(args.wall_seconds, run)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     old_umask = os.umask(0o077)
+    streamed = False
     try:
         if args and args[0] == "source-serve":
             from . import dispatch_ssh
             return dispatch_ssh.main(args[1:])
         parsed = _parser().parse_args(args)
+        streamed = parsed.command == "prune" and bool(getattr(parsed, "authorize_each_point", False))
         result = {"backup": _backup, "verify": _verify, "status": _status,
                   "recover-publication": _recover, "restore-stage": _restore_stage,
                   "restore-verify": _restore_verify, "merge-preview": _merge_preview,
-                  "merge-apply": _merge_apply, "bundle": _bundle}[parsed.command](parsed)
-        sys.stdout.write(framing.canonical_json(result).decode("ascii"))
+                  "merge-apply": _merge_apply, "prune": _prune,
+                  "bundle": _bundle}[parsed.command](parsed)
+        if not streamed:
+            sys.stdout.write(framing.canonical_json(result).decode("ascii"))
         return 0
     except Exception as exc:
+        partial = getattr(exc, "partial_result", None)
+        if isinstance(partial, dict) and not streamed:
+            sys.stdout.write(framing.canonical_json(partial).decode("ascii"))
         code = getattr(exc, "code", "OPERATION_FAILED")
         if not isinstance(code, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", code):
             code = "OPERATION_FAILED"

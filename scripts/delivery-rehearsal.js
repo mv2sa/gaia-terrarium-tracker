@@ -19,7 +19,8 @@ const { contextEpoch } = require('../lib/occupancy-authority');
 const LABEL = 'org.gaia.delivery-engine-rehearsal';
 const REPOSITORY = 'ghcr.io/mv2sa/gaia-terrarium-tracker';
 const DATA = ['notes', 'resident-profile-authority', 'demo-notes', 'timelapse', 'generated-timelapse',
-  'sensor-authority', 'backup-export-staging', 'backup-restore-staging', 'evergreen-installation-state'];
+  'sensor-authority', 'backup-export-staging', 'backup-restore-staging', 'backup-retention-audit',
+  'backup-scheduler-state', 'evergreen-installation-state'];
 const own = (value, message) => { if (!value) throw new Error(message); };
 const execute = promisify(execFile);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -151,7 +152,7 @@ async function createEngineRehearsal() {
       fs.writeFileSync(path.join(directory, file), YAML.stringify(parsed), { mode: 0o600 });
     }
     const envFile = path.join(directory, '.env');
-    const before = Buffer.from(`# synthetic only\nTERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=${images.source.ref}\nTERRARIUM_PULL_POLICY=always\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\nTERRARIUM_CONTAINER_NAME=${project}-app\nPORT=${port}\nSENSOR_AUTHORITY_ENABLED=0\nUNRELATED_REHEARSAL_VALUE='preserve # exact'\n`);
+    const before = Buffer.from(`# synthetic only\nTERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=${images.source.ref}\nTERRARIUM_PULL_POLICY=always\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\nTERRARIUM_CONTAINER_NAME=${project}-app\nPORT=${port}\nSENSOR_AUTHORITY_ENABLED=0\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\nUNRELATED_REHEARSAL_VALUE='preserve # exact'\n`);
     fs.writeFileSync(envFile, before, { mode: 0o600 });
     const request = { installation: directory, stateDir, context: 'default', projectName: project,
       composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'], target: images.target, healthUrl: `http://127.0.0.1:${port}/api/version` };

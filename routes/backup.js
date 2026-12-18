@@ -43,6 +43,7 @@ const {
   restoreLockPath
 } = require('../lib/restore-jobs');
 const { registerBackupOperation, applyRegistryPlan, registryEntryMatches } = require('../lib/restore-job-routes');
+const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retention-fences');
 const { classifyRestoreManifest } = require('../lib/restore-protected-preview');
 const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
 
@@ -599,7 +600,8 @@ function createBackupRouter(deps) {
       if (detected.kind === 'selective') return res.status(409).json({ error: 'Selective v2 backup archives require an upload-once restore job.', code: 'SELECTIVE_RESTORE_JOB_REQUIRED' });
       /* istanbul ignore next -- unsupported classification always carries its strict validator error code. */
       if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
-    const existingLock = readRestoreLock(restoreLockPath(restoreStagingDir));
+    const readRestoreLockImpl = typeof deps.readRestoreLockFn === 'function' ? deps.readRestoreLockFn : readRestoreLock;
+    const existingLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
     const heldBy = restoreLockState.activeJobId || existingLock?.jobId;
     if (heldBy) {
       return res.status(409).json({
@@ -610,7 +612,38 @@ function createBackupRouter(deps) {
     }
     // The legacy endpoint's archive exists only in this request's memory, so it cannot be
     // resumed after a process crash. It still participates in the router-wide in-process guard
-    // so it never races a durable BW-02 job apply or another legacy apply.
+    // and the shared kernel restoreStagingDir flock so it never races a durable BW-02 job apply,
+    // another legacy apply, or confirmed BW-C15-b retention apply.
+    let stagingFence;
+    const acquireLegacyFence = typeof deps.acquireRestoreFenceFn === 'function'
+      ? deps.acquireRestoreFenceFn : acquireRestoreStagingSharedFenceAsync;
+    try { stagingFence = await acquireLegacyFence({ restoreStagingDir, fs, spawn: deps.spawn, spawnSync: deps.spawnSync }); }
+    catch (fenceErr) {
+      if (fenceErr?.code === 'RESTORE_LOCKED') {
+        return res.status(409).json({ error: 'A backup retention apply is currently in progress.', code: 'RESTORE_LOCKED' });
+      }
+      return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
+    }
+    let postFenceLock;
+    try {
+      stagingFence.assertPlacement?.();
+      postFenceLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
+    } catch (lockReadErr) {
+      try { stagingFence.close(); } catch (_) { /* best effort */ }
+      if (lockReadErr?.code === 'RESTORE_FENCE_UNAVAILABLE') {
+        return res.status(503).json({ error: 'Restore staging lock is unavailable.', code: 'RESTORE_FENCE_UNAVAILABLE' });
+      }
+      throw lockReadErr;
+    }
+    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;
+    if (postFenceHeldBy) {
+      try { stagingFence.close(); } catch (_) { /* best effort */ }
+      return res.status(409).json({
+        error: `A restore apply is already in progress or was interrupted (job ${postFenceHeldBy}).`,
+        code: 'RESTORE_LOCKED',
+        held_by: postFenceHeldBy
+      });
+    }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
     try {
@@ -769,6 +802,7 @@ function createBackupRouter(deps) {
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     } finally {
       restoreLockState.activeJobId = null;
+      stagingFence.close();
     }
     } catch (err) {
       if (err instanceof RestorePreviewError || err.name === 'ProtectedRestorePreviewError' || err.name === 'ArchiveValidationError') {

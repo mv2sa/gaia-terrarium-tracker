@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { createImageDeployment } = require('../../scripts/delivery/deploy-image');
+const { assertNoPosixAcls } = require('../../scripts/check-compose-env');
 const { hash } = require('../../scripts/delivery/deploy-policy');
 
 const digest = value => `sha256:${hash(value)}`;
@@ -52,16 +53,21 @@ function fixture(options = {}) {
   const state = { startFailure: false, daemon: 'synthetic-daemon', healthFailure: false, proof: {}, descriptor: false,
     indexAsImage: false, apiWrong: false, partialStart: false };
   const mediaCacheRoot = path.join(installation, 'data', 'media-quality-cache');
+  const retentionAuditRoot = path.join(installation, 'data', 'backup-retention-audit');
+  const scheduleStateRoot = path.join(installation, 'data', 'backup-scheduler-state');
   if (options.realCompose) {
     // Compose resolves the named context even for config-only operations.
     execFileSync('/usr/bin/docker', ['context', 'create', input.context,
       '--docker', `host=unix://${path.join(base, 'unused.sock')}`],
     { env: { PATH: '/usr/bin:/bin', HOME: home }, stdio: 'pipe' });
     fs.mkdirSync(mediaCacheRoot, { mode: 0o700 });
+    fs.mkdirSync(retentionAuditRoot, { mode: 0o700 });
+    fs.mkdirSync(scheduleStateRoot, { mode: 0o700 });
     const injected = Object.create(fs);
     injected.lstatSync = file => {
       const stat = fs.lstatSync(file);
-      return file === mediaCacheRoot ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
+      return (file === mediaCacheRoot || file === retentionAuditRoot || file === scheduleStateRoot)
+        ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
     };
     state.injectedFs = injected;
   }
@@ -180,7 +186,14 @@ function fixture(options = {}) {
   }
   const deps = { run, home, now: () => time, sleep: async ms => { time += ms; },
     fetchVersion: async () => ({ version: state.apiWrong ? 'wrong' : running.version, revision: running.revision, appDataFormatVersion: 2 }),
-    ...(options.realCompose ? { fs: state.injectedFs } : {}),
+    ...(options.realCompose ? {
+      fs: state.injectedFs,
+      checkPosixAcls: ({ source }) => {
+        // Real filesystem ACL inspection with actual host uid:gid for synthetic 10001:10001 fixture dirs.
+        const realStat = fs.lstatSync(source, { bigint: true });
+        return assertNoPosixAcls({ source, stat: realStat, uid: Number(realStat.uid), gid: Number(realStat.gid) });
+      }
+    } : {}),
     ...(options.defaultProbe ? {} : { probeInstallation }) };
   const api = createImageDeployment(deps);
   const key = plan => ({ stateDir, planHash: plan.planHash });

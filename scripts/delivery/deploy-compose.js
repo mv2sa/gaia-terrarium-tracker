@@ -5,7 +5,7 @@ const YAML = require('yaml');
 const composePolicy = require('../check-compose-env');
 const { hash, fail, canonical } = require('./deploy-policy');
 
-function createCompose({ storage, docker }) {
+function createCompose({ storage, docker, checkPosixAcls = undefined }) {
   const { fs } = storage;
   function args(request, files, envFile) {
     return ['compose', '--project-directory', request.installation, '--project-name', request.projectName,
@@ -43,12 +43,33 @@ function createCompose({ storage, docker }) {
       const baselineOutput = files.length === 3 ? await docker([
         ...args(request, (preview ? staged : files).slice(0, 2), envFile), 'config', '--format', 'json'
       ]) : output;
+      const envText = bytes.toString('utf8');
+      let prefetchedLineage = null;
+      let lineageProbed = false;
+      const probeTarget = composePolicy.needsRuntimeScheduleLineageProbe({
+        cwd: request.installation,
+        envContent: envText,
+        composeConfig: rendered,
+        lstatSync: fs.lstatSync.bind(fs),
+        readdirSync: fs.readdirSync.bind(fs)
+      });
+      if (probeTarget) {
+        const runArgs = composePolicy.buildRuntimeScheduleLineageArgs({ ...probeTarget, context: null });
+        if (runArgs) {
+          lineageProbed = true;
+          try { prefetchedLineage = await docker(runArgs); }
+          catch (_) { prefetchedLineage = null; }
+        }
+      }
       // Reuse the complete repository preflight, including optional recovery overlay,
       // but bind its render/process and environment reads to these exact candidate bytes.
       composePolicy.run({ cwd: request.installation,
         argv: request.composeFiles.flatMap(file => ['--compose-file', file]),
-        readFileSync: (file, encoding) => path.resolve(file) === path.join(request.installation, '.env') ? bytes.toString('utf8') : storage.read(file).toString(encoding || 'utf8'),
+        readFileSync: (file, encoding) => path.resolve(file) === path.join(request.installation, '.env') ? envText : storage.read(file).toString(encoding || 'utf8'),
         existsSync: fs.existsSync.bind(fs), lstatSync: fs.lstatSync.bind(fs), realpathSync: fs.realpathSync.bind(fs),
+        readdirSync: fs.readdirSync.bind(fs),
+        inspectRuntimeLineage: () => (lineageProbed ? prefetchedLineage : null),
+        ...(typeof checkPosixAcls === 'function' ? { checkPosixAcls } : {}),
         execFile: (_command, requested) => {
           // The third-file policy also renders the two-file baseline. It must not
           // accidentally validate the recovery overlay against itself.

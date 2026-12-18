@@ -202,17 +202,22 @@ function verifySeparation(descriptors, protectedPathsInput, customFs) {
 
     rootEntries.push({ ...rEntry, role: desc.role, ancestors: curAncestors });
   }
-  assertDistinctCacheRoot(rootEntries);
+  assertDistinctPrivateRoot(rootEntries);
 }
 
-function assertDistinctCacheRoot(entries) {
-  const cache = entries.find(entry => entry.role === 'media-quality-cache');
-  if (!cache) return;
-  const cacheIdentity = `${cache.dev}:${cache.ino}`;
-  for (const other of entries) {
-    if (other === cache) continue;
-    const identity = `${other.dev}:${other.ino}`;
-    if (identity === cacheIdentity || cache.ancestors.has(identity) || other.ancestors.has(cacheIdentity)) fail('DEPLOY_PATH');
+const STRICT_PRIVATE_ROLES = new Set(['media-quality-cache', 'backup-retention-audit', 'backup-scheduler-state']);
+
+function assertDistinctPrivateRoot(entries) {
+  for (const role of STRICT_PRIVATE_ROLES) {
+    const privateEntry = entries.find(entry => entry.role === role);
+    if (!privateEntry) continue;
+    const privateIdentity = `${privateEntry.dev}:${privateEntry.ino}`;
+    for (const other of entries) {
+      if (other === privateEntry) continue;
+      const identity = `${other.dev}:${other.ino}`;
+      if (identity === privateIdentity || privateEntry.ancestors.has(identity) ||
+          other.ancestors.has(privateIdentity)) fail('DEPLOY_PATH');
+    }
   }
 }
 
@@ -259,6 +264,18 @@ function createMountBoundary(deps = {}) {
       if (target !== '/data/media-quality-cache' || expectedMap.has(target)) fail('DEPLOY_PATH');
       expectedMap.set(target, 'media-quality-cache');
     }
+    const auditTarget = env.BACKUP_RETENTION_AUDIT_DIR;
+    if (auditTarget !== undefined || volumes.some(v => v?.target === '/data/backup-retention-audit')) {
+      if ((auditTarget !== undefined && auditTarget !== '/data/backup-retention-audit') ||
+          expectedMap.has('/data/backup-retention-audit')) fail('DEPLOY_PATH');
+      expectedMap.set('/data/backup-retention-audit', 'backup-retention-audit');
+    }
+    const schedTarget = env.BACKUP_SCHEDULE_STATE_DIR;
+    if (schedTarget !== undefined || volumes.some(v => v?.target === '/data/backup-scheduler-state')) {
+      if ((schedTarget !== undefined && schedTarget !== '/data/backup-scheduler-state') ||
+          expectedMap.has('/data/backup-scheduler-state')) fail('DEPLOY_PATH');
+      expectedMap.set('/data/backup-scheduler-state', 'backup-scheduler-state');
+    }
 
     const hasRecovery = volumes.some(v => v?.target === '/data/sensor-recovery');
     if (hasRecovery) {
@@ -283,10 +300,10 @@ function createMountBoundary(deps = {}) {
       const role = expectedMap.get(target);
       if (!role) fail('DEPLOY_PATH');
       if (seenTargets.has(target) || seenSources.has(source)) fail('DEPLOY_PATH');
-      if (role === 'media-quality-cache' && (volume.read_only === true || volume.bind?.create_host_path === true)) fail('DEPLOY_PATH');
+      if (STRICT_PRIVATE_ROLES.has(role) && (volume.read_only === true || volume.bind?.create_host_path === true)) fail('DEPLOY_PATH');
       for (const prior of descriptors) {
         const overlaps = (a, b) => a === b || a.startsWith(`${b.replace(/\/$/, '')}/`) || b.startsWith(`${a.replace(/\/$/, '')}/`);
-        if ((role === 'media-quality-cache' || prior.role === 'media-quality-cache') &&
+        if ((STRICT_PRIVATE_ROLES.has(role) || STRICT_PRIVATE_ROLES.has(prior.role)) &&
             (overlaps(target, prior.target) || overlaps(source, prior.source))) fail('DEPLOY_PATH');
       }
       seenTargets.add(target);
@@ -383,12 +400,12 @@ function createMountBoundary(deps = {}) {
     for (const desc of descriptors) {
       const root = rootsByPath.get(desc.source);
       if (!root) fail('DEPLOY_PATH');
-      if (desc.role === 'sensor-recovery' || desc.role === 'media-quality-cache') {
+      if (desc.role === 'sensor-recovery' || STRICT_PRIVATE_ROLES.has(desc.role)) {
         if (root.uid !== 10001 || root.gid !== 10001 || root.mode !== 0o700 ||
             root.setuid || root.setgid || root.sticky) {
           fail('DEPLOY_PATH');
         }
-        if (desc.role === 'media-quality-cache' && (root.aclAccess !== null || root.aclDefault !== null)) fail('DEPLOY_PATH');
+        if (STRICT_PRIVATE_ROLES.has(desc.role) && (root.aclAccess !== null || root.aclDefault !== null)) fail('DEPLOY_PATH');
       }
     }
 

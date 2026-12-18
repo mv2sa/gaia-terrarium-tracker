@@ -85,9 +85,12 @@ Standalone camera repository inspection works independently of `BW-C10` schedule
 
 - Configured via optional strict `BACKUP_CAMERA_STATUS_JSON` (version `1`, canonical absolute
   `dest` disjoint from all excluded application/source/data roots, approved `pythonBin`, verified
-  `scriptMode` of `zipapp` or `module`). When omitted, an active valid `BW-C10` schedule camera
-  destination is reused if present; otherwise the observer reports `state: "not_configured"` with
-  zero filesystem probes or spawns.
+  `scriptMode` of `zipapp` or `module`, and optional canonical absolute `mountWitnessFile` pointing
+  to a private `0600` JSON mount witness with `mount_point`, `root`, `fs_type`, `source`, and
+  `major_minor`; standalone HTTP raw camera retention apply fails closed unless `mountWitnessFile`
+  is configured and verified against the live destination mount). When omitted, an active valid
+  `BW-C10` schedule camera destination is reused if present; otherwise the observer reports
+  `state: "not_configured"` with zero filesystem probes or spawns.
 - Client requests never supply filesystem paths. SSH execution, automatic polling, background
   checks, `backup`, `verify`, and `recover-publication` are never invoked.
 - Reuses `lib/backup-schedule-runner.js`'s verified `python3 -I -S -B` invocation, 30-second status

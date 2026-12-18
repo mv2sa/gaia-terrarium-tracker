@@ -47,9 +47,9 @@ RUN pip3 install --no-cache-dir --break-system-packages -r vision/requirements.t
 
 RUN groupadd --system --gid 10001 terrarium \
     && useradd --system --uid 10001 --gid terrarium --home-dir /app --no-create-home terrarium \
-    && mkdir -p /data/backup-export-staging /data/backup-restore-staging \
-    && chown terrarium:terrarium /data/backup-export-staging /data/backup-restore-staging \
-    && chmod 0700 /data/backup-export-staging /data/backup-restore-staging
+    && mkdir -p /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state \
+    && chown terrarium:terrarium /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state \
+    && chmod 0700 /data/backup-export-staging /data/backup-restore-staging /data/backup-retention-audit /data/backup-scheduler-state
 
 COPY --from=deps --chown=terrarium:terrarium /app/node_modules ./node_modules
 

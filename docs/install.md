@@ -12,6 +12,9 @@ pass the report test, then explicitly enable Keeper AI. Gaia never switches prov
   not need `npm install` on the host for this Compose path; the image build installs its own runtime
   dependencies. The separate [controlled test toolset](agent/validation-evidence.md) uses Node
   22.22.1; that tested version is not a separate install minimum.
+- Python 3 at `/usr/bin/python3` on the host (standard library only; no pip packages required) so
+  Compose preflight can verify that private `0700` host bind mounts carry no POSIX access or
+  default ACLs.
 - A fresh checkout on a disposable Linux Docker host or VM, with a non-root user able to use Docker.
   Image building requires network access to public image and package sources.
 - A browser on the same trusted LAN/Tailscale/private network.
@@ -48,6 +51,8 @@ Edit `.env` and review at least:
 | `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
 | `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera or external upload job writes frames. |
 | `TIMELAPSE_DIR` | `/data/timelapse` | In-container runtime path read by the app. Keep this matched to the Compose volume target unless you intentionally change both sides. |
+| `BACKUP_RETENTION_AUDIT_HOST_DIR` | `./data/backup-retention-audit` | Pre-create this private directory for the configured runtime user as described below. |
+| `BACKUP_SCHEDULE_STATE_HOST_DIR` | `./data/backup-scheduler-state` | Pre-create this private directory for the configured runtime user as described below. |
 | `MEDIA_QUALITY_CACHE_HOST_DIR` | `./data/media-quality-cache` | Pre-create this private directory for the configured runtime user as described below. |
 | `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
 
@@ -76,12 +81,16 @@ directories from the fresh checkout:
 ```bash
 (umask 077; mkdir -p data/notes data/resident-profile-authority data/demo-notes \
   data/timelapse data/generated-timelapse data/sensor-authority \
-  data/evergreen-installation-state data/media-quality-cache)
+  data/evergreen-installation-state data/backup-retention-audit \
+  data/backup-scheduler-state data/media-quality-cache)
 ```
 
-The `data/` parent and all eight roots must be canonical, private directories with mode `0700`,
-owned by the same non-root host and configured runtime IDs. The eight roots must be distinct and
-empty, including the [timelapse quality cache](#timelapse-quality-cache). Check ownership and mode
+The `data/` parent and all ten roots must be canonical, private directories with mode `0700`,
+owned by the same non-root host and configured runtime IDs, with no POSIX ACLs on the private cache,
+retention audit, or scheduler state directories. The ten roots must be distinct and
+empty, including the [backup retention audit directory](#backup-retention-audit-directory),
+the [backup scheduler state directory](#backup-scheduler-state-directory), and the
+[timelapse quality cache](#timelapse-quality-cache). Check ownership and mode
 against `id -u` and `id -g`; `mkdir -p` does not fix pre-existing directories. Stop if any root
 is not suitable rather than changing another installation's files. This recipe assumes no
 user-namespace remapping; other Docker ownership mappings need separate host-specific preparation.
@@ -286,6 +295,8 @@ The default Compose setup stores private app data in gitignored project-local fo
 | `./data/demo-notes` | `/data/demo-notes` | Isolated, resettable Arcadia session workspaces. Never point this at the real notes directory. |
 | `./data/timelapse` | `/data/timelapse` | Original camera frames read by history and timelapse. The left side is `TIMELAPSE_HOST_DIR`; the right side is `TIMELAPSE_DIR`. |
 | `./data/generated-timelapse` | `/app/public/timelapse` | Generated MP4 timelapse files. |
+| `./data/backup-retention-audit` | `/data/backup-retention-audit` | Durable backup retention apply audit ledger (private, outside Backup/Restore). |
+| `./data/backup-scheduler-state` | `/data/backup-scheduler-state` | Durable backup scheduler lineage and retention fence root (private, outside Backup/Restore). |
 | `./data/media-quality-cache` | `/data/media-quality-cache` | Reusable timelapse quality measurements (derived, outside Backup/Restore). |
 
 The repository ignores `./data/` and `.env` so real animal records, photos, reports, and secrets are not committed or copied into Docker images by the default flow.
@@ -303,6 +314,49 @@ staging root. Mixed absolute and relative host paths require
 Backup/checklist flows use each terrarium's camera/sensor capability flags as scope. Camera artifacts and generated timelapses are included only when camera is enabled; per-terrarium sensor cache is included only when sensors are enabled. Setup Validation treats enabled hardware as needing evidence: a recent matching camera frame within 24 hours and a recent cached sensor reading within 30 minutes, with Retest available for live sensor-hub checks. Live sensor-hub service state, credentials, setup tokens, and auth state remain out of backup scope.
 
 Backup/Restore implementation rules live in [Backup and restore semantics](backup-restore-semantics.md).
+
+### Backup retention audit directory
+
+Before starting with the new Compose layout, create `BACKUP_RETENTION_AUDIT_HOST_DIR` (default
+`./data/backup-retention-audit`) with mode `0700`, owned by `TERRARIUM_UID:TERRARIUM_GID`
+(`10001:10001` for the internal profile), and with no POSIX access or default ACLs. Compose does not
+create it automatically (`create_host_path: false`). Use a canonical, dedicated directory; it must
+not overlap any other mount, the camera archive, public files, notes, backup staging, or authority
+data. Native deployments can select a dedicated absolute path with `BACKUP_RETENTION_AUDIT_DIR`.
+
+On an existing guarded deployment, adding the audit bind is a topology change, not an image-only
+update. Provision the empty private `0700` `10001:10001` host directory and authorize a same-image
+baseline with the new bind before running the normal image-only release.
+
+### Backup scheduler state directory
+
+Before starting with the new Compose layout, create `BACKUP_SCHEDULE_STATE_HOST_DIR` (default
+`./data/backup-scheduler-state`) with mode `0700`, owned by `TERRARIUM_UID:TERRARIUM_GID`
+(`10001:10001` for the internal profile), and with no POSIX access or default ACLs. Compose does not
+create it automatically (`create_host_path: false`). Retention apply fences this root even while
+`BW-C10` scheduling is disabled, and enabling `BW-C10` persists schedule journals and reconciliation
+lineage across container replacement. Use a canonical, dedicated directory that does not overlap any
+other mount or data root. Native deployments can select a dedicated absolute path with
+`BACKUP_SCHEDULE_STATE_DIR`.
+
+On an existing guarded deployment, adding the scheduler state bind is a topology change, not an
+image-only update. Regardless of `NOTES_DIR` or whether `BW-C10` scheduling is currently enabled,
+check for any prior `BW-C10` schedule state (under `/data/backup-scheduler-state`, a prior
+`BACKUP_SCHEDULE_STATE_DIR` override, or a previous container/mount). Because
+`.backup-schedule-journal.json` is bound to its directory's `(dev, ino, uid, mode)` `rootIdentity`,
+copying the file into a newly created directory invalidates that binding and causes scheduler and
+retention readers to fail closed. Stop scheduled runs and either retain and bind-mount the original
+scheduler state directory directly as `BACKUP_SCHEDULE_STATE_HOST_DIR` (preserving its directory
+device, inode, `0700`/`0600` ownership, and ACL-free permissions) or explicitly reconcile all
+interrupted cycles and latest verified recovery-pair pins before switching to a new directory.
+Remove or update any legacy `BACKUP_SCHEDULE_STATE_DIR` override in `.env`, and when
+`BACKUP_SCHEDULE_STATE_HOST_DIR` does not yet hold a validated root-bound
+`.backup-schedule-journal.json` (or when moving away from a non-`/data` `NOTES_DIR` sibling state
+path), set `BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1` in `.env` before starting Compose or
+authorizing a same-image baseline. Fresh installs initialized via
+`scripts/initialize-source-install-marker.js --apply` record validated initial scheduler lineage
+automatically. Compose preserves any explicit `BACKUP_SCHEDULE_STATE_DIR` from `.env`, and
+preflight refuses to switch an existing installation without validated lineage or acknowledgment.
 
 ### Timelapse quality cache
 

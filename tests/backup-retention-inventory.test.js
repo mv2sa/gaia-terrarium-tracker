@@ -263,6 +263,11 @@ describe('read-only inventory', () => {
   test.each([
     ['pending staging', dir => fs.mkdirSync(path.join(dir, `pending-${C}`)), 'pending_staging_present'],
     ['pending receipt', dir => write(path.join(dir, `pending-receipt-${C}.json`), ''), 'incomplete_publication'],
+    ['retiring point', dir => fs.mkdirSync(path.join(dir, `retiring-point-${C}`), { mode: 0o700 }), 'retiring_point_cleanup_pending'],
+    ['retiring receipt', dir => write(path.join(dir, `retiring-receipt-${C}.json`), ''), 'retiring_point_cleanup_pending'],
+    ['prune journal', dir => write(path.join(dir, '.c15-prune-journal.json'), '{}'), 'retiring_point_cleanup_pending'],
+    ['prune journal stage', dir => write(path.join(dir, '.c15-prune-journal.json.stage'), '{}'), 'retiring_point_cleanup_pending'],
+    ['quarantine dir', dir => fs.mkdirSync(path.join(dir, `.c15-q-${'a'.repeat(32)}.d`), { mode: 0o700 }), 'retiring_point_cleanup_pending'],
     ['unexpected', dir => write(path.join(dir, 'other'), ''), 'unexpected_entry'],
     ['manifest', dir => { const p = cameraPoint(dir, C); write(path.join(p, 'expected.json'), '{}'); }, 'corrupt_point'],
     ['index', dir => { const p = cameraPoint(dir, C, true); write(path.join(p, 'source-index.json'), '{}'); }, 'corrupt_point'],
@@ -694,7 +699,21 @@ describe('new fail-closed inventory safeguards', () => {
   test('empty camera scratch is safe', () => {
     expect(restore({ cameraScratchDirs: [directory('scratch')] })).toMatchObject({ ok: true, cameraAnchors: [] });
   });
-  test.each(['.c14-restore.lock', 'pending-restore-abc', '.c14-journal.tmp', 'merge-journal.json'])(
+  test('validated unlocked .c14-restore.lock-only scratch is safe, while locked/unsafe lock fails closed', () => {
+    const dir = directory('scratch-lock-only');
+    const lockPath = path.join(dir, '.c14-restore.lock');
+    write(lockPath, '');
+    expect(restore({ cameraScratchDirs: [dir] })).toMatchObject({ ok: true, cameraAnchors: [] });
+    // Exclusively held lock with no receipt MUST fail closed!
+    expect(restore({ cameraScratchDirs: [dir], spawnSync: () => ({ status: 75 }) }))
+      .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+    // Unsafe permissions (0644) MUST fail closed!
+    fs.chmodSync(lockPath, 0o644);
+    expect(restore({ cameraScratchDirs: [dir] }))
+      .toMatchObject({ ok: false, cameraFailClosedReason: 'active_restore_state_unreadable' });
+    fs.chmodSync(lockPath, 0o600);
+  });
+  test.each(['pending-restore-abc', '.c14-journal.tmp', 'merge-journal.json'])(
     'scratch with %s and no receipt fails closed', leaf => {
       const dir = directory('scratch');
       write(path.join(dir, leaf), leaf === 'merge-journal.json' ? { status: 'completed' } : '');

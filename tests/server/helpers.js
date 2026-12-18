@@ -66,7 +66,12 @@ jest.mock('child_process', () => {
   const { PassThrough } = require('stream');
   return {
     ...original,
-    spawn: jest.fn((command, args) => {
+    spawn: jest.fn((command, args, options) => {
+      if (command === '/usr/bin/flock' && Array.isArray(args) &&
+          (args[0] === '--shared' || args[0] === '--exclusive') &&
+          args[1] === '--nonblock' && args[2] === '--conflict-exit-code' && args[3] === '75' && args[4] === '3') {
+        return original.spawn(command, args, options);
+      }
       if (command !== 'ffmpeg' && !(command === 'python3' && args[0] === '-c' && args[1].includes('from PIL import Image'))) {
         throw new Error('Unexpected external process in retained server test');
       }

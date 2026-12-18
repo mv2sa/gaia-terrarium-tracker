@@ -526,4 +526,417 @@ describe('Compose environment preflight', () => {
       expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync })).not.toThrow();
     });
   });
+
+  describe('Strict private backup bind mounts (POSIX ACL and schedule state migration)', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { spawnSync } = require('node:child_process');
+    const { validateRetentionAuditMount, validateScheduleStateMount } = require('../scripts/check-compose-env');
+
+    test('preserves existing BACKUP_SCHEDULE_STATE_DIR from .env in base and internal Compose overlays and refuses unmigrated switch', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-sched-migrate-'));
+      try {
+        for (const name of ['docker-compose.yml', 'docker-compose.internal.yml']) {
+          fs.copyFileSync(path.resolve(__dirname, '..', name), path.join(scratch, name));
+        }
+        fs.mkdirSync(path.join(scratch, 'docker-config'));
+        fs.writeFileSync(path.join(scratch, '.env'), 'PORT=3197\nBACKUP_SCHEDULE_STATE_DIR=/legacy/sched-state\n');
+        const render = files => {
+          const res = spawnSync('/usr/bin/docker', [
+            'compose', '--project-name', 'sched-migrate', '--project-directory', scratch,
+            '--env-file', path.join(scratch, '.env'),
+            ...files.flatMap(f => ['-f', path.join(scratch, f)]),
+            'config', '--format', 'json'
+          ], {
+            encoding: 'utf8',
+            timeout: 10000,
+            maxBuffer: 1024 * 1024,
+            env: {
+              PATH: '/usr/bin:/bin', LC_ALL: 'C', HOME: scratch,
+              DOCKER_CONFIG: path.join(scratch, 'docker-config'),
+              DOCKER_HOST: 'unix:///dev/null/no-docker.sock'
+            }
+          });
+          expect(res.status).toBe(0);
+          return JSON.parse(res.stdout);
+        };
+        const baseCfg = render(['docker-compose.yml']);
+        const internalCfg = render(['docker-compose.yml', 'docker-compose.internal.yml']);
+        expect(baseCfg.services.app.environment.BACKUP_SCHEDULE_STATE_DIR).toBe('/legacy/sched-state');
+        expect(internalCfg.services.app.environment.BACKUP_SCHEDULE_STATE_DIR).toBe('/legacy/sched-state');
+
+        const schedHost = path.join(scratch, 'data', 'backup-scheduler-state');
+        fs.mkdirSync(schedHost, { recursive: true, mode: 0o700 });
+        fs.chmodSync(schedHost, 0o700);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_DIR=/legacy/sched-state\n`,
+          composeConfig: developmentComposeConfig({
+            user: `${process.getuid()}:${process.getgid()}`,
+            environment: { BACKUP_SCHEDULE_STATE_DIR: '/legacy/sched-state' },
+            volumes: [{ type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
+          })
+        })).toThrow(/migrate or explicitly reconcile/);
+
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_DIR=/srv/gaia/notes\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: developmentComposeConfig({
+            user: `${process.getuid()}:${process.getgid()}`,
+            environment: { NOTES_DIR: '/srv/gaia/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+            volumes: [{ type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }]
+          })
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+
+        // Existing installation with default NOTES_DIR=/data/notes and scheduling disabled MUST acknowledge or migrate!
+        const notesHost = path.join(scratch, 'data', 'notes');
+        fs.mkdirSync(notesHost, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(path.join(notesHost, 'terrariums.json'), '{"terrariums":[]}', { mode: 0o600 });
+        const existingCfg = developmentComposeConfig({
+          user: `${process.getuid()}:${process.getgid()}`,
+          environment: { NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: notesHost, target: '/data/notes' },
+            { type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        });
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+        // Explicit migration acknowledgment permits intentionally empty bind on existing install!
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\n`,
+          composeConfig: existingCfg
+        })).toBe(true);
+        // Arbitrary stray file or unvalidated JSON in BACKUP_SCHEDULE_STATE_HOST_DIR does NOT bypass migration check!
+        fs.writeFileSync(path.join(schedHost, 'lost+found'), '', { mode: 0o600 });
+        fs.writeFileSync(path.join(schedHost, '.backup-schedule-journal.json'), '{}', { mode: 0o600 });
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+        fs.unlinkSync(path.join(schedHost, 'lost+found'));
+        fs.unlinkSync(path.join(schedHost, '.backup-schedule-journal.json'));
+
+        // Validated root-bound .backup-schedule-journal.json satisfies preflight without acknowledgment!
+        const { createBackupScheduleJournal } = require('../lib/backup-schedule-journal');
+        const sj = createBackupScheduleJournal({ stateDir: schedHost });
+        sj.load();
+        sj.setRestoreFenced(false);
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `BACKUP_SCHEDULE_ENABLED=0\nNOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: existingCfg
+        })).toBe(true);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
+    test('preserves fresh-install provenance across preflight -> initialize-source-install-marker -> preflight', () => {
+      const { BINDS, run: initFreshMarker } = require('../scripts/initialize-source-install-marker');
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-fresh-seq-'));
+      try {
+        const uid = process.getuid();
+        const gid = process.getgid();
+        fs.mkdirSync(path.join(scratch, 'data'), { mode: 0o700 });
+        fs.chmodSync(path.join(scratch, 'data'), 0o700);
+        for (const [name] of BINDS) {
+          const p = path.join(scratch, 'data', name);
+          fs.mkdirSync(p, { mode: 0o700 });
+          fs.chmodSync(p, 0o700);
+        }
+        const envContent = `TERRARIUM_UID=${uid}\nTERRARIUM_GID=${gid}\n`;
+        fs.writeFileSync(path.join(scratch, '.env'), envContent);
+        fs.writeFileSync(path.join(scratch, 'docker-compose.yml'), '');
+        const freshCfg = developmentComposeConfig({
+          user: `${uid}:${gid}`,
+          build: { context: scratch, target: 'development' },
+          environment: {
+            PORT: '3003',
+            NOTES_DIR: '/data/notes',
+            RESIDENT_PROFILE_AUTHORITY_DIR: '/data/resident-profile-authority',
+            DEMO_NOTES_DIR: '/data/demo-notes',
+            TIMELAPSE_DIR: '/data/timelapse',
+            PUBLIC_DIR: '/app/public',
+            SENSOR_AUTHORITY_DIR: '/data/sensor-authority',
+            EVERGREEN_INSTALLATION_STATE_DIR: '/data/evergreen-installation-state',
+            BACKUP_RETENTION_AUDIT_DIR: '/data/backup-retention-audit',
+            BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state',
+            MEDIA_QUALITY_CACHE_DIR: '/data/media-quality-cache'
+          },
+          volumes: BINDS.map(([name, target]) => ({
+            type: 'bind', source: path.join(scratch, 'data', name), target, bind: { create_host_path: false }
+          }))
+        });
+        // 1. First preflight on fresh empty dirs passes
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
+        // 2. Fresh-install marker initializer runs and publishes both markers
+        const marker = initFreshMarker({
+          argv: ['--apply'], cwd: scratch, environment: {}, execFile: () => JSON.stringify(freshCfg)
+        });
+        expect(marker.initialized_from).toBe('fresh_source_install');
+        // 3. Second preflight (deploy:app) passes without BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
+        // 4. Subsequent preflight after app creates notes data still passes
+        fs.writeFileSync(path.join(scratch, 'data', 'notes', 'terrariums.json'), '{"terrariums":[]}', { mode: 0o600 });
+        expect(validateScheduleStateMount({ cwd: scratch, envContent, composeConfig: freshCfg })).toBe(true);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
+    test('loads check-compose-env and initialize-source-install-marker without node_modules on the host', () => {
+      const repoRoot = path.resolve(__dirname, '..');
+      const probeScript = [
+        'const Module = require("node:module");',
+        'const orig = Module._resolveFilename;',
+        'Module._resolveFilename = function(req, parent, isMain, opts) {',
+        '  const resolved = orig.call(this, req, parent, isMain, opts);',
+        '  if (resolved.includes("node_modules")) throw new Error("FORBIDDEN_NODE_MODULES:" + req);',
+        '  return resolved;',
+        '};',
+        'require("./scripts/check-compose-env");',
+        'require("./scripts/initialize-source-install-marker");',
+        'console.log("ZERO_NODE_MODULES_OK");'
+      ].join('\n');
+      const res = spawnSync(process.execPath, ['-e', probeScript], {
+        cwd: repoRoot, encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C' }
+      });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('ZERO_NODE_MODULES_OK');
+    });
+
+    test('honors acknowledgment without unprivileged directory read and validates 10001-owned scheduler journal via runtime-identity helper', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-nonroot-10001-'));
+      try {
+        const schedHost = path.join(scratch, 'data', 'backup-scheduler-state');
+        const notesHost = path.join(scratch, 'data', 'notes');
+        fs.mkdirSync(schedHost, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(notesHost, { recursive: true, mode: 0o700 });
+        const realSchedSt = fs.lstatSync(schedHost);
+        const fakeRuntimeStat = {
+          isDirectory: () => true, isSymbolicLink: () => false,
+          mode: 0o40700, uid: 10001, gid: 10001, dev: realSchedSt.dev, ino: realSchedSt.ino
+        };
+        const runtimeCfg = developmentComposeConfig({
+          user: '10001:10001',
+          environment: { NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: notesHost, target: '/data/notes' },
+            { type: 'bind', source: schedHost, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        });
+        const eaccesReaddir = () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); };
+        const fakeLstat = p => {
+          if (p === schedHost) return fakeRuntimeStat;
+          if (p.startsWith(`${schedHost}${path.sep}`)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+          return fs.lstatSync(p);
+        };
+        // 1. With BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1, succeeds WITHOUT reading 10001-owned dir!
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\nBACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {}
+        })).toBe(true);
+
+        // 2. Without acknowledgment, constrained runtime-identity helper validates root-bound journal bytes!
+        const { validateState, JOURNAL_VERSION } = require('../lib/backup-schedule-journal-schema');
+        const validJournalBytes = Buffer.from(`${JSON.stringify(validateState({
+          version: JOURNAL_VERSION,
+          rootIdentity: { dev: realSchedSt.dev, ino: realSchedSt.ino, uid: 10001, mode: 0o700 },
+          latestVerifiedCycle: null, activeCycle: null, retryState: null,
+          reconciliationLatched: null, restoreFenced: false, runs: []
+        }, 10001))}\n`, 'utf8');
+        let helperCalled = 0;
+        expect(validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {},
+          inspectRuntimeLineage: () => { helperCalled++; return validJournalBytes; }
+        })).toBe(true);
+        expect(helperCalled).toBe(1);
+
+        // 3. When runtime-identity helper returns null or invalid bytes, fails closed requiring acknowledgment!
+        expect(() => validateScheduleStateMount({
+          cwd: scratch,
+          envContent: `NOTES_HOST_DIR=${notesHost}\nBACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: runtimeCfg,
+          lstatSync: fakeLstat,
+          readdirSync: eaccesReaddir,
+          checkPosixAcls: () => {},
+          inspectRuntimeLineage: () => null
+        })).toThrow(/BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1/);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+
+    test('rejects 0700 audit and scheduler host directories with POSIX access or default ACLs or inspection errors', () => {
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-acl-check-'));
+      try {
+        const auditHost = path.join(scratch, 'audit');
+        const schedHost = path.join(scratch, 'sched');
+        fs.mkdirSync(auditHost, { mode: 0o700 });
+        fs.chmodSync(auditHost, 0o700);
+        fs.mkdirSync(schedHost, { mode: 0o700 });
+        fs.chmodSync(schedHost, 0o700);
+        const mkCfg = (dirKey, target, src) => developmentComposeConfig({
+          user: `${process.getuid()}:${process.getgid()}`,
+          environment: { [dirKey]: target },
+          volumes: [{ type: 'bind', source: src, target, bind: { create_host_path: false } }]
+        });
+        expect(validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${auditHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', auditHost)
+        })).toBe(true);
+        expect(validateScheduleStateMount({
+          cwd: scratch, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: mkCfg('BACKUP_SCHEDULE_STATE_DIR', '/data/backup-scheduler-state', schedHost)
+        })).toBe(true);
+
+        // Set a real POSIX default ACL on 0700 auditHost and a masked extended access ACL on 0700 schedHost
+        const aclScript = [
+          'import os, struct, sys',
+          'def acl(entries):',
+          '    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", t, p, i) for t, p, i in entries)',
+          'u = os.getuid()',
+          'os.setxattr(sys.argv[1], "system.posix_acl_default", acl([(1,7,0xffffffff),(4,0,0xffffffff),(32,0,0xffffffff)]), follow_symlinks=False)',
+          'os.setxattr(sys.argv[2], "system.posix_acl_access", acl([(1,7,0xffffffff),(2,7,u),(4,0,0xffffffff),(16,0,0xffffffff),(32,0,0xffffffff)]), follow_symlinks=False)'
+        ].join('\n');
+        const setRes = spawnSync('/usr/bin/python3', ['-I', '-S', '-B', '-c', aclScript, auditHost, schedHost], {
+          encoding: 'utf8', env: { LC_ALL: 'C' }
+        });
+        expect(setRes.status).toBe(0);
+        // Both dirs remain mode 0700, yet ACL inspection fails closed!
+        expect(fs.lstatSync(auditHost).mode & 0o7777).toBe(0o700);
+        expect(fs.lstatSync(schedHost).mode & 0o7777).toBe(0o700);
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${auditHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', auditHost)
+        })).toThrow(/POSIX access or default ACLs/);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch, envContent: `BACKUP_SCHEDULE_STATE_HOST_DIR=${schedHost}\n`,
+          composeConfig: mkCfg('BACKUP_SCHEDULE_STATE_DIR', '/data/backup-scheduler-state', schedHost)
+        })).toThrow(/POSIX access or default ACLs/);
+
+        // Inspection failure (non-ENODATA / error) also fails closed!
+        const cleanHost = path.join(scratch, 'clean');
+        fs.mkdirSync(cleanHost, { mode: 0o700 });
+        fs.chmodSync(cleanHost, 0o700);
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${cleanHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
+          checkPosixAcls: () => { throw new Error('EOPNOTSUPP'); }
+        })).toThrow(/POSIX access or default ACLs/);
+
+        // Missing host /usr/bin/python3 reports a distinct actionable error!
+        const { assertNoPosixAcls, inspectRuntimeScheduleLineage } = require('../scripts/check-compose-env');
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${cleanHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', cleanHost),
+          checkPosixAcls: args => assertNoPosixAcls({
+            ...args,
+            execFile: () => { throw Object.assign(new Error('spawn /usr/bin/python3 ENOENT'), { code: 'ENOENT' }); }
+          })
+        })).toThrow(/\/usr\/bin\/python3 is missing on the host/);
+
+        // Rejects comma/newline characters in bind mount host paths and explicit runtime inspector!
+        const commaHost = path.join(scratch, 'audit,injected');
+        fs.mkdirSync(commaHost, { mode: 0o700 });
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: `BACKUP_RETENTION_AUDIT_HOST_DIR=${commaHost}\n`,
+          composeConfig: mkCfg('BACKUP_RETENTION_AUDIT_DIR', '/data/backup-retention-audit', commaHost)
+        })).toThrow(/characters disallowed in Docker bind mount specifications/);
+        let dockerCalled = 0;
+        expect(inspectRuntimeScheduleLineage({
+          source: commaHost, uid: 10001, gid: 10001, image: 'img:1',
+          execFile: () => { dockerCalled++; return Buffer.from('{}'); }
+        })).toBeNull();
+        expect(dockerCalled).toBe(0);
+
+        // Backup-enabled profiles reject legacy omission of retention audit and schedule state mounts!
+        expect(() => validateRetentionAuditMount({
+          cwd: scratch, envContent: 'BACKUP_DESTINATIONS_ENABLED=1\n',
+          composeConfig: developmentComposeConfig({ user: `${process.getuid()}:${process.getgid()}`, environment: {}, volumes: [] })
+        })).toThrow(/mount is required for this backup-enabled configuration/);
+        expect(() => validateScheduleStateMount({
+          cwd: scratch, envContent: 'BACKUP_SCHEDULE_ENABLED=1\n',
+          composeConfig: developmentComposeConfig({ user: `${process.getuid()}:${process.getgid()}`, environment: {}, volumes: [] })
+        })).toThrow(/mount is required for this backup-enabled configuration/);
+
+        // Default run() path automatically wires inspectRuntimeScheduleLineage via execFile on EACCES!
+        const defRoot = path.join(scratch, 'def-run');
+        const defNotes = path.join(defRoot, 'notes');
+        const defSched = path.join(defRoot, 'sched');
+        fs.mkdirSync(defNotes, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(defSched, { mode: 0o700 });
+        fs.writeFileSync(path.join(defNotes, 'existing.txt'), 'data', { mode: 0o600 });
+        const realDefSchedSt = fs.lstatSync(defSched);
+        const { validateState: valSchedState, JOURNAL_VERSION: schedJVer } = require('../lib/backup-schedule-journal-schema');
+        const validDefBytes = Buffer.from(`${JSON.stringify(valSchedState({
+          version: schedJVer,
+          rootIdentity: { dev: realDefSchedSt.dev, ino: realDefSchedSt.ino, uid: 10001, mode: 0o700 },
+          latestVerifiedCycle: null, activeCycle: null, retryState: null,
+          reconciliationLatched: null, restoreFenced: false, runs: []
+        }, 10001))}\n`, 'utf8');
+        const defEnv = [
+          'TERRARIUM_IMAGE_MODE=development',
+          `TERRARIUM_IMAGE_REF=${DEFAULT_DEVELOPMENT_IMAGE}`,
+          'TERRARIUM_PULL_POLICY=build',
+          'TERRARIUM_BUILD_TARGET=development',
+          'TERRARIUM_UID=10001',
+          'TERRARIUM_GID=10001',
+          'NOTES_HOST_DIR=./notes',
+          'BACKUP_SCHEDULE_STATE_HOST_DIR=./sched'
+        ].join('\n');
+        fs.writeFileSync(path.join(defRoot, '.env'), `${defEnv}\n`, { mode: 0o600 });
+        const defRendered = JSON.stringify(developmentComposeConfig({
+          user: '10001:10001',
+          environment: { PORT: '3003', NOTES_DIR: '/data/notes', BACKUP_SCHEDULE_STATE_DIR: '/data/backup-scheduler-state' },
+          volumes: [
+            { type: 'bind', source: defNotes, target: '/data/notes', bind: { create_host_path: false } },
+            { type: 'bind', source: defSched, target: '/data/backup-scheduler-state', bind: { create_host_path: false } }
+          ]
+        }));
+        const dockerCalls = [];
+        const defResult = run({
+          cwd: defRoot,
+          dockerContext: 'prod-ctx',
+          lstatSync: p => {
+            if (p.startsWith(`${defSched}${path.sep}`)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+            const st = fs.lstatSync(p);
+            if (p === defSched) return Object.assign(Object.create(st), { uid: 10001, gid: 10001 });
+            return st;
+          },
+          checkPosixAcls: () => {},
+          execFile: (cmd, args) => {
+            dockerCalls.push({ cmd, args });
+            if (args.includes('config')) return defRendered;
+            if (args.includes('run')) return validDefBytes;
+            throw new Error(`unexpected ${args.join(' ')}`);
+          },
+          logger: { log() {} }
+        });
+        expect(defResult.imageMode).toBe('development');
+        const lineageCall = dockerCalls.find(c => c.args.includes('run'));
+        expect(lineageCall).toBeDefined();
+        expect(lineageCall.args.slice(0, 3)).toEqual(['--context', 'prod-ctx', 'run']);
+        expect(lineageCall.args).toContain(`type=bind,src=${defSched},dst=/state,readonly`);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
+    });
+  });
 });

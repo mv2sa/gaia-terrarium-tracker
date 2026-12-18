@@ -14,6 +14,14 @@ const {
   SENSOR_HISTORY_PROFILES,
   validateSensorRecoveryProfile
 } = require('./compose-sensor-recovery-profile');
+const {
+  JOURNAL_FILE: SCHEDULE_JOURNAL_FILE,
+  JOURNAL_TEMP: SCHEDULE_JOURNAL_TEMP,
+  MAX_JOURNAL_BYTES: SCHEDULE_MAX_JOURNAL_BYTES,
+  validateState: validateScheduleJournalState,
+  readExactPrivateFile: readExactPrivateScheduleFile,
+  sameRootIdentity: sameScheduleRootIdentity
+} = require('../lib/backup-schedule-journal-schema');
 
 const DEFAULT_DEVELOPMENT_IMAGE = 'terrarium-tracker-dev:local';
 const INTERNAL_IMAGE_RE = /^ghcr\.io\/mv2sa\/(?:terrarium-tracker|gaia-terrarium-tracker)@sha256:[a-f0-9]{64}$/;
@@ -33,8 +41,8 @@ const INTERNAL_REQUIRED_MOUNTS = Object.freeze([
   '/app/public/timelapse',
   '/data/sensor-authority',
   '/data/backup-export-staging',
-  '/data/backup-restore-staging'
-  ,'/data/evergreen-installation-state'
+  '/data/backup-restore-staging',
+  '/data/evergreen-installation-state'
 ]);
 
 function isQuarantinedInternalImage(image) {
@@ -293,7 +301,9 @@ function volumeTargets(app = {}) {
   ).filter(Boolean));
 }
 
-function validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile = false, mediaCache = false } = {}) {
+function validateInternalRuntimePolicy(composeConfig, {
+  sensorRecoveryProfile = false, mediaCache = false, retentionAudit = false, scheduleState = false
+} = {}) {
   const app = composeConfig?.services?.app || {};
   const environment = app.environment || {};
   if (environment.AGY_CLI_PATH !== '' || environment.COPILOT_CLI_PATH !== '') {
@@ -308,11 +318,13 @@ function validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile = 
     `${environment.PUBLIC_DIR || '/app/public'}/timelapse`,
     environment.SENSOR_AUTHORITY_DIR || INTERNAL_REQUIRED_MOUNTS[5],
     environment.BACKUP_EXPORT_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[6],
-    environment.BACKUP_RESTORE_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[7]
-    ,environment.EVERGREEN_INSTALLATION_STATE_DIR || INTERNAL_REQUIRED_MOUNTS[8]
+    environment.BACKUP_RESTORE_STAGING_DIR || INTERNAL_REQUIRED_MOUNTS[7],
+    environment.EVERGREEN_INSTALLATION_STATE_DIR || INTERNAL_REQUIRED_MOUNTS[8]
   ];
   if (sensorRecoveryProfile) expectedTargets.push('/data/sensor-recovery');
   if (mediaCache) expectedTargets.push('/data/media-quality-cache');
+  if (retentionAudit) expectedTargets.push('/data/backup-retention-audit');
+  if (scheduleState) expectedTargets.push('/data/backup-scheduler-state');
   const renderedVolumes = Array.isArray(app.volumes) ? app.volumes : [];
   const missing = expectedTargets.filter(target => !targets.has(target));
   if (missing.length) throw new Error('Compose preflight failed: internal runtime is missing required persistent mounts.');
@@ -343,44 +355,378 @@ function pathsOverlap(a, b) {
   return inside(a, b) || inside(b, a);
 }
 
-function validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync = fs.lstatSync, realpathSync = fs.realpathSync }) {
+const POSIX_ACL_CHECK_SCRIPT = [
+  'import errno, os, stat, sys',
+  'p = sys.argv[1]',
+  'fd = os.open(p, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)',
+  'try:',
+  '    st1 = os.fstat(fd)',
+  '    if (not stat.S_ISDIR(st1.st_mode) or (st1.st_mode & 0o7777) != 0o700 or',
+  '        str(st1.st_dev) != sys.argv[2] or str(st1.st_ino) != sys.argv[3] or',
+  '        str(st1.st_uid) != sys.argv[4] or str(st1.st_gid) != sys.argv[5]):',
+  '        sys.exit(2)',
+  '    proc_path = f"/proc/self/fd/{fd}"',
+  '    pst1 = os.stat(proc_path)',
+  '    if (pst1.st_dev, pst1.st_ino) != (st1.st_dev, st1.st_ino):',
+  '        sys.exit(2)',
+  '    for attr in ("system.posix_acl_access", "system.posix_acl_default"):',
+  '        try:',
+  '            os.getxattr(proc_path, attr)',
+  '            sys.exit(3)',
+  '        except OSError as e:',
+  '            if e.errno != errno.ENODATA:',
+  '                sys.exit(2)',
+  '    st2 = os.fstat(fd)',
+  '    if (st1.st_dev, st1.st_ino, st1.st_uid, st1.st_gid, st1.st_mode) != (',
+  '        st2.st_dev, st2.st_ino, st2.st_uid, st2.st_gid, st2.st_mode):',
+  '        sys.exit(2)',
+  'finally:',
+  '    os.close(fd)'
+].join('\n');
+
+function assertNoPosixAcls({ source, stat, uid, gid, execFile = execFileSync }) {
+  try {
+    execFile('/usr/bin/python3', [
+      '-I', '-S', '-B', '-c', POSIX_ACL_CHECK_SCRIPT,
+      source, String(stat.dev), String(stat.ino), String(uid), String(gid)
+    ], { env: { LC_ALL: 'C' }, stdio: 'ignore', timeout: 5000 });
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw Object.assign(new Error('MISSING_ACL_INSPECTOR'), { code: 'MISSING_ACL_INSPECTOR' });
+    }
+    throw error;
+  }
+}
+
+function hasUnsafeMountSourceChars(value) {
+  return typeof value !== 'string' || !value || /[,\r\n\0]/.test(value);
+}
+
+function validateStrictPrivateBindMount({
+  cwd, envContent, composeConfig, hostEnvKey, dirEnvKey, target, defaultHostRel, label,
+  legacyDirValues = [undefined], requireConfigured = false,
+  lstatSync = fs.lstatSync, realpathSync = fs.realpathSync,
+  checkPosixAcls = assertNoPosixAcls
+}) {
   const app = composeConfig?.services?.app || {};
   const env = app.environment || {};
-  const host = parseEnvValue(envContent, 'MEDIA_QUALITY_CACHE_HOST_DIR');
-  const target = '/data/media-quality-cache';
+  const host = parseEnvValue(envContent, hostEnvKey);
+  const configuredDir = parseEnvValue(envContent, dirEnvKey);
   const volumes = app.volumes || [];
   const matches = volumes.filter(v => v?.target === target);
-  if (!host && !matches.length && [undefined, '/tmp/gaia-media-quality-cache'].includes(env.MEDIA_QUALITY_CACHE_DIR)) return false;
-  const source = path.resolve(cwd, host || './data/media-quality-cache');
+  if (!host && !configuredDir && !matches.length && legacyDirValues.includes(env[dirEnvKey])) {
+    if (requireConfigured) {
+      throw new Error(`Compose preflight failed: ${label} mount is required for this backup-enabled configuration.`);
+    }
+    return false;
+  }
+  if (configuredDir && configuredDir !== target) {
+    throw new Error(`Compose preflight failed: ${label} ${dirEnvKey} differs from ${target}; migrate or explicitly reconcile existing state before switching to the reviewed bind.`);
+  }
+  const source = path.resolve(cwd, host || defaultHostRel);
+  if (hasUnsafeMountSourceChars(source)) {
+    throw new Error(`Compose preflight failed: ${label} host path contains characters disallowed in Docker bind mount specifications.`);
+  }
   const volume = matches[0];
-  if (!volume || matches.length !== 1 || env.MEDIA_QUALITY_CACHE_DIR !== target ||
+  if (!volume || matches.length !== 1 || env[dirEnvKey] !== target ||
       volume.type !== 'bind' || volume.source !== source ||
       volume.read_only === true || volume.bind?.create_host_path === true) {
-    throw new Error('Compose preflight failed: media-quality cache mount differs from the reviewed writable bind configuration.');
+    throw new Error(`Compose preflight failed: ${label} mount differs from the reviewed writable bind configuration.`);
   }
   let stat;
   const [uid, gid] = String(app.user).split(':').map(Number);
   try {
-    stat = lstatSync(source);
+    stat = lstatSync === fs.lstatSync ? fs.lstatSync(source, { bigint: true }) : lstatSync(source);
     if (!stat.isDirectory() || realpathSync(source) !== source ||
-        (stat.mode & 0o7777) !== 0o700 || stat.uid !== uid || stat.gid !== gid) throw new Error('invalid');
-  } catch (_) {
-    throw new Error('Compose preflight failed: media-quality cache host directory must exist, be canonical, non-symlink, 0700, and owned by rendered app uid:gid; preflight never provisions it.');
+        (Number(stat.mode) & 0o7777) !== 0o700 || Number(stat.uid) !== uid || Number(stat.gid) !== gid) {
+      throw new Error('invalid');
+    }
+    checkPosixAcls({ source, stat, uid, gid });
+  } catch (error) {
+    if (error?.code === 'MISSING_ACL_INSPECTOR') {
+      throw new Error(`Compose preflight failed: cannot verify POSIX ACLs on ${label} host directory because /usr/bin/python3 is missing on the host; install Python 3 on the host and re-run preflight.`);
+    }
+    throw new Error(`Compose preflight failed: ${label} host directory must exist, be canonical, non-symlink, 0700, owned by rendered app uid:gid, and have no POSIX access or default ACLs; preflight never provisions it.`);
   }
   for (const other of volumes) {
     if (other === volume) continue;
     if (pathsOverlap(target, other.target) || (other.type === 'bind' && pathsOverlap(source, other.source))) {
-      throw new Error('Compose preflight failed: media-quality cache overlaps another data mount.');
+      throw new Error(`Compose preflight failed: ${label} overlaps another data mount.`);
     }
     if (other.type !== 'bind') continue;
     let otherReal, otherStat;
-    try { otherReal = realpathSync(other.source); otherStat = lstatSync(otherReal); }
-    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    if (pathsOverlap(source, otherReal) || (stat.dev === otherStat.dev && stat.ino === otherStat.ino)) {
-      throw new Error('Compose preflight failed: media-quality cache aliases another data mount.');
+    try {
+      otherReal = realpathSync(other.source);
+      otherStat = lstatSync === fs.lstatSync ? fs.lstatSync(otherReal, { bigint: true }) : lstatSync(otherReal);
+    } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    if (pathsOverlap(source, otherReal) ||
+        (String(stat.dev) === String(otherStat.dev) && String(stat.ino) === String(otherStat.ino))) {
+      throw new Error(`Compose preflight failed: ${label} aliases another data mount.`);
     }
   }
   return true;
+}
+
+function validateMediaQualityCache(opts) {
+  return validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'MEDIA_QUALITY_CACHE_HOST_DIR',
+    dirEnvKey: 'MEDIA_QUALITY_CACHE_DIR',
+    target: '/data/media-quality-cache',
+    defaultHostRel: './data/media-quality-cache',
+    label: 'media-quality cache',
+    legacyDirValues: [undefined, '/tmp/gaia-media-quality-cache']
+  });
+}
+
+function validateRetentionAuditMount(opts) {
+  const appEnv = opts.composeConfig?.services?.app?.environment || {};
+  const requireConfigured = parseEnvValue(opts.envContent, 'BACKUP_DESTINATIONS_ENABLED') === '1' ||
+    parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
+    String(appEnv.BACKUP_DESTINATIONS_ENABLED || '') === '1' ||
+    String(appEnv.BACKUP_SCHEDULE_ENABLED || '') === '1';
+  return validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'BACKUP_RETENTION_AUDIT_HOST_DIR',
+    dirEnvKey: 'BACKUP_RETENTION_AUDIT_DIR',
+    target: '/data/backup-retention-audit',
+    defaultHostRel: './data/backup-retention-audit',
+    label: 'backup retention audit',
+    legacyDirValues: [undefined],
+    requireConfigured
+  });
+}
+
+function hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSync = fs.readdirSync }) {
+  const app = composeConfig?.services?.app || {};
+  const env = app.environment || {};
+  const volumes = Array.isArray(app.volumes) ? app.volumes : [];
+  const existingTargets = new Set([
+    env.NOTES_DIR || '/data/notes',
+    env.EVERGREEN_INSTALLATION_STATE_DIR || '/data/evergreen-installation-state',
+    env.SENSOR_AUTHORITY_DIR || '/data/sensor-authority',
+    env.BACKUP_EXPORT_STAGING_DIR || '/data/backup-export-staging'
+  ]);
+  const candidateSources = new Set();
+  for (const vol of volumes) {
+    if (vol?.type === 'bind' && typeof vol.source === 'string' && existingTargets.has(vol.target)) {
+      candidateSources.add(path.resolve(cwd, vol.source));
+    }
+  }
+  for (const [hostKey, fallback] of [
+    ['NOTES_HOST_DIR', './data/notes'],
+    ['EVERGREEN_INSTALLATION_STATE_HOST_DIR', './data/evergreen-installation-state'],
+    ['SENSOR_AUTHORITY_HOST_DIR', './data/sensor-authority'],
+    ['BACKUP_EXPORT_STAGING_HOST_DIR', './data/backup-export-staging']
+  ]) {
+    const val = parseEnvValue(envContent, hostKey);
+    if (val) candidateSources.add(path.resolve(cwd, val));
+    else {
+      const defPath = path.resolve(cwd, fallback);
+      if (fs.existsSync(defPath)) candidateSources.add(defPath);
+    }
+  }
+  for (const dir of candidateSources) {
+    try {
+      if (readdirSync(dir).length > 0) return true;
+    } catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+const RUNTIME_SCHEDULE_READ_SCRIPT = [
+  'const fs = require("node:fs"), path = require("node:path");',
+  'const dir = process.argv[1], maxBytes = Number(process.argv[2]), expectedUid = Number(process.argv[3]);',
+  'const tmpPath = path.join(dir, ".backup-schedule-journal.json.tmp");',
+  'try { fs.lstatSync(tmpPath); process.exit(2); } catch (e) { if (e.code !== "ENOENT") process.exit(2); }',
+  'const p = path.join(dir, ".backup-schedule-journal.json");',
+  'const lst = fs.lstatSync(p);',
+  'if (!lst.isFile() || lst.uid !== expectedUid || (lst.mode & 0o7777) !== 0o600 || lst.nlink !== 1 || lst.size <= 0 || lst.size > maxBytes) process.exit(2);',
+  'const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_CLOEXEC | (fs.constants.O_NONBLOCK || 0));',
+  'try {',
+  '  const fst = fs.fstatSync(fd);',
+  '  if (!fst.isFile() || fst.dev !== lst.dev || fst.ino !== lst.ino || fst.size !== lst.size || fst.uid !== lst.uid || fst.mode !== lst.mode) process.exit(2);',
+  '  const buf = fs.readFileSync(fd);',
+  '  if (buf.length !== fst.size) process.exit(2);',
+  '  process.stdout.write(buf);',
+  '} finally { fs.closeSync(fd); }'
+].join('\n');
+
+function validateScheduleJournalBytes(bytes, uid, dirIdentity) {
+  const parsed = JSON.parse(bytes.toString('utf8'));
+  const validated = validateScheduleJournalState(parsed, uid);
+  return Boolean(
+    validated &&
+    sameScheduleRootIdentity(validated.rootIdentity, dirIdentity) &&
+    Buffer.from(`${JSON.stringify(validated)}\n`, 'utf8').equals(bytes)
+  );
+}
+
+function buildRuntimeScheduleLineageArgs({ source, uid, gid, image, context = null }) {
+  if (typeof image !== 'string' || !image || !Number.isInteger(uid) || !Number.isInteger(gid) ||
+      hasUnsafeMountSourceChars(source)) return null;
+  const prefix = typeof context === 'string' && context ? ['--context', context] : [];
+  return [
+    ...prefix,
+    'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
+    '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+    '--user', `${uid}:${gid}`,
+    '--mount', `type=bind,src=${source},dst=/state,readonly`,
+    '--entrypoint', 'node', image,
+    '-e', RUNTIME_SCHEDULE_READ_SCRIPT, '/state', String(SCHEDULE_MAX_JOURNAL_BYTES), String(uid)
+  ];
+}
+
+function inspectRuntimeScheduleLineage({ source, uid, gid, image, context = null, execFile = execFileSync }) {
+  const args = buildRuntimeScheduleLineageArgs({ source, uid, gid, image, context });
+  if (!args) return null;
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    LC_ALL: 'C',
+    ...(process.env.DOCKER_CONFIG ? { DOCKER_CONFIG: process.env.DOCKER_CONFIG } : {}),
+    ...(!context && process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {})
+  };
+  try {
+    return execFile('docker', args, {
+      env,
+      maxBuffer: SCHEDULE_MAX_JOURNAL_BYTES + 4096,
+      timeout: 15000
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+function needsRuntimeScheduleLineageProbe({
+  cwd, envContent, composeConfig, lstatSync = fs.lstatSync, readdirSync = fs.readdirSync
+}) {
+  const app = composeConfig?.services?.app || {};
+  const env = app.environment || {};
+  if (env.BACKUP_SCHEDULE_STATE_DIR !== '/data/backup-scheduler-state') return null;
+  if (parseEnvValue(envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1') return null;
+  const notesDir = env.NOTES_DIR || parseEnvValue(envContent, 'NOTES_DIR') || '/data/notes';
+  if (path.dirname(path.resolve(notesDir)) !== '/data') return null;
+  if (!hasExistingInstallationData({ cwd, envContent, composeConfig, readdirSync })) return null;
+  const [uid, gid] = String(app.user || '').split(':').map(Number);
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || typeof app.image !== 'string' || !app.image) return null;
+  const host = parseEnvValue(envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
+  const source = path.resolve(cwd, host || './data/backup-scheduler-state');
+  if (hasUnsafeMountSourceChars(source)) return null;
+  try {
+    lstatSync(path.join(source, SCHEDULE_JOURNAL_TEMP));
+    return null;
+  } catch (tmpErr) {
+    if (tmpErr?.code === 'EACCES' || tmpErr?.code === 'EPERM') {
+      return { source, uid, gid, image: app.image };
+    }
+    if (tmpErr?.code !== 'ENOENT') return null;
+  }
+  const journalPath = path.join(source, SCHEDULE_JOURNAL_FILE);
+  try {
+    const jst = lstatSync(journalPath);
+    if (jst.isFile()) {
+      const fd = fs.openSync(journalPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW |
+        fs.constants.O_CLOEXEC | (fs.constants.O_NONBLOCK || 0));
+      try { /* readable on host */ } finally { fs.closeSync(fd); }
+    }
+    return null;
+  } catch (err) {
+    if (err?.code === 'EACCES' || err?.code === 'EPERM') {
+      return { source, uid, gid, image: app.image };
+    }
+    return null;
+  }
+}
+
+function hasValidatedScheduleStateLineage({
+  source, uid, gid, image, lstatSync = fs.lstatSync,
+  inspectRuntimeLineage = null
+}) {
+  let dirIdentity;
+  try {
+    const dirStat = lstatSync(source);
+    dirIdentity = {
+      dev: Number(dirStat.dev), ino: Number(dirStat.ino),
+      uid: Number(dirStat.uid), mode: Number(dirStat.mode) & 0o7777
+    };
+  } catch (_) {
+    return false;
+  }
+  try {
+    try {
+      lstatSync(path.join(source, SCHEDULE_JOURNAL_TEMP));
+      return false;
+    } catch (tmpErr) {
+      if (tmpErr?.code === 'EACCES' || tmpErr?.code === 'EPERM') throw tmpErr;
+      if (tmpErr?.code !== 'ENOENT') return false;
+    }
+    const journalPath = path.join(source, SCHEDULE_JOURNAL_FILE);
+    const { bytes } = readExactPrivateScheduleFile(
+      fs, journalPath, uid, SCHEDULE_MAX_JOURNAL_BYTES, 'BACKUP_SCHEDULE_JOURNAL_UNAVAILABLE'
+    );
+    return validateScheduleJournalBytes(bytes, uid, dirIdentity);
+  } catch (error) {
+    if ((error?.code === 'EACCES' || error?.code === 'EPERM') && typeof inspectRuntimeLineage === 'function') {
+      try {
+        const raw = inspectRuntimeLineage({ source, uid, gid, image, dirIdentity });
+        if (!raw) return false;
+        const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8');
+        if (bytes.length === 0 || bytes.length > SCHEDULE_MAX_JOURNAL_BYTES) return false;
+        return validateScheduleJournalBytes(bytes, uid, dirIdentity);
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
+function validateScheduleStateMount(opts) {
+  const appEnv = opts.composeConfig?.services?.app?.environment || {};
+  const requireConfigured = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_ENABLED') === '1' ||
+    String(appEnv.BACKUP_SCHEDULE_ENABLED || '') === '1';
+  const active = validateStrictPrivateBindMount({
+    ...opts,
+    hostEnvKey: 'BACKUP_SCHEDULE_STATE_HOST_DIR',
+    dirEnvKey: 'BACKUP_SCHEDULE_STATE_DIR',
+    target: '/data/backup-scheduler-state',
+    defaultHostRel: './data/backup-scheduler-state',
+    label: 'backup scheduler state',
+    legacyDirValues: [undefined],
+    requireConfigured
+  });
+  if (active) {
+    const acknowledged = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED') === '1';
+    if (acknowledged) return true;
+    const readdirSync = opts.readdirSync || fs.readdirSync;
+    const lstatSync = opts.lstatSync || fs.lstatSync;
+    const app = opts.composeConfig?.services?.app || {};
+    const env = app.environment || {};
+    const [uid, gid] = String(app.user).split(':').map(Number);
+    const host = parseEnvValue(opts.envContent, 'BACKUP_SCHEDULE_STATE_HOST_DIR');
+    const source = path.resolve(opts.cwd, host || './data/backup-scheduler-state');
+    const notesDir = env.NOTES_DIR || parseEnvValue(opts.envContent, 'NOTES_DIR') || '/data/notes';
+    if (path.dirname(path.resolve(notesDir)) !== '/data') {
+      throw new Error('Compose preflight failed: backup scheduler state switches away from the NOTES_DIR sibling state path; migrate or explicitly reconcile existing schedule state and set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env.');
+    }
+    if (!hasExistingInstallationData({
+      cwd: opts.cwd, envContent: opts.envContent, composeConfig: opts.composeConfig, readdirSync
+    })) {
+      return true;
+    }
+    const hasValidatedLineage = hasValidatedScheduleStateLineage({
+      source, uid, gid, image: app.image, lstatSync,
+      ...(typeof opts.inspectRuntimeLineage === 'function' ? { inspectRuntimeLineage: opts.inspectRuntimeLineage } : {})
+    });
+    if (!hasValidatedLineage) {
+      throw new Error('Compose preflight failed: existing installation lacks validated backup scheduler state lineage; migrate or explicitly reconcile any prior BW-C10 scheduler state (even if scheduling is currently disabled) into BACKUP_SCHEDULE_STATE_HOST_DIR or set BACKUP_SCHEDULE_STATE_MIGRATION_ACKNOWLEDGED=1 in .env before switching.');
+    }
+  }
+  return active;
 }
 
 function validateReleaseMetadataOverrides(envContent) {
@@ -399,11 +745,15 @@ function expectedVolumeSources({ cwd, envContent, composeConfig }) {
     [`${environment.PUBLIC_DIR||'/app/public'}/timelapse`,resolve(value('PUBLIC_TIMELAPSE_HOST_DIR','./data/generated-timelapse'))],
     [environment.SENSOR_AUTHORITY_DIR||'/data/sensor-authority',resolve(value('SENSOR_AUTHORITY_HOST_DIR','./data/sensor-authority'))],
     [environment.BACKUP_EXPORT_STAGING_DIR||'/data/backup-export-staging',resolve(value('BACKUP_EXPORT_STAGING_HOST_DIR','./data/backup-export-staging'))],
-    [environment.BACKUP_RESTORE_STAGING_DIR||'/data/backup-restore-staging',resolve(value('BACKUP_RESTORE_STAGING_HOST_DIR','./data/backup-restore-staging'))]
-    ,[environment.EVERGREEN_INSTALLATION_STATE_DIR||'/data/evergreen-installation-state',resolve(value('EVERGREEN_INSTALLATION_STATE_HOST_DIR','./data/evergreen-installation-state'))]
+    [environment.BACKUP_RESTORE_STAGING_DIR||'/data/backup-restore-staging',resolve(value('BACKUP_RESTORE_STAGING_HOST_DIR','./data/backup-restore-staging'))],
+    [environment.EVERGREEN_INSTALLATION_STATE_DIR||'/data/evergreen-installation-state',resolve(value('EVERGREEN_INSTALLATION_STATE_HOST_DIR','./data/evergreen-installation-state'))]
   ]);
   if (environment.MEDIA_QUALITY_CACHE_DIR === '/data/media-quality-cache') expected.set(environment.MEDIA_QUALITY_CACHE_DIR,
     resolve(value('MEDIA_QUALITY_CACHE_HOST_DIR', './data/media-quality-cache')));
+  if (environment.BACKUP_RETENTION_AUDIT_DIR === '/data/backup-retention-audit') expected.set(environment.BACKUP_RETENTION_AUDIT_DIR,
+    resolve(value('BACKUP_RETENTION_AUDIT_HOST_DIR', './data/backup-retention-audit')));
+  if (environment.BACKUP_SCHEDULE_STATE_DIR === '/data/backup-scheduler-state') expected.set(environment.BACKUP_SCHEDULE_STATE_DIR,
+    resolve(value('BACKUP_SCHEDULE_STATE_HOST_DIR', './data/backup-scheduler-state')));
   return expected;
 }
 
@@ -429,6 +779,8 @@ function validateResidentProfileHostBase({
     'SENSOR_AUTHORITY_HOST_DIR',
     'BACKUP_EXPORT_STAGING_HOST_DIR',
     'BACKUP_RESTORE_STAGING_HOST_DIR',
+    'BACKUP_RETENTION_AUDIT_HOST_DIR',
+    'BACKUP_SCHEDULE_STATE_HOST_DIR',
     'EVERGREEN_INSTALLATION_STATE_HOST_DIR'
   ];
   const defaultValues = {
@@ -440,6 +792,8 @@ function validateResidentProfileHostBase({
     SENSOR_AUTHORITY_HOST_DIR: './data/sensor-authority',
     BACKUP_EXPORT_STAGING_HOST_DIR: './data/backup-export-staging',
     BACKUP_RESTORE_STAGING_HOST_DIR: './data/backup-restore-staging',
+    BACKUP_RETENTION_AUDIT_HOST_DIR: './data/backup-retention-audit',
+    BACKUP_SCHEDULE_STATE_HOST_DIR: './data/backup-scheduler-state',
     EVERGREEN_INSTALLATION_STATE_HOST_DIR: './data/evergreen-installation-state'
   };
   const configuredPaths = hostDirKeys.map(key => parseEnvValue(envContent, key) || defaultValues[key]);
@@ -492,6 +846,10 @@ function run({
   existsSync = fs.existsSync,
   lstatSync = fs.lstatSync,
   realpathSync = fs.realpathSync,
+  readdirSync = fs.readdirSync,
+  checkPosixAcls = assertNoPosixAcls,
+  dockerContext = null,
+  inspectRuntimeLineage = undefined,
   execFile = execFileSync,
   logger = console
 } = {}) {
@@ -533,9 +891,17 @@ function run({
     throw new Error('Compose preflight failed: non-internal runtime must not publish multiple app ports.');
   }
   validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
-  const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync });
+  const mediaCache = validateMediaQualityCache({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const retentionAudit = validateRetentionAuditMount({ cwd, envContent, composeConfig, lstatSync, realpathSync, checkPosixAcls });
+  const runtimeLineageInspector = inspectRuntimeLineage === undefined
+    ? (params => inspectRuntimeScheduleLineage({ ...params, context: dockerContext, execFile }))
+    : inspectRuntimeLineage;
+  const scheduleState = validateScheduleStateMount({
+    cwd, envContent, composeConfig, lstatSync, realpathSync, readdirSync, checkPosixAcls,
+    ...(typeof runtimeLineageInspector === 'function' ? { inspectRuntimeLineage: runtimeLineageInspector } : {})
+  });
   if (imageMode === 'internal') {
-    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache });
+    validateInternalRuntimePolicy(composeConfig, { sensorRecoveryProfile, mediaCache, retentionAudit, scheduleState });
     validateInternalSources({ cwd, envContent, composeConfig, sensorRecoveryProfile });
     if (sensorRecoveryProfile) {
       validateSensorRecoveryProfile({
@@ -614,4 +980,10 @@ module.exports = {
   ,validateResidentProfileHostBase
   ,runCli
   ,validateMediaQualityCache
+  ,validateRetentionAuditMount
+  ,validateScheduleStateMount
+  ,assertNoPosixAcls
+  ,buildRuntimeScheduleLineageArgs
+  ,inspectRuntimeScheduleLineage
+  ,needsRuntimeScheduleLineageProbe
 };
