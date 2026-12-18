@@ -49,7 +49,18 @@ test('projects interleaved histories in ledger order and renders newest dates fi
   expect(records[0]).not.toHaveProperty('actor');
   expect(records[0]).not.toHaveProperty('root_record_id');
   expect(markdown).toContain('| 12.00 g | 12 g | precision \\| value | Current |');
+  expect(markdown).toContain('1 line was skipped');
   expect(markdown).toMatch(/\| c \| Correction \|[\s\S]*\| b \| Superseded \|[\s\S]*\| a \| Superseded \|/);
+});
+
+test('discloses missing evidence when the entire ledger is unreadable or outside the window', () => {
+  const empty = report([null]);
+  expect(empty.records).toEqual([]);
+  expect(empty.markdown).toContain('2 lines were skipped');
+  expect(empty.markdown).not.toContain('No weight measurements recorded');
+  const outside = report([original], { ...period, startDate: period.endDate });
+  expect(outside.markdown).toContain('1 line was skipped');
+  expect(outside.records).toEqual([]);
 });
 
 test('supersession is independent of the date window in both directions', () => {

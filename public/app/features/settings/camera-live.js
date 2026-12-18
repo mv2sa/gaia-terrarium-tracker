@@ -452,6 +452,19 @@ function putConfig(terrarium, body) {
   });
 }
 
+async function waitForCameraWrite(pending) {
+  // Bound the reload wait only. A timeout is not proof that the server stopped writing.
+  let timer;
+  try {
+    await Promise.race([
+      Promise.allSettled([pending]),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('The camera update outcome is unknown. Retry to recheck before making changes.')), 30000);
+      })
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
 async function postTest(terrarium, body) {
   const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/test`, {
     method: 'POST',
@@ -740,7 +753,7 @@ export async function loadCameraLiveConfig() {
   try {
     const pending = pendingWrites.get(terrarium);
     if (pending) {
-      await Promise.allSettled([pending]);
+      await waitForCameraWrite(pending);
       if (!isCurrent()) return false;
     }
     const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`);
