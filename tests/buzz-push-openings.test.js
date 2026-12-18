@@ -43,18 +43,22 @@ test('restore fences camera and delivery evidence but still notifies on a live s
   } finally { service.stop(); data.close(); }
 });
 
-function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, holdAt = 1 } = {}) {
+function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, holdAt = 1,
+  expiredStatus, pruneByIds, pruneIneligibleUsers = () => 0 } = {}) {
   const now = Date.UTC(2026, 11, 18);
   const vapid = validateVapidRecord(generateVapidKeypair(now));
   const subscriptions = Array.from({ length: devices }, (_, index) => ({
     id: `device-${index}`, endpoint: `https://web.push.apple.com/device-${index}`, userId: 'keeper', createdAt: now - 1
   }));
   const episodes = [];
+  const expiredEndpoint = expiredStatus && subscriptions[0].endpoint;
   const snapshot = () => ({ monitoring: true, coverage: 'available', episodes, mutes: [] });
   const first = Promise.withResolvers();
   const release = Promise.withResolvers();
   const dispatches = [];
   const queue = new Map();
+  const logger = { warn: jest.fn(), info: jest.fn() };
+  const attempts = [];
   const held = Promise.withResolvers();
   let tick, active = 0, peak = 0, calls = 0;
   const sender = createBuzzPushSender({
@@ -64,11 +68,16 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, h
       active++;
       peak = Math.max(peak, active);
       const sequence = ++calls;
+      attempts.push(url);
       if (sequence === 1) first.resolve();
       if (holdFirst && sequence === holdAt) {
         held.resolve(init.signal);
         await release.promise;
         if (init.signal.aborted) { active--; throw new Error('aborted'); }
+      }
+      if (url === expiredEndpoint) {
+        active--;
+        return { status: expiredStatus };
       }
       // An offline provider replaces a queued message only for matching nonempty Topics.
       const topic = Object.entries(init.headers).find(([name]) => name.toLowerCase() === 'topic')?.[1];
@@ -88,8 +97,8 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, h
         openedAt: now, reviewedAt: null, recoveredAt: null, retiredAt: null });
       return snapshot();
     } },
-    acquire: async () => ({}), pushSender: sender,
-    pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers: () => 0,
+    acquire: async () => ({}), pushSender: sender, logger,
+    pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers, pruneByIds,
       listSubscriptions: signal => subscriptions.map(sub => ({ ...sub, deliverySignal: AbortSignal.any([signal]) })),
       hasActiveSubscription: () => true },
     setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn(),
@@ -99,10 +108,59 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, h
       return task;
     } }
   });
-  return { service, episodes, subscriptions, queue, first, held, release, dispatches, peak: () => peak, calls: () => calls,
+  return { service, episodes, subscriptions, queue, attempts, logger, first, held, release, dispatches, peak: () => peak, calls: () => calls,
     start: ids => { incoming = ids; service.start(); },
     check: ids => { incoming = ids; return tick(); } };
 }
+
+test.each([404, 410])('failed %i cleanup preserves simultaneous and queued alerts for healthy devices', async expiredStatus => {
+  const pruneByIds = jest.fn().mockImplementationOnce(() => { throw new Error('private storage failure'); }).mockReturnValue(1);
+  const f = fixture({ devices: 2, expiredStatus, pruneByIds, holdFirst: true });
+  f.start(['one', 'two', 'reviewed']);
+  await f.held.promise;
+  await f.check(['queued']);
+  f.episodes[2].reviewedAt = Date.now();
+  f.release.resolve();
+  await f.dispatches[0];
+  expect(f.dispatches).toHaveLength(2);
+  await f.dispatches[1];
+  const [expired, healthy] = f.subscriptions;
+  expect(f.attempts.filter(url => url === healthy.endpoint)).toHaveLength(3);
+  expect(f.attempts.filter(url => url === expired.endpoint)).toHaveLength(1);
+  expect(pruneByIds.mock.calls).toEqual([[[expired.id]], [[expired.id]]]);
+  expect(f.logger.warn.mock.calls).toEqual([['[buzz-push] Expired subscription cleanup deferred.']]);
+  f.service.stop();
+});
+
+test('repeated expiry cleanup failures do not retry dead devices or suppress a replacement', async () => {
+  const pruneByIds = jest.fn(() => { throw new Error('private storage failure'); });
+  const f = fixture({ devices: 1, expiredStatus: 410, pruneByIds });
+  f.start(['first', 'second']);
+  await f.first.promise;
+  await f.dispatches[0];
+  await f.check(['third']);
+  await f.dispatches[1];
+  expect(f.calls()).toBe(1);
+  expect(f.logger.warn).toHaveBeenCalledTimes(1);
+  f.subscriptions[0] = { ...f.subscriptions[0], id: 'replacement', endpoint: 'https://web.push.apple.com/new' };
+  await f.check(['fourth']);
+  await f.dispatches[2];
+  expect(f.attempts).toEqual(['https://web.push.apple.com/device-0', 'https://web.push.apple.com/new']);
+  expect(f.queue.size).toBe(1);
+  expect(pruneByIds).toHaveBeenCalledTimes(2);
+  expect(f.logger.warn).toHaveBeenCalledTimes(1);
+  f.service.stop();
+});
+
+test('failed account cleanup still requires live authorization and delivers to eligible browsers', async () => {
+  const f = fixture({ devices: 2, pruneIneligibleUsers: () => { throw new Error('storage failure'); } });
+  f.subscriptions[0].userId = 'disabled';
+  f.start(['one', 'two']);
+  await new Promise(resolve => setImmediate(resolve));
+  await f.dispatches[0];
+  expect(f.attempts).toEqual([f.subscriptions[1].endpoint, f.subscriptions[1].endpoint]);
+  f.service.stop();
+});
 
 test.each([true, false])('only live Pi openings pass a restore fence (active at acquisition: %s)', async active => {
   let blocked = active;
