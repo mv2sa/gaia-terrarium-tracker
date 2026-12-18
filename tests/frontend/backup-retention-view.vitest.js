@@ -93,6 +93,55 @@ it('keeps scope errors outside the label and preserves a valid review on late co
   expect(h.fetch).toHaveBeenCalledTimes(2);
 });
 
+it('refuses an unchanged-looking review if the policy changed silently during confirmation', async () => {
+  const h = mount();
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
+  h.showConfirmDialog.mockImplementationOnce(async () => {
+    el('#retention-backup-value').value = '2';
+    return true;
+  });
+  el('.danger').click();
+  await vi.waitFor(() => expect(h.root.textContent).toContain('out of date'));
+  expect(el('code')).toBeNull();
+  expect(el('.danger').disabled).toBe(true);
+  expect(h.fetch).toHaveBeenCalledTimes(2);
+});
+
+it('keeps partial deletion evidence when a write returns a storage error', async () => {
+  const h = mount();
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
+  h.fetch.mockResolvedValueOnce(response({ ...owner, user: { id: 'owner', role: 'owner' } }))
+    .mockImplementationOnce(async (_, options) => {
+      const partial = outcome(JSON.parse(options.body));
+      partial.status = 'partial_failure';
+      Object.assign(partial.totals, { deleted_points: 1, failed_points: 1, reclaimed_bytes: 8192 });
+      const point = partial.scopes[0].deleted_points.pop();
+      partial.scopes[0].failed_points.push({ ...point, archive_unlinked: true, error_code: 'BACKUP_RETENTION_DISK_FULL' });
+      return response({ code: 'BACKUP_RETENTION_DISK_FULL', partial_apply: partial, error: '/private' }, 507);
+    });
+  el('.danger').click();
+  await vi.waitFor(() => expect(h.root.textContent).toContain('Partial changes reported'));
+  expect(h.root.textContent).toContain('Failed: spring · BACKUP_RETENTION_DISK_FULL · archive removed');
+  expect(h.root.textContent).toContain('Deleted: summer');
+  expect(h.root.textContent).not.toContain('/private');
+  expect(h.state.retentionWriteBusy).toBe(false);
+});
+
+it('reports an unknown outcome after losing the reconciliation response and releases admission', async () => {
+  const h = mount();
+  h.fetch.mockResolvedValueOnce(response({ ...owner, user: { id: 'owner', role: 'owner' } }))
+    .mockRejectedValueOnce(new Error('/private'));
+  el('[name=allInterrupted]').click();
+  el('#retention-backup details:last-of-type button').click();
+  await vi.waitFor(() => expect(h.root.textContent).toContain('Outcome unknown'));
+  expect(h.root.textContent).not.toContain('/private');
+  expect(h.state.retentionWriteBusy).toBe(false);
+  expect(h.controller.active()).toBe(false);
+  expect(h.fetch).toHaveBeenCalledTimes(2);
+});
+
 it('preserves an in-flight write across a focus probe without exposing an unverified result', async () => {
   const h = mount();
   submit();
