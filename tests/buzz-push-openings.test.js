@@ -43,7 +43,7 @@ test('restore fences camera and delivery evidence but still notifies on a live s
   } finally { service.stop(); data.close(); }
 });
 
-function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } = {}) {
+function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, holdAt = 1 } = {}) {
   const now = Date.UTC(2026, 11, 18);
   const vapid = validateVapidRecord(generateVapidKeypair(now));
   const subscriptions = Array.from({ length: devices }, (_, index) => ({
@@ -55,6 +55,7 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } 
   const release = Promise.withResolvers();
   const dispatches = [];
   const queue = new Map();
+  const held = Promise.withResolvers();
   let tick, active = 0, peak = 0, calls = 0;
   const sender = createBuzzPushSender({
     now: () => now, concurrency: 2,
@@ -63,9 +64,11 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } 
       active++;
       peak = Math.max(peak, active);
       const sequence = ++calls;
-      if (sequence === 1) {
-        first.resolve();
-        if (holdFirst) await release.promise;
+      if (sequence === 1) first.resolve();
+      if (holdFirst && sequence === holdAt) {
+        held.resolve(init.signal);
+        await release.promise;
+        if (init.signal.aborted) { active--; throw new Error('aborted'); }
       }
       // An offline provider replaces a queued message only for matching nonempty Topics.
       const topic = Object.entries(init.headers).find(([name]) => name.toLowerCase() === 'topic')?.[1];
@@ -87,7 +90,8 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } 
     } },
     acquire: async () => ({}), pushSender: sender,
     pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers: () => 0,
-      listSubscriptions: () => subscriptions, hasActiveSubscription: () => true },
+      listSubscriptions: signal => subscriptions.map(sub => ({ ...sub, deliverySignal: AbortSignal.any([signal]) })),
+      hasActiveSubscription: () => true },
     setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn(),
     runtimeLifecycle: { registerProducer: jest.fn(), isAccepting: () => true, run: (name, work) => {
       const task = work();
@@ -95,7 +99,7 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } 
       return task;
     } }
   });
-  return { service, episodes, subscriptions, queue, first, release, dispatches, peak: () => peak, calls: () => calls,
+  return { service, episodes, subscriptions, queue, first, held, release, dispatches, peak: () => peak, calls: () => calls,
     start: ids => { incoming = ids; service.start(); },
     check: ids => { incoming = ids; return tick(); } };
 }
@@ -110,6 +114,45 @@ test.each([true, false])('only live Pi openings pass a restore fence (active at 
   f.release.resolve();
   await f.dispatches[0];
   expect(f.calls()).toBe(2);
+  f.service.stop();
+});
+
+test('restore mutation keeps one pending hub alert and the rest of the live batch without replaying completed sends', async () => {
+  const f = fixture({ holdFirst: true, holdAt: 2, kinds: {
+    queuedHub: 'hub', queuedVideo: 'camera', queuedHistory: 'history_delivery', video: 'camera', history: 'history_delivery'
+  } });
+  f.start(['done', 'sending', 'video', 'remaining', 'history']);
+  const sending = await f.held.promise;
+  await f.check(['queuedHub', 'queuedVideo', 'queuedHistory', 'reviewed']);
+  f.service.notifyRestoreMutation();
+  expect(sending.aborted).toBe(false);
+  f.episodes.at(-1).reviewedAt = Date.now();
+  f.release.resolve();
+  await f.dispatches[0];
+  expect(f.dispatches).toHaveLength(2);
+  await f.dispatches[1];
+  expect(f.queue.size).toBe(4);
+  expect(f.calls()).toBe(4);
+  await f.check([]);
+  expect(f.dispatches).toHaveLength(2);
+  f.service.stop();
+});
+
+test.each(['camera', 'history_delivery'])('restore aborts an in-flight %s send but drains the queued hub once', async kind => {
+  const f = fixture({ holdFirst: true, kinds: { first: kind, queuedHub: 'hub', fresh: kind } });
+  f.start(['first']);
+  const sending = await f.held.promise;
+  await f.check(['queuedHub']);
+  f.service.notifyRestoreMutation();
+  expect(sending.aborted).toBe(true);
+  f.release.resolve();
+  await f.dispatches[0];
+  await f.dispatches[1];
+  expect(f.calls()).toBe(2);
+  expect(f.queue.size).toBe(1);
+  await f.check(['fresh']);
+  await f.dispatches[2];
+  expect(f.queue.size).toBe(2);
   f.service.stop();
 });
 
