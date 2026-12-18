@@ -45,7 +45,7 @@ export function withoutDate(href) {
 export function reloadBlocked(ctx, doc = document, win = window) {
   const state = ctx.state;
   if (ctx.deps?.anySettingsFormDirty?.() || state?.caretakerDrafts?.size || state?.pendingSettingsWrites?.size
-    || state?.dataProtectionBusy || state?.pendingBrowserWrites || state?.modalLocks?.size
+    || state?.dataProtectionBusy || state?.retentionWriteBusy || state?.pendingBrowserWrites || state?.modalLocks?.size
     || [...(state?.reloadBlockers || [])].some(blocked => blocked())) return true;
   if (doc.querySelector('[data-note-dirty="true"]')) return true;
   if ([...doc.querySelectorAll('[role="dialog"], dialog[open], [aria-modal="true"]')]

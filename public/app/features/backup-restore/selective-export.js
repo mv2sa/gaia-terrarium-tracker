@@ -70,7 +70,7 @@ export function createSelectiveExportController(ctx, capabilities) {
   const current = generation => surfaceAllowed() && generation === model.generation && model.registry === ctx.state.terrariumsRegistry;
 
   function render() {
-    const busy = Boolean(ctx.state.dataProtectionBusy) || ports.isRestoreActive();
+    const busy = Boolean(ctx.state.dataProtectionBusy || ctx.state.retentionWriteBusy) || ports.isRestoreActive();
     const encryptionMode = el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
     const managedSelection = encryptionMode === 'managed-key' ? ports.getManagedSelection() : null;
     const managedAvailable = Boolean(ports.getManagedSelection());
@@ -224,6 +224,7 @@ export function createSelectiveExportController(ctx, capabilities) {
         if (!encryption) throw new Error('Managed encryption is no longer available. No archive was started and no plaintext fallback was sent. Refresh key status or explicitly choose unencrypted export.');
         request.encryption = encryption;
       }
+      if (ctx.state.retentionWriteBusy) throw new Error('Wait for retention to finish before starting a backup.');
       const response = await ports.fetch('/api/backup/export/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
       const data = await response.json().catch(() => ({}));
       if (!current(generation)) return;

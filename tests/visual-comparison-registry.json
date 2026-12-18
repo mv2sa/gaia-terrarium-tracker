@@ -192,6 +192,12 @@
     "surface": "style-guide"
   },
   {
+    "caseId": "visual:application:backup-retention",
+    "specFile": "tests/visual/backup-retention.spec.js",
+    "commandId": "test-visual",
+    "surface": "application"
+  },
+  {
     "caseId": "visual:style-guide:keeper-care",
     "specFile": "tests/visual/keeper-ai-care-profiles.spec.js",
     "commandId": "test-visual",

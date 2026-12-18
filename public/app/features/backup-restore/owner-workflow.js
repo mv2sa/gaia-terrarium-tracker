@@ -174,9 +174,9 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   const standaloneRecoveryConfirm = expectedRevision => expectedRevision === 0;
   const restoreStateAllowed = expectedRevision => status?.state !== 'not-configured'
     && (status?.state !== 'disabled' || standaloneRecoveryConfirm(expectedRevision));
-  const canConfirm = action => action.kind === 'restore'
+  const canConfirm = action => !ctx.state.retentionWriteBusy && (action.kind === 'restore'
     ? restoreAllowed() && authorityVerified() && restoreStateAllowed(action.request?.expectedRevision)
-    : ports.isExperimentalEnabled();
+    : ports.isExperimentalEnabled());
   const current = requestGeneration => requestGeneration === generation && allowed()
     && scopeIdentity === access.identity();
   const currentRestore = requestGeneration => requestGeneration === generation && restoreAllowed()
@@ -227,7 +227,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
       fingerprintCode.textContent = key.fingerprint;
       fingerprint.append(fingerprintLabel, fingerprintCode);
       card.appendChild(fingerprint);
-      if (freshReady() && latest && ['published', 'acknowledged'].includes(latest.status)) {
+      if (!ctx.state.retentionWriteBusy && freshReady() && latest && ['published', 'acknowledged'].includes(latest.status)) {
         const row = d.createElement('div');
         row.className = 'backup-key-record-actions';
         const binding = recoveryBinding(latest);
@@ -246,7 +246,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function queueOperation(type, actionFields, { label, copy, variant = 'primary', ackText = '', trigger } = {}) {
-    if (!ports.isExperimentalEnabled() || !allowed() || freshness !== 'fresh' || !status || busy || pending) return;
+    if (ctx.state.retentionWriteBusy || !ports.isExperimentalEnabled() || !allowed() || freshness !== 'fresh' || !status || busy || pending) return;
     try {
       const { expectedRevision = status.revision, ...fields } = actionFields;
       const request = { opId: newOperationId(ports.window), expectedRevision, type, ...fields };
@@ -461,7 +461,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function beginRecoveryDownload(binding) {
-    if (!freshReady() || !binding || binding.modelId !== status.modelId || busy || pending) return;
+    if (ctx.state.retentionWriteBusy || !freshReady() || !binding || binding.modelId !== status.modelId || busy || pending) return;
     let opId;
     try { opId = newOperationId(ports.window); }
     catch (error) { notice = error?.safeCopy === true ? error.message : 'Secure browser randomness is unavailable. No key action was started.'; render(); return; }
@@ -485,7 +485,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   function renderActions() {
     el.actions.replaceChildren();
     const ownerAllowed = allowed();
-    const actionable = ports.isExperimentalEnabled() && freshness === 'fresh' && status && ownerAllowed && !loading && !busy && !pending;
+    const actionable = !ctx.state.retentionWriteBusy && ports.isExperimentalEnabled() && freshness === 'fresh' && status && ownerAllowed && !loading && !busy && !pending;
     if (!ownerAllowed || !status || !actionable) return;
     if (status.state === 'not-initialized') {
       button(d, el.actions, 'Initialize protected key storage', 'btn primary', event => {
@@ -686,7 +686,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
   }
 
   function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run }) {
-    if (!restoreAllowed() || !authorityVerified() || !restoreStateAllowed(expectedRevision)
+    if (ctx.state.retentionWriteBusy || !restoreAllowed() || !authorityVerified() || !restoreStateAllowed(expectedRevision)
         || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
         || !DIGEST.test(sourceSha256 || '') || !['preview', 'apply'].includes(phase)
         || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || pending || busy) {

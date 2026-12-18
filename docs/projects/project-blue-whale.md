@@ -4,12 +4,19 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "C02-C15, C16-a, C17-C19, C20 (F+I) merged (C10 default-off); C16-b/c sensor prune apply, C10-activation, live camera, and deploy holds remain."
-current: "BW-C15-b confirmed archive and raw camera retention apply implemented on top of BW-C15-a."
+current: "Owner retention UI: C15-a preview, confirmed C15-b apply and reconciliation, read-only C16-a sensor proof review."
 next: "Hold for C16-b/c sensor prune apply authorization; keep C10-activation, live camera, and deploy holds."
-updated: "2026-12-16"
+updated: "2026-12-17"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C15-a/b and BW-C16-a retention controls (2026-12-17)
+
+The [Owner retention UI](../features/blue-whale-retention-storage-ui.md) adds explicit installation-wide
+preview, digest-bound deletion, audit reconciliation and separate proof-only sensor review behind
+`blue_whale`. Synthetic contract, lifecycle, authenticated smoke and registered visual tests cover the
+browser boundary. Source work only; C16-b/c, scheduler activation, live camera and deployment remain held.
 
 ## BW-C15-b confirmed archive and raw camera retention apply (2026-12-16)
 

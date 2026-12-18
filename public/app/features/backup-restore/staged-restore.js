@@ -189,7 +189,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   const allowed = () => baseAllowed() && (ports.isExperimentalEnabled() || Boolean(model.busy) || active());
   const recoveryAdmission = () => baseAllowed() && ports.isRecoveryAllowed() && !model.job;
   const current = generation => allowed() && generation === model.generation && model.epoch === (ctx.state.evidenceEpoch || 0);
-  const canStart = () => allowed() && (ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx));
+  const canStart = () => !ctx.state.retentionWriteBusy && allowed() && (ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx));
   const evidenceUnverified = () => model.job?.[RECOVERY_GUIDANCE] === 'verify_evidence';
   const cancelConflict = () => model.job?.error === SELECTIVE_CONFLICT_ERROR || model.job?.[RECOVERY_GUIDANCE] === 'cancel_additive_conflict';
 
@@ -472,6 +472,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       : 'Uploading the archive once. Material is sent only for this preview and is cleared afterward…';
     try {
       if (!existing) {
+        if (ctx.state.retentionWriteBusy) throw safeLocalError('Wait for retention to finish before starting a restore.');
         const uploaded = await client.upload(file, { signal: controller.signal });
         if (!current(generation) || el.file.files?.[0] !== file) return;
         if (!isValidRestoreJob(uploaded)) throw safeLocalError('The staged archive confirmation could not be verified. Choose the archive and preview again.');

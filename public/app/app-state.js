@@ -43,6 +43,7 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     demoModeActive: false,
     demoTerrariumId: null,
     dataProtectionBusy: false,
+    retentionWriteBusy: false,
     auth: { role: null },
     pendingSettingsWrites: new Map(),
     modalLocks: new Set(),
