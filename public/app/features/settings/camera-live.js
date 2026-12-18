@@ -42,6 +42,7 @@ const SNAPSHOT_QUALITIES = new Set(['720p', '1080p', '4k']);
 // the current one.
 let panel = createPanelState();
 let loadGeneration = 0;
+const pendingWrites = new Map();
 let savedFieldDisabledState = null;
 
 function createPanelState() {
@@ -424,20 +425,31 @@ async function readJson(response) {
 function cameraOperation() {
   const terrarium = state().activeTerrarium;
   const generation = loadGeneration;
-  const isCurrent = () => Boolean(terrarium) && panel.terrarium === terrarium &&
+  const isCurrent = () => Boolean(terrarium) && panel.terrarium === terrarium && panel.generation === generation &&
     terrarium === state().activeTerrarium && generation === loadGeneration && ownerAllowed() && !inDemoScope();
   return { terrarium, isCurrent };
 }
 
-async function putConfig(terrarium, body) {
-  const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, {
+// A reload invalidates presentation, but cannot cancel a write already sent to the server.
+async function writeConfig(terrarium, options) {
+  if (pendingWrites.has(terrarium)) throw new Error('A camera update is already in progress.');
+  const pending = (async () => {
+    const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, options);
+    const data = await readJson(response);
+    if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
+    return data;
+  })();
+  pendingWrites.set(terrarium, pending);
+  try { return await pending; }
+  finally { pendingWrites.delete(terrarium); }
+}
+
+function putConfig(terrarium, body) {
+  return writeConfig(terrarium, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
-  const data = await readJson(response);
-  if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
-  return data;
 }
 
 async function postTest(terrarium, body) {
@@ -667,11 +679,8 @@ async function removeCameraConfig() {
   if (!confirmed || !isCurrent()) return;
   setBusy(true, 'remove');
   try {
-    const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, { method: 'DELETE' });
+    await writeConfig(terrarium, { method: 'DELETE' });
     if (!isCurrent()) return;
-    const data = await readJson(response);
-    if (!isCurrent()) return;
-    if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
     renderConfig({ configured: false, host: '', port: 443, username: '', hasPassword: false, pinnedFingerprint: '' }, { markClean: true });
     setStatus('✅ Live camera configuration removed.');
     showToast('Live camera configuration removed.', 'success');
@@ -704,7 +713,6 @@ export async function loadCameraLiveConfig() {
   const el = elements();
   if (!el.section) return false;
   const generation = ++loadGeneration;
-  panel.terrarium = null;
   setBusy(false);
   if (!ownerAllowed()) {
     el.section.hidden = true;
@@ -730,11 +738,17 @@ export async function loadCameraLiveConfig() {
     && !inDemoScope();
   showLoading();
   try {
+    const pending = pendingWrites.get(terrarium);
+    if (pending) {
+      await Promise.allSettled([pending]);
+      if (!isCurrent()) return false;
+    }
     const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`);
     const data = await readJson(response);
     if (!isCurrent()) return false;
     if (!response.ok) throw new Error(configLoadErrorMessage(response.status, data));
     panel.terrarium = terrarium;
+    panel.generation = generation;
     renderConfig(data, { markClean: true });
     return true;
   } catch (err) {

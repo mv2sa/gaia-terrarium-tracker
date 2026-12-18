@@ -72,7 +72,8 @@ test.each([
   });
 });
 
-test.each(['missing', 'symlink', 'oversized'])('checks the ledger before reading: %s', kind => {
+test.each([['missing', null], ['symlink', 'WEIGHT_PATH_UNSAFE'], ['oversized', 'WEIGHT_READ_LIMIT'],
+  ['unknown', 'source_unavailable']])('checks the ledger before reading: %s', (kind, expected) => {
   if (kind === 'symlink') {
     const target = path.join(root, 'elsewhere');
     fs.writeFileSync(target, JSON.stringify(original));
@@ -82,11 +83,18 @@ test.each(['missing', 'symlink', 'oversized'])('checks the ledger before reading
     fs.truncateSync(file, 50 * 1024 * 1024 + 1);
   }
   const readSync = jest.fn(fs.readSync);
-  const render = createResidentWeightsMarkdown({ fs: { ...fs, readSync }, path, logger: { error: jest.fn() } });
+  const logger = { error: jest.fn() };
+  const io = { ...fs, readSync };
+  if (kind === 'unknown') io.openSync = (name, flags) => {
+    if (name.endsWith('/resident-weights.jsonl')) throw Object.assign(new Error('private'), { code: 'private' });
+    return fs.openSync(name, flags);
+  };
+  const render = createResidentWeightsMarkdown({ fs: io, path, logger });
   const section = {};
   const markdown = render(care, 'habitat', period, section);
   expect(markdown).toContain(kind === 'missing' ? 'No weight measurements' : 'could not be loaded');
   expect(readSync).not.toHaveBeenCalled();
+  expect(logger.error.mock.calls).toEqual(expected ? [['Error reading resident weights for report:', expected]] : []);
   expect(section.records).toEqual([]);
   expect(Boolean(section.unavailable)).toBe(kind !== 'missing');
 });

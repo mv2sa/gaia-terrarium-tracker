@@ -138,6 +138,43 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('keeps an untouched camera clean during a same-enclosure reload and after a failed GET', async () => {
+    const reload = Promise.withResolvers();
+    boot({ fetchImpl: vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED)).mockReturnValueOnce(reload.promise) });
+    await loadCameraLiveConfig();
+    const loading = loadCameraLiveConfig();
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+    reload.reject(new Error('Offline'));
+    await expect(loading).resolves.toBe(false);
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+  });
+
+  it.each(['PUT', 'DELETE'])('waits for an outstanding %s before re-reading the same enclosure', async method => {
+    const write = Promise.withResolvers();
+    const latest = method === 'PUT' ? { ...CONFIGURED, host: 'updated.invalid' } : UNCONFIGURED;
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockReturnValueOnce(write.promise).mockResolvedValueOnce(jsonResponse(latest));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    if (method === 'PUT') {
+      $('live-camera-host').value = latest.host;
+      $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    } else $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][1].method).toBe(method);
+    resetCameraLiveConfig();
+    const loading = loadCameraLiveConfig();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect($('live-camera-form').hidden).toBe(true);
+    write.resolve(jsonResponse(latest));
+    await expect(loading).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect($('live-camera-host').value).toBe(latest.host);
+    expect($('btn-live-camera-save').disabled).toBe(false);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+  });
+
   it('loads the Owner config into the form and reveals the section', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(CONFIGURED));
     boot({ fetchImpl: fetchMock });
