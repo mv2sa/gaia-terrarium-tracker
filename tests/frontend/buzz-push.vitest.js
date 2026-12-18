@@ -169,7 +169,7 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
   const request = vi.fn(async path => path === '/subscribe' || (!path && existingSub) ? saved : empty);
   const repaint = vi.fn();
   const scope = { id: accountId, access: true };
-  const win = { isSecureContext: true, navigator, Notification: browser.notificationApi, PushManager: window.PushManager,
+  const win = { isSecureContext: true, navigator, setTimeout, clearTimeout, Notification: browser.notificationApi, PushManager: window.PushManager,
     crypto: digest ? window.crypto : {} };
   const controller = createPushController({ win, account: () => scope.id, authorized: id => !!id && scope.access && id === scope.id,
     requestPush: request, repaint });
@@ -183,6 +183,30 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
+  it('bounds a stalled lock once per poll and discards a late result after account reset', async () => {
+    vi.useFakeTimers();
+    const f = pushFixture({ existingSub: makeSubscription() });
+    const wait = Promise.withResolvers();
+    const original = navigator.locks.request;
+    navigator.locks.request = vi.fn((_key, work) => wait.promise.then(work));
+    const poll = {};
+    const first = f.controller.sync();
+    const ownership = f.controller.workerOwnsDelivery(at, poll);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await ownership).toBe(false);
+    expect(await f.controller.workerOwnsDelivery(at + 1, poll)).toBe(false);
+    expect(navigator.locks.request).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    f.controller.reset();
+    f.scope.id = 'next';
+    navigator.locks.request = original;
+    await f.verifyOff();
+    wait.resolve();
+    await first;
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.controller.status().label).toBe('Off');
+  });
+
   it.each(['handoff', 'expired replacement', 'same endpoint'])('stops stale endpoint renewal on %s', async mode => {
     const old = makeSubscription();
     const fresh = makeSubscription(mode === 'same endpoint' ? VALID_ENDPOINT : 'https://web.push.apple.com/fresh');
@@ -591,6 +615,48 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it('coalesces two tabs’ slow push checks and delivers a new opening once before the display deadline', async () => {
+    vi.useFakeTimers();
+    const env = installPushBrowser();
+    const queues = new Map();
+    let depth = 0, peak = 0, timeouts = 0;
+    navigator.locks.request = (name, work) => {
+      const subscription = name === 'gaia.buzz.subscription';
+      if (subscription) peak = Math.max(peak, ++depth);
+      const task = (queues.get(name) || Promise.resolve()).then(work).finally(() => {
+        if (subscription) depth--;
+      });
+      queues.set(name, task.catch(() => {}));
+      return task;
+    };
+    localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
+    const tabs = [makeIntegratedFixture(), makeIntegratedFixture()];
+    for (const tab of tabs) {
+      const fetch = tab.fetchMock.getMockImplementation();
+      tab.fetchMock.mockImplementation((url, options) => {
+        if (url !== '/api/buzz/push') return fetch(url, options);
+        return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => {
+          timeouts++;
+          reject(new Error('push timeout'));
+        }, { once: true }));
+      });
+      await tab.bind();
+    }
+    await vi.advanceTimersByTimeAsync(180000);
+    expect(timeouts).toBeGreaterThan(5);
+    for (const tab of tabs) {
+      tab.snapshot.checkedAt = at + 2000;
+      tab.snapshot.episodes = [{ id: 'during-timeouts', kind: 'hub', source: 'Hub', rule: 'hub',
+        revision: 1, affected: [], events: [], openedAt: at + 1000, alertEligible: true }];
+    }
+    await vi.advanceTimersByTimeAsync(15000 + 5000);
+    expect(env.showNotification).toHaveBeenCalledOnce();
+    expect(env.showNotification.mock.calls[0][1].data.id).toBe('during-timeouts');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(env.showNotification).toHaveBeenCalledOnce();
+    expect(peak).toBeLessThanOrEqual(2);
+  });
+
   it('keeps removal accessible and delivers the next opening in the tab after expiry cleanup fails', async () => {
     const env = installPushBrowser({ existingSub: makeSubscription() });
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });

@@ -242,7 +242,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   const authorized = id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.frozen);
   model.alerts = createBrowserAlerts({ win, account: () => model.account, repaint: () => renderDelivery(model),
     authorized: id => authorized(id) && !model.busy,
-    workerOwnsDelivery: openedAt => model.push.workerOwnsDelivery(openedAt),
+    workerOwnsDelivery: (openedAt, poll) => model.push.workerOwnsDelivery(openedAt, poll),
     fresh: () => requestBuzz(model) });
   model.push = createPushController({
     win,

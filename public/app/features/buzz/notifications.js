@@ -115,7 +115,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
     }
   }
 
-  async function deliver(id, ticket, grant, epoch, episodeId, observedAt, openedAt) {
+  async function deliver(id, ticket, grant, epoch, episodeId, observedAt, openedAt, poll) {
     const current = () => {
       const age = Date.now() - observedAt;
       return age >= 0 && age <= MAX_DISPLAY_DELAY && authorized(id) && generation === ticket && status().grant === grant;
@@ -124,7 +124,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
       if (!current() || notificationReceipt(win, id, episodeId)) return;
       const registration = await activeRegistration(win);
       if (!current()) return;
-      const workerOwned = await workerOwnsDelivery?.(openedAt);
+      const workerOwned = await workerOwnsDelivery?.(openedAt, poll);
       if (!current()) return;
       const latest = await fresh();
       const episode = latest?.episodes.find(item => item.id === episodeId);
@@ -157,9 +157,10 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
     if (!previous || previous.epoch !== snapshot.epoch || previous.grant !== grant || now < previous.now
       || now - previous.now > MAX_POLL_GAP) return;
     try {
+      const poll = {};
       for (const episode of snapshot.episodes) {
         if (episode.openedAt > previous.checkedAt && !previous.ids.has(episode.id) && eligible(snapshot, episode)) {
-          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now, episode.openedAt);
+          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now, episode.openedAt, poll);
         }
       }
     } catch {

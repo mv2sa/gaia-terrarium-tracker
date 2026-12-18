@@ -231,7 +231,10 @@ and status checks across supporting tabs. When the signed-in account's endpoint 
 and browser key match and registration predates the opening, the worker owns display even with
 a visible tab. Polling still updates
 the inbox but does not send a second alert or replay missed pushes if the provider fails. Without
-verified ownership, open-tab alerts retain their own consent and eligibility checks. The worker
+verified ownership, open-tab alerts retain their own consent and eligibility checks. Each tab
+shares its outstanding push-status read across polls. Openings in the same poll wait at most
+three seconds in total for ownership verification, including lock acquisition. A late status
+response can update the controls but cannot replay a claimed alert. The worker
 displays only the generic preview. Gaia rechecks live authentication on notification click
 before opening the inbox. Qualify mobile
 support separately, including Home Screen requirements on iOS. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·

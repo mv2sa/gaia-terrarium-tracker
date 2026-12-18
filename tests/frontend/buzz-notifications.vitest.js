@@ -336,7 +336,7 @@ describe('browser notification consent and display', () => {
     await f.alerts.toggle();
     await f.alerts.observe(recentEmpty);
     await f.alerts.observe(recentActive);
-    expect(owns).toHaveBeenCalledWith(recentOpening.openedAt);
+    expect(owns).toHaveBeenCalledWith(recentOpening.openedAt, expect.any(Object));
     expect(f.showNotification).not.toHaveBeenCalled();
     expect(notificationReceipt(f.win, accountId, 'recent-ep')).toBe(true);
   });

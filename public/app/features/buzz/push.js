@@ -1,6 +1,7 @@
 import { SCOPE, activeRegistration } from './notifications.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
+const OWNERSHIP_WAIT_MS = 3000;
 
 function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
@@ -52,6 +53,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   let serverStatus = null;
   let localSubscribed = false;
   let verificationFailed = false;
+  let statusRead = null;
 
   function reset() {
     generation += 1;
@@ -60,6 +62,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     serverStatus = null;
     localSubscribed = false;
     verificationFailed = false;
+    statusRead = null;
   }
 
   function status(monitoring) {
@@ -130,10 +133,21 @@ export function createPushController({ win, account, authorized, requestPush, re
     return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
   }
 
-  async function sync() {
+  // Coalesce before requesting the origin-wide lock, including time spent in
+  // its queue. A new account or subscription change must get a fresh read.
+  function sync() {
     const id = account();
-    if (!id || !authorized(id)) return;
-    const ticket = generation;
+    if (!id || !authorized(id)) return Promise.resolve();
+    if (statusRead?.ticket === generation && statusRead.id === id) return statusRead.promise;
+    const read = { id, ticket: generation };
+    read.promise = readStatus(id, generation).finally(() => {
+      if (statusRead === read) statusRead = null;
+    });
+    statusRead = read;
+    return read.promise;
+  }
+
+  async function readStatus(id, ticket) {
     const current = () => ticket === generation && authorized(id);
     try {
       return await withSubscriptionLock(async () => {
@@ -164,12 +178,24 @@ export function createPushController({ win, account, authorized, requestPush, re
     }
   }
 
-  // The payloadless worker cannot identify an episode. Elect it before the tab claims
-  // an opening, even if another tab changed endpoint ownership since the last sync.
-  async function workerOwnsDelivery(openedAt) {
+  // Leave enough of the tab display budget for fresh incident verification.
+  // The bounded wait never cancels the shared read or a pending mutation.
+  async function verifyOwnership() {
+    let timer;
+    const deadline = new Promise(resolve => { timer = win.setTimeout(resolve, OWNERSHIP_WAIT_MS); });
+    try { return await Promise.race([sync(), deadline]); }
+    finally { win.clearTimeout(timer); }
+  }
+
+  async function workerOwnsDelivery(openedAt, poll = {}) {
     if (!supportsWebPush(win)) return false;
-    const since = await sync();
-    return Number.isSafeInteger(since) && since >= 0 && since < openedAt;
+    // Simultaneous openings share one deadline, not one wait per episode.
+    if (poll.ticket !== generation) {
+      poll.ticket = generation;
+      poll.since = verifyOwnership();
+    }
+    const since = await poll.since;
+    return poll.ticket === generation && Number.isSafeInteger(since) && since >= 0 && since < openedAt;
   }
 
   async function subscribeFlow(id, ticket) {
