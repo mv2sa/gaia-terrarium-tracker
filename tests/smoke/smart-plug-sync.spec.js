@@ -3,6 +3,8 @@
 const { writeFile } = require('node:fs/promises');
 const { test, expect } = require('./smoke-server-fixture');
 const { setupGhostEditsFixture } = require('./ghost-edits-fixture');
+const { contextEpoch } = require('../../lib/occupancy-authority');
+const { mergeSettingsFields } = require('../../lib/baseline-settings');
 
 const API = '/api/smart-plug-sync';
 const scope = 'example-treebark';
@@ -17,7 +19,8 @@ const setupUrl = '/?tab=tab-settings&settings=setup-hardware';
 const fansUrl = '/?tab=tab-settings&settings=environmental-setup&section=settings-fans-section';
 
 async function mockHardware(page, initial = {}) {
-  const mock = { enabled: false, available: true, plugs: [], bindings: [], baseline: { schedules: {
+  const mock = { enabled: false, available: true, plugs: [], bindings: [], baseline: {
+    primary_resident_id: null, resident: null, residents: [], care_profiles: [], schedules: {
     main_lights: [{ id: 'main-1', label: 'Daylight LED', start_time: '08:00', end_time: '20:00', action: 'ON', max_intensity_pct: 100, timing_mode: 'wall_clock_end' }],
     uvb_lights: { bulb: 'T5 5%', last_changed_date: '2026-01-15', timer: [{ id: 'uvb-1', label: 'Midday UVB', start_time: '10:00', end_time: '16:00', action: 'ON', max_intensity_pct: 100, timing_mode: 'wall_clock_end' }] },
     fogger: [{ id: 'fog-1', label: 'Dawn fog', start_time: '06:45', end_time: '06:55', desc: 'Morning humidity', action: 'run', timing_mode: 'wall_clock_end' }],
@@ -122,12 +125,16 @@ async function mockHardware(page, initial = {}) {
   });
   await page.route(url => url.pathname === '/api/baseline', async route => {
     const request = route.request();
-    if (request.method() === 'GET') return route.fulfill({ json: mock.baseline });
+    const revision = contextEpoch(mock.baseline);
+    if (request.method() === 'GET') return route.fulfill({ headers: { 'X-Baseline-Revision': revision }, json: mock.baseline });
+    expect(request.headers()['x-baseline-revision']).toBe(revision);
     const posted = request.postDataJSON();
+    expect(posted).toEqual({ schedules: { ventilation: { timer: [mock.baseline.schedules.ventilation.timer[0], { ...fanTiming, end_time: '20:00' }] } } });
     expect(posted.schedules.ventilation.timer[1].id).toBe(fanTiming.id);
-    mock.baseline = posted;
+    mock.baseline = { ...mock.baseline, ...mergeSettingsFields(mock.baseline, posted, {}) };
     mock.bindings = mock.bindings.map(item => ({ ...item, status: 'pending' }));
-    return route.fulfill({ json: { ok: true, baseline: mock.baseline } });
+    return route.fulfill({ headers: { 'X-Baseline-Revision': contextEpoch(mock.baseline) },
+      json: { ok: true, baseline: mock.baseline, baseline_markdown_status: 'current' } });
   });
   return { mock, calls, ...logs };
 }
@@ -249,6 +256,8 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   const save = page.getByRole('button', { name: 'Save Environmental Setup Settings' });
   await save.click();
   await expect(fans(page).locator('[data-plug-hours]')).toHaveText('2 daily cycles: 08:00–08:30, 17:30–20:00');
+  expect(mock.baseline.schedules.ventilation).toMatchObject({ fans: 'Dual exhaust', airflow: 'Front to rear' });
+  expect(mock.baseline.schedules.main_lights[0].id).toBe('main-1');
   await expect(page.locator('#toast-container .toast.success').filter({ hasText: 'Enclosure baseline configuration saved successfully' })).toBeVisible();
   await expect(fanStatus(page)).toContainText('Pending');
   expect(calls.filter(call => call.method === 'PUT')).toHaveLength(1);

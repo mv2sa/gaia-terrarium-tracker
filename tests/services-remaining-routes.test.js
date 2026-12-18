@@ -252,7 +252,8 @@ describe('terrariums service', () => {
     expect(deps.writeBaselineFiles).toHaveBeenCalled();
     expect((await service.createTerrarium({ name: 'Plain Tank', species: 'Frog' })).status).toBe(201);
     const committedError = Object.assign(new Error('markdown'), { authoritativeCommitted: true });
-    const committedDeps = terrariumDeps({ writeBaselineFiles: jest.fn(() => { throw committedError; }) });
+    const committedDeps = terrariumDeps({ terrariumDataExistsOnDisk: () => true,
+      writeBaselineFiles: jest.fn(() => { throw committedError; }) });
     const committed = await createTerrariumsService(committedDeps).createTerrarium({ name: 'Committed Tank', species: 'Frog' });
     expect(committed.status).toBe(201);
     expect(committedDeps.logger.error).toHaveBeenCalledWith('[terrariums] Baseline Markdown regeneration is required:', committedError);

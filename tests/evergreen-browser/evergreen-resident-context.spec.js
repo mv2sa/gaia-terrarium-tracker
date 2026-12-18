@@ -578,6 +578,7 @@ test('resident details preserve canonical roster order after lifecycle and basel
     response.url().includes('/api/baseline') && response.request().method() === 'POST');
   await page.locator('#btn-save-baseline').click();
   const baselineSave = await baselineSavePromise;
+  expect(baselineSave.request().headers()['x-baseline-revision']).toBe(lifecycleAuthority.context_epoch);
   expect(baselineSave.ok()).toBeTruthy();
   const saveResult = await baselineSave.json();
   expect(saveResult.data).toBeDefined();

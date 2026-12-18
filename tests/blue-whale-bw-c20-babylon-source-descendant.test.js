@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/blue-whale-c20-babylon-predecessor-view').usePreMirrorStoneWriters();
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -37,7 +39,7 @@ test('candidate metadata is static-only and tied to the frozen source input', ()
 const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
 
-test.each(Object.keys(REVIEWED_SELECTION_FLAGS))('current canonical source selects the complete Babylon %s tuple', key => {
+test.each(Object.keys(REVIEWED_SELECTION_FLAGS))('historical canonical source selects the complete Babylon %s tuple', key => {
   const pkgBytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob',
     'f08837ba3b946e2ee2a8025032cf235eeedb7b16'], {
     cwd: root, env: GIT_ENV, encoding: null, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']

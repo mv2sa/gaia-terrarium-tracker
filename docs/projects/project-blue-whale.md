@@ -6,10 +6,19 @@ availability: "partial"
 availability_note: "C02-C15, C16-a, C17-C19, C20 (F+I) merged (C10 default-off); C16-b/c sensor prune apply, C10-activation, live camera, and deploy holds remain."
 current: "Owner retention UI: C15-a preview, confirmed C15-b apply and reconciliation, read-only C16-a sensor proof review."
 next: "Hold for C16-b/c sensor prune apply authorization; keep C10-activation, live camera, and deploy holds."
-updated: "2026-12-17"
+updated: "2026-12-18"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Mirror Stone source-only evidence (2026-12-18)
+
+The Owner authorized a separate static source descendant for Mirror Stone's storage fixes.
+`BW-C20-MIRROR-STONE-SOURCE-01` retains all prior bases and evidence levels. The
+[Mirror Stone ledger](project-mirror-stone.md#w1--blue-whale-static-evidence--2026-12-18) records
+the exact delta and the [coverage note](../features/blue-whale-bw-c20-writer-coverage.md#mirror-stone-source-only-update)
+explains the writer changes. Independent review and exact acceptance are still required. Runtime,
+enrollment, benchmark, deletion, live data, hardware and deployment holds are unchanged.
 
 ## BW-C15-a/b and BW-C16-a retention controls (2026-12-17)
 

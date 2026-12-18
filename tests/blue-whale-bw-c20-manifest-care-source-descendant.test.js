@@ -1,5 +1,7 @@
 'use strict';
 
+require('./helpers/blue-whale-c20-babylon-predecessor-view').usePreMirrorStoneWriters();
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

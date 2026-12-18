@@ -922,11 +922,13 @@
               </button>
             </div>
           </div>
-          <div class="upload-dropzone" id="timeline-upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here">
+          <div class="upload-dropzone" id="timeline-upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here" aria-describedby="timeline-upload-limit">
             <span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span>
-            <span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span>
+            <span><span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span><br><span id="timeline-upload-limit">JPEG up to 25 MiB per photo.</span></span>
           </div>
-          <span id="timeline-upload-status" class="visually-hidden upload-dropzone-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          <span id="timeline-upload-status" class="evidence-meta upload-dropzone-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          <ol id="timeline-upload-results" class="upload-results" aria-label="Photo upload results" hidden></ol>
+          <button type="button" class="btn secondary small" id="timeline-upload-retry" hidden>Retry failed uploads</button>
           <div class="timeline-source-filters" role="group" aria-label="Show sources">
             <button type="button" class="chart-range-chip" data-timeline-type="camera" aria-pressed="true">Camera</button>
             <button type="button" class="chart-range-chip" data-timeline-type="upload" aria-pressed="true">Uploads</button>
@@ -1686,7 +1688,7 @@
               <!-- Section: Care Sheet -->
               <div class="settings-section glass-card" id="settings-care-profiles-section">
                 <h3 id="care-sheet-title"><span class="icon ph ph-book-open-text" aria-hidden="true"></span> Care Profiles</h3>
-                <p id="care-sheet-description" class="section-desc section-desc-spaced">Care sheets are shared by species/profile. Individual resident details belong in roster overrides; enclosure targets remain keeper-reviewed settings below.</p>
+                <p id="care-sheet-description" class="section-desc section-desc-spaced">Profiles share species guidance. Edit individual details under Residents and targets in Environmental Setup.</p>
                 <button type="button" class="btn secondary small care-profile-add-action" id="btn-add-care-profile"><span class="icon ph ph-plus" aria-hidden="true"></span> Add Care Profile</button>
                 <div id="keeper-care-assistance" class="keeper-care-assistance" data-draft-policy="ignore"></div>
                 <div id="care-profiles" class="care-profiles"></div>
@@ -1735,7 +1737,7 @@
                   Bioactive
                   <span class="switch-state" aria-hidden="true"></span>
                 </label>
-                <p id="baseline-bioactive-help" class="section-desc">Show Substrate, Cleanup Crew, and Plants for this enclosure. Turning this off keeps saved inventory and unsaved edits. Save below to keep your choice.</p>
+                <p id="baseline-bioactive-help" class="section-desc">Off hides inventory without deleting records or drafts. Save to keep this setting.</p>
               </section>
               <!-- Section: Soil -->
               <div class="settings-section glass-card" id="settings-substrate-section" data-bioactive-inventory>
@@ -1758,7 +1760,7 @@
               <!-- Section: Environment Targets -->
               <div class="settings-section glass-card" id="settings-environment-targets">
                 <h3><span class="icon ph ph-target" aria-hidden="true"></span> Environment Targets</h3>
-                <p class="section-desc section-desc-spaced">Set keeper-reviewed resident tolerance ranges used for telemetry target bands and derived insights. Temperature inputs follow your preferred display unit and are stored canonically as Celsius.</p>
+                <p class="section-desc section-desc-spaced">Your ranges guide Trends and reports. They do not establish safe conditions.</p>
                 <div class="target-generator-row">
                   <span id="target-source-status" class="target-source-status" role="status" aria-live="polite">Source: manual</span>
                 </div>
@@ -1801,19 +1803,19 @@
                   </fieldset>
                   <div class="form-group">
                     <label for="target-humidity-min">Day Humidity Min (%)</label>
-                    <input type="number" step="1" min="0" max="100" id="target-humidity-min" placeholder="e.g. 60">
+                    <input type="number" step="any" min="0" max="100" id="target-humidity-min" placeholder="e.g. 60">
                   </div>
                   <div class="form-group">
                     <label for="target-humidity-max">Day Humidity Max (%)</label>
-                    <input type="number" step="1" min="0" max="100" id="target-humidity-max" placeholder="e.g. 85">
+                    <input type="number" step="any" min="0" max="100" id="target-humidity-max" placeholder="e.g. 85">
                   </div>
                   <div class="form-group">
                     <label for="target-humidity-night-min">Night Humidity Min (%)</label>
-                    <input type="number" step="1" min="0" max="100" id="target-humidity-night-min" placeholder="optional">
+                    <input type="number" step="any" min="0" max="100" id="target-humidity-night-min" placeholder="optional">
                   </div>
                   <div class="form-group">
                     <label for="target-humidity-night-max">Night Humidity Max (%)</label>
-                    <input type="number" step="1" min="0" max="100" id="target-humidity-night-max" placeholder="optional">
+                    <input type="number" step="any" min="0" max="100" id="target-humidity-night-max" placeholder="optional">
                   </div>
                 </div>
               </div>
@@ -2773,13 +2775,13 @@
         <!-- Step 3: Care Sheet -->
         <div class="onboarding-pane" data-pane="3">
           <div id="ob-care-sheet-fields">
-            <p class="section-desc onboarding-care-sheet-intro">Optional. The care sheet is the authoritative source for species care. Generate one from the species, paste your own, or skip and add it later in Settings.</p>
+            <p class="section-desc onboarding-care-sheet-intro">Optional. Paste or upload a care sheet, or add one later in Residents &amp; Care.</p>
             <div class="onboarding-care-sheet-actions">
               <label class="btn secondary small file-upload-label"><span class="icon ph ph-paperclip" aria-hidden="true"></span> Upload .txt/.md<input type="file" id="ob-care-sheet-file" accept=".txt,.md,text/plain,text/markdown" class="visually-hidden" aria-label="Upload a care sheet file (.txt or .md)"></label>
             </div>
             <div class="form-group">
               <label for="ob-care-sheet">Animal Care Sheet</label>
-              <textarea id="ob-care-sheet" data-preserve-whitespace="true" rows="10" placeholder="Generate, paste, or upload a care sheet — or skip for now."></textarea>
+              <textarea id="ob-care-sheet" data-preserve-whitespace="true" rows="10" placeholder="Paste a care sheet here."></textarea>
             </div>
           </div>
           <p class="section-desc" id="ob-care-sheet-residentless-note" hidden><span class="icon ph ph-plant" aria-hidden="true"></span> Care sheets are tied to a resident's species. Add a resident in Settings &rarr; Residents &amp; Care to attach one later.</p>

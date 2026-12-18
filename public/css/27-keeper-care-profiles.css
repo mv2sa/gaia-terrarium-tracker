@@ -32,7 +32,10 @@
 .keeper-care-choice select { min-width: 0; width: 100%; min-height: var(--space-11); }
 .keeper-care-button,
 .keeper-care-sources summary,
-.keeper-care-sources a { min-height: var(--space-11); }
+.keeper-care-sources a {
+  min-height: var(--space-11);
+  scroll-margin-block-end: var(--space-3);
+}
 .keeper-care-button { white-space: normal; overflow-wrap: anywhere; }
 .keeper-care-notice,
 .keeper-care-meta,

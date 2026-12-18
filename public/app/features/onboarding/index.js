@@ -18,6 +18,7 @@ import { subscribeAuthState } from '../auth/role.js';
 
 let activeCtx = null;
 let submitInFlight = false;
+let sheetReader = null;
 let onboardingRestoreBusy = false;
 let onboardingRestoreMode = false;
 let onboardingRestoreController = null;
@@ -200,6 +201,7 @@ function openOnboarding(initial = false) {
   const overlay = document.getElementById('onboarding-overlay');
   if (!overlay) return;
   if (!overlay.hidden && isOnboardingDirty()) return;
+  cancelSheetImport();
   appState.onboardingInitial = initial;
   appState.onboardingStep = 1;
 
@@ -286,6 +288,7 @@ async function closeOnboarding(force = false) {
     });
     if (!discard) return;
   }
+  cancelSheetImport();
   const resetTheme = appState.onboardingPreviousTheme || (activeCtx?.state || appState).activeTerrariumTheme || 'tropical';
   applyThemePreview(resetTheme);
   appState.onboardingPreviousTheme = null;
@@ -393,6 +396,7 @@ function updateOnboardingResidentFieldsVisibility() {
   if (careSheetFields) careSheetFields.hidden = !hasResident;
   if (careSheetNote) careSheetNote.hidden = hasResident;
   if (!hasResident) {
+    cancelSheetImport();
     // The species field is now hidden and not required; clear any stale required-field mark
     // from a previous attempt so it does not silently block Next/Create once revealed again.
     const speciesField = document.getElementById('ob-species');
@@ -423,6 +427,27 @@ function validateOnboardingStep(step, { navigate = false } = {}) {
   if (!field) return true;
   const focusField = navigate ? () => goToOnboardingStep(step) : undefined;
   return validateFieldGroup([field], onboardingFieldMessage, { focus: true, focusField }).ok;
+}
+
+function cancelSheetImport() {
+  if (sheetReader && sheetReader.readyState === FileReader.LOADING) sheetReader.abort();
+}
+
+function importOnboardingSheet(event) {
+  if (submitInFlight || !event.target.files?.length) return;
+  cancelSheetImport();
+  const reader = readCareSheetFile(event.target, document.getElementById('ob-care-sheet'));
+  if (!reader) return;
+  sheetReader = reader;
+  const create = document.getElementById('onboarding-create');
+  create.disabled = true;
+  create.textContent = 'Reading care sheet…';
+  reader.onloadend = () => {
+    if (sheetReader !== reader) return;
+    sheetReader = null;
+    create.disabled = false;
+    create.textContent = 'Create Terrarium';
+  };
 }
 
 function setupOnboardingWizard({ signal } = {}) {
@@ -461,14 +486,14 @@ function setupOnboardingWizard({ signal } = {}) {
   }, options);
   document.getElementById('onboarding-create')?.addEventListener('click', submitOnboarding, options);
 
-  document.getElementById('ob-care-sheet-file')?.addEventListener('change', (e) => {
-    readCareSheetFile(e.target, document.getElementById('ob-care-sheet'));
-  }, options);
+  document.getElementById('ob-care-sheet-file')?.addEventListener('change', importOnboardingSheet, options);
+  document.getElementById('ob-care-sheet')?.addEventListener('input', cancelSheetImport, options);
   document.getElementById('btn-open-onboarding-restore')?.addEventListener('click', () => {
     void openOnboardingRestore({ recoverExisting: false });
   }, options);
   registerUnloadGuard('onboarding-restore', () => Boolean(onboardingRestoreBusy || onboardingRestoreController?.isBusy()));
   signal?.addEventListener('abort', () => {
+    cancelSheetImport();
     onboardingRestoreController?.dispose();
     onboardingRestoreController = null;
     onboardingRestoreBusy = false;
@@ -504,8 +529,27 @@ function buildOnboardingPayload() {
   };
 }
 
+async function createOnboardingTerrarium(payload) {
+  const uncertain = 'Could not confirm creation. Check the enclosure list before trying again.';
+  let resp;
+  try {
+    resp = await fetch('/api/terrariums', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch { throw new Error(uncertain); }
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) throw new Error(data?.error || 'Failed to create terrarium');
+  const registered = Array.isArray(data?.terrariums) ? data.terrariums.filter(row => row?.id === data.created) : [];
+  if (typeof data?.created !== 'string' || !data.created.trim() || registered.length !== 1 || registered[0].name !== payload.name) {
+    throw new Error(uncertain);
+  }
+  return data;
+}
+
 async function submitOnboarding() {
-  if (submitInFlight) return;
+  if (submitInFlight || sheetReader) return;
   if (!validateOnboardingStep(1, { navigate: true })) return;
   if (!validateOnboardingStep(2, { navigate: true })) return;
   const payload = buildOnboardingPayload();
@@ -522,20 +566,11 @@ async function submitOnboarding() {
     });
     if (proceed !== true) return;
 
-    const resp = await fetch('/api/terrariums', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!resp.ok) {
-      const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.error || 'Failed to create terrarium');
-    }
-    const data = await resp.json();
+    const data = await createOnboardingTerrarium(payload);
     call('invalidateEvidenceViews');
-    appState.terrariumsRegistry = data.terrariums || [];
+    appState.terrariumsRegistry = data.terrariums;
     appState.defaultTerrarium = data.default_terrarium || appState.defaultTerrarium;
-    appState.activeTerrarium = data.created || appState.activeTerrarium;
+    appState.activeTerrarium = data.created;
     // The create response does not carry the registry's authoritative needs_setup/scope fields.
     // Retire the installation-only card and fence its outstanding reads until the next trusted
     // registry response publishes readiness; never infer completion from an enclosure list.

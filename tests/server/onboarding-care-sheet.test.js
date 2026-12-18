@@ -91,8 +91,8 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       });
     });
 
-    describe('GET /api/baseline scaffold', () => {
-      it('should return an empty scaffold (200) instead of 404 when no baseline exists', async () => {
+    describe('GET /api/baseline without a saved baseline', () => {
+      it('marks missing data unavailable rather than inventing a resident or editable scaffold', async () => {
         writeRegistry({
           default_terrarium: 'primary',
           terrariums: [
@@ -101,16 +101,12 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
           ]
         });
         const response = await request(app).get('/api/baseline?terrarium=no-baseline');
-        expect(response.status).toBe(200);
-        expect(response.body.resident).toBeDefined();
-        expect(response.body.schedules).toBeDefined();
-        expect(response.body.resident.species).toBe('');
-        expect(response.body.resident.gender).toBe('unknown_unsexed');
-        expect(response.body.resident.gender_confirmed).toBe(false);
-        expect(response.body.resident.dob_confirmed).toBe(false);
-        expect(response.body.environment_targets.temperature_basking).toEqual({ min_c: null, max_c: null });
-        expect(response.body.residents).toHaveLength(1);
-        expect(response.body.primary_resident_id).toBe(response.body.resident.id);
+        expect(response.status).toBe(503);
+        expect(response.body).toMatchObject({ outcome: 'unavailable', code: 'RESIDENT_CONTEXT_UNAVAILABLE', data: null });
+        expect(response.headers['x-baseline-revision']).toBeUndefined();
+        expect(response.body).not.toHaveProperty('residents');
+        expect(response.body).not.toHaveProperty('schedules');
+        expect(fs.existsSync(path.join(process.env.NOTES_DIR, 'no-baseline', 'enclosure_baseline.json'))).toBe(false);
       });
     });
 

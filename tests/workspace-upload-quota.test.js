@@ -10,6 +10,41 @@ function demoPaths() {
 }
 
 describe('workspace upload quota', () => {
+  test.each(['stale', 'oversized', 'published'])('deferred photo cleanup stays inside the queue and lock: %s', async outcome => {
+    const events = [];
+    let locked = false, stale = false, bytes = 3;
+    const quota = createWorkspaceUploadQuota({
+      fs: { statSync: () => ({ size: 7 }) }, maxBytes: 10,
+      directorySizeBytes() {
+        if (bytes === 10 && outcome === 'stale') stale = true;
+        return bytes;
+      },
+      assertWorkspaceGeneration() {
+        if (stale) throw Object.assign(new Error('replacement'), { code: 'DEMO_WORKSPACE_STALE' });
+      },
+      async withWorkspaceLifecycleLock(_root, work) {
+        locked = true;
+        try { return await work(); } finally { locked = false; }
+      },
+      touchWorkspaceActivity() { events.push(['touch', locked]); throw new Error('busy'); }
+    });
+    const result = quota.commit({ tPaths: demoPaths(), stagedPath: '/staging/photo',
+      commitUpload() {
+        events.push(['prepare', locked]);
+        bytes = outcome === 'oversized' ? 11 : 10;
+        return { cleanup: () => events.push(['cleanup', locked]) };
+      },
+      publishUpload() { events.push(['publish', locked]); return 'saved'; }
+    });
+    if (outcome === 'published') {
+      await expect(result).resolves.toBe('saved');
+      expect(events).toEqual([['prepare', true], ['publish', true], ['cleanup', true], ['touch', true]]);
+    } else {
+      await expect(result).rejects.toMatchObject({ code: outcome === 'stale' ? 'DEMO_WORKSPACE_STALE' : 'DEMO_WORKSPACE_OVERSIZED' });
+      expect(events).toEqual([['prepare', true], ['cleanup', true]]);
+    }
+  });
+
   test('leaves real uploads unchanged', async () => {
     const commitUpload = jest.fn(() => ({ path: '/notes/photo.jpg' }));
     const quota = createWorkspaceUploadQuota({

@@ -56,7 +56,10 @@ test('baseline public router covers empty reads, legacy save, missing input/date
   fs.rmSync(root, { recursive: true, force: true });
   const deps = baselineDeps({ observationJsonlPath: () => null });
   const api = client(createBaselineRouter(deps));
-  expect((await api.get('/api/baseline')).status).toBe(200);
+  const missing = await api.get('/api/baseline');
+  expect(missing.status).toBe(503);
+  expect(missing.body).toMatchObject({ code: 'RESIDENT_CONTEXT_UNAVAILABLE', data: null });
+  expect(fs.existsSync(paths.baselineJsonFile)).toBe(false);
   const bodyless = express();
   bodyless.use((req, _res, next) => { req.tPaths = paths; next(); });
   bodyless.use(createBaselineRouter(deps));

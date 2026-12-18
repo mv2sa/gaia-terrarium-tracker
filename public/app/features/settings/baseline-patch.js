@@ -1,0 +1,207 @@
+// Compare two projections of the *same* form, never a projected value with a stored
+// value. Defaults, inferred aliases and rounded display units are not keeper edits.
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const scheduleOrigins = new WeakMap();
+
+// Row identity belongs to the element, not the label, a generated ID, or its position
+// after a sibling has been removed. Keep the exact timing representation for text edits.
+export function rememberScheduleRow(tr, source) {
+  if (Object.keys(source).length) scheduleOrigins.set(tr, { source, before: scheduleFields(tr) });
+}
+
+function scheduleFields(tr) {
+  const values = {};
+  for (const [name, key] of [['label', 'label'], ['start', 'start_time'], ['end', 'end_time'], ['desc', 'desc'], ['max-intensity', 'max_intensity_pct']]) {
+    const input = tr.querySelector(`.input-${name}`);
+    if (input) values[key] = name === 'max-intensity' ? Number(input.value) : input.value.trim();
+  }
+  return values;
+}
+
+function scheduleEdits(table, rows) {
+  const elements = document.querySelectorAll(`#table-${table} tbody tr`);
+  return rows.map((row, index) => {
+    const tr = elements[index];
+    const origin = scheduleOrigins.get(tr);
+    if (!origin) return row;
+    const edits = changedFields(origin.before, scheduleFields(tr));
+    const result = { ...origin.source, ...edits };
+    if (Object.hasOwn(edits, 'end_time') || Object.hasOwn(edits, 'start_time')) {
+      delete result.time;
+      result.start_time = row.start_time;
+      // Changing a duration-based start alone keeps the original interval, not its
+      // minute-rounded preview. Editing the end deliberately switches to wall clock.
+      const duration = result.timing_mode === 'duration' || (!result.end_time && (result.duration || result.duration_minutes));
+      if (duration && !Object.hasOwn(edits, 'end_time')) delete result.end_time;
+      else {
+        delete result.duration;
+        delete result.duration_minutes;
+        result.end_time = row.end_time;
+        result.timing_mode = row.end_time ? 'wall_clock_end' : 'instant';
+      }
+    }
+    return result;
+  });
+}
+
+function changedFields(before, draft) {
+  return Object.fromEntries(Object.entries(draft).filter(([key, value]) => !same(before?.[key], value)));
+}
+
+function changedResidents(saved, before, draft) {
+  const originals = new Map(saved?.map(row => [row.id, row]));
+  const rendered = new Map(before.map(row => [row.id, row]));
+  return draft.map(row => {
+    const source = originals.get(row.id);
+    const initial = rendered.get(row.id);
+    if (!source || !initial) return row;
+    const edits = changedFields(initial, row);
+    if (edits.care_overrides) {
+      edits.care_overrides = { ...source.care_overrides, ...changedFields(initial.care_overrides, edits.care_overrides) };
+    }
+    return { id: row.id, active: row.active, ...edits };
+  });
+}
+
+function changedProfiles(before, draft) {
+  const rendered = new Map(before.map(profile => [profile.id, profile]));
+  const fields = ['species', 'common_name', 'source', 'care_sheet', 'research_provenance'];
+  return draft.flatMap(profile => {
+    const prior = rendered.get(profile.id);
+    if (!prior) return [profile];
+    const edits = fields.filter(key => Object.hasOwn(profile, key) && !same(prior[key], profile[key]));
+    return edits.length ? [{ id: profile.id, ...Object.fromEntries(edits.map(key => [key, profile[key]])) }] : [];
+  });
+}
+
+export function baselinePatch({ saved, before }, draft, initialHardware) {
+  const patch = changedFields(before, draft);
+  if (Object.hasOwn(draft, 'hardware')) {
+    // The legacy schedule tables are hidden while the card editor owns this surface.
+    delete patch.schedules;
+    if (same(draft.hardware, initialHardware)) delete patch.hardware;
+  }
+  for (const key of ['soil', 'plants', 'cleanup_crew', 'enclosure', 'schedules', 'environment_targets']) {
+    if (record(patch[key])) patch[key] = changedFields(before[key], draft[key]);
+  }
+  if (patch.schedules) {
+    for (const key of ['ventilation', 'uvb_lights']) {
+      if (patch.schedules[key]) patch.schedules[key] = changedFields(before.schedules[key], draft.schedules[key]);
+    }
+    for (const [key, group] of Object.entries(patch.schedules)) {
+      const table = key.replaceAll('_', '-');
+      if (Array.isArray(group)) patch.schedules[key] = scheduleEdits(table, group);
+      else if (group.timer) group.timer = scheduleEdits(table, group.timer);
+    }
+  }
+  if (patch.environment_targets) {
+    // Only the day/night fields are independently editable. The server maintains the alias.
+    delete patch.environment_targets.humidity;
+    if (Object.keys(patch.environment_targets).every(key => key === 'source')) delete patch.environment_targets;
+    else patch.environment_targets.source = draft.environment_targets.source;
+  }
+  if (patch.residents) patch.residents = changedResidents(saved.residents, before.residents, draft.residents);
+  if (patch.care_profiles) {
+    patch.care_profiles = changedProfiles(before.care_profiles, draft.care_profiles);
+    if (!patch.care_profiles.length) delete patch.care_profiles;
+  }
+  // The primary alias is derived from the ordered roster. Never post a second, possibly
+  // lossy projection that can overwrite the retained fields of that same resident.
+  delete patch.resident;
+  if (!patch.care_profiles && (patch.residents || Object.hasOwn(patch, 'primary_resident_id'))) delete patch.care_sheet;
+  return patch;
+}
+
+export const revisionHeader = 'X-Baseline-Revision';
+export const unknownSave = 'Save status unknown. Check saved settings.';
+export const conflictingSave = 'Saved settings changed. Review the latest settings before saving your edits.';
+
+export function loadedRevision(response, data) {
+  const header = response?.headers?.get?.(revisionHeader);
+  const revision = header ?? data?.context_epoch;
+  if (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision) || (data?.context_epoch && revision !== data.context_epoch)) return null;
+  return revision;
+}
+
+// A read after an interrupted POST may also contain concurrent changes. Only acknowledge
+// the draft when the saved document actually contains every submitted change.
+function containsEdit(value, edit, key) {
+  if (Array.isArray(edit)) return Array.isArray(value) && value.length === edit.length && edit.every((row, index) => containsEdit(value[index], row));
+  if (record(edit)) return record(value) && Object.keys(edit).every(name => containsEdit(value[name], edit[name], name));
+  if ((key === 'min_c' || key === 'max_c') && typeof edit === 'number') return value === Math.round(edit * 100) / 100;
+  return value === edit;
+}
+
+function profilesConfirmed(rows, edits, prior = []) {
+  if (!Array.isArray(rows) || !rows.every(record)) return false;
+  const byId = new Map(rows.map(row => [row.id, row]));
+  if (byId.size !== rows.length || !prior.every(row => byId.has(row.id))) return false;
+  return edits.every(edit => {
+    const row = byId.get(edit.id);
+    if (edit.research_provenance === null && row?.research_provenance === undefined) {
+      return containsEdit({ ...row, research_provenance: null }, edit);
+    }
+    return containsEdit(row, edit);
+  });
+}
+
+const scheduleLabels = { main_lights: 'Lights', uvb_lights: 'UVB', fogger: 'Fog', mist_king: 'Mist/Rain', ventilation: 'Fans/Ventilation' };
+
+function legacyRowsConfirmed(rows, edits, group) {
+  if (!Array.isArray(rows) || rows.length !== edits.length || !rows.every(record)) return false;
+  const lighting = group === 'main_lights' || group === 'uvb_lights';
+  const byId = lighting && new Map(rows.map(row => [row.id, row]));
+  if (lighting && byId.size !== rows.length) return false;
+  return edits.every((edit, index) => {
+    const row = lighting ? byId.get(edit.id) : rows[index];
+    if (lighting && !byId.delete(edit.id)) return false;
+    // Only a blank label permits the legacy reader's deterministic fallback. Timing,
+    // visibility, identity and any explicit label still have to match the submitted row.
+    if (edit.label !== '') return containsEdit(row, edit);
+    const label = edit.desc?.trim() || `${scheduleLabels[group]} ${edit.action || (lighting ? 'ON' : 'run')}`;
+    return containsEdit(row, { ...edit, label });
+  });
+}
+
+function legacySchedulesConfirmed(schedules, edits) {
+  return record(schedules) && Object.entries(edits).every(([group, change]) => {
+    const saved = schedules[group];
+    if (Array.isArray(change)) return legacyRowsConfirmed(saved, change, group);
+    const { timer, ...fields } = change;
+    return containsEdit(saved, fields) && (!timer || legacyRowsConfirmed(saved.timer, timer, group));
+  });
+}
+
+function confirmsPatch(data, patch, saved) {
+  const { care_profiles: profiles, schedules, ...rest } = patch;
+  if (profiles && !profilesConfirmed(data.care_profiles, profiles, saved.care_profiles)) return false;
+  if (schedules && !(saved.context_epoch ? containsEdit(data.schedules, schedules) : legacySchedulesConfirmed(data.schedules, schedules))) return false;
+  return containsEdit(data, rest);
+}
+
+export function savedSettings(response, body, { saved, enveloped = Boolean(saved.context_epoch) }, patch, reading = false) {
+  if (!response.ok || !record(body) || (!reading && body.ok !== true)) return null;
+  const data = enveloped ? body.data : reading ? body : body.baseline;
+  if (!record(data) || !Array.isArray(data.residents) || !data.residents.every(record)) return null;
+  if (data.resident !== null && !record(data.resident)) return null;
+  if ((data.resident?.id ?? null) !== data.primary_resident_id) return null;
+  if (data.resident && !data.residents.some(row => row.id === data.resident.id && row.active !== false)) return null;
+  if (Object.hasOwn(data, 'bioactive') && typeof data.bioactive !== 'boolean') return null;
+  const revision = loadedRevision(response, data);
+  if (!revision || !confirmsPatch(data, patch, saved)) return null;
+  if (enveloped) {
+    if (body.context?.context_epoch !== revision || data.context_epoch !== revision) return null;
+    if (body.outcome === 'active') {
+      if (!data.resident?.id || body.context.resident_id !== data.resident.id) return null;
+    } else if (body.outcome !== 'not_applicable' || data.resident !== null || data.primary_resident_id !== null) return null;
+  } else if (body.outcome !== undefined || Boolean(data.context_epoch) !== Boolean(saved.context_epoch)) return null;
+  return { data, revision, enveloped };
+}
+
+export function targetErrorField(path) {
+  const [, group, endpoint] = String(path).split('.');
+  const prefix = { temperature_day: 'temp-day', temperature_night: 'temp-night', temperature_basking: 'temp-basking',
+    humidity_day: 'humidity', humidity_night: 'humidity-night', humidity: 'humidity' }[group];
+  return prefix && document.getElementById(`target-${prefix}-${endpoint?.startsWith('max') ? 'max' : 'min'}`);
+}

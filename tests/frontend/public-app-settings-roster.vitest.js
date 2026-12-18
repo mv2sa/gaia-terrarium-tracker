@@ -379,7 +379,8 @@ describe('Settings resident roster', () => {
       setupResidentRosterControls();
       expect(document.getElementById('care-sheet-title').textContent.trim()).toBe('Care Profiles');
       expect(document.querySelector('#care-sheet-title .ph-book-open-text')).not.toBeNull();
-      expect(document.getElementById('care-sheet-description').textContent).toContain('Care profiles are shared');
+      const guidance = 'Profiles share species guidance. Edit individual details under Residents and targets in Environmental Setup.';
+      expect(document.getElementById('care-sheet-description').textContent).toBe(guidance);
       expect(document.querySelectorAll('.care-profile-card')).toHaveLength(1);
       expect(document.querySelector('.care-profile-download').textContent).toContain('Download .md');
       expect(document.querySelector('[data-care-profile-field="care_sheet"]').value).toBe('Shared care');
@@ -392,12 +393,13 @@ describe('Settings resident roster', () => {
 
       document.querySelector('.resident-card[data-resident-id="mango"] .resident-primary').checked = true;
       document.querySelector('.resident-card[data-resident-id="mango"] .resident-primary').dispatchEvent(new Event('change', { bubbles: true }));
-      expect(document.getElementById('care-sheet-description').textContent).toContain('Correlophus ciliatus uses the selected profile');
+      expect(document.getElementById('care-sheet-description').textContent).toBe(guidance);
+      expect(document.querySelector('[data-resident-id="mango"] [data-resident-field="care_profile_id"]').value).toBe('correlophus-ciliatus');
       expect(document.getElementById('sighting-profile-description').textContent).toBe('');
 
       document.querySelector('.resident-card[data-resident-id="mango"] input[data-resident-field="name"]').value = '   ';
       document.querySelector('.resident-card[data-resident-id="mango"] input[data-resident-field="name"]').dispatchEvent(new Event('input', { bubbles: true }));
-      expect(document.getElementById('care-sheet-description').textContent).toContain('Correlophus ciliatus uses the selected profile');
+      expect(document.getElementById('care-sheet-description').textContent).toBe(guidance);
     });
 
     it('downloads the current unsaved care profile Markdown with a safe filename', async () => {

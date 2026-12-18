@@ -17,7 +17,7 @@ beforeEach(async () => {
   ({ runCareProfileAction: run } = await import('../../public/app/features/residents/care-profile-actions.js'));
   const escapes = await import('../../public/app/domain/html-escape.js');
   baseline = {
-    context_epoch: 'epoch-1', care_profiles: [
+    context_epoch: '1'.repeat(64), care_profiles: [
       { id: 'shared', common_name: 'Shared guidance', source: 'keeper', care_sheet: 'Synthetic guidance' },
       { id: 'unused', common_name: 'Unused guidance', source: 'keeper', care_sheet: 'Synthetic draft' }
     ],
@@ -51,31 +51,31 @@ it.each(['delete', 'detach'])('cancel %s sends no request', async action => {
 it.each(['active', 'retired'])('detaches only %s with exact scope, CAS and epoch; reloads shared profile and focuses it', async id => {
   const next = structuredClone(baseline);
   next.residents.find(resident => resident.id === id).care_profile_id = '';
-  next.context_epoch = 'epoch-2';
+  next.context_epoch = '2'.repeat(64);
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_removed: false, remaining_reference_count: 1 })).mockResolvedValueOnce(reply(next));
   await run(ctx, control('shared', 'detach', id));
-  expect(ctx.deps.fetch).toHaveBeenNthCalledWith(1, `/api/residents/${id}/care-profile?terrarium=synthetic-enclosure`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, profile_id: 'shared', context_epoch: 'epoch-1' }) });
+  expect(ctx.deps.fetch).toHaveBeenNthCalledWith(1, `/api/residents/${id}/care-profile?terrarium=synthetic-enclosure`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, profile_id: 'shared', context_epoch: '1'.repeat(64) }) });
   expect(ctx.deps.fetch).toHaveBeenNthCalledWith(2, '/api/baseline?terrarium=synthetic-enclosure');
   expect(ctx.deps.showConfirmDialog.mock.calls[0][0].title).toContain(id === 'active' ? 'Fern' : 'Moss');
   expect(ctx.deps.showConfirmDialog.mock.calls[0][0].message).toContain('every other resident');
   expect(control('shared', 'delete')).toBeNull();
   expect(card('shared').querySelectorAll('[data-care-profile-action="detach"]')).toHaveLength(1);
   expect(document.activeElement).toBe(card('shared').querySelector('h4'));
-  expect(ctx.state.currentBaseline.context_epoch).toBe('epoch-2');
+  expect(ctx.state.currentBaseline.context_epoch).toBe('2'.repeat(64));
   expect(state.isSettingsFormDirty('enclosureBaseline')).toBe(false);
 });
 
 it('last detach preserves unused profile; a separate confirmation deletes only the saved profile', async () => {
   baseline.residents = [baseline.residents[1]];
   ui.renderCareProfiles(baseline); state.markSettingsFormClean('enclosureBaseline');
-  const next = structuredClone(baseline); next.residents[0].care_profile_id = ''; next.context_epoch = 'epoch-2';
+  const next = structuredClone(baseline); next.residents[0].care_profile_id = ''; next.context_epoch = '2'.repeat(64);
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_removed: false, remaining_reference_count: 0 })).mockResolvedValueOnce(reply(next));
   await run(ctx, control('shared', 'detach'));
   expect(control('shared', 'delete')).not.toBeNull();
   const deleted = { ...next, care_profiles: next.care_profiles.filter(profile => profile.id !== 'shared') };
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_id: 'shared' })).mockResolvedValueOnce(reply(deleted));
   await run(ctx, control('shared', 'delete'));
-  expect(ctx.deps.fetch).toHaveBeenNthCalledWith(3, '/api/care-profiles/shared?terrarium=synthetic-enclosure', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, context_epoch: 'epoch-2' }) });
+  expect(ctx.deps.fetch).toHaveBeenNthCalledWith(3, '/api/care-profiles/shared?terrarium=synthetic-enclosure', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, context_epoch: '2'.repeat(64) }) });
   expect(ctx.deps.showConfirmDialog.mock.calls[1][0].message).toContain('Residents, history, notes and photos are not deleted');
   expect(card('shared')).toBeNull();
   expect(document.activeElement.id).toBe('btn-add-care-profile');
@@ -83,11 +83,11 @@ it('last detach preserves unused profile; a separate confirmation deletes only t
 
 it('deletes last profile without resurrecting a fallback card; legacy requests omit epoch', async () => {
   delete baseline.context_epoch;
-  ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true })).mockResolvedValueOnce(reply({ ...baseline, care_profiles: [] }));
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true })).mockResolvedValueOnce(versioned({ ...baseline, care_profiles: [] }, '2'.repeat(64)));
   await run(ctx, control('unused', 'delete'));
   expect(JSON.parse(ctx.deps.fetch.mock.calls[0][1].body)).toEqual({ confirmed: true });
   expect(document.querySelectorAll('.care-profile-card')).toHaveLength(0);
-  expect(document.getElementById('care-profiles').textContent).toContain('No saved care profiles');
+  expect(document.getElementById('care-profiles').textContent).toBe('No saved profiles.');
 });
 
 it.each([401, 409, 500])('keeps %s errors visible and requires canonical reload before a fresh confirmed retry', async status => {
@@ -101,6 +101,48 @@ it.each([401, 409, 500])('keeps %s errors visible and requires canonical reload 
   await run(ctx, control('unused', 'refresh'));
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true })).mockResolvedValueOnce(reply({ ...baseline, care_profiles: [baseline.care_profiles[0]] }));
   await run(ctx, control('unused', 'delete'));
+  expect(card('unused')).toBeNull();
+});
+
+function versioned(body, revision) {
+  return { ...reply(body), headers: { get: key => key === 'X-Baseline-Revision' ? revision : null } };
+}
+
+it.each([null, 'malformed', '3'.repeat(64)])('blocks edits when a profile reload has no usable revision (%s)', async revision => {
+  if (revision === null) delete baseline.context_epoch;
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_id: 'unused' }))
+    .mockResolvedValueOnce(versioned({ ...baseline, care_profiles: [baseline.care_profiles[0]] }, revision));
+  await run(ctx, control('unused', 'delete'));
+  expect(ctx.state.baselineFormTerrarium).toBeNull();
+  expect(ctx.actions.populateBaselineForm).not.toHaveBeenCalled();
+  expect(control('unused', 'refresh')).not.toBeNull();
+});
+
+it('binds the next Settings edit to the legacy revision loaded after deleting a profile', async () => {
+  const { saveBaseline, populateBaselineForm } = await import('../../public/app/features/settings/baseline.js');
+  document.body.innerHTML = new DOMParser().parseFromString(shell, 'text/html').body.innerHTML;
+  const old = 'a'.repeat(64), fresh = 'b'.repeat(64), saved = 'c'.repeat(64);
+  const original = { resident: null, residents: [], primary_resident_id: null, care_profiles: baseline.care_profiles,
+    enclosure: { door: 'Sliding', extra: 'retained' } };
+  ctx.state.currentBaseline = original;
+  ctx.actions.populateBaselineForm = vi.fn(populateBaselineForm);
+  populateBaselineForm(original, old);
+  state.markSettingsFormClean('enclosureBaseline');
+  const afterDelete = { ...original, care_profiles: [original.care_profiles[0]] };
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_id: 'unused' })).mockResolvedValueOnce(versioned(afterDelete, fresh));
+  await run(ctx, control('unused', 'delete'));
+  expect(ctx.actions.populateBaselineForm).toHaveBeenCalledWith(afterDelete, fresh, false);
+  expect(card('unused')).toBeNull();
+  document.getElementById('enc-door').value = 'Hinged';
+  const next = { ...afterDelete, enclosure: { ...afterDelete.enclosure, door: 'Hinged' } };
+  window.fetch = vi.fn().mockResolvedValue(versioned({ ok: true, baseline: next, baseline_markdown_status: 'current' }, saved));
+  await saveBaseline();
+  expect(window.fetch).toHaveBeenCalledWith('/api/baseline?terrarium=synthetic-enclosure', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Baseline-Revision': fresh },
+    body: JSON.stringify({ enclosure: { door: 'Hinged' } })
+  });
+  expect(ctx.state.currentBaseline).toEqual(next);
+  expect(state.isSettingsFormDirty('enclosureBaseline')).toBe(false);
   expect(card('unused')).toBeNull();
 });
 
@@ -199,7 +241,7 @@ it.each(['delete', 'detach'])('reloads fresh config and authority after A–B–
   await vi.waitFor(() => expect(ctx.deps.fetch).toHaveBeenCalledTimes(1));
   ctx.state.activeTerrarium = 'different-enclosure'; state.invalidateSettingsForms();
   ctx.state.activeTerrarium = 'synthetic-enclosure'; state.invalidateSettingsForms();
-  const fresh = structuredClone(baseline); fresh.context_epoch = 'epoch-fresh';
+  const fresh = structuredClone(baseline); fresh.context_epoch = 'f'.repeat(64);
   if (action === 'delete') fresh.care_profiles.pop();
   else fresh.residents[0].care_profile_id = '';
   window.fetch = vi.fn(async url => reply(url.includes('/api/config') ? { temperatureUnit: 'c' } : fresh));
@@ -212,7 +254,7 @@ it.each(['delete', 'detach'])('reloads fresh config and authority after A–B–
   expect(window.fetch).toHaveBeenCalledWith('/api/baseline?terrarium=synthetic-enclosure');
   expect(ctx.actions.fetchConfig).toHaveBeenCalledTimes(1);
   expect(ctx.actions.loadBaseline).toHaveBeenCalledTimes(1);
-  expect(ctx.state.currentBaseline.context_epoch).toBe('epoch-fresh');
+  expect(ctx.state.currentBaseline.context_epoch).toBe('f'.repeat(64));
   expect(state.activeSettingsFormsAreReady()).toBe(true);
   expect(document.getElementById('btn-save-baseline').disabled).toBe(false);
   expect(ctx.actions.showToast).not.toHaveBeenCalled();
@@ -257,10 +299,10 @@ it('failed canonical reload plus edits offers cancel-preserving and confirmed di
   // An attempted delete must not remove the reload escape route.
   await run(ctx, control('unused', 'delete'));
   expect(control('unused', 'refresh')).not.toBeNull();
-  ctx.deps.fetch.mockResolvedValueOnce(reply({ ...baseline, care_profiles: [baseline.care_profiles[0]], context_epoch: 'epoch-recovered' }));
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ ...baseline, care_profiles: [baseline.care_profiles[0]], context_epoch: 'c'.repeat(64) }));
   await run(ctx, control('unused', 'refresh'));
   expect(card('unused')).toBeNull();
-  expect(ctx.state.currentBaseline.context_epoch).toBe('epoch-recovered');
+  expect(ctx.state.currentBaseline.context_epoch).toBe('c'.repeat(64));
   expect(state.activeSettingsFormsAreReady()).toBe(true);
   expect(state.isSettingsFormDirty('enclosureBaseline')).toBe(false);
   expect(ctx.deps.fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(1);

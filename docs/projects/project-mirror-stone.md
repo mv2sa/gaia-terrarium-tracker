@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W0 complete on 44890e3. W1 implementation is active for Settings, exports, restore, resident identity and photo preservation."
-next: "Integrate W1, prove the five data boundaries with synthetic records, then release verified prerequisites to W2."
+current: "W1: Settings, resident setup and photo preservation integrated."
+next: "Verify backup selection, encryption, downloads and storage."
 updated: "2026-12-18"
-availability: "not-applicable"
-availability_note: "Audit and local remediation in progress; the findings below describe the original snapshot."
+availability: "partial"
+availability_note: "W1: Settings, resident setup and photo preservation integrated. The audit describes the original snapshot."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -28,6 +28,69 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   pending work distinct from a confirmed operation. Check archive selection, encryption and checkpoint
   identity before acting. Never silently replace newer history, convert missing values to zero or
   attribute a write to the enclosure selected after a dialog opened.
+
+### W1 · 2026-12-18 · Integrated candidate
+
+- **A · MS-01, 05, 07, 09, 33, 37, 38, 80.** Browser saves submit intentional changes against the
+  loaded revision. The original two-tab reproduction now returns 200 then 409. A fresh read retains
+  Hinged, the 20.38–28.71 °C range and unknown fields. A scalar inventory item is visible; editing it
+  preserves an unsupported plant list and a hidden half-minute mist event. An inaccessible baseline
+  refuses a write. Config short-write and sync-failure cases distinguish lost acknowledgement from
+  failure before publication. A late hardware preview could still enter an unrelated save; the
+  additional regression now posts just the changed leaf litter. See `tests/mirror-stone-settings.test.js`,
+  `tests/frontend/bioactive-settings.vitest.js` and `tests/smoke/hardware-cards.spec.js`.
+- **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
+  or race Create. A fresh occupied seed, its derived text and the matching registration share one
+  recovery record. Fault injection before the journal previously left an orphan directory. After
+  the change the next wizard starts clean; after journal publication, recovery verifies the exact
+  original artifacts and rejects changed bytes. With both look-alike IDs loaded, Notes for First
+  returned 201 and only `rex--a` contained the new note. See `tests/mirror-stone-c-creation.test.js`,
+  `tests/server/mirror-stone-c-residents.test.js` and the identity and wizard suites under `tests/frontend/`.
+- **P · MS-66, 79.** The JPEG batch accounts for every selection and retries only confirmed unsaved
+  items in scope. A failed copy no longer deletes a same-name original. The private copy is excluded
+  from both archive versions; Demo checks workspace identity inside the lifecycle lock. See
+  `tests/upload-storage-fences.test.js`, `tests/routes-uploads-images.test.js` and
+  `tests/frontend/uploads-feature.vitest.js`. The keyboard picker with JPEG → PNG → JPEG sent two
+  requests, stored two byte-identical originals and named all three outcomes. At 320 and 390px with
+  100% and 200% text, the long filename wrapped without clipping the list or covering it with a toast.
+- **Handoffs:** the form now advances its roster comparison point on a committed lifecycle change.
+  L owns the open-dialog scope fence and must preserve that handoff. H owns explicit review
+  of intentional schedule conversions. MS-03 still reproduces when typing during an accepted save;
+  D owns preserving those edits. W1 is not a release of the remaining workflows.
+
+### W1 · Blue Whale static evidence · 2026-12-18
+
+The Owner selected **Authorize a source-only descendant** for the five changed storage files, with
+independent review and exact validation required. The original audit correctly refused the new bytes.
+On clean `44890e3`, the 15 configurations each reported 21 writer classes. Comparing all 334 contract
+inputs identified one change, `lib/occupancy-persistence.js`. Only `careContractDigest` changed for
+`v7`, `v8`, `v9`, `v10` and `v11_weight_preference`. The other ten complete tuples matched.
+
+`BW-C20-MIRROR-STONE-SOURCE-01` binds the five changed writer pins and the two new helper witnesses
+to a separate static basis. The [writer coverage note](../features/blue-whale-bw-c20-writer-coverage.md#mirror-stone-source-only-update)
+describes the changed guarantees. The new suite passed 31 tests, including mixed, missing, extra
+and historical-substitution refusals. Fourteen historical suites passed 376 tests with independently
+verified predecessor bytes. No operational qualification, new cohort or change to existing holds
+follows from these source checks.
+
+### W1 · Independent review corrections · 2026-12-18
+
+- **Settings:** reassignment and None leave shared guidance alone. Sparse profile edits preserve
+  sibling metadata, and look-alike lighting IDs stay distinct through sorting. Direct and recovered
+  receipts accept inferred labels while rejecting changed timings, explicit labels or IDs. The
+  integrated Settings and creation Jest selection passed 188 tests.
+
+- **Care-sheet ownership and implicit primary:** a synthetic browser replay of four legacy roster
+  shapes, two profile representations and two assignment choices returned 200 but misplaced or lost
+  guidance in all 16 cases. All 16 now retain the former profile's sheet on disk and on a fresh
+  read. The selected profile supplies its own guidance; None leaves the alias empty. Ambiguous
+  ownership blocks the save. Canonical storage, deliberate edits and intentional clearing are
+  covered in `tests/mirror-stone-settings.test.js`.
+- **Targets and lighting:** a humidity edit retains a raw 20.387–25.609 °C sibling range and a
+  separate incomplete range. Editing an independent light interval preserves separate ON, OFF and
+  intensity records, including their exact IDs and extensions, in both Main Lights and UVB. The
+  browser identifies a blocked lighting or assignment edit and keeps the draft. The Settings Jest
+  file passed 126 tests; five affected frontend suites passed 201 tests.
 
 ## Original audit
 

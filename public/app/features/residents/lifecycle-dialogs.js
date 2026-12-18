@@ -248,8 +248,10 @@ function openLifecycleModal({ title, bodyHtml, submitLabel, onSubmit }) {
 // response -- never a moment earlier, and never as a side effect of the keeper merely agreeing to
 // proceed.
 function applyLifecycleSuccess(result) {
+  const previousRevision = appState.currentBaseline?.context_epoch;
   lifecycle.applyLifecycleAuthority(result.authority);
   renderResidentRoster(appState.currentBaseline);
+  call('acceptCommittedRoster', previousRevision, appState.currentBaseline);
   updateCareSheetLabels();
   // The lifecycle mutation is already durably committed server-side -- re-snapshot the ordinary
   // Enclosure Baseline dirty-tracker against the freshly rendered roster DOM so the keeper never

@@ -201,21 +201,30 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     });
 
     it('should reject an out-of-bounds humidity_night range while keeping humidity_day intact', async () => {
+      const baselinePath = path.join(primaryDir, 'enclosure_baseline.json');
+      const day = { min_pct: 60, max_pct: 80 };
+      const night = { min_pct: 70, max_pct: 85 };
+      fs.writeFileSync(baselinePath, JSON.stringify({ resident: null, residents: [], primary_resident_id: null,
+        environment_targets: { humidity_day: day, humidity_night: night } }));
+      const prior = fs.readFileSync(baselinePath);
       const saveResponse = await request(app)
         .post('/api/baseline?terrarium=primary')
         .send({
           environment_targets: {
-            humidity_day: { min_pct: 60, max_pct: 80 },
+            humidity_day: { min_pct: 55, max_pct: 75 },
             humidity_night: { min_pct: 60, max_pct: 130 }
           }
         });
 
-      expect(saveResponse.status).toBe(200);
+      expect(saveResponse.status).toBe(400);
+      expect(saveResponse.body).toMatchObject({ code: 'BASELINE_TARGET_INVALID', field: 'environment_targets.humidity_night.max_pct' });
+      expect(fs.readFileSync(baselinePath)).toEqual(prior);
 
       const loadResponse = await request(app).get('/api/baseline?terrarium=primary');
-      expect(loadResponse.body.environment_targets.humidity_day).toEqual({ min_pct: 60, max_pct: 80 });
-      expect(loadResponse.body.environment_targets.humidity_night).toEqual({ min_pct: null, max_pct: null });
-      expect(loadResponse.body.environment_targets.humidity).toEqual({ min_pct: 60, max_pct: 80 });
+      expect(loadResponse.status).toBe(200);
+      expect(loadResponse.body.environment_targets.humidity_day).toEqual(day);
+      expect(loadResponse.body.environment_targets.humidity_night).toEqual(night);
+      expect(loadResponse.body.environment_targets.humidity).toEqual(day);
     });
 
 

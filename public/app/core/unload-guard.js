@@ -36,6 +36,7 @@ const KNOWN_GUARD_NAMES = new Set([
   'timelapse-render',
   'resident-weights',
   'data-protection',
+  'upload-batch',
   'data-report',
   'legacy-profile',
   'caretaker-note',
@@ -205,6 +206,10 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
       owner = 'backup-restore';
       reason = 'operation-in-flight';
       lifecycle = 'active';
+    } else if (rawReasons.includes('upload-batch')) {
+      owner = 'observations';
+      draftSurface = 'uploads';
+      reason = 'operation-in-flight';
     } else if (rawReasons.includes('data-report')) {
       owner = 'reports';
       reason = 'operation-in-flight';

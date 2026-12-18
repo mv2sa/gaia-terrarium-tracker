@@ -3,6 +3,18 @@
 The delivered research is described by the [durable admission design](blue-whale-bw-c20-durable-admission-design.md)
 and [functional proof / Owner decision record](blue-whale-bw-c20-durable-admission-proof.md).
 
+## Mirror Stone source-only update
+
+The historical matrix below retains the original observations. For the
+[Mirror Stone candidate](../projects/project-mirror-stone.md#w1--blue-whale-static-evidence--2026-12-18),
+`saveConfig` uses a synced temporary file, atomic replacement and parent directory sync. A failure
+after replacement is unconfirmed. Fresh occupied creation uses the existing publication journal
+to recover the exact baseline pair, manifest and registration. Uploads use a backup-excluded
+private copy and an exclusive hard link, without claiming destination fsync or power-loss durability.
+All three remain functional-only evidence. The complete 32-file predecessor basis changes in five
+places; the two new support modules `registry-occupied-creation.js` and `upload-file-identity.js` are
+also pinned. The 21 writer classes, 334 contract inputs and all existing operational holds remain.
+
 > **Contract & Research Design Specification:** Comprehensive source-grounded writer coverage matrix,
 > primary-key and rowid projection inventory, transaction boundaries, trigger side-effects, non-fsync
 > durability gaps, and research admission disposition for Project Blue Whale workpackage `BW-C20`.

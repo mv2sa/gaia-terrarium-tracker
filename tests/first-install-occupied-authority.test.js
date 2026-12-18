@@ -6,6 +6,7 @@ const path = require('path');
 const { createBaselineService } = require('../lib/services/baseline');
 const { createBaselineResidentHelpers } = require('../lib/baseline-residents');
 const { createTerrariumsService } = require('../lib/services/terrariums');
+const { createRegistryService } = require('../lib/services/registry');
 const { createAtomicBaselinePersistence } = require('../lib/occupancy-persistence');
 const { validateOccupancyAuthority } = require('../lib/occupancy-authority');
 
@@ -32,14 +33,10 @@ function fixture(defaults = {}) {
     ...care, ...residents, ...defaults, fs, getTerrariumPaths: paths,
     persistBaseline: createAtomicBaselinePersistence({ fs })
   });
-  let registry = { default_terrarium: null, terrariums: [] };
+  const registry = createRegistryService({ fs, path, notesDir: root, registryFile: path.join(root, 'terrariums.json') });
   const terrariums = createTerrariumsService({
-    fs, path, notesDir: root, loadRegistry: () => registry,
-    mutateRegistryDurablySync: mutator => { registry = mutator(registry).registry; return registry; },
-    getRegistryTerrariums: value => value.terrariums, isReferenceZone: () => false,
-    findPreservedTerrariumByName: () => null, slugifyTerrariumId: value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    fs, path, notesDir: root, ...registry,
     isReservedOperationalRootName: () => false, reservedTerrariumIds: new Set(),
-    terrariumDataExistsOnDisk: () => false, readTerrariumManifest: () => null,
     singleEmojiPattern: /^.$/u, terrariumThemes: new Set(['tropical']),
     getTerrariumPaths: paths, buildSeedBaseline: residents.buildSeedBaseline,
     writeBaselineFiles: baseline.writeBaselineFiles, evergreenCutover: { baseline_migration: true },

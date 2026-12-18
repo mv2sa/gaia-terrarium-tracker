@@ -131,24 +131,39 @@ function residentCardActionsHtml(resident, { archived = false, canArchive = fals
         </div>`;
 }
 
+// Older clients ignored empty hyphen-separated segments. Compare only for the review notice;
+// never use a similarity match to route a request or move a historical record.
+function needsHistoryReview(residents) {
+  const seen = new Set();
+  return residents.some(({ id }) => {
+    const parts = JSON.stringify(id.split('-').filter(Boolean));
+    if (seen.has(parts)) return true;
+    seen.add(parts);
+    return false;
+  });
+}
+
 export function renderResidentRoster(data = {}) {
   const container = document.getElementById('resident-roster');
   if (!container) return;
-  const { active, archived, primaryId } = normalizedResidentRosterForClient(data);
+  const { residents, active, archived, primaryId } = normalizedResidentRosterForClient(data);
+  const reviewNotice = needsHistoryReview(residents)
+    ? '<p class="section-desc">Check older notes or measurements against your records. Earlier versions may have linked them to another resident.</p>'
+    : '';
   const careProfiles = Array.isArray(data.care_profiles) && !data.care_profiles.length ? [] : normalizedCareProfilesForClient(data);
   const lifecycleReady = hasLifecycleAuthority(data);
   // Evergreen EV-01A2/B: zero active residents is a real, calm roster state -- never a fabricated
   // blank resident card. `renderEmptyState()` is the shared "nothing here yet" component; the add
   // action stays the single `+ Add Resident` control above rather than a second duplicate CTA.
   if (!active.length) {
-    container.innerHTML = call('renderEmptyState', {
+    container.innerHTML = reviewNotice + (call('renderEmptyState', {
       icon: '🌱',
       title: 'No active residents',
       message: ''
-    }) || '';
+    }) || '');
     updateResidentRosterControls(lifecycleReady, primaryId);
     renderArchivedResidentRoster(archived, lifecycleReady);
-    call('updateCareSheetLabels', '');
+    call('updateCareSheetLabels');
     return;
   }
   const profileOptions = [
@@ -156,7 +171,7 @@ export function renderResidentRoster(data = {}) {
     ...careProfiles.map((profile, profileIndex) =>
       `<option value="${escapeAttr(profile.id)}">${escapeHtml(careProfileOptionLabel(profile, profileIndex))}</option>`)
   ].join('');
-  container.innerHTML = active.map((resident, index) => {
+  container.innerHTML = reviewNotice + active.map((resident, index) => {
     const selectedProfileId = Object.prototype.hasOwnProperty.call(resident, 'care_profile_id')
       ? resident.care_profile_id
       : (careProfiles.find(profile => profile.species && profile.species === resident.species)?.id || careProfiles[0]?.id || '');
@@ -220,7 +235,7 @@ export function renderResidentRoster(data = {}) {
   }).join('');
   updateResidentRosterControls(lifecycleReady, primaryId);
   renderArchivedResidentRoster(archived, lifecycleReady);
-  call('updateCareSheetLabels', careSheetSubjectFromResident(active.find(r => r.id === primaryId) || active[0] || {}));
+  call('updateCareSheetLabels');
 }
 
 // Evergreen EV-01B: archived residents are durable history, not a discard pile. The section stays
@@ -296,10 +311,6 @@ function getResidentRows() {
   return Array.from(document.querySelectorAll('#resident-roster .resident-card'));
 }
 
-function getPrimaryResidentRow() {
-  return getResidentRows().find(row => row.querySelector('.resident-primary')?.checked) || getResidentRows()[0] || null;
-}
-
 function residentRowValue(row, field) {
   const el = row?.querySelector(`[data-resident-field="${field}"]`);
   if (!el) return '';
@@ -307,30 +318,12 @@ function residentRowValue(row, field) {
   return el.value || '';
 }
 
-function primaryResidentFieldValue(field) {
-  const row = getPrimaryResidentRow();
-  return row ? residentRowValue(row, field) : '';
-}
-
-function careSheetSubjectFromResident(resident = {}) {
-  const name = String(resident.name || '').trim();
-  const species = String(resident.species || '').trim();
-  return name || species;
-}
-
-export function careSheetSubjectFromForm() {
-  const name = String(primaryResidentFieldValue('name') || '').trim();
-  const species = String(primaryResidentFieldValue('species') || '').trim();
-  return name || species;
-}
-
 export function collectResidentsForBaseline(previousBaseline = appState.currentBaseline) {
   const rows = getResidentRows();
-  const used = new Set();
-  const residents = rows.map((row, index) => {
-    const id = uniqueResidentId(row.dataset.residentId || residentRowValue(row, 'name') || residentRowValue(row, 'species') || `resident-${index + 1}`, used);
-    const previous = previousBaseline?.residents?.find(resident => resident.id === id) || {};
-    row.dataset.residentId = id;
+  const previousResidents = Array.isArray(previousBaseline?.residents) ? previousBaseline.residents : [];
+  const residents = rows.map(row => {
+    const id = row.dataset.residentId;
+    const previous = previousResidents.find(resident => resident.id === id) || {};
     return {
       ...previous,
       id,
@@ -358,7 +351,6 @@ export function collectResidentsForBaseline(previousBaseline = appState.currentB
       active: true
     };
   });
-  const previousResidents = Array.isArray(previousBaseline?.residents) ? previousBaseline.residents : [];
   const collectedById = new Map(residents.map(resident => [resident.id, resident]));
   const previousIds = new Set();
   const orderedResidents = [];
@@ -428,7 +420,7 @@ export function addCareProfile() {
     resident: residents.resident,
     primary_resident_id: residents.primary_resident_id,
     care_profiles: profiles,
-    care_sheet: profiles.find(profile => profile.id === residents.resident?.care_profile_id)?.care_sheet || profiles[0]?.care_sheet || ''
+    care_sheet: profiles.find(profile => profile.id === residents.resident?.care_profile_id)?.care_sheet || ''
   };
   renderResidentRoster(next);
   call('renderCareProfiles', next);
@@ -491,17 +483,6 @@ export function setupResidentRosterControls() {
         await removeResidentRow(row);
       } else if (event.target.closest('.resident-archive')) {
         openArchiveDialog(event.target.closest('.resident-archive')?.dataset.residentLifecycleId);
-      }
-    });
-    roster.addEventListener('change', (event) => {
-      if (event.target.classList.contains('resident-primary') || event.target.dataset.residentField === 'gender') {
-        call('updateCareSheetLabels');
-      } else if (event.target.dataset.residentField === 'care_profile_id') {
-      }
-    });
-    roster.addEventListener('input', (event) => {
-      if (event.target.dataset.residentField === 'name' || event.target.dataset.residentField === 'species') {
-        call('updateCareSheetLabels');
       }
     });
   }

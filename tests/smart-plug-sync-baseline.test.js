@@ -18,7 +18,11 @@ function setup({ nullable = false, demo = false, blocked = false, enabled = true
   app.use(express.json());
   app.use((req, res, next) => { req.tPaths = { terrariumId: 'babylon', baselineJsonFile: '/baseline', notesDir: '/notes', demo }; next(); });
   app.use(createBaselineRouter({
-    fs: { existsSync: () => false, mkdirSync: jest.fn() }, canonicalizeBaselineSchedules,
+    fs: { existsSync: () => false, mkdirSync: jest.fn(), readFileSync(file) {
+      expect(held).toBe(true);
+      expect(file).toBe('/baseline');
+      return JSON.stringify({ resident: null, residents: [], primary_resident_id: null, soil: { leaf_litter: 'Oak' } });
+    } }, canonicalizeBaselineSchedules,
     normalizeBaselineResidents: x => x, sanitizeEnvironmentTargets: x => x,
     normalizeBaselineEnclosure: x => x, attachEnclosureChangeLog: x => x,
     writeBaselineFiles: (paths, data) => { written = data; if (markdownFailure) throw Object.assign(new Error('markdown'), { authoritativeCommitted: true }); },
@@ -45,6 +49,7 @@ test.each([false, true])('guards canonical candidate and issues only missing fan
   expect(input.baseline.schedules.ventilation.timer[0].id).toBe('saved-id');
   expect(input.baseline.schedules.ventilation.timer[1].id).toMatch(/^[0-9a-f-]{36}$/);
   expect(t.getWritten().schedules.ventilation.timer[1].id).toBe(input.baseline.schedules.ventilation.timer[1].id);
+  expect(t.getWritten().soil).toEqual(nullable ? undefined : { leaf_litter: 'Oak' });
 });
 
 test.each([false, true])('refusal leaves writes and alias untouched (nullable=%s)', async nullable => {

@@ -25,6 +25,7 @@ describe('unload-guard', () => {
     registerUnloadGuard('test-b', () => false);
     registerUnloadGuard('test-c', () => false);
     registerUnloadGuard('throwing-guard', () => false);
+    registerUnloadGuard('upload-batch', () => false);
     vi.restoreAllMocks();
   });
 
@@ -73,6 +74,17 @@ describe('unload-guard', () => {
     expect(blockingReasons()).toContain('account-operation');
     releaseSecond();
     expect(blockingReasons()).not.toContain('account-operation');
+  });
+
+  it('reports an in-flight photo batch without retaining filenames or enclosure identity', () => {
+    uninstall = installUnloadGuard(window);
+    registerUnloadGuard('upload-batch', () => true, () => ({ filename: 'private.jpg', terrarium: 'keeper-zone' }));
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    const record = consumeLastUnloadBlock();
+    expect(record).toMatchObject({ names: ['upload-batch'], owner: 'observations', draftSurface: 'uploads', reason: 'operation-in-flight' });
+    expect(JSON.stringify(record)).not.toMatch(/private\.jpg|keeper-zone/);
   });
 
   it('swallows a throwing reasonFn without breaking other guards', () => {

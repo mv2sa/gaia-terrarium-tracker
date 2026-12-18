@@ -27,6 +27,7 @@ export function readCareSheetFile(input, textarea) {
   reader.onerror = () => ctx.actions.showToast('Failed to read the care sheet file.', 'error');
   reader.readAsText(file);
   input.value = '';
+  return reader;
 }
 
 export function setupCareSheetControls() {

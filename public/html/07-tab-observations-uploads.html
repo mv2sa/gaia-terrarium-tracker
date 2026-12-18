@@ -10,11 +10,13 @@
               </button>
             </div>
           </div>
-          <div class="upload-dropzone" id="timeline-upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here">
+          <div class="upload-dropzone" id="timeline-upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here" aria-describedby="timeline-upload-limit">
             <span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span>
-            <span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span>
+            <span><span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span><br><span id="timeline-upload-limit">JPEG up to 25 MiB per photo.</span></span>
           </div>
-          <span id="timeline-upload-status" class="visually-hidden upload-dropzone-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          <span id="timeline-upload-status" class="evidence-meta upload-dropzone-status" role="status" aria-live="polite" aria-atomic="true"></span>
+          <ol id="timeline-upload-results" class="upload-results" aria-label="Photo upload results" hidden></ol>
+          <button type="button" class="btn secondary small" id="timeline-upload-retry" hidden>Retry failed uploads</button>
           <div class="timeline-source-filters" role="group" aria-label="Show sources">
             <button type="button" class="chart-range-chip" data-timeline-type="camera" aria-pressed="true">Camera</button>
             <button type="button" class="chart-range-chip" data-timeline-type="upload" aria-pressed="true">Uploads</button>

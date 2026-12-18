@@ -1,6 +1,6 @@
 # Mirror Stone — text bloat and task clarity
 
-[Audit and execution strategy](project-mirror-stone.md) · Snapshot `39fbe1f` · Copy proposals, not shipped changes
+[Audit and execution strategy](project-mirror-stone.md) · Original proposals at `39fbe1f` · [Implementation evidence](#implementation-evidence)
 
 The [implementation packages](project-mirror-stone.md#execution-strategy) assign each TB entry once.
 Deliver it alongside the workflow change. The [acceptance checklist](project-mirror-stone.md#definition-of-done-for-wording-and-task-flow)
@@ -10,6 +10,16 @@ applies to both the numbered passages and the decision-critical messages below.
 a backup encounters storage accounting and retention controls before the file picker. Someone making
 a first care record is told to generate a care sheet where no Generate action exists. In contrast,
 several short confirmations leave out exactly what is saved or shared.
+
+## Implementation evidence
+
+### W1 · Keeper records and photos
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-05, 32–33 | Applied. No generation promise or moving assignment claim. The stored profile, not the first list entry, supplies the sheet. Verified by creation and identity tests. |
+| TB-34, 37 | Applied. Inventory preservation and target limits checked against the sparse Settings save and invalid-pair rejection tests. |
+| MS-34, 66 | Optional sheet import and per-photo status verified. Only confirmed failures can be retried. |
 
 ## Where shortening helps
 

@@ -4,15 +4,17 @@ const express = require('express');
 const { randomUUID } = require('crypto');
 const { withFileMutationLock } = require('../lib/fs-mutation-lock');
 const { bioactiveState } = require('../lib/bioactive');
+const { contextEpoch } = require('../lib/occupancy-authority');
+const { checkBaselineRevision, readLegacySettings } = require('../lib/baseline-settings');
 const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
+
+const REVISION = 'X-Baseline-Revision';
 
 function createBaselineRouter(deps) {
   const {
     fs,
     normalizeBaselineResidents,
     canonicalizeBaselineSchedules,
-    emptyBaseline,
-    sanitizeEnvironmentTargets,
     writeBaselineFiles,
     attachEnclosureChangeLog,
     syncRegistryPrimaryResident,
@@ -70,9 +72,11 @@ function createBaselineRouter(deps) {
   // editable score fields, so accepting their attribution would let a client forge a provider tag.
   // Preserve existing normalized provenance only when the same resident still owns the same photo
   // slot; uploading/replacing/removing a photo clears the association until it is scored again.
-  function preserveResidentScoreProvenance(nextBaseline, previousBaseline) {
+  function preserveResidentScoreProvenance(nextBaseline, previousBaseline, sparse = false) {
+    if (!Array.isArray(nextBaseline.residents)) return nextBaseline;
     const priorResidents = new Map((previousBaseline?.residents || []).map(resident => [resident.id, resident]));
     const residents = (nextBaseline.residents || []).map(resident => {
+      if (sparse && !Object.hasOwn(resident, 'reference_photo_scores')) return resident;
       const prior = priorResidents.get(resident.id);
       const priorScores = prior?.reference_photo_scores || {};
       const nextScores = resident.reference_photo_scores || {};
@@ -102,18 +106,19 @@ function createBaselineRouter(deps) {
     return { ...nextBaseline, residents, resident: primary };
   }
 
+  function legacyWire(data) {
+    if (data.schema_version !== undefined) return baselineService.authorityWire(data).data;
+    return typeof baselineService.normalizeBaselineForWire === 'function'
+      ? baselineService.normalizeBaselineForWire(data, canonicalizeBaselineSchedules)
+      : normalizeBaselineResidents(canonicalizeBaselineSchedules(data));
+  }
+
   router.get('/api/baseline', (req, res) => {
-    const BASELINE_JSON_FILE = req.tPaths.baselineJsonFile;
     try {
-      if (nullableEnabled) return res.json(baselineService.authorityRead(req.tPaths, fs));
-      if (fs.existsSync(BASELINE_JSON_FILE)) {
-        const data = JSON.parse(fs.readFileSync(BASELINE_JSON_FILE, 'utf8'));
-        const normalized = typeof baselineService.normalizeBaselineForWire === 'function'
-          ? baselineService.normalizeBaselineForWire(data, canonicalizeBaselineSchedules)
-          : normalizeBaselineResidents(canonicalizeBaselineSchedules(data));
-        return res.json(normalized);
-      }
-      return res.json(emptyBaseline());
+      const value = nullableEnabled ? baselineService.authorityRead(req.tPaths, fs) : readLegacySettings(fs, req.tPaths.baselineJsonFile);
+      const body = nullableEnabled ? value : legacyWire(value);
+      res.setHeader(REVISION, nullableEnabled ? value.data.context_epoch ?? contextEpoch(value.data) : contextEpoch(value));
+      return res.json(body);
     } catch (err) {
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
@@ -122,6 +127,33 @@ function createBaselineRouter(deps) {
     }
   });
 
+  async function legacyMutation(req, data, revision) {
+    const versioned = revision !== undefined;
+    // Only a legacy caller explicitly supplying the initial roster can seed an absent file.
+    const creation = !versioned && (Array.isArray(data.residents) || (data.resident && typeof data.resident === 'object' && !Array.isArray(data.resident)));
+    const previous = readLegacySettings(fs, req.tPaths.baselineJsonFile, { creation });
+    if (previous?.schema_version !== undefined) {
+      const merged = await authorityMutation(req, data, revision ?? previous.context_epoch);
+      return { ...merged, envelope: merged.envelope.data };
+    }
+    checkBaselineRevision(previous, revision);
+    const candidate = baselineService.prepareLegacyBaselineMutation(previous || {}, data, canonicalizeBaselineSchedules,
+      { terrariumId: req.tPaths.terrariumId, versioned });
+    const priorWire = previous && legacyWire(previous);
+    const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned) : candidate;
+    const authority = attachEnclosureChangeLog(prepared, previous, new Date().toISOString());
+    const envelope = versioned ? legacyWire(authority) : authority;
+    return { authority, envelope, primary: envelope.resident };
+  }
+
+  async function authorityMutation(req, data, revision) {
+    await assertLifecycleRepairClear(req.tPaths);
+    const merged = baselineService.mergeAuthority(req.tPaths, fs, data, new Date(), revision);
+    const { primary_resident_id: id, residents } = merged.authority;
+    return { ...merged, primary: id ? residents.find(r => r.id === id) : null };
+  }
+  const prepareMutation = nullableEnabled ? authorityMutation : legacyMutation;
+
   router.post('/api/baseline', async (req, res) => {
     const BASELINE_JSON_FILE = req.tPaths.baselineJsonFile;
     let data = req.body;
@@ -129,80 +161,44 @@ function createBaselineRouter(deps) {
       return res.status(400).json({ error: 'Data is required' });
     }
     if (!bioactiveState(data).valid) return res.status(400).json({ error: 'Bioactive must be a boolean.', code: 'BASELINE_BIOACTIVE_INVALID' });
+    const revision = req.get(REVISION);
+    if (!revision && (req.get('Sec-Fetch-Mode') || req.get('Origin'))) {
+      return res.status(428).json({ code: 'BASELINE_REVISION_REQUIRED', error: 'Reload saved settings before editing.' });
+    }
     data = assignNewFanIds(req, data);
 
     try {
-      let responseBaseline;
-      let markdownStatus = 'current';
+      let result;
       await withBaselineMutationLock(`${BASELINE_JSON_FILE}.mutation-lock`, async () => {
-      if (nullableEnabled) await assertLifecycleRepairClear(req.tPaths);
-      if (nullableEnabled) {
-        const sanitized = { ...data };
-        if (Object.prototype.hasOwnProperty.call(data, 'enclosure')) sanitized.enclosure = deps.normalizeBaselineEnclosure(data.enclosure);
-        if (Object.prototype.hasOwnProperty.call(data, 'environment_targets')) sanitized.environment_targets = sanitizeEnvironmentTargets(data.environment_targets || {});
-        const merged = baselineService.mergeAuthority(req.tPaths, fs, sanitized, new Date());
-        responseBaseline = merged.envelope;
-          await guardedCommit(req, merged.authority, () => {
+        const { authority, envelope, primary } = await prepareMutation(req, data, revision);
+        let markdownStatus = 'current';
+        await guardedCommit(req, authority, () => {
+          if (!nullableEnabled && !fs.existsSync(req.tPaths.notesDir)) fs.mkdirSync(req.tPaths.notesDir, { recursive: true });
           try {
-            writeBaselineFiles(req.tPaths, merged.authority, { lockHeld: true, authority: true });
+            writeBaselineFiles(req.tPaths, authority, { lockHeld: true, ...(nullableEnabled ? { authority: true } : { prepared: true }) });
           } catch (writeError) {
             if (writeError.authoritativeCommitted !== true) throw writeError;
             logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
             markdownStatus = 'regeneration_required';
           }
         });
-        await publishResidentAlias(req.tPaths, merged.authority.primary_resident_id ? merged.authority.residents.find(r => r.id === merged.authority.primary_resident_id) : null);
-        return;
-      }
-      let previousBaseline = null;
-      if (fs.existsSync(BASELINE_JSON_FILE)) {
-        try {
-          previousBaseline = JSON.parse(fs.readFileSync(BASELINE_JSON_FILE, 'utf8'));
-        } catch (err) {
-          logger.error('[baseline] Failed to read previous baseline for change log:', err);
-        }
-      }
-      const now = new Date();
-      if (previousBaseline && !bioactiveState(previousBaseline).valid) throw Object.assign(new Error('Invalid Bioactive flag'), { code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'invalid_bioactive' });
-      const canonicalData = baselineService.prepareLegacyBaselineMutation(previousBaseline || {}, data, canonicalizeBaselineSchedules, { terrariumId: req.tPaths.terrariumId });
-      const previousForChangeLog = previousBaseline
-        ? (typeof baselineService.normalizeBaselineForWire === 'function'
-          ? baselineService.normalizeBaselineForWire(previousBaseline, canonicalizeBaselineSchedules)
-          : normalizeBaselineResidents(canonicalizeBaselineSchedules(previousBaseline)))
-        : null;
-      const provenancePreserved = preserveResidentScoreProvenance(canonicalData, previousForChangeLog);
-      const dataToSave = attachEnclosureChangeLog(provenancePreserved, previousForChangeLog, now.toISOString());
-      responseBaseline = dataToSave;
-
-      await guardedCommit(req, dataToSave, () => {
-        if (!fs.existsSync(req.tPaths.notesDir)) {
-          fs.mkdirSync(req.tPaths.notesDir, { recursive: true });
-        }
-        try {
-          writeBaselineFiles(req.tPaths, dataToSave, { lockHeld: true, prepared: true });
-        } catch (writeError) {
-          if (writeError.authoritativeCommitted !== true) throw writeError;
-          logger.error('[baseline] Baseline Markdown regeneration is required:', writeError);
-          markdownStatus = 'regeneration_required';
-        }
+        if (!isDemo(req)) await publishResidentAlias(req.tPaths, primary);
+        result = { envelope, markdownStatus, revision: contextEpoch(authority) };
       });
-      await publishResidentAlias(req.tPaths, dataToSave.resident);
-
-      logger.log('[baseline] Enclosure baseline JSON and TXT synchronized successfully');
-
-      });
-
-      res.json(nullableEnabled ? { ...responseBaseline, ok: true, ...(markdownStatus === 'current' ? {} : { baseline_markdown_status: markdownStatus }) } : { ok: true, baseline: responseBaseline, baseline_markdown_status: markdownStatus });
+      res.setHeader(REVISION, result.revision);
+      res.json(nullableEnabled ? { ...result.envelope, ok: true, ...(result.markdownStatus === 'current' ? {} : { baseline_markdown_status: result.markdownStatus }) }
+        : { ok: true, baseline: result.envelope, baseline_markdown_status: result.markdownStatus });
     } catch (err) {
       if (err?.code?.startsWith('SMART_PLUG_SYNC_')) {
         const status = Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 ? err.status : 409;
         return res.status(status).json({ error: 'Smart plug synchronization does not permit this baseline change.', code: err.code });
       }
       if (lifecycleFailure(res, err)) return;
+      if (err?.code === 'BASELINE_EPOCH_CONFLICT') return res.status(409).json({ outcome: 'conflict', code: err.code, data: null });
       if (err?.code === 'BASELINE_TOPOLOGY_CONFLICT') return res.status(409).json({ outcome: 'conflict', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
-      if (err?.status === 400 && err?.code) return res.status(400).json({ error: err.message, code: err.code });
+      if (err?.status === 400 && err?.code) return res.status(400).json({ error: err.message, code: err.code, field: err.field });
       if (/at most \d+ active residents/i.test(err.message || '')) {
         return res.status(400).json({ error: err.message });
       }

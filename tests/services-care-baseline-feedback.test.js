@@ -368,8 +368,12 @@ test('legacy preparation handles sparse and optional service representations wit
   expect(omittedExisting.care_profiles.map(profile => profile.id)).toEqual(['new', 'saved']);
 
   const noNormalizer = createBaselineService({ normalizeBaselineResidents: data => data });
-  expect(noNormalizer.prepareLegacyBaselineMutation(null, { bioactive: false }).bioactive).toBe(false);
-  const residentless = noNormalizer.prepareLegacyBaselineMutation(null,
+  for (const invalid of [null, [], 'not a document']) {
+    expect(() => noNormalizer.prepareLegacyBaselineMutation(invalid, { bioactive: false }))
+      .toThrow(expect.objectContaining({ code: 'RESIDENT_CONTEXT_UNAVAILABLE' }));
+  }
+  expect(noNormalizer.prepareLegacyBaselineMutation({}, { bioactive: false }).bioactive).toBe(false);
+  const residentless = noNormalizer.prepareLegacyBaselineMutation({},
     { residents: [], resident: null, primary_resident_id: null });
   expect(residentless).toMatchObject({ residents: [], resident: null, primary_resident_id: null, care_profiles: [] });
 });

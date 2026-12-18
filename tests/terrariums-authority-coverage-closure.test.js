@@ -99,7 +99,7 @@ test('occupied creation seeds and migrates on ENOENT, propagating reads and writ
   const missing = deps({ evergreenCutover: { baseline_migration: true }, buildSeedBaseline: seed,
     fs: { existsSync: jest.fn(() => false), readFileSync: jest.fn(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }) }, writeBaselineFiles: write });
   expect((await createTerrariumsService(missing).createTerrarium({ name: 'Migrated', species: 'gecko' })).status).toBe(201);
-  expect(seed).toHaveBeenCalled(); expect(write).toHaveBeenCalledWith(expect.objectContaining({ baselineJsonFile: '/notes/migrated/enclosure_baseline.json' }), expect.any(Object), { authority: true });
+  expect(seed).toHaveBeenCalled(); expect(write).toHaveBeenCalledWith(expect.objectContaining({ baselineJsonFile: '/notes/migrated/enclosure_baseline.json' }), expect.any(Object), { authority: true, forCreationJournal: true });
 
   const readError = deps({ evergreenCutover: { baseline_migration: true }, fs: { existsSync: jest.fn(() => true), readFileSync: jest.fn(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); }) } });
   expect((await createTerrariumsService(readError).createTerrarium({ name: 'Read Error', species: 'gecko' })).status).toBe(500);
@@ -122,7 +122,7 @@ test('occupied creation restores manifest identity when request identity is omit
 
 test('covers legacy seed completion, reserved identifiers, and demo collisions', async () => {
   const authoritative = Object.assign(new Error('markdown failed'), { authoritativeCommitted: true });
-  const legacy = deps({ writeBaselineFiles: jest.fn(() => { throw authoritative; }) });
+  const legacy = deps({ terrariumDataExistsOnDisk: () => true, writeBaselineFiles: jest.fn(() => { throw authoritative; }) });
   expect((await createTerrariumsService(legacy).createTerrarium({ name: 'Legacy', species: 'gecko' })).status).toBe(201);
   const reserved = deps({ isDemoTerrariumId: id => id === 'demo' });
   expect(await createTerrariumsService(reserved).createTerrarium({ id: 'demo', name: 'Demo', species: 'gecko' })).toMatchObject({ status: 400 });

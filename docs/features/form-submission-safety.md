@@ -7,6 +7,29 @@ global requirement that every optional input contain text.
 
 ## Care-profile identity
 
+Stored resident and profile IDs are opaque. Preserve repeated and trailing hyphens when rendering,
+collecting edits and targeting actions. Reserve active and archived IDs before generating missing
+ones. When older versions could have conflated two IDs, prompt for review of historical notes and
+measurements. Never redistribute records by matching names.
+
+Changing the primary resident's assignment derives the legacy care-sheet alias from the selected
+profile. Choosing None clears that alias. If the alias holds the only copy, keep it with its former
+profile before changing the link. Refuse an ambiguous transfer instead of guessing. A legacy import
+with a roster and a sheet but no profile collection can still seed a matching shared profile.
+
+During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
+manual edit or discarded setup cancels the pending read. Creation keeps the draft on a lost or
+ambiguous response. A confirmed new enclosure retains the submitted resident details, confirmation
+flags, diet and the sheet linked to that resident's care profile.
+
+Fresh occupied creation uses version 3 of the existing registry publication journal. It records
+the prepared baseline and Markdown, the new registry and the previous registry digest before any
+enclosure files are written. The manifest is derived from the matching registration. Startup replay
+accepts only missing or identical artifacts until the registry is published last. After publication
+all artifacts must match. A conflict leaves recovery pending. Preserved-data reattachment and
+residentless creation retain their own semantics; a version 2 restore journal still requires its
+authorized restore participant.
+
 A new or edited saved care profile requires a nonblank species or common name. A generated ID,
 source selection or care-sheet prose is not a substitute for identity. Care-sheet text, source
 provenance and optional notes/targets retain their existing missing-value semantics. Validation
@@ -45,6 +68,21 @@ target field on a supported partial update means preserve the saved value, not s
 replacement. Explicit supported clearing remains distinct from omission. Fresh enclosure seeding
 continues to use its existing empty scaffold; that scaffold is not an implicit reset command for an
 existing baseline. Invalid requests cannot replace the roster or clear unrelated fields.
+
+The browser retains `X-Baseline-Revision` with the loaded form and compares edits to the original
+rendered values. A save carries that revision and only intentional changes. The server compares the
+revision under the mutation lock; stale edits return 409. Browser requests missing the revision
+return 428. An unreadable baseline is unavailable, never an empty draft. Keep edits on an incomplete
+success response; check the same enclosure before retrying an uncertain write. Configuration writes
+use durable atomic replacement; a failure after rename reports `CONFIG_SAVE_UNCONFIRMED`.
+
+Versioned care-profile edits identify the profile and changed fields only. Omitting a profile does
+not delete it. Preserve stored sibling records, structured notes and nested target extensions. Track
+legacy lighting rows by their original IDs through sorting and pairing. Preserve separate ON, OFF
+and intensity steps when editing an independent interval. Refuse edits that would discard hidden
+steps, keeping the draft available. A save or recovery receipt may reorder lights or supply the
+deterministic label for a blank input, but must confirm the submitted identity, timing, visibility
+and explicit labels.
 
 ## Numeric target values
 

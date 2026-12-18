@@ -22,10 +22,14 @@ Timeline, and `tab-uploads` links alias Timeline with only Uploads selected.
 - The Timeline tab's `.upload-dropzone` is the single upload affordance. Tapping or clicking it, or
   pressing Enter/Space, opens the file picker; dropping image files uploads them through the same
   batch path. While a batch uploads the dropzone shows progress and `aria-busy="true"` and ignores
-  duplicate activation. Non-image files are skipped with a clear message, and dropped batches capture
-  the enclosure before the first request exactly like picked batches.
+  duplicate activation. State the JPEG limit (25 MiB per file) before selection. A rejected file
+  does not skip later eligible files. Report each outcome and the batch total. Retry sends only
+  files the server confirms it did not store; on a lost response, check Timeline first.
 - Upload batches capture their enclosure before the first request. A switch cannot redirect later
   files to a different enclosure. Late reads cannot replace the current enclosure’s gallery.
+  Active batches block accidental page unload. Diagnostics identify the operation, never filenames.
+  Storage publishes a private copy under an exclusive name. A collision, copy failure or failed
+  staging cleanup cannot authorize removal of an existing original.
 - Upload gallery paging remains 24 photos at a time. Showing more moves focus to the first newly
   revealed photo, preserving a keyboard path through the gallery.
 

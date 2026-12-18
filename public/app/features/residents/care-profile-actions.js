@@ -1,4 +1,5 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
+import { loadedRevision } from '../settings/baseline-patch.js';
 import {
   isSettingsFormDirty, hasPendingSettingsWrite, beginSettingsWrite, finishSettingsWrite,
   captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields
@@ -79,11 +80,12 @@ async function reloadProfiles(ctx, request, profileId, discardDraft) {
   const body = await response.json();
   if (!settingsContextIsCurrent(request)) return;
   const baseline = Object.hasOwn(body, 'outcome') ? body.data : body;
+  const revision = loadedRevision(response, baseline);
   const draftChanged = discardDraft === undefined ? isSettingsFormDirty('enclosureBaseline') : baselineDraft(ctx) !== discardDraft;
-  if (!baseline || !Array.isArray(baseline.care_profiles) || draftChanged) throw new Error('Baseline unavailable or draft changed');
+  if (!revision || !Array.isArray(baseline?.care_profiles) || draftChanged) throw new Error('Baseline unavailable or draft changed');
   ctx.state.currentBaseline = baseline;
   ctx.state.baselineFormTerrarium = request.terrarium;
-  ctx.actions.populateBaselineForm(baseline);
+  ctx.actions.populateBaselineForm(baseline, revision, Object.hasOwn(body, 'outcome'));
   markSettingsFormClean('enclosureBaseline');
   const cards = [...ctx.deps.document.querySelectorAll('#care-profiles .care-profile-card')];
   const target = cards.find(item => item.dataset.careProfileId === profileId)?.querySelector('h4') || ctx.deps.document.getElementById('btn-add-care-profile');

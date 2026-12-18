@@ -130,12 +130,16 @@ describe('manual care profiles', () => {
   });
 
   test('uses species for an unnamed resident care heading', async () => {
+    fs.writeFileSync(baselineFile, JSON.stringify({ schedules }));
     expect((await save({ resident: { ...resident, name: '', id: 'unnamed' }, care_sheet: 'Crested gecko care guidance.', schedules })).status).toBe(200);
     const markdown = fs.readFileSync(markdownFile, 'utf8');
     expect(markdown).toContain('##Correlophus ciliatus Care Sheet##');
     expect(markdown).not.toContain('##Animal Care Sheet##');
   });
   test('migrates a legacy care sheet to one shared primary profile without fabricating ranges', async () => {
+    const detached = { ...resident, care_profile_id: '' };
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident: detached, residents: [detached],
+      primary_resident_id: detached.id, care_profiles: [], care_sheet: '', schedules }));
     expect((await save({ resident, residents: [resident, { ...resident, id: 'mango', name: 'Mango' }],
       care_sheet: 'Shared crested gecko care guidance.', environment_targets: { temperature_day: { min_c: 22, max_c: 26 }, humidity_day: { min_pct: 55, max_pct: 70 } }, schedules })).status).toBe(200);
     const response = await load();
@@ -370,15 +374,27 @@ describe('manual care profiles', () => {
     expect(cleared.temperature_day).toMatchObject({ min_c: null, max_c: null, custom: { retained: true } });
     expect(cleared.custom).toEqual({ retained: true });
   });
-  test('sanitizes false, arrays, objects and whitespace-only numeric target values at the persisted boundary', async () => {
-    const response = await save({ resident, residents: [resident], primary_resident_id: resident.id, schedules,
-      environment_targets: {
-        temperature_day: { min_c: false, max_c: 0 },
-        temperature_night: { min_c: [], max_c: {} },
-        temperature_basking: { min_c: '0', max_c: '1' },
-        humidity_day: { min_pct: '   ', max_pct: '0' },
-        humidity_night: { min_pct: 0, max_pct: 0 }
-      } });
+  test('rejects invalid target types atomically, preserving zero and explicit clear semantics', async () => {
+    const good = { temperature_day: { min_c: 20, max_c: 25 }, temperature_night: { min_c: 16, max_c: 19 },
+      humidity_day: { min_pct: 55, max_pct: 70 } };
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id, schedules, environment_targets: good }));
+    const before = fs.readFileSync(baselineFile);
+    for (const [group, range, endpoint] of [
+      ['temperature_day', { min_c: false, max_c: 0 }, 'min_c'],
+      ['temperature_night', { min_c: [], max_c: {} }, 'min_c'],
+      ['temperature_night', { min_c: 0, max_c: {} }, 'max_c'],
+      ['humidity_day', { min_pct: '   ', max_pct: '0' }, 'min_pct']
+    ]) {
+      const rejected = await save({ environment_targets: { [group]: range, temperature_basking: { min_c: '0', max_c: '1' } } });
+      expect(rejected.status).toBe(400);
+      expect(rejected.body).toMatchObject({ code: 'BASELINE_TARGET_INVALID', field: `environment_targets.${group}.${endpoint}` });
+      expect(fs.readFileSync(baselineFile)).toEqual(before);
+    }
+    const response = await save({ environment_targets: {
+      temperature_day: { min_c: null, max_c: null }, temperature_night: { min_c: '', max_c: '' },
+      temperature_basking: { min_c: '0', max_c: '1' }, humidity_day: { min_pct: '   ', max_pct: null },
+      humidity_night: { min_pct: 0, max_pct: 0 }
+    } });
     expect(response.status).toBe(200);
     const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8')).environment_targets;
     expect(persisted.temperature_day).toEqual({ min_c: null, max_c: null });

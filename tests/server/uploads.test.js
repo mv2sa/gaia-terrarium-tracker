@@ -46,7 +46,7 @@ test('rejects unsupported MIME, invalid JPEG bytes and oversize files with stagi
   for (const [bytes, name, type, status, message] of [
     [Buffer.from([137, 80, 78, 71]), 'image.png', 'image/png', 400, 'JPEG'],
     [Buffer.from('not actually jpeg'), 'image.jpg', 'image/jpeg', 400, 'valid JPEG'],
-    [Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(25 * 1024 * 1024)]), 'large.jpg', 'image/jpeg', 413, 'too large']
+    [Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(25 * 1024 * 1024)]), 'large.jpg', 'image/jpeg', 413, 'Choose a JPEG up to 25 MiB.']
   ]) {
     const response = await request(app).post('/api/upload').attach('photo', bytes, { filename: name, contentType: type });
     expect(response.status).toBe(status); expect(response.body.error).toContain(message);
