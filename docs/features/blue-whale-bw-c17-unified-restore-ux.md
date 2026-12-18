@@ -88,7 +88,9 @@ material-selection and error-handling contract (`restore-material.js`, `restore-
   (conflicting terrarium IDs, file counts, Room Reference conflicts, role conflicts), and clear
   separation between interrupted resume (**Review to prepare resume** -> **Resume restore**),
   pending terminal persistence (**Finish restore**, Cancel hidden), and locked additive conflicts
-  (**Cancel staged restore**).
+  (**Cancel staged restore**). Settings also names affected files and dates before overwrite. A
+  different local log cannot be replaced in either mode. Show the specific reason and recovery
+  action; cancellation cannot roll back files already applied.
 - **Client-side `BW-C14` raw camera media merge review (`C17-c2`):** Settings -> Data & Support
   includes a lazy-loaded **Raw camera media merge review** panel (`media-merge-contract.js`,
   `media-merge-view.js`) that validates canonical JSON emitted by `raw_camera_backup merge-preview`

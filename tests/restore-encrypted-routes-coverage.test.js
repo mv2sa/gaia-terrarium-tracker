@@ -76,12 +76,14 @@ test.each([false, true])('post-publication lock-release failure keeps applied su
 test.each(['recoveryProtectedRoots', 'protectedRoots'])('legacy recovery-root composition preserves the %s port without constructing SQLite', async rootsField => {
   const express = require('express'), request = require('supertest');
   const { registerRestoreJobRoutes } = require('../lib/restore-job-routes');
+  const { createRestoreApplyEngine } = require('../lib/restore-apply');
   const jobs = require('../lib/restore-jobs');
   const staging = path.join(testDir, 'legacy-composition'); fs.mkdirSync(staging, { mode: 0o700 });
   const roots = { notesDir }, Database = jest.fn(() => { throw new Error('Database access forbidden.'); });
-  const buildRestorePreview = jest.fn(async () => ({ manifest: { files: [] }, files: [] }));
-  const deps = { ...backupDeps(), ...jobs, restoreStagingDir: staging, restoreJobs: new Map(),
-    restoreLockState: { activeJobId: null }, restoreApplyEngine: {}, protectedRestoreApply: {},
+  const base = backupDeps();
+  const buildRestorePreview = jest.fn(base.buildRestorePreview);
+  const deps = { ...base, ...jobs, restoreStagingDir: staging, restoreJobs: new Map(),
+    restoreLockState: { activeJobId: null }, restoreApplyEngine: createRestoreApplyEngine(base), protectedRestoreApply: {},
     parseRestoreJobUpload: (_req, _res, next) => next(), buildRestorePreview,
     recoveryRoot: path.join(testDir, 'never-opened-recovery'), [rootsField]: roots, Database };
   const router = express.Router(); registerRestoreJobRoutes(router, deps);
@@ -92,6 +94,7 @@ test.each(['recoveryProtectedRoots', 'protectedRoots'])('legacy recovery-root co
   fs.writeFileSync(jobs.restoreJobPaths(staging, job.id).uploadPath, archive.buffer, { mode: 0o600 });
   const result = await request(app).post(`/api/backup/restore/jobs/${job.id}/preview`).send({});
   expect(result.status).toBe(200);
+  expect(result.body).toMatchObject({ status: 'previewed', preview: { checksum_verified: true, files: [] } });
   expect(buildRestorePreview.mock.calls[0][0].options.recoveryPort).toEqual({ recoveryRoot: deps.recoveryRoot, protectedRoots: roots, Database });
   expect(Database).not.toHaveBeenCalled();
 });

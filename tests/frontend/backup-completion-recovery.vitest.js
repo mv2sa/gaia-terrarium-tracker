@@ -25,7 +25,7 @@ function fixture() {
   const ctx = { state: { backupAvailabilityKnown: true, experimentalFeatures: { features: { blue_whale: true } } } };
   const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), isExperimentalEnabled: vi.fn(() => true), isRecoveryAllowed: vi.fn(() => false), showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false),
-    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
     isProtectedActive: vi.fn(() => false), syncExport: vi.fn(), getManagedRestoreSelections: vi.fn(() => []),
     confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
   const controller = createStagedRestoreController(ctx, ports);
@@ -323,8 +323,11 @@ describe('staged restore terminal-record recovery', () => {
     f.ports.showConfirmDialog.mockResolvedValueOnce(false); await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(calls);
     f.ports.anySettingsFormDirty.mockReturnValue(true); f.ports.confirmDiscardSettingsChanges.mockResolvedValueOnce(false);
     await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(calls); expect(f.ports.onApplied).not.toHaveBeenCalled();
-    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledWith({ reason: 'apply this staged restore' });
+    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledWith({ reason: 'apply this staged restore', resetOnConfirm: false });
     f.ports.fetch.mockResolvedValueOnce(response(applied({ files_written: [] }))); await f.controller.apply(); expect(f.ports.onApplied).toHaveBeenCalledOnce();
+    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledTimes(2);
+    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenLastCalledWith({ reason: 'apply this staged restore', resetOnConfirm: false });
+    expect(JSON.parse(f.ports.fetch.mock.lastCall[1].body)).toEqual({ sha256: hash, mode: 'overwrite', completion_only: true });
   });
 
   it('fences Finish at evidence-epoch changes until a fresh status and preview review', async () => {

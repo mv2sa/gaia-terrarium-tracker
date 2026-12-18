@@ -42,7 +42,9 @@ const entries = {
   CHECKSUM_MISMATCH: entry('corrupted-archive', 'The archive failed SHA-256 checksum verification. Nothing was applied.', 'Obtain an intact copy of the backup ZIP.'),
   RESTORE_LIMIT_EXCEEDED: entry('limit', 'The archive exceeds Gaia safety caps: 512 MiB upload and uncompressed, 50 MiB per file, and 5,000 entries.', 'Choose a smaller backup.'),
   RESTORE_CONFLICT: entry('conflict', 'The restore conflicts with existing data; no silent overwrite was attempted. Earlier files may already be written.', 'Refresh status and review conflicts before continuing.'),
+  RESTORE_REVIEW_CHANGED: entry('conflict', 'This restore review changed. Nothing was written by this request.', 'Review the same staged archive again.'),
   RESTORE_ROLE_CONFLICT: entry('conflict', 'An enclosure role conflicts with existing data; it was not silently overwritten.', 'Resolve the role conflict and review again.'),
+  BASELINE_MISSING: entry('conflict', 'An animal enclosure is missing its baseline.', 'Cancel the staged restore and choose a complete backup.'),
   CAMERA_PREFIX_REQUIRED: entry('conflict', 'Camera configuration requires a unique prefix before restore can proceed.', 'Correct camera configuration and review again.'),
   REGISTRY_NUMBER_NOT_REPRESENTABLE: entry('conflict', 'A registry number cannot be represented safely.', 'Review the source registry before restoring.'),
   SMART_PLUG_SYNC_RESTORE_BLOCKED: entry('conflict', 'Smart plug synchronization blocks this restore.', 'Resolve the synchronization state and review again.'),
@@ -93,6 +95,10 @@ export function describeRestoreError(response, data) {
   if ((response?.status === 401 || response?.status === 403) && !Object.hasOwn(RESTORE_ERROR_CATALOG, code)) copy = auth;
   if (response?.status === 429) copy = RESTORE_ERROR_CATALOG.BACKUP_KEY_CONFIRM_RATE_LIMITED;
   const details = {};
+  if (response?.status === 409 && ['RESTORE_CONFLICT', 'RESTORE_REVIEW_CHANGED'].includes(code) && data.live_writes_performed === false &&
+      data.recovery_required !== true && typeof data.job_id === 'string') {
+    details.refusedJobId = data.job_id;
+  }
   for (const key of ['terrarium_conflicts', 'conflicting_ids']) {
     const value = data?.details?.[key] ?? data?.[key];
     if (Array.isArray(value)) details[key] = safeStrings(value);

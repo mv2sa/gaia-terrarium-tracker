@@ -507,7 +507,7 @@ describe('POST /api/backup/restore/jobs/:id/apply -- conflict, camera, and regis
     expect(router.restoreLockState.activeJobId).toBeNull();
   });
 
-  test('fails closed (409) and blocks auto-resume when a concurrent observation append lands between preview and the lock (issue #238)', async () => {
+  test.each(['identical', 'missing'])('fails closed (409) and blocks auto-resume when a concurrent observation append lands after preview of an %s log (issue #238)', async state => {
     writeRegistry({
       default_terrarium: 'restored',
       terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }]
@@ -515,12 +515,14 @@ describe('POST /api/backup/restore/jobs/:id/apply -- conflict, camera, and regis
     const obsRel = 'notes/restored/observations/2026-07-09-observations.jsonl';
     const obsDisk = path.join(notesDir, 'restored', 'observations', '2026-07-09-observations.jsonl');
     fs.mkdirSync(path.dirname(obsDisk), { recursive: true });
-    fs.writeFileSync(obsDisk, '{"image":"a.jpg"}\n'); // previewed baseline state
+    const incoming = '{"image":"a.jpg"}\n';
+    const baseline = state === 'identical' ? incoming : '';
+    if (baseline) fs.writeFileSync(obsDisk, baseline);
     const archive = await archiveFor({
       terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
       files: [
         { path: 'notes/restored/config.json', buffer: Buffer.from('{"restored":true}', 'utf8') },
-        { path: obsRel, buffer: Buffer.from('{"image":"a.jpg","restored":true}\n', 'utf8') }
+        { path: obsRel, buffer: Buffer.from(incoming) }
       ]
     });
     // The first (config.json) write stands in for time passing during apply: a live camera writer
@@ -540,18 +542,19 @@ describe('POST /api/backup/restore/jobs/:id/apply -- conflict, camera, and regis
 
     const conflict = await client.post(`/api/backup/restore/jobs/${id}/apply`).send({ sha256, mode: 'overwrite' });
 
+    expect(injected).toBe(true);
     expect(conflict.status).toBe(409);
-    expect(conflict.body).toMatchObject({ code: 'RESTORE_CONFLICT', job_id: id, file_conflicts: [obsRel] });
-    expect(router.restoreJobs.get(id).status).toBe('interrupted');
+    expect(conflict.body).toMatchObject({ code: 'RESTORE_CONFLICT', job_id: id, file_conflicts: [obsRel], files_written: ['notes/restored/config.json'] });
+    expect(router.restoreJobs.get(id)).toMatchObject({ status: 'interrupted', reapprovalRequired: true });
     // The concurrent append is preserved, not overwritten, and the lock is retained.
-    expect(fs.readFileSync(obsDisk, 'utf8')).toBe('{"image":"a.jpg"}\n{"image":"camera-frame.jpg"}\n');
+    expect(fs.readFileSync(obsDisk, 'utf8')).toBe(`${baseline}{"image":"camera-frame.jpg"}\n`);
     expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(true);
 
     // Acceptance: an ordinary re-POST apply must NOT resume and absorb the append into a fresh baseline.
     const reapply = await client.post(`/api/backup/restore/jobs/${id}/apply`).send({ sha256, mode: 'overwrite' });
     expect(reapply.status).toBe(409);
     expect(reapply.body.code).toBe('RESTORE_CONFLICT');
-    expect(fs.readFileSync(obsDisk, 'utf8')).toBe('{"image":"a.jpg"}\n{"image":"camera-frame.jpg"}\n');
+    expect(fs.readFileSync(obsDisk, 'utf8')).toBe(`${baseline}{"image":"camera-frame.jpg"}\n`);
   });
 
   test('resumes a crash-after-replace observation file whose bytes already match, instead of failing conflict (issue #238)', async () => {

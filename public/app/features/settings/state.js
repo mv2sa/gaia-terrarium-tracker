@@ -408,25 +408,35 @@ export async function resumeMissingSettingsLoads(terrariumId) {
   await Promise.allSettled(work);
 }
 
-export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDirty = true } = {}) {
+export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDirty = true, verifyRestore = false } = {}) {
   if (appState.activeTerrarium !== terrariumId) return false;
   if (confirmDirty && anySettingsFormDirty()) {
     const discard = await confirmDiscardSettingsChanges({ reason: 'refresh Settings' });
     if (!discard) return false;
   }
   if (appState.activeTerrarium !== terrariumId) return false;
-  invalidateSettingsForms();
-  call('fetchConfig');
-  if (call('getActiveTabId') === 'tab-settings') {
-    call('loadSetupValidation');
-    call('loadBaseline');
-    call('loadSensorAssignment');
-    call('loadOverviewReading');
-    call('checkRenderStatus');
-    call('loadCameraLiveConfig');
-    call('loadLiveMonitorModeSetting');
+  if (verifyRestore && (!terrariumId || hasPendingSettingsWrite(terrariumId))) return false;
+  invalidateSettingsForms({ resetOverviewReading: verifyRestore });
+  // Rebuild the branding snapshot after invalidation, alongside the other restored forms.
+  if (verifyRestore) call('applyTerrariumSettings');
+  const generation = appState.settingsFormGeneration;
+  const current = () => generation === appState.settingsFormGeneration && appState.activeTerrarium === terrariumId;
+  const config = call('fetchConfig');
+  if (verifyRestore) {
+    // These loaders can settle normally after a failed or superseded request. Require evidence
+    // of the actual form publication, not just completion of the two promises.
+    await config;
+    if (!current() || appState.currentConfigTerrarium !== terrariumId || !appState.currentConfig) return false;
+    const loaded = await call('loadBaseline', { requireRevision: true });
+    if (!current() || loaded !== true || !activeSettingsFormsAreReady()) return false;
   }
-  return true;
+  if (call('getActiveTabId') === 'tab-settings') {
+    if (!verifyRestore) call('loadBaseline');
+    const otherLoads = [call('loadSetupValidation'), call('loadSensorAssignment'), call('loadOverviewReading'),
+      call('checkRenderStatus'), call('loadCameraLiveConfig'), call('loadLiveMonitorModeSetting')];
+    if (verifyRestore) await Promise.all(otherLoads);
+  }
+  return !verifyRestore || (current() && activeSettingsFormsAreReady());
 }
 
 export function settingsFormsNeedReloadForTerrarium(terrariumId) {

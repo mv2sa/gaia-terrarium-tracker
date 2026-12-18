@@ -687,8 +687,10 @@ describe('BW07 backup through actual server composition', () => {
     const sourceLog = makeDirectory(path.join(sourceCase, 'terra'), 'observations');
     const targetLog = makeDirectory(path.join(notes, 'terra'), 'observations');
     const logFile = path.join(targetLog, filename);
-    fs.writeFileSync(path.join(sourceLog, filename), '{"image":"/frames/source.jpg","resident_sighted":true,"resident_confirmed":true}\n');
-    const initialLog = Buffer.from('{"timestamp":"2025-01-01T10:00:00Z","resident_notes":"original"}\n');
+    // Both copies must match through preflight. Only the append injected at
+    // repair-intent publication should cause the observation conflict.
+    const initialLog = Buffer.from('{"timestamp":"2025-01-01T10:00:00Z","resident_notes":"original","image":"/frames/source.jpg","resident_sighted":true,"resident_confirmed":true}\n');
+    fs.writeFileSync(path.join(sourceLog, filename), initialLog);
     const append = Buffer.from('{"timestamp":"2025-01-01T11:00:00Z","resident_notes":"concurrent append"}\n');
     fs.writeFileSync(logFile, initialLog);
     const registryFile = path.join(notes, 'terrariums.json');
@@ -711,7 +713,10 @@ describe('BW07 backup through actual server composition', () => {
       const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'synthetic-backup.zip');
       expect(upload.status).toBe(201);
       const { id, sha256 } = upload.body;
-      expect((await client.post(`/api/backup/restore/jobs/${id}/preview`).send({})).status).toBe(200);
+      const preview = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+      expect(preview.status).toBe(200);
+      const logPath = `notes/terra/observations/${filename}`;
+      expect(preview.body.preview.files).toContainEqual(expect.objectContaining({ path: logPath, ledger: 'identical' }));
       const recordPath = path.join(stage, `restore-job-${id}.json`);
       const lockPath = path.join(stage, 'restore.lock');
       const receiptPath = path.join(stage, `restore-job-${id}.registry-receipt.json`);
@@ -735,7 +740,7 @@ describe('BW07 backup through actual server composition', () => {
         expected_authority: { exists: true, hash }, target_authority: { hash } });
       expect(Buffer.from(intent.target_authority.bytes, 'base64')).toEqual(baseline);
       expect(result.status).toBe(409);
-      expect(result.body.code).toBe('RESTORE_CONFLICT');
+      expect(result.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [logPath] });
       expect(baselineReplacements).toBe(0);
       const job = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
       expect(job).toMatchObject({ status: 'interrupted', reapprovalRequired: true,

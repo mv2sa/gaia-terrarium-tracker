@@ -350,23 +350,29 @@ test('job resumes a checkpointed care write without rebasing the original previe
   expect(router.restoreJobs.get(j.id).careFileSnapshots[`notes/primary/care/${names[0]}`]).toEqual({ exists: false, sha256: null });
   expect(await s.service.history(s.input)).toEqual(archive.history);
 }, 15000);
-test.each(['unchanged', 'changed JSON', 'checkpointed Markdown'])('authority job resumes the complete pending generation only with intact preimages: %s', async state => {
-  const s = fixture(); const { record } = await s.service.record(s.input);
+test.each(['unchanged', 'changed JSON', 'checkpointed Markdown', 'new measurement'])('authority job resumes the complete pending generation only with intact preimages: %s', async state => {
+  const s = fixture(); await s.service.record(s.input);
   const baselinePath = 'notes/primary/enclosure_baseline.json', ledgerPath = `notes/primary/care/${names[0]}`;
   const originalBaseline = fs.readFileSync(s.p.baselineJsonFile), originalLedger = fs.readFileSync(carePath(names[0]));
   const markdownPath = 'notes/primary/enclosure_baseline.txt', markdownFile = path.join(s.p.notesDir, 'enclosure_baseline.txt');
   const generateBaselineMarkdown = authority => `# Resident: ${authority.primary_resident_id}\n`;
   const originalMarkdown = generateBaselineMarkdown(s.authority);
   fs.writeFileSync(markdownFile, originalMarkdown);
-  const target = { ...s.authority, residents: [{ ...s.authority.residents[0], id: 'replacement' }],
-    primary_resident_id: 'replacement', periods: [{ ...s.authority.periods[0], resident_id: 'replacement' }] };
+  // Change the primary without reassigning the previous resident's measurements.
+  const transition = '2026-08-11T00:00:00Z';
+  const target = { ...s.authority, residents: [
+    { ...s.authority.residents[0], active: false },
+    { id: 'replacement', name: 'Replacement', species: 'Example', active: true }
+  ], primary_resident_id: 'replacement', periods: [
+    { ...s.authority.periods[0], end_at: transition },
+    { resident_id: 'replacement', start_at: transition, end_at: null }
+  ] };
   target.context_epoch = contextEpoch(target);
-  const targetLedger = Buffer.from(`${JSON.stringify({ ...record, resident_id: 'replacement' })}\n`);
   const archive = await f.archiveFor({ terrariums: [f.loadRegistry().terrariums[0]], files: [
     { path: baselinePath, buffer: Buffer.from(JSON.stringify(target)) },
     { path: markdownPath, buffer: Buffer.from('archived B markdown is regenerated') },
     { path: 'notes/primary/config.json', buffer: Buffer.from('replacement config') },
-    { path: ledgerPath, buffer: targetLedger }
+    { path: ledgerPath, buffer: originalLedger }
   ] });
   let fail = true;
   const { client, router } = f.mountedBackup({ crypto, evergreenCutover: { baseline_migration: true },
@@ -391,23 +397,32 @@ test.each(['unchanged', 'changed JSON', 'checkpointed Markdown'])('authority job
   expect(fs.readFileSync(markdownFile, 'utf8')).toBe(originalMarkdown);
   if (state === 'changed JSON') fs.writeFileSync(s.p.baselineJsonFile, JSON.stringify({ ...s.authority, provenance: { source: 'concurrent change' } }));
   if (state === 'checkpointed Markdown') stored.filesWritten.push(markdownPath);
+  if (state === 'new measurement') {
+    await s.service.record({ ...s.input, body: { ...s.input.body, operation_id: crypto.randomUUID(), measured_date: '2026-06-02' } });
+  }
+  const ledgerBeforeResume = fs.readFileSync(carePath(names[0]));
+  if (state === 'new measurement') expect(ledgerBeforeResume.length).toBeGreaterThan(originalLedger.length);
+  else expect(ledgerBeforeResume).toEqual(originalLedger);
   const baselineBeforeResume = fs.readFileSync(s.p.baselineJsonFile);
   fail = false;
   const resumed = await client.post(url).send(confirmation);
   expect({ baseline: stored.baselineJsonSnapshots, care: stored.careFileSnapshots }).toEqual(preimages);
   if (state !== 'unchanged') {
     expect(resumed.status).toBe(409); expect(resumed.body.code).toBe('RESTORE_CONFLICT');
-    expect(resumed.body.file_conflicts).toContain(state === 'changed JSON' ? baselinePath : markdownPath);
+    const conflictPath = { 'changed JSON': baselinePath, 'checkpointed Markdown': markdownPath, 'new measurement': ledgerPath };
+    expect(resumed.body.file_conflicts).toContain(conflictPath[state]);
     expect(fs.readFileSync(s.p.baselineJsonFile)).toEqual(baselineBeforeResume);
     expect(fs.readFileSync(markdownFile, 'utf8')).toBe(originalMarkdown);
-    expect(fs.readFileSync(carePath(names[0]))).toEqual(originalLedger);
+    expect(fs.readFileSync(carePath(names[0]))).toEqual(ledgerBeforeResume);
     expect(fs.readFileSync(path.join(notesDir, 'primary/config.json'), 'utf8')).toBe('{"ok":true}');
-    return;
+  } else {
+    expect(resumed.status).toBe(200); expect(stored.status).toBe('applied');
+    expect(stored.filesWritten).toContain(ledgerPath);
+    expect(fs.readFileSync(carePath(names[0]))).toEqual(originalLedger);
+    expect(fs.readFileSync(path.join(notesDir, 'primary/config.json'), 'utf8')).toBe('replacement config');
+    expect(JSON.parse(fs.readFileSync(s.p.baselineJsonFile)).primary_resident_id).toBe('replacement');
+    expect(fs.readFileSync(markdownFile, 'utf8')).toBe(generateBaselineMarkdown(target));
   }
-  expect(resumed.status).toBe(200); expect(stored.status).toBe('applied');
-  expect(fs.readFileSync(carePath(names[0]))).toEqual(targetLedger);
-  expect(JSON.parse(fs.readFileSync(s.p.baselineJsonFile)).primary_resident_id).toBe('replacement');
-  expect(fs.readFileSync(markdownFile, 'utf8')).toBe(generateBaselineMarkdown(target));
 }, 15000);
 test('mutation between fresh apply preview and real lock acquisition is rejected before any writes', async () => {
   const s = fixture(), archive = await s.archive();

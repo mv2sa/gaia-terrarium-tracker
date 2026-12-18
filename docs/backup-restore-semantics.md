@@ -77,6 +77,9 @@ Restored installs may intentionally run without the original live sensor hub or 
 ## Legacy path correction
 
 Restore may normalize legacy host paths only in known JSON string value fields. It must not perform global text replacement.
+Read JSONL corrections one record at a time. Copy unchanged bytes, including malformed UTF-8,
+blank or unparseable records, CRLF and the last line's termination, directly from the archive.
+This restore rule is independent of the frozen v1 export behavior.
 
 Allowed approach:
 
@@ -134,7 +137,10 @@ derived Markdown, then fsync the directory after removing the marker. Export sna
 baseline siblings under that lock. JSON is always retained; Markdown is retained only when no
 marker is observed, so an interrupted generation cannot produce a mismatched archive. A JSON-only
 restore intentionally leaves the marker. A Markdown-only restore refuses to overwrite an existing
-JSON baseline. The operational marker is not product data and is not included in the archive.
+JSON baseline. Without a local JSON authority, the keeper's Markdown is itself a source record:
+staged restore compares the reviewed raw digest or absence before applying and again under the
+mutation lock, even for an incoming pair. A changed, unverifiable or oversized target blocks
+publication. The operational marker is not product data and is not included in the archive.
 
 BW-00 ([`docs/projects/project-blue-whale.md`](projects/project-blue-whale.md)) characterized the
 current implementation (`lib/backup-export.js`, `lib/restore-preview.js`,
@@ -214,7 +220,7 @@ its id already exists in the current registry, otherwise `create`.
 `mode: overwrite`; any other value is rejected as `UNSUPPORTED_RESTORE_MODE`. In `additive` mode,
 only `write`-action files are written and only terrarium ids that do not yet exist are added — an
 existing terrarium is left completely untouched even if the incoming record differs. In
-`overwrite` mode, both `write`- and `replace_conflict`-action files are written, and an existing
+`overwrite` mode, eligible `write`- and `replace_conflict`-action files are written, and an existing
 terrarium is shallow-merged with the incoming fields, **except** that a `role` mismatch between
 the existing and incoming terrarium throws `RESTORE_ROLE_CONFLICT` (HTTP 409). In additive mode,
 the existing terrarium id is rejected earlier as `RESTORE_CONFLICT` before role comparison. A file
@@ -227,6 +233,12 @@ atomic (`writeFileAtomic`) and has legacy-path corrections applied before being 
 registry is written last and only if at least one terrarium was created or updated. A later I/O or
 symlink failure can therefore leave an explicitly bounded partial restore of earlier atomic files;
 v1 provides no request-wide rollback.
+
+**Ledger exception, both restore APIs.** Overwrite is never permission to replace a different
+local JSONL history. An identical log can be kept; a local suffix or divergent log blocks the
+restore. Compare bytes before writing, including malformed and unclassified rows. Preserve the
+current data and reconcile separately or restore into a fresh installation. A concurrent append or
+newly created sensor log must not be lost between review and publication.
 
 **Restore audit counts.** The apply response's `restore_audit` reports: `terrarium_count` (archive
 terrarium entries with an id), `observation_count` (the sum, across every written
@@ -434,6 +446,14 @@ bytes staged at upload time.
   omitted; `UNSUPPORTED_RESTORE_MODE`, 400, for anything else). This echoed-back hash is the "exact
   one explicit confirmation" the caller makes: it can only ever confirm applying the same
   previously-staged/previewed bytes, never authorize a new upload.
+- **The review also identifies local targets.** A v1 or selective preview returns `review_id`
+  bound to the job, archive and destination snapshots. Settings and first-run restore echo it as
+  `X-Restore-Review` at Apply; API clients may equivalently include `review_id`. An older hash-only
+  API confirmation can identify only the original, unsuperseded review. A new review of changed
+  targets invalidates that fallback. Stale confirmations return `409 RESTORE_REVIEW_CHANGED` before
+  publishing anything. Re-previewing an interrupted v1 job classifies the existing logs for display
+  without replacing the original checks or releasing its lock. V1 and selective Resume require the
+  same frozen review as Apply, even after a restart, and still verify checkpoints.
 - **Durable, restart-surviving job index.** Every job's full state (id, immutable `sha256`/`size`,
   `status`, `mode`, timestamps, `filesWritten`, a checkpointed registry change, `error`, `result`) is written atomically
   (temp-file-plus-`rename()`, mode `0600`) to its own JSON record file

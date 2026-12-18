@@ -230,10 +230,12 @@ test('immutable original job careFileSnapshots NEVER refreshed during apply / in
   // Repreview on failed/interrupted job must not silently adopt the new on-disk hash
   const repreview = await client.post(`/api/backup/restore/jobs/${staged.id}/preview`).send({});
   expect(repreview.status).toBe(200);
-
-  const reapply = await client.post(`/api/backup/restore/jobs/${staged.id}/apply`).send({ sha256: staged.sha256, mode: 'overwrite' });
+  expect(repreview.body.preview.authorization_changed).toBe(true);
+  const reapply = await client.post(`/api/backup/restore/jobs/${staged.id}/apply`)
+    .set('X-Restore-Review', repreview.body.review_id).send({ sha256: staged.sha256, mode: 'overwrite' });
   expect(reapply.status).toBe(409);
   expect(reapply.body.code).toBe('RESTORE_CONFLICT');
+  expect(fs.readFileSync(carePath(names[0]), 'utf8')).toContain('post-preview append');
 });
 
 test('old job missing length preimages fails closed if incoming or retained present; absence is allowed', async () => {

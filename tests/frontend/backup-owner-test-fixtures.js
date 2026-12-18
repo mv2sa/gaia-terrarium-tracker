@@ -141,7 +141,7 @@ export async function startMaterialRestoreConfirmation(sourceValue, phase = 'pre
   const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, onStatusChange: () => stagedRef.current?.sync() });
   const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
     isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
     confirmRestoreMaterial: value => owner.confirmRestoreMaterial(value), cancelRestoreMaterial: () => owner.cancelRestoreMaterial(),
     refreshKeyStatus: () => owner.refresh() });

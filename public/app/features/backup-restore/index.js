@@ -777,20 +777,28 @@ export async function applyRestoreArchive() {
 }
 
 async function refreshAfterStagedRestore(data) {
+  const ctx = activeCtx;
+  const actor = experimentalIdentityKey(ctx);
+  const scope = state().activeTerrarium;
+  const current = () => ctx === activeCtx && actor === experimentalIdentityKey(ctx) &&
+    scope === state().activeTerrarium && !state().demoModeActive;
   retention?.reset();
   showRestoreAuditActions(data.restore_audit);
   selectiveExport?.reset();
   backupHealth?.reset();
-  await fetchTerrariums();
+  const registry = await fetchTerrariums();
+  if (!current() || registry?.stale || registry?.needsSetup !== false || !scope ||
+      !state().terrariumsRegistry?.some(item => item.id === scope)) return false;
   setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
-  applyTerrariumSettings();
-  await fetchConfig();
+  const ready = await refreshSettingsFormsForTerrarium(scope, { confirmDirty: false, verifyRestore: true });
+  if (!current() || ready !== true) return false;
   await fetchData();
+  if (!current()) return false;
   if (getActiveTabId() === 'tab-trends') loadTrends();
-  await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
   selectiveExport?.sync();
   backupHealth?.sync();
   syncRetention();
+  return true;
 }
 
 function syncManagedKeyStatus() {

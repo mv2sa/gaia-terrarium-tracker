@@ -1,9 +1,11 @@
 import { requirePorts } from '../../core/ports.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
+import { SETTINGS_DIRTY_CONTAINER_IDS } from '../settings/constants.js';
 import { stagedRestoreSummary, validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
 import { describeRestoreError, RESTORE_PHASE_COPY } from './restore-copy.js';
+import { replacementLines, restoreBlock, restoreConsequences } from './change-review.js';
 import {
   isValidRestoreJob,
   isValidRestoreMode,
@@ -86,11 +88,16 @@ export function renderRestoreConflicts(doc, container, previewData, errorDetails
   };
   if (summary.terrariumConflicts.length) {
     addRow(`${summary.terrariumConflicts.length} enclosure conflict${summary.terrariumConflicts.length === 1 ? '' : 's'}`,
-      `Matching enclosure IDs already exist: ${summary.terrariumConflicts.slice(0, 10).join(', ')}.`);
+      `Enclosure IDs to review: ${summary.terrariumConflicts.join(', ')}.`);
   }
   if (summary.fileConflictCount > 0) {
     addRow(`${summary.fileConflictCount} file conflict${summary.fileConflictCount === 1 ? '' : 's'}`,
-      'Additive mode refuses file conflicts; explicit overwrite replaces listed files.');
+      'Overwrite can remove records added after this backup. Review the affected dates and files before continuing.');
+    for (const line of replacementLines(previewData)) {
+      const li = doc.createElement('li');
+      li.textContent = line;
+      list.appendChild(li);
+    }
   }
   if (summary.roomReferenceConflicts.length) {
     addRow('Room Reference conflict', `Existing ambient/reference zone: ${summary.roomReferenceConflicts.join(', ')}.`);
@@ -185,13 +192,13 @@ export function createStagedRestoreController(ctx, capabilities) {
   const baseAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
     && !ctx.state.demoModeActive && ports.currentRole() === 'owner';
   const completionPending = () => model.job?.completion_pending === true;
-  const active = () => Boolean(model.job && (completionPending() || !['applied', 'aborted'].includes(model.job.status)));
+  const active = () => Boolean(model.job && (completionPending() || model.job.workspacePending || !['applied', 'aborted'].includes(model.job.status)));
   const allowed = () => baseAllowed() && (ports.isExperimentalEnabled() || Boolean(model.busy) || active());
   const recoveryAdmission = () => baseAllowed() && ports.isRecoveryAllowed() && !model.job;
   const current = generation => allowed() && generation === model.generation && model.epoch === (ctx.state.evidenceEpoch || 0);
   const canStart = () => !ctx.state.retentionWriteBusy && allowed() && (ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx));
   const evidenceUnverified = () => model.job?.[RECOVERY_GUIDANCE] === 'verify_evidence';
-  const cancelConflict = () => model.job?.error === SELECTIVE_CONFLICT_ERROR || model.job?.[RECOVERY_GUIDANCE] === 'cancel_additive_conflict';
+  const cancelConflict = () => model.job?.cancel_required === true || model.job?.error === SELECTIVE_CONFLICT_ERROR || model.job?.[RECOVERY_GUIDANCE] === 'cancel_additive_conflict';
 
   function rememberJob(job) {
     verifiedKeyJob = { id: job.id, sha256: job.sha256, epoch: model.epoch, identity: experimentalIdentityKey(ctx) };
@@ -334,7 +341,7 @@ export function createStagedRestoreController(ctx, capabilities) {
 
   function render() {
     const currentEpoch = ctx.state.evidenceEpoch || 0;
-    if (materialEpoch !== currentEpoch) {
+    if (materialEpoch !== currentEpoch && !model.job?.reloadingWorkspace) {
       materialEpoch = currentEpoch;
       model.generation++;
       requestController?.abort();
@@ -351,25 +358,28 @@ export function createStagedRestoreController(ctx, capabilities) {
     const stale = active() && model.epoch !== (ctx.state.evidenceEpoch || 0);
     const pending = completionPending();
     const reviewBlocked = cancelConflict() || evidenceUnverified();
-    const reviewExisting = active() && !pending && !reviewBlocked && !['applying', 'aborting'].includes(model.job?.status);
+    const reviewExisting = active() && !pending && !reviewBlocked && !['applying', 'aborting', 'applied'].includes(model.job?.status);
+    const conflict = pending ? '' : restoreBlock(model.preview, el.mode.value, model.job?.status === 'interrupted');
     const hasArchive = Boolean(el.file.files?.[0]);
     el.file.closest('.data-protection-row')?.toggleAttribute('data-existing-restore', active() || model.busy);
     if ((pending || model.job?.status === 'interrupted') && isValidRestoreMode(model.job.mode)) el.mode.value = model.job.mode;
     el.preview.disabled = blocked || (active() ? !reviewExisting : !hasArchive);
     el.preview.textContent = reviewExisting ? (model.job?.status === 'interrupted' ? 'Review to prepare resume' : 'Review staged archive') : 'Preview archive';
-    el.apply.disabled = blocked || stale || reviewBlocked || (pending
+    el.apply.disabled = blocked || stale || reviewBlocked || Boolean(conflict) || (pending
       ? completionStatusUnverified || !verifiedArchive() || !isValidRestoreMode(model.job.mode)
       : !model.preview || !['previewed', 'interrupted'].includes(model.job?.status));
     el.apply.textContent = pending ? 'Finish restore' : model.job?.status === 'interrupted' && !reviewBlocked ? 'Resume restore' : 'Apply Restore';
     el.mode.disabled = blocked || pending || model.job?.status === 'interrupted' || model.preview?.archive_scope === 'keeper_continuity';
-    el.cancel.hidden = !active() || pending || isProtectedRestoreJob(model.job);
+    el.cancel.hidden = !active() || pending || model.job?.status === 'applied' || isProtectedRestoreJob(model.job);
     el.cancel.disabled = blocked || el.cancel.hidden || !verifiedArchive() || ['applying', 'aborting'].includes(model.job?.status);
     el.refresh.hidden = !active(); el.refresh.disabled = blocked;
     el.file.disabled = blocked || active();
     el.materialFields.disabled = blocked || reviewBlocked;
-    const recovery = active() && (reviewBlocked || pending || !model.preview || stale);
+    const recovery = active() && (reviewBlocked || pending || !model.preview || stale || conflict);
     el.recovery.hidden = !recovery;
-    if (recovery) el.recovery.textContent = cancelConflict()
+    if (model.job?.reloadingWorkspace) el.recovery.hidden = true;
+    else if (model.job?.workspacePending) el.recovery.textContent = 'Restore applied. Refresh restore status to reload the workspace before editing.';
+    else if (recovery) el.recovery.textContent = cancelConflict()
       ? (stale || !verifiedArchive() ? 'Use Refresh restore status to verify this staged restore before cancelling.'
         : 'If cancellation does not complete, use Refresh restore status to check the same restore.')
       : evidenceUnverified() ? VERIFY_EVIDENCE_HELP
@@ -377,14 +387,30 @@ export function createStagedRestoreController(ctx, capabilities) {
           : pending ? (completionStatusUnverified || !verifiedArchive()
             ? 'Restore completion status could not be verified. Use Refresh restore status before finishing this archive.'
             : 'Finish this same staged archive to record completion. Already-restored files are not rolled back.')
-            : model.job?.status === 'interrupted' ? 'This same staged archive was interrupted. Re-enter one matching material source, review it again, then resume. Earlier files may already be written.'
-              : 'A staged archive needs a fresh review. Re-enter material for each preview or apply; the original upload stays on the server.';
+            : conflict || (model.job?.status === 'interrupted' ? 'This same staged archive was interrupted. Re-enter one matching material source, review it again, then resume. Earlier files may already be written.'
+              : 'A staged archive needs a fresh review. Re-enter material for each preview or apply; the original upload stays on the server.');
     syncMaterialFields();
     ports.syncExport();
   }
 
   function busy(value) {
     model.busy = value; ctx.state.dataProtectionBusy = value; render();
+  }
+
+  // Keep recovery controls usable while the affected editors are fenced. Never remove a
+  // pre-existing inert state owned by another feature.
+  const heldEditors = new Set();
+  function holdEditors() {
+    for (const id of Object.values(SETTINGS_DIRTY_CONTAINER_IDS)) {
+      const editor = d.getElementById(id);
+      if (!editor || editor.hasAttribute('inert')) continue;
+      editor.setAttribute('inert', '');
+      heldEditors.add(editor);
+    }
+  }
+  function releaseEditors() {
+    for (const editor of heldEditors) editor.removeAttribute('inert');
+    heldEditors.clear();
   }
 
   function restoreReviewFocus(target, requestGeneration, expectedJob) {
@@ -400,6 +426,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   function reset() {
+    releaseEditors();
     model.generation++;
     requestController?.abort();
     requestController = null;
@@ -462,6 +489,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     let material = null;
     let job = existing ? model.job : null;
     let restoreFocus = null;
+    model.preview = null;
     clearErrorDisplay(el);
     renderRestoreConflicts(d, el.conflicts, null, null);
     busy(true);
@@ -498,7 +526,7 @@ export function createStagedRestoreController(ctx, capabilities) {
         await handoffProtectedResult(result, generation, actorIdentity);
         return;
       }
-      model.job = { ...job, ...result, ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}) };
+      model.job = { ...job, ...result, ...(result.status === 'interrupted' && isValidRestoreMode(job.mode) ? { mode: job.mode } : {}) };
       rememberJob(model.job);
       if (restoreFocus) restoreFocus.job = model.job;
       model.preview = result.preview;
@@ -511,7 +539,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     } catch (error) {
       if (current(generation)) {
         const message = error?.safeCopy === true ? error.message : 'The staged archive could not be verified. Refresh status before continuing.';
-        el.output.textContent = `Restore preview unavailable. ${message} Nothing was applied.`;
+        el.output.textContent = `Restore preview unavailable. ${message}`;
         const info = error?.kind ? error : describeRestoreError({ status: error?.status || 0 }, { code: error?.code || '' });
         showErrorDisplay(el, { ...info, message });
         if (error?.details) renderRestoreConflicts(d, el.conflicts, null, error.details);
@@ -527,14 +555,68 @@ export function createStagedRestoreController(ctx, capabilities) {
     }
   }
 
+  async function completeRestore(result, { pending, commitFile, commitMode, currentRequest, recovered = false }) {
+    completionStatusUnverified = false;
+    model.preview = null;
+    model.job.workspacePending = true;
+    persist();
+    renderRestoreConflicts(d, el.conflicts, null, null);
+    if (recovered && ports.anySettingsFormDirty()) {
+      const discard = await ports.confirmDiscardSettingsChanges({ reason: 'reload restored data', resetOnConfirm: false });
+      if (!currentRequest() || !discard) return;
+    }
+    const count = result.files_written?.length ?? result.files_written_count;
+    const written = Number.isSafeInteger(count) && count >= 0 ? `: ${count} file(s) written` : '';
+    const keyWarning = model.job.key_accounting_warning;
+    const receipt = result.archive_scope === 'keeper_continuity'
+      ? `Keeper continuity restored: ${result.additions} additions; ${result.no_ops} already present. Accounts and access stay unchanged.`
+      : `${pending ? 'Restore completion recorded' : 'Restore applied'}${written}.\n${result.preview ? stagedRestoreSummary(result.preview) : ''}`;
+    // fetchTerrariums invalidates the evidence epoch as part of this refresh.
+    // Keep the operation fenced by controller generation, job and actor instead.
+    const completedJob = model.job;
+    const generation = model.generation;
+    const actor = experimentalIdentityKey(ctx);
+    const sameWorkspace = () => model.generation === generation && model.job === completedJob &&
+      experimentalIdentityKey(ctx) === actor && canStart();
+    holdEditors();
+    completedJob.reloadingWorkspace = true;
+    el.output.textContent = 'Changes applied. Reloading the workspace before editing…';
+    el.recovery.hidden = true;
+    try {
+      if (await ports.onApplied(result) !== true) throw new Error('Workspace reload incomplete');
+      if (keyWarning && !recovered && sameWorkspace()) {
+        try { await ports.refreshKeyStatus(); } catch { /* Keep warning visible. */ }
+      }
+    } catch {
+      if (sameWorkspace()) el.output.textContent = 'Restore applied. The workspace could not reload. Refresh restore status before editing; do not reapply.';
+      return;
+    } finally {
+      delete completedJob.reloadingWorkspace;
+    }
+    if (!sameWorkspace()) return;
+    releaseEditors();
+    materialEpoch = model.epoch = ctx.state.evidenceEpoch || 0;
+    commitFile();
+    commitMode();
+    delete model.job.workspacePending;
+    persist();
+    // Publish the receipt in the same turn as clearing recovery and releasing the picker.
+    el.output.textContent = receipt;
+    if (!keyWarning) {
+      ports.showToast(pending ? 'The staged restore completion was recorded.' : 'The staged restore was applied.', 'success');
+    }
+  }
+
   async function refresh() {
-    if (!canStart() || !model.job || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive()) return;
+    if (!canStart() || !active() || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive()) return;
     verifiedKeyJob = null;
     model.epoch = ctx.state.evidenceEpoch || 0;
     materialEpoch = model.epoch;
     const generation = ++model.generation;
     const actorIdentity = experimentalIdentityKey(ctx);
     const requestedJob = model.job;
+    const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
+    const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     const statusCurrent = () => current(generation) && canStart() && !ports.isProtectedActive()
       && isSameRestoreArchive(model.job, requestedJob) && experimentalIdentityKey(ctx) === actorIdentity;
     const controller = beginRequest();
@@ -546,6 +628,13 @@ export function createStagedRestoreController(ctx, capabilities) {
       if (!statusCurrent()) return;
       if (!isValidRestoreJob(status) || !isSameRestoreArchive(status, requestedJob)) throw safeLocalError('The staged archive no longer matches its confirmation.');
       const previous = model.job;
+      if (previous.workspacePending && (status.status !== 'applied' || isProtectedRestoreJob(status))) {
+        throw safeLocalError('This restore was already applied. Reload the workspace before editing; do not reapply.');
+      }
+      if (status.status === 'applied' && ((status.mode !== undefined && !isValidRestoreMode(status.mode)) ||
+          (isValidRestoreMode(previous.mode) && status.mode !== previous.mode))) {
+        throw safeLocalError('The applied mode could not be verified. Refresh status before continuing.');
+      }
       const guidance = selectiveRecoveryGuidance(status, previous);
       const completionMismatch = guidance && status.completion_pending !== undefined && status.completion_pending !== false;
       if (completionMismatch && completionPending()) throw safeLocalError('Restore completion status is ambiguous. Refresh status before finishing this archive.');
@@ -577,8 +666,12 @@ export function createStagedRestoreController(ctx, capabilities) {
       }
       completionStatusUnverified = status.status === 'applied' ? !hasCompletionMarker && completionStatusUnverified : false;
       if (!completionMismatch && (!guidance || status.protected_scope === undefined)) rememberJob(model.job);
-      persist();
       model.preview = null;
+      if (status.status === 'applied' && !pending && !isProtectedRestoreJob(status)) {
+        await completeRestore(status, { recovered: true, currentRequest: statusCurrent, commitFile, commitMode });
+        return;
+      }
+      persist();
       if (isProtectedRestoreJob(model.job) && status.status === 'interrupted') {
         el.output.textContent = 'This protected restore is interrupted. Use protected recovery to review its status or roll it back.';
         await handoffProtectedResult(model.job, generation, actorIdentity);
@@ -593,6 +686,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       if (['applying', 'aborting'].includes(status.status)) { el.output.textContent = 'This restore is already in progress. Refresh status to check its outcome; do not start another restore.'; return; }
       if ((pending || (!guidance && status.status === 'interrupted')) && !isValidRestoreMode(mode)) throw safeLocalError('The original restore mode could not be verified. Refresh status before continuing.');
       if (pending) showPendingCompletion({ unverified: completionStatusUnverified });
+      else if (status.cancel_required === true) el.output.textContent = 'Restore interrupted. Cancel this staged restore and upload a fresh ZIP for review. Cancellation does not undo earlier files.';
       else if (guidance === 'cancel_additive_conflict') el.output.textContent = SELECTIVE_CONFLICT_COPY;
       else if (guidance === 'verify_evidence') el.output.textContent = VERIFY_EVIDENCE_COPY;
       else if (status.status === 'interrupted') el.output.textContent = 'Restore interrupted. Earlier files may already be written; this does not roll them back. Re-enter one matching material source and review this same staged archive before resuming; no new ZIP will be uploaded.';
@@ -604,6 +698,10 @@ export function createStagedRestoreController(ctx, capabilities) {
         if (completionPending()) {
           completionStatusUnverified = true;
           showPendingCompletion({ unverified: true });
+        } else if (error.code === 'RESTORE_JOB_NOT_FOUND' && requestedJob.workspacePending) {
+          // The short-lived staged archive can expire while a confirmed restore's reads are
+          // offline. Its in-memory receipt still permits a read-only reload, never another Apply.
+          await completeRestore(requestedJob, { recovered: true, currentRequest: statusCurrent, commitFile, commitMode });
         } else if (error.code === 'RESTORE_JOB_NOT_FOUND') {
           model.job = null; persist();
           el.output.textContent = 'The staged archive expired or is no longer available. Choose a ZIP and preview it again.';
@@ -621,6 +719,16 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   function handleApplyError(error, job, restoreFocus) {
+    if (error?.details?.refusedJobId === job.id && job.status === 'previewed' && !completionPending()) {
+      const message = error.code === 'RESTORE_REVIEW_CHANGED'
+        ? 'This review changed. Nothing was written by this request. Review the same staged archive again.'
+        : 'Nothing was written. Local data conflicts with this preview. Review the same staged archive again or cancel and choose another ZIP.';
+      model.preview = null;
+      model.job = { ...job, status: 'failed' };
+      el.output.textContent = message;
+      renderRestoreConflicts(d, el.conflicts, null, error.details);
+      return;
+    }
     if (error?.restoreConflict !== true) verifiedKeyJob = null;
     if (completionPending()) {
       completionStatusUnverified = true;
@@ -642,9 +750,9 @@ export function createStagedRestoreController(ctx, capabilities) {
       return;
     }
     const message = error?.safeCopy === true ? error.message : 'The restore result could not be verified. Earlier files may already be restored. Refresh status before continuing.';
-    el.output.textContent = `Restore did not complete. ${message} Earlier files may already be restored. Refresh status before continuing.`;
+    el.output.textContent = `Restore did not complete. ${message}`;
     const info = error?.kind ? error : describeRestoreError({ status: error?.status || 0 }, { code: error?.code || '' });
-    showErrorDisplay(el, { ...info, message });
+    showErrorDisplay(el, { ...info, message: info.kind === 'conflict' ? '' : message });
     if (error?.details) renderRestoreConflicts(d, el.conflicts, null, error.details);
     model.preview = null;
   }
@@ -657,18 +765,17 @@ export function createStagedRestoreController(ctx, capabilities) {
     const job = model.job;
     const pending = completionPending();
     const mode = pending || job.status === 'interrupted' ? job.mode : el.mode.value;
-    const zones = (model.preview?.terrariums || []).map(t => t.name || t.id).join(', ');
     const dormantNotice = model.preview?.sensor_authority ? `\n\nCanonical sensor history: ${DORMANT_NOTICE}` : '';
     const confirmed = await ports.showConfirmDialog({
       title: pending ? 'Finish this restore?' : job.status === 'interrupted' ? 'Resume this restore?' : 'Apply this staged restore?',
       message: pending ? `Files are already applied. Finish records completion for the same staged archive in its original ${mode} mode. It does not upload, decrypt, or reapply the archive. Care entries resume only after completion is recorded.${dormantNotice}\n\nArchive confirmation: ${job.sha256}`
-        : `${mode === 'overwrite' ? 'Explicit overwrite may replace conflicting files in the listed enclosures.' : 'Additive restore refuses existing enclosure or file conflicts.'}${zones ? `\nAffected enclosures / reference zones: ${zones}.` : ''} Unselected data stays untouched. Each file is atomic, not the whole restore.${dormantNotice}\n\nArchive confirmation: ${job.sha256}`,
+        : `${restoreConsequences(model.preview, mode)}${dormantNotice}\n\nArchive confirmation: ${job.sha256}`,
       confirmLabel: pending ? 'Finish restore' : job.status === 'interrupted' ? 'Resume restore' : 'Apply restore',
       cancelLabel: 'Cancel', variant: 'danger', icon: '⚠️', scrollable: true, reviewLabel: 'Restore confirmation details'
     });
     const stillConfirmed = () => canStart() && current(generation) && model.job === job && el.mode.value === mode;
     if (!confirmed || !stillConfirmed()) { clearMaterialInputs(); return; }
-    if (ports.anySettingsFormDirty() && !await ports.confirmDiscardSettingsChanges({ reason: 'apply this staged restore' })) { clearMaterialInputs(); return; }
+    if (ports.anySettingsFormDirty() && !await ports.confirmDiscardSettingsChanges({ reason: 'apply this staged restore', resetOnConfirm: false })) { clearMaterialInputs(); return; }
     if (!stillConfirmed() || ctx.state.dataProtectionBusy) { clearMaterialInputs(); return; }
     model.job = { ...job, mode }; persist();
     const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
@@ -678,6 +785,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     let material = null;
     let restoreFocus = null;
     clearErrorDisplay(el);
+    holdEditors();
     busy(true);
     setProgressDisplay(el, pending ? 'finishing' : 'applying', pending ? 85 : 75,
       pending ? 'Recording restore completion…' : 'Applying reviewed files… Keep this page open.');
@@ -719,31 +827,13 @@ export function createStagedRestoreController(ctx, capabilities) {
       model.job = { ...appliedJob, completion_pending: false };
       if (restoreFocus) restoreFocus.job = model.job;
       delete model.job.persistence_warning;
-      completionStatusUnverified = false;
-      model.preview = null; persist();
-      renderRestoreConflicts(d, el.conflicts, null, null);
-      commitFile();
-      commitMode();
-      if (keyWarning) {
-        const written = Number.isSafeInteger(result.files_written?.length) ? result.files_written.length : 0;
-        el.output.textContent = pending
-          ? `Restore completion recorded. ${written} file(s) remain applied.`
-          : `Restore applied: ${written} file(s) written. The restored data remains applied.`;
-        try { await ports.onApplied(result); } catch { /* Keep warning visible. */ }
-        try { await ports.refreshKeyStatus(); } catch { /* Keep warning visible. */ }
-        return;
-      }
-      el.output.textContent = result.archive_scope === 'keeper_continuity'
-        ? `Keeper continuity restored: ${result.additions} additions; ${result.no_ops} already present. Accounts and access stay unchanged.`
-        : pending
-          ? `Restore completion recorded: ${result.files_written?.length || 0} file(s) written.\n${result.preview ? stagedRestoreSummary(result.preview) : ''}`
-          : `Restore applied: ${result.files_written?.length || 0} file(s) written.\n${result.preview ? stagedRestoreSummary(result.preview) : ''}`;
-      ports.showToast(pending ? 'The staged restore completion was recorded.' : 'The staged restore was applied.', 'success');
-      await ports.onApplied(result);
+      await completeRestore(result, { pending, commitFile, commitMode,
+        currentRequest: () => current(requestGeneration) && isSameRestoreArchive(model.job, job) });
     } catch (error) {
       if (!current(requestGeneration)) return;
       handleApplyError(error, job, restoreFocus);
     } finally {
+      if (!model.job?.workspacePending && !completionPending() && (requestGeneration === model.generation || !model.busy)) releaseEditors();
       wipeMaterialPayload(material);
       material = null;
       clearMaterialInputs();
@@ -755,7 +845,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   }
 
   async function cancel() {
-    if (!canStart() || !active() || !verifiedArchive() || isProtectedRestoreJob(model.job) || completionPending() || model.busy || ctx.state.dataProtectionBusy) return;
+    if (!canStart() || !active() || !verifiedArchive() || isProtectedRestoreJob(model.job) || model.job.status === 'applied' || model.busy || ctx.state.dataProtectionBusy) return;
     const generation = model.generation;
     const job = model.job;
     const confirmed = await ports.showConfirmDialog({ title: 'Cancel this staged restore?', message: 'Cancelling does not undo files already restored. Wait for cancellation to finish before starting another restore.', confirmLabel: 'Cancel restore', cancelLabel: 'Keep staged restore', variant: 'danger' });
