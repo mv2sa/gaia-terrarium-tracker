@@ -902,12 +902,18 @@ describe('createBackupRetentionAuditStore', () => {
     await lockBindStore.recordIntent(sampleRecord(id8));
     lk8.close({ unlink: false });
     const lk8Path = path.join(lockBindDir, `.retention-apply-${id8}.lock`);
+    const origLk8Ino = fs.lstatSync(lk8Path, { bigint: true }).ino;
+    // Allocate the replacement inode before unlinking lk8Path so ext4 cannot immediately reuse
+    // the freed inode when testing replaced-inode refusal.
+    const lk8Replacement = path.join(root, 'reconcile-lock-replacement');
+    fs.writeFileSync(lk8Replacement, '', { mode: 0o600 });
     fs.unlinkSync(lk8Path);
     // Missing bound lock fails closed
     await expect(lockBindStore.reconcileInterrupted({ applyId: id8 }))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
     // Replaced unlocked inode also fails closed!
-    fs.writeFileSync(lk8Path, '', { mode: 0o600 });
+    fs.renameSync(lk8Replacement, lk8Path);
+    expect(fs.lstatSync(lk8Path, { bigint: true }).ino).not.toBe(origLk8Ino);
     await expect(lockBindStore.reconcileInterrupted({ applyId: id8 }))
       .rejects.toMatchObject({ code: 'BACKUP_RETENTION_AUDIT_UNAVAILABLE', status: 503 });
 

@@ -947,10 +947,14 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
 
       // (a) Racing replacement before renameat2 -> preserved inside 0700 quarantine dir, audited as
       //     partial/mutationUncertain, AND guarded recovery REFUSES to delete the mismatched inode!
+      const origRecIno = fs.lstatSync(qRec, { bigint: true }).ino;
+      let replacedRecIno = null;
       const swapRename = opts => {
         if (String(opts.srcLeaf).endsWith('.receipt.json')) {
-          fs.unlinkSync(qRec);
-          fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
+          const tmpRec = path.join(path.dirname(qDir), 'swap-receipt-replacement');
+          fs.writeFileSync(tmpRec, '{"replacement":true}', { mode: 0o600 });
+          fs.renameSync(tmpRec, qRec);
+          replacedRecIno = fs.lstatSync(qRec, { bigint: true }).ino;
         }
         return renameAt2NoReplaceSync(opts);
       };
@@ -961,6 +965,8 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
         code: 'BACKUP_RETENTION_APPLY_UNAVAILABLE', status: 503,
         partialUnlink: true, fileQuarantined: true, mutationUncertain: true
       }));
+      expect(replacedRecIno).not.toBeNull();
+      expect(replacedRecIno).not.toBe(origRecIno);
       const qSubLeaf = findQDir(qDir);
       expect(qSubLeaf).toMatch(/^\.retention-quarantine-[0-9a-f]{32}\.d$/);
       const qSubDir = path.join(qDir, qSubLeaf);
