@@ -4,6 +4,7 @@ const { createBuzzService } = require('../lib/services/buzz');
 const { createBuzzPushSender } = require('../lib/buzz-push-sender');
 const { generateVapidKeypair, validateVapidRecord } = require('../lib/buzz-push-vapid');
 const { at, buzzFixture, canopy } = require('./helpers/buzz-store');
+const { hashEndpoint } = require('../lib/buzz-push-validation');
 
 test('restore fences camera and delivery evidence but still notifies on a live second hub timeout', async () => {
   const data = buzzFixture();
@@ -44,7 +45,7 @@ test('restore fences camera and delivery evidence but still notifies on a live s
 });
 
 function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, holdAt = 1,
-  expiredStatus, pruneByIds, pruneIneligibleUsers = () => 0 } = {}) {
+  expiredStatus, pruneByHashes, pruneIneligibleUsers = () => 0 } = {}) {
   const now = Date.UTC(2026, 11, 18);
   const vapid = validateVapidRecord(generateVapidKeypair(now));
   const subscriptions = Array.from({ length: devices }, (_, index) => ({
@@ -98,8 +99,8 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, h
       return snapshot();
     } },
     acquire: async () => ({}), pushSender: sender, logger,
-    pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers, pruneByIds,
-      listSubscriptions: signal => subscriptions.map(sub => ({ ...sub, deliverySignal: AbortSignal.any([signal]) })),
+    pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers, pruneByHashes,
+      listSubscriptions: signal => subscriptions.map(sub => ({ ...sub, endpointHash: hashEndpoint(sub.endpoint), deliverySignal: AbortSignal.any([signal]) })),
       hasActiveSubscription: () => true },
     setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn(),
     runtimeLifecycle: { registerProducer: jest.fn(), isAccepting: () => true, run: (name, work) => {
@@ -114,8 +115,8 @@ function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {}, h
 }
 
 test.each([404, 410])('failed %i cleanup preserves simultaneous and queued alerts for healthy devices', async expiredStatus => {
-  const pruneByIds = jest.fn().mockImplementationOnce(() => { throw new Error('private storage failure'); }).mockReturnValue(1);
-  const f = fixture({ devices: 2, expiredStatus, pruneByIds, holdFirst: true });
+  const pruneByHashes = jest.fn().mockImplementationOnce(() => { throw new Error('private storage failure'); }).mockReturnValue(1);
+  const f = fixture({ devices: 2, expiredStatus, pruneByHashes, holdFirst: true });
   f.start(['one', 'two', 'reviewed']);
   await f.held.promise;
   await f.check(['queued']);
@@ -127,14 +128,15 @@ test.each([404, 410])('failed %i cleanup preserves simultaneous and queued alert
   const [expired, healthy] = f.subscriptions;
   expect(f.attempts.filter(url => url === healthy.endpoint)).toHaveLength(3);
   expect(f.attempts.filter(url => url === expired.endpoint)).toHaveLength(1);
-  expect(pruneByIds.mock.calls).toEqual([[[expired.id]], [[expired.id]]]);
+  const hash = hashEndpoint(expired.endpoint);
+  expect(pruneByHashes.mock.calls).toEqual([[[hash]], [[hash]]]);
   expect(f.logger.warn.mock.calls).toEqual([['[buzz-push] Expired subscription cleanup deferred.']]);
   f.service.stop();
 });
 
 test('repeated expiry cleanup failures do not retry dead devices or suppress a replacement', async () => {
-  const pruneByIds = jest.fn(() => { throw new Error('private storage failure'); });
-  const f = fixture({ devices: 1, expiredStatus: 410, pruneByIds });
+  const pruneByHashes = jest.fn(() => { throw new Error('private storage failure'); });
+  const f = fixture({ devices: 1, expiredStatus: 410, pruneByHashes });
   f.start(['first', 'second']);
   await f.first.promise;
   await f.dispatches[0];
@@ -147,7 +149,7 @@ test('repeated expiry cleanup failures do not retry dead devices or suppress a r
   await f.dispatches[2];
   expect(f.attempts).toEqual(['https://web.push.apple.com/device-0', 'https://web.push.apple.com/new']);
   expect(f.queue.size).toBe(1);
-  expect(pruneByIds).toHaveBeenCalledTimes(2);
+  expect(pruneByHashes).toHaveBeenCalledTimes(2);
   expect(f.logger.warn).toHaveBeenCalledTimes(1);
   f.service.stop();
 });

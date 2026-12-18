@@ -55,6 +55,56 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test.each(['before', 'after', 'removed', 'write failure'])('provider expiry fences handoff while another send waits: %s', async when => {
+    const f = makeFixture();
+    const expired = { endpoint: 'https://web.push.apple.com/gone', keys: makeKeys() };
+    const answer = Promise.withResolvers();
+    const peer = Promise.withResolvers();
+    const ready = Promise.withResolvers();
+    const snapshot = { monitoring: true, coverage: 'available', episodes: [] };
+    const service = createBuzzService({
+      store: { snapshot: () => snapshot, interrupt: jest.fn(), observe: () => {
+        snapshot.episodes.push({ id: 'opening', kind: 'hub', openedAt: Date.UTC(2026, 11, 18),
+          alertEligible: true, reviewedAt: null, recoveredAt: null, retiredAt: null });
+        return snapshot;
+      } },
+      pushStore: f.store, acquire: async () => ({}), featureEnabled: () => true,
+      readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper', 'owner']) }),
+      resolvePushHost: async () => [{ address: '142.250.185.78', family: 4 }],
+      fetch: url => {
+        if (url === expired.endpoint) return answer.promise;
+        ready.resolve();
+        return peer.promise;
+      },
+      setIntervalFn: () => 1, clearIntervalFn: jest.fn(), logger: { warn: jest.fn(), info: jest.fn() }
+    });
+    try {
+      service.subscribePush('keeper', expired);
+      service.subscribePush('keeper', { endpoint: 'https://web.push.apple.com/healthy', keys: makeKeys() });
+      service.start();
+      await ready.promise;
+      const transfer = () => service.subscribePush('owner', { ...expired, reuse: true });
+      if (when === 'before') transfer();
+      if (when === 'removed') service.unsubscribePush('keeper', expired);
+      if (when === 'write failure') jest.spyOn(f.store, 'pruneByHashes').mockImplementationOnce(() => { throw new Error('disk'); });
+      answer.resolve({ status: when === 'removed' ? 404 : 410 });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(() => transfer()).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+      expect(service.pushStatus('owner').subscriptionCount).toBe(0);
+      expect(service.pushStatus('keeper').subscriptionCount).toBe(1);
+      if (when === 'write failure') service.unsubscribePush('keeper', expired);
+      expect(() => f.open().subscribe('owner', expired)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+      peer.resolve({ status: 201 });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(() => f.open().subscribe('owner', expired)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+    } finally {
+      peer.resolve({ status: 201 });
+      service.stop();
+      await new Promise(resolve => setImmediate(resolve));
+      f.close();
+    }
+  });
+
   test('successful expiry pruning remembers only bounded hashes across reopen and refuses stale re-enrollment', () => {
     const f = makeFixture({ maxTotal: 2 });
     try {
@@ -63,7 +113,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       const [record] = f.store.listSubscriptions();
       // Existing version-one documents had no expiry history.
       fs.writeFileSync(f.subsPath, JSON.stringify({ version: 1, subscriptions: [record] }));
-      expect(f.store.pruneByIds([record.id])).toBe(1);
+      expect(f.store.pruneByHashes([record.endpointHash])).toBe(1);
       const reopened = f.open();
       expect(reopened.listSubscriptions()).toEqual([]);
       expect(reopened.statusForUser('keeper').endpointHashes).toEqual([]);
@@ -76,7 +126,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       for (const name of ['next', 'newest']) {
         const input = { endpoint: `https://web.push.apple.com/${name}`, keys: makeKeys() };
         hashes.push(reopened.subscribe('keeper', input).endpointHashes[0]);
-        reopened.pruneByIds([reopened.listSubscriptions()[0].id]);
+        reopened.pruneByHashes([reopened.listSubscriptions()[0].endpointHash]);
       }
       expect(JSON.parse(fs.readFileSync(f.subsPath, 'utf8')).expiredHashes).toEqual(hashes);
       expect(() => f.open().subscribe('keeper', { ...old, reuse: true }))
@@ -84,14 +134,14 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
     } finally { f.close(); }
   });
 
-  test('known-expired IDs cannot own alerts or be re-enrolled while cleanup repeatedly fails', async () => {
+  test('known-expired endpoints cannot own alerts or be re-enrolled while cleanup repeatedly fails', async () => {
     const f = makeFixture();
     const store = f.store;
     const dead = { endpoint: 'https://web.push.apple.com/old', keys: makeKeys() };
     const live = { endpoint: 'https://web.push.apple.com/live', keys: makeKeys() };
     const episodes = [];
     const snapshot = () => ({ monitoring: true, coverage: 'available', episodes });
-    const cleanup = jest.spyOn(store, 'pruneByIds').mockImplementation(() => { throw new Error('write unavailable'); });
+    const cleanup = jest.spyOn(store, 'pruneByHashes').mockImplementation(() => { throw new Error('write unavailable'); });
     const sent = [];
     let tick;
     const service = createBuzzService({
@@ -102,10 +152,12 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       } },
       pushStore: store, acquire: async () => ({}), featureEnabled: () => true, logger: { warn: jest.fn() },
       readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper', 'owner']) }),
-      pushSender: { sendBatch: async (items, _keys, { canSend }) => {
+      pushSender: { sendBatch: async (items, _keys, { canSend, onGone }) => {
         const allowed = items.filter(canSend);
         sent.push(...allowed.map(item => item.endpoint));
-        return { goneIds: allowed.filter(item => item.endpoint === dead.endpoint).map(item => item.id) };
+        const gone = allowed.filter(item => item.endpoint === dead.endpoint);
+        for (const item of gone) onGone(item.endpointHash);
+        return { goneIds: gone.map(item => item.id) };
       } },
       setIntervalFn: work => { tick = work; return 1; }, clearIntervalFn: jest.fn()
     });
@@ -174,7 +226,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
         clear: () => store.revokeUser('keeper'),
         disable: () => store.pruneIneligibleUsers(new Set(['owner'])),
         handoff: () => store.subscribe('owner', input),
-        expired: () => store.pruneByIds([removed.id])
+        expired: () => store.pruneByHashes([removed.endpointHash])
       };
       expect(mutate[operation]).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
       expect(f.store.statusForUser('keeper').subscriptionCount).toBe(0);
@@ -313,10 +365,10 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       // Idempotent unsubscribe of absent endpoint does not fail.
       expect(f.store.unsubscribe('user-a', ep2).subscriptionCount).toBe(0);
 
-      // Prune by IDs removes specific gone subscription; pruneIneligibleUsers revokes removed users.
+      // Prune only the expired endpoint; pruneIneligibleUsers revokes removed users.
       const allSubs = f.store.listSubscriptions();
-      expect(f.store.pruneByIds([allSubs[0].id])).toBe(1);
-      expect(f.store.pruneByIds([])).toBe(0);
+      expect(f.store.pruneByHashes([allSubs[0].endpointHash])).toBe(1);
+      expect(f.store.pruneByHashes([])).toBe(0);
       expect(f.store.pruneIneligibleUsers('not-a-set')).toBe(0);
 
       f.store.subscribe('user-a', { endpoint: ep2, keys: makeKeys() });
@@ -388,7 +440,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
     }
   });
 
-  test('covers malformed subscription records, non-array pruneByIds, and storage failure propagation', () => {
+  test('covers malformed subscription records, non-array pruneByHashes, and storage failure propagation', () => {
     const f = makeFixture();
     try {
       const ep = 'https://fcm.googleapis.com/fcm/send/edge-sub';
@@ -413,7 +465,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
         expect(() => f.store.listSubscriptions()).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
       }
       fs.writeFileSync(f.subsPath, JSON.stringify(base), { mode: 0o600 });
-      expect(f.store.pruneByIds('not-array')).toBe(0);
+      expect(f.store.pruneByHashes('not-array')).toBe(0);
       expect(f.store.hasActiveSubscription('', 'user-a')).toBe(false);
       expect(f.store.hasActiveSubscription(sub.id, 'user-a', sub.endpointHash)).toBe(true);
       expect(f.store.hasActiveSubscription(sub.id, 'user-a', '0'.repeat(64))).toBe(false);

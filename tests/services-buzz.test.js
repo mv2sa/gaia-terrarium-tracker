@@ -1046,7 +1046,7 @@ test('push workers respect lifecycle admission, current access and durable monit
     } },
     acquire: async () => ({ status: 'ok', at: 100 }),
     pushStore: { ensureVapidKeypair: () => ({}), listSubscriptions: () => subscriptions,
-      pruneIneligibleUsers: () => 0, pruneByIds: () => 0, hasActiveSubscription: () => true },
+      pruneIneligibleUsers: () => 0, pruneByHashes: () => 0, hasActiveSubscription: () => true },
     pushSender: { sendBatch }, setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn()
   });
   service.start();
