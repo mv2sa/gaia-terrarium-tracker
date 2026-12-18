@@ -241,6 +241,7 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
   const sensorComparison = normalizeComparisonEnvelope(sensorPayload.comparison, trendWindow);
   const sensorToken = Object.freeze({
     ...token,
+    windowId: trendWindow.id,
     unitSettled: true,
     unit: config.temperatureUnit || 'c',
     configTerrarium: token.terrarium,

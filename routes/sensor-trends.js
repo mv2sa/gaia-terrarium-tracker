@@ -218,9 +218,88 @@ function handleLegacySensorTrends(req, res, deps) {
   });
 }
 
+const EXPORT_KEYS = new Set(['terrarium', 'format', 'range', 'date', 'as_of']);
+const INSTANT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function exportScopeError(req, deps) {
+  const { terrarium: id } = req.query;
+  if (typeof id !== 'string' || !id || deps.explicitTerrariumId(req) !== id) {
+    return [400, 'TERRARIUM_INVALID', 'An explicit terrarium identifier is required.'];
+  }
+  const scope = req.tPaths;
+  if (scope?.terrariumId !== id || scope.terrarium?.id !== id) {
+    return [404, 'TERRARIUM_NOT_FOUND', 'Terrarium not found.'];
+  }
+  if (deps.isReferenceZone(scope.terrarium)) {
+    return [400, 'SENSOR_TRENDS_REFERENCE_ZONE', 'Select an enclosure to download sensor trends.'];
+  }
+  // A partial path object could cause the config reader to resolve the real default enclosure.
+  const hasPaths = [scope.notesDir, scope.configFile, scope.sensorsDir].every(value => typeof value === 'string' && value.length > 0);
+  if (!hasPaths || (scope.demo && !scope.workspaceKey)) {
+    return [503, 'SENSOR_HISTORY_UNAVAILABLE', 'Enclosure data is unavailable.'];
+  }
+  return null;
+}
+
+function exportWindowError(query, deps) {
+  const { format, range, date, as_of: anchor } = query;
+  if (Object.keys(query).some(key => !EXPORT_KEYS.has(key)) || !['csv', 'json'].includes(format)) {
+    return [400, 'SENSOR_EXPORT_QUERY_INVALID', 'Choose CSV or JSON and a supported Trends window.'];
+  }
+  if (typeof range !== 'string' || !Object.hasOwn(deps.trendRangeDays, range) || deps.trendRangeDays[range] > 366) {
+    return [400, 'SENSOR_QUERY_RANGE_INVALID', 'Sensor trends support at most 366 days.'];
+  }
+  // A calendar window must also have a representable exclusive end date.
+  if (!deps.isValidTrendDate(date) || date === '9999-12-31') return [400, 'TREND_WINDOW_RANGE_INVALID', 'Invalid Trends date.'];
+  if (typeof anchor !== 'string' || !INSTANT.test(anchor) || !deps.isValidTrendDate(anchor.slice(0, 10)) || !Number.isFinite(Date.parse(anchor))) {
+    return [400, 'INVALID_AS_OF', 'An ISO timestamp with timezone is required.'];
+  }
+  return null;
+}
+
+async function exportSensorTrends(req, res, deps) {
+  res.set('Cache-Control', 'private, no-store');
+  const invalid = exportScopeError(req, deps) || exportWindowError(req.query, deps);
+  if (invalid) {
+    const [status, code, error] = invalid;
+    return res.status(status).json({ code, error });
+  }
+  const { format, range, date, as_of } = req.query;
+  let config;
+  try {
+    config = deps.loadConfig(req.tPaths, { strict: true });
+  } catch {
+    return res.status(503).json({ code: 'SENSOR_CONFIG_UNAVAILABLE', error: 'Enclosure configuration is unavailable.' });
+  }
+  try {
+    const payload = await deps.sensorsService.compileSensorTrendWindow({
+      query: { format: 'v2', range: deps.normalizeRange(range), date, as_of },
+      tPaths: req.tPaths, referenceZoneId: deps.referenceZoneId, isReferenceZone: deps.isReferenceZone
+    });
+    if (payload.metadata.available === false) {
+      return res.status(409).json({ code: 'SENSOR_TRENDS_UNAVAILABLE', error: 'Sensor telemetry is unavailable.' });
+    }
+    if (req.tPaths.demo && payload.metadata.source_policy !== 'demo_session_cache') {
+      return res.status(503).json({ code: 'SENSOR_HISTORY_UNAVAILABLE', error: 'Demo history is unavailable.' });
+    }
+    const result = deps.formatSensorTrendsExport({ format, payload, terrariumId: req.tPaths.terrariumId,
+      temperatureUnit: config.temperatureUnit });
+    res.set('Content-Type', result.contentType);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Disposition', `attachment; filename="${result.filename}"`);
+    return res.send(result.body);
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ code: 'TREND_WINDOW_RANGE_INVALID', error: 'Invalid Trends window.' });
+    if (err.status === 503) return res.status(503).json({ code: 'SENSOR_HISTORY_UNAVAILABLE', error: 'Sensor history is unavailable.' });
+    return res.status(500).json({ code: 'SENSOR_EXPORT_FAILED', error: 'Could not prepare the download.' });
+  }
+}
+
 function createSensorTrendsRouter(deps) {
   const service = deps.sensorsService;
   const router = (deps.createRouter || express.Router)();
+
+  router.get('/api/sensor-trends/export', (req, res) => exportSensorTrends(req, res, deps));
 
   router.get('/api/sensor-trends', async (req, res) => {
     try {

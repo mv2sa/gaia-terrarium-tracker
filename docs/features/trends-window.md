@@ -32,5 +32,6 @@ resolved historical calendar day. Environmental events use the same anchor and w
 overnight occurrences are clipped to that window. Target bands retain local day/night semantics.
 
 No new polling timer, chart layout, persistence migration or legacy endpoint behavior is introduced.
+The [CSV and JSON downloads](trends-export.md) reuse the primary window and its original anchor.
 Overview and Reports retain their separate calculation contracts. An explicitly selected date
 remains pinned; this correction does not add automatic date-picker rollover.

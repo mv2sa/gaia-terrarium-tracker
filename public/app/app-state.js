@@ -25,6 +25,8 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     trendsFetchGeneration: 0,
     trendsAbortController: null,
     currentTrendWindow: null,
+    trendExportSnapshot: null,
+    trendExportPending: null,
     hasExistingNote: false,
     currentCaretakerNote: null,
     isInternalLightboxClose: false,

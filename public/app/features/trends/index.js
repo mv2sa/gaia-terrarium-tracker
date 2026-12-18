@@ -3,6 +3,7 @@ import { bind as bindTrendControls, attachSeriesControls } from './chart-control
 import { chartPalette, cssChartColor } from './chart-style.js';
 import { classifyResidentContext } from '../../domain/resident-context.js';
 import {
+  bindTrendExport,
   captureTrendRequestToken,
   enterTrendsLoading,
   isTokenCurrent,
@@ -28,6 +29,7 @@ function init(ctx) {
 
 function bind(ctx) {
   bindTrendControls(ctx);
+  bindTrendExport(ctx);
 }
 
 function updateSensorTrendsVisibility(ctx) {

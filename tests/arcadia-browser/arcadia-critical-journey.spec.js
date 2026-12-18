@@ -125,6 +125,14 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#sensor-trends-card')).toBeVisible();
   expect(await page.locator('#chart-sensor-temp').evaluate(canvas => canvas.width)).toBeGreaterThan(0);
   await expect(page.locator('#diagnostics-card, #observation-trends-group')).toHaveCount(0);
+  await page.locator('#trend-export-format').selectOption('json');
+  const exportEvent = page.waitForEvent('download');
+  await page.locator('#trend-download').click();
+  const exported = await exportEvent;
+  const trends = JSON.parse(require('fs').readFileSync(await exported.path(), 'utf8'));
+  expect(trends).toMatchObject({ terrarium_id: workspace.terrariumId, schema: 'gaia-sensor-trends', version: 1,
+    telemetry: { metadata: { source_policy: 'demo_session_cache', ambient_available: false } } });
+  expect(trends.telemetry.metadata.usable_rows).toBeGreaterThan(0);
 
   await openTab(page, 'tab-settings');
   await page.locator('#settings-subpage-chip-residents-care').click();

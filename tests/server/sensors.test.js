@@ -36,6 +36,16 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
   installServerTestHooks({ primaryDir, photosDir, secondaryPhotosDir, obsDir, secondaryObsDir, stagingDir });
 
   describe('Multi-Terrarium Support', () => {
+    it.each([['', 400], ['&terrarium=', 400], ['&terrarium=unknown-id', 404],
+      ['&terrarium=primary&terrarium=secondary', 400], ['&terrarium=../other', 400]])(
+      'sensor exports reject invalid scope before default telemetry and stay private: %s', async (scope, status) => {
+        const response = await request(app).get(`/api/sensor-trends/export?format=json&range=7d&date=2026-06-22&as_of=2026-06-22T12:00:00Z${scope}`);
+        expect(response.status).toBe(status);
+        expect(response.headers['cache-control']).toBe('private, no-store');
+        expect(response.headers['content-disposition']).toBeUndefined();
+        expect(response.body.telemetry).toBeUndefined();
+      });
+
     it('should proxy and cache /api/sensors/history when missing on disk', async () => {
       const mockHistory = [{ temp: 24.1, humidity: 60.5 }];
       const originalFetch = global.fetch;
