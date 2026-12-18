@@ -534,6 +534,61 @@ describe('live camera settings card — hidden Channel contract', () => {
 });
 
 describe('live camera settings card — Test connection and TOFU approval', () => {
+  it.each(['role', 'demo'])('stops discovery after loss of access: %s', async stage => {
+    const pending = Promise.withResolvers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, pinnedFingerprint: '' }))
+      .mockReturnValueOnce(pending.promise);
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('btn-live-camera-test').click();
+    if (stage === 'role') ctx.deps.currentRole.mockReturnValue('keeper');
+    else ctx.state.demoModeActive = true;
+    pending.resolve(jsonResponse({ requiresPinApproval: true, fingerprint: FINGERPRINT }));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+    resetCameraLiveConfig();
+  });
+
+  it.each(['probe', 'pin', 'verify', 'reload', 'reject', 'reapprove'])(
+    'stops obsolete %s work without changing the replacement editor', async stage => {
+      const pending = Promise.withResolvers();
+      const discovery = { requiresPinApproval: true, fingerprint: FINGERPRINT };
+      const first = stage === 'reapprove' ? CONFIGURED : { ...CONFIGURED, pinnedFingerprint: '' };
+      const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(first));
+      if (stage === 'pin' || stage === 'verify') fetchMock.mockResolvedValueOnce(jsonResponse(discovery));
+      if (stage === 'verify') fetchMock.mockResolvedValueOnce(jsonResponse(CONFIGURED));
+      if (stage === 'reject') fetchMock.mockReturnValueOnce(pending.promise);
+      else fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => pending.promise });
+      boot({ fetchImpl: fetchMock });
+      await loadCameraLiveConfig();
+      $(`btn-live-camera-${stage === 'reapprove' ? 'reapprove' : 'test'}`).click();
+      const count = stage === 'verify' ? 4 : stage === 'pin' ? 3 : 2;
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(count));
+      for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\/cameras\/custom-enclosure\//);
+      resetCameraLiveConfig();
+      if (stage !== 'reload') ctx.state.activeTerrarium = 'replacement';
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, host: 'replacement.invalid' }));
+      await loadCameraLiveConfig();
+      const test = $('btn-live-camera-test');
+      expect(test.disabled).toBe(false);
+      const active = Promise.withResolvers();
+      fetchMock.mockReturnValueOnce(active.promise);
+      test.click();
+      expect(test.disabled).toBe(true);
+      if (stage === 'reject') pending.reject(new Error('Obsolete'));
+      else if (stage === 'pin' || stage === 'reapprove') pending.resolve(CONFIGURED);
+      else pending.resolve(stage === 'verify' ? { ok: true, fingerprint: FINGERPRINT } : discovery);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(fetchMock).toHaveBeenCalledTimes(count + 2);
+      expect(test.disabled).toBe(true);
+      expect($('live-camera-host').value).toBe('replacement.invalid');
+      expect($('live-camera-status').textContent).toContain('Testing');
+      expect(ctx.deps.showToast).not.toHaveBeenCalled();
+      active.resolve(jsonResponse({ ok: true }));
+      await vi.waitFor(() => expect(test.disabled).toBe(false));
+    });
+
   it('pins the certificate in the background on a first-time Test connection and verifies', async () => {
     let pinned = false;
     const fetchMock = vi.fn(async (url, options = {}) => {
@@ -810,6 +865,32 @@ describe('live camera settings card — Test connection and TOFU approval', () =
 });
 
 describe('live camera settings card — Remove', () => {
+  it.each(['confirmation', 'response', 'rejection'])('ignores an obsolete removal %s', async stage => {
+    const pending = Promise.withResolvers();
+    const fetchMock = vi.fn(async (_, options) => options?.method === 'DELETE'
+      ? pending.promise : jsonResponse(CONFIGURED));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    if (stage === 'confirmation') ctx.deps.showConfirmDialog.mockReturnValueOnce(pending.promise);
+    $('btn-live-camera-remove').click();
+    await new Promise(resolve => setImmediate(resolve));
+    ctx.state.activeTerrarium = 'replacement';
+    await loadCameraLiveConfig();
+    const saving = Promise.withResolvers();
+    fetchMock.mockReturnValueOnce(saving.promise);
+    $('btn-live-camera-test').click();
+    if (stage === 'rejection') pending.reject(new Error('Obsolete'));
+    else pending.resolve(stage === 'confirmation' ? true : jsonResponse({ deleted: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deleteCalls(fetchMock).map(([url]) => url)).toEqual(stage === 'confirmation'
+      ? [] : ['/api/cameras/custom-enclosure/config']);
+    expect($('live-camera-host').value).toBe(CONFIGURED.host);
+    expect($('btn-live-camera-test').disabled).toBe(true);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+    saving.resolve(jsonResponse({ ok: true }));
+    await vi.waitFor(() => expect($('btn-live-camera-test').disabled).toBe(false));
+  });
+
   it('requires confirmation and deletes on confirm', async () => {
     const fetchMock = vi.fn(async (url, options = {}) => {
       if (options.method === 'DELETE') return jsonResponse({ ok: true, deleted: true });
