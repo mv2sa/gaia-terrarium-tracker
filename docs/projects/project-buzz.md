@@ -4,7 +4,7 @@ description: "Keeper review and optional browser notifications for recurring mon
 status: active
 current: "Track 4 adds zero-dependency self-hosted VAPID closed-tab Web Push with payloadless privacy firewall, SSRF guards, and Settings/Inbox opt-in."
 next: "Qualify physical browsers (including iOS Home Screen push), Pi outbox/heater cadences, and camera photoperiod windows against field evidence."
-updated: "2026-12-17"
+updated: "2026-12-18"
 availability: "optional"
 availability_note: "Default-off experiment for signed-in Keepers and Owners. An Owner starts monitoring and each browser opts into notifications."
 ---
@@ -190,3 +190,22 @@ passed with 94.16% global statement coverage. `push.js` reached 100% statements 
 `notifications.js` covered all 159 statements. All 334 focused backend tests, eight Buzz smoke
 tests and two visual comparisons passed against the approved baselines. Physical browser
 qualification remains pending.
+
+### Track 4 final candidate `e7d7f2a` (2026-12-17)
+
+On base `63695fc`, the candidate pinned outbound connections to validated addresses, rechecked
+eligible openings and account authority, serialized shared-browser changes, and required matching
+endpoint hashes, VAPID keys and registration timing for worker delivery. The full frontend run
+passed 4,836 tests in 250 suites with 94.16% global statements, 100% statements and branches in
+`push.js`, and 99.39% statements in `notifications.js`. All 44 full-CI commands passed (native
+run `808059a9-a93d-4e6f-9a13-0f1241f04282`, GitHub status `61956762051`). This evidence applies
+only to that candidate. Subsequent PR #82 corrections require fresh validation.
+
+### PR #82 review follow-up (2026-12-18)
+
+The Owner approved personal delivery controls in Residents & Care for Keepers and Setup &
+Hardware for Owners. Only Owners can start or pause monitoring. Review fixes cover revocation
+during delivery, batch invalidation, canonical endpoint matching, subscription status refresh,
+lock denial, accessible live regions and remote removal without local push support. Focused
+checks passed: 197 frontend tests, 76 backend tests, nine browser journeys and both approved
+visual comparisons. These checks do not replace full CI on the new head.

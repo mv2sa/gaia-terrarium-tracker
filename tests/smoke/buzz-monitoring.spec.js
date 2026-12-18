@@ -31,8 +31,8 @@ const recovered = { ...active, id: 'probe-back', kind: 'probe', rule: 'probe', s
   openedAt: at - 85 * 60000, recoveredAt: at - 70 * 60000, revision: 2, alertEligible: false,
   events: [{ at: at - 85 * 60000, text: 'Probe readings overdue.' }, { at: at - 70 * 60000, text: 'Fresh reading received from this probe.' }] };
 
-async function install(page, started = false) {
-  const status = { enabled: true, authenticated: true, user: { id: accountId, role: 'owner' } };
+async function install(page, started = false, role = 'owner') {
+  const status = { enabled: true, authenticated: true, user: { id: accountId, role } };
   const logs = await setupGhostEditsFixture(page, { authStatus: status });
   await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
   const snapshot = { accountId, timezone: 'America/Los_Angeles', episodes: [], mutes: [], waiting: [], monitoring: false,
@@ -414,6 +414,29 @@ test('renders server history-delivery and fixed camera incidents cleanly across 
   expect(width.scroll).toBeLessThanOrEqual(width.box + 1);
   expect(width.box).toBeLessThanOrEqual(width.viewport);
   await scale.evaluate(el => el.remove());
+});
+
+test('Keeper manages personal alerts outside Owner setup with persistent live regions', async ({ page }, info) => {
+  const f = await install(page, true, 'keeper');
+  f.pushSubs.push('https://web.push.apple.com/retired-device');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?tab=tab-settings&settings=residents-care');
+  const personal = page.locator('#buzz-personal-controls');
+  await expect(personal).toBeVisible();
+  await expect(page.locator('#buzz-monitoring-toggle')).toBeHidden();
+  await expect(personal.getByRole('switch', { name: 'Closed-tab Web Push', exact: true })).toBeVisible();
+  const help = personal.locator('#buzz-settings-push-help');
+  await expect(help).toHaveText('');
+  await expect(help).not.toHaveCSS('display', 'none');
+  const clear = personal.getByRole('button', { name: 'Remove all my browsers' });
+  await expect(clear).toBeVisible();
+  await capture(info, personal, 'buzz-keeper-settings-desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(clear).toBeVisible();
+  await capture(info, personal, 'buzz-keeper-settings-mobile');
+  await clear.click();
+  await expect(clear).toBeHidden();
+  expect(f.writes).toEqual([{ path: '/api/buzz/push/subscriptions', body: null }]);
 });
 
 test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {

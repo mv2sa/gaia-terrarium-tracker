@@ -68,7 +68,15 @@ function settings(model, available) {
   const { snapshot, busy } = model;
   const owner = model.ctx.state.auth?.role === 'owner';
   hidden(model, 'buzz-monitoring-controls', !available || !owner);
-  if (!available || !owner) return;
+  hidden(model, 'buzz-personal-controls', !available || owner);
+  if (!available) return;
+  const host = get(model, owner ? 'buzz-monitoring-controls' : 'buzz-personal-controls');
+  const delivery = get(model, 'buzz-settings-delivery');
+  if (host && delivery && delivery.parentElement !== host) host.append(delivery);
+  if (!owner) {
+    renderDelivery(model);
+    return;
+  }
   const toggle = get(model, 'buzz-monitoring-toggle');
   if (!toggle) return;
   toggle.disabled = busy || (!snapshot && !model.error);

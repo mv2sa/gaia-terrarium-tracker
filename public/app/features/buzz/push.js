@@ -69,9 +69,9 @@ export function createPushController({ win, account, authorized, requestPush, re
         meta: 'Unavailable',
         on: false,
         disabled: true,
-        help: reason,
-        showClear: false,
-        clearDisabled: true
+        help: error || reason,
+        showClear: count > 0,
+        clearDisabled: pending
       };
     }
     if (win.Notification.permission === 'denied') {
@@ -80,7 +80,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         meta: 'Blocked',
         on: false,
         disabled: true,
-        help: 'Notifications are blocked. Allow notifications for Gaia in your browser settings to enable closed-tab Web Push.',
+        help: error || 'Notifications are blocked. Allow notifications for Gaia in your browser settings to enable closed-tab Web Push.',
         showClear: count > 0,
         clearDisabled: pending
       };
@@ -115,32 +115,40 @@ export function createPushController({ win, account, authorized, requestPush, re
     };
   }
 
+  function withSubscriptionLock(work) {
+    const locks = win.navigator?.locks;
+    return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
+  }
+
   async function sync() {
     const id = account();
-    if (!id || !authorized(id) || !supportsWebPush(win)) return;
+    if (!id || !authorized(id)) return;
     const ticket = generation;
+    const current = () => ticket === generation && authorized(id);
     try {
-      const data = await requestPush('');
-      if (ticket !== generation || !authorized(id)) return;
-      const sub = await existingBrowserSubscription(win);
-      if (ticket !== generation || !authorized(id)) return;
-      const hash = sub?.endpoint ? await sha256Hex(win, sub.endpoint) : null;
-      if (ticket !== generation || !authorized(id)) return;
-      const key = sub?.options?.applicationServerKey;
-      serverStatus = data;
-      localSubscribed = Boolean(
-        sub?.endpoint &&
-        key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
-        win.Notification.permission === 'granted' &&
-        hash && data.endpointHashes.includes(hash)
-      );
-      error = '';
-      if (localSubscribed) return data.endpointCreatedAt?.[hash];
+      return await withSubscriptionLock(async () => {
+        if (!current() || pending) return;
+        const data = await requestPush('');
+        if (!current()) return;
+        const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : null;
+        if (!current()) return;
+        const hash = sub?.endpoint ? await sha256Hex(win, new URL(sub.endpoint).href) : null;
+        if (!current()) return;
+        const key = sub?.options?.applicationServerKey;
+        serverStatus = data;
+        localSubscribed = Boolean(
+          sub?.endpoint &&
+          key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
+          win.Notification.permission === 'granted' &&
+          hash && data.endpointHashes.includes(hash)
+        );
+        if (localSubscribed) return data.endpointCreatedAt?.[hash];
+      });
     } catch {
-      if (ticket !== generation) return;
+      if (!current() || pending) return;
       localSubscribed = false;
     } finally {
-      if (ticket === generation) repaint();
+      if (current() && !pending) repaint();
     }
   }
 
@@ -148,10 +156,8 @@ export function createPushController({ win, account, authorized, requestPush, re
   // an opening, even if another tab changed endpoint ownership since the last sync.
   async function workerOwnsDelivery(openedAt) {
     if (!supportsWebPush(win)) return false;
-    return win.navigator.locks.request(SUBSCRIPTION_LOCK, async () => {
-      const since = await sync();
-      return Number.isSafeInteger(since) && since >= 0 && since < openedAt;
-    });
+    const since = await sync();
+    return Number.isSafeInteger(since) && since >= 0 && since < openedAt;
   }
 
   async function subscribeFlow(id, ticket) {
@@ -270,7 +276,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     pending = true;
     repaint();
     try {
-      await win.navigator.locks.request(SUBSCRIPTION_LOCK, async () => {
+      await withSubscriptionLock(async () => {
         if (ticket !== generation || !authorized(id)) return;
         // Revoke only the verified account's records, preserving the shared browser endpoint.
         const saved = await requestPush('/subscriptions', { method: 'DELETE' });
@@ -291,7 +297,6 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   return {
-    supported: () => supportsWebPush(win),
     workerOwnsDelivery,
     status,
     sync,

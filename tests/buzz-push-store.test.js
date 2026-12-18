@@ -54,6 +54,45 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test.each(['unsubscribe', 'clear', 'disable', 'handoff', 'restore'])('aborts affected HTTP sends on %s and releases the batch snapshot', async operation => {
+    const f = makeFixture();
+    try {
+      const { createBuzzPushSender } = require('../lib/buzz-push-sender');
+      const vapid = f.store.ensureVapidKeypair();
+      const input = { endpoint: 'https://web.push.apple.com/first', keys: makeKeys() };
+      f.store.subscribe('owner', input);
+      f.store.subscribe('keeper', { ...input, endpoint: 'https://web.push.apple.com/second' });
+      const signals = new Map();
+      const started = Promise.withResolvers();
+      const sender = createBuzzPushSender({
+        resolveHost: async () => [{ address: '142.250.185.78', family: 4 }],
+        fetchImpl: (url, { signal }) => new Promise((_resolve, reject) => {
+          signals.set(url, signal);
+          signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+          if (signals.size === 2) started.resolve();
+        })
+      });
+      const batch = new AbortController();
+      const items = f.store.listSubscriptions(batch.signal);
+      const active = sub => f.store.hasActiveSubscription(sub.id, sub.userId, sub.endpointHash);
+      const sending = sender.sendBatch(items, vapid, { signal: batch.signal, canSend: active });
+      await started.promise;
+      if (operation === 'unsubscribe') f.store.unsubscribe('owner', input.endpoint);
+      if (operation === 'clear') f.store.revokeUser('owner');
+      if (operation === 'disable') f.store.pruneIneligibleUsers(new Set(['keeper']));
+      if (operation === 'handoff') f.store.subscribe('keeper', input);
+      if (operation === 'restore') batch.abort();
+      expect(signals.get(input.endpoint).aborted).toBe(true);
+      expect(signals.get(items[1].endpoint).aborted).toBe(operation === 'restore');
+      expect(active(items[0])).toBe(operation === 'restore');
+      expect(active(items[1])).toBe(true);
+      batch.abort();
+      expect(await sending).toMatchObject({ skipped: 2, failed: 0 });
+      f.open().revokeUser('keeper');
+      expect(active(items[1])).toBe(false);
+    } finally { f.close(); }
+  });
+
   test('replacement keys invalidate subscriptions bound to the missing key', () => {
     const f = makeFixture();
     try {

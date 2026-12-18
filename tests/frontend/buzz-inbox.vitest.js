@@ -22,15 +22,17 @@ function fixture({ role = 'owner', flag = true, verified = true, demo = false, c
   const snapshot = { accountId, timezone: 'America/Chicago', monitoring: true, everStarted: true, epoch: 'e',
     coverage: 'available', checkedAt: at, episodes: [episode()], waiting: [], mutes: [], ...config };
   const fetch = vi.fn(async () => reply(snapshot));
+  const pushStatus = vi.fn(async () => reply({ accountId, publicKey: null, maxPerUser: 8, subscriptionCount: 0, endpointHashes: [] }));
   const showConfirmDialog = vi.fn(async () => true);
   const openReports = vi.fn(async () => { byId('tab-reports').classList.add('active'); return true; });
-  const ctx = { deps: { window, document, fetch, showConfirmDialog },
+  const ctx = { deps: { window, document, fetch: (path, options) =>
+    path === '/api/buzz/push' ? pushStatus(path, options) : fetch(path, options), showConfirmDialog },
     state: { auth: { enabled: true, authenticated: true, role, userId: accountId }, demoModeActive: demo,
       terrariumsRegistry: [{ id: 'fern', name: 'Fern House' }], experimentalFeatures: { features: { monitoring_incidents: flag }, authorityVerified: verified } } };
   ctx.state.experimentalFeatures.identity = experimentalIdentityKey(ctx);
   const lifecycle = new AbortController();
   cleanups.push(() => lifecycle.abort());
-  return { ctx, fetch, showConfirmDialog, openReports, snapshot, lifecycle, bind: () => bindBuzz(ctx, { openReports }, { signal: lifecycle.signal }) };
+  return { ctx, fetch, pushStatus, showConfirmDialog, openReports, snapshot, lifecycle, bind: () => bindBuzz(ctx, { openReports }, { signal: lifecycle.signal }) };
 }
 
 let cleanups = [];
@@ -102,6 +104,7 @@ describe('the production monitoring inbox', () => {
     const f = fixture(options);
     await f.bind();
     expect(f.fetch).not.toHaveBeenCalled();
+    expect(f.pushStatus).not.toHaveBeenCalled();
     for (const id of ['buzz-reports', 'buzz-overview', 'buzz-monitoring-controls', 'buzz-inbox']) expect(byId(id).hidden).toBe(true);
     byId('buzz-open-inbox').click();
     expect(f.openReports).not.toHaveBeenCalled();

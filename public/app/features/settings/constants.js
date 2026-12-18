@@ -36,6 +36,7 @@ export const SETTINGS_SUBPAGES = [
   {
     id: 'residents-care',
     label: 'Residents & Care',
+    sections: ['buzz-personal-controls'],
     baselineSections: ['settings-residents-section', 'settings-care-profiles-section']
   },
   {

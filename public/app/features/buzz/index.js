@@ -222,8 +222,11 @@ export function syncBuzz(ctx) {
   renderBuzz(model);
   if (!next) return;
   model.lifetime = new AbortController();
-  model.timer = model.win.setInterval(() => void refresh(model), INTERVAL);
-  if (model.push?.supported()) void model.push.sync();
+  model.timer = model.win.setInterval(() => {
+    void refresh(model);
+    void model.push.sync();
+  }, INTERVAL);
+  void model.push.sync();
   return refresh(model);
 }
 
@@ -270,7 +273,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     if (!model.frozen) return;
     model.frozen = false;
     void refresh(model);
-    if (model.push?.supported()) void model.push.sync();
+    void model.push.sync();
   };
   win.addEventListener('pagehide', suspend, events);
   win.addEventListener('pageshow', resume, events);

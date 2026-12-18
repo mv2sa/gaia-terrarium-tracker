@@ -244,7 +244,10 @@
   color: var(--text-primary);
 }
 .buzz-push-copy .buzz-delivery-help:empty {
-  display: none;
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .buzz-push-actions {
   display: flex;

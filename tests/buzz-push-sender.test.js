@@ -279,8 +279,13 @@ describe('buzz-push-sender (payloadless RFC 8030 + RFC 8292 transport)', () => {
     // Default DNS resolver rejects non-existent host safely without calling fetch.
     const defaultDnsFetch = jest.fn();
     const defaultDnsSender = createBuzzPushSender({ fetchImpl: defaultDnsFetch, now: () => NOW });
-    const defaultDnsRes = await defaultDnsSender.sendOne(makeSubscription('def-1', 'https://nonexistent.example.org/push/1'), vapid);
-    expect(defaultDnsRes.category).toBe('endpoint_rejected');
-    expect(defaultDnsFetch).not.toHaveBeenCalled();
+    const lookup = jest.spyOn(require('node:dns').promises, 'lookup')
+      .mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOTFOUND' }));
+    try {
+      const defaultDnsRes = await defaultDnsSender.sendOne(makeSubscription('def-1', 'https://nonexistent.example.org/push/1'), vapid);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(defaultDnsRes.category).toBe('endpoint_rejected');
+      expect(defaultDnsFetch).not.toHaveBeenCalled();
+    } finally { lookup.mockRestore(); }
   });
 });

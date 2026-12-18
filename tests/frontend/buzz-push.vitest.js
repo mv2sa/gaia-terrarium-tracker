@@ -288,7 +288,7 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.notificationApi.requestPermission).not.toHaveBeenCalled();
   });
 
-  it('skips signed-out, unauthorized and unsupported reads and writes', async () => {
+  it('skips signed-out and unauthorized requests and allows remote management over unsupported browsers', async () => {
     const f = pushFixture();
     f.scope.id = null;
     await f.controller.sync();
@@ -297,12 +297,71 @@ describe('push recovery and shared browser handoff', () => {
     await f.controller.sync();
     await f.controller.toggle();
     await f.controller.clearAll();
+    expect(f.request).not.toHaveBeenCalled();
     f.scope.access = true;
     f.win.isSecureContext = false;
+    f.win.navigator = {};
+    f.request.mockResolvedValueOnce(f.saved);
     await f.controller.sync();
     await f.controller.toggle();
-    expect(f.request).not.toHaveBeenCalled();
+    expect(f.request.mock.calls).toEqual([['']]);
+    expect(f.controller.status()).toMatchObject({ disabled: true, showClear: true, clearDisabled: false });
+    await f.controller.clearAll();
+    expect(f.request).toHaveBeenLastCalledWith('/subscriptions', { method: 'DELETE' });
+    expect(f.controller.status().showClear).toBe(false);
     expect(f.notificationApi.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('matches the canonical endpoint and serializes a resume read behind revocation', async () => {
+    const sub = makeSubscription('https://FCM.GOOGLEAPIS.COM:443/fcm/send/browser-token-1');
+    const f = pushFixture({ existingSub: sub });
+    let tail = Promise.resolve();
+    navigator.locks.request = (name, work) => {
+      expect(name).toBe('gaia.buzz.subscription');
+      tail = tail.then(work);
+      return tail;
+    };
+    await f.controller.sync();
+    expect(f.controller.status().on).toBe(true);
+    const started = Promise.withResolvers();
+    const write = Promise.withResolvers();
+    f.request.mockImplementationOnce(() => { started.resolve(); return write.promise; }).mockResolvedValueOnce(f.empty);
+    const removal = f.controller.toggle();
+    await started.promise;
+    const refresh = f.controller.sync();
+    expect(f.request).toHaveBeenCalledTimes(2);
+    write.resolve(f.empty);
+    await Promise.all([removal, refresh]);
+    expect(f.request).toHaveBeenLastCalledWith('');
+    expect(f.controller.status().on).toBe(false);
+  });
+
+  it('keeps polling and tab fallback available when the subscription lock is denied', async () => {
+    const f = pushFixture({ existingSub: makeSubscription() });
+    const request = navigator.locks.request;
+    await f.controller.sync();
+    expect(f.controller.status().on).toBe(true);
+    navigator.locks.request = vi.fn().mockRejectedValue(new Error('lock denied'));
+    await f.controller.sync();
+    expect(f.controller.status().on).toBe(false);
+    expect(await f.controller.workerOwnsDelivery(at)).toBe(false);
+    expect(f.request).toHaveBeenCalledOnce();
+    navigator.locks.request = request;
+    await f.controller.sync();
+    expect(f.controller.status().on).toBe(true);
+  });
+
+  it('discards a queued status read if the account changes before lock acquisition', async () => {
+    const f = pushFixture();
+    const lock = Promise.withResolvers();
+    navigator.locks.request = (_name, work) => lock.promise.then(work);
+    const queued = f.controller.sync();
+    f.scope.id = 'other';
+    f.controller.reset();
+    lock.resolve();
+    await queued;
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.repaint).not.toHaveBeenCalled();
   });
 
   it('drops the local On claim after a failed sync and recovers on retry', async () => {
@@ -454,6 +513,21 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it('updates Keeper controls on provider pruning with open-tab alerts off', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    installPushBrowser({ existingSub: makeSubscription() });
+    const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    expect(byId('buzz-monitoring-controls').hidden).toBe(true);
+    expect(byId('buzz-personal-controls').hidden).toBe(false);
+    expect(byId('buzz-personal-controls').contains(byId('buzz-settings-delivery'))).toBe(true);
+    expect(byId('buzz-settings-delivery-toggle').checked).toBe(false);
+    f.serverSubs.length = 0;
+    await vi.advanceTimersByTimeAsync(15000);
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(false));
+    expect(byId('buzz-push-toggle').checked).toBe(false);
+  });
   it.each(['poll', 'push'])('elects one worker display with two tabs when %s arrives first', async first => {
     const env = installPushBrowser({ existingSub: makeSubscription() });
     const tabs = [makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] }), makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] })];

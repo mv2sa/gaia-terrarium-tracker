@@ -1018,7 +1018,8 @@ test('push workers respect lifecycle admission, current access and durable monit
   const subscriptions = [];
   const episodes = [];
   const snapshot = () => ({ monitoring, episodes, coverage: 'available' });
-  const sendBatch = jest.fn(async () => ({ goneIds: ['expired'] }));
+  const batch = Promise.withResolvers();
+  const sendBatch = jest.fn(() => batch.promise);
   const run = jest.fn(async (_label, work) => work());
   const eligibleIds = new Set(['owner']);
   const service = createBuzzService({
@@ -1060,6 +1061,8 @@ test('push workers respect lifecycle admission, current access and durable monit
   monitoring = true;
   enabled = false;
   expect(canSend(sub)).toBe(false);
+  batch.resolve({ goneIds: ['expired'] });
+  await settle();
   service.stop();
 });
 
@@ -1122,7 +1125,7 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
       expect(opts.canSend(subs[0])).toBe(false);
       return new Promise(resolve => { finishBatch = () => resolve({ sent: 0, failed: 0, skipped: 1, goneIds: [], categories: [] }); });
     })
-    .mockResolvedValue({ sent: 1, failed: 0, skipped: 0, goneIds: [], categories: [] });
+    .mockImplementationOnce(() => new Promise(resolve => { finishBatch = () => resolve({ goneIds: [] }); }));
   let count = 0;
   let eps = [];
   let coalesceTick;
@@ -1172,5 +1175,7 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
   expect(secondBatch.canSend(subs[0])).toBe(true);
   eps[1].recoveredAt = 102;
   expect(secondBatch.canSend(subs[0])).toBe(false);
+  finishBatch();
+  await settle();
   coalesceSvc.stop();
 });

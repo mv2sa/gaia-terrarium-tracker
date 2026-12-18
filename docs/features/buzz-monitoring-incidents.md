@@ -166,8 +166,11 @@ If a Start or Resume write fails, Gaia checks the saved decision again even with
 closed. Checks run once Gaia confirms the active decision. A saved pause takes precedence.
 An unreadable experimental setting at startup requires an Owner to resume after access returns.
 
-**Browser notifications** are optional per signed-in account and browser. Request browser
-permission from **Enable on this browser**. While an eligible Gaia tab can receive updates,
+**Browser notifications** are optional per signed-in account and browser. Keepers manage
+personal alerts in **Settings → Residents & Care → Monitoring notifications**. Owners use
+**Settings → Setup & Hardware → Incident monitoring controls**. Both can also use the Reports
+inbox. Only Owners can start or pause monitoring. Turn on the desired switch to request browser
+permission. While an eligible Gaia tab can receive updates,
 display one notification per new, unmuted opening on that browser across all its tabs. A generic
 preview reads “Gaia · Monitoring incident” and “A monitoring source needs review. Open Gaia for details.”
 Open the authorized incident on click and recheck access. Keep raw readings, keeper notes and
@@ -205,7 +208,18 @@ approved during the initial lookup and retain the original hostname for certific
 Disabling an account revokes its endpoints even while paused. Reactivation requires that cleanup
 to succeed. A replacement installation key requires fresh browser opt-in.
 
-Web Locks serialize subscription changes across tabs. When the signed-in account's endpoint hash
+For self-hosted installations, set `BUZZ_VAPID_SUBJECT` in the server environment (Compose:
+`.env`) to an operator-owned contact such as `mailto:alerts@example.org` or
+`https://example.org/contact`. Use a public DNS hostname and at most 256 characters, with no
+whitespace or control characters. HTTPS contacts must use port 443 and omit credentials and
+fragments. Missing, empty or invalid values silently fall back to
+`https://github.com/mv2sa/gaia-terrarium-tracker`. The push service receives this contact in
+the signed VAPID token, so do not include secrets.
+
+The account can remove saved browsers even when this browser cannot register for push.
+Revoking a subscription cancels pending and in-flight requests for that endpoint; it cannot
+recall a push already accepted by a provider. Web Locks serialize local subscription changes
+and status checks across supporting tabs. When the signed-in account's endpoint hash
 and browser key match and registration predates the opening, the worker owns display even with
 a visible tab. Polling still updates
 the inbox but does not send a second alert or replay missed pushes if the provider fails. Without
