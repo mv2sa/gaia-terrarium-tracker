@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { showConfirmDialog } from '../../public/components.js';
 import { bindIdleReturn, hasUnsavedDrafts } from '../../public/app/core/idle-return.js';
 import { blockingReasons, installUnloadGuard, registerUnloadGuard } from '../../public/app/core/unload-guard.js';
 import {
@@ -19,51 +20,9 @@ import {
   setupCameraLiveControls
 } from '../../public/app/features/settings/camera-live.js';
 
-const SECTION_HTML = `
-  <div class="settings-section" id="live-camera-section" hidden>
-    <div id="live-camera-demo-unavailable" hidden><strong>Demo</strong><span>Exit Demo Mode.</span></div>
-    <div id="live-camera-live-controls">
-      <p id="live-camera-loading" role="status">Loading live camera settings…</p>
-      <div id="live-camera-error" hidden>
-        <span id="live-camera-error-detail"></span>
-        <button type="button" id="btn-live-camera-retry">Retry</button>
-      </div>
-      <form id="live-camera-form" hidden>
-        <input type="text" id="live-camera-host">
-        <input type="number" id="live-camera-port" value="443">
-        <div id="live-camera-username-field">
-          <input type="text" id="live-camera-username">
-        </div>
-        <div id="live-camera-password-field">
-          <input type="password" id="live-camera-password" autocomplete="new-password">
-          <button type="button" id="btn-live-camera-password-clear" hidden>Clear</button>
-        </div>
-        <div id="live-camera-credentials-saved" hidden>
-          <p id="live-camera-credentials-saved-status">Username <strong id="live-camera-saved-username"></strong> · Password saved · ••••••••</p>
-          <button type="button" id="btn-live-camera-credentials-change" class="btn secondary small">Change credentials</button>
-        </div>
-        <div class="form-field-sm" id="live-camera-quality-field">
-          <label for="live-camera-quality" class="form-label">Resolution</label>
-          <select id="live-camera-quality" class="custom-select form-full-width" aria-describedby="live-camera-quality-help">
-            <option value="720p">720p</option>
-            <option value="1080p">1080p</option>
-            <option value="4k">4k</option>
-          </select>
-          <p id="live-camera-quality-help" class="section-desc">Lower resolution uses far less bandwidth and reduces lag.</p>
-        </div>
-        <button type="submit" id="btn-live-camera-save" class="btn primary">Save camera</button>
-        <button type="button" id="btn-live-camera-test" class="btn secondary">Test connection</button>
-        <button type="button" id="btn-live-camera-remove" class="btn danger" hidden>Remove</button>
-        <div id="live-camera-status-block" hidden>
-          <p id="live-camera-status" role="status" aria-live="polite"></p>
-          <div id="live-camera-status-actions" hidden>
-            <button type="button" id="btn-live-camera-reapprove" class="btn secondary small">Re-approve certificate</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-`;
+const fragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+const SECTION_HTML = new DOMParser().parseFromString(fragment, 'text/html')
+  .getElementById('live-camera-section').outerHTML;
 
 const FINGERPRINT = '0123456789abcdef'.repeat(4);
 const CONFIGURED = {
@@ -86,8 +45,9 @@ const UNCONFIGURED = {
   hasPassword: false,
   snapshotQuality: '720p'
 };
-function jsonResponse(body, { ok = true, status = 200 } = {}) {
-  return { ok, status, json: () => Promise.resolve(body) };
+function jsonResponse(body, { ok = true, status = 200, revision = 'initial' } = {}) {
+  const headers = new Headers({ 'X-Camera-Revision': revision });
+  return { ok, status, headers, json: () => Promise.resolve(body) };
 }
 
 let ctx;
@@ -138,6 +98,181 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('recovers an interrupted page only for its enclosure and rejects an unfenced snapshot', async () => {
+    sessionStorage.setItem('camera.pending.custom-enclosure', 'uncertain');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'uncertain' }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'newer' }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'newer' }));
+    boot({ state: { activeTerrarium: 'another' }, fetchImpl: fetchMock });
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/cameras/another/config']);
+    ctx.state.activeTerrarium = 'custom-enclosure';
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect($('live-camera-form').hidden).toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    for (const [, options] of fetchMock.mock.calls.slice(1)) {
+      expect(options.headers['X-Camera-Recover']).toBe('uncertain');
+    }
+    await loadCameraLiveConfig();
+    expect(fetchMock.mock.calls[3]).toEqual(['/api/cameras/custom-enclosure/config']);
+  });
+
+  it('locks a stale quality-only save until Retry shows the removed configuration', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse({ code: 'CAMERA_CONFIG_CONFLICT' }, { ok: false, status: 409 }))
+      .mockResolvedValueOnce(jsonResponse(UNCONFIGURED, { revision: 'recovered' }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-quality').value = '1080p';
+    const save = () => $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    save();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
+    expect(bodyOf(putCalls(fetchMock)[0])).not.toHaveProperty('password');
+    expect($('live-camera-form').hidden).toBe(true);
+    save();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
+    expect($('live-camera-host').value).toBe('');
+    expect(putCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('uses the latest revision for removal and requires a fenced reload after conflict', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'saved' }))
+      .mockResolvedValueOnce(jsonResponse({}, { ok: false, status: 409 }))
+      .mockResolvedValueOnce({ ok: true, json: async () => CONFIGURED })
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'recovered' }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, deleted: true }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(ctx.deps.showToast).toHaveBeenCalled());
+    expect(putCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('initial');
+    $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
+    expect(deleteCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('saved');
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect($('live-camera-form').hidden).toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect(deleteCalls(fetchMock)).toHaveLength(2));
+    expect(deleteCalls(fetchMock)[1][1].headers['X-Camera-Revision']).toBe('recovered');
+  });
+
+  it.each(['PUT', 'DELETE'])('requires a fresh config after losing the %s response', async method => {
+    const recheck = Promise.withResolvers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED));
+    if (method === 'PUT') fetchMock.mockRejectedValueOnce(new Error('Connection dropped'));
+    else fetchMock.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('Truncated'); } });
+    fetchMock.mockRejectedValueOnce(new Error('Still offline')).mockReturnValueOnce(recheck.promise);
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    const submit = () => $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    if (method === 'PUT') submit();
+    else $('btn-live-camera-remove').click();
+    await new Promise(resolve => setImmediate(resolve));
+    expect($('live-camera-error-detail').textContent).toContain('outcome is unknown');
+    expect($('live-camera-form').hidden).toBe(true);
+    submit();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    submit();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    $('btn-live-camera-retry').click();
+    submit();
+    await Promise.resolve();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const [, options] of fetchMock.mock.calls.slice(2)) {
+      expect(options.headers['X-Camera-Recover']).toBe('initial');
+    }
+    recheck.resolve(jsonResponse({ ...CONFIGURED, host: 'actual.invalid' }, { revision: 'fresh' }));
+    await vi.waitFor(() => expect($('live-camera-host').value).toBe('actual.invalid'));
+    expect($('live-camera-form').hidden).toBe(false);
+    expect($('btn-live-camera-save').disabled).toBe(false);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('recovers a stalled removal before its response and isolates a later save from the late reply', async () => {
+    const body = Promise.withResolvers();
+    const later = Promise.withResolvers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce({ ok: true, json: () => body.promise })
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'fresh' }))
+      .mockReturnValueOnce(later.promise);
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect(deleteCalls(fetchMock)).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      const reload = loadCameraLiveConfig();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect($('live-camera-error').hidden).toBe(false);
+      expect($('live-camera-error-detail').textContent).toContain('outcome is unknown');
+      await expect(reload).resolves.toBe(false);
+      $('btn-live-camera-retry').click();
+      $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
+      expect($('live-camera-form').hidden).toBe(false);
+      $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(putCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('fresh');
+      body.resolve({ deleted: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessionStorage.getItem('camera.pending.custom-enclosure')).toBe('fresh');
+      expect($('live-camera-host').value).toBe(CONFIGURED.host);
+      later.resolve(jsonResponse(CONFIGURED, { revision: 'saved' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessionStorage.getItem('camera.pending.custom-enclosure')).toBeNull();
+      expect(deleteCalls(fetchMock)).toHaveLength(1);
+    } finally {
+      body.resolve({ deleted: true });
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps an untouched camera clean during a same-enclosure reload and after a failed GET', async () => {
+    const reload = Promise.withResolvers();
+    boot({ fetchImpl: vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED)).mockReturnValueOnce(reload.promise) });
+    await loadCameraLiveConfig();
+    const loading = loadCameraLiveConfig();
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+    reload.reject(new Error('Offline'));
+    await expect(loading).resolves.toBe(false);
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+  });
+
+  it.each(['PUT', 'DELETE'])('waits for an outstanding %s before re-reading the same enclosure', async method => {
+    const write = Promise.withResolvers();
+    const latest = method === 'PUT' ? { ...CONFIGURED, host: 'updated.invalid' } : UNCONFIGURED;
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockReturnValueOnce(write.promise).mockResolvedValueOnce(jsonResponse(latest));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    if (method === 'PUT') {
+      $('live-camera-host').value = latest.host;
+      $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    } else $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][1].method).toBe(method);
+    resetCameraLiveConfig();
+    const loading = loadCameraLiveConfig();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect($('live-camera-form').hidden).toBe(true);
+    write.resolve(jsonResponse(latest));
+    await expect(loading).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect($('live-camera-host').value).toBe(latest.host);
+    expect($('btn-live-camera-save').disabled).toBe(false);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+  });
+
   it('loads the Owner config into the form and reveals the section', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(CONFIGURED));
     boot({ fetchImpl: fetchMock });
@@ -457,9 +592,23 @@ describe('live camera settings card — write-only password', () => {
     expect(isSettingsFormDirty('liveCamera')).toBe(false);
   });
 
-  it('keeps a failed camera save dirty and editable for retry', async () => {
+  it('fences a gateway failure even when tab storage is unavailable', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse({ error: 'save unavailable' }, { ok: false, status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'fresh' }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage blocked'); });
+    $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('outcome is unknown'));
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
+    expect(putCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('keeps a rejected camera save dirty and editable for retry', async () => {
     const fetchMock = vi.fn(async (url, options = {}) => {
-      if (options.method === 'PUT') return jsonResponse({ error: 'save unavailable' }, { ok: false, status: 503 });
+      if (options.method === 'PUT') return jsonResponse({ error: 'save unavailable' }, { ok: false, status: 400 });
       return jsonResponse(CONFIGURED);
     });
     boot({ fetchImpl: fetchMock });
@@ -534,6 +683,61 @@ describe('live camera settings card — hidden Channel contract', () => {
 });
 
 describe('live camera settings card — Test connection and TOFU approval', () => {
+  it.each(['role', 'demo'])('stops discovery after loss of access: %s', async stage => {
+    const pending = Promise.withResolvers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, pinnedFingerprint: '' }))
+      .mockReturnValueOnce(pending.promise);
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('btn-live-camera-test').click();
+    if (stage === 'role') ctx.deps.currentRole.mockReturnValue('keeper');
+    else ctx.state.demoModeActive = true;
+    pending.resolve(jsonResponse({ requiresPinApproval: true, fingerprint: FINGERPRINT }));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+    resetCameraLiveConfig();
+  });
+
+  it.each(['probe', 'pin', 'verify', 'reload', 'reject', 'reapprove'])(
+    'stops obsolete %s work without changing the replacement editor', async stage => {
+      const pending = Promise.withResolvers();
+      const discovery = { requiresPinApproval: true, fingerprint: FINGERPRINT };
+      const first = stage === 'reapprove' ? CONFIGURED : { ...CONFIGURED, pinnedFingerprint: '' };
+      const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(first));
+      if (stage === 'pin' || stage === 'verify') fetchMock.mockResolvedValueOnce(jsonResponse(discovery));
+      if (stage === 'verify') fetchMock.mockResolvedValueOnce(jsonResponse(CONFIGURED));
+      if (stage === 'reject') fetchMock.mockReturnValueOnce(pending.promise);
+      else fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => pending.promise });
+      boot({ fetchImpl: fetchMock });
+      await loadCameraLiveConfig();
+      $(`btn-live-camera-${stage === 'reapprove' ? 'reapprove' : 'test'}`).click();
+      const count = stage === 'verify' ? 4 : stage === 'pin' ? 3 : 2;
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(count));
+      for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\/cameras\/custom-enclosure\//);
+      resetCameraLiveConfig();
+      if (stage !== 'reload') ctx.state.activeTerrarium = 'replacement';
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, host: 'replacement.invalid' }));
+      await loadCameraLiveConfig();
+      const test = $('btn-live-camera-test');
+      expect(test.disabled).toBe(false);
+      const active = Promise.withResolvers();
+      fetchMock.mockReturnValueOnce(active.promise);
+      test.click();
+      expect(test.disabled).toBe(true);
+      if (stage === 'reject') pending.reject(new Error('Obsolete'));
+      else if (stage === 'pin' || stage === 'reapprove') pending.resolve(CONFIGURED);
+      else pending.resolve(stage === 'verify' ? { ok: true, fingerprint: FINGERPRINT } : discovery);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(fetchMock).toHaveBeenCalledTimes(count + 2);
+      expect(test.disabled).toBe(true);
+      expect($('live-camera-host').value).toBe('replacement.invalid');
+      expect($('live-camera-status').textContent).toContain('Testing');
+      expect(ctx.deps.showToast).not.toHaveBeenCalled();
+      active.resolve(jsonResponse({ ok: true }));
+      await vi.waitFor(() => expect(test.disabled).toBe(false));
+    });
+
   it('pins the certificate in the background on a first-time Test connection and verifies', async () => {
     let pinned = false;
     const fetchMock = vi.fn(async (url, options = {}) => {
@@ -810,6 +1014,47 @@ describe('live camera settings card — Test connection and TOFU approval', () =
 });
 
 describe('live camera settings card — Remove', () => {
+  it('confirming navigation discard cancels a pending Remove camera prompt', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(CONFIGURED));
+    boot({ fetchImpl: fetchMock });
+    ctx.deps.showConfirmDialog = showConfirmDialog;
+    await loadCameraLiveConfig();
+    $('live-camera-host').value = 'unsaved.invalid';
+    $('btn-live-camera-remove').click();
+    expect($('system-dialog-confirm').textContent).toBe('Remove camera');
+    const leaving = confirmDiscardSettingsChanges({ dirtyKeys: ['liveCamera'] });
+    expect($('system-dialog-confirm').textContent).toBe('Discard changes');
+    $('system-dialog-confirm').click();
+    await expect(leaving).resolves.toBe(true);
+    expect(deleteCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it.each(['confirmation', 'response', 'rejection'])('ignores an obsolete removal %s', async stage => {
+    const pending = Promise.withResolvers();
+    const fetchMock = vi.fn(async (_, options) => options?.method === 'DELETE'
+      ? pending.promise : jsonResponse(CONFIGURED));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    if (stage === 'confirmation') ctx.deps.showConfirmDialog.mockReturnValueOnce(pending.promise);
+    $('btn-live-camera-remove').click();
+    await new Promise(resolve => setImmediate(resolve));
+    ctx.state.activeTerrarium = 'replacement';
+    await loadCameraLiveConfig();
+    const saving = Promise.withResolvers();
+    fetchMock.mockReturnValueOnce(saving.promise);
+    $('btn-live-camera-test').click();
+    if (stage === 'rejection') pending.reject(new Error('Obsolete'));
+    else pending.resolve(stage === 'confirmation' ? true : jsonResponse({ deleted: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(deleteCalls(fetchMock).map(([url]) => url)).toEqual(stage === 'confirmation'
+      ? [] : ['/api/cameras/custom-enclosure/config']);
+    expect($('live-camera-host').value).toBe(CONFIGURED.host);
+    expect($('btn-live-camera-test').disabled).toBe(true);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+    saving.resolve(jsonResponse({ ok: true }));
+    await vi.waitFor(() => expect($('btn-live-camera-test').disabled).toBe(false));
+  });
+
   it('requires confirmation and deletes on confirm', async () => {
     const fetchMock = vi.fn(async (url, options = {}) => {
       if (options.method === 'DELETE') return jsonResponse({ ok: true, deleted: true });
@@ -880,8 +1125,6 @@ describe('live camera settings card — snapshot resolution (IR-08)', () => {
 });
 
 describe('live camera settings card — markup contract', () => {
-  const fragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
-
   it('hides the Channel field from the form', () => {
     expect(fragment).not.toContain('live-camera-channel');
     expect(fragment).not.toContain('>Channel<');

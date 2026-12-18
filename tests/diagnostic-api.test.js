@@ -355,8 +355,8 @@ describe('Context dump live telemetry', () => {
       expect(res.body.markdown).toContain('## ⚖️ Resident Weight History');
       expect(res.body.markdown).toContain('42.50 g');
       expect(res.body.markdown).toContain('Healthy weigh-in');
-      expect(res.body.markdown).toContain('Correction');
-      expect(res.body.markdown).toContain('Current');
+      expect(res.body.markdown).toContain('| 42.50 g | 42.5 g | Healthy weigh-in | Superseded |');
+      expect(res.body.markdown).toContain('| 43.00 g | 43 g | — | Correction |');
       expect(res.body.markdown).toContain('## 📏 Resident Length History');
       expect(res.body.markdown).toContain('\\!\\[tracker\\]\\(https\\://example.invalid/x\\)');
       expect(res.body.markdown).toContain('\\[phish\\]\\(https\\://evil.invalid\\)');

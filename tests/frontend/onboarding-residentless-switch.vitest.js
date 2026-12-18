@@ -738,6 +738,7 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
         if (typeof url === 'string' && url.includes('/api/cameras/new-enclosure/config')) {
           return {
             ok: true,
+            headers: new Headers({ 'X-Camera-Revision': 'initial' }),
             json: () => Promise.resolve(cameraConfigData)
           };
         }
