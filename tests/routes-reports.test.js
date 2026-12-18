@@ -367,7 +367,7 @@ test('weight and length records are complete ledger projections and export witho
     };
     const result = await service.buildReport(paths, query);
     expect(result.body.sections.find(section => section.key === 'weights').records).toEqual([
-      expect.objectContaining({ measured_date: '2026-10-10', resident_id: 'gecko-a', source_value: '42.50', grams: '42.5', note: 'weight note', status: 'current' }),
+      expect.objectContaining({ measured_date: '2026-10-10', resident_id: 'gecko-a', source_value: '42.50', grams: '42.5', note: 'weight note', status: 'superseded' }),
       expect.objectContaining({ measured_date: '2026-10-10', resident_id: 'gecko-a', source_value: '43.00', grams: '43', note: 'corrected weight', status: 'correction' })
     ]);
     expect(result.body.sections.find(section => section.key === 'lengths').records).toEqual([

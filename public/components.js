@@ -318,7 +318,7 @@ function configureSystemDialogReview(messageEl, scrollable, reviewLabel) {
   messageEl.removeAttribute('aria-label');
 }
 
-let cancelCurrentDialog;
+let cancelActiveDialog = null;
 
 function showSystemDialog({
   signal,
@@ -334,7 +334,8 @@ function showSystemDialog({
   acknowledge = null
 } = {}) {
   if (signal?.aborted) return Promise.resolve(false);
-  cancelCurrentDialog?.();
+  // The shared buttons must belong only to the prompt currently on screen.
+  cancelActiveDialog?.();
   const modal = ensureSystemDialog();
   const previousFocus = document.activeElement;
   const titleEl = modal.querySelector('#system-dialog-title');
@@ -360,7 +361,8 @@ function showSystemDialog({
     const cleanup = (result) => {
       if (settled) return;
       settled = true;
-      cancelCurrentDialog = null;
+      cancelActiveDialog = null;
+      clearTimeout(focusTimer);
       signal?.removeEventListener('abort', onCancel);
       if (signal) messageEl.replaceChildren();
       confirmBtn.removeEventListener('click', onConfirm);
@@ -411,14 +413,14 @@ function showSystemDialog({
       }
     };
 
-    cancelCurrentDialog = onCancel;
+    cancelActiveDialog = onCancel;
     signal?.addEventListener('abort', onCancel, { once: true });
     confirmBtn.addEventListener('click', onConfirm);
     cancelBtn.addEventListener('click', onCancel);
     modal.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKeydown, true);
+    const focusTimer = setTimeout(() => (scrollable ? messageEl : confirmBtn).focus(), 0);
     openModal(modal);
-    setTimeout(() => { if (!settled) (scrollable ? messageEl : confirmBtn).focus(); }, 0);
   });
 }
 

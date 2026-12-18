@@ -111,6 +111,20 @@ in Demo Mode sees an explanatory state instead of live controls.
 
 ### Owner endpoints
 
+Ordinary configuration GETs share the enclosure's `X-Camera-Revision`. Opening a second editor
+does not invalidate a draft. PUT and DELETE must echo that header, including certificate updates.
+Only one competing mutation can enter persistence. Admission consumes its revision even if a
+later step fails after replacing or removing the file. Success returns a new revision; a storage
+failure returns 502 and requires recovery. Older writes and reads overtaken by a mutation
+return `409 CAMERA_CONFIG_CONFLICT`.
+
+Before a write, Settings remembers just its revision in tab session storage (memory if blocked).
+After an uncertain outcome, Retry sends a GET with `X-Camera-Recover` set to that revision.
+This retires the matching revision before reading, fencing late requests without invalidating
+a newer commit. A commit in progress returns 409; editing resumes only with a fresh snapshot
+and a different revision. Recovery never replays the mutation. Revisions belong to the single
+server process; restart or eviction requires a fresh GET.
+
 - `GET /api/cameras/:terrariumId/config` (Owner-only): Returns `{ configured, host, port, channel, pinnedFingerprint, username, hasPassword, snapshotQuality }`. Never returns the password.
 - `PUT /api/cameras/:terrariumId/config` (Owner-only): Body `{ host, port, channel, username, password?, pinnedFingerprint?, snapshotQuality? }`. Preserves existing stored password if omitted and preserves the stored `snapshotQuality` when omitted; validates host, port, channel, username, 64-hex pinned fingerprint, and `snapshotQuality` against the allowed set.
 - `DELETE /api/cameras/:terrariumId/config` (Owner-only): Clears the configuration record idempotently.

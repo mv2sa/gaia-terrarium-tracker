@@ -3,6 +3,7 @@
 const express = require('express');
 const request = require('supertest');
 const { createCameraLiveRouter } = require('../routes/camera-live');
+const { createCameraConfigBarrier } = require('../lib/services/camera-live');
 
 const VALID_JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]);
 const VALID_HEX64 = '112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00';
@@ -59,6 +60,181 @@ function createApp(depsOverrides = {}) {
   app.use(router);
   return { app, logger, defaultCreateClient, defaultConfigs, defaultTlsConnect };
 }
+
+const fence = 'x-camera-revision';
+const recover = 'x-camera-recover';
+async function revision(app, id = 'gaia') {
+  const res = await request(app).get(`/api/cameras/${id}/config`);
+  expect(res.status).toBe(200);
+  expect(res.headers[fence]).toBeTruthy();
+  return res.headers[fence];
+}
+
+describe('Camera recovery barrier', () => {
+  const path = '/api/cameras/gaia/config';
+  const draft = { host: 'replacement.invalid', username: 'keeper', password: 'fixture' };
+
+  test('a post-rename permission failure fences both stale methods until a new read', async () => {
+    const fs = require('node:fs');
+    const authDir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'camera-rename-'));
+    const storage = Object.create(fs);
+    let fail = true;
+    storage.chmodSync = (file, mode) => {
+      if (fail && file.endsWith('/gaia.json')) {
+        fail = false;
+        throw Object.assign(new Error('Post-rename chmod failed'), { code: 'EACCES' });
+      }
+      fs.chmodSync(file, mode);
+    };
+    try {
+      const app = express();
+      app.use(express.json());
+      app.use(createCameraLiveRouter({ authDir, fs: storage, logger: { error: jest.fn() } }));
+      const old = await revision(app);
+      const failed = await request(app).put(path).set(fence, old).send(draft);
+      expect(failed.headers[fence]).toBeUndefined();
+      expect((await request(app).put(path).set(fence, old).send({ ...draft, host: 'stale.invalid' })).status).toBe(409);
+      expect((await request(app).delete(path).set(fence, old)).status).toBe(409);
+      expect(failed.status).toBe(502);
+      const fresh = await request(app).get(path);
+      expect(fresh.body.host).toBe(draft.host);
+      expect(fresh.headers[fence]).not.toBe(old);
+      expect((await request(app).delete(path).set(fence, fresh.headers[fence])).status).toBe(200);
+    } finally {
+      fs.rmSync(authDir, { recursive: true, force: true });
+    }
+  });
+
+  test.each(['put', 'delete'])('a second GET preserves the first draft until its %s commits', async method => {
+    const { app } = createApp();
+    const first = await revision(app);
+    const second = await revision(app);
+    expect(second).toBe(first);
+    const committed = await request(app)[method](path).set(fence, first).send(draft);
+    expect(committed.status).toBe(200);
+    expect(committed.headers[fence]).not.toBe(first);
+    expect((await request(app).put(path).set(fence, second).send(draft)).status).toBe(409);
+    expect((await request(app).delete(path).set(fence, second)).status).toBe(409);
+    const lateRecovery = await request(app).get(path).set(recover, first);
+    expect(lateRecovery.headers[fence]).toBe(committed.headers[fence]);
+  });
+
+  test('a slow ordinary read neither blocks a save nor pairs old data with a new revision', async () => {
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const readConfig = jest.fn().mockResolvedValue(null);
+    const { app } = createApp({ readConfig });
+    const first = await revision(app);
+    readConfig.mockImplementationOnce(() => { entered.resolve(); return release.promise; });
+    const slow = request(app).get(path).then(res => res.status);
+    await entered.promise;
+    try {
+      expect((await request(app).put(path).set(fence, first).send(draft)).status).toBe(200);
+    } finally {
+      release.resolve(null);
+    }
+    expect(await slow).toBe(409);
+  });
+
+  test('a quality-only save after another editor removes the camera requires recovery, not a password', async () => {
+    const { app, defaultConfigs } = createApp();
+    const stale = await revision(app);
+    const removed = await request(app).delete(path).set(fence, await revision(app));
+    expect(removed.status).toBe(200);
+    const save = token => request(app).put(path).set(fence, token).send({
+      host: '192.168.1.50', username: 'admin', snapshotQuality: '1080p'
+    });
+    const conflict = await save(stale);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('CAMERA_CONFIG_CONFLICT');
+    expect(conflict.headers[fence]).toBeUndefined();
+    expect(defaultConfigs.gaia).toBeUndefined();
+    const recovered = await revision(app);
+    expect((await save(recovered)).status).toBe(400);
+    expect((await request(app).put(path).set(fence, recovered).send(draft)).status).toBe(200);
+  });
+
+  test('restart and editor eviction fail closed without calling persistence', async () => {
+    const barrier = createCameraConfigBarrier();
+    const write = jest.fn();
+    const { revision: old } = await barrier.read('first', () => null);
+    await expect(createCameraConfigBarrier().mutate('first', old, write)).resolves.toBeNull();
+    for (let i = 0; i < 256; i++) await barrier.read(`other-${i}`, () => null);
+    await expect(barrier.mutate('first', old, write)).resolves.toBeNull();
+    await expect(barrier.mutate('first', null, write)).resolves.toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  test('a PUT paused in credential lookup must recheck after a recovery read', async () => {
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const writeConfig = jest.fn();
+    const readConfig = jest.fn().mockResolvedValue(null);
+    const { app } = createApp({ readConfig, writeConfig });
+    const token = await revision(app);
+    readConfig.mockImplementationOnce(() => {
+      entered.resolve();
+      return release.promise;
+    });
+    const writing = request(app).put(path).set(fence, token).send(draft).then(res => res.status);
+    await entered.promise;
+    try {
+      expect((await request(app).get(path).set(recover, token)).status).toBe(200);
+    } finally {
+      release.resolve(null);
+    }
+    expect(await writing).toBe(409);
+    expect(writeConfig).not.toHaveBeenCalled();
+  });
+
+  test.each(['put', 'delete'])('rejects a delayed %s after recovery, including replay and missing revisions', async method => {
+    const { app, defaultConfigs } = createApp();
+    const old = await revision(app);
+    const recovery = await request(app).get(path).set(recover, old);
+    const current = recovery.headers[fence];
+    expect(current).toBeTruthy();
+    expect(current).not.toBe(old);
+    const original = { ...defaultConfigs.gaia };
+    const send = token => request(app)[method](path).set(fence, token).send(draft);
+    expect((await send(old)).status).toBe(409);
+    expect((await send(await revision(app, 'another'))).status).toBe(409);
+    expect((await request(app)[method](path).send(draft)).status).toBe(409);
+    expect(defaultConfigs.gaia).toEqual(original);
+    const saved = await send(current);
+    expect(saved.status).toBe(200);
+    expect(saved.headers[fence]).toBeTruthy();
+    expect((await send(current)).status).toBe(409);
+    expect((await send(saved.headers[fence])).status).toBe(200);
+  });
+
+  test.each(['put', 'delete'])('recovery cannot report success during an admitted %s', async method => {
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let config = method === 'delete' ? { ...draft, configured: true } : null;
+    const commit = async () => {
+      entered.resolve();
+      await release.promise;
+      config = method === 'put' ? { ...draft, configured: true } : null;
+    };
+    const { app } = createApp({ readConfig: () => config, writeConfig: commit, deleteConfig: commit });
+    const token = await revision(app);
+    const writing = request(app)[method](path).set(fence, token).send(draft).then(res => res.status);
+    await entered.promise;
+    try {
+      expect((await request(app).get(path)).status).toBe(409);
+      expect((await request(app).get(path).set(recover, token)).status).toBe(409);
+      expect((await request(app).put(path).set(fence, token).send(draft)).status).toBe(409);
+      expect((await request(app).delete(path).set(fence, token)).status).toBe(409);
+      await revision(app, 'another');
+    } finally {
+      release.resolve();
+    }
+    expect(await writing).toBe(200);
+    const recovered = await request(app).get(path);
+    expect(recovered.status).toBe(200);
+    expect(recovered.body.configured).toBe(method === 'put');
+  });
+});
 
 describe('GET /api/cameras/:terrariumId/config (OWNER)', () => {
   test('returns configured: false and empty defaults when camera is not configured', async () => {
@@ -143,6 +319,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     const { app } = createApp();
     const res = await request(app)
       .put('/api/cameras/woodland/config')
+      .set(fence, await revision(app, 'woodland'))
       .send({
         host: '192.168.1.60',
         port: 8443,
@@ -171,6 +348,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     const { app, defaultConfigs } = createApp();
     const res = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, await revision(app))
       .send({
         host: '192.168.1.50',
         port: 443,
@@ -191,6 +369,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     const { app, defaultConfigs } = createApp();
     const res = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, await revision(app))
       .send({
         host: '192.168.1.50',
         port: 443,
@@ -211,6 +390,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     // 1. Host differs: 192.168.1.50 -> 192.168.1.99
     const resHostChanged = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, await revision(app))
       .send({
         host: '192.168.1.99',
         port: 443,
@@ -227,6 +407,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     // 2. Port differs: 443 -> 8443
     const resPortChanged = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, resHostChanged.headers[fence])
       .send({
         host: '192.168.1.50',
         port: 8443,
@@ -245,6 +426,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     const { app } = createApp();
     const res = await request(app)
       .put('/api/cameras/new-enclosure/config')
+      .set(fence, await revision(app, 'new-enclosure'))
       .send({
         host: '192.168.1.60',
         username: 'admin'
@@ -282,7 +464,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
 
   test('defaults port and channel when set to null in PUT', async () => {
     const { app } = createApp();
-    const res = await request(app).put('/api/cameras/gaia/config').send({
+    const res = await request(app).put('/api/cameras/gaia/config').set(fence, await revision(app)).send({
       host: '192.168.1.50',
       port: null,
       channel: null,
@@ -296,11 +478,9 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
 
   test('handles readConfig error or missing password in existing record when password omitted in PUT', async () => {
     const { app } = createApp({
-      readConfig: jest.fn(async () => {
-        throw new Error('read failed');
-      })
+      readConfig: jest.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('read failed'))
     });
-    const res = await request(app).put('/api/cameras/gaia/config').send({
+    const res = await request(app).put('/api/cameras/gaia/config').set(fence, await revision(app)).send({
       host: '192.168.1.50',
       username: 'admin'
     });
@@ -313,7 +493,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
       readConfig: async () => ({ host: '192.168.1.50', password: '' }),
       logger: { error: jest.fn() }
     }));
-    const resEmptyPass = await request(appEmptyPass).put('/api/cameras/gaia/config').send({
+    const resEmptyPass = await request(appEmptyPass).put('/api/cameras/gaia/config').set(fence, await revision(appEmptyPass)).send({
       host: '192.168.1.50',
       username: 'admin'
     });
@@ -323,6 +503,8 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
 
   test('rejects invalid inputs with 400 CAMERA_CONFIG_INVALID', async () => {
     const { app } = createApp();
+    const token = await revision(app, 't1');
+    const put = body => request(app).put('/api/cameras/t1/config').set(fence, token).send(body);
 
     const res1 = await request(app).put('/api/cameras/t1/config').send({ host: '', username: 'u', password: 'p' });
     expect(res1.status).toBe(400);
@@ -340,23 +522,23 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     expect(res4.status).toBe(400);
     expect(res4.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res5 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p\0bad' });
+    const res5 = await put({ host: '192.168.1.1', username: 'u', password: 'p\0bad' });
     expect(res5.status).toBe(400);
     expect(res5.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res6 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 'invalid-hex' });
+    const res6 = await put({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 'invalid-hex' });
     expect(res6.status).toBe(400);
     expect(res6.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res7 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 12345 });
+    const res7 = await put({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 12345 });
     expect(res7.status).toBe(400);
     expect(res7.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res8 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: '480p' });
+    const res8 = await put({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: '480p' });
     expect(res8.status).toBe(400);
     expect(res8.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res9 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: 1080 });
+    const res9 = await put({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: 1080 });
     expect(res9.status).toBe(400);
     expect(res9.body.code).toBe('CAMERA_CONFIG_INVALID');
   });
@@ -367,6 +549,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     // Write with explicit 1080p
     const res1080 = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, await revision(app))
       .send({
         host: '192.168.1.50',
         port: 443,
@@ -387,6 +570,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     // PUT omitting snapshotQuality preserves existing 1080p
     const resPreserved = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, getRes.headers[fence])
       .send({
         host: '192.168.1.50',
         port: 443,
@@ -400,6 +584,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     // Write with 4k
     const res4k = await request(app)
       .put('/api/cameras/gaia/config')
+      .set(fence, resPreserved.headers[fence])
       .send({
         host: '192.168.1.50',
         port: 443,
@@ -412,19 +597,19 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     expect(defaultConfigs.gaia.snapshotQuality).toBe('4k');
   });
 
-  test('maps write failure without code to 400 CAMERA_CONFIG_INVALID', async () => {
+  test('reports an uncertain storage outcome for a write failure without a code', async () => {
     const { app } = createApp({
       writeConfig: jest.fn(async () => {
         throw new Error('Generic write error');
       })
     });
-    const res = await request(app).put('/api/cameras/gaia/config').send({
+    const res = await request(app).put('/api/cameras/gaia/config').set(fence, await revision(app)).send({
       host: '192.168.1.50',
       username: 'u',
       password: 'p'
     });
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_INVALID', status: 'unavailable' });
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
   });
 
   test('maps storage failure to 502 CAMERA_CREDENTIAL_STORAGE_INSECURE', async () => {
@@ -436,7 +621,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
       })
     });
 
-    const res = await request(app).put('/api/cameras/gaia/config').send({
+    const res = await request(app).put('/api/cameras/gaia/config').set(fence, await revision(app)).send({
       host: '192.168.1.50',
       username: 'u',
       password: 'p'
@@ -450,12 +635,12 @@ describe('DELETE /api/cameras/:terrariumId/config (OWNER)', () => {
   test('clears record and is idempotent', async () => {
     const { app } = createApp();
 
-    const res1 = await request(app).delete('/api/cameras/gaia/config');
+    const res1 = await request(app).delete('/api/cameras/gaia/config').set(fence, await revision(app));
     expect(res1.status).toBe(200);
     expect(res1.headers['cache-control']).toBe('no-store');
     expect(res1.body).toEqual({ ok: true, deleted: true });
 
-    const res2 = await request(app).delete('/api/cameras/gaia/config');
+    const res2 = await request(app).delete('/api/cameras/gaia/config').set(fence, res1.headers[fence]);
     expect(res2.status).toBe(200);
     expect(res2.body).toEqual({ ok: true, deleted: false });
   });
@@ -469,7 +654,7 @@ describe('DELETE /api/cameras/:terrariumId/config (OWNER)', () => {
       })
     });
 
-    const res = await request(app).delete('/api/cameras/gaia/config');
+    const res = await request(app).delete('/api/cameras/gaia/config').set(fence, await revision(app));
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
   });
@@ -481,9 +666,12 @@ describe('DELETE /api/cameras/:terrariumId/config (OWNER)', () => {
       })
     });
 
-    const res = await request(app).delete('/api/cameras/gaia/config');
+    const old = await revision(app);
+    const res = await request(app).delete('/api/cameras/gaia/config').set(fence, old);
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+    expect((await request(app).delete('/api/cameras/gaia/config').set(fence, old)).status).toBe(409);
+    expect(await revision(app)).not.toBe(old);
   });
 });
 
@@ -497,11 +685,11 @@ describe('Fallback wiring and router defaults', () => {
     expect(getRes.status).toBe(200);
     expect(getRes.body.configured).toBe(false);
 
-    const delRes = await request(app).delete('/api/cameras/t1/config');
+    const delRes = await request(app).delete('/api/cameras/t1/config').set(fence, getRes.headers[fence]);
     expect(delRes.status).toBe(200);
     expect(delRes.body).toEqual({ ok: true, deleted: false });
 
-    const putRes = await request(app).put('/api/cameras/t1/config').send({
+    const putRes = await request(app).put('/api/cameras/t1/config').set(fence, delRes.headers[fence]).send({
       host: '192.168.1.50',
       username: 'u',
       password: 'p'
@@ -522,7 +710,7 @@ describe('Fallback wiring and router defaults', () => {
       app.use(express.json());
       app.use(createCameraLiveRouter({ authDir }));
 
-      const putRes = await request(app).put('/api/cameras/t1/config').send({
+      const putRes = await request(app).put('/api/cameras/t1/config').set(fence, await revision(app, 't1')).send({
         host: '192.168.1.50',
         username: 'admin',
         password: 'pass',
@@ -536,7 +724,7 @@ describe('Fallback wiring and router defaults', () => {
       expect(getRes.body.configured).toBe(true);
       expect(getRes.body.host).toBe('192.168.1.50');
 
-      const delRes = await request(app).delete('/api/cameras/t1/config');
+      const delRes = await request(app).delete('/api/cameras/t1/config').set(fence, getRes.headers[fence]);
       expect(delRes.status).toBe(200);
       expect(delRes.body.deleted).toBe(true);
     } finally {

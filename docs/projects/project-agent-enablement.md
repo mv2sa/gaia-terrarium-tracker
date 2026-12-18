@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "Live gaia-ci-queue.service runs stock Dagu v2.28.1 (v2.27.0 rollback kept); serviceCheckout synced to febec17 with zero parity skew; capacity stays one."
+current: "Live capacity-one Dagu v2.28.1 queue is healthy. serviceCheckout advanced through 142383b to 63695fc."
 next: "Maintain capacity-one queue operation and evaluate future capacity-two trials only after primary CI host RAM upgrade and secondary runner review."
-updated: "2026-12-11"
+updated: "2026-12-17"
 ---
 
 # Project Agent Enablement — Execution Tracker

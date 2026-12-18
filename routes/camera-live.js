@@ -1,6 +1,8 @@
 'use strict';
 
 const express = require('express');
+const { createCameraConfigBarrier } = require('../lib/services/camera-live');
+
 const {
   createReolinkClient,
   defaultTlsConnect,
@@ -13,6 +15,11 @@ const {
   writeCameraLiveConfig,
   deleteCameraLiveConfig
 } = require('../lib/camera-credentials');
+
+const REVISION = 'X-Camera-Revision';
+function conflict(res) {
+  return res.status(409).json({ code: 'CAMERA_CONFIG_CONFLICT', status: 'reload' });
+}
 
 const STATUS_CODE_MAP = {
   CAMERA_TIMEOUT: 504,
@@ -41,6 +48,7 @@ function computeConfigKey(config) {
 
 function createCameraLiveRouter(deps = {}) {
   const router = (deps.createRouter || express.Router)();
+  const barrier = createCameraConfigBarrier();
 
   const readConfig = deps.readConfig || (async (terrariumId) => {
     if (deps.loadCameraConfig) {
@@ -92,6 +100,13 @@ function createCameraLiveRouter(deps = {}) {
   const logger = deps.logger || console;
 
   const clients = new Map();
+
+  function sendMutation(res, terrariumId, committed, body) {
+    if (!committed) return conflict(res);
+    clients.delete(terrariumId);
+    res.setHeader(REVISION, committed.revision);
+    return res.status(200).json(body);
+  }
 
   function resolveClient(terrariumId, config) {
     const configKey = computeConfigKey(config);
@@ -173,7 +188,10 @@ function createCameraLiveRouter(deps = {}) {
     res.setHeader('Cache-Control', 'no-store');
     let config = null;
     try {
-      config = await readConfig(terrariumId);
+      const snapshot = await barrier.read(terrariumId, () => readConfig(terrariumId), req.get('X-Camera-Recover'));
+      if (!snapshot) return conflict(res);
+      res.setHeader(REVISION, snapshot.revision);
+      config = snapshot.value;
     } catch (err) {
       const code = err?.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config read failed for enclosure: ${code}`);
@@ -237,6 +255,10 @@ function createCameraLiveRouter(deps = {}) {
       existing = await readConfig(terrariumId);
     } catch (_) {}
 
+    // A removed camera is a conflict for an older editor, not a missing password.
+    const revision = req.get(REVISION);
+    if (!barrier.isCurrent(terrariumId, revision)) return conflict(res);
+
     let password = typeof body.password === 'string' ? body.password : '';
     if (!password) {
       if (existing && existing.password) {
@@ -281,7 +303,7 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     try {
-      await writeConfig({
+      const saved = await barrier.mutate(terrariumId, revision, () => writeConfig({
         authDir: deps.authDir,
         terrariumId,
         host,
@@ -291,10 +313,8 @@ function createCameraLiveRouter(deps = {}) {
         password,
         pinnedFingerprint,
         snapshotQuality
-      });
-      clients.delete(terrariumId);
-
-      return res.status(200).json({
+      }));
+      return sendMutation(res, terrariumId, saved, {
         configured: true,
         host,
         port,
@@ -305,10 +325,10 @@ function createCameraLiveRouter(deps = {}) {
         hasPassword: true
       });
     } catch (err) {
-      const code = err.code || 'CAMERA_CONFIG_INVALID';
+      clients.delete(terrariumId);
+      const code = err.code === 'CAMERA_CREDENTIAL_STORAGE_INSECURE' ? err.code : 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config write failed for enclosure: ${code}`);
-      const status = code === 'CAMERA_CREDENTIAL_STORAGE_INSECURE' ? 502 : 400;
-      return res.status(status).json({ code, status: 'unavailable' });
+      return res.status(502).json({ code, status: 'unavailable' });
     }
   });
 
@@ -317,10 +337,10 @@ function createCameraLiveRouter(deps = {}) {
     const { terrariumId } = req.params;
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const result = await deleteConfig(terrariumId);
-      clients.delete(terrariumId);
-      return res.status(200).json({ ok: true, deleted: Boolean(result?.deleted) });
+      const removed = await barrier.mutate(terrariumId, req.get(REVISION), () => deleteConfig(terrariumId));
+      return sendMutation(res, terrariumId, removed, { ok: true, deleted: Boolean(removed?.value?.deleted) });
     } catch (err) {
+      clients.delete(terrariumId);
       const code = err.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config delete failed for enclosure: ${code}`);
       return res.status(502).json({ code, status: 'unavailable' });
