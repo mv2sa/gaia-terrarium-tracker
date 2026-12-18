@@ -1026,7 +1026,7 @@ test('push workers respect lifecycle admission, current access and durable monit
     runtimeLifecycle: { registerProducer: jest.fn(), isAccepting: () => accepting, run },
     readPushEligibleUsers: () => ({ verified, eligibleIds }),
     store: { snapshot, interrupt: jest.fn(), observe: () => {
-      episodes.push({ id: `opening-${++sequence}`, alertEligible: true, recoveredAt: null, retiredAt: null, reviewedAt: null });
+      episodes.push({ id: `opening-${++sequence}`, openedAt: 100, alertEligible: true, recoveredAt: null, retiredAt: null, reviewedAt: null });
       if (sequence === 2) accepting = false;
       return snapshot();
     } },
@@ -1039,7 +1039,7 @@ test('push workers respect lifecycle admission, current access and durable monit
   await settle();
   expect(run).toHaveBeenCalledWith('buzz-push', expect.any(Function));
   expect(sendBatch).not.toHaveBeenCalled();
-  const sub = { id: 'device', userId: 'owner' };
+  const sub = { id: 'device', userId: 'owner', createdAt: 99 };
   subscriptions.push(sub);
   await tick();
   expect(sendBatch).not.toHaveBeenCalled();
@@ -1047,6 +1047,8 @@ test('push workers respect lifecycle admission, current access and durable monit
   await tick();
   const { canSend } = sendBatch.mock.calls[0][2];
   expect(canSend(sub)).toBe(true);
+  expect(canSend({ ...sub, createdAt: 100 })).toBe(false);
+  expect(canSend({ ...sub, createdAt: 101 })).toBe(false);
   verified = false;
   expect(canSend(sub)).toBe(false);
   verified = true;
@@ -1140,7 +1142,7 @@ test('push methods fail closed with BUZZ_UNAVAILABLE when push storage is absent
     pushStore: {
       ensureVapidKeypair: () => ({ publicKey: 'k', privateKey: {} }),
       pruneIneligibleUsers: () => 0,
-      listSubscriptions: () => [{ id: 's1', userId: 'owner', endpoint: 'https://fcm.googleapis.com/a', endpointHash: 'a'.repeat(64), keys: {} }],
+      listSubscriptions: () => [{ id: 's1', userId: 'owner', createdAt: 90, endpoint: 'https://fcm.googleapis.com/a', endpointHash: 'a'.repeat(64), keys: {} }],
       hasActiveSubscription: jest.fn(() => true).mockImplementationOnce(() => { throw new Error('read failure'); })
     },
     pushSender: { sendBatch, resetLogState: jest.fn() },

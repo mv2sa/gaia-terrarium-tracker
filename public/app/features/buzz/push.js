@@ -1,5 +1,7 @@
 import { SCOPE, activeRegistration } from './notifications.js';
 
+const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
+
 function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
     return 'Open Gaia over HTTPS or localhost to enable closed-tab Web Push.';
@@ -128,11 +130,12 @@ export function createPushController({ win, account, authorized, requestPush, re
       serverStatus = data;
       localSubscribed = Boolean(
         sub?.endpoint &&
-        (!key || uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey) &&
+        key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
         win.Notification.permission === 'granted' &&
         hash && data.endpointHashes.includes(hash)
       );
       error = '';
+      if (localSubscribed) return data.endpointCreatedAt?.[hash];
     } catch {
       if (ticket !== generation) return;
       localSubscribed = false;
@@ -143,11 +146,11 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   // The payloadless worker cannot identify an episode. Elect it before the tab claims
   // an opening, even if another tab changed endpoint ownership since the last sync.
-  async function workerOwnsDelivery() {
+  async function workerOwnsDelivery(openedAt) {
     if (!supportsWebPush(win)) return false;
-    return win.navigator.locks.request('gaia.buzz.subscription', async () => {
-      await sync();
-      return localSubscribed;
+    return win.navigator.locks.request(SUBSCRIPTION_LOCK, async () => {
+      const since = await sync();
+      return Number.isSafeInteger(since) && since >= 0 && since < openedAt;
     });
   }
 
@@ -158,7 +161,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (permission !== 'granted' || !stillValid()) return;
     // A subscription is origin-wide. Hold the lock through persistence and any rollback,
     // so a second account cannot adopt an endpoint that is about to be removed.
-    await win.navigator.locks.request('gaia.buzz.subscription', () => saveSubscription(stillValid));
+    await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => saveSubscription(stillValid));
   }
 
   async function saveSubscription(stillValid) {
@@ -176,7 +179,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     const existingKey = existing?.options?.applicationServerKey
       ? uint8ArrayToBase64Url(new Uint8Array(existing.options.applicationServerKey))
       : null;
-    const reusable = Boolean(existing && (!existingKey || existingKey === meta.publicKey));
+    const reusable = existingKey === meta.publicKey;
     if (existing && !reusable && typeof existing.unsubscribe === 'function') {
       await existing.unsubscribe();
       if (!stillValid()) return;
@@ -212,6 +215,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   async function unsubscribeFlow(id, ticket) {
+    if (ticket !== generation || !authorized(id)) return;
     const sub = await existingBrowserSubscription(win);
     if (ticket !== generation || !authorized(id)) return;
     if (sub?.endpoint) {
@@ -238,7 +242,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     pending = true;
     repaint();
     try {
-      if (current.on) await unsubscribeFlow(id, ticket);
+      if (current.on) await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => unsubscribeFlow(id, ticket));
       else await subscribeFlow(id, ticket);
     } catch (err) {
       if (ticket === generation) {
@@ -266,13 +270,14 @@ export function createPushController({ win, account, authorized, requestPush, re
     pending = true;
     repaint();
     try {
-      if (ticket !== generation || !authorized(id)) return;
-      // Revoke strictly on the server for the verified account; leave the shared browser
-      // PushSubscription intact so another account on this device is never invalidated.
-      const saved = await requestPush('/subscriptions', { method: 'DELETE' });
-      if (ticket !== generation || !authorized(id)) return;
-      serverStatus = saved;
-      localSubscribed = false;
+      await win.navigator.locks.request(SUBSCRIPTION_LOCK, async () => {
+        if (ticket !== generation || !authorized(id)) return;
+        // Revoke only the verified account's records, preserving the shared browser endpoint.
+        const saved = await requestPush('/subscriptions', { method: 'DELETE' });
+        if (ticket !== generation || !authorized(id)) return;
+        serverStatus = saved;
+        localSubscribed = false;
+      });
     } catch {
       if (ticket === generation) {
         error = 'Gaia could not remove saved push subscriptions. Try again.';

@@ -206,7 +206,8 @@ Disabling an account revokes its endpoints even while paused. Reactivation requi
 to succeed. A replacement installation key requires fresh browser opt-in.
 
 Web Locks serialize subscription changes across tabs. When the signed-in account's endpoint hash
-and browser key match, the worker owns display even with a visible tab. Polling still updates
+and browser key match and registration predates the opening, the worker owns display even with
+a visible tab. Polling still updates
 the inbox but does not send a second alert or replay missed pushes if the provider fails. Without
 verified ownership, open-tab alerts retain their own consent and eligibility checks. The worker
 displays only the generic preview. Gaia rechecks live authentication on notification click

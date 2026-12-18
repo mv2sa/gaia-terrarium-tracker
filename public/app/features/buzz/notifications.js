@@ -122,7 +122,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
     }
   }
 
-  async function deliver(id, ticket, grant, epoch, episodeId, observedAt) {
+  async function deliver(id, ticket, grant, epoch, episodeId, observedAt, openedAt) {
     const current = () => {
       const age = Date.now() - observedAt;
       return age >= 0 && age <= MAX_DISPLAY_DELAY && authorized(id) && generation === ticket && status().grant === grant;
@@ -131,7 +131,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
       if (!current() || notificationReceipt(win, id, episodeId)) return;
       const registration = await activeRegistration(win);
       if (!current()) return;
-      const workerOwned = await workerOwnsDelivery?.();
+      const workerOwned = await workerOwnsDelivery?.(openedAt);
       if (!current()) return;
       let activePush = [];
       if (!workerOwned && typeof registration.getNotifications === 'function') {
@@ -176,7 +176,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
     try {
       for (const episode of snapshot.episodes) {
         if (episode.openedAt > previous.checkedAt && !previous.ids.has(episode.id) && eligible(snapshot, episode)) {
-          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now);
+          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now, episode.openedAt);
         }
       }
     } catch {

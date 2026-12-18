@@ -112,6 +112,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       const s1 = f.store.subscribe('user-a', { endpoint: ep1, keys: k1 });
       expect(s1.subscriptionCount).toBe(1);
       expect(s1.endpointHashes).toHaveLength(1);
+      expect(s1.endpointCreatedAt).toEqual({ [s1.endpointHashes[0]]: f.store.listSubscriptions()[0].createdAt });
 
       // Upserting the same user + endpoint updates keys in place without consuming a slot.
       f.advance(5000);

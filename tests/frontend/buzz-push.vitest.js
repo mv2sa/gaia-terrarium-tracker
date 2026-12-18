@@ -114,6 +114,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
     subscriptionCount: serverSubs.length,
     maxPerUser: 8,
     endpointHashes: serverSubs.map(ep => sha256(ep)),
+    endpointCreatedAt: Object.fromEntries(serverSubs.map(ep => [sha256(ep), at - 60000])),
     monitoring: snapshot.monitoring,
     ...extra
   });
@@ -176,6 +177,54 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
+  it('requires a verifiable key for worker ownership and reuse', async () => {
+    const old = makeSubscription();
+    delete old.options.applicationServerKey;
+    const f = pushFixture({ existingSub: old });
+    f.saved.endpointCreatedAt = { [sha256(VALID_ENDPOINT)]: at - 1000 };
+    expect(await f.controller.workerOwnsDelivery(at)).toBe(false);
+    expect(f.controller.status().on).toBe(false);
+    await f.controller.toggle();
+    expect(old.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
+    expect(await f.controller.workerOwnsDelivery(at)).toBe(true);
+  });
+
+  it.each(['unsubscribe', 'clear', 'handoff', 'opening'])('orders %s after a pending registration in another tab', async mode => {
+    const f = pushFixture({ existingSub: makeSubscription() });
+    let tail = Promise.resolve();
+    navigator.locks.request = (key, work) => {
+      expect(key).toBe('gaia.buzz.subscription');
+      tail = tail.then(work);
+      return tail;
+    };
+    const tab = createPushController({ win: f.win, account: () => accountId, authorized: () => true,
+      requestPush: f.request, repaint: f.repaint });
+    await f.controller.sync();
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    f.request.mockClear().mockResolvedValueOnce(f.empty).mockImplementationOnce(() => { started.resolve(); return pending.promise; });
+    const registration = tab.toggle();
+    await started.promise;
+    const action = mode === 'opening' ? f.controller.workerOwnsDelivery(at) :
+      mode === 'clear' ? f.controller.clearAll() : f.controller.toggle();
+    if (mode === 'handoff') f.scope.access = false;
+    await Promise.resolve();
+    expect(f.request).toHaveBeenCalledTimes(2);
+    f.saved.endpointCreatedAt = { [sha256(VALID_ENDPOINT)]: at + 1 };
+    pending.resolve(f.saved);
+    await registration;
+    const result = await action;
+    if (mode === 'opening') {
+      expect(result).toBe(false);
+      expect(await f.controller.workerOwnsDelivery(at + 2)).toBe(true);
+    } else if (mode === 'handoff') expect(f.request).toHaveBeenCalledTimes(2);
+    else {
+      expect(f.request.mock.calls.at(-1)[0]).toBe(mode === 'clear' ? '/subscriptions' : '/unsubscribe');
+      expect(f.controller.status().on).toBe(false);
+    }
+  });
+
   it('rejects stale VAPID ownership and stops replacement on handoff', async () => {
     const old = makeSubscription(VALID_ENDPOINT, OTHER_PUBLIC_KEY);
     const f = pushFixture({ existingSub: old });
