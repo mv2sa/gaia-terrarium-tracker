@@ -2,7 +2,6 @@
 // Push deliveries are strictly payloadless and display only generic copy.
 const TITLE = 'Gaia · Monitoring incident';
 const BODY = 'A monitoring source needs review. Open Gaia for details.';
-const PUSH_TAG = 'gaia-buzz-incident';
 
 function isAppWindow(client) {
   try {
@@ -14,12 +13,10 @@ function isAppWindow(client) {
 
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
-    // A visible client may have no tab grant. The worker owns every accepted push.
+    // Each push represents a distinct opening. Omit tag so an undismissed alert survives.
     const displayedAt = Date.now();
     await self.registration.showNotification(TITLE, {
       body: BODY,
-      tag: PUSH_TAG,
-      renotify: true,
       data: { source: 'push', displayedAt }
     });
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

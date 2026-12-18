@@ -175,8 +175,8 @@ Adds zero-dependency self-hosted closed-tab Web Push on top of Gaia 3.24.0 witho
   concurrency, and emits only deduplicated sanitized failure categories without secrets or
   endpoints.
 - **Service worker and UI (`public/buzz-notifications.js`, `public/app/features/buzz/*`)**:
-  extends the dedicated worker with a `push` listener showing the generic preview (`tag:
-  "gaia-buzz-incident"`), coordinates with visible and background tabs to avoid double
+  extends the dedicated worker with a `push` listener showing the generic preview for each
+  opening, coordinates with visible and background tabs to avoid double
   notifications, and rechecks live auth on click before opening the inbox. Exposes open-tab and
   closed-tab push opt-in, status, HTTPS/iOS Home Screen/blocked guidance, and unsubscribe/revoke
   controls in both Settings (`#buzz-monitoring-controls`) and Reports' Browser notifications
@@ -209,3 +209,10 @@ during delivery, batch invalidation, canonical endpoint matching, subscription s
 lock denial, accessible live regions and remote removal without local push support. Focused
 checks passed: 197 frontend tests, 76 backend tests, nine browser journeys and both approved
 visual comparisons. These checks do not replace full CI on the new head.
+
+### Per-opening delivery (2026-12-18)
+
+The Owner retained one alert per eligible opening. Verified subscriptions use exclusive worker
+delivery with inbox recovery on provider failure. Each opening runs through the same bounded
+subscription workers, with no provider replacement topic or shared worker notification tag.
+Synthetic offline and simultaneous-opening regressions reproduced lost alerts before this fix.

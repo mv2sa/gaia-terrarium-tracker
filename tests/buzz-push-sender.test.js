@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const { generateVapidKeypair, validateVapidRecord, verifyVapidJwt } = require('../lib/buzz-push-vapid');
-const { createBuzzPushSender, PUSH_TTL_SECONDS, PUSH_TOPIC } = require('../lib/buzz-push-sender');
+const { createBuzzPushSender, PUSH_TTL_SECONDS } = require('../lib/buzz-push-sender');
 
 const NOW = Date.UTC(2026, 11, 15, 14, 0, 0);
 const PUBLIC_DNS = async () => [{ address: '142.250.185.78', family: 4 }];
@@ -67,7 +67,7 @@ describe('buzz-push-sender (payloadless RFC 8030 + RFC 8292 transport)', () => {
     expect(init.headers['Content-Length']).toBe('0');
     expect(init.headers.TTL).toBe(String(PUSH_TTL_SECONDS));
     expect(init.headers.Urgency).toBe('high');
-    expect(init.headers.Topic).toBe(PUSH_TOPIC);
+    expect(Object.keys(init.headers).map(name => name.toLowerCase())).not.toContain('topic');
     expect(init.headers['Content-Encoding']).toBeUndefined();
     expect(init.headers['Content-Type']).toBeUndefined();
 

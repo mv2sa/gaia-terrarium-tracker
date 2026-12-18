@@ -1,0 +1,118 @@
+'use strict';
+
+const { createBuzzService } = require('../lib/services/buzz');
+const { createBuzzPushSender } = require('../lib/buzz-push-sender');
+const { generateVapidKeypair, validateVapidRecord } = require('../lib/buzz-push-vapid');
+
+function fixture({ devices = 1, holdFirst = false } = {}) {
+  const now = Date.UTC(2026, 11, 18);
+  const vapid = validateVapidRecord(generateVapidKeypair(now));
+  const subscriptions = Array.from({ length: devices }, (_, index) => ({
+    id: `device-${index}`, endpoint: `https://web.push.apple.com/device-${index}`, userId: 'keeper', createdAt: now - 1
+  }));
+  const episodes = [];
+  const snapshot = () => ({ monitoring: true, coverage: 'available', episodes, mutes: [] });
+  const first = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const dispatches = [];
+  const queue = new Map();
+  let tick, active = 0, peak = 0, calls = 0;
+  const sender = createBuzzPushSender({
+    now: () => now, concurrency: 2,
+    resolveHost: async () => [{ address: '142.250.185.78', family: 4 }],
+    fetchImpl: async (url, init) => {
+      active++;
+      peak = Math.max(peak, active);
+      const sequence = ++calls;
+      if (sequence === 1) {
+        first.resolve();
+        if (holdFirst) await release.promise;
+      }
+      // An offline provider replaces a queued message only for matching nonempty Topics.
+      const topic = Object.entries(init.headers).find(([name]) => name.toLowerCase() === 'topic')?.[1];
+      queue.set(`${url}:${topic || sequence}`, { url, topic, body: init.body });
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return { status: 201 };
+    }
+  });
+  let incoming = [];
+  const service = createBuzzService({
+    featureEnabled: () => true,
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper']) }),
+    store: { snapshot, interrupt: jest.fn(), observe: () => {
+      for (const id of incoming) episodes.push({ id, rule: id, kind: 'probe', alertEligible: true,
+        openedAt: now, reviewedAt: null, recoveredAt: null, retiredAt: null });
+      return snapshot();
+    } },
+    acquire: async () => ({}), pushSender: sender,
+    pushStore: { ensureVapidKeypair: () => vapid, pruneIneligibleUsers: () => 0,
+      listSubscriptions: () => subscriptions, hasActiveSubscription: () => true },
+    setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn(),
+    runtimeLifecycle: { registerProducer: jest.fn(), isAccepting: () => true, run: (name, work) => {
+      const task = work();
+      if (name === 'buzz-push') dispatches.push(task);
+      return task;
+    } }
+  });
+  return { service, episodes, subscriptions, queue, first, release, dispatches, peak: () => peak, calls: () => calls,
+    start: ids => { incoming = ids; service.start(); },
+    check: ids => { incoming = ids; return tick(); } };
+}
+
+test('simultaneous independent openings each reach every device without multiplying the worker limit', async () => {
+  const f = fixture({ devices: 5 });
+  f.start(['canopy', 'soil']);
+  await f.first.promise;
+  await f.dispatches[0];
+  expect(f.calls()).toBe(10);
+  expect(f.peak()).toBeLessThanOrEqual(2);
+  for (const sub of f.subscriptions) {
+    expect([...f.queue.values()].filter(item => item.url === sub.endpoint)).toHaveLength(2);
+  }
+  await f.check([]);
+  expect(f.dispatches).toHaveLength(1);
+  f.service.stop();
+});
+
+test('successive offline deliveries retain both payloadless requests without a replacement topic', async () => {
+  const f = fixture();
+  f.start(['canopy']);
+  await f.first.promise;
+  await f.dispatches[0];
+  await f.check(['soil']);
+  await f.dispatches[1];
+  expect(f.calls()).toBe(2);
+  expect(f.queue.size).toBe(2);
+  for (const item of f.queue.values()) {
+    expect(item.topic).toBeUndefined();
+    expect(item.body).toBeUndefined();
+  }
+  f.service.stop();
+});
+
+test('pending checks keep distinct openings and revalidate only the target of each send', async () => {
+  const f = fixture({ holdFirst: true });
+  f.start(['first', 'reviewed']);
+  await f.first.promise;
+  await f.check(['second']);
+  await f.check(['third']);
+  f.episodes[1].reviewedAt = Date.now();
+  f.release.resolve();
+  await f.dispatches[0];
+  await f.dispatches[1];
+  expect(f.queue.size).toBe(3);
+  f.service.stop();
+});
+
+test('stopping during the first send discards simultaneous and pending openings', async () => {
+  const f = fixture({ holdFirst: true });
+  f.start(['first', 'second']);
+  await f.first.promise;
+  await f.check(['third']);
+  f.service.stop();
+  f.release.resolve();
+  await f.dispatches[0];
+  expect(f.calls()).toBe(1);
+  expect(f.dispatches).toHaveLength(1);
+});

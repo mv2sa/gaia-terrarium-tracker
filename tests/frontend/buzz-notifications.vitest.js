@@ -311,6 +311,17 @@ describe('browser notification consent and display', () => {
     expect(f.showNotification.mock.calls[0][1].data.id).toBe(opening.id);
   });
 
+  it('keeps simultaneous tab alerts distinct across tabs when the worker does not own delivery', async () => {
+    const f = browser(async () => false);
+    const second = f.make();
+    const snapshot = { ...active, episodes: [opening, { ...opening, id: 'other', rule: 'other-source' }] };
+    f.fresh.mockResolvedValue(snapshot);
+    await f.alerts.toggle();
+    await Promise.all([f.alerts.observe(empty), second.alerts.observe(empty)]);
+    await Promise.all([f.alerts.observe(snapshot), second.alerts.observe(snapshot)]);
+    expect(f.showNotification.mock.calls.map(([, options]) => options.tag)).toEqual(['gaia-buzz-new-episode', 'gaia-buzz-other']);
+  });
+
   it('claims the receipt without a second display only for verified worker ownership', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const now = Date.UTC(2026, 11, 15, 16, 0, 0);
@@ -349,13 +360,11 @@ describe('browser notification consent and display', () => {
       await pending;
     };
 
-    // Push with all tabs closed -> displays generic privacy-safe notification with deduplicating tag.
+    // Closed-tab pushes remain separate even when the prior notification is still visible.
     clients.matchAll.mockResolvedValueOnce([]);
     await firePush();
     expect(registration.showNotification).toHaveBeenCalledExactlyOnceWith('Gaia · Monitoring incident', {
       body: 'A monitoring source needs review. Open Gaia for details.',
-      tag: 'gaia-buzz-incident',
-      renotify: true,
       data: { source: 'push', displayedAt: expect.any(Number) }
     });
 
@@ -364,7 +373,10 @@ describe('browser notification consent and display', () => {
     clients.matchAll.mockResolvedValueOnce([visibleTab]);
     await firePush();
     expect(registration.showNotification).toHaveBeenCalledTimes(2);
-    expect(registration.showNotification.mock.calls[1][1]).toMatchObject({ tag: 'gaia-buzz-incident', renotify: true });
+    for (const [, options] of registration.showNotification.mock.calls) {
+      expect(options).not.toHaveProperty('tag');
+      expect(options).not.toHaveProperty('renotify');
+    }
     expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
 
     // Push with only a hidden background Gaia tab -> displays ONE push alert and informs background tab.

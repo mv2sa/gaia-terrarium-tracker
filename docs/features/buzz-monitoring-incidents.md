@@ -200,9 +200,11 @@ redirects) and validated P-256 `p256dh`/`auth` keys. Delivery sends strictly **p
 RFC 8030 + RFC 8292 VAPID ES256 tickle pushes (zero enclosure names, raw readings, keeper notes,
 incident IDs, or secrets leave Gaia) only on newly eligible, unmuted incident openings, staying
 quiet on recoveries, repeated checks, muted conditions, grouped probe incidents, and restart
-backlogs. Delivery suppresses immediately when Buzz is paused or disabled, revokes and prunes
-subscriptions for disabled, deleted, or role-revoked accounts, prunes HTTP `404`/`410` expired
-subscriptions automatically, enforces bounded timeouts and concurrency, and logs only deduplicated
+backlogs. Each eligible opening gets a separate request per subscribed browser, even if several
+open in one check. The sender omits the Web Push `Topic` header and the worker omits notification
+tags so Gaia does not replace queued or displayed alerts. Delivery stops when Buzz is paused or
+disabled. Gaia revokes subscriptions for disabled, deleted, or role-revoked accounts, prunes
+expired subscriptions on HTTP `404`/`410`, bounds timeouts and concurrency, and logs only deduplicated
 sanitized failure categories without endpoints or keys. HTTPS connections use only the addresses
 approved during the initial lookup and retain the original hostname for certificate checks.
 Disabling an account revokes its endpoints even while paused. Reactivation requires that cleanup
