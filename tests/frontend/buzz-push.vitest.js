@@ -173,7 +173,13 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
     crypto: digest ? window.crypto : {} };
   const controller = createPushController({ win, account: () => scope.id, authorized: id => !!id && scope.access && id === scope.id,
     requestPush: request, repaint });
-  return { ...browser, controller, scope, request, repaint, saved, empty, win };
+  async function verifyOff(target = controller) {
+    request.mockResolvedValueOnce(empty);
+    await target.sync();
+    expect(target.status().label).toBe('Off');
+    request.mockClear();
+  }
+  return { ...browser, controller, scope, request, repaint, saved, empty, win, verifyOff };
 }
 
 describe('push recovery and shared browser handoff', () => {
@@ -200,6 +206,7 @@ describe('push recovery and shared browser handoff', () => {
     };
     const tab = createPushController({ win: f.win, account: () => accountId, authorized: () => true,
       requestPush: f.request, repaint: f.repaint });
+    await f.verifyOff(tab);
     await f.controller.sync();
     const pending = Promise.withResolvers();
     const started = Promise.withResolvers();
@@ -238,6 +245,13 @@ describe('push recovery and shared browser handoff', () => {
 
   it('serializes rollback and adoption across accounts and rechecks queued consent', async () => {
     const f = pushFixture();
+    const next = createPushController({ win: f.win, account: () => 'other', authorized: () => true,
+      requestPush: f.request, repaint: f.repaint });
+    const stale = createPushController({ win: f.win, account: () => accountId, authorized: () => true,
+      requestPush: f.request, repaint: f.repaint });
+    await f.verifyOff();
+    await f.verifyOff(next);
+    await f.verifyOff(stale);
     const saving = Promise.withResolvers();
     const started = Promise.withResolvers();
     let tail = Promise.resolve();
@@ -253,12 +267,10 @@ describe('push recovery and shared browser handoff', () => {
     const created = await f.pushManager.subscribe.mock.results[0].value;
     created.unsubscribe.mockImplementationOnce(async () => { f.setSub(null); return true; });
     f.controller.reset();
-    const next = createPushController({ win: f.win, account: () => 'other', authorized: () => true,
-      requestPush: f.request, repaint: f.repaint });
-    const queued = f.controller.toggle();
+    const queued = stale.toggle();
     const adopting = next.toggle();
     await Promise.resolve();
-    f.controller.reset();
+    stale.reset();
     expect(f.request).toHaveBeenCalledTimes(2);
     saving.reject(new Error('save rejected'));
     await Promise.all([first, queued, adopting]);
@@ -384,6 +396,7 @@ describe('push recovery and shared browser handoff', () => {
 
   it.each(['key', 'manager'])('stops before persistence without a usable %s', async missing => {
     const f = pushFixture();
+    await f.verifyOff();
     if (missing === 'key') f.request.mockResolvedValueOnce({ ...f.empty, publicKey: null });
     else delete f.pushManager.subscribe;
     await f.controller.toggle();
@@ -396,6 +409,7 @@ describe('push recovery and shared browser handoff', () => {
   it.each([true, false])('preserves a matching shared endpoint on save failure (existing: %s)', async reuse => {
     const shared = makeSubscription();
     const f = pushFixture({ existingSub: reuse ? shared : null });
+    await f.verifyOff();
     if (!reuse) delete f.pushManager.getSubscription;
     f.request.mockResolvedValueOnce(f.empty).mockRejectedValueOnce(new Error('offline'));
     await f.controller.toggle();
@@ -414,6 +428,7 @@ describe('push recovery and shared browser handoff', () => {
     sub.toJSON = () => json;
     const reuse = missing === 'auth';
     const f = pushFixture({ existingSub: reuse ? sub : null });
+    await f.verifyOff();
     f.pushManager.subscribe.mockResolvedValueOnce(sub);
     await f.controller.toggle();
     expect(f.request.mock.calls).toEqual([['']]);
@@ -424,6 +439,7 @@ describe('push recovery and shared browser handoff', () => {
   it.each(['lookup', 'create', 'reuse'])('loses authority during %s without saving another account’s endpoint', async phase => {
     const sub = makeSubscription();
     const f = pushFixture({ existingSub: phase === 'reuse' ? sub : null });
+    await f.verifyOff();
     const revoke = () => { f.scope.id = 'next'; };
     if (phase === 'lookup') f.pushManager.getSubscription.mockImplementationOnce(async () => { revoke(); return sub; });
     if (phase === 'create') f.pushManager.subscribe.mockImplementationOnce(async () => { revoke(); return sub; });
@@ -469,6 +485,7 @@ describe('push recovery and shared browser handoff', () => {
       const wait = () => { started.resolve(); return gate.promise; };
       const sync = operation.startsWith('sync');
       const subscribing = operation.startsWith('subscribe');
+      if (subscribing) await f.verifyOff();
       if (!sync && !subscribing) await f.controller.sync();
       if (operation === 'refresh') f.setSub(null);
       if (subscribing) f.request.mockResolvedValueOnce(f.empty);
@@ -479,6 +496,7 @@ describe('push recovery and shared browser handoff', () => {
       await started.promise;
       f.controller.reset();
       f.scope.id = 'second';
+      await f.verifyOff();
       const permission = Promise.withResolvers();
       f.notificationApi.requestPermission.mockReturnValueOnce(permission.promise);
       const next = f.controller.toggle();
@@ -521,6 +539,74 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it('keeps both switches unavailable until the existing subscription is verified', async () => {
+    const env = installPushBrowser({ existingSub: makeSubscription() });
+    const f = makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] });
+    const status = Promise.withResolvers();
+    const fetch = f.fetchMock.getMockImplementation();
+    f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? status.promise : fetch(url, options));
+    await f.bind();
+    expect(byId('buzz-monitoring-toggle').disabled).toBe(false);
+    for (const prefix of ['buzz-push', 'buzz-settings-push']) {
+      const toggle = byId(`${prefix}-toggle`);
+      expect(toggle.disabled).toBe(true);
+      expect(byId(`${prefix}-state`).textContent).toContain('Checking');
+      expect(toggle.parentElement.querySelector('.switch-state').hidden).toBe(true);
+      toggle.click();
+    }
+    expect(env.notificationApi.requestPermission).not.toHaveBeenCalled();
+    status.resolve(await fetch('/api/buzz/push'));
+    await vi.waitFor(() => expect(byId('buzz-push-toggle').checked).toBe(true));
+    expect(byId('buzz-settings-push-toggle').disabled).toBe(false);
+    byId('buzz-settings-push-toggle').click();
+    await vi.waitFor(() => expect(f.serverSubs).toHaveLength(0));
+    expect(env.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('disables personal controls during an incident mutation and accepts opt-out after it settles', async () => {
+    const env = installPushBrowser({ existingSub: makeSubscription() });
+    const f = makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] });
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    const pause = Promise.withResolvers();
+    f.fetchMock.mockReturnValueOnce(pause.promise);
+    byId('buzz-monitoring-toggle').click();
+    for (const prefix of ['buzz-push', 'buzz-settings-push', 'buzz-delivery', 'buzz-settings-delivery']) {
+      const toggle = byId(`${prefix}-toggle`);
+      expect(toggle.disabled).toBe(true);
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      toggle.click();
+    }
+    expect(byId('buzz-push-toggle').checked).toBe(true);
+    expect(env.notificationApi.requestPermission).not.toHaveBeenCalled();
+    expect(f.serverSubs).toEqual([VALID_ENDPOINT]);
+    pause.resolve({ ok: true, json: async () => ({ ...f.snapshot, monitoring: false }) });
+    await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+    byId('buzz-push-toggle').click();
+    await vi.waitFor(() => expect(f.serverSubs).toHaveLength(0));
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+  });
+
+  it('keeps an already accepted opt-out valid when an incident write starts during endpoint lookup', async () => {
+    const sub = makeSubscription();
+    const env = installPushBrowser({ existingSub: sub });
+    const f = makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] });
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    const lookup = Promise.withResolvers();
+    env.pushManager.getSubscription.mockReturnValueOnce(lookup.promise);
+    byId('buzz-settings-push-toggle').click();
+    const pause = Promise.withResolvers();
+    f.fetchMock.mockReturnValueOnce(pause.promise);
+    byId('buzz-monitoring-toggle').click();
+    lookup.resolve(sub);
+    await vi.waitFor(() => expect(f.serverSubs).toEqual([]));
+    expect(byId('buzz-push-toggle').disabled).toBe(true);
+    pause.resolve({ ok: true, json: async () => ({ ...f.snapshot, monitoring: false }) });
+    await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+  });
+
   it.each([['keeper', false], ['owner', false], ['keeper', true]])('lets an authorized %s revoke during a ledger outage (local: %s)', async (role, local) => {
     installPushBrowser({ pushManagerSupport: local, existingSub: local ? makeSubscription() : null });
     const f = makeIntegratedFixture({ role, incidentStatus: 503, pushSubs: [VALID_ENDPOINT] });
@@ -770,6 +856,9 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
       repaint
     });
 
+    requestPush.mockResolvedValueOnce({ subscriptionCount: 0, endpointHashes: [] });
+    await controller.sync();
+    requestPush.mockClear();
     const enabling = controller.toggle();
     currentAccount = 'acct-2';
     resolvePerm('granted');

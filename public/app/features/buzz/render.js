@@ -30,16 +30,18 @@ function applyDeliveryControls(model, prefix, state, enabled, summaryState = fal
     const display = summaryState ? state.label : (state.meta || '');
     text(stateEl, display);
     if (!summaryState) stateEl.hidden = !display;
-    stateEl.dataset.state = state.on ? 'on' : state.label === 'Blocked' ? 'blocked' : state.label === 'Unavailable' ? 'unavailable' : 'off';
+    stateEl.dataset.state = state.on ? 'on' : state.label === 'Blocked' ? 'blocked' : state.unknown ? 'unavailable' : 'off';
   }
   text(get(model, `${prefix}-help`), state.help);
   const toggle = get(model, `${prefix}-toggle`);
   if (toggle) {
     const isSwitch = toggle.tagName === 'INPUT' && toggle.type === 'checkbox';
-    toggle.disabled = state.disabled || !enabled;
+    toggle.disabled = state.disabled || !enabled || model.busy || model.frozen;
     if (isSwitch) {
       toggle.checked = Boolean(state.on);
       toggle.setAttribute('aria-disabled', String(toggle.disabled));
+      const caption = toggle.parentElement.querySelector('.switch-state');
+      if (caption) caption.hidden = Boolean(state.unknown);
     } else {
       text(toggle, state.buttonLabel || (state.on ? 'Disable on this browser' : 'Enable on this browser'));
     }
@@ -49,7 +51,7 @@ function applyDeliveryControls(model, prefix, state, enabled, summaryState = fal
     // Revocation is account-scoped. Keep it available when the incident ledger
     // is offline, including when the local switch is the only way to opt out.
     clear.hidden = !(state.showClear || (!enabled && state.on));
-    clear.disabled = state.clearDisabled || model.blocked || model.busy;
+    clear.disabled = state.clearDisabled || model.blocked || model.busy || model.frozen;
   }
 }
 

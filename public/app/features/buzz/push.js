@@ -71,6 +71,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       return {
         label: 'Unavailable',
         meta: 'Unavailable',
+        unknown: true,
         on: false,
         disabled: true,
         help: error || reason,
@@ -88,6 +89,10 @@ export function createPushController({ win, account, authorized, requestPush, re
         showClear: count > 0,
         clearDisabled: pending
       };
+    }
+    if (!serverStatus) {
+      return { label: 'Checking…', meta: 'Checking…', unknown: true, on: false, disabled: true,
+        help: '', showClear: false, clearDisabled: true };
     }
     const on = Boolean(localSubscribed && win.Notification.permission === 'granted');
     let label = 'Off';

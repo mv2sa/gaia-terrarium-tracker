@@ -237,9 +237,11 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   if (signal?.aborted || bindings.has(ctx) || !doc?.getElementById('buzz-inbox')) return;
   const model = { ctx, doc, win, openReports, markup: new Map(), serial: 0 };
   bindings.set(ctx, model);
-  const authorized = id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.busy && !model.frozen);
+  // Incident mutations block new gestures, but cannot invalidate an already
+  // accepted account-scoped subscription change. Alert display still waits.
+  const authorized = id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.frozen);
   model.alerts = createBrowserAlerts({ win, account: () => model.account, repaint: () => renderDelivery(model),
-    authorized,
+    authorized: id => authorized(id) && !model.busy,
     workerOwnsDelivery: openedAt => model.push.workerOwnsDelivery(openedAt),
     fresh: () => requestBuzz(model) });
   model.push = createPushController({
@@ -270,10 +272,12 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     model.serial++;
     model.reading = false;
     model.alerts.reset();
+    renderDelivery(model);
   };
   const resume = () => {
     if (!model.frozen) return;
     model.frozen = false;
+    renderDelivery(model);
     void refresh(model);
     void model.push.sync();
   };
