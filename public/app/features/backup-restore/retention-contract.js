@@ -124,6 +124,8 @@ function checkSensor(data, request) {
     && data.policy.protected_tail_hours === (request.policy.protected_tail_hours ?? 24)
     && data.policy.protected_tail_events === (request.policy.protected_tail_events ?? 1)
     && Array.isArray(series) && Array.isArray(inventory.unverified_proofs) && Array.isArray(inventory.verified_proofs)
+    && Array.isArray(inventory.destinations) && inventory.destinations.length === inventory.destinations_inspected
+    && ['ok', 'empty', 'partial_unverified', 'fail_closed'].includes(inventory.status)
     && totals.series_fail_closed === series.filter(s => s.fail_closed_reason).length
     && inventory.unverified_proofs.length === inventory.unverified_proofs_count
     && inventory.verified_proofs.length === inventory.verified_proofs_count);
@@ -202,11 +204,27 @@ function auditTotals(t) {
   return `${t.deleted_points} deleted · ${t.preserved_points} preserved · ${t.failed_points} failed · ${t.reclaimed_bytes} bytes reclaimed · ${t.surviving_verified} ${t.surviving_verified === 1 ? 'survivor' : 'survivors'} verified · ${t.preserved_shared_links} shared links preserved.`;
 }
 
+function pointOutcome(point, action) {
+  const parts = [`${action}: ${token(point.point_id) ? point.point_id : 'ID unavailable'}`];
+  if (action === 'Failed') {
+    const code = typeof point.error_code === 'string' && /^BACKUP_RETENTION_[A-Z_]{1,64}$/.test(point.error_code)
+      ? point.error_code : 'failure code unavailable';
+    parts.push(code);
+    if (point.receipt_unlinked === true) parts.push('receipt removed');
+    if (point.archive_unlinked === true) parts.push('archive removed');
+    if (point.retired === true) parts.push('camera point retired');
+    if (count(point.files_unlinked)) parts.push(`${point.files_unlinked} files unlinked`);
+  }
+  if (point.sync_uncertain || point.mutation_uncertain) parts.push('change unconfirmed');
+  return parts.join(' · ');
+}
+
 export function auditLines(data, body, partial = false) {
   if (!body.confirm_preview_digest) {
     check(data.ok === true && Array.isArray(data.reconciled) && data.reconciled_count === data.reconciled.length
       && count(data.remaining_in_progress));
     return [`${data.reconciled_count} interrupted operations reconciled · ${data.remaining_in_progress} still in progress.`,
+      'Zero deletions or zero reconciled records do not rule out changes. Inspect the audit and destination before retrying.',
       ...data.reconciled.map(r => {
         check(validId(r.apply_id) && (!body.apply_id || r.apply_id === body.apply_id)
           && ['failed', 'partial_failure'].includes(r.status) && iso(r.reconciled_at));
@@ -220,6 +238,9 @@ export function auditLines(data, body, partial = false) {
   for (const s of data.scopes) {
     check(token(s.scope_id) && Array.isArray(s.deleted_points) && Array.isArray(s.failed_points));
     lines.push(`${s.scope_id}: ${s.deleted_points.length} deleted · ${s.failed_points.length} failed.`);
+    for (const p of s.deleted_points) lines.push(pointOutcome(p, 'Deleted'));
+    for (const p of s.failed_points) lines.push(pointOutcome(p, 'Failed'));
+    if (s.pending_point) lines.push(pointOutcome(s.pending_point, 'Pending'));
     if (s.pending_point || s.failed_points.some(p => p.mutation_uncertain) || s.deleted_points.some(p => p.sync_uncertain)) {
       lines.push('Some changes could not be confirmed. Inspect the audit before continuing.');
     }

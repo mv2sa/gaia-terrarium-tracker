@@ -42,6 +42,7 @@ function captureScope() {
 }
 
 function scopeVerified(snapshot, { exactJob = true } = {}) {
+  if (ctxState().retentionWriteBusy) return false;
   return Boolean(snapshot && activeCtx === snapshot.ctx
     && experimentalIdentityKey(snapshot.ctx) === snapshot.identity
     && experimentalRecoveryAuthorityVerified(snapshot.ctx)

@@ -136,6 +136,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function canCopy() {
+    if (ctx.state.retentionWriteBusy) return false;
     const selected = destinationForSelection();
     return ports.isExperimentalEnabled() && allowed() && model.surfaceActive && model.sourceState === 'ready' && model.source
       && model.catalogFreshness === 'fresh' && model.catalogSourceKey === destinationSourceKey(model.source)
@@ -154,6 +155,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function canReconcile() {
+    if (ctx.state.retentionWriteBusy) return false;
     const binding = currentReconciliationBinding();
     if (model.currentAttempt && model.requestBinding
         && !destinationAttemptMatchesBinding(model.currentAttempt, model.requestBinding)) return false;
@@ -164,6 +166,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function canReconcileStoredAttempt(attempt) {
+    if (ctx.state.retentionWriteBusy) return false;
     if (!ports.isExperimentalEnabled() || !attemptIsUnresolved(attempt) || !model.remoteAttempts.some(item => item.attempt_id === attempt.attempt_id)
         || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy) return false;
     if (model.currentAttempt && model.currentAttempt.attempt_id !== attempt.attempt_id
@@ -188,7 +191,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function sourcePreparationBlocked() {
-    return (!ports.isExperimentalEnabled() && model.sourceState !== 'preparing')
+    return ctx.state.retentionWriteBusy || (!ports.isExperimentalEnabled() && model.sourceState !== 'preparing')
       || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy
       || model.requestBinding !== null || hasUnresolvedAttempt();
   }
@@ -204,7 +207,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       canCancel: attempt => destinationAttemptCancellationAllowed({ attempt,
         knownAttempts: model.knownAttempts, currentAttempt: model.currentAttempt,
         remoteAttempts: model.remoteAttempts, requestBinding: model.requestBinding,
-        allowed: allowed() && model.surfaceActive, busy: model.busy, cancelBusy: model.cancelBusy }),
+        allowed: allowed() && model.surfaceActive && !ctx.state.retentionWriteBusy, busy: model.busy, cancelBusy: model.cancelBusy }),
       canReconcileStoredAttempt,
       onStateChange: ports.onStateChange
     });
@@ -453,6 +456,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   async function sendBoundRequest({ reconciliationKind = '' } = {}) {
+    if (ctx.state.retentionWriteBusy) return null;
     if (!model.requestBinding || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy) return null;
     const binding = model.requestBinding;
     model.writeController?.abort();
@@ -667,6 +671,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   async function cancelAttempt(attempt = model.currentAttempt) {
+    if (ctx.state.retentionWriteBusy) return null;
     if (!attempt || !allowed() || !model.surfaceActive) return null;
     const trusted = trustedDestinationAttemptBinding({ attemptId: attempt.attempt_id, candidate: attempt,
       knownAttempts: model.knownAttempts, currentAttempt: model.currentAttempt, remoteAttempts: model.remoteAttempts });
@@ -777,6 +782,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     setSource,
     failSourcePreparation,
     isSourcePreparationBlocked: sourcePreparationBlocked,
+    hasUnresolvedAttempt,
     reset,
     sync,
     model

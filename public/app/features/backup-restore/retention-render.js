@@ -130,8 +130,10 @@ function list(parent, title, rows, render) {
   more.type = 'button';
   function next() {
     const end = Math.min(rows.length, offset + 40);
-    while (offset < end) render(group, rows[offset++]);
-    group.append(more);
+    const chunk = group.ownerDocument.createDocumentFragment();
+    while (offset < end) render(chunk, rows[offset++]);
+    group.insertBefore(chunk, more);
+    if (offset === rows.length && group.ownerDocument.activeElement === more) group.querySelector('summary').focus();
     more.hidden = offset === rows.length;
   }
   more.addEventListener('click', next);
@@ -146,6 +148,10 @@ function archives(parent, data) {
     add(group, 'h6', `${name(s.category)} · ${s.scope_id}`);
     add(group, 'p', `${words(s.status)} · ${s.unverified_entries.length} unverified · ${bytes(s.reclaimable_bytes_estimate)} estimated`);
     if (s.fail_closed_reason) add(group, 'p', `Blocked: ${words(s.fail_closed_reason)}`, 'retention-warning');
+    list(group, 'Unverified entries', s.unverified_entries, (el, entry) => {
+      const id = typeof entry.id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(entry.id) ? `${entry.id} · ` : '';
+      add(el, 'p', `${id}${words(entry.reason)}`, 'retention-warning');
+    });
     if (!s.restore_anchors_inspected) add(group, 'p', 'Restore anchors not inspected. Apply blocked.', 'retention-warning');
     add(group, 'p', s.category === archive
       ? 'Exact file sizes · receipt metadata only. Apply verifies surviving archives before deletion.'
@@ -164,7 +170,14 @@ function sensors(parent, data) {
   add(parent, 'strong', `${t.series_inspected} series · ${t.series_fail_closed} blocked · ${t.candidate_events} candidate events · ${t.protected_events} protected`);
   add(parent, 'p', `Protected tail: ${policy.protected_tail_hours} hours · ${policy.protected_tail_events} trailing ${policy.protected_tail_events === 1 ? 'event' : 'events'}. Calibration revisions cannot be pruned.`);
   if (data.fail_closed_reason) add(parent, 'p', `Blocked: ${words(data.fail_closed_reason)}`, 'retention-warning');
-  add(parent, 'p', `Backup proofs: ${proof.verified_proofs_count} verified · ${proof.unverified_proofs_count} unverified.`);
+  add(parent, 'p', `Backup proofs: ${words(proof.status)} · ${proof.verified_proofs_count} verified · ${proof.unverified_proofs_count} unverified.`);
+  for (const destination of proof.destinations) {
+    if (destination.fail_closed_reason || !['ok', 'empty'].includes(destination.status)) {
+      const id = typeof destination.destination_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(destination.destination_id)
+        ? destination.destination_id : 'Unknown destination';
+      add(parent, 'p', `Proof inspection unavailable: ${id} · ${words(destination.fail_closed_reason || destination.status)}`, 'retention-warning');
+    }
+  }
   const a = data.authority;
   add(parent, 'p', `Migration: ${words(a.migration_state)} · maintenance lock ${a.maintenance_lock_active ? 'active' : 'inactive'} · restore anchors: ${data.restore_anchors_inspected ? a.active_restore_anchors_count : 'not inspected'} · ${a.unresolved_transitions_count} unresolved transitions · ${a.unresolved_gaps_count} unresolved gaps.`);
   list(parent, 'Verified proofs', proof.verified_proofs, (el, p) => {

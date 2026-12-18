@@ -25,7 +25,9 @@ original request with its digest and exact resolved cutoff. The server rechecks 
 locks and surviving content under the [apply contract](blue-whale-bw-c15b-retention-apply.md).
 Deletion affects backup points, not original camera files or live sensor rows.
 
-Keep the page open. Leaving or losing a connection does not guarantee cancellation or rollback.
+Keep the page open. Moving between Settings panels clears the review without cancelling a submitted
+Apply or Reconcile. Conflicting backup and restore actions stay blocked until the request settles.
+If the result is unavailable, inspect the audit and destination before retrying.
 Review actual progress, uncertainty and audit persistence separately. After interruption, reconcile
 a specific operation UUID or explicitly select all interrupted operations. Confirming reconciles
 audit records only; it cannot resume deletion, restore data or repair quarantine. A held lock

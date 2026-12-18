@@ -27,7 +27,7 @@ function outcome(body) {
     status: 'applied', apply_id: applyId, preview_digest: body.confirm_preview_digest, audit_persisted: true,
     totals: { deleted_points: 2, preserved_points: 1, failed_points: 0, reclaimed_bytes: 16384,
       surviving_verified: 1, preserved_shared_links: 0 },
-    scopes: [{ scope_id: 'dest:reserve', deleted_points: [{}, {}], failed_points: [] }] };
+    scopes: [{ scope_id: 'dest:reserve', deleted_points: [{ point_id: 'summer' }, { point_id: 'spring' }], failed_points: [] }] };
 }
 
 module.exports = { preview, sensorPreview, outcome, category, applyId };

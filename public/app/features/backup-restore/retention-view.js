@@ -20,31 +20,42 @@ export function createRetentionController(ctx, capabilities) {
     ['currentRole', 'fetch', 'showConfirmDialog', 'refreshHealth', 'conflictingWork']) });
   const host = root.querySelector('[data-retention-mount]');
   const access = createBackupOwnerAccess(ctx, ports, root.parentElement);
-  let identity, registry, archive, sensor, work, disposed = false, denied = false;
+  let identity, registry, archive, sensor, work, disposed = false, denial;
+  const contention = 'Finish current backup, delivery or restore work first.';
   let interrupted = false;
   const allowed = () => !disposed && access.allowed() && access.active() && experimentalLocalOwner(ctx)
     && ctx.state.restoredReadOnly === false && experimentalRecoveryAuthorityVerified(ctx)
     && experimentalFeatureEnabled(ctx, 'blue_whale');
-  const current = op => op === work && !op.signal.aborted && allowed()
+  const current = op => op === work && !op.detached && !op.signal.aborted && allowed()
     && identity === access.identity() && registry === ctx.state.terrariumsRegistry;
+
+  function syncBackupControls() {
+    // Rendering a sibling must never release a dispatched write's admission guard.
+    try { capabilities.syncBackupControls?.(); }
+    catch { if (archive) archive.status.textContent = 'Reload backup controls after retention finishes.'; }
+  }
 
   function reset() {
     const previous = work;
-    if (previous?.sent) interrupted = true;
+    if (previous?.sent) {
+      previous.detached = true;
+      previous.ui = null;
+      interrupted = true;
+    } else work = null;
     previous?.resume?.();
-    work = null;
     archive = sensor = registry = identity = null;
     root.hidden = true;
     root.setAttribute('aria-busy', 'false');
     host.replaceChildren();
-    previous?.abort();
+    if (!previous?.sent) previous?.abort();
   }
 
   function sync() {
+    if (disposed) return;
     const decision = ctx.state.experimentalFeatures;
     // A focus refresh briefly withdraws admission. Keep the dispatched write
     // single-flight, but don't publish its result until the grant is verified.
-    if (work?.sent && decision?.request && !decision.request.feature && !decision.suspended
+    if (work?.sent && !work.detached && decision?.request && !decision.request.feature && !decision.suspended
       && !decision.scopeChanged && identity === access.identity() && access.allowed()
       && ctx.state.restoredReadOnly === false && access.active() && !disposed) {
       if (!root.hidden) root.hidden = true;
@@ -56,13 +67,19 @@ export function createRetentionController(ctx, capabilities) {
       return;
     }
     if (archive && root.hidden) root.hidden = false;
-    if (denied || (archive && identity === access.identity() && registry === ctx.state.terrariumsRegistry)) return;
+    if (denial && denial.owner !== ctx.state.auth.userId) denial = null;
+    if (denial) {
+      if (root.hidden) root.hidden = false;
+      host.textContent = denial.message;
+      return;
+    }
+    if (archive && identity === access.identity() && registry === ctx.state.terrariumsRegistry) return;
     reset();
     identity = access.identity();
     registry = ctx.state.terrariumsRegistry;
     archive = createCard(host, false, registry);
     sensor = createCard(host, true, registry || []);
-    if (interrupted) showAudit([errorCopy('', true)]);
+    if (interrupted) showAudit([work?.sent ? 'Retention is still running. Keep this page open.' : errorCopy('', true)]);
     root.hidden = false;
     controls();
   }
@@ -137,7 +154,7 @@ export function createRetentionController(ctx, capabilities) {
   }
 
   function begin(ui) {
-    if (work || denied || !allowed() || identity !== access.identity() || registry !== ctx.state.terrariumsRegistry) {
+    if (work || ctx.state.retentionWriteBusy || denial || !allowed() || identity !== access.identity() || registry !== ctx.state.terrariumsRegistry) {
       sync();
       return null;
     }
@@ -148,17 +165,24 @@ export function createRetentionController(ctx, capabilities) {
 
   function finish(op) {
     if (work !== op) return;
+    if (op.sent) {
+      if (!current(op)) interrupted = true;
+      ctx.state.retentionWriteBusy = false;
+      if (interrupted && archive) showAudit([errorCopy('', true)]);
+    }
     work = null;
     sync();
     controls();
+    if (op.sent) syncBackupControls();
   }
 
   function revoke(restored, reference = '') {
     reset();
-    denied = true;
-    root.hidden = false;
-    host.textContent = restored ? 'Retention is unavailable in restored read-only mode.'
+    const message = restored ? 'Retention is unavailable in restored read-only mode.'
       : `Owner access could not be verified. Sign in and reload. ${reference}`;
+    denial = { owner: ctx.state.auth.userId, message };
+    root.hidden = false;
+    host.textContent = message;
   }
 
   async function send(op, endpoint, body) {
@@ -167,7 +191,7 @@ export function createRetentionController(ctx, capabilities) {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => null);
-    if (work === op && op.sent && root.hidden) await new Promise(resolve => { op.resume = resolve; });
+    if (work === op && op.sent && !op.detached && root.hidden) await new Promise(resolve => { op.resume = resolve; });
     if (!current(op)) return null;
     const restored = ['BACKUP_RETENTION_RESTORED_READ_ONLY', 'RESTORED_INSTALLATION_READ_ONLY'].includes(data?.code);
     if (restored || response.status === 401 || response.status === 403 || data?.code === 'EXPERIMENTAL_FEATURE_DISABLED') {
@@ -194,7 +218,7 @@ export function createRetentionController(ctx, capabilities) {
       if (!input) continue;
       const disclosure = input.closest('details');
       if (disclosure) disclosure.open = true;
-      applyFieldValidity(input, message);
+      applyFieldValidity(input, message, { container: input.closest('fieldset') });
       first ||= input;
     }
     if (Object.keys(errors).length) {
@@ -230,7 +254,7 @@ export function createRetentionController(ctx, capabilities) {
   async function mutate(reconcile) {
     if (!archive || work) return;
     if (ports.conflictingWork()) {
-      archive.status.textContent = 'Finish current backup, delivery or restore work first.';
+      archive.status.textContent = contention;
       return;
     }
     const binding = archive.binding;
@@ -268,23 +292,30 @@ export function createRetentionController(ctx, capabilities) {
       const valid = reconcile ? JSON.stringify(recovery()) === JSON.stringify(body)
         : archive.binding === binding && applyRequest(binding)
           && JSON.stringify(policy(archive).body) === JSON.stringify(binding.request);
-      if (!valid || ports.conflictingWork()) {
+      if (!valid) {
         invalidate(archive);
         archive.status.textContent = errorCopy('PREVIEW_STALE');
         return;
       }
+      if (ports.conflictingWork() || ctx.state.retentionWriteBusy) {
+        archive.status.textContent = contention;
+        return;
+      }
       op.sent = true;
+      ctx.state.retentionWriteBusy = true;
       interrupted = false;
       invalidate(archive);
       invalidate(sensor);
       archive.audit.replaceChildren();
       archive.status.textContent = reconcile ? 'Reconciling audit records…' : 'Verifying survivors and applying retention. Keep this page open…';
-      const data = await send(op, reconcile ? 'reconcile' : 'apply', body);
+      const pending = send(op, reconcile ? 'reconcile' : 'apply', body);
+      syncBackupControls();
+      const data = await pending;
       if (!data || !current(op)) return;
       showAudit(auditLines(data, body));
       archive.status.textContent = reconcile ? 'Audit check complete.' : 'Retention operation complete.';
     } catch {
-      if (op.sent && work === op && root.hidden) await new Promise(resolve => { op.resume = resolve; });
+      if (op.sent && work === op && !op.detached && root.hidden) await new Promise(resolve => { op.resume = resolve; });
       if (current(op)) {
         if (!op.sent) revoke(false);
         else archive.status.textContent = errorCopy('', true);
@@ -292,7 +323,7 @@ export function createRetentionController(ctx, capabilities) {
     } finally {
       const refresh = op.sent && current(op);
       finish(op);
-      if (archive && !work && document.activeElement === document.body) {
+      if (!op.detached && archive && !work && document.activeElement === document.body) {
         const action = reconcile ? archive.reconcile : archive.apply;
         (op.sent || action.disabled ? archive.status : action).focus();
       }

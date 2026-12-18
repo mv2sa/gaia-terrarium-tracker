@@ -28,7 +28,8 @@ async function withOwner(browser, run) {
           result.totals.failed_points = 1;
           result.totals.reclaimed_bytes = 8192;
           result.scopes[0].deleted_points.pop();
-          result.scopes[0].failed_points.push({ mutation_uncertain: true });
+          result.scopes[0].failed_points.push({ point_id: 'spring', error_code: 'BACKUP_RETENTION_DISK_FULL',
+            receipt_unlinked: true, mutation_uncertain: true });
           return route.fulfill({ status: 507, json: { code: 'BACKUP_RETENTION_DISK_FULL', partial_apply: result } });
         }
         return route.fulfill({ json: result });

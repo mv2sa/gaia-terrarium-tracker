@@ -24,7 +24,7 @@ function mount(overrides = {}) {
   appState.auth = state.auth;
   state.experimentalFeatures = { identity: experimentalIdentityKey({ state }), authorityVerified: true, features: { blue_whale: true } };
   const ports = {
-    document, window, root: el('section'), currentRole: () => state.auth.role, refreshHealth: vi.fn(), conflictingWork: () => false,
+    document, window, root: el('section'), currentRole: () => state.auth.role, refreshHealth: vi.fn(), conflictingWork: vi.fn(() => false),
     showConfirmDialog: vi.fn(async () => true),
     fetch: vi.fn(async (url, options) => {
       if (url === '/api/auth/status') return response({ ...owner, user: { id: 'owner', role: 'owner' } });
@@ -52,6 +52,46 @@ function submit(sensor = false) {
   edit(card.querySelector('[name=value]'), '1');
   card.querySelector('[type=submit]').click();
 }
+
+it.each(['navigate', 'registry', 'silent-registry'])('tracks dispatched writes through %s without exposing stale results', async mode => {
+  const h = mount();
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
+  const pending = Promise.withResolvers();
+  h.fetch.mockResolvedValueOnce(response({ ...owner, user: { id: 'owner', role: 'owner' } }))
+    .mockImplementationOnce(() => pending.promise);
+  el('.danger').click();
+  await vi.waitFor(() => expect(h.fetch).toHaveBeenCalledTimes(3));
+  const options = h.fetch.mock.calls[2][1];
+  if (mode === 'navigate') h.state.activeSettingsSubPage = 'elsewhere';
+  else h.state.terrariumsRegistry = [{ id: 'new' }];
+  if (mode !== 'silent-registry') h.controller.sync();
+  expect(options.signal.aborted).toBe(false);
+  expect(h.controller.active()).toBe(true);
+  expect(h.state.retentionWriteBusy).toBe(true);
+  pending.resolve(response(outcome(JSON.parse(options.body))));
+  await vi.waitFor(() => expect(h.controller.active()).toBe(false));
+  expect(h.state.retentionWriteBusy).toBe(false);
+  h.state.activeSettingsSubPage = 'data-support';
+  h.controller.sync();
+  expect(h.root.textContent).toContain('Outcome unknown');
+  expect(h.root.textContent).not.toContain(applyId);
+});
+
+it('keeps scope errors outside the label and preserves a valid review on late contention', async () => {
+  const h = mount();
+  el('[type=submit]').click();
+  const box = el('[name=scope]');
+  const error = document.getElementById(box.getAttribute('aria-describedby'));
+  expect(error.parentElement).toBe(box.closest('fieldset'));
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
+  h.conflictingWork.mockReturnValueOnce(false).mockReturnValueOnce(true);
+  el('.danger').click();
+  await vi.waitFor(() => expect(h.root.textContent).toContain('Finish current backup'));
+  expect(el('.danger').disabled).toBe(false);
+  expect(h.fetch).toHaveBeenCalledTimes(2);
+});
 
 it('preserves an in-flight write across a focus probe without exposing an unverified result', async () => {
   const h = mount();
@@ -165,6 +205,16 @@ it('reports only a minimal audit reference when authorization is revoked mid-app
   await vi.waitFor(() => expect(h.root.textContent).toContain(applyId));
   expect(h.root.textContent).not.toMatch(/private|spring|autumn/);
   expect(el('button')).toBeNull();
+  h.state.activeSettingsSubPage = 'elsewhere';
+  h.controller.sync();
+  expect(h.root.textContent).toBe('');
+  h.state.activeSettingsSubPage = 'data-support';
+  h.controller.sync();
+  expect(h.root.textContent).toContain(applyId);
+  h.state.auth = { ...owner, userId: 'another' };
+  h.state.experimentalFeatures.identity = experimentalIdentityKey({ state: h.state });
+  h.controller.sync();
+  expect(h.root.textContent).not.toContain(applyId);
 });
 
 it('renders blocked proofs independently and consumes both previews after one confirmed request', async () => {

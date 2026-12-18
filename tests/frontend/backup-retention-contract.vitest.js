@@ -11,6 +11,50 @@ const fields = { rule: 'keep_days', value: '30', scope: [category], pins: 'sprin
 const now = Date.UTC(2026, 11, 15);
 
 describe('server preview binding and destructive boundaries', () => {
+  it('keeps pagination focus and reports inspection gaps without leaking raw leaves', () => {
+    const request = { categories: [category], policy: { keep_last: 1 } };
+    const data = evaluateRetentionPreview({ request, nowMs: now, scopes: [{
+      category, scope_id: 'dest:reserve', status: 'ok', points: [],
+      unverified_entries: Array.from({ length: 81 }, (_, i) => ({
+        id: `id-${i}`, leaf: '/private', reason: 'pending_retirement'
+      }))
+    }] });
+    const result = document.createElement('div');
+    document.body.append(result);
+    try {
+      renderPreview(result, bindPreview(request, data));
+      result.querySelector('details').open = true;
+      const more = result.querySelector('button');
+      more.focus();
+      more.click();
+      expect(document.activeElement).toBe(more);
+      more.click();
+      expect(document.activeElement).toBe(result.querySelector('summary'));
+      expect(result.textContent).toContain('id-80 · pending retirement');
+      expect(result.textContent).not.toContain('/private');
+      const sensor = { policy: { keep_days: 1 }, terrarium_ids: ['north'] };
+      const response = evaluateSensorRetentionPreview({ request: sensor, nowMs: now,
+        proofDestinations: [{ destination_id: 'reserve', fail_closed_reason: 'inventory_unreadable' }] });
+      renderPreview(result, bindPreview(sensor, response));
+      expect(result.textContent).toContain('Backup proofs: fail closed');
+      expect(result.textContent).toContain('reserve · inventory unreadable');
+    } finally { result.remove(); }
+  });
+
+  it('reports confirmed partial changes even without uncertainty flags and qualifies zero reconciliations', () => {
+    const body = { confirm_preview_digest: 'b'.repeat(64) };
+    const data = outcome(body);
+    data.scopes[0].failed_points.push(
+      { point_id: 'archive', receipt_unlinked: true, error_code: 'BACKUP_RETENTION_DISK_FULL' },
+      { point_id: 'camera', retired: true, files_unlinked: 3, error_code: '/private' });
+    const text = auditLines(data, body, true).join(' ');
+    expect(text).toContain('Deleted: spring');
+    expect(text).toContain('Failed: archive · BACKUP_RETENTION_DISK_FULL · receipt removed');
+    expect(text).toContain('camera point retired · 3 files unlinked');
+    expect(text).not.toContain('/private');
+    expect(auditLines({ ok: true, reconciled: [], reconciled_count: 0, remaining_in_progress: 0 }, {}).join())
+      .toContain('Inspect the audit and destination');
+  });
   it.each([category, 'raw_camera_media'])('requires case-sensitive proof of every pin for %s', category => {
     const camera = category === 'raw_camera_media';
     const points = ['oldest', 'middle', 'latest'].map((point_id, i) => ({

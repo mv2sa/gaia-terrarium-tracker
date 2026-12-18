@@ -11,6 +11,7 @@ import {
 
 afterEach(() => {
   cleanupDestinationsTest();
+  appState.retentionWriteBusy = false;
   appState.auth = { role: null };
 });
 
@@ -44,6 +45,18 @@ function chooseDestination(id = DESTINATION_ID, acknowledge = true) {
 registerDestinationSourceTests();
 
 describe('C09 affirmative Owner and lazy Data & Support access', () => {
+  it('blocks source preparation and delivery during retention without binding a new attempt', async () => {
+    const h = createController();
+    await prepareSource(h);
+    chooseDestination();
+    expect(h.controller.isSourcePreparationBlocked()).toBe(false);
+    h.ctx.state.retentionWriteBusy = true;
+    h.controller.sync();
+    expect(h.controller.isSourcePreparationBlocked()).toBe(true);
+    await h.controller.copy();
+    expect(h.controller.model.requestBinding).toBeNull();
+    expect(h.fetch.mock.calls.some(([url]) => url === '/api/backup/deliveries')).toBe(false);
+  });
   it('accepts only the exact in-flight source settlement while the feature gate is temporarily off', async () => {
     let enabled = true;
     const fetch = vi.fn(async () => jsonResponse(catalog()));

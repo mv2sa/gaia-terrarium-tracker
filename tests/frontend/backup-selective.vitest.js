@@ -25,6 +25,19 @@ afterEach(() => {
 });
 
 describe('selective backup choices and scope', () => {
+  it('blocks both export paths until a retention write settles', async () => {
+    const { ctx, controller, ports, button } = fixture();
+    await controller.load();
+    ctx.state.retentionWriteBusy = true;
+    controller.sync();
+    expect(button.disabled).toBe(true);
+    await controller.start();
+    await controller.start({ forDestination: true });
+    expect(ports.fetch).toHaveBeenCalledTimes(1);
+    ctx.state.retentionWriteBusy = false;
+    controller.sync();
+    expect(button.disabled).toBe(false);
+  });
   it('requires explicit ports and safely skips surfaces without the new markup', () => {
     expect(() => createSelectiveExportController({ state: {} }, {})).toThrow('missing required port fetch');
     expect(() => createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn(), getManagedSelection: vi.fn(() => null), getManagedSelectionSummary: vi.fn(() => null) })).toThrow('missing required port isExperimentalEnabled');

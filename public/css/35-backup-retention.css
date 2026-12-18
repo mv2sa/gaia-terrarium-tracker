@@ -53,7 +53,7 @@
 }
 
 .retention-card :is(.form-check, summary) {
-  min-height: 44px;
+  min-height: var(--touch-target-min);
   align-content: center;
 }
 

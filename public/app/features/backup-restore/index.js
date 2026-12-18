@@ -30,7 +30,7 @@ let backupHealth;
 let retention;
 let retentionImport;
 function protectionBusy() {
-  return Boolean(state().dataProtectionBusy || retention?.active());
+  return Boolean(state().dataProtectionBusy || state().retentionWriteBusy || retention?.active());
 }
 
 function syncRetention() {
@@ -47,8 +47,17 @@ function syncRetention() {
     const controller = feature.createRetentionController(ctx, {
       root, document: doc(), window: ctx.deps.window || window, fetch: (...args) => fetch(...args),
       currentRole: experimentalRole, showConfirmDialog,
+      syncBackupControls: () => {
+        if (ctx !== activeCtx) return;
+        selectiveExport?.sync();
+        stagedRestore?.sync();
+        backupDestinations?.sync();
+        backupKeyWorkflow?.sync();
+      },
       conflictingWork: () => Boolean(ctx.state.dataProtectionBusy || stagedRestore?.active() || stagedRestore?.model.busy
         || protectedRestoreFeature?.hasActiveProtectedRestoreJob() || backupDestinations?.model.busy
+        || backupDestinations?.model.cancelBusy || backupDestinations?.hasUnresolvedAttempt() || backupKeyWorkflow?.active
+        || hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx)
         || backupDestinations?.model.requestBinding || selectiveExport?.model.operation),
       refreshHealth: () => { backupHealth?.reset(); backupHealth?.sync(); }
     });
@@ -621,7 +630,7 @@ async function downloadReadyBackupExportJob(jobId) {
 }
 
 export async function downloadBackupArchive() {
-  if (!experimentalAllowed()) return;
+  if (!experimentalAllowed() || state().retentionWriteBusy) return;
   const btn = doc().getElementById('btn-download-backup');
   const originalText = btn?.textContent;
   if (btn) {
@@ -674,7 +683,7 @@ export async function restoreArchiveRequest(apply = false) {
 }
 
 export async function dryRunRestoreArchive() {
-  if (!experimentalAllowed()) return;
+  if (!experimentalAllowed() || state().retentionWriteBusy) return;
   if (blockedByActiveProtectedRestoreJob()) return;
   clearCarePreview(state());
   const btn = doc().getElementById('btn-restore-dry-run');
@@ -711,7 +720,7 @@ export async function dryRunRestoreArchive() {
 }
 
 export async function applyRestoreArchive() {
-  if (!experimentalAllowed()) return;
+  if (!experimentalAllowed() || state().retentionWriteBusy) return;
   if (blockedByActiveProtectedRestoreJob()) return;
   const proceed = await showConfirmDialog({
     title: 'Apply restore?',
@@ -726,6 +735,7 @@ export async function applyRestoreArchive() {
     const discard = await confirmDiscardSettingsChanges({ reason: 'apply a restore' });
     if (!discard) return;
   }
+  if (!experimentalAllowed() || state().retentionWriteBusy) return;
   const btn = doc().getElementById('btn-restore-apply');
   const commitFile = prepareFieldDraftCommit(doc().getElementById('restore-archive-file'), { owner: 'backup-restore' });
   const commitMode = prepareFieldDraftCommit(doc().getElementById('restore-mode'), { owner: 'backup-restore' });
