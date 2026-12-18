@@ -949,8 +949,11 @@ describe('camera prune bridge and Python plan_sha256 parity', () => {
       //     partial/mutationUncertain, AND guarded recovery REFUSES to delete the mismatched inode!
       const swapRename = opts => {
         if (String(opts.srcLeaf).endsWith('.receipt.json')) {
-          fs.unlinkSync(qRec);
-          fs.writeFileSync(qRec, '{"replacement":true}', { mode: 0o600 });
+          const origRecIno = fs.lstatSync(qRec, { bigint: true }).ino;
+          const tmpRec = path.join(path.dirname(qDir), 'swap-receipt-replacement');
+          fs.writeFileSync(tmpRec, '{"replacement":true}', { mode: 0o600 });
+          fs.renameSync(tmpRec, qRec);
+          expect(fs.lstatSync(qRec, { bigint: true }).ino).not.toBe(origRecIno);
         }
         return renameAt2NoReplaceSync(opts);
       };
