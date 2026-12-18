@@ -2,8 +2,8 @@
 project: "Trends Sensor Telemetry Export"
 description: "Download the selected Trends window as spreadsheet-ready CSV or lossless JSON."
 status: active
-current: "CSV and JSON downloads implemented and focused-tested. Code and security reviews passed; synthetic Owner preview shared."
-next: "Verify the integrated PR head through the primary queue, resolve review comments and publish exact-head evidence."
+current: "PR #86: integrated exports and attached synthetic screenshots. First full gate identified two stale smoke counts and an input-fingerprint recurrence."
+next: "Confirm the anchored-window trade-off and verify review and queued full CI on the corrected PR head before merge."
 updated: "2026-12-18"
 ---
 
@@ -26,7 +26,13 @@ the Arcadia contract and base authorization policy. There is no persistence or h
   passed without replacing baselines. Both independent reviewers returned LGTM on the 29-file
   candidate. The Owner preview was shared in chat and opened in the file panel.
 - TE-06: Integrated Bug-Fix Wave (#83), Blue Whale retention (#84) and Buzz Track 4 (#82) at
-  `39fbe1f`. Regenerate the project index and frontend from their sources to resolve generated
-  conflicts. Recheck the shared authorization table and style-guide ceiling on this base.
-- TE-07–08: Require the queued full gate and external review on the final PR head. No release
-  or deployment claimed.
+  `39fbe1f`. Regenerated the project index and frontend and rechecked the shared authorization
+  table and style-guide ceiling. The integrated visual suite passed 277 comparisons.
+- TE-07: [PR #86](https://github.com/mv2sa/gaia-terrarium-tracker/pull/86) includes six synthetic
+  before/after screenshots. The first gate on `aacda9f` failed on two smoke inventory assertions
+  plus a recurring fingerprint fixture instability. Register the 55th smoke spec explicitly;
+  the separate visual registry still has 54 cases. All 68 tests in those three suites passed
+  in isolation. Shared ancestor changes reproduced the fingerprint guard in a disposable fixture;
+  the CI coordinator follow-up is separate. No acceptance receipt from that attempt.
+- TE-08: Require the queued full gate and external review on the final PR head. No release or
+  deployment claimed.
