@@ -69,6 +69,8 @@ describe('auth-data-protection', () => {
       path.join(notesDir, 'auth', 'experimental-hardware-cards.json'),
       path.join(notesDir, 'auth', 'buzz-incidents.json'),
       path.join(notesDir, 'auth', 'buzz-monitoring.json'),
+      path.join(notesDir, 'auth', 'buzz-push-vapid.json'),
+      path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'),
       path.join(notesDir, 'auth', 'smart-plug-sync.json'),
       path.join(notesDir, 'primary', 'terrarium.json')
     ];
@@ -79,6 +81,7 @@ describe('auth-data-protection', () => {
   });
 
   test.each(['smart-plug-sync.json', 'experimental-smart-plug-sync.json', 'buzz-incidents.json', 'buzz-monitoring.json',
+    'buzz-push-vapid.json', 'buzz-push-subscriptions.json',
     'experimental-monitoring-incidents.json', 'experimental-hardware-cards.json'])('refuses restore of %s', file => {
     const notesDir = tempNotesDir();
     const target = path.join(notesDir, 'auth', file);

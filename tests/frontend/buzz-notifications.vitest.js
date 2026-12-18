@@ -9,7 +9,7 @@ const empty = { accountId, epoch: 'epoch-one', monitoring: true, checkedAt: 10, 
 const active = { ...empty, checkedAt: 20, episodes: [opening] };
 const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-function browser() {
+function browser(workerOwnsDelivery) {
   let lock = Promise.resolve();
   const showNotification = vi.fn(async () => {});
   const registration = { active: {}, showNotification };
@@ -20,7 +20,7 @@ function browser() {
   const fresh = vi.fn(async () => active);
   const make = () => {
     const scope = { account: accountId, access: true };
-    const alerts = createBrowserAlerts({ win, fresh, account: () => scope.account,
+    const alerts = createBrowserAlerts({ win, fresh, workerOwnsDelivery, account: () => scope.account,
       authorized: id => scope.access && id === scope.account, repaint: vi.fn() });
     return { alerts, scope };
   };
@@ -30,6 +30,88 @@ function browser() {
 afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
 
 describe('browser notification consent and display', () => {
+  it.each(['cancel', 'revoke', 'tab'])('rechecks consent after worker ownership lookup: %s', async mode => {
+    const f = browser(async () => {
+      if (mode === 'cancel') f.alerts.cancelDelivery();
+      if (mode === 'revoke') f.win.Notification.permission = 'denied';
+      return false;
+    });
+    await f.alerts.toggle();
+    await f.alerts.observe(empty);
+    await f.alerts.observe(active);
+    expect(f.showNotification).toHaveBeenCalledTimes(mode === 'tab' ? 1 : 0);
+    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(mode === 'tab');
+  });
+
+  it.each(['missing', 'redundant', 'timeout'])('cleans up a %s worker without granting consent', async kind => {
+    vi.useFakeTimers();
+    const f = browser();
+    const worker = Object.assign(new EventTarget(), { state: 'installed' });
+    const remove = vi.spyOn(worker, 'removeEventListener');
+    f.registration.active = null;
+    if (kind !== 'missing') f.registration.waiting = worker;
+    const enabling = f.alerts.toggle();
+    await vi.advanceTimersByTimeAsync(0);
+    if (kind === 'redundant') {
+      worker.state = 'redundant';
+      worker.dispatchEvent(new Event('statechange'));
+    }
+    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(8000);
+    await enabling;
+    if (kind === 'missing') expect(remove).not.toHaveBeenCalled();
+    else expect(remove).toHaveBeenCalledWith('statechange', expect.any(Function));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(f.alerts.status()).toMatchObject({ on: false, disabled: false, help: expect.stringContaining('could not enable') });
+    expect(localStorage.length).toBe(0);
+    f.registration.active = {};
+    await f.alerts.toggle();
+    expect(f.alerts.status().on).toBe(true);
+  });
+
+  it('requires matching account verification after activation and ignores obsolete registration failures', async () => {
+    const f = browser();
+    f.fresh.mockResolvedValueOnce(active).mockResolvedValueOnce({ ...active, accountId: 'other' });
+    await f.alerts.toggle();
+    expect(f.register).toHaveBeenCalledOnce();
+    expect(localStorage.length).toBe(0);
+    f.register.mockImplementationOnce(async () => { f.alerts.reset(); throw new Error('late'); });
+    await f.alerts.toggle();
+    expect(f.alerts.status()).toMatchObject({ on: false, help: '' });
+  });
+
+  it.each(['resolve', 'reject'])('discards worker %s after delivery is cancelled', async outcome => {
+    const f = browser();
+    await f.alerts.toggle();
+    await f.alerts.observe(empty);
+    f.fresh.mockClear();
+    f.register.mockImplementationOnce(async () => {
+      f.alerts.reset();
+      if (outcome === 'reject') throw new Error('late');
+      return f.registration;
+    });
+    await f.alerts.observe(active);
+    expect(f.fresh).not.toHaveBeenCalled();
+    expect(f.showNotification).not.toHaveBeenCalled();
+    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(false);
+    expect(f.alerts.status().help).toBe('');
+  });
+
+  it('ignores stale observations and older same-epoch snapshots', async () => {
+    const f = browser();
+    await f.alerts.toggle();
+    const stale = f.alerts.observation();
+    f.alerts.reset();
+    await f.alerts.observe(empty);
+    await f.alerts.observe(active, stale);
+    await f.alerts.observe({ ...empty, checkedAt: 5 });
+    await f.alerts.observe({ ...empty, checkedAt: 15, episodes: [{ ...opening, openedAt: 8 }] });
+    expect(f.showNotification).not.toHaveBeenCalled();
+    const next = { ...active, episodes: [{ ...opening, id: 'fresh' }] };
+    f.fresh.mockResolvedValue(next);
+    await f.alerts.observe(next);
+    expect(f.showNotification).toHaveBeenCalledOnce();
+  });
+
   it('requests permission only on the explicit gesture, waits for a working worker, and never replays an existing opening', async () => {
     const f = browser();
     await f.alerts.observe(empty);
@@ -216,26 +298,114 @@ describe('browser notification consent and display', () => {
     expect(f.alerts.status().on).toBe(false);
   });
 
-  it('uses a display-only worker and routes an opaque click to an app tab or a new window', async () => {
-    let click;
+  it.each([2000, 500, 600000])('does not suppress an unrelated opening for a visible push from %i ms ago', async age => {
+    const f = browser();
+    const now = Date.now();
+    const latest = { ...active, checkedAt: now, episodes: [{ ...opening, openedAt: now - 1000 }] };
+    f.fresh.mockResolvedValue(latest);
+    await f.alerts.toggle();
+    await f.alerts.observe({ ...empty, checkedAt: now - 5000 });
+    f.registration.getNotifications = async () => [{ data: { source: 'push', displayedAt: now - age } }];
+    await f.alerts.observe(latest);
+    expect(f.showNotification).toHaveBeenCalledOnce();
+    expect(f.showNotification.mock.calls[0][1].data.id).toBe(opening.id);
+  });
+
+  it('keeps simultaneous tab alerts distinct across tabs when the worker does not own delivery', async () => {
+    const f = browser(async () => false);
+    const second = f.make();
+    const snapshot = { ...active, episodes: [opening, { ...opening, id: 'other', rule: 'other-source' }] };
+    f.fresh.mockResolvedValue(snapshot);
+    await f.alerts.toggle();
+    await Promise.all([f.alerts.observe(empty), second.alerts.observe(empty)]);
+    await Promise.all([f.alerts.observe(snapshot), second.alerts.observe(snapshot)]);
+    expect(f.showNotification.mock.calls.map(([, options]) => options.tag)).toEqual(['gaia-buzz-new-episode', 'gaia-buzz-other']);
+  });
+
+  it('claims the receipt without a second display only for verified worker ownership', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = Date.UTC(2026, 11, 15, 16, 0, 0);
+    vi.setSystemTime(now);
+    const recentOpening = { ...opening, id: 'recent-ep', openedAt: now - 5_000 };
+    const recentEmpty = { ...empty, checkedAt: now - 10_000 };
+    const recentActive = { ...empty, checkedAt: now, episodes: [recentOpening] };
+
+    const owns = vi.fn(async () => true);
+    const f = browser(owns);
+    f.fresh.mockResolvedValue(recentActive);
+    await f.alerts.toggle();
+    await f.alerts.observe(recentEmpty);
+    await f.alerts.observe(recentActive);
+    expect(owns).toHaveBeenCalledWith(recentOpening.openedAt, expect.any(Object));
+    expect(f.showNotification).not.toHaveBeenCalled();
+    expect(notificationReceipt(f.win, accountId, 'recent-ep')).toBe(true);
+  });
+
+  it('handles payloadless push events, coordinates with visible/hidden tabs, and routes clicks safely', async () => {
+    const listeners = {};
     const clients = { matchAll: vi.fn(), openWindow: vi.fn() };
-    const self = { clients, addEventListener: vi.fn((name, fn) => { click = fn; }) };
-    runInNewContext(readFileSync('public/buzz-notifications.js', 'utf8'), { self, URL, encodeURIComponent });
-    expect(self.addEventListener.mock.calls.map(([name]) => name)).toEqual(['notificationclick']);
-    const trigger = async id => {
+    const registration = { showNotification: vi.fn(async () => {}) };
+    const self = { clients, registration, addEventListener: vi.fn((name, fn) => { listeners[name] = fn; }) };
+    runInNewContext(readFileSync('public/buzz-notifications.js', 'utf8'), { self, URL, encodeURIComponent, Date });
+    expect(self.addEventListener.mock.calls.map(([name]) => name)).toEqual(['push', 'notificationclick']);
+
+    const firePush = async () => {
       let pending;
-      click({ notification: { close: vi.fn(), data: { id } }, waitUntil: task => { pending = task; } });
+      listeners.push({ waitUntil: task => { pending = task; } });
       await pending;
     };
-    await trigger(null);
-    expect(clients.matchAll).not.toHaveBeenCalled();
+    const trigger = async data => {
+      let pending;
+      listeners.notificationclick({ notification: { close: vi.fn(), data }, waitUntil: task => { pending = task; } });
+      await pending;
+    };
+
+    // Closed-tab pushes remain separate even when the prior notification is still visible.
+    clients.matchAll.mockResolvedValueOnce([]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledExactlyOnceWith('Gaia · Monitoring incident', {
+      body: 'A monitoring source needs review. Open Gaia for details.',
+      data: { source: 'push', displayedAt: expect.any(Number) }
+    });
+
+    // A visible tab cannot guarantee display, especially without an open-tab grant.
+    const visibleTab = { url: 'https://gaia.test/?tab=tab-overview', visibilityState: 'visible', postMessage: vi.fn(), focus: vi.fn() };
+    clients.matchAll.mockResolvedValueOnce([visibleTab]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledTimes(2);
+    for (const [, options] of registration.showNotification.mock.calls) {
+      expect(options).not.toHaveProperty('tag');
+      expect(options).not.toHaveProperty('renotify');
+    }
+    expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
+
+    // Push with only a hidden background Gaia tab -> displays ONE push alert and informs background tab.
+    const hiddenTab = { url: 'https://gaia.test/?tab=tab-reports', visibilityState: 'hidden', postMessage: vi.fn(), focus: vi.fn() };
+    clients.matchAll.mockResolvedValueOnce([hiddenTab]);
+    await firePush();
+    expect(registration.showNotification).toHaveBeenCalledTimes(3);
+    expect(hiddenTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
+
+    // Notification clicks: empty data ignored; episode ID focuses or opens episode; push source opens inbox.
+    await trigger({ id: null });
+    expect(clients.matchAll).toHaveBeenCalledTimes(3);
+
     const app = { url: 'https://gaia.test/?tab=tab-overview', focus: vi.fn(), postMessage: vi.fn() };
     clients.matchAll.mockResolvedValueOnce([app]);
-    await trigger(opening.id);
+    await trigger({ id: opening.id });
     expect(app.focus).toHaveBeenCalled();
     expect(app.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-open', id: opening.id });
+
     clients.matchAll.mockResolvedValueOnce([{ url: 'https://gaia.test/style-guide' }]);
-    await trigger('opaque#id');
+    await trigger({ id: 'opaque#id' });
     expect(clients.openWindow).toHaveBeenCalledWith('/?tab=tab-reports#buzz=opaque%23id');
+
+    clients.matchAll.mockResolvedValueOnce([app]);
+    await trigger({ source: 'push' });
+    expect(app.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-open', source: 'push' });
+
+    clients.matchAll.mockResolvedValueOnce([]);
+    await trigger({ source: 'push' });
+    expect(clients.openWindow).toHaveBeenCalledWith('/?tab=tab-reports#buzz-inbox=1');
   });
 });

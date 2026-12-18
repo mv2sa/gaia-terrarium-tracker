@@ -22,25 +22,89 @@ function fixture({ role = 'owner', flag = true, verified = true, demo = false, c
   const snapshot = { accountId, timezone: 'America/Chicago', monitoring: true, everStarted: true, epoch: 'e',
     coverage: 'available', checkedAt: at, episodes: [episode()], waiting: [], mutes: [], ...config };
   const fetch = vi.fn(async () => reply(snapshot));
+  const pushStatus = vi.fn(async () => reply({ accountId, publicKey: null, maxPerUser: 8, subscriptionCount: 0, endpointHashes: [] }));
   const showConfirmDialog = vi.fn(async () => true);
   const openReports = vi.fn(async () => { byId('tab-reports').classList.add('active'); return true; });
-  const ctx = { deps: { window, document, fetch, showConfirmDialog },
+  const ctx = { deps: { window, document, fetch: (path, options) =>
+    path === '/api/buzz/push' ? pushStatus(path, options) : fetch(path, options), showConfirmDialog },
     state: { auth: { enabled: true, authenticated: true, role, userId: accountId }, demoModeActive: demo,
       terrariumsRegistry: [{ id: 'fern', name: 'Fern House' }], experimentalFeatures: { features: { monitoring_incidents: flag }, authorityVerified: verified } } };
   ctx.state.experimentalFeatures.identity = experimentalIdentityKey(ctx);
   const lifecycle = new AbortController();
   cleanups.push(() => lifecycle.abort());
-  return { ctx, fetch, showConfirmDialog, openReports, snapshot, lifecycle, bind: () => bindBuzz(ctx, { openReports }, { signal: lifecycle.signal }) };
+  return { ctx, fetch, pushStatus, showConfirmDialog, openReports, snapshot, lifecycle, bind: () => bindBuzz(ctx, { openReports }, { signal: lifecycle.signal }) };
 }
 
 let cleanups = [];
 afterEach(() => { cleanups.forEach(clean => clean()); cleanups = []; localStorage.clear(); vi.useRealTimers(); });
 
 describe('the production monitoring inbox', () => {
+  it('keeps the inbox available after confirmation failure and prevents concurrent mute prompts', async () => {
+    const f = fixture();
+    await f.bind();
+    byId('buzz-open-inbox').click();
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+    f.showConfirmDialog.mockRejectedValueOnce(new Error('dialog unavailable')).mockResolvedValueOnce(false);
+    action('mute').click();
+    action('mute').click();
+    expect(f.showConfirmDialog).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    action('mute').click();
+    expect(f.showConfirmDialog).toHaveBeenCalledTimes(2);
+    expect(f.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['success', 'error'])('ignores a late monitoring %s after sign-out', async outcome => {
+    const f = fixture();
+    await f.bind();
+    const pending = Promise.withResolvers();
+    f.fetch.mockReturnValueOnce(pending.promise);
+    byId('buzz-monitoring-toggle').click();
+    expect(f.fetch.mock.calls.at(-1)[0]).toBe('/api/buzz/monitoring');
+    const signal = f.fetch.mock.calls.at(-1)[1].signal;
+    f.ctx.state.auth.authenticated = false;
+    await syncBuzz(f.ctx);
+    expect(signal.aborted).toBe(true);
+    const cleanup = vi.spyOn(window, 'clearTimeout');
+    try {
+      if (outcome === 'error') pending.reject(new Error('offline'));
+      else pending.resolve(reply({ ...f.snapshot, monitoring: false }));
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalled());
+    } finally { cleanup.mockRestore(); }
+    expect(byId('buzz-monitoring-controls').hidden).toBe(true);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps recovered hub history in newest-first order even without verified assignments', async () => {
+    const hub = { kind: 'hub', affected: [], source: 'Shared hub', recoveredAt: at + 100 };
+    const f = fixture({ config: { episodes: [episode(hub), episode({ ...hub, id: 'later', openedAt: at + 50 })],
+      mutes: [{ rule: 'probe-rule', source: hub.source, actor: 'Owner', at }] } });
+    await f.bind();
+    byId('buzz-open-inbox').click();
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+    action('rule', byId('buzz-rules')).click();
+    const first = action('episode', byId('buzz-detail'));
+    expect(first.dataset.buzzValue).toBe('later');
+    expect(byId('buzz-detail').textContent).toContain('Sensor hub responded');
+    first.click();
+    expect(byId('buzz-detail').textContent).toContain('No verified probe assignments');
+  });
+
+  it('shows retry on non-JSON monitoring failure and ignores navigation after access is lost', async () => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => { throw new SyntaxError(); } });
+    await f.bind();
+    expect(byId('buzz-monitoring-status').textContent).toContain('unavailable');
+    f.ctx.state.auth.authenticated = false;
+    byId('buzz-open-inbox').click();
+    expect(f.openReports).not.toHaveBeenCalled();
+  });
+
   it.each([{ flag: undefined, verified: false }, { flag: false }, { verified: false }, { role: 'viewer' }, { demo: true }])('closes all surfaces and skips requests for %o', async options => {
     const f = fixture(options);
     await f.bind();
     expect(f.fetch).not.toHaveBeenCalled();
+    expect(f.pushStatus).not.toHaveBeenCalled();
     for (const id of ['buzz-reports', 'buzz-overview', 'buzz-monitoring-controls', 'buzz-inbox']) expect(byId(id).hidden).toBe(true);
     byId('buzz-open-inbox').click();
     expect(f.openReports).not.toHaveBeenCalled();
@@ -560,6 +624,69 @@ it('a server account switch during the permission prompt cannot register the wor
   await vi.waitFor(() => expect(byId('buzz-overview').hidden).toBe(true));
   expect(serviceWorker.register).not.toHaveBeenCalled();
   expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
+});
+
+it.each([{ source: 'push' }, { id: 'p1' }])('requires a post-click authorization read despite an earlier successful poll: %o', async target => {
+  vi.useFakeTimers();
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  localStorage.setItem('gaia.buzz.synthetic%20owner.receipts', JSON.stringify([{ id: 'p1', at: Date.now() }]));
+  const poll = Promise.withResolvers();
+  const clicked = Promise.withResolvers();
+  f.fetch.mockClear().mockReturnValueOnce(poll.promise).mockReturnValueOnce(clicked.promise);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(f.fetch).toHaveBeenCalledOnce();
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', ...target } }));
+  poll.resolve(reply(f.snapshot));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).not.toHaveBeenCalled();
+  expect(f.fetch).toHaveBeenCalledTimes(2);
+  expect(f.fetch.mock.calls[1][1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+  clicked.resolve(reply({ code: 'BUZZ_FORBIDDEN' }, 403));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).not.toHaveBeenCalled();
+  expect(byId('buzz-inbox').hidden).toBe(true);
+  expect(byId('buzz-reports').hidden).toBe(true);
+});
+
+it('queues a click during a write and opens only after a separate successful account read', async () => {
+  vi.useFakeTimers();
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  const write = Promise.withResolvers();
+  const check = Promise.withResolvers();
+  f.fetch.mockClear().mockReturnValueOnce(write.promise).mockReturnValueOnce(check.promise);
+  byId('buzz-monitoring-toggle').click();
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', source: 'push' } }));
+  expect(f.fetch).toHaveBeenCalledOnce();
+  const paused = { ...f.snapshot, monitoring: false };
+  write.resolve(reply(paused));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.fetch.mock.calls.map(([path]) => path)).toEqual(['/api/buzz/monitoring', '/api/buzz']);
+  expect(f.openReports).not.toHaveBeenCalled();
+  check.resolve(reply(paused));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).toHaveBeenCalledOnce();
+  expect(byId('buzz-inbox').hidden).toBe(false);
+});
+
+it('discards a queued push click when the account changes during suspension', async () => {
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  document.dispatchEvent(new Event('freeze'));
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', source: 'push' } }));
+  f.ctx.state.auth.userId = f.snapshot.accountId = 'new-account';
+  f.ctx.state.experimentalFeatures.identity = experimentalIdentityKey(f.ctx);
+  await syncBuzz(f.ctx);
+  document.dispatchEvent(new Event('resume'));
+  await vi.waitFor(() => expect(byId('buzz-overview').hidden).toBe(false));
+  expect(f.openReports).not.toHaveBeenCalled();
 });
 
 it('resolves a cold notification click only after account verification and preserves other URL parameters', async () => {

@@ -236,8 +236,12 @@ async function startNativeProofFixture({ root, requestId, pin, acceptance, extra
       try {
         if (fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8') !== bootId) throw new Error('Fixture boot identity changed.');
         if (child.exitCode === null && child.signalCode === null) {
-          try { await beforeCleanupDeadline(() => requests.terminate(), deadline); } catch (_) { /* Physical disposal does not create termination proof. */ }
-          try { await beforeCleanupDeadline(() => requests.close(), deadline); } catch (_) { /* Use the anchored supervisor fallback below. */ }
+          try {
+            // Only an observed terminal response (even unknown) permits close.
+            // A rejected timer can leave a millisecond on the wall clock.
+            await beforeCleanupDeadline(() => requests.terminate(), deadline);
+            await beforeCleanupDeadline(() => requests.close(), deadline);
+          } catch (_) { /* Anchored physical disposal below does not create termination proof. */ }
           if (child.exitCode === null && child.signalCode === null) {
             try {
               if (!supervisor || native.identity(supervisor.pid).start !== supervisor.start) throw new Error('Supervisor identity unavailable or changed.');

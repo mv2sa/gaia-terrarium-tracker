@@ -24,27 +24,70 @@ function html(model, id, markup) {
   (match || get(model, prior.id) || get(model, 'buzz-detail-heading') || get(model, 'buzz-heading')).focus();
 }
 
+function applyDeliveryControls(model, prefix, state, enabled, summaryState = false) {
+  const stateEl = get(model, `${prefix}-state`);
+  if (stateEl) {
+    const display = summaryState ? state.label : (state.meta || '');
+    text(stateEl, display);
+    if (!summaryState) stateEl.hidden = !display;
+    stateEl.dataset.state = state.on ? 'on' : state.label === 'Blocked' ? 'blocked' : state.unknown ? 'unavailable' : 'off';
+  }
+  text(get(model, `${prefix}-help`), state.help);
+  const toggle = get(model, `${prefix}-toggle`);
+  if (toggle) {
+    const isSwitch = toggle.tagName === 'INPUT' && toggle.type === 'checkbox';
+    toggle.disabled = state.disabled || !enabled || model.busy || model.frozen;
+    if (isSwitch) {
+      toggle.checked = Boolean(state.on);
+      toggle.setAttribute('aria-disabled', String(toggle.disabled));
+      const caption = toggle.parentElement.querySelector('.switch-state');
+      if (caption) caption.hidden = Boolean(state.unknown);
+    } else {
+      text(toggle, state.buttonLabel || (state.on ? 'Disable on this browser' : 'Enable on this browser'));
+    }
+  }
+  const clear = get(model, `${prefix}-clear`);
+  if (clear) {
+    // Revocation is account-scoped. Keep it available when the incident ledger
+    // is offline, including when the local switch is the only way to opt out.
+    clear.hidden = !(state.showClear || (!enabled && state.on));
+    clear.disabled = state.clearDisabled || model.blocked || model.busy || model.frozen;
+  }
+}
+
 export function renderDelivery(model) {
   if (!model.account) return;
-  const state = model.alerts.status();
-  text(get(model, 'buzz-delivery-state'), state.label);
-  text(get(model, 'buzz-delivery-help'), state.help);
-  const toggle = get(model, 'buzz-delivery-toggle');
-  toggle.disabled = state.disabled || !model.snapshot;
-  text(toggle, state.on ? 'Disable on this browser' : 'Enable on this browser');
+  const ready = Boolean(model.snapshot);
+  const alertState = model.alerts.status();
+  applyDeliveryControls(model, 'buzz-delivery', alertState, ready, true);
+  applyDeliveryControls(model, 'buzz-settings-delivery', alertState, ready);
+  if (model.push) {
+    const pushState = model.push.status(model.snapshot?.monitoring);
+    applyDeliveryControls(model, 'buzz-push', pushState, ready);
+    applyDeliveryControls(model, 'buzz-settings-push', pushState, ready);
+  }
 }
 
 function settings(model, available) {
   const { snapshot, busy } = model;
   const owner = model.ctx.state.auth?.role === 'owner';
   hidden(model, 'buzz-monitoring-controls', !available || !owner);
-  if (!available || !owner) return;
+  hidden(model, 'buzz-personal-controls', !available || owner);
+  if (!available) return;
+  const host = get(model, owner ? 'buzz-monitoring-controls' : 'buzz-personal-controls');
+  const delivery = get(model, 'buzz-settings-delivery');
+  if (host && delivery && delivery.parentElement !== host) host.append(delivery);
+  if (!owner) {
+    renderDelivery(model);
+    return;
+  }
   const toggle = get(model, 'buzz-monitoring-toggle');
   if (!toggle) return;
   toggle.disabled = busy || (!snapshot && !model.error);
   if (!snapshot) {
     text(toggle, 'Pause monitoring');
     text(get(model, 'buzz-monitoring-status'), model.pauseFeedback || model.error || 'Checking monitoring status…');
+    renderDelivery(model);
     return;
   }
   text(toggle, snapshot.monitoring ? 'Pause monitoring' : snapshot.everStarted ? 'Resume monitoring' : 'Start monitoring');

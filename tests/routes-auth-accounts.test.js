@@ -26,11 +26,12 @@ function accountsService(overrides = {}) {
   };
 }
 
-function mounted({ service = accountsService(), localAuthEnabled = true, inject } = {}) {
+function mounted({ service = accountsService(), localAuthEnabled = true, inject, revokeDisabledPush } = {}) {
   const app = express();
   app.use(express.json());
   if (inject) app.use(inject);
   app.use(createAuthAccountsRouter({
+    revokeDisabledPush,
     getLocalAuthService: () => service,
     localAuthEnabled: () => localAuthEnabled,
     reauthGrantStore: { consume: jest.fn(() => true) },
@@ -41,6 +42,20 @@ function mounted({ service = accountsService(), localAuthEnabled = true, inject 
 }
 
 describe('Owner-only account management router', () => {
+  test('disable succeeds despite cleanup failure but reactivation waits for durable revocation', async () => {
+    const service = accountsService({ listAccounts: () => [{ id: 'keeper-1', disabled: true }] });
+    const revokeDisabledPush = jest.fn(() => { throw new Error('disk unavailable'); });
+    const { client } = mounted({ service, revokeDisabledPush });
+    const url = '/api/auth/accounts/keeper-1';
+    await client.patch(url).send({ disabled: true }).expect(200);
+    expect(revokeDisabledPush).toHaveBeenCalledWith('keeper-1');
+    const restore = () => client.post(`${url}/reenable`).send({ grant: 'grant', authority_revision: 4 });
+    await restore().expect(503);
+    expect(service.reenableKeeper).not.toHaveBeenCalled();
+    revokeDisabledPush.mockImplementationOnce(() => {});
+    await restore().expect(200);
+    expect(revokeDisabledPush).toHaveBeenCalledTimes(3);
+  });
   describe('GET /api/auth/accounts', () => {
     test('503 when human auth recovery is closed', async () => {
       const { client } = mounted({ service: accountsService({ humanAuthAvailable: () => false }) });

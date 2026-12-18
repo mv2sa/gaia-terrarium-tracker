@@ -23,20 +23,27 @@ for (const [viewport, width, height, phase] of viewports) {
       expect((await summary.boundingBox()).height, 'Buzz disclosure summaries retain 44px touch targets').toBeGreaterThanOrEqual(44);
     }
     const delivery = disclosures.last();
-    const body = await delivery.locator('.buzz-disclosure-body').boundingBox();
+    const alertSwitch = delivery.getByRole('switch', { name: 'Browser notifications', exact: true });
+    const pushSwitch = delivery.getByRole('switch', { name: 'Closed-tab Web Push', exact: true });
+    await expect(alertSwitch).toBeChecked();
+    await expect(pushSwitch).toBeChecked();
+    const alertLabel = await alertSwitch.locator('xpath=ancestor::label').boundingBox();
     const copy = await delivery.locator('.buzz-disclosure-copy').boundingBox();
-    const toggle = await delivery.getByRole('button', { name: 'Disable on this browser' }).boundingBox();
     const preview = await delivery.locator('.buzz-preview').boundingBox();
+    const pushBox = await delivery.locator('.buzz-push-subsection').boundingBox();
+    const pushLabel = await pushSwitch.locator('xpath=ancestor::label').boundingBox();
     const eyebrow = await delivery.locator('.buzz-preview .evidence-eyebrow').boundingBox();
     const previewTitle = await delivery.locator('.buzz-preview strong').boundingBox();
     const previewBody = await delivery.locator('.buzz-preview p:not(.evidence-eyebrow)').boundingBox();
-    expect(toggle.y - (copy.y + copy.height), 'Explanation and button keep visible spacing without double gap').toBeGreaterThanOrEqual(10);
-    expect(toggle.y - (copy.y + copy.height)).toBeLessThanOrEqual(16);
-    expect(preview.y - (toggle.y + toggle.height), 'Button and notification preview keep visible spacing').toBeGreaterThanOrEqual(10);
+    expect(alertLabel.height, 'Browser notifications switch retains 44px touch target').toBeGreaterThanOrEqual(44);
+    expect(copy.y - (alertLabel.y + alertLabel.height), 'Switch and explanation keep clean spacing').toBeGreaterThanOrEqual(8);
+    expect(preview.y - (copy.y + copy.height), 'Explanation and notification preview keep visible spacing').toBeGreaterThanOrEqual(10);
+    expect(pushBox.y - (preview.y + preview.height), 'Closed-tab push subsection sits cleanly below preview').toBeGreaterThanOrEqual(10);
+    expect(pushLabel.height, 'Closed-tab push switch retains 44px touch target').toBeGreaterThanOrEqual(44);
     expect(previewTitle.y, 'Preview title sits below eyebrow').toBeGreaterThan(eyebrow.y + eyebrow.height);
     expect(previewBody.y, 'Preview body sits below title').toBeGreaterThan(previewTitle.y + previewTitle.height);
-    if (viewport === 'desktop') expect(toggle.width).toBeLessThan(body.width * 0.75);
-    else expect(Math.abs(toggle.width - body.width)).toBeLessThanOrEqual(2);
+    await expect(section.locator('.buzz-settings-example')).toBeVisible();
+    await expect(section.locator('.buzz-settings-example').getByRole('switch', { name: 'Closed-tab Web Push', exact: true })).toBeChecked();
     const capture = await preserveCaptureOrigin(section, phase / 64, { flowStart: section.locator('..') });
     try {
       await expectVisualComparison(section, 'visual:monitoring-incidents:queue', `buzz-${viewport}.png`, { animations: 'disabled' });

@@ -14,12 +14,20 @@ const mutations = [
 const account = 'account 2', header = 'X-Gaia-Buzz-Account', pin = encodeURIComponent(account);
 function fixture({ role = 'owner', authorize, demo = false, session = 'session', user = { id: account, display_label: 'A keeper' } } = {}) {
   const app = express(), snapshot = { monitoring: true, episodes: [], mutes: [], checkedAt: 100 };
-  const service = Object.fromEntries(['snapshot', ...mutations.map(entry => entry[2])].map(method => [method, jest.fn(() => snapshot)]));
+  const pushState = { publicKey: 'B'.repeat(87), subscriptionCount: 1, maxPerUser: 8, endpointHashes: ['a'.repeat(64)] };
+  const service = Object.fromEntries([
+    ['snapshot', jest.fn(() => snapshot)],
+    ...mutations.map(entry => [entry[2], jest.fn(() => snapshot)]),
+    ['pushStatus', jest.fn(() => ({ ...pushState, monitoring: true }))],
+    ['subscribePush', jest.fn(() => ({ ...pushState, subscribed: true }))],
+    ['unsubscribePush', jest.fn(() => ({ ...pushState, subscriptionCount: 0, endpointHashes: [], subscribed: false }))],
+    ['revokeUserPush', jest.fn(() => ({ ...pushState, subscriptionCount: 0, endpointHashes: [], subscribed: false }))]
+  ]);
   const authorizeBuzz = jest.fn(authorize || ((_req, ownerOnly) => role === 'owner' || (!ownerOnly && role === 'keeper')));
   app.use(express.json());
   app.use((req, _res, next) => { req.auth = { user, session: { id: session } }; req.tPaths = { demo }; next(); });
   app.use(createBuzzRouter({ service, authorizeBuzz, timezone: 'America/Chicago' }));
-  return { client: request(app), service, snapshot, authorizeBuzz };
+  return { client: request(app), service, snapshot, pushState, authorizeBuzz };
 }
 
 test('authorized sessions get installation-wide read-only state, verified account and installation timezone', async () => {
@@ -94,13 +102,44 @@ test('all mutations require the account that saw the action and reject explicit 
 });
 
 test.each([['BUZZ_DISABLED', 404], ['BUZZ_NOT_FOUND', 404], ['BUZZ_INVALID', 400],
-  ['BUZZ_CONFLICT', 409], ['BUZZ_UNAVAILABLE', 503], ['private-path', 503], [undefined, 503]])(
+  ['BUZZ_FORBIDDEN', 403], ['BUZZ_CONFLICT', 409], ['BUZZ_PUSH_LIMIT', 409], ['BUZZ_PUSH_EXPIRED', 409],
+  ['BUZZ_UNAVAILABLE', 503], ['private-path', 503], [undefined, 503]])(
   'returns fixed status and sanitized error for %s', async (code, status) => {
     const { client, service } = fixture();
     service.snapshot.mockImplementation(() => { throw Object.assign(new Error('private data'), { code }); });
     const result = await client.get(root).expect(status);
     expect(result.body).toEqual({ code: code && code.startsWith('BUZZ_') ? code : 'BUZZ_UNAVAILABLE' });
   });
+
+test('push routes allow Keepers and Owners to manage their own subscriptions with strict header and input checks', async () => {
+  const { client, service, pushState } = fixture({ role: 'keeper' });
+  const getRes = await client.get(`${root}/push`).set(header, pin).expect(200);
+  expect(getRes.headers['cache-control']).toBe('no-store');
+  expect(getRes.body).toEqual({ ...pushState, monitoring: true, accountId: account, timezone: 'America/Chicago' });
+  expect(service.pushStatus).toHaveBeenCalledWith(account);
+
+  const subBody = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'p', auth: 'a' } };
+  await client.post(`${root}/push/subscribe`).send(subBody).expect(403);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, extra: 1 }).expect(400);
+  const subRes = await client.post(`${root}/push/subscribe`).set(header, pin).send(subBody).expect(200);
+  expect(subRes.body.subscribed).toBe(true);
+  expect(service.subscribePush).toHaveBeenCalledWith(account, subBody);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: 'true' }).expect(400);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true, extra: 1 }).expect(400);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true }).expect(200);
+  expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true });
+
+  await client.post(`${root}/push/unsubscribe`).send({ endpoint: subBody.endpoint }).expect(403);
+  const unsubRes = await client.post(`${root}/push/unsubscribe`).set(header, pin).send({ endpoint: subBody.endpoint }).expect(200);
+  expect(unsubRes.body.subscribed).toBe(false);
+  expect(service.unsubscribePush).toHaveBeenCalledWith(account, { endpoint: subBody.endpoint });
+
+  await client.delete(`${root}/push/subscriptions`).expect(403);
+  await client.delete(`${root}/push/subscriptions?terrarium=demo`).set(header, pin).expect(400);
+  const clearRes = await client.delete(`${root}/push/subscriptions`).set(header, pin).expect(200);
+  expect(clearRes.body.subscriptionCount).toBe(0);
+  expect(service.revokeUserPush).toHaveBeenCalledWith(account);
+});
 
 test('an absent request body is accepted only for state reads', async () => {
   const app = express(), service = { snapshot: () => ({ monitoring: false }), mute: jest.fn() };

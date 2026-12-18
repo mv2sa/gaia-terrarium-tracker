@@ -641,12 +641,31 @@
                   <details class="buzz-disclosure" id="buzz-mutes"><summary>Muted repeats <span id="buzz-mute-count"></span></summary><div id="buzz-rules" class="buzz-disclosure-body"></div></details>
                   <details class="buzz-disclosure" id="buzz-delivery"><summary>Browser notifications · <span id="buzz-delivery-state">Off</span></summary>
                     <div class="buzz-disclosure-body">
+                      <label class="form-check buzz-push-switch">
+                        <input type="checkbox" id="buzz-delivery-toggle" class="switch-input" role="switch" data-buzz-action="delivery" data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="buzz-delivery-desc buzz-delivery-help" disabled>
+                        <span class="keeper-check-label">Browser notifications</span>
+                        <span class="switch-state" aria-hidden="true"></span>
+                      </label>
                       <div class="buzz-disclosure-copy">
-                        <p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
+                        <p id="buzz-delivery-desc">Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
                         <p id="buzz-delivery-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
                       </div>
-                      <button type="button" class="btn secondary small" id="buzz-delivery-toggle" data-buzz-action="delivery">Enable on this browser</button>
                       <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A monitoring source needs review. Open Gaia for details.</p></div>
+                      <div class="buzz-push-subsection" id="buzz-push-box">
+                        <label class="form-check buzz-push-switch">
+                          <input type="checkbox" id="buzz-push-toggle" class="switch-input" role="switch" data-buzz-action="push" data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="buzz-push-desc buzz-push-state buzz-push-help" disabled>
+                          <span class="keeper-check-label">Closed-tab Web Push</span>
+                          <span class="switch-state" aria-hidden="true"></span>
+                        </label>
+                        <div class="buzz-push-copy">
+                          <p id="buzz-push-desc">Send a generic alert when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p>
+                          <p id="buzz-push-state" class="evidence-meta buzz-push-meta" hidden></p>
+                          <p id="buzz-push-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
+                        </div>
+                        <div class="buzz-push-actions">
+                          <button type="button" class="btn tertiary small" id="buzz-push-clear" data-buzz-action="push-clear" hidden>Remove all my browsers</button>
+                        </div>
+                      </div>
                     </div>
                   </details>
                 </div>
@@ -1093,6 +1112,38 @@
                 <button type="button" class="btn secondary small" id="buzz-monitoring-toggle" data-buzz-action="monitoring" disabled>Start monitoring</button>
                 <button type="button" class="btn tertiary small" id="buzz-open-inbox" data-buzz-action="open">View incidents</button>
               </div>
+              <div class="buzz-settings-delivery" id="buzz-settings-delivery">
+                <div class="buzz-push-row">
+                  <label class="form-check buzz-push-switch">
+                    <input type="checkbox" id="buzz-settings-delivery-toggle" class="switch-input" role="switch" data-buzz-action="delivery" data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="buzz-settings-delivery-desc buzz-settings-delivery-help" disabled>
+                    <span class="keeper-check-label">Browser notifications</span>
+                    <span class="switch-state" aria-hidden="true"></span>
+                  </label>
+                  <div class="buzz-push-copy">
+                    <p id="buzz-settings-delivery-desc" class="section-desc">Show one alert for a new incident while Gaia is open in this browser.</p>
+                    <p id="buzz-settings-delivery-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
+                  </div>
+                </div>
+                <div class="buzz-push-row">
+                  <label class="form-check buzz-push-switch">
+                    <input type="checkbox" id="buzz-settings-push-toggle" class="switch-input" role="switch" data-buzz-action="push" data-draft-policy="ignore" data-dirty-ignore="true" aria-describedby="buzz-settings-push-desc buzz-settings-push-state buzz-settings-push-help" disabled>
+                    <span class="keeper-check-label">Closed-tab Web Push</span>
+                    <span class="switch-state" aria-hidden="true"></span>
+                  </label>
+                  <div class="buzz-push-copy">
+                    <p id="buzz-settings-push-desc" class="section-desc">Send a generic alert when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p>
+                    <p id="buzz-settings-push-state" class="evidence-meta buzz-push-meta" hidden></p>
+                    <p id="buzz-settings-push-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
+                    <div class="buzz-push-actions">
+                      <button type="button" class="btn tertiary small" id="buzz-settings-push-clear" data-buzz-action="push-clear" hidden>Remove all my browsers</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A monitoring source needs review. Open Gaia for details.</p></div>
+              </div>
+            </section>
+            <section class="settings-section glass-card" id="buzz-personal-controls" aria-labelledby="buzz-personal-title" data-collapsible="false" hidden>
+              <h3 id="buzz-personal-title">Monitoring notifications <span class="experimental-badge">Experimental</span></h3>
             </section>
             <section id="smart-plug-sync-section" class="settings-section glass-card smart-plug-sync" data-collapsible="false" aria-labelledby="smart-plug-sync-heading" hidden>
               <h3 id="smart-plug-sync-heading" tabindex="-1"><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Smart Plug Sync <span class="experimental-badge">Experimental</span></h3>

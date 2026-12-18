@@ -166,8 +166,11 @@ If a Start or Resume write fails, Gaia checks the saved decision again even with
 closed. Checks run once Gaia confirms the active decision. A saved pause takes precedence.
 An unreadable experimental setting at startup requires an Owner to resume after access returns.
 
-**Browser notifications** are optional per signed-in account and browser. Request browser
-permission from **Enable on this browser**. While an eligible Gaia tab can receive updates,
+**Browser notifications** are optional per signed-in account and browser. Keepers manage
+personal alerts in **Settings → Residents & Care → Monitoring notifications**. Owners use
+**Settings → Setup & Hardware → Incident monitoring controls**. Both can also use the Reports
+inbox. Only Owners can start or pause monitoring. Turn on the desired switch to request browser
+permission. While an eligible Gaia tab can receive updates,
 display one notification per new, unmuted opening on that browser across all its tabs. A generic
 preview reads “Gaia · Monitoring incident” and “A monitoring source needs review. Open Gaia for details.”
 Open the authorized incident on click and recheck access. Keep raw readings, keeper notes and
@@ -181,11 +184,60 @@ including when another tab changes the preference.
 
 The in-app queue works with permissions denied, tab suspension or all tabs closed. If browser
 notifications are blocked, show the permission state and browser-settings guidance. Offer HTTPS
-guidance for an insecure LAN address and show the inbox on unsupported devices. The first release uses secure-context
-permission, an isolated notification-only service worker and Web Locks for cross-tab delivery.
-The tab refreshes the account and incident before displaying an alert. Qualify mobile support separately,
-including Home Screen restrictions on iOS. Closed-tab Web Push and a self-hosted relay are future
-transport options. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
+guidance for an insecure LAN address and show the inbox on unsupported devices. Open-tab alerts use
+secure-context permission, an isolated notification service worker and Web Locks for cross-tab
+delivery, refreshing the account and incident before displaying an alert.
+
+**Closed-tab Web Push (VAPID)** is an optional per-account, per-browser transport available to
+signed-in Keepers and Owners when Local Auth and the Monitoring incidents experimental switch are
+active (never in Demo Mode or when disabled). Gaia generates and persists an installation-local
+P-256 VAPID keypair (`buzz-push-vapid.json`) and bounded per-user push subscriptions
+(`buzz-push-subscriptions.json`, capped at 8 browsers per account and 64 per installation) under
+private `NOTES_DIR/auth/` storage (mode `0600` files in `0700` dir), excluded from backups and
+refused on restore. Subscriptions require strict HTTPS push endpoints (port 443, public DNS host
+only, rejecting IP literals, private/loopback/link-local/CGNAT/reserved targets, credentials, and
+redirects) and validated P-256 `p256dh`/`auth` keys. Delivery sends strictly **payloadless**
+RFC 8030 + RFC 8292 VAPID ES256 tickle pushes (zero enclosure names, raw readings, keeper notes,
+incident IDs, or secrets leave Gaia) only on newly eligible, unmuted incident openings, staying
+quiet on recoveries, repeated checks, muted conditions, grouped probe incidents, and restart
+backlogs. Each eligible opening gets a separate request per subscribed browser, even if several
+open in one check. The sender omits the Web Push `Topic` header and the worker omits notification
+tags so Gaia does not replace queued or displayed alerts. Delivery stops when Buzz is paused or
+disabled. Gaia revokes subscriptions for disabled, deleted, or role-revoked accounts, prunes
+expired subscriptions on HTTP `404`/`410`, bounds timeouts and concurrency, and logs only deduplicated
+sanitized failure categories without endpoints or keys. HTTPS connections use only the addresses
+approved during the initial lookup and retain the original hostname for certificate checks.
+Disabling an account revokes its endpoints even while paused. Reactivation requires that cleanup
+to succeed. A replacement installation key requires fresh browser opt-in.
+
+For self-hosted installations, set `BUZZ_VAPID_SUBJECT` in the server environment (Compose:
+`.env`) to an operator-owned contact such as `mailto:alerts@example.org` or
+`https://example.org/contact`. Use a public DNS hostname and at most 256 characters, with no
+whitespace or control characters. HTTPS contacts must use port 443 and omit credentials and
+fragments. Missing, empty or invalid values silently fall back to
+`https://github.com/mv2sa/gaia-terrarium-tracker`. The push service receives this contact in
+the signed VAPID token, so do not include secrets.
+
+After a provider returns 404 or 410, the private subscription file retains up to 64 recent
+expired endpoint hashes without account IDs, endpoint URLs or encryption keys. This stops a
+browser from silently reusing a stale endpoint after cleanup or restart. On explicit opt-in,
+Gaia checks browser-retained endpoints against current bindings across the installation,
+including shared browsers. If the endpoint is expired or no binding remains, Gaia requests
+a fresh subscription once, while the account is still authorized.
+The account can remove saved browsers even when this browser cannot register for push.
+Revoking a subscription cancels pending and in-flight requests for that endpoint; it cannot
+recall a push already accepted by a provider. Web Locks serialize local subscription changes
+and status checks across supporting tabs. When the signed-in account's endpoint hash
+and browser key match and registration predates the opening, the worker owns display even with
+a visible tab. Polling still updates
+the inbox but does not send a second alert or replay missed pushes if the provider fails. Without
+verified ownership, open-tab alerts retain their own consent and eligibility checks. Each tab
+shares its outstanding push-status read across polls. Openings in the same poll wait at most
+three seconds in total for ownership verification, including lock acquisition. A late status
+response can update the controls but cannot replay a claimed alert. The worker
+displays only the generic preview. Gaia rechecks live authentication on notification click
+before opening the inbox. Qualify mobile
+support separately, including Home Screen requirements on iOS. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
 [WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 ## Qualification and later signals

@@ -1047,12 +1047,10 @@ Keep uncertain or conflicting evidence visible.</div>
             <details class="buzz-disclosure" open>
               <summary>Browser notifications · On</summary>
               <div class="buzz-disclosure-body">
-                <div class="buzz-disclosure-copy">
-                  <p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p>
-                  <p class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
-                </div>
-                <button type="button" class="btn secondary small">Disable on this browser</button>
+                <label class="form-check buzz-push-switch"><input type="checkbox" class="switch-input" role="switch" checked><span class="keeper-check-label">Browser notifications</span><span class="switch-state" aria-hidden="true"></span></label>
+                <div class="buzz-disclosure-copy"><p>Show one alert for a new incident while Gaia is open in this browser. Incidents are saved even when you close Gaia.</p><p class="evidence-meta buzz-delivery-help" aria-live="polite"></p></div>
                 <div class="buzz-preview"><p class="evidence-eyebrow">Notification preview</p><strong>Gaia · Monitoring incident</strong><p>A monitoring source needs review. Open Gaia for details.</p></div>
+                <div class="buzz-push-subsection"><label class="form-check buzz-push-switch"><input type="checkbox" class="switch-input" role="switch" checked><span class="keeper-check-label">Closed-tab Web Push</span><span class="switch-state" aria-hidden="true"></span></label><div class="buzz-push-copy"><p>Send a generic alert when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p><p class="evidence-meta buzz-delivery-help" aria-live="polite"></p></div></div>
               </div>
             </details>
           </div>
@@ -1061,6 +1059,15 @@ Keep uncertain or conflicting evidence visible.</div>
           <ol class="buzz-evidence"><li><time datetime="2026-12-02T08:40:00Z">08:40 UTC</time><span>Hub responded.</span></li><li><time datetime="2026-12-02T08:50:00Z">08:50 UTC</time><span>Second check timed out.</span></li></ol>
         </div>
       </div>
+      <section class="glass-card buzz-panel buzz-settings-example" aria-labelledby="sg-buzz-settings-title">
+        <h3 id="sg-buzz-settings-title">Incident monitoring controls <span class="experimental-badge">Experimental</span></h3>
+        <p class="section-desc">Gaia checks configured sensor and camera sources, including while the dashboard is closed.</p>
+        <div class="sensor-card-actions"><button type="button" class="btn secondary small">Pause monitoring</button><button type="button" class="btn tertiary small">View incidents</button></div>
+        <div class="buzz-settings-delivery">
+          <div class="buzz-push-row"><label class="form-check buzz-push-switch"><input type="checkbox" class="switch-input" role="switch" checked><span class="keeper-check-label">Browser notifications</span><span class="switch-state" aria-hidden="true"></span></label><div class="buzz-push-copy"><p class="section-desc">Show one alert for a new incident while Gaia is open in this browser.</p></div></div>
+          <div class="buzz-push-row"><label class="form-check buzz-push-switch"><input type="checkbox" class="switch-input" role="switch" checked><span class="keeper-check-label">Closed-tab Web Push</span><span class="switch-state" aria-hidden="true"></span></label><div class="buzz-push-copy"><p class="section-desc">Send a generic alert when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p><p class="evidence-meta buzz-push-meta" data-state="on">Active on 2 browsers</p><div class="buzz-push-actions"><button type="button" class="btn tertiary small">Remove all my browsers</button></div></div></div>
+        </div>
+      </section>
     </section>
     <section class="style-guide-section glass-card env-hardware-section" aria-labelledby="sg-env-hardware-title">
       <h2 id="sg-env-hardware-title"><span class="icon ph ph-plug" aria-hidden="true"></span> Environmental Hardware Cards <span class="experimental-badge">Experimental</span></h2>

@@ -1,6 +1,6 @@
 // The worker displays notifications on mobile. The signed-in tab owns consent, polling and admission.
 const WORKER = '/buzz-notifications.js';
-const SCOPE = '/buzz-notifications/';
+export const SCOPE = '/buzz-notifications/';
 // Hidden, running tabs can poll on a one-minute timer. A queued display has its own,
 // shorter lifetime, even when the next poll would still be continuous.
 const MAX_POLL_GAP = 75_000;
@@ -29,7 +29,7 @@ export function notificationReceipt(win, account, id) {
   catch { return false; }
 }
 
-async function activeRegistration(win) {
+export async function activeRegistration(win) {
   const registration = await win.navigator.serviceWorker.register(WORKER, { scope: SCOPE });
   if (typeof registration?.showNotification !== 'function') throw new Error('Notifications unavailable');
   if (registration.active) return registration;
@@ -58,7 +58,7 @@ function eligible(snapshot, episode) {
     && !episode.historyOnly && !episode.grouped && !snapshot.mutes.some(mute => mute.rule === episode.rule);
 }
 
-export function createBrowserAlerts({ win, account, authorized, fresh, repaint }) {
+export function createBrowserAlerts({ win, account, authorized, fresh, repaint, workerOwnsDelivery }) {
   let baseline;
   let generation = 0;
   let error = '';
@@ -115,7 +115,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
     }
   }
 
-  async function deliver(id, ticket, grant, epoch, episodeId, observedAt) {
+  async function deliver(id, ticket, grant, epoch, episodeId, observedAt, openedAt, poll) {
     const current = () => {
       const age = Date.now() - observedAt;
       return age >= 0 && age <= MAX_DISPLAY_DELAY && authorized(id) && generation === ticket && status().grant === grant;
@@ -124,13 +124,18 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
       if (!current() || notificationReceipt(win, id, episodeId)) return;
       const registration = await activeRegistration(win);
       if (!current()) return;
+      const workerOwned = await workerOwnsDelivery?.(openedAt, poll);
+      if (!current()) return;
       const latest = await fresh();
       const episode = latest?.episodes.find(item => item.id === episodeId);
       if (!current() || latest?.accountId !== id || latest.epoch !== epoch || !episode || !eligible(latest, episode)) return;
       // Claim before display. A tab which closes mid-display cannot cause a second tab to replay the same alert.
+      const now = Date.now();
       const list = receipts(win, id);
-      list.push({ id: episodeId, at: Date.now() });
+      list.push({ id: episodeId, at: now });
       win.localStorage.setItem(key(id, 'receipts'), JSON.stringify(list));
+      // A payloadless push may belong to an older incident, regardless of display time.
+      if (workerOwned) return;
       await registration.showNotification('Gaia · Monitoring incident', { body: 'A monitoring source needs review. Open Gaia for details.',
         tag: `gaia-buzz-${episodeId}`, data: { id: episodeId } });
     });
@@ -152,9 +157,10 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
     if (!previous || previous.epoch !== snapshot.epoch || previous.grant !== grant || now < previous.now
       || now - previous.now > MAX_POLL_GAP) return;
     try {
+      const poll = {};
       for (const episode of snapshot.episodes) {
         if (episode.openedAt > previous.checkedAt && !previous.ids.has(episode.id) && eligible(snapshot, episode)) {
-          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now);
+          await deliver(id, ticket, grant, snapshot.epoch, episode.id, now, episode.openedAt, poll);
         }
       }
     } catch {
@@ -165,6 +171,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint }
     }
   }
 
-  return { status, toggle, observation, observe, reset, cancelDelivery: () => { generation++; pending = false; },
+  return { status, toggle, observation, observe, reset,
+    cancelDelivery: () => { generation++; pending = false; },
     changed: event => event.key === null || event.key === key(account(), 'grant') };
 }
