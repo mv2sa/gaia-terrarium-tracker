@@ -446,7 +446,7 @@ describe('registered browser-node inventory', () => {
       gitImpl: () => 'M\0public/index.css\0' });
     const cohortReport = populateBrowserVisualEvidence(cohortProfile);
     const visualRegistry = loadRegistry();
-    expect(visualRegistry).toHaveLength(53);
+    expect(visualRegistry).toHaveLength(54);
     expect(visualRegistry).toContainEqual(expect.objectContaining({
       caseId: 'visual:style-guide:backup-destinations', commandId: 'test-visual'
     }));
@@ -461,10 +461,10 @@ describe('registered browser-node inventory', () => {
     expect(cohortReport.completeInventory).toBe(true);
     expect(cohortReport.browser.cases).toHaveLength(6);
     expect(cohortReport.reports).toHaveLength(4);
-    expect(new Set(cohortReport.reports.flatMap(item => item.caseIds)).size).toBe(53);
-    // The synthetic writer emits 6 comparisons for the first 35 cases and 5 for the remaining 18.
-    expect(cohortReport.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(300);
-    expect(cohortReport.reports.reduce((sum, item) => sum + item.summary.totalExecutions, 0)).toBe(300);
+    expect(new Set(cohortReport.reports.flatMap(item => item.caseIds)).size).toBe(54);
+    // The synthetic writer emits 6 comparisons for the first 35 cases and 5 for the remaining 19.
+    expect(cohortReport.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(305);
+    expect(cohortReport.reports.reduce((sum, item) => sum + item.summary.totalExecutions, 0)).toBe(305);
     const result = await runCandidateDiagnostic({ cwd: root, mode: 'ready', cohort: 'browser', capture: () => candidate,
       gitImpl: () => 'M\0public/index.css\0', evidenceFactory: () => ({ publish: () => ({ sha256: 'e'.repeat(64) }) }),
       resourceObservers: {

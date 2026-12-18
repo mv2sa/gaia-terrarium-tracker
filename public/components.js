@@ -291,7 +291,9 @@ function renderSystemDialogAcknowledge(messageEl, confirmBtn, acknowledge) {
   wrap.append(input, span);
   messageEl.appendChild(wrap);
   confirmBtn.disabled = true;
-  input.addEventListener('change', () => { confirmBtn.disabled = !input.checked; });
+  input.addEventListener('change', () => {
+    if (messageEl.contains(input)) confirmBtn.disabled = !input.checked;
+  });
   return input;
 }
 
@@ -319,6 +321,7 @@ function configureSystemDialogReview(messageEl, scrollable, reviewLabel) {
 let cancelActiveDialog = null;
 
 function showSystemDialog({
+  signal,
   title = 'Confirm action',
   message = '',
   sections = [],
@@ -330,6 +333,7 @@ function showSystemDialog({
   variant = 'primary',
   acknowledge = null
 } = {}) {
+  if (signal?.aborted) return Promise.resolve(false);
   // The shared buttons must belong only to the prompt currently on screen.
   cancelActiveDialog?.();
   const modal = ensureSystemDialog();
@@ -359,6 +363,8 @@ function showSystemDialog({
       settled = true;
       cancelActiveDialog = null;
       clearTimeout(focusTimer);
+      signal?.removeEventListener('abort', onCancel);
+      if (signal) messageEl.replaceChildren();
       confirmBtn.removeEventListener('click', onConfirm);
       cancelBtn.removeEventListener('click', onCancel);
       modal.removeEventListener('click', onBackdrop);
@@ -369,7 +375,11 @@ function showSystemDialog({
       }
       resolve(result);
     };
-    const onConfirm = () => { if (confirmBtn.disabled) return; cleanup(true); };
+    const onConfirm = () => {
+      const gate = messageEl.querySelector('.system-dialog-acknowledge input');
+      if (confirmBtn.disabled || (gate && !gate.checked)) return;
+      cleanup(true);
+    };
     const onCancel = () => cleanup(false);
     const onBackdrop = (event) => {
       if (event.target === modal && cancelLabel) cleanup(false);
@@ -404,12 +414,13 @@ function showSystemDialog({
     };
 
     cancelActiveDialog = onCancel;
+    signal?.addEventListener('abort', onCancel, { once: true });
     confirmBtn.addEventListener('click', onConfirm);
     cancelBtn.addEventListener('click', onCancel);
     modal.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKeydown, true);
-    openModal(modal);
     const focusTimer = setTimeout(() => (scrollable ? messageEl : confirmBtn).focus(), 0);
+    openModal(modal);
   });
 }
 

@@ -42,6 +42,21 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it('prevents upload and rechecks retention after asynchronous confirmation', async () => {
+    const f = fixture();
+    f.ctx.state.retentionWriteBusy = true;
+    await f.controller.preview();
+    expect(f.ports.fetch).not.toHaveBeenCalled();
+    f.ctx.state.retentionWriteBusy = false;
+    await stage(f);
+    f.ports.showConfirmDialog.mockImplementationOnce(async () => {
+      f.ctx.state.retentionWriteBusy = true;
+      return true;
+    });
+    await f.controller.apply();
+    expect(f.ports.showConfirmDialog).toHaveBeenCalledOnce();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+  });
   it.each([{}, { completion_pending: true }, { files_written: [] }, { job_id: 'other', files_written: [] }, { mode: 'overwrite', files_written: [] }])('rejects unverified apply receipt %#', async receipt => {
     const f = fixture();
     await stage(f);

@@ -17,6 +17,8 @@ describe('C07/C09 actual installation-wide request construction', () => {
       idempotency_key: '14674a69-e99f-4eb9-af90-2e552e8f2132',
       risk_acknowledgement: { accepted: true, condition: 'unknown' } });
     const routes = [
+      ...['preview', 'apply', 'reconcile', 'sensor-preview'].map(action =>
+        [`/api/backup/retention/${action}`, { method: 'POST' }]),
       ['/api/backup/keys/status', undefined],
       ['/api/backup/keys/confirm', { method: 'POST' }],
       ['/api/backup/keys/operations', { method: 'POST' }],
