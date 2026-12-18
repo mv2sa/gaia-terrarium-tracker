@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createBuzzService } = require('../lib/services/buzz');
 const {
   VAPID_FILENAME,
   SUBSCRIPTIONS_FILENAME,
@@ -54,6 +55,23 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test.each(['single', 'all'])('confirms %s removal even with an unreadable VAPID record', mode => {
+    const f = makeFixture();
+    try {
+      const service = createBuzzService({ store: {}, pushStore: f.store, featureEnabled: () => true, acquire: jest.fn() });
+      const input = { endpoint: 'https://web.push.apple.com/lost', keys: makeKeys() };
+      service.subscribePush('keeper', input);
+      service.subscribePush('owner', { ...input, endpoint: 'https://web.push.apple.com/other' });
+      fs.writeFileSync(f.vapidPath, '{corrupt');
+      const remove = () => mode === 'single' ? service.unsubscribePush('keeper', input) : service.revokeUserPush('keeper');
+      expect(remove()).toMatchObject({ publicKey: null, subscriptionCount: 0, subscribed: false });
+      expect(remove()).toMatchObject({ publicKey: null, subscriptionCount: 0, subscribed: false });
+      expect(f.open().listSubscriptions().map(sub => sub.userId)).toEqual(['owner']);
+      expect(() => service.subscribePush('keeper', input)).toThrow(expect.objectContaining({ code: 'BUZZ_UNAVAILABLE' }));
+      expect(fs.readFileSync(f.vapidPath, 'utf8')).toBe('{corrupt');
+    } finally { f.close(); }
+  });
+
   test.each(['unsubscribe', 'clear', 'disable', 'handoff', 'expired'])('invalidates pending delivery after %s rename even when directory sync fails', operation => {
     const storage = Object.create(fs);
     const f = makeFixture();

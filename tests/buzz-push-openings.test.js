@@ -3,8 +3,47 @@
 const { createBuzzService } = require('../lib/services/buzz');
 const { createBuzzPushSender } = require('../lib/buzz-push-sender');
 const { generateVapidKeypair, validateVapidRecord } = require('../lib/buzz-push-vapid');
+const { at, buzzFixture, canopy } = require('./helpers/buzz-store');
 
-function fixture({ devices = 1, holdFirst = false } = {}) {
+test('restore fences camera and delivery evidence but still notifies on a live second hub timeout', async () => {
+  const data = buzzFixture();
+  let minute = 0, tick;
+  const observe = jest.spyOn(data.store, 'observe');
+  const delivered = [];
+  const service = createBuzzService({
+    store: data.store, featureEnabled: () => true, restoreBlocked: () => minute >= 5,
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper']) }),
+    acquire: async () => ({ status: minute ? 'timeout' : 'ok', at: at(minute), hub: 'hub-A', endpoint: 'endpoint-A',
+      probes: minute ? [] : [canopy(0, { sequence: 1 })],
+      delivery: { status: 'ok', assignments: [] }, cameras: { status: 'ok', timezone: 'Etc/UTC', cameras: [] } }),
+    pushStore: { ensureVapidKeypair: () => ({}), pruneIneligibleUsers: () => 0, hasActiveSubscription: () => true,
+      listSubscriptions: () => [{ id: 'device', userId: 'keeper', createdAt: at(0) }] },
+    pushSender: { sendBatch: async (items, _keys, { canSend }) => {
+      delivered.push(...items.filter(canSend).map(item => item.id));
+      return { goneIds: [] };
+    } }, logger: { warn: jest.fn() },
+    setIntervalFn: fn => { tick = fn; return 1; }, clearIntervalFn: jest.fn()
+  });
+  const check = async value => { minute = value; data.setClock(at(value)); await tick(); };
+  try {
+    service.setMonitoring(true);
+    service.start();
+    await new Promise(resolve => setImmediate(resolve));
+    await check(5);
+    expect(delivered).toEqual([]);
+    await check(10);
+    expect(observe.mock.calls.at(-1)[0]).toMatchObject({
+      delivery: { status: 'maintenance', reason: 'restore_in_progress', assignments: [] },
+      cameras: { status: 'partial', reason: 'restore_in_progress', cameras: [] }
+    });
+    expect(service.snapshot().episodes).toMatchObject([{ kind: 'hub', alertEligible: true }]);
+    expect(delivered).toEqual(['device']);
+    await check(15);
+    expect(delivered).toEqual(['device']);
+  } finally { service.stop(); data.close(); }
+});
+
+function fixture({ devices = 1, holdFirst = false, restoreBlocked, kinds = {} } = {}) {
   const now = Date.UTC(2026, 11, 18);
   const vapid = validateVapidRecord(generateVapidKeypair(now));
   const subscriptions = Array.from({ length: devices }, (_, index) => ({
@@ -39,9 +78,10 @@ function fixture({ devices = 1, holdFirst = false } = {}) {
   let incoming = [];
   const service = createBuzzService({
     featureEnabled: () => true,
+    restoreBlocked,
     readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper']) }),
     store: { snapshot, interrupt: jest.fn(), observe: () => {
-      for (const id of incoming) episodes.push({ id, rule: id, kind: 'probe', alertEligible: true,
+      for (const id of incoming) episodes.push({ id, rule: id, kind: kinds[id] || 'probe', alertEligible: true,
         openedAt: now, reviewedAt: null, recoveredAt: null, retiredAt: null });
       return snapshot();
     } },
@@ -59,6 +99,19 @@ function fixture({ devices = 1, holdFirst = false } = {}) {
     start: ids => { incoming = ids; service.start(); },
     check: ids => { incoming = ids; return tick(); } };
 }
+
+test.each([true, false])('only live Pi openings pass a restore fence (active at acquisition: %s)', async active => {
+  let blocked = active;
+  const f = fixture({ holdFirst: true, restoreBlocked: () => blocked,
+    kinds: { video: 'camera', history: 'history_delivery', gateway: 'hub' } });
+  f.start(['sensor', 'video', 'history', 'gateway']);
+  await f.first.promise;
+  blocked = true;
+  f.release.resolve();
+  await f.dispatches[0];
+  expect(f.calls()).toBe(2);
+  f.service.stop();
+});
 
 test('simultaneous independent openings each reach every device without multiplying the worker limit', async () => {
   const f = fixture({ devices: 5 });
