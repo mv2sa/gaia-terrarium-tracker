@@ -9,6 +9,11 @@ export function createLengthSelection({ panel, view, current, load, discard, res
     el('series').replaceChildren(new Option('Snout-Vent Length', 'svl'), new Option('Total Length', 'total'));
     const labels = view.series.filter(series => series.measurement_type === 'other');
     for (const series of labels) el('series').add(new Option(seriesName(series), series.series_key));
+    // Another tab can move the last measurement while this history is being retried.
+    if (selected.startsWith('other:') && selected.length > 'other:'.length &&
+        !labels.some(series => series.series_key === selected)) {
+      el('series').add(new Option(selected.slice('other:'.length), selected));
+    }
     el('series').value = selected;
     el('labels').replaceChildren();
     for (const series of labels) el('labels').append(new Option(series.measurement_label, series.measurement_label));
