@@ -27,6 +27,39 @@ let mediaMergeFeaturePromise;
 let mediaMergeView;
 let backupHealthFeaturePromise;
 let backupHealth;
+let retention;
+let retentionImport;
+function protectionBusy() {
+  return Boolean(state().dataProtectionBusy || retention?.active());
+}
+
+function syncRetention() {
+  const ctx = activeCtx;
+  const signal = activeExperimentalSignal;
+  if (retention) return retention.sync();
+  const root = doc()?.getElementById('backup-retention');
+  if (!root || signal?.aborted || !experimentalAllowed() || !experimentalRecoveryAuthorityVerified(ctx)
+      || !state().auth?.enabled || !state().auth?.userId || state().restoredReadOnly !== false
+      || !state().backupAvailabilityKnown) return;
+  retentionImport ||= import('./retention-view.js');
+  void retentionImport.then(feature => {
+    if (retention || signal?.aborted || ctx !== activeCtx || !experimentalAllowed()) return;
+    const controller = feature.createRetentionController(ctx, {
+      root, document: doc(), window: ctx.deps.window || window, fetch: (...args) => fetch(...args),
+      currentRole: experimentalRole, showConfirmDialog,
+      conflictingWork: () => Boolean(ctx.state.dataProtectionBusy || stagedRestore?.active() || stagedRestore?.model.busy
+        || protectedRestoreFeature?.hasActiveProtectedRestoreJob() || backupDestinations?.model.busy
+        || backupDestinations?.model.requestBinding || selectiveExport?.model.operation),
+      refreshHealth: () => { backupHealth?.reset(); backupHealth?.sync(); }
+    });
+    retention = controller;
+    controller.bind({ signal });
+    signal?.addEventListener('abort', () => { if (retention === controller) retention = null; }, { once: true });
+  }, () => {
+    retentionImport = null;
+    if (!signal?.aborted && ctx === activeCtx && experimentalAllowed()) showToast('Reload to open retention controls.', 'error');
+  });
+}
 function loadProtectedRestoreFeature() {
   protectedRestoreFeaturePromise ||= import('./protected-restore.js').then(feature => {
     protectedRestoreFeature = feature;
@@ -113,7 +146,7 @@ export function experimentalBackupWorkStatus() {
   const selectiveModel = selectiveExport?.model;
   const stagedModel = stagedRestore?.model;
   const destinationModel = backupDestinations?.model;
-  const active = Boolean(state().dataProtectionBusy)
+  const active = protectionBusy()
     || Boolean(selectiveModel?.operation)
     || Boolean(stagedModel?.busy)
     || Boolean(stagedRestore?.active?.())
@@ -124,7 +157,7 @@ export function experimentalBackupWorkStatus() {
     active,
     protectedRecoveryOnly: protectedRecoveryActive,
     selectiveRecoveryOnly: selectiveRecoveryActive,
-    message: 'Finish or cancel the current backup, restore, key, destination or protected export work before turning this off. Nothing was changed.'
+    message: 'Finish or cancel the current backup, restore, retention, key, destination or protected export work before turning this off. Nothing was changed.'
   };
 }
 
@@ -139,6 +172,7 @@ export function syncExperimentalBackupAvailability(enabled = experimentalAllowed
   backupKeyWorkflow?.sync();
   backupDestinations?.sync();
   backupHealth?.sync();
+  syncRetention();
   selectiveExport?.sync();
   stagedRestore?.sync();
 }
@@ -218,6 +252,8 @@ function setDemoModeRibbon(active, availabilityKnown = true) {
   backupDestinations?.reset();
   backupHealth?.reset();
   mediaMergeView?.reset();
+  retention?.reset();
+  syncRetention();
   selectiveExport?.sync();
   stagedRestore?.sync();
   backupKeyWorkflow?.sync();
@@ -738,6 +774,7 @@ export async function applyRestoreArchive() {
 }
 
 async function refreshAfterStagedRestore(data) {
+  retention?.reset();
   showRestoreAuditActions(data.restore_audit);
   selectiveExport?.reset();
   backupHealth?.reset();
@@ -750,6 +787,7 @@ async function refreshAfterStagedRestore(data) {
   await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
   selectiveExport?.sync();
   backupHealth?.sync();
+  syncRetention();
 }
 
 function setupSelectiveBackupControls(signal) {
@@ -997,7 +1035,7 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
       feature.setupProtectedRestoreControls({ signal });
       feature.rehydrateProtectedRestoreJob({ signal, current });
     });
-    registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
+    registerUnloadGuard('data-protection', protectionBusy);
     return;
   }
   loadProtectedRestoreFeature().then(feature => {
@@ -1015,7 +1053,7 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
   // the normal demo-mode sync happened before this controller existed; replay
   // the existing staged-restore pointer now, without starting any new job.
   if (!state().demoModeActive && state().backupAvailabilityKnown === true) recoverStagedRestore(signal);
-  registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
+  registerUnloadGuard('data-protection', protectionBusy);
 }
 
 export function bindBackupRestoreControls(ctx, ports = {}, { signal } = {}) {
@@ -1025,7 +1063,7 @@ export function bindBackupRestoreControls(ctx, ports = {}, { signal } = {}) {
   signal?.addEventListener('abort', () => {
     if (activeExperimentalSignal === signal) backupControlsBound = false;
   }, { once: true });
-  registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
+  registerUnloadGuard('data-protection', protectionBusy);
   setupDemoControls({ signal });
   setupDataProtectionControls({ signal });
   syncExperimentalBackupAvailability();

@@ -1,0 +1,107 @@
+.backup-retention,
+.backup-retention [data-retention-mount],
+.retention-card,
+.retention-card form,
+.retention-card fieldset,
+.retention-fields,
+.retention-scope {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.backup-retention[hidden] {
+  display: none;
+}
+
+.retention-card {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  background: var(--glass-bg);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.backup-retention :is(h4, h5, h6) {
+  color: var(--section-heading-color);
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.retention-card p {
+  margin: 0;
+}
+
+.retention-notice {
+  border-inline-start: 3px solid var(--accent-info);
+  padding-inline-start: var(--space-3);
+}
+
+.retention-card fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  gap: var(--space-1);
+}
+
+.retention-card :is(legend, strong, code) {
+  color: var(--text-primary);
+}
+
+.retention-card :is(.form-check, summary) {
+  min-height: 44px;
+  align-content: center;
+}
+
+.retention-card :is(.form-group, .form-control, .custom-select, details, .btn) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.retention-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.retention-card .btn {
+  justify-self: start;
+}
+
+.retention-card :is(.form-group, details, .btn) {
+  margin: 0;
+}
+
+.retention-card details > :not(summary),
+.retention-result > :not(:first-child),
+.retention-audit > p {
+  margin-block-start: var(--space-2);
+}
+
+.retention-card :is(.retention-status, .retention-result, .retention-audit):empty {
+  display: none;
+}
+
+.retention-scope {
+  border-block-start: 1px solid var(--glass-border);
+  padding-block: var(--space-3);
+  gap: var(--space-2);
+}
+
+.retention-warning {
+  color: var(--accent-warning);
+}
+
+.system-dialog-card[data-variant="danger"] {
+  overflow-wrap: anywhere;
+  max-height: 95dvh;
+  overflow-y: auto;
+}
+
+.system-dialog-card[data-variant="danger"] :is(.system-dialog-copy, .btn) {
+  min-width: 0;
+  white-space: normal;
+}
