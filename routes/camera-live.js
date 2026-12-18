@@ -101,6 +101,13 @@ function createCameraLiveRouter(deps = {}) {
 
   const clients = new Map();
 
+  function sendMutation(res, terrariumId, committed, body) {
+    if (!committed) return conflict(res);
+    clients.delete(terrariumId);
+    res.setHeader(REVISION, committed.revision);
+    return res.status(200).json(body);
+  }
+
   function resolveClient(terrariumId, config) {
     const configKey = computeConfigKey(config);
     const existing = clients.get(terrariumId);
@@ -248,6 +255,10 @@ function createCameraLiveRouter(deps = {}) {
       existing = await readConfig(terrariumId);
     } catch (_) {}
 
+    // A removed camera is a conflict for an older editor, not a missing password.
+    const revision = req.get(REVISION);
+    if (!barrier.isCurrent(terrariumId, revision)) return conflict(res);
+
     let password = typeof body.password === 'string' ? body.password : '';
     if (!password) {
       if (existing && existing.password) {
@@ -292,8 +303,7 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     try {
-      // Check after the asynchronous password/pin lookup, at the commit boundary.
-      const saved = await barrier.mutate(terrariumId, req.get(REVISION), () => writeConfig({
+      const saved = await barrier.mutate(terrariumId, revision, () => writeConfig({
         authDir: deps.authDir,
         terrariumId,
         host,
@@ -304,11 +314,7 @@ function createCameraLiveRouter(deps = {}) {
         pinnedFingerprint,
         snapshotQuality
       }));
-      if (!saved) return conflict(res);
-      res.setHeader(REVISION, saved.revision);
-      clients.delete(terrariumId);
-
-      return res.status(200).json({
+      return sendMutation(res, terrariumId, saved, {
         configured: true,
         host,
         port,
@@ -332,11 +338,7 @@ function createCameraLiveRouter(deps = {}) {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const removed = await barrier.mutate(terrariumId, req.get(REVISION), () => deleteConfig(terrariumId));
-      if (!removed) return conflict(res);
-      res.setHeader(REVISION, removed.revision);
-      const result = removed.value;
-      clients.delete(terrariumId);
-      return res.status(200).json({ ok: true, deleted: Boolean(result?.deleted) });
+      return sendMutation(res, terrariumId, removed, { ok: true, deleted: Boolean(removed?.value?.deleted) });
     } catch (err) {
       const code = err.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config delete failed for enclosure: ${code}`);

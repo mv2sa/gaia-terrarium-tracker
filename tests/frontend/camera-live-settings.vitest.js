@@ -140,6 +140,26 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('locks a stale quality-only save until Retry shows the removed configuration', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse({ code: 'CAMERA_CONFIG_CONFLICT' }, { ok: false, status: 409 }))
+      .mockResolvedValueOnce(jsonResponse(UNCONFIGURED, { revision: 'recovered' }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-quality').value = '1080p';
+    const save = () => $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    save();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
+    expect(bodyOf(putCalls(fetchMock)[0])).not.toHaveProperty('password');
+    expect($('live-camera-form').hidden).toBe(true);
+    save();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
+    expect($('live-camera-host').value).toBe('');
+    expect(putCalls(fetchMock)).toHaveLength(1);
+  });
+
   it('uses the latest revision for removal and requires a fenced reload after conflict', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
       .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'saved' }))

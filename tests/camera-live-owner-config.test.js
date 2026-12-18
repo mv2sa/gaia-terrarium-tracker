@@ -73,6 +73,24 @@ describe('Camera recovery barrier', () => {
   const path = '/api/cameras/gaia/config';
   const draft = { host: 'replacement.invalid', username: 'keeper', password: 'fixture' };
 
+  test('a quality-only save after another editor removes the camera requires recovery, not a password', async () => {
+    const { app, defaultConfigs } = createApp();
+    const stale = await revision(app);
+    const removed = await request(app).delete(path).set(fence, await revision(app));
+    expect(removed.status).toBe(200);
+    const save = token => request(app).put(path).set(fence, token).send({
+      host: '192.168.1.50', username: 'admin', snapshotQuality: '1080p'
+    });
+    const conflict = await save(stale);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('CAMERA_CONFIG_CONFLICT');
+    expect(conflict.headers[fence]).toBeUndefined();
+    expect(defaultConfigs.gaia).toBeUndefined();
+    const recovered = await revision(app);
+    expect((await save(recovered)).status).toBe(400);
+    expect((await request(app).put(path).set(fence, recovered).send(draft)).status).toBe(200);
+  });
+
   test('restart and editor eviction fail closed without calling persistence', async () => {
     const barrier = createCameraConfigBarrier();
     const write = jest.fn();
@@ -340,6 +358,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     const { app } = createApp();
     const res = await request(app)
       .put('/api/cameras/new-enclosure/config')
+      .set(fence, await revision(app, 'new-enclosure'))
       .send({
         host: '192.168.1.60',
         username: 'admin'
@@ -391,11 +410,9 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
 
   test('handles readConfig error or missing password in existing record when password omitted in PUT', async () => {
     const { app } = createApp({
-      readConfig: jest.fn(async () => {
-        throw new Error('read failed');
-      })
+      readConfig: jest.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('read failed'))
     });
-    const res = await request(app).put('/api/cameras/gaia/config').send({
+    const res = await request(app).put('/api/cameras/gaia/config').set(fence, await revision(app)).send({
       host: '192.168.1.50',
       username: 'admin'
     });
@@ -408,7 +425,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
       readConfig: async () => ({ host: '192.168.1.50', password: '' }),
       logger: { error: jest.fn() }
     }));
-    const resEmptyPass = await request(appEmptyPass).put('/api/cameras/gaia/config').send({
+    const resEmptyPass = await request(appEmptyPass).put('/api/cameras/gaia/config').set(fence, await revision(appEmptyPass)).send({
       host: '192.168.1.50',
       username: 'admin'
     });
@@ -418,6 +435,8 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
 
   test('rejects invalid inputs with 400 CAMERA_CONFIG_INVALID', async () => {
     const { app } = createApp();
+    const token = await revision(app, 't1');
+    const put = body => request(app).put('/api/cameras/t1/config').set(fence, token).send(body);
 
     const res1 = await request(app).put('/api/cameras/t1/config').send({ host: '', username: 'u', password: 'p' });
     expect(res1.status).toBe(400);
@@ -435,23 +454,23 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     expect(res4.status).toBe(400);
     expect(res4.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res5 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p\0bad' });
+    const res5 = await put({ host: '192.168.1.1', username: 'u', password: 'p\0bad' });
     expect(res5.status).toBe(400);
     expect(res5.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res6 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 'invalid-hex' });
+    const res6 = await put({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 'invalid-hex' });
     expect(res6.status).toBe(400);
     expect(res6.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res7 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 12345 });
+    const res7 = await put({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 12345 });
     expect(res7.status).toBe(400);
     expect(res7.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res8 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: '480p' });
+    const res8 = await put({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: '480p' });
     expect(res8.status).toBe(400);
     expect(res8.body.code).toBe('CAMERA_CONFIG_INVALID');
 
-    const res9 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: 1080 });
+    const res9 = await put({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: 1080 });
     expect(res9.status).toBe(400);
     expect(res9.body.code).toBe('CAMERA_CONFIG_INVALID');
   });
