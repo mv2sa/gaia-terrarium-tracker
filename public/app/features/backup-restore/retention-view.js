@@ -219,8 +219,11 @@ export function createRetentionController(ctx, capabilities) {
       return null;
     }
     if (!response.ok) {
-      op.ui.status.textContent = errorCopy(data?.code, op.sent);
-      if (op.sent && data?.partial_apply) showAudit(['Partial changes reported.', ...auditLines(data.partial_apply, body, true)]);
+      if (op.sent && !data?.partial_apply) showWriteFailure(data?.code, response.status);
+      else {
+        op.ui.status.textContent = errorCopy(data?.code, op.sent);
+        if (op.sent) showAudit(['Partial changes reported.', ...auditLines(data.partial_apply, body, true)]);
+      }
       return null;
     }
     if (!data) throw new Error('Missing response');
@@ -268,6 +271,18 @@ export function createRetentionController(ctx, capabilities) {
       p.textContent = line;
       return p;
     }));
+  }
+
+  function showWriteFailure(code, status) {
+    const message = errorCopy(code, true);
+    const unknown = errorCopy('', true);
+    if (status === 409 && code === 'BACKUP_RETENTION_PREVIEW_STALE') {
+      // A stale digest belongs to this preview only.
+      archive.status.textContent = message;
+      return;
+    }
+    archive.status.textContent = 'Retention request failed. Review the outcome below.';
+    showAudit(message === unknown ? [unknown] : [message, unknown]);
   }
 
   async function mutate(reconcile) {
@@ -337,7 +352,7 @@ export function createRetentionController(ctx, capabilities) {
       if (op.sent && work === op && !op.detached && root.hidden) await new Promise(resolve => { op.resume = resolve; });
       if (current(op)) {
         if (!op.sent) revoke(false);
-        else archive.status.textContent = errorCopy('', true);
+        else showWriteFailure();
       }
     } finally {
       const refresh = op.sent && current(op);

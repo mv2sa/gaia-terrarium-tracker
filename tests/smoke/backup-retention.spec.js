@@ -40,6 +40,27 @@ test('stale and partial responses require another preview; revocation removes ev
   });
 });
 
+test('a lost Apply response keeps reconciliation guidance across focus and another preview', async ({ browser }) => {
+  await withOwner(browser, async page => {
+    const card = page.locator('#retention-backup');
+    const audit = card.locator('.retention-audit');
+    await page.route('**/api/backup/retention/apply', route => route.abort());
+    await fillCard(page);
+    await card.locator('.danger').click();
+    await page.locator('#system-dialog-acknowledge-input').check();
+    await page.locator('#system-dialog-confirm').click();
+    await expect(audit).toContainText('Outcome unknown');
+    const refreshed = page.waitForResponse('**/api/experimental-features');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await refreshed;
+    await expect(audit).toBeVisible();
+    await expect(audit).toContainText('reconcile interrupted work');
+    await expect(card.locator('.danger')).toBeDisabled();
+    await fillCard(page);
+    await expect(audit).toContainText('Outcome unknown');
+  });
+});
+
 test('Owner previews, cancels, confirms only the reviewed points and reconciles explicitly', async ({ browser }) => {
   await withOwner(browser, async (page, state) => {
     const apply = page.getByRole('button', { name: 'Apply retention…' });

@@ -129,17 +129,39 @@ it('keeps partial deletion evidence when a write returns a storage error', async
   expect(h.state.retentionWriteBusy).toBe(false);
 });
 
-it('reports an unknown outcome after losing the reconciliation response and releases admission', async () => {
+const uncertainWrites = ['apply', 'reconcile', 'server error', 'malformed response', 'invalid partial'];
+it.each(uncertainWrites)('preserves uncertain write guidance through a verified focus refresh: %s', async mode => {
   const h = mount();
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
   h.fetch.mockResolvedValueOnce(response({ ...owner, user: { id: 'owner', role: 'owner' } }))
-    .mockRejectedValueOnce(new Error('/private'));
-  el('[name=allInterrupted]').click();
-  el('#retention-backup details:last-of-type button').click();
+    .mockImplementationOnce(async () => {
+      if (mode === 'server error') return response({ code: 'BACKUP_RETENTION_DISK_FULL', error: '/private' }, 507);
+      if (mode === 'invalid partial') return response({ partial_apply: { error: '/private' } }, 503);
+      if (mode === 'malformed response') return response(null);
+      throw new Error('/private');
+    });
+  if (mode === 'reconcile') {
+    el('[name=allInterrupted]').click();
+    el('#retention-backup details:last-of-type button').click();
+  } else el('.danger').click();
   await vi.waitFor(() => expect(h.root.textContent).toContain('Outcome unknown'));
   expect(h.root.textContent).not.toContain('/private');
   expect(h.state.retentionWriteBusy).toBe(false);
   expect(h.controller.active()).toBe(false);
-  expect(h.fetch).toHaveBeenCalledTimes(2);
+  const grant = h.state.experimentalFeatures;
+  grant.request = {};
+  grant.authorityVerified = false;
+  h.controller.sync();
+  expect(h.root.textContent).not.toContain('Outcome unknown');
+  grant.request = null;
+  grant.authorityVerified = true;
+  h.controller.sync();
+  expect(el('.retention-audit').textContent).toContain('Outcome unknown. Check the audit and reconcile interrupted work');
+  expect(h.root.textContent.includes('Insufficient disk space')).toBe(mode === 'server error');
+  expect(el('.danger').disabled).toBe(true);
+  expect(h.fetch).toHaveBeenCalledTimes(3);
+  expect(h.fetch.mock.calls[2][0]).toBe(`/api/backup/retention/${mode === 'reconcile' ? 'reconcile' : 'apply'}`);
 });
 
 it.each(['same', 'disabled', 'owner', 'registry', 'epoch'])('revalidates a settled audit on focus: %s', async mode => {
