@@ -82,6 +82,24 @@ function seedTrendsWorkspace() {
   );
 }
 
+function seedDownloadWorkspace() {
+  seedTrendsWorkspace();
+  const root = getNotesDir();
+  const terrariums = [trendsTerrarium, { ...trendsTerrarium, id: 'second', name: 'Second' }]
+    .map(t => ({ ...t, has_sensors: false }));
+  fs.writeFileSync(path.join(root, 'terrariums.json'), JSON.stringify({ default_terrarium: trendsTerrarium.id, terrariums }));
+  for (const t of terrariums) {
+    const dir = path.join(root, t.id, 'sensors');
+    fs.mkdirSync(dir, { recursive: true });
+    const rows = Array.from({ length: 24 }, (_, hour) => ({
+      timestamp: `2026-06-19T${String(hour).padStart(2, '0')}:15:00Z`,
+      probes: { [t.id === 'second' ? 'Fern' : 'Canopy']: { temp_c: 22 + hour / 4, humidity_pct: 81 - hour },
+        Floor: { temp_c: 19 + hour / 5, humidity_pct: 89 - hour } }
+    }));
+    fs.writeFileSync(path.join(dir, '2026-06-19-sensors.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  }
+}
+
 async function stubExternalAssets(context) {
   await context.route('**/api/sensors/map', route => route.fulfill({
     contentType: 'application/json',
@@ -406,6 +424,7 @@ async function routeStandardTrends(page, {
 module.exports = {
   ALL_CHART_KEYS,
   seedTrendsWorkspace,
+  seedDownloadWorkspace,
   createDeterministicWindow,
   createSensorPayload,
   createEnvironmentEventsPayload,

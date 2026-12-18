@@ -45,6 +45,10 @@ describe('Local Auth server gate', () => {
     const blocked = await request(app).get('/api/config');
     expect(blocked.status).toBe(401);
     expect(blocked.body.code).toBe('AUTH_REQUIRED');
+    const trendsExport = await request(app).get('/api/sensor-trends/export?terrarium=primary&format=csv');
+    expect(trendsExport.status).toBe(401);
+    expect(trendsExport.headers['cache-control']).toBe('private, no-store');
+    expect(trendsExport.headers['content-disposition']).toBeUndefined();
     const blockedOracle = await request(app).get('/api/oracle/providers');
     expect(blockedOracle.status).toBe(401);
     expect(blockedOracle.body.code).toBe('AUTH_REQUIRED');

@@ -4,6 +4,7 @@ import { attachSeriesControls, bind } from '../../public/app/features/trends/cha
 import { TREND_OVERLAY_STORAGE_KEY } from '../../public/app/features/trends/view-model.js';
 import { bindIdleReturn, hasUnsavedDrafts, reloadBlocked } from '../../public/app/core/idle-return.js';
 import { blockingReasons, installUnloadGuard } from '../../public/app/core/unload-guard.js';
+import trendsMarkup from '../../public/html/08-tab-trends.html?raw';
 
 const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
 
@@ -107,6 +108,23 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     document.body.innerHTML = '';
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('the shipped format control is presentation-only and cannot block idle return or unload', () => {
+    const template = document.createElement('template');
+    template.innerHTML = trendsMarkup;
+    const group = template.content.querySelector('.trend-export');
+    document.querySelector('.trends-toolbar').append(group);
+    const select = group.querySelector('select');
+    expect(group.dataset.draftPolicy).toBe('ignore');
+    expect(select.dataset.dirtyIgnore).toBe('true');
+    select.disabled = false;
+    select.focus();
+    select.value = 'json';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(hasUnsavedDrafts()).toBe(false);
+    expect(fireBeforeUnload()).toBe(false);
+    expect(reloadBlocked(ctx)).toBe(false);
   });
 
   it('comparison selection preference updates state without creating an unsaved draft or blocking beforeunload/idle reload', () => {

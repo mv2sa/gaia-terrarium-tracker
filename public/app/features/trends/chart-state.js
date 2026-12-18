@@ -86,6 +86,11 @@ function captureTrendRequestToken(ctx) {
     generation,
     abortController,
     signal: abortController?.signal,
+    evidenceEpoch: ctx.state.evidenceEpoch || 0,
+    demoModeActive: ctx.state.demoModeActive,
+    demoTerrariumId: ctx.state.demoTerrariumId,
+    userId: ctx.state.auth?.userId,
+    role: ctx.state.auth?.role,
     terrarium,
     date: ctx.state.selectedDate,
     asOf: new Date().toISOString(),
@@ -190,7 +195,76 @@ function restoreTrendActionFocus(ctx, token, chartKeys, { action = false } = {})
   if (focusWithoutScroll(target)) ctx.state._trendFocusRestore = null;
 }
 
+function setExportState(ctx, snapshot, message = '') {
+  const doc = getDoc(ctx);
+  const button = doc?.getElementById('trend-download');
+  const format = doc?.getElementById('trend-export-format');
+  const status = doc?.getElementById('trend-export-status');
+  if (!button || !format || !status) return;
+  ctx.state.trendExportSnapshot = snapshot;
+  ctx.state.trendExportPending = null;
+  button.disabled = format.disabled = !snapshot;
+  button.removeAttribute('aria-busy');
+  button.removeAttribute('aria-disabled');
+  status.textContent = message;
+}
+
+function exportIsCurrent(ctx, token) {
+  const state = ctx.state;
+  return isTokenCurrent(ctx, token) && token === state.trendExportSnapshot &&
+    token.windowId === state.currentTrendWindow?.id && token.evidenceEpoch === (state.evidenceEpoch || 0) &&
+    token.demoModeActive === state.demoModeActive && token.demoTerrariumId === state.demoTerrariumId &&
+    token.userId === state.auth?.userId && token.role === state.auth?.role && ctx.deps.getActiveTabId() === 'tab-trends';
+}
+
+function bindTrendExport(ctx) {
+  const doc = getDoc(ctx);
+  const button = doc?.getElementById('trend-download');
+  if (!button) return;
+  button.onclick = async () => {
+    const token = ctx.state.trendExportSnapshot;
+    if (!exportIsCurrent(ctx, token) || ctx.state.trendExportPending) return;
+    const format = doc.getElementById('trend-export-format');
+    const chosen = format.value;
+    ctx.state.trendExportPending = token;
+    format.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.setAttribute('aria-disabled', 'true');
+    const status = doc.getElementById('trend-export-status');
+    status.textContent = 'Preparing download…';
+    announceWorkspaceStatus(doc, status.textContent);
+    const current = () => exportIsCurrent(ctx, token);
+    let message;
+    try {
+      const module = await (ctx.deps.importTrendExport?.() ?? import('./export.js'));
+      if (!current()) return;
+      await module.downloadTrends(ctx, token, chosen, current);
+      message = 'Download started.';
+    } catch {
+      message = 'Download failed. Try again.';
+    } finally {
+      if (ctx.state.trendExportPending === token) {
+        if (current()) {
+          setExportState(ctx, token, message);
+          announceWorkspaceStatus(doc, message);
+        } else setExportState(ctx, null);
+      }
+    }
+  };
+}
+
+function publishTrendExport(ctx, token, populatedKeys) {
+  const window = ctx.state.currentTrendWindow;
+  if (!populatedKeys.length) return setExportState(ctx, null, 'No readings to download.');
+  if (!window || !token.terrarium || window.id !== token.windowId || window.range !== token.range ||
+      window.selected_date !== token.date || window.anchor_at !== token.asOf) {
+    return setExportState(ctx, null, 'Reload Trends to download this period.');
+  }
+  setExportState(ctx, token);
+}
+
 function enterTrendsLoading(ctx, token) {
+  setExportState(ctx, null);
   const doc = getDoc(ctx);
   if (!doc) return;
   rememberTrendActionFocus(ctx, token, doc);
@@ -247,6 +321,7 @@ function wireActionButtons(card, ctx, actionType) {
 
 function setDomainError(ctx, token, domain, { title = 'Chart unavailable', detail = 'Failed to load data.', action = 'retry' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
+  setExportState(ctx, null, 'Download unavailable.');
   const doc = getDoc(ctx);
   if (!doc) return;
 
@@ -279,6 +354,7 @@ function setDomainError(ctx, token, domain, { title = 'Chart unavailable', detai
 
 function setDomainEmpty(ctx, token, domain, { title = 'No data in this range', detail = 'Choose a wider range or select another date.' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
+  setExportState(ctx, null, 'No readings to download.');
   const doc = getDoc(ctx);
   if (!doc) return;
 
@@ -307,6 +383,7 @@ function setDomainEmpty(ctx, token, domain, { title = 'No data in this range', d
 
 function setDomainUnavailable(ctx, token, domain, { title = 'Telemetry unavailable', detail = '' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
+  setExportState(ctx, null, token.range === '2y' ? 'Choose 1y or less to download.' : 'Download unavailable.');
   const doc = getDoc(ctx);
   if (!doc) return;
 
@@ -546,6 +623,7 @@ function pendingTrendDraftCharts(ctx) {
 
 function revealDomainPopulated(ctx, token, domain, { populatedKeys = [], partialKeys = [], emptyKeys = [], unavailableKeys = [], announcement = '' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
+  publishTrendExport(ctx, token, populatedKeys);
   const doc = getDoc(ctx);
   if (!doc) return;
 
@@ -595,6 +673,7 @@ function revealDomainPopulated(ctx, token, domain, { populatedKeys = [], partial
 }
 
 export {
+  bindTrendExport,
   getChartCard,
   captureTrendRequestToken,
   isTokenCurrent,

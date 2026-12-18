@@ -259,6 +259,18 @@
       <h2>Data visualization</h2>
       <div class="chart-range-strip" role="group" aria-label="Example chart date ranges"><button type="button" class="chart-range-chip active">24h</button><button type="button" class="chart-range-chip">7d</button><button type="button" class="chart-range-chip">30d</button><button type="button" class="chart-range-chip">90d</button><button type="button" class="chart-range-chip">1y</button><button type="button" class="chart-range-chip">2y</button></div>
       <p class="section-desc">Sensor plots retain target bands, missing-data gaps, independently switchable comparison series and a text summary. Two-year selection explains the current one-year sensor limit.</p>
+      <div class="trends-toolbar" data-draft-policy="ignore">
+        <div class="trend-export">
+          <label for="example-trend-format">Export</label>
+          <select id="example-trend-format" class="custom-select" data-dirty-ignore="true" disabled>
+            <option>CSV</option><option>JSON</option>
+          </select>
+          <button type="button" class="btn secondary" data-dirty-ignore="true" disabled>
+            <span class="icon ph ph-download-simple" aria-hidden="true"></span> Download
+          </button>
+        </div>
+        <span>No readings to download.</span>
+      </div>
       <div class="style-guide-grid"><article class="trend-chart-card"><h3>Temperature</h3><p class="chart-card-meta">Hourly averages · example only</p><div class="chart-wrapper"><div class="chart-plot-state" data-chart-state="loading"><div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span>Loading sensor trends…</span></div></div></div><p class="chart-text-summary">Values appear only after the current chart has rendered.</p></article><article class="trend-chart-card"><h3>Room Reference Delta</h3><div class="chart-wrapper"><div class="chart-plot-state" data-chart-state="unavailable"><div class="chart-plot-state-body"><strong>Room reference unavailable</strong><span>No ambient room reference is configured for this range.</span></div></div></div></article></div>
     </section>
     <section class="style-guide-section glass-card" aria-label="Chart result states"><h2>Chart result states</h2><p data-style-guide-chart-status role="status" aria-live="polite" aria-atomic="true">Example sensor result states</p><div class="style-guide-grid" data-style-guide-chart-states>

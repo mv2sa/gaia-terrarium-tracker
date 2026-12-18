@@ -104,6 +104,52 @@
   gap: var(--space-2);
 }
 
+.trend-export,
+.trends-toolbar .trend-overlay-toggle {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.trend-export,
+.trends-toolbar .trend-comparison-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trends-toolbar select {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.trend-export .custom-select {
+  min-height: var(--touch-target-min);
+  min-width: var(--touch-target-min);
+  font-size: var(--text-sm);
+}
+
+.trend-export .btn {
+  width: auto;
+  flex: 1 0 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.trend-export .btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+#trend-export-status:empty {
+  display: none;
+}
+
+#trend-export-status {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
 .compact-select {
   min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
