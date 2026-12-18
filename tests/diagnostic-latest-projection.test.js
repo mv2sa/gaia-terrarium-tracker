@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createService } = require('./helpers/report-service-fixture');
+const { createService, makePaths } = require('./helpers/report-service-fixture');
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
 
 const TERRARIUM = 'projection-test';
@@ -35,6 +35,44 @@ describe('diagnostic latest projection factory contract', () => {
       ...overrides
     }).service;
   }
+
+  test('weekly supervisor requires a revision and rejects a substituted snapshot', async () => {
+    const revision = 'weekly-enclosure-2026-10-10-1791676800000';
+    const model = { id: 'synthetic', name: 'Synthetic' };
+    const projectLatestReport = jest.fn(async ({ scope }) => ({
+      status: 'saved', scope, report_id: 'another', saved_at: SAVED_AT, projection: { evidenceMap: new Map() }
+    }));
+    const service = makeService({ reportExecutor: { supervisor: { projectLatestReport } } });
+    await expect(service.getWeeklyReportProjection(paths, TERRARIUM)).rejects.toMatchObject({ code: 'REPORT_WEEKLY_INVALID' });
+    await expect(service.getWeeklyReportProjection(paths, TERRARIUM, revision, { model }))
+      .rejects.toMatchObject({ code: 'REPORT_LATEST_UNAVAILABLE' });
+    expect(projectLatestReport).toHaveBeenCalledTimes(1);
+    expect(projectLatestReport).toHaveBeenCalledWith(expect.objectContaining({ revision, model, includeNotes: false }));
+  });
+
+  test('weekly sweep reads the strict registry and skips an already published week', async () => {
+    const loadRegistry = jest.fn(() => [paths.terrarium]);
+    const listWeekly = jest.fn(() => [{ saturday: '2026-10-10' }]);
+    const publish = jest.fn();
+    const service = makeService({ loadRegistry, getRegistryTerrariums: registry => registry,
+      getTerrariumPaths: () => paths, installationTimezone: 'UTC', reportLatestStore: { listWeekly },
+      reportExecutor: { generateWeeklyReport: publish } });
+    await service.weeklyReports.sweep();
+    expect(loadRegistry).toHaveBeenCalledWith({ strict: true });
+    expect(listWeekly).toHaveBeenCalledWith({ id: TERRARIUM, kind: 'enclosure' }, { prune: true });
+    expect(publish).not.toHaveBeenCalled();
+    expect(service.inspectReportDiagnostics(TERRARIUM)).toMatchObject({ active_generation: false, weekly_failed_week: null });
+  });
+
+  test('hardware flag failure does not discard manually recorded baseline hardware', async () => {
+    const scoped = makePaths(root, paths.terrarium);
+    fs.writeFileSync(scoped.baselineJsonFile, JSON.stringify({ hardware: [{ name: 'Day lamp', type: 'light', mode: 'manual' }] }));
+    const hardwareCardsEnabled = jest.fn(() => { throw new Error('flag unavailable'); });
+    const service = makeService({ hardwareCardsEnabled });
+    const result = await service.buildReport(scoped, { schedules: 'true', sensors: 'false' });
+    expect(hardwareCardsEnabled).toHaveBeenCalled();
+    expect(result.body.markdown).toContain('Day lamp');
+  });
 
   test('direct injected store uses the shared builder, defaults and absent response', async () => {
     const store = { read: jest.fn(() => ({ status: 'saved', scope: { id: TERRARIUM, kind: 'enclosure' }, saved_at: SAVED_AT, report })) };
