@@ -402,7 +402,8 @@ test('plain read-stream creation failure does not acquire or release a managed l
   const writer = jest.fn(async options => {
     const bytes = Buffer.from('generated plain archive bytes');
     fs.writeFileSync(options.destPath, bytes, { flag: 'wx', mode: 0o600 });
-    const archive = { path: options.destPath, sha256: 'c'.repeat(64), size: bytes.length };
+    const archive = { path: options.destPath, sha256: 'c'.repeat(64), size: bytes.length,
+      manifest: { version: 2, archive_scope: 'selective', selection: options.selectionPlan } };
     bytes.fill(0);
     return archive;
   });

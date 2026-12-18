@@ -16,8 +16,8 @@ const ERROR_COPY = Object.freeze({
   BACKUP_KEY_CONFIRM_RATE_LIMITED: 'Too many recent Owner confirmations. Wait before trying again; no key action was started.',
   BACKUP_KEY_CONFIRM_UNAVAILABLE: 'Password confirmation is unavailable. Sign in again or ask the administrator to review Local Auth.',
   BACKUP_KEY_CONFIRMATION_FAILED: 'Owner password confirmation failed. Check your password and try again; no key action was started.',
-  BACKUP_KEY_DISABLED: 'Managed backup keys are disabled on this installation. Plain selective backups remain available.',
-  BACKUP_KEY_MANAGEMENT_DISABLED: 'Managed backup keys are disabled on this installation. Plain selective backups remain available.',
+  BACKUP_KEY_DISABLED: 'Managed keys are off on the server. Plain ZIPs remain available.',
+  BACKUP_KEY_MANAGEMENT_DISABLED: 'Managed keys are off on the server. Plain ZIPs remain available.',
   BACKUP_KEY_NOT_CONFIGURED: 'Managed backup keys are not configured. Ask the administrator to review installation configuration.',
   BACKUP_KEY_NOT_INITIALIZED: 'Protected key storage is not initialized. Refresh status before choosing an action.',
   BACKUP_KEY_ARTIFACT_UNAVAILABLE: 'The published recovery file is unavailable and was not regenerated. Refresh status and ask the maintainer to review it.',
@@ -95,7 +95,7 @@ function statusMessage({ allowed, loading, freshness, status, notice }) {
   else if (loading) message = 'Refreshing managed key status. No key is created by this read.';
   else if (freshness === 'unavailable') message = 'Managed key status is unavailable. No key action was started. Retry status before continuing; plain selective backups remain separate.';
   else if (!status) message = 'Checking managed backup-key availability. This read does not initialize storage or create a key.';
-  else if (status.state === 'disabled') message = 'Managed backup keys are disabled on this installation. The Owner UI cannot enable them. Plain selective backups remain available.';
+  else if (status.state === 'disabled') message = 'Managed keys are off on the server. Plain ZIPs remain available.';
   else if (status.state === 'not-configured') message = 'Managed backup keys are not configured. Ask the administrator to review installation configuration. Nothing is initialized automatically.';
   else if (status.state === 'not-initialized') message = 'Protected key storage is not initialized. A separate, freshly confirmed Owner action is required; this status check created nothing.';
   else if (status.state === 'recovery-required' || status.recoveryRequired) message = 'Recovery required. A durable key operation needs review. This screen cannot clear a hold, replace files, or retry provider effects automatically. If this status still identifies a decrypt-only historical key, the restore picker may offer that exact key; the server decides whether its separate decrypt lease is allowed. No key is guessed.';

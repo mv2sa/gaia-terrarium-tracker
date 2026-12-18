@@ -19,6 +19,24 @@ function options(extra = {}) {
   return { notesDir: root, loadRegistry: () => ({ terrariums: [{ id: 'orchid' }] }), ...extra };
 }
 
+test('a scheduled destination that moves during sampling cannot contribute to a verified pool', async () => {
+  const handle = await fs.promises.open(root, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  const close = jest.fn();
+  const assertPlacement = jest.fn().mockImplementationOnce(() => {}).mockImplementationOnce(() => {
+    throw new Error('placement changed');
+  });
+  try {
+    const result = await measureBackupStorage(options({
+      openScheduledDestination: () => ({ fd: handle.fd, assertPlacement, close })
+    }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(result.pools.filter(pool => pool.roles.includes('scheduled_destination'))).toEqual([
+      expect.objectContaining({ roles: ['scheduled_destination'], status: 'unavailable', available_bytes: null })
+    ]);
+    expect(result.pools.find(pool => pool.roles.includes('notes')).available_bytes).not.toBeNull();
+  } finally { await handle.close(); }
+});
+
 test('classifies source metadata, without reading observation rows or secrets', async () => {
   put('terrariums.json');
   put('orchid/observations/2026-01-01-observations.jsonl', 'not json\n');

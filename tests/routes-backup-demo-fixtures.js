@@ -130,11 +130,12 @@ function createRoutesBackupFixtures(tempDirName) {
   // `fs.createReadStream(job.path)` has a real file to read) while letting each test control the
   // reported progress events and the resulting sha256/size the same way the old buffer-based mocks did.
   function fakeArchiveToFile(content, sha256) {
-    return jest.fn(async ({ onProgress, destPath } = {}) => {
+    return jest.fn(async ({ onProgress, destPath, selectionPlan } = {}) => {
       if (typeof onProgress === 'function') onProgress();
       fs.mkdirSync(path.dirname(destPath), { recursive: true });
       fs.writeFileSync(destPath, content);
-      return { path: destPath, size: Buffer.byteLength(content), sha256, manifest: {} };
+      return { path: destPath, size: Buffer.byteLength(content), sha256,
+        manifest: { version: 2, archive_scope: 'selective', selection: selectionPlan } };
     });
   }
 

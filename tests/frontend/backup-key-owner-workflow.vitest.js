@@ -56,7 +56,7 @@ describe('C07 public status and explicit key selection', () => {
 
     const state = emptyStatus('disabled', { enabled: false, modelId: null, revision: null });
     const disabled = mountOwner({ state, fetchImpl: vi.fn(async () => response(state)) });
-    await waitForStatus('disabled on this installation');
+    await waitForStatus('Managed keys are off on the server. Plain ZIPs remain available.');
     expect(document.getElementById('backup-key-actions').querySelectorAll('button')).toHaveLength(0);
     expect(document.querySelector('[name="backup-encryption-mode"][value="plain"]').checked).toBe(true);
     expect(document.querySelector('[name="backup-encryption-mode"][value="managed-key"]').disabled).toBe(true);

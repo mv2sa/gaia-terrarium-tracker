@@ -57,6 +57,32 @@ describe('public app data protection helpers', () => {
     expect(fetchMock).toHaveBeenLastCalledWith(requestLike, init);
   });
 
+  it('does not follow a competing job in the legacy download surface', async () => {
+    await boot('?terrarium=gaia');
+    document.body.innerHTML += '<button id="btn-download-backup">Download</button><pre id="restore-preview-output"></pre>';
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ active_job_id: 'another' }) });
+    await downloadBackupArchive();
+    expect(lastLoadedFetchMock).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('restore-preview-output').textContent).toContain('Another backup is running');
+  });
+
+  it('never retries a failed integrity check as an unverified legacy download', async () => {
+    await boot('?terrarium=gaia');
+    document.body.innerHTML += '<button id="btn-download-backup">Download</button><pre id="restore-preview-output"></pre>';
+    const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const digest = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({
+      job_id: 'job-1', status: 'ready', sha256: digest.toString('hex'), bytes: { archive: 1024 }
+    }) }).mockRejectedValueOnce(new TypeError('Synthetic integrity failure'));
+    try {
+      await downloadBackupArchive();
+      expect(lastLoadedFetchMock).toHaveBeenCalledTimes(2);
+      expect(lastLoadedFetchMock.mock.calls[1][1].integrity).toBe(`sha256-${digest.toString('base64')}`);
+      expect(click).not.toHaveBeenCalled();
+      expect(document.getElementById('restore-preview-output').textContent).toContain('could not be verified');
+    } finally { click.mockRestore(); }
+  });
+
   it('starts and polls backup export jobs before downloading the ready archive', async () => {
     const app = await boot('?terrarium=gaia');
     const fetchMock = lastLoadedFetchMock;
@@ -64,7 +90,8 @@ describe('public app data protection helpers', () => {
       <button id="btn-download-backup">Download Backup</button>
       <pre id="restore-preview-output"></pre>
     `;
-    const blob = new Blob(['zip'], { type: 'application/zip' });
+    const blob = new Blob([new Uint8Array(1024)], { type: 'application/zip' });
+    const sha256 = 'b'.repeat(64);
     const originalCreateObjectUrl = URL.createObjectURL;
     const originalRevokeObjectUrl = URL.revokeObjectURL;
     const originalClick = window.HTMLAnchorElement.prototype.click;
@@ -107,6 +134,7 @@ describe('public app data protection helpers', () => {
           job_id: 'job-1',
           status: 'ready',
           phase: 'ready',
+          sha256,
           counts: { files_processed: 2, files_total: 2 },
           bytes: { processed: 2048, total: 2048, archive: 1024 },
           excluded_roots: [{ root: 'setup-token.txt', reason: 'auth-safety-checklist-state' }],
@@ -116,7 +144,7 @@ describe('public app data protection helpers', () => {
       .mockResolvedValueOnce({
         ok: true,
         blob: () => Promise.resolve(blob),
-        headers: { get: () => 'attachment; filename="backup.zip"' }
+        headers: { get: name => name === 'x-backup-sha256' ? sha256 : 'attachment; filename="backup.zip"' }
       });
 
     try {
@@ -131,7 +159,8 @@ describe('public app data protection helpers', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/backup/export/jobs', { method: 'POST' });
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/backup/export/jobs/job-1', undefined);
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/backup/export/jobs/job-1', undefined);
-    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/backup/export/jobs/job-1/download', undefined);
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/backup/export/jobs/job-1/download',
+      expect.objectContaining({ integrity: `sha256-${Buffer.from(sha256, 'hex').toString('base64')}` }));
     const output = document.getElementById('restore-preview-output').textContent;
     expect(output).toContain('Status: Ready to download');
     expect(output).toContain('Phase: ready');

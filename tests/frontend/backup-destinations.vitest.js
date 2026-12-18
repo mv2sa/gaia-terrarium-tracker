@@ -137,7 +137,7 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
 
   it('shows disabled, invalid, and unavailable states without paths or fallback targets', async () => {
     for (const [response, expected] of [
-      [catalog({ state: 'disabled', enabled: false, destinations: [] }), 'Manual copying is disabled'],
+      [catalog({ state: 'disabled', enabled: false, destinations: [] }), 'Manual copy is off. Backup and restore are unaffected.'],
       [catalog({ state: 'invalid-configuration', destinations: [] }), 'configuration is invalid']
     ]) {
       const h = createController({ fetchImpl: async () => jsonResponse(response) });

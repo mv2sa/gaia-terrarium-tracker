@@ -388,7 +388,7 @@ export function registerDestinationSourceTests() {
       expect(sourceStatusCopy('ready', source({ encryption: 'plain' }))).toContain('Plain archive');
       expect(catalogStatusCopy(null, 'loading')).toContain('does not create');
       expect(catalogStatusCopy(null, 'unavailable')).toContain('No copy was started');
-      expect(catalogStatusCopy(catalog({ state: 'disabled', enabled: false }))).toContain('disabled');
+      expect(catalogStatusCopy(catalog({ state: 'disabled', enabled: false }))).toContain('Manual copy is off. Backup and restore are unaffected.');
       expect(catalogStatusCopy(catalog({ state: 'invalid-configuration' }))).toContain('invalid');
       expect(catalogStatusCopy(catalog({ state: 'reconciliation-required' }))).toContain('reconciliation');
       expect(catalogStatusCopy(catalog({ destinations: [] }))).toContain('No registered destinations');
@@ -483,7 +483,8 @@ export function registerDestinationSourceTests() {
       expect(h.onDestinationPreparationState.mock.calls).toEqual([['preparing']]);
       expect(h.onSettledDestinationSource).toHaveBeenCalledExactlyOnceWith({
         job_id: SOURCE_ID, sha256: SHA, bytes: BYTES, encryption: 'plain'
-      });
+      }, expect.objectContaining({ terrariums: requests[0].terrariums, categories: requests[0].categories,
+        selectionFingerprint: h.controller.currentSelectionFingerprint() }));
       expect(h.fetch.mock.calls.some(([path]) => /\/download$/.test(String(path)))).toBe(false);
       expect(h.fetch.mock.calls.filter(([path, init]) => path === '/api/backup/export/jobs' && init.method === 'POST')).toHaveLength(1);
       expect(document.getElementById('backup-export-progress').textContent).toContain('No browser download was started');

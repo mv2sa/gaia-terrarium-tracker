@@ -27,7 +27,7 @@ test('defaults to the scanner, degrades missing dependencies and handles destina
   const service = createBackupHealthService({
     notesDir: '/does-not-exist',
     loadRegistry: () => ({ terrariums: [] }),
-    getScheduleDestinationRoot: () => { throw Error(); },
+    openScheduledDestination: () => { throw Error(); },
     getCameraDestRoot: () => '/does-not-exist',
     getCameraStatus: () => { throw Error(); }
   });
@@ -35,6 +35,9 @@ test('defaults to the scanner, degrades missing dependencies and handles destina
   expect(result.schedule.state).toBe('journal-unavailable');
   expect(result.camera_repository.state).toBe('unavailable');
   expect(result.storage.registry_status).toBe('empty');
+  expect(result.storage.pools).toContainEqual(expect.objectContaining({
+    roles: ['scheduled_destination'], status: 'unavailable', available_bytes: null
+  }));
 });
 
 test('shared scans ignore caller abort and camera fallbacks distinguish missing from failed', async () => {

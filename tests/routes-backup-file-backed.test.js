@@ -74,7 +74,7 @@ describe('backup route factory (Blue Whale BW-01 file-backed export jobs)', () =
   test('runs export jobs through active, ready, download, TTL cleanup, and not-found states', async () => {
     const scheduled = [];
     let now = 1000;
-    const createArchive = jest.fn(async ({ onProgress, destPath }) => {
+    const createArchive = jest.fn(async ({ onProgress, destPath, selectionPlan }) => {
       onProgress();
       onProgress({ phase: 'scanning', filesProcessed: -1, filesTotal: -2, bytesProcessed: -3, bytesTotal: -4, currentItem: '', excludedRoots: 'bad' });
       onProgress({ phase: 'hashing', filesProcessed: 1, filesTotal: 2, bytesProcessed: 3, bytesTotal: 4, currentItem: '/private/root', excludedRoots: [{ root: '../secret', reason: 7 }, { root: 'staging_photos/', reason: 'staging-photos' }] });
@@ -83,7 +83,8 @@ describe('backup route factory (Blue Whale BW-01 file-backed export jobs)', () =
       onProgress({ phase: 'ready', filesProcessed: 3, filesTotal: 3, bytesProcessed: 9, bytesTotal: 9, currentItem: 'raw-secret', excludedRoots: [{ root: '', reason: null }] });
       fs.mkdirSync(path.dirname(destPath), { recursive: true });
       fs.writeFileSync(destPath, 'job-zip');
-      return { path: destPath, size: Buffer.byteLength('job-zip'), sha256: 'a'.repeat(64), manifest: {} };
+      return { path: destPath, size: Buffer.byteLength('job-zip'), sha256: 'a'.repeat(64),
+        manifest: { version: 2, archive_scope: 'selective', selection: selectionPlan } };
     });
     const env = {};
     const { client, router } = mountedBackup({

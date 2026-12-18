@@ -158,21 +158,54 @@ describe('selective backup choices and scope', () => {
 });
 
 describe('explicit format-2 export lifecycle', () => {
-  function ready() { return { job_id: 'job-2', status: 'ready', phase: 'ready', selection: { terrariums: ['fern'], categories: ['core'] }, categories: [{ id: 'core', status: 'included' }, { id: 'sensor_authority', status: 'unavailable' }], files: [], exclusions_summary: [{ reason: 'terrarium-not-selected', count: 1 }] }; }
+  function ready(overrides = {}) {
+    return {
+      job_id: 'job-2',
+      status: 'ready',
+      sha256: 'a'.repeat(64),
+      bytes: { archive: 13 },
+      phase: 'ready',
+      archive_scope: 'selective',
+      selection: { terrariums: ['fern', 'room'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] },
+      categories: [{ id: 'core', status: 'included' }, { id: 'sensor_authority', status: 'unavailable' }],
+      files: [],
+      exclusions_summary: [{ reason: 'terrarium-not-selected', count: 1 }],
+      ...overrides
+    };
+  }
   function mockDownload(ports) {
-    ports.fetch.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['synthetic zip']), headers: { get: () => 'attachment; filename="selective.zip"' } });
+    ports.fetch.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['synthetic zip']),
+      headers: { get: key => key === 'x-backup-sha256' ? 'a'.repeat(64) : 'attachment; filename="selective.zip"' } });
     window.URL.createObjectURL = vi.fn(() => 'blob:synthetic'); window.URL.revokeObjectURL = vi.fn();
     vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   }
+  it.each([undefined, 0, '13', 12, 14])('never offers a file for an invalid or mismatched job size (%s)', async archive => {
+    const { ports, controller } = fixture(); await controller.load();
+    ports.fetch.mockResolvedValueOnce(response(ready({ bytes: { archive } })));
+    mockDownload(ports);
+    await controller.start();
+    expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+    expect(document.getElementById('backup-export-progress').textContent).toContain('could not be verified');
+  });
+  it('declines the transfer when the browser cannot enforce integrity', async () => {
+    const { ports, controller } = fixture(); await controller.load();
+    vi.stubGlobal('Request', class RequestWithoutIntegrity {});
+    ports.fetch.mockResolvedValueOnce(response(ready()));
+    await controller.start();
+    expect(ports.fetch.mock.calls.some(([url]) => url.endsWith('/download'))).toBe(false);
+    expect(document.getElementById('backup-export-progress').textContent).toContain('cannot verify');
+  });
   it('posts exact unique IDs and core, polls to ready and only then downloads', async () => {
     const { ctx, ports, controller, button } = fixture(); await controller.load();
     document.querySelector('[data-backup-terrarium="room"]').click();
     vi.useFakeTimers();
-    ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued', phase: 'queued' })).mockResolvedValueOnce(response(ready())); mockDownload(ports);
+    const expectedSelection = { terrariums: ['fern'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] };
+    ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued', phase: 'queued', archive_scope: 'selective', selection: expectedSelection })).mockResolvedValueOnce(response(ready({ selection: expectedSelection }))); mockDownload(ports);
     const pending = controller.start(); await flush(); expect(ctx.state.dataProtectionBusy).toBe(true); expect(button.disabled).toBe(true);
     expect(ports.fetch.mock.calls[1][1].body).toBe(JSON.stringify({ format_version: 2, terrariums: ['fern'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] }));
     await vi.advanceTimersByTimeAsync(750); await pending;
     expect(ports.fetch.mock.calls.map(call => call[0])).toEqual(['/api/backup/export/options', '/api/backup/export/jobs', '/api/backup/export/jobs/job-2', '/api/backup/export/jobs/job-2/download']);
+    expect(ports.fetch.mock.calls[3][1].integrity).toBe(`sha256-${Buffer.alloc(32, 0xaa).toString('base64')}`);
     expect(document.getElementById('backup-export-progress').textContent).toContain('Download started');
     expect(document.getElementById('backup-export-progress').textContent).toContain('Canonical sensor history: unavailable');
     expect(ctx.state.dataProtectionBusy).toBe(false); expect(button.disabled).toBe(false);
@@ -182,15 +215,21 @@ describe('explicit format-2 export lifecycle', () => {
     const metadata = options(); metadata.categories.at(-1).available = true;
     const { ports, controller } = fixture(metadata); await controller.load();
     document.querySelector('#backup-category-sensor_authority').click();
-    ports.fetch.mockResolvedValueOnce(response(ready())); mockDownload(ports);
+    const expectedSelection = { terrariums: ['fern', 'room'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache', 'sensor_authority'] };
+    ports.fetch.mockResolvedValueOnce(response(ready({ selection: expectedSelection }))); mockDownload(ports);
     await controller.start();
     expect(JSON.parse(ports.fetch.mock.calls[1][1].body)).toEqual({ format_version: 2, terrariums: ['fern', 'room'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache', 'sensor_authority'] });
   });
-  it('attaches to the existing global job without starting a fallback export', async () => {
-    const { ports, controller } = fixture(); await controller.load(); vi.useFakeTimers();
-    ports.fetch.mockResolvedValueOnce(response({ active_job_id: 'job-2' }, false, 409)).mockResolvedValueOnce(response(ready())); mockDownload(ports);
-    const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
+  it('refuses a 409 active export conflict without attaching or downloading an unrequested job and preserves selections', async () => {
+    const { ports, controller } = fixture(); await controller.load();
+    document.querySelector('[data-backup-terrarium="room"]').click();
+    ports.fetch.mockResolvedValueOnce(response({ code: 'BACKUP_EXPORT_JOB_ACTIVE', active_job_id: 'job-other' }, false, 409));
+    await controller.start();
     expect(ports.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(ports.fetch.mock.calls.some(([url]) => String(url).includes('job-other'))).toBe(false);
+    expect(ports.fetch.mock.calls.some(([url]) => String(url).endsWith('/download'))).toBe(false);
+    expect(document.getElementById('backup-export-progress').textContent).toContain('Another backup is running. Try again when it finishes.');
+    expect([...controller.model.terrariums]).toEqual(['fern']);
   });
   it.each([['BACKUP_V2_LIMIT_EXCEEDED', 'separate backups'], ['BACKUP_EXPORT_DISK_FULL', 'free space']])('explains %s without claiming a downloaded archive', async (code, copy) => {
     const { ctx, ports, controller } = fixture(); await controller.load();
@@ -207,7 +246,7 @@ describe('explicit format-2 export lifecycle', () => {
     const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
     expect(document.getElementById('backup-export-progress').textContent).toContain('The backup could not be completed');
     ports.fetch.mockResolvedValueOnce(response(ready())).mockResolvedValueOnce(response({ error: 'Download failed' }, false)); await controller.start();
-    expect(document.getElementById('backup-export-progress').textContent).toContain('The backup could not be completed');
+    expect(document.getElementById('backup-export-progress').textContent).toContain('download could not be verified');
   });
   it('stops pending polling and stale downloads after reset without stale success', async () => {
     const { ctx, ports, controller } = fixture(); await controller.load(); vi.useFakeTimers();

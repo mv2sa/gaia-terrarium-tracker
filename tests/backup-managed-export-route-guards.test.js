@@ -216,7 +216,7 @@ test('plain export progress is normalized and preserved through the public job r
     observedProgress = { currentItem: activeJob.currentItem, excludedRoots: activeJob.excludedRoots,
       counts: activeJob.counts, bytes: activeJob.bytes };
     return { path: options.destPath, sha256: 'a'.repeat(64), size: 12,
-      manifest: { archive_scope: 'selective', selection: { terrariums: ['primary'] }, categories: ['core'],
+      manifest: { version: 2, archive_scope: 'selective', selection: { terrariums: ['primary'], categories: ['core'] }, categories: ['core'],
         omissions: [], exclusions_summary: [], files: [{ candidate_filter: { unclassified: {
           oversize: 1, invalid_utf8: 0, unparseable: 0
         } } }] } };

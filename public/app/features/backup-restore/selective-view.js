@@ -7,11 +7,11 @@ const CATEGORY_LABELS = Object.freeze({
   uploads: 'Uploaded photos', sensor_cache: 'Sensor cache', sensor_authority: 'Canonical sensor history'
 });
 const CATEGORY_HELP = Object.freeze({
-  core: 'Always included: enclosure settings, weights, lengths, current care profiles and reference data.',
-  observations: 'Daily observation logs, including caretaker and resident notes; classified pending sightings are excluded.',
-  reports: 'Original historical files, not current analysis. Nothing is regenerated.',
-  uploads: 'Stored uploaded photos, including those from camera-disabled enclosures.',
-  sensor_cache: 'Stored local readings. This is not canonical sensor history.'
+  core: 'Settings, measurements, care profiles and resident reference photos, even if uploads are off.',
+  observations: 'Daily logs, including caretaker and resident notes. Classified pending sightings excluded.',
+  reports: 'Original reports only. Nothing is regenerated.',
+  uploads: 'Includes uploads from enclosures without cameras.',
+  sensor_cache: 'Local readings only, not canonical history.'
 });
 
 export function validateOptions(data) {
@@ -85,8 +85,16 @@ export function exportProgress(job, downloaded = false) {
   const phases = { queued: 'Queued', scanning: 'Checking selected records', hashing: 'Preparing checksums', archiving: 'Creating ZIP', ready: 'Ready to download', failed: 'Export failed' };
   const lines = [phases[job.phase] || 'Preparing backup'];
   if (job.counts?.files_total) lines.push(`${job.counts.files_processed || 0} / ${job.counts.files_total} files prepared`);
-  if (job.status === 'ready') lines.push(...coverageLines(job));
-  if (downloaded) lines.push('Download started. Store this private, unencrypted archive securely.');
+  const isManagedEncrypted = job?.encryption?.mode === 'managed-key';
+  if (job.status === 'ready') {
+    lines.push(...coverageLines(job));
+    lines.push(isManagedEncrypted ? 'Encryption: managed key.' : 'Encryption: unencrypted ZIP.');
+  }
+  if (downloaded) {
+    lines.push(isManagedEncrypted
+      ? 'Download started. Encrypted with the selected managed key. Keep its separate recovery file available for restore.'
+      : 'Download started. This archive is unencrypted; anyone with the ZIP can read it. Store it securely.');
+  }
   return lines.join('\n');
 }
 

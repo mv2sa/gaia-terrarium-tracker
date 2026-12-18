@@ -680,7 +680,8 @@ test('real server backup health and storage dashboard renders live storage, pool
       await expect(health).toBeVisible();
       await expect(health).toContainText('Backup health & storage');
       await expect(health).toContainText('Disabled');
-      await expect(health).toContainText('Scheduled backup history is not inspected while scheduling is disabled.');
+      await expect(health).toContainText('History not inspected');
+      await expect(health).toContainText('Scheduling is off');
       await expect(health).toContainText('Source storage breakdown');
       await expect(health.locator('.backup-health-storage-row')).toHaveCount(5);
       await expect(health).toContainText('2 KiB');
@@ -696,9 +697,9 @@ test('real server backup health and storage dashboard renders live storage, pool
       const checkCamBtn = health.getByRole('button', { name: 'Check camera repository' });
       await expect(checkCamBtn).toBeEnabled();
       await checkCamBtn.click();
-      await expect(health).toContainText('Verified points');
+      await expect(health).toContainText('No verified points');
       await expect(health).toContainText('0 points');
-      await expect(health).toContainText('Counts as camera media only');
+      await expect(health).toContainText('Camera media only. This is not a complete Gaia backup.');
       expect(healthRequests).toEqual(expect.arrayContaining([
         '/api/backup/export/options?include_health=1',
         '/api/backup/export/options?include_health=1&include_camera_status=1'

@@ -2,11 +2,13 @@ import { requirePorts } from '../../core/ports.js';
 import { validateOptions, renderChoices, selectionSummary, exportProgress, limitFailureSummary } from './selective-view.js';
 import { authoritySelectionValid, syncAuthorityChoice } from './sensor-authority-view.js';
 import { validateDestinationSource } from './destinations-view.js';
+import { fetchVerifiedArchive } from './download-verification.js';
 
 const bindings = new WeakMap();
 
 function safeExportError(code, status) {
   if (status === 401 || status === 403) return 'Your Owner session or permission changed. Sign in again before creating a backup.';
+  if (status === 409 && code === 'BACKUP_EXPORT_JOB_ACTIVE') return 'Another backup is running. Try again when it finishes.';
   if (status === 429) return 'The backup service is receiving too many requests. Wait before trying again.';
   if (code === 'BACKUP_V2_LIMIT_EXCEEDED') return 'This selection exceeds the archive limits. Review the selected scope and create smaller archives.';
   if (code === 'BACKUP_EXPORT_DISK_FULL') return 'There is not enough free space to complete this backup. No plaintext fallback was attempted.';
@@ -23,7 +25,55 @@ function safeJobError(job) {
 function sameSelection(actual, expected) {
   if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length) return false;
   const expectedSet = new Set(expected);
-  return expectedSet.size === expected.length && actual.every(value => expectedSet.has(value));
+  return expectedSet.size === expected.length && new Set(actual).size === actual.length && actual.every(value => expectedSet.has(value));
+}
+
+function verifyJobEncryptionChoice(job, request, { allowMissingOnQueued = false } = {}) {
+  const managed = Boolean(request.encryption);
+  if (!managed) {
+    if (job.encryption !== undefined && job.encryption !== null) {
+      throw new Error('The settled archive encryption metadata did not match the explicit plain choice. No alternate source was used.');
+    }
+    return;
+  }
+  if (allowMissingOnQueued && job.encryption === undefined) return;
+  if (job.encryption?.mode !== 'managed-key') {
+    throw new Error('The managed ciphertext source could not be matched to the explicit encryption choice. No plaintext fallback was used.');
+  }
+  if (['modelId', 'keyId', 'fingerprint', 'expectedRevision'].some(key =>
+    job.encryption[key] !== request.encryption[key])) {
+    throw new Error('The settled ciphertext key selection did not match the explicit request. No alternate key or plaintext fallback was used.');
+  }
+}
+
+function verifyAcceptedExportJob(data, request) {
+  const jobId = typeof data?.job_id === 'string' ? data.job_id.trim() : '';
+  if (!jobId) throw new Error('The server did not return a backup job. Refresh status before continuing.');
+  if (data.archive_scope !== undefined && data.archive_scope !== 'selective') {
+    throw new Error('The server returned an unexpected backup archive type. No file was downloaded.');
+  }
+  if (data.selection !== undefined && (!sameSelection(data.selection?.terrariums, request.terrariums)
+      || !sameSelection(data.selection?.categories, request.categories))) {
+    throw new Error('The server returned a backup job with a different selection than requested. No file was downloaded.');
+  }
+  verifyJobEncryptionChoice(data, request, { allowMissingOnQueued: data.status !== 'ready' });
+  return jobId;
+}
+
+function verifyReadyExportJob(job, request, acceptedJobId = null) {
+  if (!request || request.format_version !== 2 || !job || typeof job !== 'object') {
+    throw new Error('The settled backup job could not be verified. No file was downloaded.');
+  }
+  if (acceptedJobId && job.job_id !== acceptedJobId) {
+    throw new Error('The server returned a different backup job than requested. No file was downloaded.');
+  }
+  if (job.status !== 'ready' || job.archive_scope !== 'selective' || !/^[a-f0-9]{64}$/.test(job.sha256)
+      || !sameSelection(job.selection?.terrariums, request.terrariums)
+      || !sameSelection(job.selection?.categories, request.categories)) {
+    throw new Error('The completed backup did not match the requested enclosures, categories, or archive type. No file was downloaded.');
+  }
+  verifyJobEncryptionChoice(job, request, { allowMissingOnQueued: false });
+  return job;
 }
 
 export function settledDestinationSource(job, request) {
@@ -33,27 +83,54 @@ export function settledDestinationSource(job, request) {
       || !sameSelection(job.selection?.categories, request.categories)) {
     throw new Error('Only this settled selective-v2 application archive can be prepared for a destination. Protected, continuity, and canonical sensor-history exports are not eligible.');
   }
-  const managed = Boolean(request.encryption);
-  if (managed && job.encryption?.mode !== 'managed-key') {
-    throw new Error('The managed ciphertext source could not be matched to the explicit encryption choice. No plaintext fallback was used.');
-  }
-  if (!managed && job.encryption !== undefined && job.encryption !== null) {
-    throw new Error('The settled archive encryption metadata did not match the explicit plain choice. No alternate source was used.');
-  }
-  if (managed && ['modelId', 'keyId', 'fingerprint', 'expectedRevision'].some(key =>
-    job.encryption[key] !== request.encryption[key])) {
-    throw new Error('The settled ciphertext key selection did not match the explicit request. No alternate key or plaintext fallback was used.');
-  }
+  verifyJobEncryptionChoice(job, request, { allowMissingOnQueued: false });
   return validateDestinationSource({
     job_id: job.job_id,
     sha256: job.sha256,
     bytes: job.bytes?.archive,
-    encryption: managed ? 'managed' : 'plain'
+    encryption: request.encryption ? 'managed' : 'plain'
   });
+}
+
+function buildSelectionFingerprint(terrariums, categories, encryptionMode, managedSelection) {
+  const sortedZones = [...terrariums].sort();
+  const sortedCategories = [...categories].sort();
+  const key = encryptionMode === 'managed-key' && managedSelection
+    ? [managedSelection.modelId, managedSelection.keyId, managedSelection.fingerprint, managedSelection.expectedRevision]
+    : null;
+  return JSON.stringify({ terrariums: sortedZones, categories: sortedCategories, encryptionMode, key });
+}
+
+function destinationPreparationHelpCopy({ sensorHistorySelected, preparationState }) {
+  if (sensorHistorySelected) {
+    return 'Canonical sensor history uses a separate recovery scope and cannot be copied through this workflow. Deselect it to prepare an eligible archive.';
+  }
+  switch (preparationState?.reason) {
+    case 'retention-busy':
+      return 'Wait for retention to finish before preparing an archive for a destination.';
+    case 'busy':
+      return 'A destination copy is in progress. Wait for it to finish before preparing another archive.';
+    case 'unresolved-attempt':
+      return 'An earlier destination attempt is unresolved. Refresh or reconcile that same attempt before preparing another source.';
+    case 'disabled':
+      return 'Manual copy is off. Backup and restore are unaffected.';
+    case 'invalid-configuration':
+      return 'Destination configuration is invalid. Refresh destinations or ask an administrator to review it.';
+    case 'unavailable':
+      return 'Manual copy requires an authenticated Owner session with reachable destinations. Create & download remains available.';
+    case 'inactive':
+      return 'Open Data & Support to prepare an archive for a registered destination.';
+    case 'checking':
+      return 'Checking registered destinations…';
+    default:
+      return 'Prepare without downloading, then choose one destination.';
+  }
 }
 
 export function createSelectiveExportController(ctx, capabilities) {
   const ports = Object.freeze({ ...requirePorts('selective-backup', capabilities, ['fetch', 'currentRole', 'showToast', 'isRestoreActive', 'syncRestore', 'navigateProtectedProfile', 'getManagedSelection', 'getManagedSelectionSummary', 'isExperimentalEnabled']), document: capabilities.document, window: capabilities.window,
+    getDestinationPreparationState: capabilities.getDestinationPreparationState,
+    onSelectionChanged: capabilities.onSelectionChanged,
     isDestinationPreparationBlocked: capabilities.isDestinationPreparationBlocked,
     onDestinationPreparationState: capabilities.onDestinationPreparationState,
     onSettledDestinationSource: capabilities.onSettledDestinationSource });
@@ -69,9 +146,31 @@ export function createSelectiveExportController(ctx, capabilities) {
   const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || Boolean(model.operation));
   const current = generation => surfaceAllowed() && generation === model.generation && model.registry === ctx.state.terrariumsRegistry;
 
+  function resolveDestinationPreparationState() {
+    if (typeof ports.getDestinationPreparationState === 'function') {
+      const state = ports.getDestinationPreparationState();
+      if (state && typeof state === 'object') return state;
+    }
+    if (typeof ports.isDestinationPreparationBlocked === 'function') {
+      const blocked = ports.isDestinationPreparationBlocked();
+      if (blocked && typeof blocked === 'object') return blocked;
+      return blocked === true ? { blocked: true, reason: 'unresolved-attempt' } : { blocked: false, reason: 'ready' };
+    }
+    return { blocked: false, reason: 'ready' };
+  }
+
+  function currentEncryptionMode() {
+    return el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
+  }
+
+  function currentSelectionFingerprint() {
+    const mode = currentEncryptionMode();
+    return buildSelectionFingerprint(model.terrariums, model.categories, mode, mode === 'managed-key' ? ports.getManagedSelection() : null);
+  }
+
   function render() {
     const busy = Boolean(ctx.state.dataProtectionBusy || ctx.state.retentionWriteBusy) || ports.isRestoreActive();
-    const encryptionMode = el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
+    const encryptionMode = currentEncryptionMode();
     const managedSelection = encryptionMode === 'managed-key' ? ports.getManagedSelection() : null;
     const managedAvailable = Boolean(ports.getManagedSelection());
     const managedRadio = el.encryption?.querySelector('[name="backup-encryption-mode"][value="managed-key"]');
@@ -88,14 +187,11 @@ export function createSelectiveExportController(ctx, capabilities) {
     }
     el.button.disabled = !ports.isExperimentalEnabled() || !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
     const sensorHistorySelected = model.categories.has('sensor_authority');
-    const destinationBlocked = ports.isDestinationPreparationBlocked?.() === true;
+    const preparationState = resolveDestinationPreparationState();
+    const destinationBlocked = preparationState.blocked === true;
     if (el.prepare) el.prepare.disabled = el.button.disabled || sensorHistorySelected || destinationBlocked;
     if (el.prepareHelp) {
-      el.prepareHelp.textContent = sensorHistorySelected
-        ? 'Canonical sensor history uses a separate recovery scope and cannot be copied through this workflow. Deselect it to prepare an eligible archive.'
-        : destinationBlocked
-          ? 'An earlier destination attempt is unresolved. Refresh or reconcile that same attempt before preparing another source.'
-          : 'Prepare the same selected archive without starting a browser download. Then choose one registered destination below.';
+      el.prepareHelp.textContent = destinationPreparationHelpCopy({ sensorHistorySelected, preparationState });
     }
     el.choices.disabled = !model.metadata || busy;
     el.root.setAttribute('aria-busy', String(model.status === 'loading' || model.operation === 'export' || model.operation === 'destination-export'));
@@ -117,6 +213,7 @@ export function createSelectiveExportController(ctx, capabilities) {
     model.registry = ctx.state.terrariumsRegistry;
     el.enclosures.replaceChildren(); el.categories.replaceChildren();
     el.limits.textContent = '';
+    el.status.hidden = false;
     el.status.textContent = 'Loading backup choices…';
     if (model.operation === 'export' || model.operation === 'destination-export') ctx.state.dataProtectionBusy = false;
     model.operation = null;
@@ -142,11 +239,18 @@ export function createSelectiveExportController(ctx, capabilities) {
       model.categories = new Set(data.categories.filter(c => c.available && (c.mandatory || c.selected_by_default)).map(c => c.id));
       model.status = 'ready';
       renderChoices(el, model);
-      el.status.textContent = data.terrariums.length ? 'Choose what travels with this backup.' : 'No registered enclosures or reference zones are available.';
+      if (data.terrariums.length) {
+        el.status.textContent = '';
+        el.status.hidden = true;
+      } else {
+        el.status.hidden = false;
+        el.status.textContent = 'No registered enclosures or reference zones are available.';
+      }
       el.status.classList.remove('backup-status-error');
     } catch (error) {
       if (!current(generation)) return;
       model.status = 'error';
+      el.status.hidden = false;
       el.status.textContent = error.message;
       el.status.classList.add('backup-status-error');
     } finally { if (current(generation)) render(); }
@@ -174,17 +278,29 @@ export function createSelectiveExportController(ctx, capabilities) {
     });
   }
 
-  async function download(jobId, signal, generation) {
-    const response = await ports.fetch(`/api/backup/export/jobs/${encodeURIComponent(jobId)}/download`, { signal });
-    if (!response.ok) await read(response);
-    const blob = await response.blob();
+  async function download(job, signal, generation) {
+    const { blob, disposition } = await fetchVerifiedArchive(ports.fetch, job, signal);
     if (!current(generation)) return;
     const url = ports.window.URL.createObjectURL(blob);
     const link = d.createElement('a');
     link.href = url;
-    link.download = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '')?.[1] || 'gaia-backup.zip';
+    link.download = /filename="([^"]+)"/.exec(disposition)?.[1] || 'gaia-backup.zip';
     d.body.append(link); link.click(); link.remove();
     ports.window.URL.revokeObjectURL(url);
+  }
+
+  function preparedSourceMeta(source, request, fingerprint) {
+    const labels = request.terrariums.map(id => model.metadata?.terrariums.find(item => item.id === id)?.name || id);
+    return Object.freeze({
+      job_id: source.job_id,
+      sha256: source.sha256,
+      bytes: source.bytes,
+      encryption: source.encryption,
+      terrariums: Object.freeze([...request.terrariums]),
+      terrariumLabels: Object.freeze(labels),
+      categories: Object.freeze([...request.categories]),
+      selectionFingerprint: fingerprint
+    });
   }
 
   async function start({ forDestination = false } = {}) {
@@ -209,6 +325,8 @@ export function createSelectiveExportController(ctx, capabilities) {
         render();
         return;
       }
+    } else {
+      ports.onSelectionChanged?.({ reason: 'download', fingerprint: currentSelectionFingerprint() });
     }
     el.progress.classList.remove('backup-status-error');
     el.progress.hidden = false; el.progress.textContent = 'Starting selected backup…';
@@ -218,45 +336,58 @@ export function createSelectiveExportController(ctx, capabilities) {
     ports.syncRestore();
     try {
       const request = { format_version: 2, terrariums: [...model.terrariums], categories: [...model.categories] };
-      const encryptionMode = el.encryption?.querySelector('[name="backup-encryption-mode"]:checked')?.value || 'plain';
+      const encryptionMode = currentEncryptionMode();
       if (encryptionMode === 'managed-key') {
         const encryption = ports.getManagedSelection();
         if (!encryption) throw new Error('Managed encryption is no longer available. No archive was started and no plaintext fallback was sent. Refresh key status or explicitly choose unencrypted export.');
         request.encryption = encryption;
       }
+      const selectionFingerprint = buildSelectionFingerprint(request.terrariums, request.categories, encryptionMode, request.encryption || null);
       if (ctx.state.retentionWriteBusy) throw new Error('Wait for retention to finish before starting a backup.');
       const response = await ports.fetch('/api/backup/export/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
       const data = await response.json().catch(() => ({}));
       if (!current(generation)) return;
-      if (!response.ok && forDestination && response.status === 409 && data.active_job_id) {
-        throw new Error('Another backup export is already running. No existing job was attached; wait, then prepare a new settled source.');
+      if (!response.ok) {
+        if (response.status === 409 && (data.code === 'BACKUP_EXPORT_JOB_ACTIVE' || data.active_job_id)) {
+          throw new Error(forDestination
+            ? 'Another backup is running. Try again when it finishes. No existing job was attached.'
+            : 'Another backup is running. Try again when it finishes.');
+        }
+        throw Object.assign(new Error(safeExportError(data.code, response.status)), { code: data.code, details: data.details });
       }
-      if (!response.ok && !(response.status === 409 && data.active_job_id)) throw Object.assign(new Error(safeExportError(data.code, response.status)), { code: data.code, details: data.details });
-      let job = response.ok ? data : { job_id: data.active_job_id, status: 'running', phase: 'existing' };
-      const attachedNotice = response.ok ? '' : 'Following the backup already in progress. Its selection may differ from these choices.\n';
-      if (!job.job_id) throw new Error('The server did not return a backup job. Refresh status before continuing.');
-      if (!response.ok) el.progress.textContent = 'Following the backup already in progress. Its selection may differ from these choices.';
+      let job = data;
+      const acceptedJobId = verifyAcceptedExportJob(job, request);
       while (current(generation)) {
+        if (job.job_id !== acceptedJobId || (job.archive_scope !== undefined && job.archive_scope !== 'selective')) {
+          throw new Error('The server returned a different backup job than requested. No file was downloaded.');
+        }
         if (job.status === 'failed' || job.phase === 'failed') throw Object.assign(new Error(safeExportError(job.error?.code, job.error?.status)), { code: job.error?.code, details: job.error?.details });
-        el.progress.textContent = attachedNotice + exportProgress({ ...job, error: safeJobError(job) });
+        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) });
         if (job.status === 'ready') break;
         await pause(signal);
-        job = await read(await ports.fetch(`/api/backup/export/jobs/${encodeURIComponent(job.job_id)}`, { signal }));
+        job = await read(await ports.fetch(`/api/backup/export/jobs/${encodeURIComponent(acceptedJobId)}`, { signal }));
       }
       if (!current(generation)) return;
       if (forDestination) {
         const source = settledDestinationSource(job, request);
-        const accepted = ports.onSettledDestinationSource?.(source);
-        if (!accepted) throw new Error('The registered-destination controller did not accept this exact settled source. No browser download was started.');
+        if (job.job_id !== acceptedJobId) throw new Error('The server returned a different backup job than requested. No source was attached.');
+        const accepted = ports.onSettledDestinationSource?.(source, preparedSourceMeta(source, request, selectionFingerprint));
+        if (!accepted) {
+          throw new Error('The registered-destination controller did not accept this exact settled source. No browser download was started.');
+        }
         if (!current(generation)) return;
-        el.progress.textContent = `${exportProgress({ ...job, error: safeJobError(job) })}\nSource ready for one registered destination. No browser download was started.`;
+        const custodyLine = source.encryption === 'managed'
+          ? 'Encrypted with the selected managed key. Keep its separate recovery file available for restore.'
+          : 'This archive is unencrypted; anyone with the ZIP can read it.';
+        el.progress.textContent = `${exportProgress({ ...job, error: safeJobError(job) })}\n${custodyLine}\nSource ready for one registered destination. No browser download was started.`;
         ports.showToast('A settled archive is ready to copy to one registered destination.', 'success');
       } else {
+        verifyReadyExportJob(job, request, acceptedJobId);
         el.button.textContent = 'Downloading…';
-        await download(job.job_id, signal, generation);
+        await download(job, signal, generation);
         if (!current(generation)) return;
-        el.progress.textContent = attachedNotice + exportProgress({ ...job, error: safeJobError(job) }, true);
-        ports.showToast('Backup download started.', 'success');
+        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) }, true);
+        ports.showToast(job.encryption?.mode === 'managed-key' ? 'Encrypted backup download started.' : 'Backup download started.', 'success');
       }
     } catch (error) {
       if (!current(generation)) return;
@@ -298,8 +429,12 @@ export function createSelectiveExportController(ctx, capabilities) {
       if (!tid && (!cid || !model.metadata?.categories.some(c => c.id === cid && c.available && !c.mandatory))) return;
       if (input.checked) set.add(tid || cid); else set.delete(tid || cid);
       render();
+      ports.onSelectionChanged?.({ reason: 'selection', fingerprint: currentSelectionFingerprint() });
     }, options);
-    el.encryption?.addEventListener('change', render, options);
+    el.encryption?.addEventListener('change', () => {
+      render();
+      ports.onSelectionChanged?.({ reason: 'selection', fingerprint: currentSelectionFingerprint() });
+    }, options);
     observer = new ports.window.MutationObserver(sync);
     observer.observe(d.getElementById('tab-settings') || el.root.parentElement, { attributes: true, attributeFilter: ['hidden', 'class'], subtree: true });
     const dispose = () => { reset(); disposed = true; binding.abort(); observer.disconnect(); bindings.delete(el.root); };
@@ -308,5 +443,5 @@ export function createSelectiveExportController(ctx, capabilities) {
     if (signal?.aborted) dispose(); else sync();
     return dispose;
   }
-  return { bind, load, sync, reset, start, prepareForDestination, model };
+  return { bind, load, sync, reset, start, prepareForDestination, currentSelectionFingerprint, model };
 }
