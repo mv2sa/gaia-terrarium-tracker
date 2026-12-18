@@ -20,51 +20,9 @@ import {
   setupCameraLiveControls
 } from '../../public/app/features/settings/camera-live.js';
 
-const SECTION_HTML = `
-  <div class="settings-section" id="live-camera-section" hidden>
-    <div id="live-camera-demo-unavailable" hidden><strong>Demo</strong><span>Exit Demo Mode.</span></div>
-    <div id="live-camera-live-controls">
-      <p id="live-camera-loading" role="status">Loading live camera settings…</p>
-      <div id="live-camera-error" hidden>
-        <span id="live-camera-error-detail"></span>
-        <button type="button" id="btn-live-camera-retry">Retry</button>
-      </div>
-      <form id="live-camera-form" hidden>
-        <input type="text" id="live-camera-host">
-        <input type="number" id="live-camera-port" value="443">
-        <div id="live-camera-username-field">
-          <input type="text" id="live-camera-username">
-        </div>
-        <div id="live-camera-password-field">
-          <input type="password" id="live-camera-password" autocomplete="new-password">
-          <button type="button" id="btn-live-camera-password-clear" hidden>Clear</button>
-        </div>
-        <div id="live-camera-credentials-saved" hidden>
-          <p id="live-camera-credentials-saved-status">Username <strong id="live-camera-saved-username"></strong> · Password saved · ••••••••</p>
-          <button type="button" id="btn-live-camera-credentials-change" class="btn secondary small">Change credentials</button>
-        </div>
-        <div class="form-field-sm" id="live-camera-quality-field">
-          <label for="live-camera-quality" class="form-label">Resolution</label>
-          <select id="live-camera-quality" class="custom-select form-full-width" aria-describedby="live-camera-quality-help">
-            <option value="720p">720p</option>
-            <option value="1080p">1080p</option>
-            <option value="4k">4k</option>
-          </select>
-          <p id="live-camera-quality-help" class="section-desc">Lower resolution uses far less bandwidth and reduces lag.</p>
-        </div>
-        <button type="submit" id="btn-live-camera-save" class="btn primary">Save camera</button>
-        <button type="button" id="btn-live-camera-test" class="btn secondary">Test connection</button>
-        <button type="button" id="btn-live-camera-remove" class="btn danger" hidden>Remove</button>
-        <div id="live-camera-status-block" hidden>
-          <p id="live-camera-status" role="status" aria-live="polite"></p>
-          <div id="live-camera-status-actions" hidden>
-            <button type="button" id="btn-live-camera-reapprove" class="btn secondary small">Re-approve certificate</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-`;
+const fragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+const SECTION_HTML = new DOMParser().parseFromString(fragment, 'text/html')
+  .getElementById('live-camera-section').outerHTML;
 
 const FINGERPRINT = '0123456789abcdef'.repeat(4);
 const CONFIGURED = {
@@ -140,6 +98,27 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('recovers an interrupted page only for its enclosure and rejects an unfenced snapshot', async () => {
+    sessionStorage.setItem('camera.pending.custom-enclosure', 'uncertain');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'uncertain' }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'newer' }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'newer' }));
+    boot({ state: { activeTerrarium: 'another' }, fetchImpl: fetchMock });
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/cameras/another/config']);
+    ctx.state.activeTerrarium = 'custom-enclosure';
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect($('live-camera-form').hidden).toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    for (const [, options] of fetchMock.mock.calls.slice(1)) {
+      expect(options.headers['X-Camera-Recover']).toBe('uncertain');
+    }
+    await loadCameraLiveConfig();
+    expect(fetchMock.mock.calls[3]).toEqual(['/api/cameras/custom-enclosure/config']);
+  });
+
   it('locks a stale quality-only save until Retry shows the removed configuration', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
       .mockResolvedValueOnce(jsonResponse({ code: 'CAMERA_CONFIG_CONFLICT' }, { ok: false, status: 409 }))
@@ -204,19 +183,25 @@ describe('live camera settings card — load and role gating', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     $('btn-live-camera-retry').click();
     submit();
+    await Promise.resolve();
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    recheck.resolve(jsonResponse({ ...CONFIGURED, host: 'actual.invalid' }));
+    for (const [, options] of fetchMock.mock.calls.slice(2)) {
+      expect(options.headers['X-Camera-Recover']).toBe('initial');
+    }
+    recheck.resolve(jsonResponse({ ...CONFIGURED, host: 'actual.invalid' }, { revision: 'fresh' }));
     await vi.waitFor(() => expect($('live-camera-host').value).toBe('actual.invalid'));
     expect($('live-camera-form').hidden).toBe(false);
     expect($('btn-live-camera-save').disabled).toBe(false);
     expect(ctx.deps.showToast).not.toHaveBeenCalled();
   });
 
-  it('offers a recheck for a stalled camera response without releasing its write fence', async () => {
+  it('recovers a stalled removal before its response and isolates a later save from the late reply', async () => {
     const body = Promise.withResolvers();
+    const later = Promise.withResolvers();
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
       .mockResolvedValueOnce({ ok: true, json: () => body.promise })
-      .mockResolvedValueOnce(jsonResponse(UNCONFIGURED));
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'fresh' }))
+      .mockReturnValueOnce(later.promise);
     boot({ fetchImpl: fetchMock });
     await loadCameraLiveConfig();
     $('btn-live-camera-remove').click();
@@ -231,11 +216,20 @@ describe('live camera settings card — load and role gating', () => {
       $('btn-live-camera-retry').click();
       $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      body.resolve({ deleted: true });
       await vi.advanceTimersByTimeAsync(0);
       expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
       expect($('live-camera-form').hidden).toBe(false);
-      expect($('live-camera-host').value).toBe('');
+      $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(putCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('fresh');
+      body.resolve({ deleted: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessionStorage.getItem('camera.pending.custom-enclosure')).toBe('fresh');
+      expect($('live-camera-host').value).toBe(CONFIGURED.host);
+      later.resolve(jsonResponse(CONFIGURED, { revision: 'saved' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessionStorage.getItem('camera.pending.custom-enclosure')).toBeNull();
+      expect(deleteCalls(fetchMock)).toHaveLength(1);
     } finally {
       body.resolve({ deleted: true });
       vi.useRealTimers();
@@ -598,9 +592,23 @@ describe('live camera settings card — write-only password', () => {
     expect(isSettingsFormDirty('liveCamera')).toBe(false);
   });
 
-  it('keeps a failed camera save dirty and editable for retry', async () => {
+  it('fences a gateway failure even when tab storage is unavailable', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse({ error: 'save unavailable' }, { ok: false, status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'fresh' }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage blocked'); });
+    $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('outcome is unknown'));
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
+    expect(putCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('keeps a rejected camera save dirty and editable for retry', async () => {
     const fetchMock = vi.fn(async (url, options = {}) => {
-      if (options.method === 'PUT') return jsonResponse({ error: 'save unavailable' }, { ok: false, status: 503 });
+      if (options.method === 'PUT') return jsonResponse({ error: 'save unavailable' }, { ok: false, status: 400 });
       return jsonResponse(CONFIGURED);
     });
     boot({ fetchImpl: fetchMock });
@@ -1117,8 +1125,6 @@ describe('live camera settings card — snapshot resolution (IR-08)', () => {
 });
 
 describe('live camera settings card — markup contract', () => {
-  const fragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
-
   it('hides the Channel field from the form', () => {
     expect(fragment).not.toContain('live-camera-channel');
     expect(fragment).not.toContain('>Channel<');

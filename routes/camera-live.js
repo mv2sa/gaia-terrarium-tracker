@@ -188,7 +188,7 @@ function createCameraLiveRouter(deps = {}) {
     res.setHeader('Cache-Control', 'no-store');
     let config = null;
     try {
-      const snapshot = await barrier.read(terrariumId, () => readConfig(terrariumId));
+      const snapshot = await barrier.read(terrariumId, () => readConfig(terrariumId), req.get('X-Camera-Recover'));
       if (!snapshot) return conflict(res);
       res.setHeader(REVISION, snapshot.revision);
       config = snapshot.value;

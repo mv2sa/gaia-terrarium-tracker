@@ -62,6 +62,7 @@ function createApp(depsOverrides = {}) {
 }
 
 const fence = 'x-camera-revision';
+const recover = 'x-camera-recover';
 async function revision(app, id = 'gaia') {
   const res = await request(app).get(`/api/cameras/${id}/config`);
   expect(res.status).toBe(200);
@@ -72,6 +73,37 @@ async function revision(app, id = 'gaia') {
 describe('Camera recovery barrier', () => {
   const path = '/api/cameras/gaia/config';
   const draft = { host: 'replacement.invalid', username: 'keeper', password: 'fixture' };
+
+  test.each(['put', 'delete'])('a second GET preserves the first draft until its %s commits', async method => {
+    const { app } = createApp();
+    const first = await revision(app);
+    const second = await revision(app);
+    expect(second).toBe(first);
+    const committed = await request(app)[method](path).set(fence, first).send(draft);
+    expect(committed.status).toBe(200);
+    expect(committed.headers[fence]).not.toBe(first);
+    expect((await request(app).put(path).set(fence, second).send(draft)).status).toBe(409);
+    expect((await request(app).delete(path).set(fence, second)).status).toBe(409);
+    const lateRecovery = await request(app).get(path).set(recover, first);
+    expect(lateRecovery.headers[fence]).toBe(committed.headers[fence]);
+  });
+
+  test('a slow ordinary read neither blocks a save nor pairs old data with a new revision', async () => {
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const readConfig = jest.fn().mockResolvedValue(null);
+    const { app } = createApp({ readConfig });
+    const first = await revision(app);
+    readConfig.mockImplementationOnce(() => { entered.resolve(); return release.promise; });
+    const slow = request(app).get(path).then(res => res.status);
+    await entered.promise;
+    try {
+      expect((await request(app).put(path).set(fence, first).send(draft)).status).toBe(200);
+    } finally {
+      release.resolve(null);
+    }
+    expect(await slow).toBe(409);
+  });
 
   test('a quality-only save after another editor removes the camera requires recovery, not a password', async () => {
     const { app, defaultConfigs } = createApp();
@@ -116,7 +148,7 @@ describe('Camera recovery barrier', () => {
     const writing = request(app).put(path).set(fence, token).send(draft).then(res => res.status);
     await entered.promise;
     try {
-      await revision(app);
+      expect((await request(app).get(path).set(recover, token)).status).toBe(200);
     } finally {
       release.resolve(null);
     }
@@ -127,7 +159,10 @@ describe('Camera recovery barrier', () => {
   test.each(['put', 'delete'])('rejects a delayed %s after recovery, including replay and missing revisions', async method => {
     const { app, defaultConfigs } = createApp();
     const old = await revision(app);
-    const current = await revision(app);
+    const recovery = await request(app).get(path).set(recover, old);
+    const current = recovery.headers[fence];
+    expect(current).toBeTruthy();
+    expect(current).not.toBe(old);
     const original = { ...defaultConfigs.gaia };
     const send = token => request(app)[method](path).set(fence, token).send(draft);
     expect((await send(old)).status).toBe(409);
@@ -156,6 +191,8 @@ describe('Camera recovery barrier', () => {
     await entered.promise;
     try {
       expect((await request(app).get(path)).status).toBe(409);
+      expect((await request(app).get(path).set(recover, token)).status).toBe(409);
+      expect((await request(app).put(path).set(fence, token).send(draft)).status).toBe(409);
       expect((await request(app).delete(path).set(fence, token)).status).toBe(409);
       await revision(app, 'another');
     } finally {

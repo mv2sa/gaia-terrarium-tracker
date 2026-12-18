@@ -24,7 +24,9 @@ import {
   trimAsciiWhitespace
 } from '../../core/form-validation.js';
 import { markSettingsFormClean, registerDirtySnapshotProvider } from './state.js';
-import { cameraRevision, revisionHeader, waitForCameraWrite } from './camera-revision.js';
+import {
+  acceptSnapshot, cameraRevision, recoveryRevision, revisionHeader, trackCameraWrite, waitForCameraWrite
+} from './camera-revision.js';
 
 let activeCtx = null;
 const OWNER_ROLES = new Set(['owner', 'admin']);
@@ -43,7 +45,6 @@ const SNAPSHOT_QUALITIES = new Set(['720p', '1080p', '4k']);
 // the current one.
 let panel = createPanelState();
 let loadGeneration = 0;
-const pendingWrites = new Map();
 let savedFieldDisabledState = null;
 
 function createPanelState() {
@@ -435,16 +436,18 @@ function cameraOperation() {
 
 // A reload invalidates presentation, but cannot cancel a write already sent to the server.
 async function writeConfig(terrarium, options) {
-  if (pendingWrites.has(terrarium)) throw new Error('A camera update is already in progress.');
   const { isCurrent } = cameraOperation();
-  const pending = (async () => {
+  const { response, data } = await trackCameraWrite(terrarium, panel.revision, async () => {
     let response, data;
     try {
       const headers = { ...options.headers, [revisionHeader]: panel.revision };
       response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, { ...options, headers });
       data = await response.json();
       if (response.status === 409) throw new Error('Stale camera settings');
+      // A gateway can fail while the upstream request is still in flight.
+      if (response.status >= 500) throw new Error('Camera write was not confirmed');
       if (response.ok && isCurrent()) panel.revision = cameraRevision(response);
+      return { response, data };
     } catch (error) {
       // Transport failure does not mean the server rolled back. Only a fresh
       // config read can make this editor writable again.
@@ -456,12 +459,9 @@ async function writeConfig(terrarium, options) {
       }
       throw error;
     }
-    if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
-    return data;
-  })();
-  pendingWrites.set(terrarium, pending);
-  try { return await pending; }
-  finally { pendingWrites.delete(terrarium); }
+  });
+  if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
+  return data;
 }
 
 function putConfig(terrarium, body) {
@@ -758,17 +758,18 @@ export async function loadCameraLiveConfig() {
     && !inDemoScope();
   showLoading();
   try {
-    const pending = pendingWrites.get(terrarium);
-    if (pending) {
-      await waitForCameraWrite(pending);
-      if (!isCurrent()) return false;
-    }
-    const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`);
+    if (recoveryRevision(terrarium)) await waitForCameraWrite(terrarium);
+    if (!isCurrent()) return false;
+    const recovering = recoveryRevision(terrarium);
+    const url = `/api/cameras/${encodeURIComponent(terrarium)}/config`;
+    const response = recovering
+      ? await call('fetch', url, { headers: { 'X-Camera-Recover': recovering } })
+      : await call('fetch', url);
     const data = await readJson(response);
     if (!isCurrent()) return false;
     if (!response.ok) throw new Error(configLoadErrorMessage(response.status, data));
     if (typeof data?.configured !== 'boolean') throw new Error('Live camera settings could not be read. Retry loading.');
-    panel.revision = cameraRevision(response);
+    panel.revision = acceptSnapshot(terrarium, response, recovering);
     panel.terrarium = terrarium;
     panel.generation = generation;
     renderConfig(data, { markClean: true });
