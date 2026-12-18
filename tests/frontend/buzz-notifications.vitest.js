@@ -9,7 +9,7 @@ const empty = { accountId, epoch: 'epoch-one', monitoring: true, checkedAt: 10, 
 const active = { ...empty, checkedAt: 20, episodes: [opening] };
 const defer = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-function browser() {
+function browser(workerOwnsDelivery) {
   let lock = Promise.resolve();
   const showNotification = vi.fn(async () => {});
   const registration = { active: {}, showNotification };
@@ -20,7 +20,7 @@ function browser() {
   const fresh = vi.fn(async () => active);
   const make = () => {
     const scope = { account: accountId, access: true };
-    const alerts = createBrowserAlerts({ win, fresh, account: () => scope.account,
+    const alerts = createBrowserAlerts({ win, fresh, workerOwnsDelivery, account: () => scope.account,
       authorized: id => scope.access && id === scope.account, repaint: vi.fn() });
     return { alerts, scope };
   };
@@ -30,19 +30,17 @@ function browser() {
 afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
 
 describe('browser notification consent and display', () => {
-  it.each(['cancel', 'revoke', 'reject'])('rechecks consent after notification lookup: %s', async mode => {
-    const f = browser();
-    await f.alerts.toggle();
-    await f.alerts.observe(empty);
-    f.registration.getNotifications = async () => {
+  it.each(['cancel', 'revoke', 'tab'])('rechecks consent after worker ownership lookup: %s', async mode => {
+    const f = browser(async () => {
       if (mode === 'cancel') f.alerts.cancelDelivery();
       if (mode === 'revoke') f.win.Notification.permission = 'denied';
-      if (mode === 'reject') throw new Error('lookup unavailable');
-      return [];
-    };
+      return false;
+    });
+    await f.alerts.toggle();
+    await f.alerts.observe(empty);
     await f.alerts.observe(active);
-    expect(f.showNotification).toHaveBeenCalledTimes(mode === 'reject' ? 1 : 0);
-    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(mode === 'reject');
+    expect(f.showNotification).toHaveBeenCalledTimes(mode === 'tab' ? 1 : 0);
+    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(mode === 'tab');
   });
 
   it.each(['missing', 'redundant', 'timeout'])('cleans up a %s worker without granting consent', async kind => {
@@ -98,7 +96,7 @@ describe('browser notification consent and display', () => {
     expect(f.alerts.status().help).toBe('');
   });
 
-  it('ignores stale observations, older same-epoch snapshots and invalid push timestamps', async () => {
+  it('ignores stale observations and older same-epoch snapshots', async () => {
     const f = browser();
     await f.alerts.toggle();
     const stale = f.alerts.observation();
@@ -108,7 +106,6 @@ describe('browser notification consent and display', () => {
     await f.alerts.observe({ ...empty, checkedAt: 5 });
     await f.alerts.observe({ ...empty, checkedAt: 15, episodes: [{ ...opening, openedAt: 8 }] });
     expect(f.showNotification).not.toHaveBeenCalled();
-    f.alerts.notePushDisplayed(NaN);
     const next = { ...active, episodes: [{ ...opening, id: 'fresh' }] };
     f.fresh.mockResolvedValue(next);
     await f.alerts.observe(next);
@@ -301,21 +298,20 @@ describe('browser notification consent and display', () => {
     expect(f.alerts.status().on).toBe(false);
   });
 
-  it.each(['message', 'notification'])('does not suppress a later opening because of a recent push %s', async source => {
+  it.each([2000, 500, 600000])('does not suppress an unrelated opening for a visible push from %i ms ago', async age => {
     const f = browser();
     const now = Date.now();
     const latest = { ...active, checkedAt: now, episodes: [{ ...opening, openedAt: now - 1000 }] };
     f.fresh.mockResolvedValue(latest);
     await f.alerts.toggle();
     await f.alerts.observe({ ...empty, checkedAt: now - 5000 });
-    if (source === 'message') f.alerts.notePushDisplayed(now - 2000);
-    else f.registration.getNotifications = async () => [{ data: { displayedAt: now - 2000 } }];
+    f.registration.getNotifications = async () => [{ data: { source: 'push', displayedAt: now - age } }];
     await f.alerts.observe(latest);
     expect(f.showNotification).toHaveBeenCalledOnce();
     expect(f.showNotification.mock.calls[0][1].data.id).toBe(opening.id);
   });
 
-  it('suppresses duplicate open-tab display only for a recent correlated push and still alerts when an old push stays undismissed', async () => {
+  it('claims the receipt without a second display only for verified worker ownership', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const now = Date.UTC(2026, 11, 15, 16, 0, 0);
     vi.setSystemTime(now);
@@ -323,40 +319,15 @@ describe('browser notification consent and display', () => {
     const recentEmpty = { ...empty, checkedAt: now - 10_000 };
     const recentActive = { ...empty, checkedAt: now, episodes: [recentOpening] };
 
-    const f = browser();
-    f.registration.getNotifications = vi.fn(async () => []);
+    const owns = vi.fn(async () => true);
+    const f = browser(owns);
     f.fresh.mockResolvedValue(recentActive);
     await f.alerts.toggle();
     await f.alerts.observe(recentEmpty);
-    f.alerts.notePushDisplayed(now - 2_000);
     await f.alerts.observe(recentActive);
+    expect(owns).toHaveBeenCalledWith(recentOpening.openedAt);
     expect(f.showNotification).not.toHaveBeenCalled();
     expect(notificationReceipt(f.win, accountId, 'recent-ep')).toBe(true);
-
-    localStorage.clear();
-    const second = browser();
-    second.registration.getNotifications = vi.fn(async () => [{ tag: 'gaia-buzz-incident', data: { source: 'push', displayedAt: now - 3_000 } }]);
-    await second.alerts.toggle();
-    await second.alerts.observe(recentEmpty);
-    const nextEp = { ...opening, id: 'push-active-ep', openedAt: now - 4_000 };
-    const nextSnap = { ...empty, checkedAt: now, episodes: [nextEp] };
-    second.fresh.mockResolvedValueOnce(nextSnap);
-    await second.alerts.observe(nextSnap);
-    expect(second.showNotification).not.toHaveBeenCalled();
-    expect(notificationReceipt(second.win, accountId, 'push-active-ep')).toBe(true);
-
-    // An undismissed push notification from 10 minutes earlier MUST NOT suppress a brand-new incident!
-    localStorage.clear();
-    const third = browser();
-    third.registration.getNotifications = vi.fn(async () => [{ tag: 'gaia-buzz-incident', data: { source: 'push', displayedAt: now - 10 * 60_000 } }]);
-    await third.alerts.toggle();
-    await third.alerts.observe(recentEmpty);
-    const laterEp = { ...opening, id: 'later-ep', openedAt: now };
-    const laterSnap = { ...empty, checkedAt: now, episodes: [laterEp] };
-    third.fresh.mockResolvedValueOnce(laterSnap);
-    await third.alerts.observe(laterSnap);
-    expect(third.showNotification).toHaveBeenCalledTimes(1);
-    expect(third.showNotification.mock.calls[0][1].data.id).toBe('later-ep');
   });
 
   it('handles payloadless push events, coordinates with visible/hidden tabs, and routes clicks safely', async () => {

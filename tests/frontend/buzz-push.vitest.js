@@ -364,14 +364,22 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.repaint).not.toHaveBeenCalled();
   });
 
-  it('drops the local On claim after a failed sync and recovers on retry', async () => {
+  it('reports unknown status instead of offering enrollment after a failed sync and recovers on retry', async () => {
     const f = pushFixture({ existingSub: makeSubscription() });
     await f.controller.sync();
     f.request.mockRejectedValueOnce(new Error('offline'));
     await f.controller.sync();
-    expect(f.controller.status().on).toBe(false);
+    expect(f.controller.status()).toMatchObject({ label: 'Unavailable', meta: 'Unavailable', disabled: true,
+      showClear: true, clearDisabled: false, help: expect.stringContaining('could not verify') });
+    await f.controller.toggle();
+    expect(f.notificationApi.requestPermission).not.toHaveBeenCalled();
     await f.controller.sync();
-    expect(f.controller.status().on).toBe(true);
+    expect(f.controller.status()).toMatchObject({ on: true, disabled: false, help: '' });
+    f.request.mockRejectedValueOnce(new Error('offline'));
+    await f.controller.sync();
+    await f.controller.clearAll();
+    expect(f.request).toHaveBeenLastCalledWith('/subscriptions', { method: 'DELETE' });
+    expect(f.controller.status()).toMatchObject({ label: 'Off', showClear: false, disabled: false });
   });
 
   it.each(['key', 'manager'])('stops before persistence without a usable %s', async missing => {
@@ -554,14 +562,17 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(env.showNotification.mock.calls[0][1].data.source).toBe('push');
   });
 
-  it('correlates a displayed push with the refreshed incident and syncs subscriptions only on real resume', async () => {
-    const env = installPushBrowser();
-    const f = makeIntegratedFixture();
+  it('alerts for a new incident despite a delayed push message after revocation and refreshes on resume', async () => {
+    const env = installPushBrowser({ existingSub: makeSubscription() });
+    const f = makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] });
     const now = Date.now();
     f.snapshot.checkedAt = now - 10000;
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
     await f.bind();
     const send = data => env.serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data }));
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(true));
+    byId('buzz-settings-push-toggle').click();
+    await vi.waitFor(() => expect(f.serverSubs).toHaveLength(0));
     f.fetchMock.mockClear();
     send({ type: 'unknown' });
     window.dispatchEvent(new Event('pageshow'));
@@ -571,7 +582,8 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
       revision: 1, affected: [], events: [], alertEligible: true }];
     send({ type: 'gaia-buzz-push-displayed', at: now });
     await vi.waitFor(() => expect(localStorage.getItem(`gaia.buzz.${encodeURIComponent(accountId)}.receipts`)).toContain('fresh'));
-    expect(env.showNotification).not.toHaveBeenCalled();
+    expect(env.showNotification).toHaveBeenCalledOnce();
+    expect(env.showNotification.mock.calls[0][1].data.id).toBe('fresh');
     expect(byId('buzz-groups').textContent).toContain('Canopy');
     window.dispatchEvent(new Event('pagehide'));
     window.dispatchEvent(new Event('pageshow'));

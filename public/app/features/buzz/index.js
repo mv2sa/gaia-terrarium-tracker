@@ -290,12 +290,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   win.navigator.serviceWorker?.addEventListener('message', event => {
     if (event.origin !== win.location.origin) return;
     const type = event.data?.type;
-    if (type === 'gaia-buzz-push') {
-      void refresh(model);
-      return;
-    }
-    if (type === 'gaia-buzz-push-displayed') {
-      model.alerts.notePushDisplayed(event.data?.at);
+    if (type === 'gaia-buzz-push' || type === 'gaia-buzz-push-displayed') {
       void refresh(model);
       return;
     }

@@ -51,6 +51,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   let error = '';
   let serverStatus = null;
   let localSubscribed = false;
+  let verificationFailed = false;
 
   function reset() {
     generation += 1;
@@ -58,11 +59,14 @@ export function createPushController({ win, account, authorized, requestPush, re
     error = '';
     serverStatus = null;
     localSubscribed = false;
+    verificationFailed = false;
   }
 
   function status(monitoring) {
     const count = serverStatus?.subscriptionCount || 0;
-    const reason = pushUnavailableReason(win);
+    const reason = verificationFailed
+      ? 'Gaia could not verify saved push subscriptions. Status will refresh automatically.'
+      : pushUnavailableReason(win);
     if (reason) {
       return {
         label: 'Unavailable',
@@ -70,7 +74,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         on: false,
         disabled: true,
         help: error || reason,
-        showClear: count > 0,
+        showClear: verificationFailed || count > 0,
         clearDisabled: pending
       };
     }
@@ -136,6 +140,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!current()) return;
         const key = sub?.options?.applicationServerKey;
         serverStatus = data;
+        verificationFailed = false;
         localSubscribed = Boolean(
           sub?.endpoint &&
           key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
@@ -146,6 +151,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       });
     } catch {
       if (!current() || pending) return;
+      verificationFailed = true;
       localSubscribed = false;
     } finally {
       if (current() && !pending) repaint();
@@ -282,6 +288,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         const saved = await requestPush('/subscriptions', { method: 'DELETE' });
         if (ticket !== generation || !authorized(id)) return;
         serverStatus = saved;
+        verificationFailed = false;
         localSubscribed = false;
       });
     } catch {
