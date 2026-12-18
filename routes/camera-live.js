@@ -1,6 +1,8 @@
 'use strict';
 
 const express = require('express');
+const { createCameraConfigBarrier } = require('../lib/services/camera-live');
+
 const {
   createReolinkClient,
   defaultTlsConnect,
@@ -13,6 +15,11 @@ const {
   writeCameraLiveConfig,
   deleteCameraLiveConfig
 } = require('../lib/camera-credentials');
+
+const REVISION = 'X-Camera-Revision';
+function conflict(res) {
+  return res.status(409).json({ code: 'CAMERA_CONFIG_CONFLICT', status: 'reload' });
+}
 
 const STATUS_CODE_MAP = {
   CAMERA_TIMEOUT: 504,
@@ -41,6 +48,7 @@ function computeConfigKey(config) {
 
 function createCameraLiveRouter(deps = {}) {
   const router = (deps.createRouter || express.Router)();
+  const barrier = createCameraConfigBarrier();
 
   const readConfig = deps.readConfig || (async (terrariumId) => {
     if (deps.loadCameraConfig) {
@@ -173,7 +181,10 @@ function createCameraLiveRouter(deps = {}) {
     res.setHeader('Cache-Control', 'no-store');
     let config = null;
     try {
-      config = await readConfig(terrariumId);
+      const snapshot = await barrier.read(terrariumId, () => readConfig(terrariumId));
+      if (!snapshot) return conflict(res);
+      res.setHeader(REVISION, snapshot.revision);
+      config = snapshot.value;
     } catch (err) {
       const code = err?.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config read failed for enclosure: ${code}`);
@@ -281,7 +292,8 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     try {
-      await writeConfig({
+      // Check after the asynchronous password/pin lookup, at the commit boundary.
+      const saved = await barrier.mutate(terrariumId, req.get(REVISION), () => writeConfig({
         authDir: deps.authDir,
         terrariumId,
         host,
@@ -291,7 +303,9 @@ function createCameraLiveRouter(deps = {}) {
         password,
         pinnedFingerprint,
         snapshotQuality
-      });
+      }));
+      if (!saved) return conflict(res);
+      res.setHeader(REVISION, saved.revision);
       clients.delete(terrariumId);
 
       return res.status(200).json({
@@ -317,7 +331,10 @@ function createCameraLiveRouter(deps = {}) {
     const { terrariumId } = req.params;
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const result = await deleteConfig(terrariumId);
+      const removed = await barrier.mutate(terrariumId, req.get(REVISION), () => deleteConfig(terrariumId));
+      if (!removed) return conflict(res);
+      res.setHeader(REVISION, removed.revision);
+      const result = removed.value;
       clients.delete(terrariumId);
       return res.status(200).json({ ok: true, deleted: Boolean(result?.deleted) });
     } catch (err) {

@@ -24,6 +24,7 @@ import {
   trimAsciiWhitespace
 } from '../../core/form-validation.js';
 import { markSettingsFormClean, registerDirtySnapshotProvider } from './state.js';
+import { cameraRevision, revisionHeader, waitForCameraWrite } from './camera-revision.js';
 
 let activeCtx = null;
 const OWNER_ROLES = new Set(['owner', 'admin']);
@@ -48,6 +49,7 @@ let savedFieldDisabledState = null;
 function createPanelState() {
   return {
     terrarium: null,
+    revision: null,
     host: '',
     port: 443,
     username: '',
@@ -390,6 +392,7 @@ function destinationChanged() {
 // ── Error copy (honest, never echoes a secret) ─────────────────────────────────────────
 
 function configLoadErrorMessage(status, data) {
+  if (status === 409) return 'Camera settings are still being updated. Retry before making changes.';
   if (status === 403) return 'Only the Owner can manage live camera settings.';
   if (status === 503) return 'Live camera settings are unavailable right now. Try again.';
   return data?.error || 'Live camera settings could not be loaded.';
@@ -437,14 +440,19 @@ async function writeConfig(terrarium, options) {
   const pending = (async () => {
     let response, data;
     try {
-      response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, options);
+      const headers = { ...options.headers, [revisionHeader]: panel.revision };
+      response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, { ...options, headers });
       data = await response.json();
+      if (response.status === 409) throw new Error('Stale camera settings');
+      if (response.ok && isCurrent()) panel.revision = cameraRevision(response);
     } catch (error) {
       // Transport failure does not mean the server rolled back. Only a fresh
       // config read can make this editor writable again.
       if (isCurrent()) {
         panel.generation = null;
-        showLoadError('The camera update outcome is unknown. Retry to reload the saved settings before making changes.');
+        showLoadError(response?.status === 409
+          ? 'Camera settings changed or are being updated. Retry to load the saved settings.'
+          : 'The camera update outcome is unknown. Retry to reload the saved settings before making changes.');
       }
       throw error;
     }
@@ -462,19 +470,6 @@ function putConfig(terrarium, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
-}
-
-async function waitForCameraWrite(pending) {
-  // Bound the reload wait only. A timeout is not proof that the server stopped writing.
-  let timer;
-  try {
-    await Promise.race([
-      Promise.allSettled([pending]),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('The camera update outcome is unknown. Retry to recheck before making changes.')), 30000);
-      })
-    ]);
-  } finally { clearTimeout(timer); }
 }
 
 async function postTest(terrarium, body) {
@@ -773,6 +768,7 @@ export async function loadCameraLiveConfig() {
     if (!isCurrent()) return false;
     if (!response.ok) throw new Error(configLoadErrorMessage(response.status, data));
     if (typeof data?.configured !== 'boolean') throw new Error('Live camera settings could not be read. Retry loading.');
+    panel.revision = cameraRevision(response);
     panel.terrarium = terrarium;
     panel.generation = generation;
     renderConfig(data, { markClean: true });

@@ -87,8 +87,9 @@ const UNCONFIGURED = {
   hasPassword: false,
   snapshotQuality: '720p'
 };
-function jsonResponse(body, { ok = true, status = 200 } = {}) {
-  return { ok, status, json: () => Promise.resolve(body) };
+function jsonResponse(body, { ok = true, status = 200, revision = 'initial' } = {}) {
+  const headers = new Headers({ 'X-Camera-Revision': revision });
+  return { ok, status, headers, json: () => Promise.resolve(body) };
 }
 
 let ctx;
@@ -139,6 +140,29 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('uses the latest revision for removal and requires a fenced reload after conflict', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'saved' }))
+      .mockResolvedValueOnce(jsonResponse({}, { ok: false, status: 409 }))
+      .mockResolvedValueOnce({ ok: true, json: async () => CONFIGURED })
+      .mockResolvedValueOnce(jsonResponse(CONFIGURED, { revision: 'recovered' }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, deleted: true }));
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(ctx.deps.showToast).toHaveBeenCalled());
+    expect(putCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('initial');
+    $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
+    expect(deleteCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('saved');
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect($('live-camera-form').hidden).toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-remove').click();
+    await vi.waitFor(() => expect(deleteCalls(fetchMock)).toHaveLength(2));
+    expect(deleteCalls(fetchMock)[1][1].headers['X-Camera-Revision']).toBe('recovered');
+  });
+
   it.each(['PUT', 'DELETE'])('requires a fresh config after losing the %s response', async method => {
     const recheck = Promise.withResolvers();
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED));
