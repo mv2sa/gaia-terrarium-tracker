@@ -74,6 +74,37 @@ describe('Camera recovery barrier', () => {
   const path = '/api/cameras/gaia/config';
   const draft = { host: 'replacement.invalid', username: 'keeper', password: 'fixture' };
 
+  test('a post-rename permission failure fences both stale methods until a new read', async () => {
+    const fs = require('node:fs');
+    const authDir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'camera-rename-'));
+    const storage = Object.create(fs);
+    let fail = true;
+    storage.chmodSync = (file, mode) => {
+      if (fail && file.endsWith('/gaia.json')) {
+        fail = false;
+        throw Object.assign(new Error('Post-rename chmod failed'), { code: 'EACCES' });
+      }
+      fs.chmodSync(file, mode);
+    };
+    try {
+      const app = express();
+      app.use(express.json());
+      app.use(createCameraLiveRouter({ authDir, fs: storage, logger: { error: jest.fn() } }));
+      const old = await revision(app);
+      const failed = await request(app).put(path).set(fence, old).send(draft);
+      expect(failed.headers[fence]).toBeUndefined();
+      expect((await request(app).put(path).set(fence, old).send({ ...draft, host: 'stale.invalid' })).status).toBe(409);
+      expect((await request(app).delete(path).set(fence, old)).status).toBe(409);
+      expect(failed.status).toBe(502);
+      const fresh = await request(app).get(path);
+      expect(fresh.body.host).toBe(draft.host);
+      expect(fresh.headers[fence]).not.toBe(old);
+      expect((await request(app).delete(path).set(fence, fresh.headers[fence])).status).toBe(200);
+    } finally {
+      fs.rmSync(authDir, { recursive: true, force: true });
+    }
+  });
+
   test.each(['put', 'delete'])('a second GET preserves the first draft until its %s commits', async method => {
     const { app } = createApp();
     const first = await revision(app);
@@ -566,7 +597,7 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
     expect(defaultConfigs.gaia.snapshotQuality).toBe('4k');
   });
 
-  test('maps write failure without code to 400 CAMERA_CONFIG_INVALID', async () => {
+  test('reports an uncertain storage outcome for a write failure without a code', async () => {
     const { app } = createApp({
       writeConfig: jest.fn(async () => {
         throw new Error('Generic write error');
@@ -577,8 +608,8 @@ describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
       username: 'u',
       password: 'p'
     });
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_INVALID', status: 'unavailable' });
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
   });
 
   test('maps storage failure to 502 CAMERA_CREDENTIAL_STORAGE_INSECURE', async () => {
@@ -635,9 +666,12 @@ describe('DELETE /api/cameras/:terrariumId/config (OWNER)', () => {
       })
     });
 
-    const res = await request(app).delete('/api/cameras/gaia/config').set(fence, await revision(app));
+    const old = await revision(app);
+    const res = await request(app).delete('/api/cameras/gaia/config').set(fence, old);
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+    expect((await request(app).delete('/api/cameras/gaia/config').set(fence, old)).status).toBe(409);
+    expect(await revision(app)).not.toBe(old);
   });
 });
 

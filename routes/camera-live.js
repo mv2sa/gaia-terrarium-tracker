@@ -325,10 +325,10 @@ function createCameraLiveRouter(deps = {}) {
         hasPassword: true
       });
     } catch (err) {
-      const code = err.code || 'CAMERA_CONFIG_INVALID';
+      clients.delete(terrariumId);
+      const code = err.code === 'CAMERA_CREDENTIAL_STORAGE_INSECURE' ? err.code : 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config write failed for enclosure: ${code}`);
-      const status = code === 'CAMERA_CREDENTIAL_STORAGE_INSECURE' ? 502 : 400;
-      return res.status(status).json({ code, status: 'unavailable' });
+      return res.status(502).json({ code, status: 'unavailable' });
     }
   });
 
@@ -340,6 +340,7 @@ function createCameraLiveRouter(deps = {}) {
       const removed = await barrier.mutate(terrariumId, req.get(REVISION), () => deleteConfig(terrariumId));
       return sendMutation(res, terrariumId, removed, { ok: true, deleted: Boolean(removed?.value?.deleted) });
     } catch (err) {
+      clients.delete(terrariumId);
       const code = err.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config delete failed for enclosure: ${code}`);
       return res.status(502).json({ code, status: 'unavailable' });

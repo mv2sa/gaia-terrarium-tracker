@@ -113,8 +113,10 @@ in Demo Mode sees an explanatory state instead of live controls.
 
 Ordinary configuration GETs share the enclosure's `X-Camera-Revision`. Opening a second editor
 does not invalidate a draft. PUT and DELETE must echo that header, including certificate updates.
-Only one competing mutation can commit; success returns a new revision. Older writes and reads
-overtaken by a commit return `409 CAMERA_CONFIG_CONFLICT`.
+Only one competing mutation can enter persistence. Admission consumes its revision even if a
+later step fails after replacing or removing the file. Success returns a new revision; a storage
+failure returns 502 and requires recovery. Older writes and reads overtaken by a mutation
+return `409 CAMERA_CONFIG_CONFLICT`.
 
 Before a write, Settings remembers just its revision in tab session storage (memory if blocked).
 After an uncertain outcome, Retry sends a GET with `X-Camera-Recover` set to that revision.
