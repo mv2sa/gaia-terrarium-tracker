@@ -433,9 +433,21 @@ function cameraOperation() {
 // A reload invalidates presentation, but cannot cancel a write already sent to the server.
 async function writeConfig(terrarium, options) {
   if (pendingWrites.has(terrarium)) throw new Error('A camera update is already in progress.');
+  const { isCurrent } = cameraOperation();
   const pending = (async () => {
-    const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, options);
-    const data = await readJson(response);
+    let response, data;
+    try {
+      response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, options);
+      data = await response.json();
+    } catch (error) {
+      // Transport failure does not mean the server rolled back. Only a fresh
+      // config read can make this editor writable again.
+      if (isCurrent()) {
+        panel.generation = null;
+        showLoadError('The camera update outcome is unknown. Retry to reload the saved settings before making changes.');
+      }
+      throw error;
+    }
     if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
     return data;
   })();
@@ -760,6 +772,7 @@ export async function loadCameraLiveConfig() {
     const data = await readJson(response);
     if (!isCurrent()) return false;
     if (!response.ok) throw new Error(configLoadErrorMessage(response.status, data));
+    if (typeof data?.configured !== 'boolean') throw new Error('Live camera settings could not be read. Retry loading.');
     panel.terrarium = terrarium;
     panel.generation = generation;
     renderConfig(data, { markClean: true });

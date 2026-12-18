@@ -139,6 +139,35 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it.each(['PUT', 'DELETE'])('requires a fresh config after losing the %s response', async method => {
+    const recheck = Promise.withResolvers();
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED));
+    if (method === 'PUT') fetchMock.mockRejectedValueOnce(new Error('Connection dropped'));
+    else fetchMock.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('Truncated'); } });
+    fetchMock.mockRejectedValueOnce(new Error('Still offline')).mockReturnValueOnce(recheck.promise);
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    const submit = () => $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    if (method === 'PUT') submit();
+    else $('btn-live-camera-remove').click();
+    await new Promise(resolve => setImmediate(resolve));
+    expect($('live-camera-error-detail').textContent).toContain('outcome is unknown');
+    expect($('live-camera-form').hidden).toBe(true);
+    submit();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    submit();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    $('btn-live-camera-retry').click();
+    submit();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    recheck.resolve(jsonResponse({ ...CONFIGURED, host: 'actual.invalid' }));
+    await vi.waitFor(() => expect($('live-camera-host').value).toBe('actual.invalid'));
+    expect($('live-camera-form').hidden).toBe(false);
+    expect($('btn-live-camera-save').disabled).toBe(false);
+    expect(ctx.deps.showToast).not.toHaveBeenCalled();
+  });
+
   it('offers a recheck for a stalled camera response without releasing its write fence', async () => {
     const body = Promise.withResolvers();
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
