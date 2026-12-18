@@ -95,13 +95,13 @@
   color: var(--accent-warning);
 }
 
-.system-dialog-card[data-variant="danger"] {
+.system-dialog-card:has([aria-label="Retention review"]) {
   overflow-wrap: anywhere;
   max-height: 95dvh;
   overflow-y: auto;
 }
 
-.system-dialog-card[data-variant="danger"] :is(.system-dialog-copy, .btn) {
+.system-dialog-card:has([aria-label="Retention review"]) :is(.system-dialog-copy, .btn) {
   min-width: 0;
   white-space: normal;
 }

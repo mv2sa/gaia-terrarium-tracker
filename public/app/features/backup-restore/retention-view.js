@@ -251,6 +251,7 @@ export function createRetentionController(ctx, capabilities) {
     try {
       const review = reconcile ? {
         title: 'Reconcile interrupted work?', variant: 'danger', confirmLabel: 'Reconcile',
+        scrollable: true, reviewLabel: 'Retention review',
         message: `Update audit records for ${body.apply_id || 'ALL interrupted operations'}. This neither resumes nor reverses deletion.`
       } : confirmation(binding);
       if (!await ports.showConfirmDialog({ ...review, signal: op.signal }) || !current(op)) return;
