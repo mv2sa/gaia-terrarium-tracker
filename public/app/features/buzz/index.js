@@ -23,6 +23,7 @@ function unavailable(model, error = {}) {
   model.snapshot = null;
   model.error = 'Monitoring status unavailable. Retry to check the installation.';
   if (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED') {
+    model.pendingOpen = null;
     model.push?.reset();
     model.blocked = true;
     model.inbox = false;
@@ -35,6 +36,7 @@ async function refresh(model) {
   if (model.frozen || !model.account || model.busy || model.reading || !current(model, model.lifetime)) return;
   const lifetime = model.lifetime;
   const serial = ++model.serial;
+  const click = model.pendingOpen;
   const observation = model.alerts.observation();
   model.reading = true;
   try {
@@ -45,13 +47,12 @@ async function refresh(model) {
     model.pauseFeedback = '';
     renderBuzz(model);
     void model.alerts.observe(snapshot, observation);
-    if (model.pendingClick) {
-      const id = model.pendingClick;
-      model.pendingClick = null;
-      if (notificationReceipt(model.win, model.account, id) && snapshot.episodes.some(ep => ep.id === id)) void openInbox(model, id);
-    } else if (model.pendingPushOpen) {
-      model.pendingPushOpen = false;
-      void openInbox(model);
+    if (click && click === model.pendingOpen) {
+      model.pendingOpen = null;
+      const { id } = click;
+      if (id === null || (notificationReceipt(model.win, model.account, id) && snapshot.episodes.some(ep => ep.id === id))) {
+        void openInbox(model, id);
+      }
     }
   } catch (error) {
     if (current(model, lifetime) && serial === model.serial) {
@@ -99,7 +100,7 @@ async function mutate(model, path, body, message) {
     if (model.lifetime === lifetime && !lifetime.signal.aborted) {
       model.busy = false;
       renderBuzz(model);
-      if (model.snapshot && !model.frozen && serial === model.serial) void model.alerts.observe(model.snapshot, observation);
+      if (model.snapshot && !model.frozen && serial === model.serial && !model.pendingOpen) void model.alerts.observe(model.snapshot, observation);
       else void refresh(model);
     }
   }
@@ -147,9 +148,9 @@ function listFocus(model) {
   (prior || get(model, 'buzz-heading')).focus();
 }
 
-function refreshConsent(model) {
-  // The write superseded any outstanding poll. Its notification observation is already
-  // bound to the old grant, but its authenticated action result still belongs to the keeper.
+function refreshAfterAction(model) {
+  // A poll started before a grant change or click cannot authorize that action.
+  // An active mutation drains pending navigation when it finishes; resume handles freeze.
   if (model.busy) return;
   model.serial++;
   model.reading = false;
@@ -175,7 +176,7 @@ function handle(model, button) {
     return mutate(model, 'monitoring', { enabled: enable }, enable ? 'Incident monitoring started.' : 'Incident monitoring paused.');
   }
   if (!snapshot) return;
-  if (action === 'delivery') return model.alerts.toggle().then(() => refreshConsent(model));
+  if (action === 'delivery') return model.alerts.toggle().then(() => refreshAfterAction(model));
   if (action === 'push') return model.push?.toggle();
   if (action === 'list') {
     model.showDetail = false;
@@ -207,6 +208,7 @@ export function syncBuzz(ctx) {
   if (!model) return;
   const next = accountFor(ctx);
   if (next === model.account) return;
+  if (model.lifetime) model.pendingOpen = null;
   model.lifetime?.abort();
   cancelConfirmation(model);
   model.alerts.reset();
@@ -260,7 +262,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     if (model.account && model.alerts.changed(event)) {
       model.alerts.reset();
       renderDelivery(model);
-      void refreshConsent(model);
+      void refreshAfterAction(model);
     }
   }, events);
   const suspend = () => {
@@ -281,10 +283,10 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   doc.addEventListener('resume', resume, events);
   const requested = new URLSearchParams(win.location.hash.slice(1));
   if (requested.has('buzz')) {
-    model.pendingClick = requested.get('buzz');
+    if (requested.get('buzz')) model.pendingOpen = { id: requested.get('buzz') };
     win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   } else if (requested.has('buzz-inbox')) {
-    model.pendingPushOpen = true;
+    model.pendingOpen = { id: null };
     win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   }
   win.navigator.serviceWorker?.addEventListener('message', event => {
@@ -294,14 +296,13 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
       void refresh(model);
       return;
     }
-    if (type !== 'gaia-buzz-open') return;
+    if (type !== 'gaia-buzz-open' || !model.account || !current(model, model.lifetime)) return;
     if (typeof event.data.id === 'string' && event.data.id) {
-      model.pendingClick = event.data.id;
-      void refresh(model);
+      model.pendingOpen = { id: event.data.id };
     } else if (event.data.source === 'push') {
-      model.pendingPushOpen = true;
-      void refresh(model);
-    }
+      model.pendingOpen = { id: null };
+    } else return;
+    void refreshAfterAction(model);
   }, events);
   const observer = new win.MutationObserver(() => {
     if (model.inbox && !get(model, 'tab-reports').classList.contains('active')) {

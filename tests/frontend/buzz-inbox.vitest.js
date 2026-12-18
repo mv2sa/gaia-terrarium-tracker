@@ -626,6 +626,69 @@ it('a server account switch during the permission prompt cannot register the wor
   expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
 });
 
+it.each([{ source: 'push' }, { id: 'p1' }])('requires a post-click authorization read despite an earlier successful poll: %o', async target => {
+  vi.useFakeTimers();
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  localStorage.setItem('gaia.buzz.synthetic%20owner.receipts', JSON.stringify([{ id: 'p1', at: Date.now() }]));
+  const poll = Promise.withResolvers();
+  const clicked = Promise.withResolvers();
+  f.fetch.mockClear().mockReturnValueOnce(poll.promise).mockReturnValueOnce(clicked.promise);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(f.fetch).toHaveBeenCalledOnce();
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', ...target } }));
+  poll.resolve(reply(f.snapshot));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).not.toHaveBeenCalled();
+  expect(f.fetch).toHaveBeenCalledTimes(2);
+  expect(f.fetch.mock.calls[1][1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+  clicked.resolve(reply({ code: 'BUZZ_FORBIDDEN' }, 403));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).not.toHaveBeenCalled();
+  expect(byId('buzz-inbox').hidden).toBe(true);
+  expect(byId('buzz-reports').hidden).toBe(true);
+});
+
+it('queues a click during a write and opens only after a separate successful account read', async () => {
+  vi.useFakeTimers();
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  const write = Promise.withResolvers();
+  const check = Promise.withResolvers();
+  f.fetch.mockClear().mockReturnValueOnce(write.promise).mockReturnValueOnce(check.promise);
+  byId('buzz-monitoring-toggle').click();
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', source: 'push' } }));
+  expect(f.fetch).toHaveBeenCalledOnce();
+  const paused = { ...f.snapshot, monitoring: false };
+  write.resolve(reply(paused));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.fetch.mock.calls.map(([path]) => path)).toEqual(['/api/buzz/monitoring', '/api/buzz']);
+  expect(f.openReports).not.toHaveBeenCalled();
+  check.resolve(reply(paused));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.openReports).toHaveBeenCalledOnce();
+  expect(byId('buzz-inbox').hidden).toBe(false);
+});
+
+it('discards a queued push click when the account changes during suspension', async () => {
+  const { serviceWorker } = browserFixture();
+  const f = fixture();
+  await f.bind();
+  document.dispatchEvent(new Event('freeze'));
+  serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+    data: { type: 'gaia-buzz-open', source: 'push' } }));
+  f.ctx.state.auth.userId = f.snapshot.accountId = 'new-account';
+  f.ctx.state.experimentalFeatures.identity = experimentalIdentityKey(f.ctx);
+  await syncBuzz(f.ctx);
+  document.dispatchEvent(new Event('resume'));
+  await vi.waitFor(() => expect(byId('buzz-overview').hidden).toBe(false));
+  expect(f.openReports).not.toHaveBeenCalled();
+});
+
 it('resolves a cold notification click only after account verification and preserves other URL parameters', async () => {
   const f = fixture();
   window.history.replaceState(null, '', '/?tab=tab-reports#buzz=p1');
