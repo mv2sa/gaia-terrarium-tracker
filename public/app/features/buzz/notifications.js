@@ -150,7 +150,7 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
       // Deduplicate only against a recent, correlated closed-tab Web Push delivery,
       // never an older undismissed push notification from an earlier incident.
       const correlatedPush = ts => Number.isFinite(ts) && now >= ts && now - ts <= MAX_POLL_GAP &&
-        ts >= episode.openedAt - MAX_POLL_GAP;
+        ts >= episode.openedAt;
       if (workerOwned || correlatedPush(lastPushDisplayedAt)) return;
       if (Array.isArray(activePush) && activePush.some(item => correlatedPush(item?.data?.displayedAt))) return;
       await registration.showNotification('Gaia · Monitoring incident', { body: 'A monitoring source needs review. Open Gaia for details.',

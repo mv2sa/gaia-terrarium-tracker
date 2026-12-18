@@ -19,7 +19,7 @@ self.addEventListener('push', event => {
     await self.registration.showNotification(TITLE, {
       body: BODY,
       tag: PUSH_TAG,
-      renotify: false,
+      renotify: true,
       data: { source: 'push', displayedAt }
     });
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

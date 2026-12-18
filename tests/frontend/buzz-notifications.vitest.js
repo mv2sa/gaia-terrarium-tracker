@@ -301,6 +301,20 @@ describe('browser notification consent and display', () => {
     expect(f.alerts.status().on).toBe(false);
   });
 
+  it.each(['message', 'notification'])('does not suppress a later opening because of a recent push %s', async source => {
+    const f = browser();
+    const now = Date.now();
+    const latest = { ...active, checkedAt: now, episodes: [{ ...opening, openedAt: now - 1000 }] };
+    f.fresh.mockResolvedValue(latest);
+    await f.alerts.toggle();
+    await f.alerts.observe({ ...empty, checkedAt: now - 5000 });
+    if (source === 'message') f.alerts.notePushDisplayed(now - 2000);
+    else f.registration.getNotifications = async () => [{ data: { displayedAt: now - 2000 } }];
+    await f.alerts.observe(latest);
+    expect(f.showNotification).toHaveBeenCalledOnce();
+    expect(f.showNotification.mock.calls[0][1].data.id).toBe(opening.id);
+  });
+
   it('suppresses duplicate open-tab display only for a recent correlated push and still alerts when an old push stays undismissed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const now = Date.UTC(2026, 11, 15, 16, 0, 0);
@@ -370,7 +384,7 @@ describe('browser notification consent and display', () => {
     expect(registration.showNotification).toHaveBeenCalledExactlyOnceWith('Gaia · Monitoring incident', {
       body: 'A monitoring source needs review. Open Gaia for details.',
       tag: 'gaia-buzz-incident',
-      renotify: false,
+      renotify: true,
       data: { source: 'push', displayedAt: expect.any(Number) }
     });
 
@@ -379,6 +393,7 @@ describe('browser notification consent and display', () => {
     clients.matchAll.mockResolvedValueOnce([visibleTab]);
     await firePush();
     expect(registration.showNotification).toHaveBeenCalledTimes(2);
+    expect(registration.showNotification.mock.calls[1][1]).toMatchObject({ tag: 'gaia-buzz-incident', renotify: true });
     expect(visibleTab.postMessage).toHaveBeenCalledWith({ type: 'gaia-buzz-push-displayed', at: expect.any(Number) });
 
     // Push with only a hidden background Gaia tab -> displays ONE push alert and informs background tab.
