@@ -218,6 +218,12 @@ fragments. Missing, empty or invalid values silently fall back to
 `https://github.com/mv2sa/gaia-terrarium-tracker`. The push service receives this contact in
 the signed VAPID token, so do not include secrets.
 
+After a provider returns 404 or 410, the private subscription file retains up to 64 recent
+expired endpoint hashes without account IDs, endpoint URLs or encryption keys. This stops a
+browser from silently reusing a stale endpoint after cleanup or restart. On explicit opt-in,
+Gaia checks browser-retained endpoints against current bindings across the installation,
+including shared browsers. If the endpoint is expired or no binding remains, Gaia requests
+a fresh subscription once, while the account is still authorized.
 The account can remove saved browsers even when this browser cannot register for push.
 Revoking a subscription cancels pending and in-flight requests for that endpoint; it cannot
 recall a push already accepted by a provider. Web Locks serialize local subscription changes

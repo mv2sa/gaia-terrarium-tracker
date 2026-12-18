@@ -183,6 +183,42 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
+  it.each(['handoff', 'expired replacement', 'same endpoint'])('stops stale endpoint renewal on %s', async mode => {
+    const old = makeSubscription();
+    const fresh = makeSubscription(mode === 'same endpoint' ? VALID_ENDPOINT : 'https://web.push.apple.com/fresh');
+    const f = pushFixture({ existingSub: old });
+    await f.verifyOff();
+    const expired = Object.assign(new Error('gone'), { code: 'BUZZ_PUSH_EXPIRED' });
+    f.request.mockResolvedValueOnce(f.empty).mockRejectedValue(expired);
+    f.pushManager.subscribe.mockResolvedValueOnce(fresh);
+    if (mode === 'handoff') old.unsubscribe.mockImplementationOnce(async () => { f.scope.id = 'next'; return true; });
+    await f.controller.toggle();
+    expect(old.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).toHaveBeenCalledTimes(mode === 'handoff' ? 0 : 1);
+    expect(fresh.unsubscribe).toHaveBeenCalledTimes(mode === 'handoff' ? 0 : 1);
+    expect(f.request.mock.calls.filter(([path]) => path === '/subscribe')).toHaveLength(mode === 'expired replacement' ? 2 : 1);
+    expect(f.controller.status().on).toBe(false);
+  });
+
+  it('renews a browser-retained endpoint after successful pruning and retries only once', async () => {
+    const stale = makeSubscription();
+    const replacement = makeSubscription('https://web.push.apple.com/replacement');
+    const f = pushFixture({ existingSub: stale });
+    await f.verifyOff();
+    const expired = Object.assign(new Error('gone'), { code: 'BUZZ_PUSH_EXPIRED' });
+    f.pushManager.subscribe.mockResolvedValueOnce(replacement);
+    f.request.mockResolvedValueOnce(f.empty).mockRejectedValueOnce(expired)
+      .mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
+    await f.controller.toggle();
+    expect(stale.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
+    expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '/subscribe', '/subscribe']);
+    expect(f.request.mock.calls[1][1].body).toEqual({ ...stale.toJSON(), reuse: true });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.controller.status().on).toBe(true);
+    expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
+  });
+
   it('replaces a known-expired endpoint on explicit opt-in even if the VAPID key matches', async () => {
     const sub = makeSubscription();
     const f = pushFixture({ existingSub: sub });

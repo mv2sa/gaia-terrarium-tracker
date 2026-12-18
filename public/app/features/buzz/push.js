@@ -205,12 +205,28 @@ export function createPushController({ win, account, authorized, requestPush, re
       await existing.unsubscribe();
       if (!stillValid()) return;
     }
-    const sub = reusable
-      ? existing
-      : await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: base64UrlToUint8Array(meta.publicKey)
-      });
+    const create = () => registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToUint8Array(meta.publicKey)
+    });
+    try {
+      await persistSubscription(reusable ? existing : await create(), reusable, stillValid);
+    } catch (error) {
+      // A successfully pruned endpoint no longer appears in account status.
+      // Only a definitive expired/unbound response permits replacing a matching key.
+      if (!reusable || error?.code !== 'BUZZ_PUSH_EXPIRED' || !stillValid()) throw error;
+      await existing.unsubscribe();
+      if (!stillValid()) return;
+      const replacement = await create();
+      if (replacement?.endpoint === existing.endpoint) {
+        await replacement.unsubscribe();
+        throw error;
+      }
+      await persistSubscription(replacement, false, stillValid);
+    }
+  }
+
+  async function persistSubscription(sub, reusable, stillValid) {
     const json = sub?.toJSON?.();
     if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
@@ -224,7 +240,8 @@ export function createPushController({ win, account, authorized, requestPush, re
     try {
       saved = await requestPush('/subscribe', {
         method: 'POST',
-        body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }
+        body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});

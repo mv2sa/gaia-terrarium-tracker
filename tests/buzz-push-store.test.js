@@ -55,6 +55,35 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test('successful expiry pruning remembers only bounded hashes across reopen and refuses stale re-enrollment', () => {
+    const f = makeFixture({ maxTotal: 2 });
+    try {
+      const old = { endpoint: 'https://web.push.apple.com/expired-device', keys: makeKeys() };
+      const [hash] = f.store.subscribe('keeper', old).endpointHashes;
+      const [record] = f.store.listSubscriptions();
+      // Existing version-one documents had no expiry history.
+      fs.writeFileSync(f.subsPath, JSON.stringify({ version: 1, subscriptions: [record] }));
+      expect(f.store.pruneByIds([record.id])).toBe(1);
+      const reopened = f.open();
+      expect(reopened.listSubscriptions()).toEqual([]);
+      expect(reopened.statusForUser('keeper').endpointHashes).toEqual([]);
+      expect(() => reopened.subscribe('keeper', old)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+      expect(() => reopened.subscribe('other', old)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+      const saved = fs.readFileSync(f.subsPath, 'utf8');
+      expect(saved).toContain(hash);
+      for (const value of [old.endpoint, old.keys.auth, old.keys.p256dh, 'keeper']) expect(saved).not.toContain(value);
+      const hashes = [];
+      for (const name of ['next', 'newest']) {
+        const input = { endpoint: `https://web.push.apple.com/${name}`, keys: makeKeys() };
+        hashes.push(reopened.subscribe('keeper', input).endpointHashes[0]);
+        reopened.pruneByIds([reopened.listSubscriptions()[0].id]);
+      }
+      expect(JSON.parse(fs.readFileSync(f.subsPath, 'utf8')).expiredHashes).toEqual(hashes);
+      expect(() => f.open().subscribe('keeper', { ...old, reuse: true }))
+        .toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+    } finally { f.close(); }
+  });
+
   test('known-expired IDs cannot own alerts or be re-enrolled while cleanup repeatedly fails', async () => {
     const f = makeFixture();
     const store = f.store;
@@ -101,8 +130,8 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
       expect(removed.expiredEndpointHashes).toEqual([hash]);
       expect(service.pushStatus('keeper')).toMatchObject({ subscriptionCount: 0, endpointHashes: [], expiredEndpointHashes: [hash] });
       expect(service.pushStatus('owner')).toMatchObject({ subscriptionCount: 1, expiredEndpointHashes: [] });
-      expect(() => service.subscribePush('keeper', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
-      expect(() => service.subscribePush('owner', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => service.subscribePush('keeper', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
+      expect(() => service.subscribePush('owner', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_EXPIRED' }));
       expect(service.subscribePush('keeper', live)).toMatchObject({ subscriptionCount: 1, expiredEndpointHashes: [] });
       expect(service.unsubscribePush('keeper', { endpoint: live.endpoint }).subscriptionCount).toBe(0);
       expect(service.pushStatus('owner').subscriptionCount).toBe(1);
@@ -273,7 +302,7 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
         .toThrow(expect.objectContaining({ code: 'BUZZ_PUSH_LIMIT', status: 409 }));
 
       // Shared browser handoff: user-b subscribing with ep1 replaces user-a's record for ep1.
-      const handedOff = f.store.subscribe('user-b', { endpoint: ep1, keys: makeKeys() });
+      const handedOff = f.open().subscribe('user-b', { endpoint: ep1, keys: k2, reuse: true });
       expect(handedOff.subscriptionCount).toBe(2);
       expect(f.store.statusForUser('user-a').subscriptionCount).toBe(1);
 
@@ -371,6 +400,10 @@ describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription C
         [],
         null,
         { version: 1, subscriptions: [null] },
+        { ...base, expiredHashes: null },
+        { ...base, expiredHashes: ['invalid'] },
+        { ...base, expiredHashes: [sub.endpointHash] },
+        { ...base, expiredHashes: ['a'.repeat(64), 'a'.repeat(64)] },
         { version: 1, subscriptions: [{ ...sub, id: '' }] },
         { version: 1, subscriptions: [{ ...sub, createdAt: -1 }] },
         { version: 1, subscriptions: [{ ...sub, keys: { p256dh: 'x', auth: 'y' } }] },

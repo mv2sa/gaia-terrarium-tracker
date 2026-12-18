@@ -102,7 +102,7 @@ test('all mutations require the account that saw the action and reject explicit 
 });
 
 test.each([['BUZZ_DISABLED', 404], ['BUZZ_NOT_FOUND', 404], ['BUZZ_INVALID', 400],
-  ['BUZZ_FORBIDDEN', 403], ['BUZZ_CONFLICT', 409], ['BUZZ_PUSH_LIMIT', 409],
+  ['BUZZ_FORBIDDEN', 403], ['BUZZ_CONFLICT', 409], ['BUZZ_PUSH_LIMIT', 409], ['BUZZ_PUSH_EXPIRED', 409],
   ['BUZZ_UNAVAILABLE', 503], ['private-path', 503], [undefined, 503]])(
   'returns fixed status and sanitized error for %s', async (code, status) => {
     const { client, service } = fixture();
@@ -124,6 +124,10 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   const subRes = await client.post(`${root}/push/subscribe`).set(header, pin).send(subBody).expect(200);
   expect(subRes.body.subscribed).toBe(true);
   expect(service.subscribePush).toHaveBeenCalledWith(account, subBody);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: 'true' }).expect(400);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true, extra: 1 }).expect(400);
+  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true }).expect(200);
+  expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true });
 
   await client.post(`${root}/push/unsubscribe`).send({ endpoint: subBody.endpoint }).expect(403);
   const unsubRes = await client.post(`${root}/push/unsubscribe`).set(header, pin).send({ endpoint: subBody.endpoint }).expect(200);
