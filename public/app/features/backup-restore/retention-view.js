@@ -23,6 +23,7 @@ export function createRetentionController(ctx, capabilities) {
   let identity, registry, archive, sensor, work, disposed = false, denial;
   const contention = 'Finish current backup, delivery or restore work first.';
   let interrupted = false;
+  let pendingAudit;
   const allowed = () => !disposed && access.allowed() && access.active() && experimentalLocalOwner(ctx)
     && ctx.state.restoredReadOnly === false && experimentalRecoveryAuthorityVerified(ctx)
     && experimentalFeatureEnabled(ctx, 'blue_whale');
@@ -36,6 +37,7 @@ export function createRetentionController(ctx, capabilities) {
   }
 
   function reset() {
+    pendingAudit = null;
     const previous = work;
     if (previous?.sent) {
       previous.detached = true;
@@ -53,11 +55,27 @@ export function createRetentionController(ctx, capabilities) {
   function sync() {
     if (disposed) return;
     const decision = ctx.state.experimentalFeatures;
+    const probing = decision?.request && !decision.request.feature && !decision.suspended
+      && !decision.scopeChanged && access.allowed() && ctx.state.restoredReadOnly === false
+      && ctx.state.activeSettingsSubPage === 'data-support'
+      && document.getElementById('tab-settings')?.classList.contains('active') !== false;
+    // The feature refresh can hide the entire backup section. Retain only the
+    // audit text, never a preview or confirmation, until the same scope returns.
+    if (probing && !work?.sent && archive?.audit.childElementCount
+        && identity === access.identity() && registry === ctx.state.terrariumsRegistry) {
+      const saved = { identity, registry, lines: Array.from(archive.audit.children, p => p.textContent) };
+      reset();
+      pendingAudit = saved;
+      return;
+    }
+    if (pendingAudit && probing && pendingAudit.identity === access.identity()
+        && pendingAudit.registry === ctx.state.terrariumsRegistry) return;
+    const saved = pendingAudit;
+    pendingAudit = null;
     // A focus refresh briefly withdraws admission. Keep the dispatched write
     // single-flight, but don't publish its result until the grant is verified.
-    if (work?.sent && !work.detached && decision?.request && !decision.request.feature && !decision.suspended
-      && !decision.scopeChanged && identity === access.identity() && access.allowed()
-      && ctx.state.restoredReadOnly === false && access.active() && !disposed) {
+    if (work?.sent && !work.detached && probing && identity === access.identity()
+        && registry === ctx.state.terrariumsRegistry && access.active()) {
       if (!root.hidden) root.hidden = true;
       return;
     }
@@ -79,7 +97,8 @@ export function createRetentionController(ctx, capabilities) {
     registry = ctx.state.terrariumsRegistry;
     archive = createCard(host, false, registry);
     sensor = createCard(host, true, registry || []);
-    if (interrupted) showAudit([work?.sent ? 'Retention is still running. Keep this page open.' : errorCopy('', true)]);
+    if (saved && saved.identity === identity && saved.registry === registry) showAudit(saved.lines);
+    else if (interrupted) showAudit([work?.sent ? 'Retention is still running. Keep this page open.' : errorCopy('', true)]);
     root.hidden = false;
     controls();
   }

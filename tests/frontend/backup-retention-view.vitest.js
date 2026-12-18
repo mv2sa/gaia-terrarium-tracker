@@ -18,7 +18,7 @@ afterEach(() => {
 
 function mount(overrides = {}) {
   abort = new AbortController();
-  document.body.innerHTML = '<div id="tab-settings" class="active"><section hidden><div data-retention-mount></div></section></div>';
+  document.body.innerHTML = '<div id="tab-settings" class="active"><div id="data-protection-section"><section hidden><div data-retention-mount></div></section></div></div>';
   const state = { auth: owner, activeSettingsSubPage: 'data-support', backupAvailabilityKnown: true,
     restoredReadOnly: false, terrariumsRegistry: [{ id: 'ref', role: 'reference', name: 'Room' }], ...overrides };
   appState.auth = state.auth;
@@ -140,6 +140,42 @@ it('reports an unknown outcome after losing the reconciliation response and rele
   expect(h.state.retentionWriteBusy).toBe(false);
   expect(h.controller.active()).toBe(false);
   expect(h.fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each(['same', 'disabled', 'owner', 'registry', 'epoch'])('revalidates a settled audit on focus: %s', async mode => {
+  const h = mount();
+  submit();
+  await vi.waitFor(() => expect(el('code')).toBeTruthy());
+  el('.danger').click();
+  await vi.waitFor(() => expect(h.root.textContent).toContain(applyId));
+  expect(h.controller.active()).toBe(false);
+  const panel = el('#data-protection-section');
+  const grant = h.state.experimentalFeatures;
+  grant.request = {};
+  grant.authorityVerified = false;
+  grant.features = {};
+  panel.hidden = true;
+  h.controller.sync();
+  expect(h.root.textContent).not.toContain(applyId);
+  grant.authorityVerified = true;
+  h.controller.sync();
+  expect(h.root.hidden).toBe(true);
+  if (mode === 'owner') h.state.auth = { ...owner, userId: 'replacement' };
+  if (mode === 'registry') h.state.terrariumsRegistry = [...h.state.terrariumsRegistry];
+  if (mode === 'epoch') h.state.evidenceEpoch = 1;
+  grant.identity = experimentalIdentityKey({ state: h.state });
+  grant.request = null;
+  grant.features = { blue_whale: mode !== 'disabled' };
+  panel.hidden = mode === 'disabled';
+  h.controller.sync();
+  panel.hidden = false;
+  grant.features.blue_whale = true;
+  h.controller.sync();
+  expect(h.root.hidden).toBe(false);
+  expect(h.root.textContent.includes(applyId)).toBe(mode === 'same');
+  expect(h.root.textContent.includes('Deleted: spring')).toBe(mode === 'same');
+  expect(el('.danger').disabled).toBe(true);
+  expect(h.fetch).toHaveBeenCalledTimes(3);
 });
 
 it('preserves an in-flight write across a focus probe without exposing an unverified result', async () => {
