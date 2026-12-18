@@ -689,7 +689,7 @@ test('real server backup health and storage dashboard renders live storage, pool
       await expect(health.locator('.backup-health-pool-card')).not.toHaveCount(0);
       await expect(health).toContainText('Raw camera repository');
       await expect(health.locator('.btn.primary')).toHaveCount(0);
-      await expect(page.locator('#backup-health + #backup-selective')).toHaveCount(1);
+      await expect(page.locator('#backup-health + #backup-retention + #backup-selective')).toHaveCount(1);
       await expect(page.locator('#btn-download-backup')).toBeVisible();
 
       // Explicit read-only C13 check via Check camera repository button
