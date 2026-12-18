@@ -92,7 +92,7 @@ function installPushBrowser({ secure = true, pushManagerSupport = true, permissi
   };
 }
 
-function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [] } = {}) {
+function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [], incidentStatus = 200 } = {}) {
   document.body.innerHTML = reportHtml + settingsHtml;
   const serverSubs = [...pushSubs];
   const snapshot = {
@@ -120,7 +120,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
   });
   const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
   const fetchMock = vi.fn(async (url, options = {}) => {
-    if (url === '/api/buzz') return reply(snapshot);
+    if (url === '/api/buzz') return reply(snapshot, incidentStatus);
     if (url === '/api/buzz/push') return reply(pushReply());
     if (url === '/api/buzz/push/subscribe') {
       const body = JSON.parse(options.body);
@@ -521,6 +521,37 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it.each([['keeper', false], ['owner', false], ['keeper', true]])('lets an authorized %s revoke during a ledger outage (local: %s)', async (role, local) => {
+    installPushBrowser({ pushManagerSupport: local, existingSub: local ? makeSubscription() : null });
+    const f = makeIntegratedFixture({ role, incidentStatus: 503, pushSubs: [VALID_ENDPOINT] });
+    await f.bind();
+    const clear = byId('buzz-settings-push-clear');
+    await vi.waitFor(() => expect(clear.hidden).toBe(false));
+    expect(clear.closest('[hidden]')).toBeNull();
+    expect(clear.disabled).toBe(false);
+    expect(byId('buzz-settings-delivery-toggle').disabled).toBe(true);
+    expect(byId('buzz-settings-push-toggle').disabled).toBe(true);
+    clear.click();
+    expect(clear.disabled).toBe(true);
+    clear.click();
+    await vi.waitFor(() => expect(clear.hidden).toBe(true));
+    expect(f.serverSubs).toEqual([]);
+    const writes = f.fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE');
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toBe('/api/buzz/push/subscriptions');
+    expect(writes[0][1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+  });
+
+  it.each([401, 403])('keeps remote removal closed when monitoring rejects authority with %i', async incidentStatus => {
+    installPushBrowser();
+    const f = makeIntegratedFixture({ role: 'keeper', incidentStatus, pushSubs: [VALID_ENDPOINT] });
+    await f.bind();
+    expect(byId('buzz-personal-controls').hidden).toBe(true);
+    byId('buzz-settings-push-clear').click();
+    expect(f.fetchMock.mock.calls.some(([, options]) => options.method === 'DELETE')).toBe(false);
+    expect(f.serverSubs).toEqual([VALID_ENDPOINT]);
+  });
+
   it('updates Keeper controls on provider pruning with open-tab alerts off', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     installPushBrowser({ existingSub: makeSubscription() });

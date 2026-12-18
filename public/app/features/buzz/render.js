@@ -46,8 +46,10 @@ function applyDeliveryControls(model, prefix, state, enabled, summaryState = fal
   }
   const clear = get(model, `${prefix}-clear`);
   if (clear) {
-    clear.hidden = !state.showClear;
-    clear.disabled = state.clearDisabled || !enabled;
+    // Revocation is account-scoped. Keep it available when the incident ledger
+    // is offline, including when the local switch is the only way to opt out.
+    clear.hidden = !(state.showClear || (!enabled && state.on));
+    clear.disabled = state.clearDisabled || model.blocked || model.busy;
   }
 }
 

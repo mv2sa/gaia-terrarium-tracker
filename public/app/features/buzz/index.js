@@ -168,6 +168,7 @@ function handle(model, button) {
     return;
   }
   if (action === 'retry') return refresh(model);
+  if (action === 'push-clear') return model.push?.clearAll();
   const snapshot = model.snapshot;
   if (button.id === 'buzz-monitoring-toggle' && model.ctx.state.auth.role === 'owner' && (snapshot || model.error)) {
     const enable = snapshot?.monitoring === false;
@@ -176,7 +177,6 @@ function handle(model, button) {
   if (!snapshot) return;
   if (action === 'delivery') return model.alerts.toggle().then(() => refreshConsent(model));
   if (action === 'push') return model.push?.toggle();
-  if (action === 'push-clear') return model.push?.clearAll();
   if (action === 'list') {
     model.showDetail = false;
     renderBuzz(model);
