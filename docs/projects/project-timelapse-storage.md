@@ -4,9 +4,9 @@ description: "Earlier storage refusal and explicit smaller-render recovery witho
 status: active
 availability: "current"
 availability_note: "Approved storage feedback and smaller-render recovery are deployed in verified 3.16.25; physical Owner UI acceptance remains."
-current: "#1111/#1112 source is focused-verified and independently reviewed; earlier 3.16.25 recovery UI Owner checks remain separate."
-next: "Hold uncommitted before full CI. On Owner direction, approve the preview, run the exact gate, then prepare commit and merge."
-updated: "2026-11-18"
+current: "#1111/#1112 merged in #1116 (65da84d). Earlier 3.16.25 recovery UI Owner checks remain separate."
+next: "Complete remaining physical Owner UI checks and record acceptance separately from source delivery."
+updated: "2026-12-17"
 ---
 
 # Timelapse Storage — execution tracker

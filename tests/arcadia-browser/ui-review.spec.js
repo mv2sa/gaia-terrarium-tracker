@@ -428,8 +428,12 @@ async function captureSettingsLiveCameraStates({ page, viewportName, artifactRoo
   await page.route('**/api/live-monitor-mode', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ enabled: false }) }));
   let configMode = 'empty';
   await page.route('**/api/cameras/*/config*', route => {
-    if (route.request().method() !== 'GET') return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LIVE_CAMERA_CONFIG.saved) });
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LIVE_CAMERA_CONFIG[configMode]) });
+    const config = route.request().method() === 'GET' ? LIVE_CAMERA_CONFIG[configMode] : LIVE_CAMERA_CONFIG.saved;
+    return route.fulfill({
+      headers: { 'X-Camera-Revision': 'review' },
+      contentType: 'application/json',
+      body: JSON.stringify(config)
+    });
   });
   // Test connection pins the certificate in the background: the first probe returns the discovered
   // fingerprint, and the follow-up verification succeeds once it is pinned.
