@@ -64,6 +64,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   function status(monitoring) {
     const count = serverStatus?.subscriptionCount || 0;
+    const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
     const reason = verificationFailed
       ? 'Gaia could not verify saved push subscriptions. Status will refresh automatically.'
       : pushUnavailableReason(win);
@@ -75,7 +76,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         on: false,
         disabled: true,
         help: error || reason,
-        showClear: verificationFailed || count > 0,
+        showClear: verificationFailed || hasExpired || count > 0,
         clearDisabled: pending
       };
     }
@@ -86,7 +87,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         on: false,
         disabled: true,
         help: error || 'Notifications are blocked. Allow notifications for Gaia in your browser settings to enable closed-tab Web Push.',
-        showClear: count > 0,
+        showClear: hasExpired || count > 0,
         clearDisabled: pending
       };
     }
@@ -119,7 +120,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       on,
       disabled: pending,
       help,
-      showClear: count > 1 || (!on && count > 0),
+      showClear: hasExpired || count > 1 || (!on && count > 0),
       clearDisabled: pending
     };
   }
@@ -196,7 +197,10 @@ export function createPushController({ win, account, authorized, requestPush, re
     const existingKey = existing?.options?.applicationServerKey
       ? uint8ArrayToBase64Url(new Uint8Array(existing.options.applicationServerKey))
       : null;
-    const reusable = existingKey === meta.publicKey;
+    const expired = meta.expiredEndpointHashes;
+    const hash = existing?.endpoint && expired?.length ? await sha256Hex(win, new URL(existing.endpoint).href) : null;
+    if (!stillValid()) return;
+    const reusable = existingKey === meta.publicKey && !expired?.includes(hash);
     if (existing && !reusable && typeof existing.unsubscribe === 'function') {
       await existing.unsubscribe();
       if (!stillValid()) return;

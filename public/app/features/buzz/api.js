@@ -72,13 +72,18 @@ export async function requestBuzz(model, path = '', body) {
   }
 }
 
+function validHashes(values) {
+  return Array.isArray(values) && values.every(item => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item));
+}
+
 function validPushStatus(payload) {
   return Boolean(
     payload &&
     (payload.publicKey === null || string(payload.publicKey)) &&
     Number.isSafeInteger(payload.subscriptionCount) && payload.subscriptionCount >= 0 &&
     Number.isSafeInteger(payload.maxPerUser) && payload.maxPerUser > 0 &&
-    Array.isArray(payload.endpointHashes) && payload.endpointHashes.every(item => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item))
+    validHashes(payload.endpointHashes) &&
+    (payload.expiredEndpointHashes === undefined || validHashes(payload.expiredEndpointHashes))
   );
 }
 

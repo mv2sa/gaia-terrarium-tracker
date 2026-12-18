@@ -183,6 +183,22 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
+  it('replaces a known-expired endpoint on explicit opt-in even if the VAPID key matches', async () => {
+    const sub = makeSubscription();
+    const f = pushFixture({ existingSub: sub });
+    const expired = { ...f.empty, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] };
+    f.request.mockResolvedValueOnce(expired).mockResolvedValueOnce(expired);
+    expect(await f.controller.workerOwnsDelivery(at)).toBe(false);
+    expect(f.controller.status()).toMatchObject({ label: 'Off', showClear: true });
+    const replacement = makeSubscription('https://web.push.apple.com/new');
+    f.pushManager.subscribe.mockResolvedValueOnce(replacement);
+    f.request.mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
+    await f.controller.toggle();
+    expect(sub.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.controller.status()).toMatchObject({ on: true, showClear: false });
+  });
+
   it('requires a verifiable key for worker ownership and reuse', async () => {
     const old = makeSubscription();
     delete old.options.applicationServerKey;
@@ -539,6 +555,29 @@ describe('push transport', () => {
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
+  it('keeps removal accessible and delivers the next opening in the tab after expiry cleanup fails', async () => {
+    const env = installPushBrowser({ existingSub: makeSubscription() });
+    const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
+    const fetch = f.fetchMock.getMockImplementation();
+    f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
+      ok: true, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+        endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
+    } : fetch(url, options));
+    localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').disabled).toBe(false));
+    expect(byId('buzz-settings-push-toggle').checked).toBe(false);
+    expect(byId('buzz-settings-push-clear').hidden).toBe(false);
+    f.snapshot.checkedAt += 1000;
+    f.snapshot.episodes = [{ id: 'next', kind: 'probe', source: 'Canopy', rule: 'probe', revision: 1,
+      affected: [], events: [], openedAt: f.snapshot.checkedAt, alertEligible: true }];
+    env.serviceWorker.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: { type: 'gaia-buzz-push' } }));
+    await vi.waitFor(() => expect(env.showNotification).toHaveBeenCalledOnce());
+    expect(env.showNotification.mock.calls[0][1].data.id).toBe('next');
+    byId('buzz-settings-push-clear').click();
+    await vi.waitFor(() => expect(f.serverSubs).toEqual([]));
+  });
+
   it('keeps both switches unavailable until the existing subscription is verified', async () => {
     const env = installPushBrowser({ existingSub: makeSubscription() });
     const f = makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] });

@@ -55,6 +55,60 @@ function makeFixture(options = {}) {
 }
 
 describe('buzz-push-store (private auth storage, VAPID lifecycle, subscription CRUD)', () => {
+  test('known-expired IDs cannot own alerts or be re-enrolled while cleanup repeatedly fails', async () => {
+    const f = makeFixture();
+    const store = f.store;
+    const dead = { endpoint: 'https://web.push.apple.com/old', keys: makeKeys() };
+    const live = { endpoint: 'https://web.push.apple.com/live', keys: makeKeys() };
+    const episodes = [];
+    const snapshot = () => ({ monitoring: true, coverage: 'available', episodes });
+    const cleanup = jest.spyOn(store, 'pruneByIds').mockImplementation(() => { throw new Error('write unavailable'); });
+    const sent = [];
+    let tick;
+    const service = createBuzzService({
+      store: { snapshot, interrupt: jest.fn(), observe: () => {
+        episodes.push({ id: `ep-${episodes.length}`, kind: 'probe', alertEligible: true,
+          openedAt: Date.UTC(2026, 11, 18), reviewedAt: null, recoveredAt: null, retiredAt: null });
+        return snapshot();
+      } },
+      pushStore: store, acquire: async () => ({}), featureEnabled: () => true, logger: { warn: jest.fn() },
+      readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['keeper', 'owner']) }),
+      pushSender: { sendBatch: async (items, _keys, { canSend }) => {
+        const allowed = items.filter(canSend);
+        sent.push(...allowed.map(item => item.endpoint));
+        return { goneIds: allowed.filter(item => item.endpoint === dead.endpoint).map(item => item.id) };
+      } },
+      setIntervalFn: work => { tick = work; return 1; }, clearIntervalFn: jest.fn()
+    });
+    try {
+      const [hash] = service.subscribePush('keeper', dead).endpointHashes;
+      service.subscribePush('keeper', live);
+      service.subscribePush('owner', { ...live, endpoint: 'https://web.push.apple.com/owner' });
+      service.start();
+      await new Promise(resolve => setImmediate(resolve));
+      await tick();
+      expect(cleanup).toHaveBeenCalledTimes(2);
+      expect(sent.filter(url => url === dead.endpoint)).toHaveLength(1);
+      expect(f.open().statusForUser('keeper').subscriptionCount).toBe(2);
+      const status = service.pushStatus('keeper');
+      expect(status.subscriptionCount).toBe(1);
+      expect(status.endpointHashes).not.toContain(hash);
+      expect(Object.keys(status.endpointCreatedAt)).toEqual(status.endpointHashes);
+      const removed = service.unsubscribePush('keeper', { endpoint: live.endpoint });
+      expect(removed.subscriptionCount).toBe(0);
+      expect(removed.endpointHashes).toEqual([]);
+      expect(removed.endpointCreatedAt).toEqual({});
+      expect(removed.expiredEndpointHashes).toEqual([hash]);
+      expect(service.pushStatus('keeper')).toMatchObject({ subscriptionCount: 0, endpointHashes: [], expiredEndpointHashes: [hash] });
+      expect(service.pushStatus('owner')).toMatchObject({ subscriptionCount: 1, expiredEndpointHashes: [] });
+      expect(() => service.subscribePush('keeper', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(() => service.subscribePush('owner', dead)).toThrow(expect.objectContaining({ code: 'BUZZ_INVALID' }));
+      expect(service.subscribePush('keeper', live)).toMatchObject({ subscriptionCount: 1, expiredEndpointHashes: [] });
+      expect(service.unsubscribePush('keeper', { endpoint: live.endpoint }).subscriptionCount).toBe(0);
+      expect(service.pushStatus('owner').subscriptionCount).toBe(1);
+    } finally { service.stop(); f.close(); }
+  });
+
   test.each(['single', 'all'])('confirms %s removal even with an unreadable VAPID record', mode => {
     const f = makeFixture();
     try {
