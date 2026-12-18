@@ -2,9 +2,9 @@
 project: "CI Failure Recurrence"
 description: "Bounded local evidence and coordinator response for recurring full-gate failures."
 status: "active"
-current: "#1146 and #1159 merged; combined scoped source guidance and flakiness inspection await acceptance."
-next: "Review and qualify the exact combined source candidate; investigate unresolved incidents separately. Keep #1140, #1144 and #1145 open."
-updated: "2026-12-01"
+current: "#1146, #1159 and #1165 merged. Scoped CI preflight guidance and read-only flakiness inspection landed in e743cff."
+next: "Investigate #1140, #1144 and #1145 independently and measure first-attempt success before claiming recurrence improvement."
+updated: "2026-12-17"
 availability: "not-applicable"
 availability_note: "Contributor and coordinator tooling only; no application deployment is involved."
 ---
