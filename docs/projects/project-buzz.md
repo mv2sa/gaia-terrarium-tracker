@@ -4,7 +4,7 @@ description: "Keeper review and optional browser notifications for recurring mon
 status: active
 current: "Track 4 adds zero-dependency self-hosted VAPID closed-tab Web Push with payloadless privacy firewall, SSRF guards, and Settings/Inbox opt-in."
 next: "Qualify physical browsers (including iOS Home Screen push), Pi outbox/heater cadences, and camera photoperiod windows against field evidence."
-updated: "2026-12-15"
+updated: "2026-12-17"
 availability: "optional"
 availability_note: "Default-off experiment for signed-in Keepers and Owners. An Owner starts monitoring and each browser opts into notifications."
 ---
@@ -180,3 +180,12 @@ Adds zero-dependency self-hosted closed-tab Web Push on top of Gaia 3.24.0 witho
   closed-tab push opt-in, status, HTTPS/iOS Home Screen/blocked guidance, and unsubscribe/revoke
   controls in both Settings (`#buzz-monitoring-controls`) and Reports' Browser notifications
   disclosure, synchronized with `/style-guide` and `DESIGN.md`.
+
+### Track 4 regression checks (2026-12-17)
+
+Rebased on `63695fc`. Added 47 browser tests for account handoffs, subscription rollback,
+worker activation failures, duplicate suppression and inbox recovery. All 4,824 frontend tests
+passed with 94.16% global statement coverage. `push.js` reached 100% statements and branches;
+`notifications.js` covered all 159 statements. All 334 focused backend tests, eight Buzz smoke
+tests and two visual comparisons passed against the approved baselines. Physical browser
+qualification remains pending.

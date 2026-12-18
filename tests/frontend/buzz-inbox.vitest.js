@@ -37,6 +37,62 @@ let cleanups = [];
 afterEach(() => { cleanups.forEach(clean => clean()); cleanups = []; localStorage.clear(); vi.useRealTimers(); });
 
 describe('the production monitoring inbox', () => {
+  it('keeps the inbox available after confirmation failure and prevents concurrent mute prompts', async () => {
+    const f = fixture();
+    await f.bind();
+    byId('buzz-open-inbox').click();
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+    f.showConfirmDialog.mockRejectedValueOnce(new Error('dialog unavailable')).mockResolvedValueOnce(false);
+    action('mute').click();
+    action('mute').click();
+    expect(f.showConfirmDialog).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    action('mute').click();
+    expect(f.showConfirmDialog).toHaveBeenCalledTimes(2);
+    expect(f.fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['success', 'error'])('ignores a late monitoring %s after sign-out', async outcome => {
+    const f = fixture();
+    await f.bind();
+    const pending = Promise.withResolvers();
+    f.fetch.mockReturnValueOnce(pending.promise);
+    byId('buzz-monitoring-toggle').click();
+    expect(f.fetch.mock.calls.at(-1)[0]).toBe('/api/buzz/monitoring');
+    f.ctx.state.auth.authenticated = false;
+    await syncBuzz(f.ctx);
+    if (outcome === 'error') pending.reject(new Error('offline'));
+    else pending.resolve(reply({ ...f.snapshot, monitoring: false }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(byId('buzz-monitoring-controls').hidden).toBe(true);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps recovered hub history in newest-first order even without verified assignments', async () => {
+    const hub = { kind: 'hub', affected: [], source: 'Shared hub', recoveredAt: at + 100 };
+    const f = fixture({ config: { episodes: [episode(hub), episode({ ...hub, id: 'later', openedAt: at + 50 })],
+      mutes: [{ rule: 'probe-rule', source: hub.source, actor: 'Owner', at }] } });
+    await f.bind();
+    byId('buzz-open-inbox').click();
+    await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
+    action('rule', byId('buzz-rules')).click();
+    const first = action('episode', byId('buzz-detail'));
+    expect(first.dataset.buzzValue).toBe('later');
+    expect(byId('buzz-detail').textContent).toContain('Sensor hub responded');
+    first.click();
+    expect(byId('buzz-detail').textContent).toContain('No verified probe assignments');
+  });
+
+  it('shows retry on non-JSON monitoring failure and ignores navigation after access is lost', async () => {
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => { throw new SyntaxError(); } });
+    await f.bind();
+    expect(byId('buzz-monitoring-status').textContent).toContain('unavailable');
+    f.ctx.state.auth.authenticated = false;
+    byId('buzz-open-inbox').click();
+    expect(f.openReports).not.toHaveBeenCalled();
+  });
+
   it.each([{ flag: undefined, verified: false }, { flag: false }, { verified: false }, { role: 'viewer' }, { demo: true }])('closes all surfaces and skips requests for %o', async options => {
     const f = fixture(options);
     await f.bind();

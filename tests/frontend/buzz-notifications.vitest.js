@@ -30,6 +30,75 @@ function browser() {
 afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
 
 describe('browser notification consent and display', () => {
+  it.each(['missing', 'redundant', 'timeout'])('cleans up a %s worker without granting consent', async kind => {
+    vi.useFakeTimers();
+    const f = browser();
+    const worker = Object.assign(new EventTarget(), { state: 'installed' });
+    const remove = vi.spyOn(worker, 'removeEventListener');
+    f.registration.active = null;
+    if (kind !== 'missing') f.registration.waiting = worker;
+    const enabling = f.alerts.toggle();
+    await vi.advanceTimersByTimeAsync(0);
+    if (kind === 'redundant') {
+      worker.state = 'redundant';
+      worker.dispatchEvent(new Event('statechange'));
+    }
+    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(8000);
+    await enabling;
+    if (kind !== 'missing') expect(remove).toHaveBeenCalledWith('statechange', expect.any(Function));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(f.alerts.status()).toMatchObject({ on: false, disabled: false, help: expect.stringContaining('could not enable') });
+    expect(localStorage.length).toBe(0);
+    f.registration.active = {};
+    await f.alerts.toggle();
+    expect(f.alerts.status().on).toBe(true);
+  });
+
+  it('requires matching account verification after activation and ignores obsolete registration failures', async () => {
+    const f = browser();
+    f.fresh.mockResolvedValueOnce(active).mockResolvedValueOnce({ ...active, accountId: 'other' });
+    await f.alerts.toggle();
+    expect(f.register).toHaveBeenCalledOnce();
+    expect(localStorage.length).toBe(0);
+    f.register.mockImplementationOnce(async () => { f.alerts.reset(); throw new Error('late'); });
+    await f.alerts.toggle();
+    expect(f.alerts.status()).toMatchObject({ on: false, help: '' });
+  });
+
+  it.each(['resolve', 'reject'])('discards worker %s after delivery is cancelled', async outcome => {
+    const f = browser();
+    await f.alerts.toggle();
+    await f.alerts.observe(empty);
+    f.fresh.mockClear();
+    f.register.mockImplementationOnce(async () => {
+      f.alerts.reset();
+      if (outcome === 'reject') throw new Error('late');
+      return f.registration;
+    });
+    await f.alerts.observe(active);
+    expect(f.fresh).not.toHaveBeenCalled();
+    expect(f.showNotification).not.toHaveBeenCalled();
+    expect(notificationReceipt(f.win, accountId, opening.id)).toBe(false);
+    expect(f.alerts.status().help).toBe('');
+  });
+
+  it('ignores stale observations, older same-epoch snapshots and invalid push timestamps', async () => {
+    const f = browser();
+    await f.alerts.toggle();
+    const stale = f.alerts.observation();
+    f.alerts.reset();
+    await f.alerts.observe(empty);
+    await f.alerts.observe(active, stale);
+    await f.alerts.observe({ ...empty, checkedAt: 5 });
+    await f.alerts.observe({ ...empty, checkedAt: 15, episodes: [{ ...opening, openedAt: 8 }] });
+    expect(f.showNotification).not.toHaveBeenCalled();
+    f.alerts.notePushDisplayed(NaN);
+    const next = { ...active, episodes: [{ ...opening, id: 'fresh' }] };
+    f.fresh.mockResolvedValue(next);
+    await f.alerts.observe(next);
+    expect(f.showNotification).toHaveBeenCalledOnce();
+  });
+
   it('requests permission only on the explicit gesture, waits for a working worker, and never replays an existing opening', async () => {
     const f = browser();
     await f.alerts.observe(empty);
