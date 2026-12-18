@@ -81,6 +81,7 @@ test('rejected terminate and close requests remain memoized without a second una
 
 test('an unknown terminal assertion still fails while finally disposal reaps the actual owned processes', async () => {
   fixture = await start({ reportUnknownCleanup: true });
+  const send = jest.spyOn(fixture.child, 'send');
   const terminal = fixture.terminate();
   expect(fixture.terminate()).toBe(terminal);
   const result = await terminal;
@@ -94,6 +95,7 @@ test('an unknown terminal assertion still fails while finally disposal reaps the
   expect(await fixture.dispose()).toEqual({ cleanup: 'confirmed' });
   expect(await fixture.terminate()).toBe(result);
   expect(result.cleanup).toBe('unknown');
+  expect(send.mock.calls.map(([message]) => message.phase)).toEqual(['terminate', 'close']);
   expect(groupAlive(fixture.workerPid)).toBe(false);
   expect(fixture.child.exitCode !== null || fixture.child.signalCode !== null).toBe(true);
 });
@@ -217,4 +219,28 @@ test('exhausting the first termination budget does not create an unobserved clos
   expect(owner.dispose()).toBe(pending);
   expect(fs.existsSync(root)).toBe(true);
   expect(sentPhases).toEqual(['terminate']);
+});
+
+test.each(['message', 'disposal'])('an early %s deadline cannot authorize close without a terminal response', async kind => {
+  fixture = await start({ ignoreWorkerSigterm: true, disposalTimeoutMs: 100 });
+  const owner = fixture;
+  // Keep the real processes for fallback cleanup but withhold the IPC response.
+  const send = jest.spyOn(owner.child, 'send').mockReturnValue(true);
+  jest.useFakeTimers({ now: 0, doNotFake: ['nextTick', 'setImmediate'] });
+  const timers = jest.spyOn(global, 'setTimeout');
+  const pending = owner.dispose();
+  const outcome = pending.catch(error => error);
+  const deadlines = timers.mock.calls.filter(([, ms]) => ms === 100);
+  timers.mockRestore();
+  // The child-message timer is armed first, then the enclosing disposal race.
+  jest.setSystemTime(99);
+  deadlines[kind === 'message' ? 0 : 1][0]();
+  await jest.advanceTimersByTimeAsync(100 + native.POLICY.pollMs);
+  jest.useRealTimers();
+  await owner.childClosed;
+  await observeGroupGone(owner.workerPid);
+  fixture = undefined;
+  expect((await outcome).cleanupUnknown).toBe(true);
+  expect(owner.dispose()).toBe(pending);
+  expect(send.mock.calls.map(([message]) => message.phase)).toEqual(['terminate']);
 });
