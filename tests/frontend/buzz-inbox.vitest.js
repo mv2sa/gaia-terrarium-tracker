@@ -59,11 +59,16 @@ describe('the production monitoring inbox', () => {
     f.fetch.mockReturnValueOnce(pending.promise);
     byId('buzz-monitoring-toggle').click();
     expect(f.fetch.mock.calls.at(-1)[0]).toBe('/api/buzz/monitoring');
+    const signal = f.fetch.mock.calls.at(-1)[1].signal;
     f.ctx.state.auth.authenticated = false;
     await syncBuzz(f.ctx);
-    if (outcome === 'error') pending.reject(new Error('offline'));
-    else pending.resolve(reply({ ...f.snapshot, monitoring: false }));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(signal.aborted).toBe(true);
+    const cleanup = vi.spyOn(window, 'clearTimeout');
+    try {
+      if (outcome === 'error') pending.reject(new Error('offline'));
+      else pending.resolve(reply({ ...f.snapshot, monitoring: false }));
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalled());
+    } finally { cleanup.mockRestore(); }
     expect(byId('buzz-monitoring-controls').hidden).toBe(true);
     expect(f.fetch).toHaveBeenCalledTimes(2);
   });

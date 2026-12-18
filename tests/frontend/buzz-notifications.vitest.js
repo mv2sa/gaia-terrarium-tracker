@@ -60,7 +60,8 @@ describe('browser notification consent and display', () => {
     }
     if (kind === 'timeout') await vi.advanceTimersByTimeAsync(8000);
     await enabling;
-    if (kind !== 'missing') expect(remove).toHaveBeenCalledWith('statechange', expect.any(Function));
+    if (kind === 'missing') expect(remove).not.toHaveBeenCalled();
+    else expect(remove).toHaveBeenCalledWith('statechange', expect.any(Function));
     expect(vi.getTimerCount()).toBe(0);
     expect(f.alerts.status()).toMatchObject({ on: false, disabled: false, help: expect.stringContaining('could not enable') });
     expect(localStorage.length).toBe(0);
