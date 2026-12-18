@@ -1,0 +1,1430 @@
+---
+project: "Mirror Stone"
+description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
+status: active
+current: "W0 complete on 44890e3. W1 implementation is active for Settings, exports, restore, resident identity and photo preservation."
+next: "Integrate W1, prove the five data boundaries with synthetic records, then release verified prerequisites to W2."
+updated: "2026-12-18"
+availability: "not-applicable"
+availability_note: "Audit and local remediation in progress; the findings below describe the original snapshot."
+---
+
+# Mirror Stone — keeper experience and data integrity
+
+## Remediation ledger
+
+The audit record below remains the reference for original reproductions. This ledger records the
+implementation status; a planned fix or a passing pre-existing test does not close a finding.
+
+### W0 · 2026-12-18 · Implementation base
+
+- Verified `44890e313f778101575b43eb6cbc54677047d775` against the remote default branch. The intervening
+  Trends download change did not modify any of the 55 reserved W1 paths. Preserve its anchored primary
+  window, all-series export, Celsius units and comparison exclusions.
+- Replayed the stale-tab, partial inventory, legacy-read, resident creation and note identity cases,
+  competing archive, interrupted checkpoint, invalid-byte and overwrite probes in isolated fixtures.
+  The observed pre-fix failures still applied. W1 uses disjoint worktrees and a single integration owner.
+- Save the loaded identity and intended edits, validate the receipt before clearing a draft and keep
+  pending work distinct from a confirmed operation. Check archive selection, encryption and checkpoint
+  identity before acting. Never silently replace newer history, convert missing values to zero or
+  attribute a write to the enclosure selected after a dialog opened.
+
+## Original audit
+
+**Start with the writes.** Gaia can acknowledge a note under the wrong resident, archive the wrong
+enclosure's resident, drop onboarding details, undo a newer save or deliver a ZIP that omits the
+requested enclosure. Each was observed in an isolated test. Reproduction, the planned change and a
+test that would prove it are grouped below.
+
+Snapshot: `39fbe1fd832f8e4eaaa69e5a25a506d18af15ebd`, the [#82 merge](https://github.com/mv2sa/gaia-terrarium-tracker/pull/82)
+on `master`. A subsequent Trends export change on `master` is outside this snapshot; source locations
+refer to the pinned commit. All records, devices and browser sessions used
+for reproduction were synthetic. No conclusion about loss on an actual installation follows.
+
+## Decision summary
+
+**Start here:** [parallel execution plan](#parallel-execution-plan) · [text-bloat audit](mirror-stone-copy.md) · [package acceptance](#execution-strategy)
+· [evidence and limits](#coverage-and-evidence). Numbers are stable identifiers, not a fix order.
+
+**88 grouped findings:** 10 release blockers, 43 high-risk issues, 30 workflow/accessibility issues
+and 5 simplification groups. This count includes design and source findings, not just reproduced bugs.
+
+**Release blockers:** stale or cross-enclosure writes (01, 37, 38), wrong or incomplete resident
+records (34–36), wrong archive or destructive recovery (02, 78, 85), and loss of an existing photo (79).
+Nine are in W1. The tenth, MS-36, is the first W2 integration check because it needs the new
+baseline and resident identity behavior together. Do not release W1 alone as complete remediation.
+
+| Order | Keeper question | Work to prioritize | Exit condition |
+| --- | --- | --- | --- |
+| 1 | Did I keep the right data? | Protect concurrent writes, archive selection, drafts and destructive choices. | An older view cannot overwrite a newer record or deliver the wrong archive. |
+| 2 | Can I trust this reading? | Fix invalid and missing target handling, storage status and retry states. | Clearing, zero, incomplete, unavailable and stale each mean something distinct. |
+| 3 | What will this action do? | Name save scope, replacement, alert delivery and recovery consequences before the action. | A keeper can predict what will change, for whom and when. |
+| 4 | Can I use this comfortably? | Unify control sizes, hover contrast, theme accents, form hierarchy and recovery copy. | Equivalent controls behave alike in every theme and at narrow widths. |
+| 5 | Will it stay fixed? | Turn the reproductions into regression tests; realign the style guide and capture tools. | Failures are reproducible before the fixes and covered afterward. |
+
+**Interim keeper guidance:** Verify resident details after creation. Close dialogs before changing
+enclosures. Use one editing tab per enclosure. Avoid reselecting Settings or changing
+the header date mid-edit. Wait for a save to finish before entering more text. Avoid overlapping
+exports; check the actual ZIP's scope before relying on it. Keep a separate current copy before
+using Explicit overwrite: records added after the backup can disappear.
+After switching enclosures, wait for the form to load and recheck the preserve-data choice. A
+zero-width target or 0% result with no configured range is not evidence of an excursion.
+
+## Execution strategy
+
+Packages group outcomes. **Dispatch the smaller work batches below, not whole packages.** For example,
+1A and 1C both need the baseline editor and Settings HTML. The second half of 1C waits for 1A.
+Each package owns its copy, tests and visual evidence in the same change. MS numbers identify
+defects and design work; TB numbers
+refer to the [78 wording decisions](mirror-stone-copy.md#rewrites-by-task). Ranges are inclusive.
+The [decision-critical messages](mirror-stone-copy.md#first-fix-what-a-keeper-could-misunderstand)
+are also required, including cases where clarity takes more words.
+
+| Package | Issues (MS) | Copy (TB) | Depends on | Implementation and acceptance |
+| --- | --- | --- | --- | --- |
+| **1A · Settings write contract** | 01, 05, 07, 09, 33, 37, 38, 80 | 34, 37 | None | Reject stale writes; preserve untouched fields, provenance and precision. Match the Bioactive preservation promise and target guidance to stored JSON after reload, including invalid and cleared values. |
+| **1B · Backup identity** | 02, 12, 14, 58–60, 78, 81, 82, 85, 86 | 53–59, 62–78 | None | Match job, scope, encryption and receipt to actual ZIP contents. Keep resident-photo inclusion, exclusions, key custody, overwrite and interruption effects explicit. Require a change list before destructive recovery. Prove fresh restore, refusal and interrupted resume. |
+| **1C · Resident identity and creation** | 34–36, 84 | 05, 29, 31–33 | Coordinate with 1A for lifecycle | Persist the full wizard payload and bind actions to immutable IDs and explicit dates. Remove the nonexistent Generate action from both hint and placeholder. Explain preserved-data reuse and primary succession at the decision. Test a saved sheet after restart and look-alike identities across enclosures. |
+| **1D · Instrumentation** | 43–49 | 26–28, 38–39 | Coordinate with 1A | Prove edits and removals survive Rescan before simplifying its warning. State who sees the average, exclusions and air versus surface limits. Check simulated nodes, calibration and hardware intent; keep the bench-only hold. |
+| **1E · Photo preservation** | 66, 79 | — | None | Protect existing bytes on failed copies. Disclose JPEG and size requirements, then report every outcome and retry only eligible failures. Test a mixed batch and verify stored originals. |
+| **2A · Draft lifecycle** | 03, 04, 15, 28, 29, 39–42, 87 | 24–25, 30, 35–36 | 1A, 1C for shared forms | Gate hydration and retain later edits. Name the enclosure and changed sections beside Save. Align dirty, discard and success copy across pages. Test late replies, switching and actual cancellation, including camera and monitor settings. |
+| **2B · Destructive choices** | 06, 08, 17, 56, 57, 61 | 40–46, 60–61 | Coordinate with 1B for retention | Put the effect in the switch label. Keep original-photo, replacement, remote removal and last-backup consequences visible. Test cancel, retry, two devices and two same-date renders. Leave sensor deletion unavailable. |
+| **2C · Evidence and disclosures** | 10, 11, 13, 50–55, 62 | 06–07, 10–11, 19–23, 47–48 | Coordinate with 1A, 1B, 1D | Make storage, freshness, target and timing text match observed state. Use one actionable message per shared outage. Verify archived export contents, saved AI questions and verbatim diagnostics feedback against disclosures before release. |
+| **2D · Records and history** | 63–65, 88 | 08–09, 51–52 | 1C | Keep record identity, capture time, date eligibility and history limits visible. Remove narration repeated by filters. Check the correct note, series and prior entries after correction, switch and retry. |
+| **2E · Reports and assistance** | 67–70 | 12–18 | Coordinate with 2C | Simplify troubleshooting language and remove redundant introductions. Distinguish report scope, replacement and actual cancellation; retain consent, evidence limits and uncertain outcomes. Test weekly, manual and reference views. |
+| **2F · Account workflows** | 71–73 | 01–04, 49–50 | None | Show creation rules only on setup. Name the sign-in action and explain demo access, sign-out and fresh confirmation at the right step. Test role, offline and recovery variants without activating held features. |
+| **3A · Shared controls** | 19–23, 25, 27, 31, 74–76 | — | Start capture repair immediately | Standardize labels, status announcements and timing cues. Keep visible names and accessible descriptions aligned. Verify all four themes, keyboard, touch and enlarged text; synchronize the guide and baselines. |
+| **3B · Journey simplification and sign-off** | 16, 18, 24, 26, 30, 32, 77, 83 | — | 2A, 2E, 3A and relevant feature packages | Provide direct Restore and Generate report paths, combine alert states, and improve resident entry. Recheck all TB decisions in the integrated app. Compare steps, first usable control and recovery, not word count alone. |
+
+### Definition of done for wording and task flow
+
+1. **Prove the promise.** Pair the before/after text with an observed result, including failure,
+   cancellation and retry. A save, export or recovery message cannot close an issue if the underlying
+   result is still wrong. Preserve consent, destructive effects, hardware limits and care uncertainty.
+2. **Apply in context.** Include the assigned TB IDs and decision-critical messages in the package's
+   acceptance notes. Check templates, runtime replacements, empty states, validation and recovery.
+   Keep technical details reachable. Remove an explanation only in the state where it is redundant.
+   Record each decision as applied, revised with rationale, or blocked with the remaining dependency.
+3. **Test comprehension and reach.** Repeat the [paired phone journeys](mirror-stone-copy.md#where-shortening-helps)
+   at 390 × 844 and check 320px, 200% text, keyboard and touch. From Data & Support or Reports,
+   one clearly named action must reach Restore or the report form, with the right scope and focus.
+   Keep active recovery and urgent faults visible. Compare the other five control positions and
+   explain any regression. The sample's 50.4% word reduction is evidence, not a release quota.
+4. **Close the register.** Package 3B reconciles all 78 IDs and the additional scope and safety
+   messages. No unresolved misleading promise qualifies as polish. Capture the final journey and
+   link its test or screenshot from the milestone ledger before marking it complete.
+
+## Parallel execution plan
+
+**Five independent jobs can start after preflight. Run four at a time:** A, B, R and C first, then P
+in the first free slot. All five address demonstrated data loss or incorrect recovery artifacts.
+One coordinator integrates the results. Four is the proposed limit for focused development work;
+the full CI queue has one slot. This plan does not authorize changes to live data or deployment.
+
+### W0 · Establish the base and agree on shared behavior
+
+1. Record a clean current `origin/master` SHA. Reproduce assigned findings and compare with the
+   `39fbe1f` snapshot. Preserve the newer [Trends export](../features/trends-export.md) contract:
+   original time window, all series, Celsius, no comparison data. Close superseded items with evidence.
+2. Agree on the read version, intended changes and verified receipt for saves; immutable identity for
+   dialogs; exact archive selection, mode and checkpoint evidence; missing versus zero measurements;
+   and pending, failed and saved states. Capture a failing case before changing each behavior.
+3. Assign each active batch one writer, one external linked worktree and exclusive files including
+   tests. Use the MS source locations and TB copy sources to draft the write sets. Compare exact paths
+   before dispatch. Split or sequence any shared path, even if edits touch different lines. A source
+   citation is evidence, not permission to change the whole module.
+
+### Dispatch board
+
+Rows in the same wave can run concurrently, subject to the four-writer cap. Integrate and verify a
+wave before the next. A batch may use several small sequential PRs. A split package closes after all
+its slices and shared checks pass. HTML numbers refer to the editable `public/html/` partials.
+
+| Wave | Batch | Package | Issues (MS) | Copy (TB) | Exclusive work and first proof |
+| --- | --- | --- | --- | --- | --- |
+| W1 | A | 1A | 01, 05, 07, 09, 33, 37, 38, 80 | 34, 37 | Baseline and config routes/services, Settings baseline and inventory editor, target math, HTML 12/13. Test two tabs, fan carryover, interrupted writes and untouched fields. |
+| W1 | B | 1B | 02, 12, 14, 59, 60 | 53–59, 62–78 | Export jobs, destinations, health, key presentation, backup route and HTML 14. Test competing ZIPs, receipts and two holds. Sign off restore wording jointly with R. |
+| W1 | R | 1B | 58, 78, 81, 82, 85, 86 | — | Restore engine, job conflict/apply, verifier and staged controller. Test newer entries, checkpoint edits, mixed fleets, partial publication, byte identity and lost responses. B owns shared backup route and markup. |
+| W1 | C | 1C | 34, 35 | 05, 32–33 | Creation service, onboarding, resident model, roster, care profiles and HTML 16. Test full wizard and distinct IDs after reload. Hand any baseline serializer change to A. |
+| W1 | P | 1E | 66, 79 | — | Upload service and batch controller. Test collision cleanup against existing originals before adding selective retry. |
+| W2 | L | 1C | 36, 84 | 29, 31 | Lifecycle requests and dialogs, stale roster handling in the released baseline editor, HTML 12/14. Test Back with matching resident IDs and required dates. |
+| W2 | S | 1D | 43–46, 49 | 26–28 | Sensor map, assignments, Overview channel freshness, HTML 09/11. Test collisions, 0/1/many nodes, retained drafts and mixed probe ages. |
+| W2 | Q | 2E | 67–70 | 12–18 | Reports, weekly preferences, AI preparation, diagnostics scope and HTML 06. Test occupied workers, older weeks, wrong scope and ambiguous consent. |
+| W2 | T | 3A | 27 | — | Targeted review fixtures and capture selection only. Test default-off and enabled targets, Demo isolation and current Reports. No baseline updates. |
+| W3 | H | 1D | 47, 48 | 38–39 | Settings baseline, hardware cards, plug sync and HTML 13. Test short mist, missing threshold and failed simulated relay changes. |
+| W3 | M | 2B | 06, 08, 17, 56, 57, 61 | 40–46, 60–61 | Removal, timelapse, retention, browser removal and HTML 09/11/14. Prove cancellation and identity, then cleanup and recovery. Serialize changes to these partials. |
+| W3 | N | 2D | 63–65, 88 | 08–09, 51–52 | Day editor, Timeline, notes, measurements and HTML 07. Test stale completions, invalid dates and series-specific retry. Give W4 the dialog-close and retry contract. |
+| W3 | G | 2C | 10, 13, 50–53 | 10–11 | Trends, sensor windows, chart target math, HTML 08 and Trends CSS. Test gaps, units, comparisons, failed views and CSV/JSON parity. |
+| W4 | D | 2A | 03, 04, 15, 28, 29, 39–42, 87 | 24–25, 30, 35–36 | Settings, navigation, Demo transition, drafts and HTML 09/12. Test late replies, retap, discard, Back and both roles against L, H and N. D owns Settings section membership, U owns passkey presentation. |
+| W4 | O | 2C | 54, 55 | 06–07 | Overview cards, live camera UI, notification focus, feature recheck and HTML 06. Test 30 cards, hidden tab and both alert/focus orders. |
+| W4 | U | 2F | 71–73 | 01–04, 49–50 | Accounts, invitation and resource retirement, HTML 14/16. Test recovery, cancellation, availability and revocation. O owns browser notification handling. |
+| W4 | V | 3A | 20–23, 31 | — | Shared tokens, themes, form, navigation and resident-dialog CSS only. Test four themes, actual hit areas, landscape and doubled text. |
+| W5 | F | 2C | 11, 62 | 19–23, 47–48 | Setup status, export disclosure, AI save, diagnostics and HTML 09/14. Match every disclosure to the actual stored or exported content. |
+| W5 | K | 3A | 19, 25, 74–76 | — | Common dialogs, feedback, switches and accessibility. Test focus, reduced motion, assistive status, button hierarchy and component parity. |
+| W6 | J | 3B | 16, 18, 24, 83 | — | Navigation, alerts, fleet and reports, HTML 06/09/12. Test one Back step, report continuity, both alert channels and direct generation. |
+| W6 | Z | 3B | 30 | — | Data & Support entry points and recovery focus, HTML 14. Test direct Restore, urgent alerts, interrupted recovery and Back. |
+| W6 | Y | 3B | 32, 77 | — | Resident history, export eligibility and first measurement. Test first entry, correction, archived chronology and capacity. J owns HTML 12. |
+| Close | I | 3B | 26 | — | Coordinator only. Reconcile all 78 copy IDs and 14 critical messages. Repeat seven phone journeys and check final integrated evidence. |
+
+### Handoffs and conflict rules
+
+- **W1 → W2:** accept A's version and receipt contract before L edits `settings/baseline.js`.
+  Jointly test C's complete seed, B's manifest and R's restore against it. P's uploaded originals must
+  survive the round trip. Fix an integration failure at its owning boundary before releasing dependents.
+- **Stateful modules:** baseline moves A → L → H → D. Lifecycle moves L → D → Y. Sensor assignment
+  stays with S. Day editor moves N → D → K. Enclosure services move C → M → U; the picker moves M → D. U owns retirement of
+  access and resources after M. AI review moves Q → F. Never start a later writer on the same path early.
+- **Markup:** HTML 06 moves Q → O → J; 07 moves P → N; 09 moves S → M → D → F → J; 11 moves S → M; 12 moves
+  A → L → D → K → J; 13 moves A → H; 14 moves B → L → M → U → F → Z; 16 moves C → U.
+- **Coordinator only:** composition roots, shared ports and fixtures, `DESIGN.md`, `public/style-guide.html`,
+  generated `public/index.html` and `public/index.css`, shared visual baselines, tracker, copy register
+  and project index. Integrate each feature's design intent, tests and evidence before its review.
+  Regenerate bundles from integrated partials. Never hand-merge generated assets.
+- **At handoff:** compare actual staged, unstaged and new paths against the declared write sets.
+  Pause any contested path, assign it to one writer, then retest the integrated result. Apply the
+  same check to later findings. Do not infer test-file ownership from a passing suite.
+
+### Acceptance and delivery order
+
+| Gate | Executable checks | Evidence required |
+| --- | --- | --- |
+| Writer | Use the [domain checks](../agent/source-navigation.md#domain-rows) or a named focused Vitest file. | Record the exact test at dispatch and the before/after result. Use separate fixtures, ports, scratch directories and outputs. |
+| Persistence | `npm run test:backup-restore` and `npm run test:smoke -- tests/smoke/setup-simplification.spec.js tests/smoke/draft-ownership.spec.js --workers=1` | Inspect stored bytes, fresh reads, actual ZIPs and retry receipts. Add missing reproduction cases first. |
+| Monitoring | `npm run test:coverage:python` and `npm run test:smoke -- tests/smoke/sensor-assignment-runtime.spec.js tests/smoke/hardware-cards.spec.js tests/smoke/smart-plug-sync.spec.js tests/smoke/trends-export.spec.js --workers=1` | Sensor identity, simulated hardware, missing values and export compatibility. No physical activation. |
+| Integrated UI | `npm run build:frontend`, `npm run check:bundle`, `npm run check:design`, `npm run test:browser:pre-push` and `npx playwright test --config=playwright.settings-visual.config.js` | Review visual diffs and repaired targeted captures. The coordinator serializes shared capture tools. |
+| Delivery | `npm run check:project-docs`, `npm run check:docs-size`, `npm run lint:md`, then the [gate ladder](../agent/gate-ladder.md) | Independent review and one exact-candidate full gate at a time on the primary queue. Rebase dependent work onto accepted prerequisites; revalidate changed candidates. |
+
+Stop on a failed persistence or scope proof. If a delivered change needs reversal, revert its code
+through the normal review path and verify readability of records written since. No automatic
+historical repair, deployment, live flag change or hardware trial is part of the plan.
+
+**Release checks:** apply the [review contract](../agent/review-planning-guide.md#pre-pr-deep-review--fix-round-sibling-sweep)
+to each exact candidate. Review baselines before promotion. Recheck real-device zoom, native date
+pickers, background/resume and notifications separately from emulation.
+
+**Jump to:** [Records and unfinished work](#a-protect-records-exports-and-unfinished-work) ·
+[Evidence and recovery](#b-make-evidence-and-recovery-messages-trustworthy) ·
+[Action scope](#c-make-the-action-and-its-scope-predictable) ·
+[Visual system](#d-fit-legibility-and-design-system-drift) ·
+[Copy and review tools](#e-shorten-the-path-and-the-copy) · [Resident identity](#f-identity-scope-and-recovery-of-edits) ·
+[Monitoring](#g-sensors-hardware-and-monitoring) · [Media and archives](#h-media-archives-and-recovery) ·
+[History](#i-day-logs-resident-history-and-uploads) · [Assistance](#j-reports-account-flows-and-assistance) ·
+[Interactions](#k-interaction-and-design-system-gaps) · [Interrupted writes](#l-interrupted-writes-and-reconciliation) ·
+[Coverage](#coverage-and-evidence).
+
+**Reading the register.** P0 = stop release for confirmed persisted loss, misattribution or a wrong recovery artifact;
+P1 = material data, draft or care-evidence risk; P2 = workflow or accessibility blocker;
+P3 = simplification or consistency. **Reproduced** means a browser or persistence observation;
+**probe** means a synthetic module or fixture reproduction, not a full-stack proof;
+**source** identifies a code path, not an observed incident; **design** is a recommendation.
+IDs are stable for follow-up. Locations refer to the snapshot above. In paths below `features/`
+means `public/app/features/`, `html/` means `public/html/`, and `css/` means `public/css/`.
+
+## A. Protect records, exports and unfinished work
+
+### MS-01 · P0 · A stale tab can overwrite an unrelated saved edit — reproduced
+
+Open Environmental Setup and Bioactive Inventory in two tabs for the same enclosure. In A change Door
+Style from **Sliding** to **Hinged** and save. Verify the stored JSON says **Hinged**. In B change
+only Leaf Litter from **Oak** to **Maple** and save. Both responses were 200. The file now said
+**Sliding / Maple**. A fresh page also showed **Sliding**. The second save silently undid the first.
+
+The browser rebuilds an entire draft without the read version. The server checks protected keys
+only when supplied, then replaces submitted sections under a lock. Serializing writes does not make
+an old draft current. See `features/settings/baseline.js:485–608,641–645`, `routes/baseline.js:139–154`
+and `lib/services/baseline.js:277–335`.
+
+**Fix and prove:** bind each draft to the saved version it loaded; compare under the mutation lock.
+Use versioned, intentional field changes. Preserve both edits when disjoint or stop with a reviewable
+conflict. Never silently replay a full stale form. Test two tabs, two keepers, both save orders,
+same-field conflicts, deletion versus edit and the legacy and current baseline modes.
+
+### MS-02 · P0 · A competing backup can download the wrong enclosure — reproduced
+
+Select **A only**, including observations and uploads. While a core-only export for **B** is running,
+request the A export. The first POST returned 202 and the second 409. The browser followed B's job
+and downloaded its ZIP without another decision. The manifest listed **B / core**; inspection of the
+ZIP entries found B and no A. The page still showed A checked, B unchecked. The progress text warned
+that selections may differ, but the file had already been handed to the browser. No source deletion
+was observed. A keeper relying on this file would lack the requested recovery point.
+
+`routes/backup.js:373–380` returns an active job ID. `features/backup-restore/selective-export.js:231–259`
+rejects a conflict for a registered destination but follows it for a download. The destination flow
+already checks scope and encryption at lines 29–46. `tests/frontend/backup-selective.vitest.js:189–194`
+checks the number of POSTs, not correspondence between request and downloaded file.
+
+**Fix and prove:** on conflict, preserve choices and say “Another backup is running. Try again when
+it finishes.” Never download an unrequested job. Before download, match the accepted job, archive
+type, enclosure set, categories and encryption choice. Repeat with two different scopes, protected
+exports and managed/plain choices. Assert zero unexpected downloads, then verify the intended ZIP's
+manifest, entries and a restore into a fresh workspace. The mixed-encryption collision is a source
+risk; the reproduced collision used two plain jobs.
+
+### MS-03 · P1 · A late save erases text typed after submission — reproduced
+
+Delay the response after a real write. In Settings save **Before**, then enter **Newer edit** before
+the response arrives. The field reset to **Before**, matching disk, and dirty protection cleared.
+In Timeline → Caretaker Log, save **Original note** and type **Second thought** during the delay.
+The dialog closed with “Caretaker note saved.” Reopening showed only **Original note**. This is
+loss of the next draft, not loss of the acknowledged record. A 503 control retained the Settings
+draft. Temperature Unit correctly prevented editing during its save.
+
+**Fix and prove:** freeze just the submitted editor or retain an edit revision and only mark the
+submitted revision clean. Leave a newer draft open and protected. Test typing, paste and composition
+between request, headers and body; include retry and closing the dialog. During a pending write,
+switching enclosures must not imply that Discard cancels the save. Preserve a scoped result or error
+for the original enclosure (V03-03). See
+`features/settings/baseline.js:634–675`, `features/observations/caretaker-controls.js:141–173` and
+`features/observations/caretaker-resident-target.js:30–37`.
+
+### MS-04 · P1 · Switching enclosures leaves the previous values editable — reproduced
+
+Switch from A to B on Environmental Setup. Delay B's baseline read. The title changed to B while A's
+door value remained editable. Typing a new value was possible; B's eventual response replaced it
+and cleared dirty state. With a 503, A's value stayed under B's title and Save remained “Loading…”.
+Retry existed only in the hidden resident roster. Save was disabled; this did not prove a write to
+the wrong enclosure.
+
+**Fix and prove:** clear or mask context-bound fields immediately, keep them inert until the new
+scope is ready, and show loading/error/retry on every affected page. Test delayed, failed and
+out-of-order A → B → A navigation, keyboard focus and retry. See `features/settings/state.js:288–313`,
+`features/settings/baseline.js:103–179` and `features/terrarium-manager/index.js:453–475`.
+
+### MS-05 · P1 · Saving inventory changes hidden schedule and target data — reproduced
+
+Seed an existing light row with `chart_visible: false`, ID `day-lights`, a custom field and a valid
+08:00–20:00 interval. Set day targets to 20.38–28.71 °C and add unrelated enclosure and soil fields.
+Change only Leaf Litter. After save, the light was visible, its ID was `main-lights-daylights-0800`,
+the row and enclosure extension fields were absent, and the targets were 20.4–28.7. Soil and root
+extensions survived. The server accepts hundredths; display formatting was written back to storage.
+The same inventory-only save promoted pre-existing `care_profile_applied` and `llm_generated`
+target sources to `care_profile_reviewed` and `generated_reviewed` respectively, even though the
+target panel was hidden. A manual source remained manual. Those probes seeded prior source values;
+they do not establish how often such legacy records exist. See `features/settings/baseline.js:182–199,601`.
+
+**Fix and prove:** preserve untouched nested data, identifiers, precision, visibility and provenance.
+Send only intentional changes; distinguish explicit clear from omission. Compare full before/after
+documents for inventory-only, resident-only and environment-only saves in °C and °F. Include inactive
+hardware cards, legacy schedules and retained structured records. See `features/settings/baseline.js:273–278,485–521,569–607`,
+`public/app/domain/environment-targets.js:41–48` and `lib/services/care.js:20–34`.
+
+### MS-06 · P1 · The destructive removal choice follows the keeper to another enclosure — reproduced
+
+Under Add / Remove Terrarium, uncheck **Preserve terrarium data** for A, cancel the dialog, then
+switch to B without a reload. The box remained unchecked. B's confirmation proposed deleting its
+data and generated videos. Both dialogs named the correct enclosure; cancelling issued zero DELETEs.
+There is a real confirmation, but the destructive choice is inherited.
+
+**Fix and prove:** default to preserving data for each new action, including after cancel, error,
+success and scope change. Separate “Remove from list” from “Delete saved data for B”. Verify cancel,
+Escape, double activation and keyboard interaction. See `html/14-tab-settings-data-protection-support-manage.html:497–505`
+and `features/terrarium-manager/index.js:479–486,693–768`.
+
+### MS-07 · P1 · An unreadable save receipt can look successful — reproduced with a simulated response
+
+Return HTTP 200 with non-JSON content instead of a baseline receipt. The UI showed a success toast,
+left the submitted value visible and cleared the dirty marker while the file retained the prior
+value. `features/settings/baseline.js:647–675` falls back to the request as if it were saved data.
+
+**Fix and prove:** validate both supported success envelopes. Keep the draft and show “Save status
+unknown. Check saved settings.” Reconcile by reading the same enclosure before retrying. Cover empty,
+truncated, malformed and valid legacy/current responses, including a write that did commit.
+
+### MS-08 · P1 · Dated timelapses can replace a previous render — source
+
+“Keep Dated Backup” resolves to one filename per UTC date. A second completed render for the same
+enclosure on that date targets the same path. Publication uses rename. This affects derived videos,
+not original camera frames. See `html/11-tab-settings-sensors-sighting-timelapse.html:30–35` and
+`routes/timelapse.js:189–201,667–676`.
+
+**Fix and prove:** give each kept render a unique identity, or show the exact replacement and ask
+before overwriting. Render two different selections on one date and across local/UTC midnight;
+verify both kept videos remain playable and cancellation preserves the last completed file.
+
+### MS-28 · P1 · Tapping the active Settings tab silently resets drafts — reproduced
+
+Edit a resident name, leaf litter, or door style and wait for the unsaved indicator. Tap the active
+Settings tab again. All three trials triggered a new baseline GET, zero POSTs and zero confirmation
+dialogs. The original value returned and the dirty indicator cleared. The normal leave guard applies
+only when the target is a different tab. Re-entering Settings reloads data even when already there.
+See `features/core/event-listeners.js:69–85,96–103`, `features/core/tab-url-controller.js:109–119` and
+`features/settings/baseline.js:98–137`.
+
+**Fix and prove:** treat reselecting the current tab as a no-op for form data. Make any explicit
+refresh honor each editor's dirty and busy states. Test pointer, keyboard, rapid double tap and
+nested editors with both untouched and changed inputs. No stale reload may replace a draft.
+
+### MS-29 · P1 · Discarding on date change can save the discarded value later — reproduced
+
+Change Door Style from **Sliding** to **Discarded**. Change the header date and confirm **Discard
+changes**. The field still read **Discarded**; disk still said **Sliding**. Even after editing a
+different field the unsaved indicator stayed off. Saving the new dimensions returned 200 and also
+wrote **Discarded** to disk. This differs from MS-28: values survive against an explicit decision
+to abandon them. `features/core/event-listeners.js:38–64` fetches dated evidence, while
+`features/settings/state.js:145–149,187–196` drops the clean snapshots and
+`public/app/domain/dirty-tracking.js:54–72` then treats further edits as clean.
+
+**Fix and prove:** a view date must not discard undated configuration. If an operation explicitly
+discards, restore the authoritative values and establish fresh tracking before allowing edits. Test
+cancel, confirm, next edit, native unload and subsequent save against disk for every affected form.
+
+### MS-33 · P1 · Legacy saves can replace an unreadable file — reproduced in legacy mode only
+
+On an isolated legacy fixture (`EVERGREEN_CUTOVER=0`), load an existing form, change a door label
+and simulate a damaged file by truncating the final JSON brace before Save. The server returned 200,
+replaced the file and lost an unrelated top-level field. With the default current mode, the same
+failure returned 503 and preserved the damaged bytes. Do not change the mode of an existing install
+to test this. See `routes/baseline.js:157–167,177–183`, `lib/baseline-validation.js:179–188` and
+`lib/evergreen-cutover.js:20–25`.
+
+**Fix and prove:** refuse mutation when the previous authority cannot be read or validated. Reserve
+empty initialization for explicit creation. Test malformed JSON, access errors and invalid shape in
+both modes; compare pre/post bytes and ensure no derived file or registry alias was published.
+
+## B. Make evidence and recovery messages trustworthy
+
+### MS-09 · P1 · An invalid range clears a previous target with a success message — reproduced
+
+In Environmental Setup change a valid day minimum to 32 °C while the maximum is 28.7 °C. Save.
+The response was 200, both stored endpoints were null, the dirty marker cleared and the toast said
+the configuration was saved. This changes evidence used in Trends without announcing that deletion.
+
+**Fix and prove:** distinguish explicit clearing of both endpoints from incomplete, inverted or
+rejected input. Have the server return a field-specific refusal or a reviewable reconciliation;
+preserve the prior range until the keeper confirms. Do not invent client-side care policy. Cover
+temperature, humidity, partial ranges, zero and °F conversion. See `lib/services/care.js:24–35`,
+`routes/baseline.js:139–143` and `features/settings/baseline.js:623–629,647–675`.
+
+### MS-10 · P1 · Missing targets become a zero target and misleading statistics — reproduced
+
+Save empty temperature and humidity ranges. The server persisted null endpoints. With five synthetic
+sensor buckets, Trends reported “0% temp buckets in range · 0% humidity buckets in range · basking
+0-0 °C”. With target bands on, the temperature axis was 0–38 °C; turning them off restored 23–30 °C.
+The missing range was treated as a real benchmark. `Number(null)` becomes zero in
+`public/app/domain/environment-targets.js:6–35`; `features/trends/sensor-chart-builders.js:79–116,331–345`
+uses those values for overlays and insights.
+
+**Fix and prove:** reject missing, blank and nonnumeric inputs before conversion. Retain genuine
+numeric zero. Render “No target set” and omit the associated band, percentage and axis influence.
+Test absent, null, incomplete and real zero separately, including night, basking and legacy humidity.
+
+### MS-11 · P1 · Setup can call inaccessible storage writable — reproduced for generated media
+
+With a configured but absent generated-media directory, Setup Validation showed “Generated media
+storage is writable” beside “Needs review”. The badge checks access; the sentence checks only that
+a path is present. Notes storage uses the same faulty distinction. Retest uses a separate check.
+See `lib/setup-checks.js:66–82`, `lib/services/setup.js:366–389` and `features/setup-validation.js:65–85`.
+
+**Fix and prove:** derive status, sentence and action from one access result. Check absent, read-only,
+unconfigured and writable directories on initial load and Retest. Say which storage needs attention
+and what to do, without exposing local paths.
+
+### MS-12 · P1 · Backup completion can contradict the encryption choice — reproduced in the formatter
+
+The managed and plain download paths both reach `exportProgress(job, true)`. Its final sentence
+always describes a private, **unencrypted** archive. The shipped formatter returned identical text
+for synthetic ready jobs with and without managed encryption. The creation summary can simultaneously say
+“Selected: encrypted ZIP”. This is a receipt defect; it is not proof that encryption failed.
+See `features/backup-restore/selective-export.js:81–87,220–259` and `features/backup-restore/selective-view.js:84–90`.
+
+**Fix and prove:** use the matched job's verified mode after MS-02. For managed archives, direct the
+keeper to retain the separate recovery file. For plain ZIPs, keep the readable-by-anyone warning.
+Assert the final visible receipt as well as archive content for both modes and conflict recovery.
+
+### MS-13 · P2 · A single telemetry failure repeats raw technical details — reproduced
+
+Use a sensor-enabled synthetic enclosure with no hub endpoint. The same URL parsing error appeared
+in the workspace, toast and four plots, with query parameters. Each plot offered Retry for the same
+request. See `features/trends/authority-transport.js:123–136,264–275` and `features/trends/chart-state.js:276`.
+
+**Fix and prove:** show one actionable explanation and one retry for a shared outage. Keep stale
+plots covered and label each affected chart unavailable. Keep diagnostic details in diagnostics.
+Test offline, timeout and one-chart failure separately, with one announcement per shared failure.
+
+### MS-14 · P2 · A fresh backup panel can suggest a nonexistent earlier attempt — reproduced
+
+On a new isolated installation with Local Auth disabled, Backup & Restore visible and destination preparation unavailable,
+the panel said “An earlier destination attempt is unresolved” before any destination copy existed.
+The authenticated Owner control did not show this warning. Multiple conditions collapse to one boolean,
+including inactive, busy and unavailable. See
+`features/backup-restore/destinations.js:193–197` and `features/backup-restore/selective-export.js:90–98`.
+
+**Fix and prove:** return a reason, not just disabled state. Offer reconciliation only for an actual
+unresolved attempt; distinguish checking, unavailable and busy. Exercise a clean install, a running
+copy and a real interrupted copy. Keep all current recovery safeguards.
+
+## C. Make the action and its scope predictable
+
+### MS-15 · P1 · A section-specific Save commits edits from other sections — reproduced
+
+Edit Door Style in Environmental Setup, choose **Switch page** and edit Leaf Litter in Bioactive
+Inventory. The warning says to save before switching; the dialog says switching keeps edits. **Save
+Bioactive Inventory Settings** committed both changes in one request. This happens with one tab and a
+current version, independently of MS-01. See `features/settings/state.js:234–257,277–298`,
+`features/settings/constants.js:77–86` and `features/settings/baseline.js:558–608`.
+
+**Fix and prove:** keep one shared transaction for related care settings. When multiple sections are
+dirty, name them next to **Save changes to [enclosure]**. Link directly to invalid hidden fields.
+Update the unsaved live region only when its message changes, not on every keystroke (V03-07).
+Moving between sections that keep edits should not need a blocking dialog once that protection is
+proven. Preserve an explicit discard gate on exits that really discard. Independent unit, reading,
+camera and sensor operations must not be swept into that transaction.
+
+### MS-16 · P2 · Alert delivery can look off while another channel is on — source
+
+The Reports disclosure summarizes only the open-tab preference. With that preference off and Web
+Push on, “Browser notifications · Off” hides an active subscription. The copy also implies push is
+only delivered with all tabs closed, but the verified worker owns delivery even with a visible tab.
+See `html/06-tab-report.html:58–83`, `features/buzz/render.js:27–68` and the
+[delivery contract](../features/buzz-monitoring-incidents.md#experimental-access-and-delivery).
+
+**Fix and prove:** summarize both channels, e.g. “Alerts · Open tab off · Push on”. Label options
+“While Gaia is open” and “Web Push, even when closed”. Keep generic-content privacy and paused,
+denied or unknown state explicit. Test all four preference combinations in Settings and Reports,
+including an enrolled second browser. Do not conflate feature visibility with starting monitoring.
+
+### MS-17 · P2 · A one-browser remedy leads to account-wide removal — source
+
+At the subscription limit the message says to remove an unused browser. The remote action available
+here is **Remove all my browsers**. It calls account-wide removal directly. A different computer may
+silently lose future notifications if the keeper follows that advice. No live subscriptions were used.
+See `features/buzz/push.js:333–335,349–372`, `features/buzz/index.js:172` and
+`html/09-tab-settings-shell-setup-dashboard.html:63–75`.
+
+**Fix and prove:** say “Turn off push on another browser, or remove all your browsers here.” Confirm
+the account-wide action and show its impact, without conflating it with an ordinary local switch.
+Cancel must send no removal; a successful removal must update both surfaces. Keep remote removal
+available when the old browser cannot be reached.
+
+### MS-18 · P2 · Reports mixes fleet triage, weekly history and a replaceable snapshot — reproduced / design
+
+With one enclosure and two missing sources, the first 390 × 844 screen is headed **Reports** and
+promises a report for this enclosure, but shows **All enclosures**, “2 source” and a disabled
+**Mark reviewed** first. Weekly history began at y=1,159 and Generate report at y=1,612, almost two
+screen heights down in that fixture. Manual reports use one latest slot, unlike
+weekly history. The replacement warning in the form is tied to uncertain attempts, not normal use.
+See `html/06-tab-report.html:38,92–135,244–285`, `features/fleet-review/render.js:353` and
+[latest snapshot semantics](../features/reports-latest-snapshot.md).
+
+**Fix and prove:** offer **Generate for [enclosure]**, **Weekly history** and **Review all enclosures
+(2 source faults)** at the top. Keep urgent faults visible and retain direct incident links. If a
+saved snapshot exists, say “Generating replaces this enclosure’s latest report. Download it first to
+keep a copy.” Verify scope and replacement clarity with one enclosure, several and Room Reference.
+
+### MS-19 · P2 · Switch appearance is consistent; persistence timing is not obvious — design
+
+An inventory of the shipped HTML partials found **54 native checkbox inputs: 43 switches and 11
+ordinary checkboxes**, with zero `switch-input` / `role="switch"` mismatches. Confirmations and
+one-off choices are legitimate checkboxes. Timeline's independent filter buttons use `aria-pressed`;
+chart legend switches have a documented exception to the On/Off caption. Dynamic controls still need
+state and naming checks. Avoid a blanket conversion.
+
+The same switch shape can mean immediate installation-wide change, a browser preference, a render
+option or a draft awaiting Save. For example, stabilization persists per enclosure in this browser;
+the adjacent cross-fade option goes into the render request. Bioactive requires Save. See
+`features/core/timelapse-stabilization-controls.js:38–70`, `features/core/timelapse-controls.js:182–205`,
+`html/12-tab-settings-residents-hardware-camera-soil.html:79–83` and `features/experimental-features.js:10–16`.
+In a reload probe after accepting the leave warning, Downscale and Cross-fade reverted to their
+defaults, while Stabilize retained the new choice.
+
+**Fix and prove:** group by effect and give each group one short cue: “Saved in this browser”,
+“Applies on Generate”, “Save to apply” or “Changes immediately for everyone”. Keep the present
+state independent of pending/failed feedback. Verify reload, cancel and an enclosure change for each.
+
+## D. Fit, legibility and design-system drift
+
+### MS-20 · P2 · Controls that look like full rows have thin hit areas — reproduced
+
+In 390px touch emulation with `pointer: coarse`, the Camera Setup disclosure measured **18px** high,
+expanded Enclosure **29px** and Door Style **33px**, versus a 44px Save, 48px tab and 44px minimum
+on Bioactive controls. All four themes gave the same dimensions. The margin around a disclosure is
+not necessarily clickable. See `css/10-settings-layout-forms.css:1–23,163–181,203–207,721–737`.
+
+**Fix and prove:** apply the 44px hit area to the control or its associated label. Rebalance padding
+rather than stacking more empty space around it. Test taps near the row edges, actual hit testing,
+keyboard focus and wrapped labels, not just the card's dimensions.
+
+### MS-21 · P2 · Primary action text loses contrast on hover — reproduced
+
+For the 14.4px, weight 600 Save button, computed white text on the hovered fill measured **2.78:1
+tropical, 3.05:1 savannah, 3.99:1 treebark and 2.30:1 wetlands**. All fall below 4.5:1 for this text.
+See `css/04-layout-sidebar-controls.css:137–145` and `css/13-reports-editing-themes.css:268–322`.
+
+**Fix and prove:** pair foreground and background tokens for each action state. Check actual computed
+contrast after transitions in all themes for enabled, hover and keyboard focus. Do not recolor alert
+or chart-series meaning to repair button contrast.
+
+### MS-22 · P2 · The date control looks unavailable on dark backgrounds — reproduced
+
+The mobile header's calendar glyph is nearly black against a dark input in the tested Chromium
+render. Form controls force a light native scheme; resident-note dates explicitly opt into dark.
+The header input remained at browser-default 13.33px while adjacent token-based text scaled.
+See `css/01-tokens-reset-base.css:235–239`, `css/03-cards-header.css:351–364` and
+`css/26-resident-notes.css:16`.
+
+**Fix and prove:** use a shared, dark-compatible date treatment and an inherited scalable text size.
+Keep native picker behavior and accessible naming. Check header, report dates, measurement dates and
+notes at 320/390px with enlarged text and keyboard activation.
+
+### MS-23 · P3 · Theme switching leaves stray tropical accents — reproduced
+
+The active tab's indicator changed with the enclosure, but its background remained
+`rgba(76, 175, 80, 0.15)` in every theme. The green border and shadows are particularly visible
+against savannah. The Add Terrarium panel and date focus glow also specify green directly. See
+`css/05-tabs-report.css:45–55`, `css/10-settings-validation.css:33–42`, `css/03-cards-header.css:361–364`.
+
+**Fix and prove:** derive chrome fills, borders and shadows from the active enclosure's theme. Keep
+warning, danger, chart and camera semantics distinct. Test A → B → A without reloading, including the
+picker and a fleet of cards with different themes.
+
+### MS-24 · P3 · Repeated navigation pushes the task below the first phone screen — reproduced / design
+
+At 390 × 844 in a non-demo fixture the first Residents & Care card began at y=621; the Name field
+was at y=869 and Notes at y=1,835. In Demo the card began around y=720. At 320px with doubled
+root text the main tabs alone extended past y=500. A
+date picker, six section chips, another generic Care & Setup title and a paragraph precede the task.
+The document did not overflow horizontally. Reachability and scan cost remain distinct problems.
+See `features/core/tab-url-controller.js:92`, `html/09-tab-settings-shell-setup-dashboard.html:3–7`
+and `html/12-tab-settings-residents-hardware-camera-soil.html:1–6`.
+
+**Fix and prove:** retain the active enclosure and one clear section heading. On compact screens
+offer a named section chooser with the current section visible. Move date context to the workflows
+that actually use it, preserving selected date and deep links. Remove the generic repeated paragraph.
+Compare the first usable field's position, taps to switch, focus return and 200% text reflow.
+
+### MS-30 · P2 · Recovery is buried under unrelated storage controls — reproduced / design
+
+On a 390 × 844 authenticated test Owner screen with Backup enabled, the panel started at y=496,
+backup selection at y=3,997, download at y=5,377 and the restore file input at y=7,017. A keeper
+looking for restore would pass more than eight screen heights of content. These are fixture-specific
+positions, not timings. See `html/14-tab-settings-data-protection-support-manage.html:2–55,152–157`.
+
+**Fix and prove:** keep active recovery and urgent storage alerts first. Provide visible **Back up**,
+**Restore** and **Manage storage** entry points at the top, moving focus to the correct section with
+one action. Keep preview, scope, conflict, exclusions and key custody visible at decision time. Test
+keyboard and touch from a fresh page, a pending restore and a configured destination, including Back.
+
+### MS-25 · P3 · The style guide is useful but not a reliable specification for every state — source
+
+The color swatch describes neon as the primary role, while the primary example uses forest fill as
+specified in [Buttons](../features/buttons.md). The experimental example still says “Backup & Restore
+(Blue Whale)” while the app drops the internal name. Replacing an export button's `textContent`
+also removes its nested Experimental marker after the operation. Header/card margins use adjacent
+25/24px values, a validation panel has a raw 12px radius, and the mobile fleet cue uses a separate
+0.8125rem size. These are candidates for intentional tokens, not a mandate to make every gap equal.
+
+**Fix and prove:** reconcile `DESIGN.md`, `public/style-guide.html:36–70`, `css/10-settings-layout-forms.css:48–50,139–143`,
+`css/10-settings-validation.css:33–36`, `css/33-fleet-review.css:633–638` and
+`features/backup-restore/selective-export.js:214–217,270–274`. Document semantic spacing and type
+roles, then show the same components in idle, busy, failed, restored and disabled states. Change only
+the label span during work. Validate the live DOM against the guide and review baseline diffs.
+
+### MS-31 · P2 · Resident dialogs can clip the editor and footer in landscape — reproduced
+
+Give a resident a long name, reload, open Measurements or Notes, then switch to 667 × 320 with 200%
+root text. After transitions settled the Measurements card had 286px available for 430px of content;
+the footer ended at y=447 and the title and tabs consumed the visible panel. Notes required 358px
+inside 286px. The upper close icon was still available. At 390 × 844 with standard text the controls
+fit. See `css/23-resident-weights.css:7–21` and `css/26-resident-notes.css:9–10`.
+
+**Fix and prove:** switch to one scrollable dialog when the fixed header, tabs and footer leave no
+usable editing area. Keep identity, close, current tab and validation focus reachable. Test short and
+long names, two text sizes and both orientations by reaching, editing and closing, not just opening.
+
+### MS-32 · P3 · An empty Length history offers Edit and Export before Record — reproduced / design
+
+Open Measurements → Length for a resident with no Total Length observations. At 390 × 844 the
+first screen shows the empty chart, **Edit length**, JSON and CSV export, plus Close. Recording the
+first length requires scrolling past all three actions. See `features/weights/measurements/view.js:40–51`.
+
+**Fix and prove:** provide a **Record length** jump in the empty state. Keep history series selection
+independent of entry classification; do not silently select another series or prefill length type.
+Retain export and access to existing measurements in other series. Compare first entry and correction
+with empty, partial and populated histories, using both touch and keyboard.
+
+## E. Shorten the path and the copy
+
+### MS-26 · P3 · Remove narration that repeats the control — design
+
+The [full editorial register](mirror-stone-copy.md) covers **78 passages**, including 13 candidates
+for omission in the tested state. The sample goes from 1,255 to 622 words. The copy-only trial moved
+Restore from y=7,017 to y=6,726 at 390px width. Fix findability separately (MS-30). Prioritize the
+incorrect promises about saved data before trimming surrounding copy. The entries below are examples;
+the full register takes precedence where a wording trial refined the first proposal.
+
+Keep information that changes the decision: enclosure, scope, source time, data gaps, reversibility,
+consent, uncertainty, privacy, key custody and the consequences of a partial restore. Move technical
+detail behind a disclosure only when the keeper can still make the right decision without it.
+
+| Surface and evidence | Current friction | Proposed visible copy or change |
+| --- | --- | --- |
+| Login · `lib/services/auth.js:284,331–365` | Brand, Sign in, “Sign in to Gaia Terrarium Tracker”, then “Continue” | Keep the brand and heading. Label the action **Sign in**. Keep setup instructions on setup. |
+| Overview · `features/overview/readings.js:28` | A missing probe repeats “Unavailable” and explains substitution in separate fragments | “Selected probe unavailable. No historical reading shown.” Keep the probe name and a retry when relevant. |
+| First run · `html/16-onboarding-wizard-scripts-close.html:39–42` | Paragraph explaining an alternative to creating a new enclosure | **Restore from backup** — “Preview what will change before restoring.” |
+| Timeline · `html/07-tab-observations-uploads.html:3–21` | The introduction lists the same sources as the filters | Omit it. Keep upload provenance and missing-time exceptions on each affected item. |
+| Residents · `html/12-tab-settings-residents-hardware-camera-soil.html:24–35` | Care profile explanation points to targets “below”, on a different page | “Profiles can be shared. Set enclosure targets in Environmental Setup.” Link directly with draft protection. |
+| Sensor assignment · `features/settings/sensors.js:736–750` | Blocking confirmation for a rescan that explicitly retains edits | **Refresh detection** with “Your edits are kept.” Remove the extra confirmation only after verifying add, rename and reassign drafts survive. |
+| Timelapse · `html/11-tab-settings-sensors-sighting-timelapse.html:18–43` | “Downscale to HD” plus “Check to downscale to 1080p.” | **Downscale to 1080p**. Keep source preservation and file-list limitations next to the relevant actions. |
+| Troubleshooter · `html/06-tab-report.html:230–237` | “Optional grounded synthesis … matched curated Gaia runbook steps” | “Keeper AI can prioritize the troubleshooting steps that match these checks.” Keep evidence, recipient and consent before sending. |
+| Environmental hardware · `features/settings/hardware-cards.js:209–211` | Internal terms like `toggle_after` obscure operational limits | “Bench test only. Save changes before linking. Stale readings block activation.” Show the actual automatic shutoff limit and retain technical details. |
+| Restore · `features/backup-restore/restore-copy.js:19–35` | Message and next-step text repeat the same instruction | “Restore interrupted. Some files may already be restored.” **Refresh status**. Retain the same-archive and no-whole-rollback explanation before resume. |
+
+**Acceptance:** read each state aloud, verify that the next action is named once, and repeat with
+keyboard and enlarged text. Reject shorter copy if it hides a consequence or implies an assurance.
+
+### MS-27 · P2 · The review harness misses important surfaces — reproduced
+
+The all-target run stopped at Overview. Its live-view stub changed Demo status without changing the
+registry scope; the app correctly refused the mismatch. The test also expects the obsolete “Go live”
+label. A separate run reached 14 captures, then treated the hidden, default-off Backup panel as the
+readiness marker for Data & Support. Reports is not a supported target. These are coverage defects,
+not evidence of a broken production camera, backup service or login.
+
+**Fix and prove:** isolate Demo and non-demo fixtures, use a stable section or the active shell to
+signal readiness, cover Backup off/on separately, add Reports, and preserve other targets' results
+when one target fails. Require every requested target × viewport to have either its own fresh image
+or a specific failure. See `tests/arcadia-browser/ui-review-targets.js:3–14` and
+`tests/arcadia-browser/ui-review.spec.js:245–301,570–588`.
+
+## F. Identity, scope and recovery of edits
+
+### MS-34 · P0 · Onboarding drops entered resident details — reproduced
+
+**B01-01.** Create an occupied enclosure through the default wizard. The POST included gender and
+confirmation, origin, date of birth and confirmation, diet and a pasted care sheet. The response was
+201. Disk and a fresh API read returned unknown gender, false confirmations, blank origin and birth
+date, an empty diet and no care sheet. The default creation path seeds only name and species.
+See `features/onboarding/index.js:483–504` and `lib/services/terrariums.js:95–126,260–265`.
+
+**Fix and prove:** use one full seed for occupied creation; publish it together with the verified
+registry change. Compare each submitted field after restart, including an uploaded sheet. Test a
+late registry conflict for orphaned files and keep preserved or residentless data distinct.
+
+### MS-35 · P0 · Two valid resident IDs can route a note to the wrong animal — reproduced
+
+**C02-01.** The real server accepted `rex--a` and `rex-a`. The browser rebuilt them as `rex-a` and
+`rex-a-2`. Adding a note from **Notes: First** returned 201. A fresh read found that note under the
+second resident only. The measurement flow uses the same transformed ID; a reviewer reproduced its
+request with a synthetic transport. See `features/residents/model.js:22–40,79–80`,
+`features/residents/roster.js:117–130` and `lib/resident-profile-schema.js:7`.
+
+**Fix and prove:** preserve stored IDs byte-for-byte. Only generate IDs for new unsaved entities.
+Test notes, weight, length, archive, profiles and references against each exact ID, with both orders.
+Flag ambiguous historical attribution for keeper review rather than rewriting logs by name.
+
+### MS-36 · P0 · Back can change the recipient of an open Archive dialog — reproduced
+
+**C01-1, C02-02.** Give A and B residents with the same ID. Open Archive for B, choose a reason,
+press browser Back to A, then submit the still-open B dialog. The request returned 200 for A.
+Stored state showed A inactive and B still active. Separately, a failed B roster load can retain A's
+archived actions under B (probe). See `features/residents/lifecycle.js:76–103`,
+`features/residents/lifecycle-dialogs.js:329–356` and `features/settings/baseline.js:150–179`.
+
+**Fix and prove:** capture enclosure, resident, revision and dialog instance at open. Invalidate on
+scope change, clear both rosters and reject a mismatched submission. Repeat for create, succession,
+reactivation, archived notes and measurements with delayed loading, Back and Forward. Require zero
+writes from the stale dialog. A late success must not repaint a different enclosure's roster (V04-02/03).
+
+### MS-84 · P1 · A blank historical date becomes “now” — reproduced
+
+**V02-1.** In Archive, clear **Leaving now** and submit with no date. The browser sent a null date,
+the server returned 200 and the resident became inactive with an end timestamp. The helper also
+serves creation, reactivation and succession. See `features/residents/lifecycle-dialogs.js:109–134,359–371`
+and `lib/resident-lifecycle.js:66–101`.
+
+**Fix and prove:** distinguish explicit Now from an empty date. Require a valid civil date when
+Now is off, focus the error and send no mutation. Test all four flows, a cancelled choice, boundary
+dates and the explicitly selected Now path. Preserve existing recorded periods.
+
+### MS-37 · P0 · Existing inventory can look empty and be overwritten — reproduced
+
+**B05-02, 07, 08.** With a stored string `cleanup_crew.other: "Snail"`, the editor appeared blank.
+Typing “Worm” and saving returned 200 and left only “Worm”. With a legacy root list `plants: ["Fern"]`,
+the same save accepted “Moss” visually but left only Fern. Padded strings can also be rewritten after
+normalization (probe). See `features/settings/inventory-editor.js:24–45,55–78`.
+
+**Fix and prove:** render supported scalar text, lock unsupported structures with a visible explanation,
+and preserve untouched strings. Compare values and ordering for scalar, null, list, mixed and object
+roots across all six list fields, explicit clears and reload.
+
+### MS-38 · P0 · A successful switch can copy fan notes between enclosures — reproduced
+
+**B04-04, B05-03.** A had “North fans” and “North flow”; B had no ventilation section. After a
+successful switch, changing only B's leaf litter persisted both A values into B. Unlike MS-04 the
+read succeeded. `features/settings/baseline.js:345–351,552–555` populates these controls conditionally
+but always serializes them.
+
+**Fix and prove:** reset absent fields on every hydrate. Compare B before and after switching from
+fully populated A, including missing schedules, camera data, inventory and targets.
+
+### MS-39 · P1 · Closing a note protects it only until the next enclosure switch — reproduced
+
+**A02-03, A04-01, C02-03/04.** Close an unsaved day note and reopen it: the text survives. Close it,
+switch A → B → A and reopen: it is blank. Independent probes also lost pending note/measurement
+retry details on navigation. See `features/evidence/paging.js:6–11`, `features/observations/caretaker-note.js:14–18`
+and `features/core/event-listeners.js:142–188`.
+
+**Fix and prove:** preserve drafts by authenticated context, enclosure, date and resident, or explicitly
+confirm their loss. Retain operation IDs for uncertain results. Verify ordinary navigation preserves
+them while loss of access, account change and reset still clear private information.
+
+### MS-40 · P1 · Entering or leaving Demo confuses draft and enclosure ownership — probe
+
+**A02-05–07, B01-02/03/04.** Demo provisioning clears evidence before success, so a failure can
+erase a real draft. Entry can lose Settings edits. Exit can keep the Demo ID in a real fleet; on
+Back, a real URL can displace the trusted Demo selection. Demo validation can also show an empty
+fleet and offer changes that the server rejects. See `features/backup-restore/index.js:394–421,498–513`,
+`features/core/tab-url-controller.js:233–248` and `features/terrarium-manager/index.js:179–222`.
+
+**Fix and prove:** confirm actual loss first, transition only after success and validate the next
+selection against the new scope. Reject stale responses. Test provisioning failure, cancellation,
+deep links and exit with a single real enclosure. Never carry real data into Demo or vice versa.
+
+### MS-41 · P1 · Legacy profile and lifecycle recovery can lose drafts — probe
+
+**C01-2–4, 8.** Escape closes an edited legacy profile without the normal confirmation. Refresh
+after a version conflict can lose text while keeping the obsolete version. A lifecycle action can
+rebaseline hidden, discarded target edits; a lost response can strand a busy dialog or issue a
+different operation on retry. See `features/residents/legacy-profile.js:125–128,330,441`,
+`features/residents/lifecycle-dialogs.js:250–258` and `features/residents/lifecycle.js:76–140`.
+
+**Fix and prove:** use one close guard, preserve the draft across a fresh version read, rehydrate all
+discarded fields and reuse the operation ID for an exact retry. Test Escape over nested lightboxes,
+conflict → refresh → save and a committed request with a lost reply. Include edits typed during a
+pending legacy save, clean reversion and loss of authorization while the editor is open (V02-2–4).
+
+### MS-42 · P1 · Keeper settings invite editing but never enable Save — reproduced
+
+**B05-06, A02-09, B01-02/03/05.** In a signed-in Keeper context the baseline read returned 200,
+the configuration read returned 403 and Bioactive could be edited. The dirty marker appeared but
+Save stayed disabled as “Loading…”. Reopening Settings did not reliably retry configuration (probe).
+Owner preferences also omit Overview sensors from dirty labels; the browser-local clock is coupled
+to loading. Late branding replies and incomplete reloads on add/remove can show stale controls.
+See `features/settings/state.js:151–161,260–275,315–319`, `features/settings/system.js:123–211`
+and `features/terrarium-manager/index.js:786–855`.
+
+**Fix and prove:** determine editable scope before enabling inputs. Supply just the required display
+context for permitted saves; otherwise render read-only with a reason. Unify reload and retry after
+context changes, guard branding responses and label the correct dirty owner. Test both roles and a
+delayed A save while editing B.
+
+## G. Sensors, hardware and monitoring
+
+### MS-43 · P1 · Automatic sensor suffixes can collide — probe
+
+**B02-01.** A legacy Pi map with labels `X`, `X (ch3)`, `X (ch3) (ch3)`, `X` reloads with three
+distinct identities for four channels. Two probes can share calibration and overwrite a reading.
+See `sensors/sensor_config.py:59–65` and `sensors/sensor_daemon.py:807–824`.
+
+**Fix and prove:** reject collisions or allocate a stable unique label before publication. Save,
+reload and collect a reading for each pair twice. No historical series should be silently relabeled.
+
+### MS-44 · P1 · Sensor moves can start without an available destination — probe and source
+
+**B02-02, 04, 09.** On a single-node system the source removal can precede an empty destination
+picker. With zero or several idle nodes, the assignment summary can assume unavailable arrays exist.
+Unresolved actions elsewhere need a consistent guard. See `features/settings/sensors-cross-node.js:67–86,164–174`,
+`public/app/domain/sensor-assignment.js:174`, `features/settings/sensors-summary.js:211–227` and
+`lib/services/sensor-assignment-browser.js:158–213`.
+
+**Fix and prove:** establish an eligible destination before removal, show no-node and select-node
+states, and recheck pending operations at submission. Exercise 0/1/2 nodes, failed first and second
+steps, and retry without merging histories. Keep the real two-step monitoring gap visible.
+
+### MS-45 · P1 · Sensor edits and removals can be reset or shown against the wrong node — probe
+
+**B02-03, 06–08.** Editing a second row or refreshing detection can undo a channel edit or restore a
+removed row. A late reload for A can publish B's draft in A's view. Purpose conflict → failed reload
+→ Retry can clear edits. Assign can bypass a guard that Rename and Reassign use. See
+`features/settings/sensors/stale-cas.js:55–82`, `features/settings/sensors.js:736–780`,
+`features/settings/sensors-purpose.js:84–119` and `features/settings/sensors/logical-action.js:69–87`.
+
+**Fix and prove:** render from the current node's draft; overlay live detection without replacing it.
+Bind reloads to node, generation and draft revision. Keep removals, Purpose and unrelated edits through
+409 → 503 → 200 until explicitly reviewed. Do not yet remove the rescan confirmation.
+
+### MS-46 · P2 · Confirming a sensor map disables unrelated inputs — source
+
+**B02-05.** The selector at `features/settings/sensors.js:494` scopes buttons to the sensor card but
+selects inputs document-wide. The exception handler at lines 527–532 re-enables only Confirm.
+
+**Fix and prove:** disable only controls owned by this operation. On failure restore the prior enabled
+state and focus. Verify Back, header date and Timeline upload after both a failure and a success.
+
+### MS-47 · P1 · A hardware transition can silently change the effective schedule — probe
+
+**B04-02, 08–10.** With a legacy 30-second mist, an unrelated save produced 08:00–08:00, removed
+duration and switched chart visibility on; a module probe plotted 24 hours. In experimental card
+mode, a projected 11-cycle plan published only 10 cycles and a zero-intensity schedule became
+linkable. Rechecking visibility could turn a blank trigger threshold into zero or lose an uncommitted
+rename. These are serialization, eligibility and display results, not observed hardware actuation.
+See `features/settings/baseline.js:485–521,604–605` and `features/settings/hardware-cards.js:463–504,654`.
+
+**Fix and prove:** do not persist a lossy conversion during an unrelated save. Require a complete
+reviewable mapping; preserve the exact original until accepted. Reject blank thresholds, retain
+zero as a distinct value, and test focus changes, experimental transitions, midnight and short pulses.
+
+### MS-48 · P1 · Smart Plug Sync can show obsolete verification — simulated probe
+
+**B04-11–14.** New hours can still read Synced while pending; failed On can show “Verified Off”.
+Two enclosures sharing a projected card ID can display the other name. Removing and appending rows
+can duplicate label targets. See `features/settings/index.js:65`, `features/settings/smart-plug-sync.js:614`,
+`features/settings/smart-plug-sync-view.js:71,619` and `features/settings/hardware-cards.js:854–873`.
+
+**Fix and prove:** use one controller, stable row IDs and an enclosure/card pair. Make pending,
+unknown and last-verified observations distinct. Simulate a 503, scope change, fresh readback and
+remove/add sequences. Keep the bench-only hold and avoid any assurance about habitat conditions.
+
+### MS-49 · P1 · A stale sensor can be labeled live or cycling — probe
+
+**A03-02.** A stale or undated cycling payload can bypass age checks. A fresh sibling can lend the
+whole response's live label to a probe two hours old. See `lib/overview-channels.js:40–70` and
+`features/overview/readings.js:8–14`.
+
+**Fix and prove:** evaluate timestamp validity before cycling and publish each probe's own status.
+Test mixed ages, missing timestamps and both sides of the freshness cutoffs. Keep the last known
+reading and time distinguishable from current evidence.
+
+### MS-50 · P1 · Unit choice can change the target verdict — probe
+
+**A05-03.** A 25.25 °C bucket against a 20–25 °C band scored 0% in Celsius but 100% in Fahrenheit.
+Integer display rounding also removed small differences. See `features/trends/sensor-chart-builders.js:41–53,235–246`.
+
+**Fix and prove:** calculate against unrounded Celsius and snapshot the unit for presentation only.
+Compare identical buckets at boundaries, small deltas and a unit change during an outstanding read.
+
+### MS-51 · P1 · Long-range charts can conceal outages and shift days — probe
+
+**A05-01.** Only populated buckets are emitted in affected non-24h ranges. Server-local grouping can
+disagree with installation dates. This can join separated readings or lose comparisons for an empty
+day. See `lib/sensor-trends.js:51–72,112–179,529–554`.
+
+**Fix and prove:** produce a complete installation-time calendar with explicit null gaps. Use an
+installation west of a UTC server and a seven-day interval spanning an outage and a clock change;
+assert exact civil dates and no line joining missing buckets.
+
+### MS-52 · P1 · A missing comparison can take down valid current charts — probe
+
+**A05-02, 04.** Choose a prior period without cached data while the hub is offline. The comparison
+failure can remove all four current plots. Conversely, an unused partial cache can tag good live
+data partial. See `lib/services/sensors.js:424–433`, `lib/sensors-window-loader.js:431–446` and
+`features/trends/sensor-charts.js:218–231`.
+
+**Fix and prove:** display current evidence independently. Say “Comparison unavailable for this
+period.” Scope coverage to the source actually used. Test current only, prior only, partial cache,
+live with unused cache and timeout, with no silent substitution.
+
+### MS-53 · P2 · Trend status and controls can outlive their data — probe and source
+
+**A05-05–08.** Disabling event tracks can still describe visible tracks. Live or Demo data can be
+described as restored; percentage insights lack counts. Selecting the capped 2y range or leaving
+Trends may leave old metadata, charts or delayed errors. Touch tooltips, clock preference and small
+series controls also require a device check. See `features/trends/authority-transport.js:264–289`,
+`features/trends/sensor-chart-builders.js:282–321`, `features/trends/chart-style.js:80–84` and
+`css/09-trends.css:188–204`.
+
+**Fix and prove:** derive tracks, source, denominators and announcements from the active result only.
+Cancel work on exit. Explain the range cap without silently dropping a documented preset. Exercise
+loading → unsupported → exit, clock formats, plot gaps and tooltip dismissal on touch.
+
+### MS-54 · P2 · Overview refresh can remove loaded cards and leave camera status stuck — probe
+
+**A03-03/04/07.** After loading more than 24 enclosures, periodic refresh drops later cards and
+feeds. Blur can stop feeds without updating the live count. A corrected camera can remain stuck in
+fallback without Play or Troubleshoot, and Clear can leave focus on a hidden control. See
+`features/overview/index.js:141–239`, `features/overview/live-poll.js:50–76`,
+`features/overview/live-camera.js:492–523` and `features/settings/camera-live.js:244–247`.
+
+**Fix and prove:** refresh the loaded set, retire old timers and reconcile visibility, status and
+focus from actual streams. Test 30 cards, hide during a read, fix settings, return and retry.
+
+### MS-55 · P1 · Opening an alert can lose the requested inbox — probe
+
+**A03-01.** Focusing an existing tab rechecks feature access. The intermediate unknown state can
+erase the pending open before the worker's message arrives, cancel an action or reset alert state.
+See `public/buzz-notifications.js:40–41`, `features/experimental-features.js:214–217,332–349` and
+`features/buzz/index.js:211–225,303`.
+
+**Fix and prove:** retain navigation intent while rechecking the same account. Reveal only after
+access is confirmed, and clear on denial, account change or feature closure. Test both focus/message
+orders and ensure opening does not mark an incident reviewed.
+
+## H. Media, archives and recovery
+
+### MS-56 · P1 · Video deletion can change scope while confirmation is open — reproduced with intercepted delete
+
+**B03-1, 6; V06-1; V07-02.** The UI captures the filename before confirmation but reads the enclosure
+afterward. In Chromium the dialog opened in B, stayed open on Back to A and sent the delete request
+for A. A local stub intercepted that request; no actual video deletion was exercised. After a normal
+delete the player can still point at the removed file. Removing an enclosure mid-render may let the
+job recreate output. See `features/core/render-status.js:88–120,305–322`,
+`lib/services/terrariums.js:375–380` and `routes/timelapse.js:753`.
+
+**Fix and prove:** name and bind the enclosure and artifact before asking. Refuse a changed scope;
+settle active work before removal and clear player links after success. Test identical filenames,
+Back during confirmation, one surviving clip and delayed worker completion.
+
+### MS-57 · P2 · Render progress and player identity drift apart — probe
+
+**B03-3–5, 7.** Editing controls can suppress a pending status read and hide Cancel. Cancel can look
+complete before cleanup; a retry then conflicts. Old poster, HD and speed indicators can describe a
+different clip. Invalid dates in a closed disclosure get only a toast. See
+`features/core/render-status.js:168–181,333–370`, `features/core/timelapse-controls.js:172–179,276–289`,
+`features/core/timelapse-player.js:93–146` and `routes/timelapse.js:493–556,852–876`.
+
+**Fix and prove:** separate input and job revisions. Keep Cancelling until settled; bind metadata and
+pressed speed to actual playback. Expand and focus invalid date fields. Test pending reads, failed
+renders, cleanup failure, cancellation and replacement playback.
+
+### MS-58 · P1 · A mixed-fleet ZIP can preview successfully but fail fresh restore — probe
+
+**D01-01, V01-3.** An archive containing a baseline-free Room Reference passed preview but failed
+fresh restore and survivor verification with `BASELINE_MISSING`. A matching existing reference can
+also block otherwise additive animal-enclosure recovery. See `lib/restore-apply.js:765–766`,
+`lib/restore-job/selective.js:157–163` and `lib/backup-retention-verify-worker.js:215`.
+
+**Fix and prove:** use the same role-aware baseline requirement in preview, verification and apply.
+Restore a mixed fixture on a clean installation. Preserve rejection of a missing animal baseline;
+require explicit handling of reference-zone conflicts. Test matching and conflicting reference zones
+separately; do not convert the reference into an animal enclosure.
+
+### MS-59 · P1 · Prepared copies can outlive the selected scope or risk acknowledgement — probe
+
+**D01-03/05.** Prepare and acknowledge East, then download West. The summary can say West while Copy
+still sends East. Acknowledging an unknown filesystem relationship can remain accepted after it
+changes. See `features/backup-restore/destinations.js:36,138,322,419` and
+`features/backup-restore/selective-export.js:293–301`.
+
+**Fix and prove:** name the frozen source on Copy, invalidate obsolete selections and re-confirm any
+materially changed relationship. Test scope, category, encryption, source and risk changes independently.
+
+### MS-60 · P2 · Destination recovery can show the previous receipt or strand a new attempt — probe
+
+**D01-06–08, 11–12.** A prior verified receipt can overshadow a lost response. Two cleanup holds
+sharing a source can block one another; an expired source can trap Refresh. Empty or unavailable
+storage can show verified labels, 0% or replacement-directory capacity. See
+`features/backup-restore/destinations.js:160–172,292,510–547`, `features/backup-restore/health-view.js:65,400,505`
+and `lib/route-wiring/backup-diagnostics-routes.js:346`.
+
+**Fix and prove:** keep receipts and actionable holds per attempt. Reconcile uncertain requests by
+their original binding, release only definitively rejected preparations, and distinguish empty,
+unavailable and unverified. Test lost acknowledgement, two holds, expiry and replaced destinations.
+
+### MS-61 · P1 · Retention can remove the only backup covering a particular enclosure — design and probe
+
+**D01-04/09.** A fleet-wide “keep latest 1” may leave a West-only point after selecting an older
+East+West point for deletion. Returning from another window to look up pins can also reset rules and
+pins. The preview may be following policy while failing to explain the coverage consequence. See
+`lib/backup-retention-preview.js:254–278`, `features/backup-restore/retention-render.js:116` and
+`features/backup-restore/retention-view.js:51–83`.
+
+**Fix and prove:** show coverage that disappears before deletion; retain rules and pins but require
+a fresh preview after revalidation. Prove with mixed scopes, a pinned point and focus changes. Use
+synthetic previews only. Keep sensor-history deletion unavailable.
+
+### MS-62 · P1 · Export and save disclosures omit what will be retained — source and probe
+
+**D01-13, C01-6, D03-02/10.** Resident reference photos can travel with core even if uploads are
+off. An unencrypted archived-resident export includes identity and period metadata in addition to the
+story and media. Saved AI answers retain a question and source metadata too. A diagnostics feedback
+note is included as entered apart from edge trimming. See `lib/backup-v2-categories.js:146–165`,
+`features/data-protection.js:155–181`, `lib/resident-history-projection.js:8–10`,
+`features/keeper-ai/review.js:447–448`, `lib/services/keeper-ai.js:463–476` and `lib/diagnostics-bundle.js:64–92`.
+
+**Fix and prove:** use the [decision-specific copy](mirror-stone-copy.md#first-fix-what-a-keeper-could-misunderstand).
+Compare the pre-action disclosure against actual archive entries, saved fields, readership, retention
+and exclusions. These explanations should be more precise even where that adds words.
+
+## I. Day logs, resident history and uploads
+
+### MS-63 · P1 · Late refresh can acknowledge the wrong note editor — probe
+
+**A04-03, 06; C02-07, 10.** Reopen the day editor for a second resident while the first save is
+refreshing. The first completion can unlock the new save, misname its recipient and close the wrong
+editor. An edit through View all notes can leave the originating Timeline card stale. A quarantined
+row with no resident ID can also block choices for unaffected residents. See
+`features/observations/caretaker-resident-target.js:146–158`, `features/resident-notes/controller.js:221–225`
+and `features/resident-notes/values.js:39`.
+
+**Fix and prove:** scope completion and cleanup to the original operation, resident and day. Refresh
+only the same visible Timeline, retaining filters. Test overlapping saves, a revision, a quarantined
+row and a stale reply. Display the actual enclosure and date inside the log, using species or another
+unambiguous label for an unnamed resident. Test the success message with the page header obscured
+(V02-7, V03-06). Distinguish feedback targeting from persisted identity (MS-35).
+
+### MS-64 · P1 · Impossible dates can produce notes the Timeline omits — probe
+
+**A04-04.** A February 30 deep link passes a shape check; the general note can be accepted while
+Timeline excludes the date. See `features/core/tab-url-state.js:49–50`, `lib/services/caretaker-note.js:8`
+and `lib/timeline-source-logs.js:36`.
+
+**Fix and prove:** use one strict civil-date rule for navigation, writes and reads. Reject invalid
+dates without writing or silently switching days. Test leap years, clearing the date field, valid
+previous days and Back. Keep the last valid selection until the new date is valid.
+
+### MS-65 · P1 · Measurement retry can switch the series being corrected — probe
+
+**C02-06, 08, 09, 11.** Retry after a failed snout–vent length lookup can query Total Length instead.
+After switching series a failed load can leave old values exposed to assistive technology. Unreadable
+history can look empty. A preference conflict recommends reload without providing it. See
+`features/weights/measurements/entry-controller.js:62,107,153,203` and `features/weights/measurements/history.js:34–71`.
+
+**Fix and prove:** pin the date, requested series and record to retry. Clear stale visual and accessible
+values together. Distinguish empty from skipped rows. Test both series on the same day, partial history
+and a 409 followed by a successful reload that preserves the input.
+
+### MS-66 · P2 · A rejected photo can silently skip later files — probe
+
+**A04-05.** Select JPEG → PNG → JPEG. The middle rejection stops the batch, leaving the last file
+unaccounted for. See `features/uploads/index.js:62,102–118` and `lib/upload-delete-manager.js:69`.
+
+**Fix and prove:** state the supported type and size before selection. Account for every file, continue
+eligible files and retry failed items only. Verify counts, capture times and no duplicate upload.
+Keep a leave guard while the batch is active and name any unsent files (X04-08, V06-7).
+
+## J. Reports, account flows and assistance
+
+### MS-67 · P2 · A rejected report can leave Generate stuck — probe and source
+
+**A06-1.** An overlapping generation rejection can create a terminal status the client does not
+recognize. In separate server and browser probes, repeated status checks never settled. See
+`lib/services/diagnostic.js:736–739`, `features/reports/view-model.js:148–156` and
+`features/reports/recovery.js:221–247`.
+
+**Fix and prove:** treat the refusal as “Another report is running. This one didn’t start.” Stop
+polling the rejected attempt. Hold a weekly job, try a manual one and verify a bounded recovery path
+with no automatic repeat POST and no loss of the saved snapshot.
+
+### MS-68 · P2 · Weekly refresh can change the week being read — probe and source
+
+**A06-2/3/6/7.** Completion of a different report can select the newest week instead of retaining
+the reader's choice. Missing weeks lack an explanation. Run dates, date ranges, scope labels and
+filenames are inconsistent. See `features/reports/weekly.js:138–176,213`, `lib/weekly-reports.js:66–108`,
+`features/reports/render.js:59–61` and `features/reports/view-model.js:170–173`.
+
+**Fix and prove:** keep the selected week if present. Mark newly available, missing and failed weeks
+explicitly. Use installation dates and name weekly exports distinctly. Test refresh on an older week,
+reference-zone history and a missed run. Do not promise a retry that is not scheduled.
+
+### MS-69 · P1 · Weekly notes consent can display Off after being saved On — probe
+
+**D03-01/07.** An older poll or a lost reply can show a weekly selection inconsistent with saved
+state. Separately, Change question can erase the custom question and notes choice during preparation.
+See `features/keeper-ai/weekly-panel.js:290,488` and `features/keeper-ai/review.js:161,509`.
+
+**Fix and prove:** reject obsolete reads, show an unknown state until reconciled and never silently
+retry a send. Retain the question and inclusion draft when returning to edit, but require new send
+consent. Simulate reversed replies, network loss and a changed provider with synthetic responses.
+
+### MS-70 · P2 · Diagnostics can switch the enclosure or report a failed refresh as successful — probe
+
+**D03-03/04/08/09.** Troubleshoot a reference week, or open fleet item A with B in the header and
+rerun. The result can target the header enclosure. A failed evidence lookup can stick for the session.
+A conflict followed by a failed reload can still say “Queue refreshed.” See `features/reports/index.js:213`,
+`features/troubleshooter/index.js:292,459,490`, `features/troubleshooter/render.js:213` and
+`features/fleet-review/index.js:256,305`.
+
+**Fix and prove:** carry and display the originating scope through reruns and links. Cache successful
+facts only. Announce refresh only after success. Test a cross-scope launch, a 409 → 503 and recovery.
+
+### MS-71 · P2 · Recovery and sign-in failures can show the wrong next step — probe
+
+**A01-1/2/3/4/9/10.** A temporary status failure can show first-admin creation on a configured
+installation. Invalid setup usernames can lead to a generic error and exhaust the setup attempt
+allowance. A lost sign-in response lacks busy/retry guidance, and an offline reset can imply delivery.
+See `lib/services/auth.js:137–159,287–313,440–443,756–768` and `routes/auth.js:35–64`.
+
+**Fix and prove:** distinguish unavailable from unconfigured. Validate every local form field and
+focus the first invalid one. Give a generic, non-enumerating error on connectivity loss and a clear
+way to reopen an expired link. Check offline, timeout, double submit and valid setup after bad input.
+
+### MS-72 · P2 · Account actions can get stuck after cancellation — probe and source
+
+**D03-05/06, A01-5/6/8.** Cancelling during re-confirmation can leave both buttons disabled on
+reopen. A real enclosure named with a `demo-` prefix can suppress account controls. Invitation and
+passkey instructions need to follow actual installation capabilities and distinguish sign-out from
+retained enrollment. See `features/settings/account-reenable.js:336–348`,
+`features/settings/account-management.js:178`, `html/14-tab-settings-data-protection-support-manage.html:465`
+and `lib/services/invitations.js:280,437`.
+
+**Fix and prove:** initialize each dialog independently. Use authoritative Demo and capability states.
+Check that the passkey card appears only in the appropriate Owner section when enabled. Coordinate
+section membership with D and camera/monitor eligibility with O. Do not infer Demo from the spelling
+of a real enclosure ID (`features/settings/passkeys.js:110–139`, V06-5).
+Test cancel/reopen for restore, promotion and demotion, feature-off and feature-on wording and the
+actual account-recovery outcome. This does not authorize enabling dormant invitation or passkey flows.
+
+### MS-73 · P1 · Removal and Demo boundaries need consistent resource retirement — defensive review
+
+**A03-05/06, B03-2.** Independent review flagged inconsistent cleanup of account notification delivery,
+camera configuration on removal, and the separation of real generated media from Demo. Verify these
+as lifecycle and privacy requirements before shipping. No live account, camera or private media was used.
+
+**Fix and prove:** after removal and recovery, verify old accounts stop receiving alerts and the
+removed enclosure no longer supplies a live feed. Ensure synthetic Demo journeys expose only Demo
+media. Test lifecycle retry, paused monitoring and re-creation with synthetic data. Keep the detailed
+review with the maintainers; no change to live access or subscriptions is part of this audit.
+
+## K. Interaction and design-system gaps
+
+### MS-74 · P2 · A disabled confirmation can leave keyboard focus behind the dialog — probe
+
+**X01-01, A04-07.** A required acknowledgement starts with Confirm disabled. Trying to focus it can
+leave focus in the underlying page. Closing nested dialogs can unlock scrolling prematurely. Forward
+to a photo while in the day log can give both overlays keyboard ownership. See `public/components.js:293,404–422`,
+`features/core/event-listeners.js:117` and `features/observations/caretaker-controls.js:70–94`.
+
+**Fix and prove:** focus an enabled element or the dialog itself. Only the top layer handles Tab and
+Escape. Restore focus and scroll locks by stack depth. Test the hardware acknowledgement, account
+dialogs, day log, legacy profile and lightbox with keyboard only. Skip hidden legacy download links
+in the focus loop. Verify every roster input has an associated, distinct label for residents 2–5
+(`features/residents/roster.js:53–70`, V02-5).
+
+### MS-75 · P2 · Toast errors can be clipped, silent or styled as information — probe
+
+**X01-02, A05-04.** At 320px with enlarged text, a long Trends toast can extend off-screen. The
+toast container lacks live semantics; the caller's `danger` differs from the expected `error`.
+See `features/trends/authority-transport.js:272`, `public/app/core/ui-primitives.js:39–64` and
+`css/08-overlays-toast-sighting.css:192–224`.
+
+**Fix and prove:** constrain and wrap the notification; standardize warning/error roles, announce
+once and respect reduced motion. Put the actionable recovery by the failed operation. Verify long
+text and missing hub errors at narrow widths without duplicate announcements.
+
+### MS-76 · P2 · Shared component gaps extend beyond the style examples — probe and source
+
+**X01-03–06, A01-7, B01-06, C01-10, A06-4/8.** Auth controls measured 39–41px. Checkmarks, danger
+pills and treebark text need contrast checks beyond MS-21. Other gaps include inherited tropical
+glass, unresolved CSS aliases and icon names, contradictory Settings chip semantics, large roster
+live regions, enabled motion and guide sections outside the main landmark. Some tracked report
+examples depict retired screens. See `lib/services/auth.js:42–59`, `css/01-tokens-reset-base.css:15–16,269–279`,
+`css/24-settings-support.css:267,375,481,500`, `features/settings/state.js:483,664` and
+`public/style-guide.html:847–1153`.
+
+**Fix and prove:** test runtime components in all themes for contrast, resolved aliases/icons, control
+size, focus, one primary per active flow, contextual help and reduced motion. Replace full-form
+announcements with local status. Add current Reports, fleet and probe examples and check screenshot
+ownership and documentation links. Preserve historical evidence separately.
+
+### MS-77 · P2 · Resident history and lifecycle actions can contradict the saved record — probe and source
+
+**C01-5/7/9/11.** An arrival or departure recorded as “now” can be described as not recorded and
+sorted last despite a timestamp. Export can reject legacy, unnamed or long-origin records without an
+actionable reason. Add Resident can invite a blank name that the server rejects. Review same-species
+defaults, full-roster Reactivate, departure limits and “Retired” versus “Archived”. See
+`lib/resident-lifecycle.js:14,46–49`, `lib/resident-history-projection.js:26,67,97`,
+`features/residents/model.js:114,188–193` and `features/residents/lifecycle-dialogs.js:308`.
+
+**Fix and prove:** use recorded timestamps when exact dates are absent, preserving precision and
+timezone. Explain ineligible actions before submission. Test explicit and inferred dates, legacy
+records, empty names and roster capacity. Match Legacy profile eligibility to the user's role, check
+highlight creation on supported local setups and retire the obsolete roster photo promise (V02-6/8).
+Never silently truncate or invent historical fields.
+
+## L. Interrupted writes and reconciliation
+
+### MS-78 · P0 · Resume can overwrite a change made after a checkpoint — reproduced
+
+**X03-02.** In a disposable ordinary overwrite restore, write configuration, then interrupt the next
+file with a simulated disk-full error. The job listed the configuration as already written. Change
+that file independently before Resume. The resume returned 200 and replaced the newer contents.
+An untouched control also returned 200. This proves behavior if a checkpointed file changes; it does
+not imply every app write is admitted during a restore lock. See `lib/restore-job/conflict-check.js:120–143`
+and `lib/restore-job/apply-pipeline.js:148–153`.
+
+**Fix and prove:** verify already-published bytes before resuming and refuse a changed checkpoint
+without releasing recovery state. Cover ordinary and special record classes, missing files, permitted
+appends and restart after partial publication. Never silently overwrite the new generation.
+
+### MS-79 · P0 · A failed media copy can delete the existing original — reproduced in the storage service
+
+**X03-03.** Seed a synthetic file and attempt a same-name copy. A normal collision preserved the
+original. When the temporary source was absent, the copy failed and cleanup unlinked the original.
+The helper treats an existing candidate path as proof the current operation owns it. See
+`lib/services/uploads.js:87–101`. This was a file-service check, not an observed live upload incident.
+
+**Fix and prove:** clean up only files created and still owned by this attempt. Test a missing source,
+early copy failure, same capture timestamp and staging cleanup failure. Verify both the old bytes
+and the expected new file count. Do not enable bulk retry first.
+
+### MS-80 · P1 · An interrupted configuration save can leave no readable configuration — reproduced with fault injection
+
+**X03-04.** Simulate a short write followed by disk exhaustion while updating a pre-existing
+configuration. The write failed, and the next strict read could not parse the file. This input is
+required for other Settings saves. See `lib/services/config.js:24–49` and `routes/config.js:10–26`.
+
+**Fix and prove:** publish by durable atomic replacement. Preserve the prior bytes on failures before
+publication and distinguish committed-but-unconfirmed outcomes. Test full disk, permissions and
+restart with both named and averaged probe selections.
+
+### MS-81 · P1 · A legacy path correction can alter untouched observation bytes — reproduced in the restore engine
+
+**X03-05.** An unrelated path mapping and a synthetic JSONL fixture containing a malformed byte
+returned zero corrections yet changed the buffer. UTF-8 re-encoding occurred even with no matching
+path. This is a restore correction issue, distinct from the documented v1 export behavior. See
+`lib/restore-apply.js:78–81,318–330`.
+
+**Fix and prove:** pass through untouched raw lines, including separators and trailing bytes. Replace
+only validated, intended fields. Test mixed CRLF, blank, malformed and valid rows plus no-op and
+repeat runs. Do not rewrite historical records as part of the fix.
+
+### MS-82 · P1 · Restore reconciliation can leave pre-restore forms in place — probe
+
+**X03-10.** Lose an Apply response, then recover the applied status. The status branch can finish
+without refreshing the surrounding workspace. A failed apply after discard can also leave subsequent
+edits untracked. See `features/backup-restore/staged-restore.js:587–591,671–701`.
+
+**Fix and prove:** run one completion path for a verified direct response and a recovered result.
+Reacquire registry, form and draft state before editing again. Test lost replies, user cancellation,
+failed material checks, completion-only recovery and a subsequent edit. No automatic repeat apply.
+
+### MS-83 · P2 · Navigation describes cancellation that may not happen — source
+
+**X02-06/09.** Leaving Reports says it will cancel the request, but a manual report can continue and
+be reconciled later. Overview → another enclosure's Timeline or Trends can also create an intermediate
+history entry. See `features/core/event-listeners.js:72–78`, `features/core/tab-url-controller.js:204–215`,
+`features/reports/index.js:66–70` and `features/overview/index.js:125–137`.
+
+**Fix and prove:** distinguish leaving a view from cancelling work. Say “The report may finish in
+the background. Return to Reports to check.” Preserve the separate restored-history loading case.
+Push one history entry per navigation; test Back, pending recovery and no request replay.
+
+### MS-85 · P0 · Explicit overwrite can erase newer notes without naming the affected log — reproduced
+
+**V01-1/6.** Download a selective v2 ZIP, append a second caretaker note to the same date, then
+preview the ZIP. The interface reported `replace_conflict: 3` and warned generally about overwrite.
+Neither the preview nor confirmation identified the affected day log or warned about newer entries.
+Cancel preserved both notes. Confirming **Explicit overwrite** returned 200 and restored exactly the
+older bytes; the newer entry was gone. This is a consequence of the selected replacement mode,
+not a silent background restore. Unlike MS-78 the newer entry existed **before preview**.
+See `features/data-protection.js:96–113`, `features/backup-restore/staged-restore.js:91–94,664–667`
+and `lib/restore-apply.js:631–656`.
+
+**Fix and prove:** distinguish identical, append-only additions and divergent records. Preserve
+proven extra rows or refuse replacement until they can be reconciled. Show affected enclosures,
+dates, categories and a list of replacements, with explicit loss and recovery consequences. Never
+silently merge divergent histories. Test an extra note, measurement and sensor row, partial restores,
+malformed bytes and Cancel; verify the stored files, not just the summary. B owns shared HTML and
+the wording pass; R owns the conflict logic, preview model and apply decision.
+
+### MS-86 · P2 · Known additive conflicts lead to an unusable review — reproduced
+
+**V01-5/6.** The same preview left additive Apply enabled. The server returned 409 and retained the
+newer note. The UI repeated two warnings that earlier files might already be restored. **Review
+staged archive** remained available but did not re-enable Apply in this trial. See
+`features/backup-restore/staged-restore.js:355–381`, `lib/restore-job/conflict-check.js:209–236`
+and `lib/restore-job/apply-pipeline.js:57–70`.
+
+**Fix and prove:** prevent a known-incompatible Apply, name the conflict and distinguish pre-write
+refusal from uncertain partial recovery. Refresh the same staged preview when eligible; otherwise
+give an explicit cancel/re-upload path. Exercise pre-write conflict, actual interruption and a change
+after preview. Say “Nothing was written” only when the server confirms it.
+
+### MS-87 · P1 · Branding and equipment drafts can cross an enclosure transition — probe and source
+
+**B01-02/03, V06-1/4, V07-07/08.** A delayed branding response can repaint the next enclosure's
+form and clear its sensor edits. The disable-sensors confirmation also awaits a choice before reading
+the destination ID. A switch can retain earlier basking selections or render filters, and removal
+does not follow every ordinary switch reset. See `features/settings/system.js:123–211`,
+`features/settings/basking-probes.js:223–230`, `features/core/render-status.js:337–365` and
+`features/terrarium-manager/index.js:422–475,741–757`.
+
+**Fix and prove:** bind the original identity before opening the prompt; check it before submission
+and on completion. Use one transition routine to settle editors, stop outgoing media, reset scoped
+controls and reload current settings. Test switch-before-confirm, late replies, Demo entry, removal
+and returning to an earlier enclosure. No stale PATCH or previous selection can affect the new scope.
+
+### MS-88 · P2 · A pending resident day note can lose the instructions for recovery — source
+
+**V06-3, X04-06.** After an uncertain save the text is intentionally read-only. Close and reopen the
+log: a successful load can clear the explanation without clearing the pending operation. There is no
+obvious way to abandon the submission and edit again. See
+`features/observations/caretaker-resident-target.js:34–37,108–109,174` and
+`features/resident-notes/controller.js:248–258`.
+
+**Fix and prove:** keep “Gaia didn’t confirm this save. Retry sends the same note.” visible with
+the retry action. Offer a confirmed discard of retry information, warning that the note may already
+be saved. Reopen after a lost reply and verify Retry keeps its ID, Cancel preserves the draft and
+only confirmed discard releases it.
+
+## Coverage and evidence
+
+### Journeys and checks
+
+| Area | Evidence exercised | Issues to take forward |
+| --- | --- | --- |
+| A01 · Entry and recovery | Login captures; first-run, invites, recovery and Owner workflows | 20, 22, 26, 27, 71–73, 76 |
+| A02 · Shell and Demo | Header, dates, history, enlarged text, switching and Arcadia | 04, 06, 22–24, 27–29, 39–42, 83, 87 |
+| A03 · Overview and alerts | Cameras, freshness, incidents and push delivery | 11, 16, 17, 23, 27, 49, 54, 55 |
+| A04 · Timeline and media | Delayed append, reopening, mixed batches and copy failure | 03, 26, 39, 63, 64, 66, 74, 79, 88 |
+| A05 · Trends | Synthetic buckets, persisted empty ranges, units, outages and comparison | 09, 10, 13, 19, 50–53, 75 |
+| A06 · Reports | Empty and populated reports, queue scope, history and recovery | 16, 18, 26, 27, 67, 68, 83 |
+| B01 · Setup | Status, permissions, creation, unit preference and cancellation | 04, 06, 11, 19–25, 34, 40, 42, 80 |
+| B02 · Sensors | Assignment, review, rescan, stale versions and identity collisions | 13, 26, 43–46, 49 |
+| B03 · Timelapse | Output naming, preference scope, playback, generation and recovery | 08, 19, 26, 56, 57, 73 |
+| B04 · Environment | Delayed reads, validation, schedule identity and simulated hardware | 01, 03–05, 07, 09, 15, 20–23, 33, 38, 47, 48 |
+| B05 · Inventory | Cross-tab saves, unsupported shapes, hidden fields and extension data | 01, 05, 15, 19, 37, 38, 42 |
+| C01 · Resident lifecycle | Roster, profiles, creation, archive, reactivation and succession | 03–05, 15, 24, 26, 34–36, 41, 62, 77, 84 |
+| C02 · Resident records | Weight, length and notes; retry, identity, conflict and focus | 03, 20, 22, 31, 32, 35, 36, 39, 63–65, 74 |
+| D01 · Backup | Concurrent exports, ZIP entries, receipts, destinations and retention | 02, 12, 14, 25, 58–62 |
+| D02 · Restore | Staging, checkpoint mismatch, interrupted jobs and byte preservation | 02, 12, 26, 30, 58, 78, 81, 82, 85, 86 |
+| D03 · Support and optional services | Accounts, diagnostics, mocked AI, troubleshooting and alerts | 16–19, 26, 62, 69, 70, 72, 73 |
+
+### Coordinator verification ledger
+
+- **Baseline.** Verified `merged: true`, base `master`, merge SHA, checkout HEAD and remote
+  `master` matched. Reviewed the shipped shell, dynamically rendered controls and feature contracts.
+- **Direct probes.** Disposable smoke-server workspaces, Chromium and local endpoints.
+  Actual disk reads for the competing saves and schedule round trip; real ZIP download and contents
+  for the competing exports. Response delays, malformed receipt and outage tests used controlled
+  interposition. Unknown enclosure read and write returned 404 without changing the default baseline.
+  Confirmation cancellation sent no deletes. The general day-log probe lost the delayed edit. The
+  resident editor has separate busy and receipt handling. An authenticated Owner and Keeper edited
+  one resident note from two isolated browser contexts: the latest edit became current, all three versions remained
+  available and closing the dialog restored focus. This is documented last-write-wins history, not
+  the silent overwrite in MS-01. The Keeper saw only Residents & Care and Bioactive Inventory.
+- **Layout.** Checked Overview, Timeline, Trends, Reports, six Settings sections and the
+  style guide at 1440×1000, 768×1024, 390×844, 667×320 and 320×640, plus doubled root text at
+  320×640 and 390×844. All 77 cases fit at document level. That does not rule out clipping within a
+  control. The non-demo Trends layout included a missing hub; populated charts were separately
+  exercised. Measured four enclosure themes with touch emulation and mouse hover.
+- **Existing checks.** `npm run check:design` passed. `npm run test:backup-restore` passed
+  with the repository's 022 umask (473 tests, then 24 selected and 84 filtered). The first run with
+  the inherited 002 mask was rejected by the private staging checks. `npm run test:visual` passed
+  103 cases / 277 comparisons. Running the Arcadia and Evergreen browser configurations including
+  their visual cases passed 4 and 28 tests respectively. `npm run test:evergreen-owner:browser`
+  passed 7. The Settings visual configuration passed 16 tests / 48 comparisons. The two targeted
+  capture failures are preserved as MS-27, rather than treated as successful captures.
+- **Smoke diagnostics.** The first `npm run test:smoke -- --workers=3 --reporter=dot` had 451 passes,
+  six failures and one conditional skip. Focused reruns separated environment-dependent report,
+  notification, server-startup and managed-backup failures. The checkout's `public/` was group
+  writable, and the managed-key path checks reject writable ancestors. Retested the unchanged merge
+  from a private, mode-normalized Git archive with the checkout dependencies, disk-backed scratch,
+  a minimal environment and umask 022. `npm run test:smoke -- --workers=4 --reporter=dot` then passed
+  **457** tests with the one parent-only failure fixture skipped (`tests/smoke/smoke-startup-failure-fixture.spec.js:60`).
+  This is diagnostic evidence, not a full CI receipt. No source permissions or assertions were changed.
+- **Independent review.** Closed the audit with 26 of 27 assigned reports: 15 feature reviews, all
+  four cross-app reviews and all seven blind challenges. D02 did not return a report. D01, X03 and
+  the independent V01 restore challenge plus direct restore tests covered the missing area. No D02
+  approval is claimed. Conflicting severity labels were resolved by observed outcome, separating
+  lost drafts, wrong requests in a stub, and verified changes to stored files.
+- **Challenge reconciliation.** V01 added MS-85/86 and confirmed 02, 58 and 81. V02 added 84 and
+  extended 41, 65, 74 and 77. V03/04 independently confirmed draft, discard, stale-write and identity
+  issues. V05 confirmed the date, toast, storage, alert and capture defects. V06/07 added 87/88 and
+  corroborated 36, 38–42 and 56. Coordinator replays used the pinned archive for all four late
+  additions tested directly (date, overwrite, additive refusal and intercepted media deletion).
+- **Watch list, not counted as current failures.** V01-2 simulated a future category-classifier
+  change. R should keep old archive fixtures readable under future changes without relaxing path or
+  classification checks (`lib/backup-manifest-v2-validation.js:491–505`). A06-5 raised an unverified
+  download timing concern; check actual saved files on WebKit before changing link lifetime.
+- **Plan verification.** The dispatch board assigns every issue and each of the 78 TB decisions once.
+  The working file matrix includes candidate source files, copy sources and focused tests. It excludes
+  coordinator-only paths from parallel writing. Recheck the actual manifest against the current base
+  before each wave; a plan cannot guarantee that future implementation diffs remain disjoint.
+
+### Limits
+
+No physical mobile browsers, live equipment, external notification delivery, real provider calls,
+production records or deployment were used. Default-off features were exercised in isolated fixtures
+or traced in source. An existing green test shows that its assertions passed, not that every state of
+a feature is correct. Synthetic control labels are not proof of assistive-technology usability.
