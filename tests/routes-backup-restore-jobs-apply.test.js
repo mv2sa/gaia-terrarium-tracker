@@ -47,6 +47,35 @@ async function uploadPreviewedJob(client, archive, { mode } = {}) {
 }
 
 describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply)', () => {
+  test('status reports Apply during archive validation even before the first write or durable status change', async () => {
+    const { buildRestorePreview } = require('../lib/restore-preview');
+    let enter, finish, validating = false;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { finish = resolve; });
+    const { client, router } = mountedBackup({ buildRestorePreview: async options => {
+      if (validating) { enter(); await gate; }
+      return buildRestorePreview(options);
+    } });
+    const archive = await archiveFor({ terrariums: [loadRegistry().terrariums[0]], files: [
+      { path: 'notes/primary/config.json', buffer: Buffer.from('{"restored":true}') }
+    ] });
+    const { id, sha256 } = await uploadPreviewedJob(client, archive);
+    const url = `/api/backup/restore/jobs/${id}`;
+    validating = true;
+    const pending = client.post(`${url}/apply`).send({ sha256, mode: 'overwrite' }).then(value => value);
+    await entered;
+    let status, result;
+    try {
+      expect(router.restoreJobs.get(id).status).toBe('previewed');
+      status = await client.get(url);
+    } finally { finish(); result = await pending; }
+    expect(status.body).toMatchObject({ status: 'applying', files_written_count: 0 });
+    expect(status.body.live_writes_performed).toBeUndefined();
+    expect(result.status).toBe(200);
+    expect((await client.get(url)).body).toMatchObject({ status: 'applied', files_written_count: 1 });
+    expect(JSON.parse(fs.readFileSync(path.join(notesDir, 'primary/config.json')))).toEqual({ restored: true });
+  });
+
   test.each(['changed', 'missing', 'matching', 'changed under lock', 'missing under lock'])('restart checks a %s ordinary overwrite checkpoint before publishing more files', async state => {
     const config = 'notes/primary/config.json';
     const next = 'notes/primary/second.json';
@@ -164,6 +193,8 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
     expect(codedResponse.status).toBe(422);
     expect(codedResponse.body.code).toBe('UNSUPPORTED_MANIFEST');
     expect(coded.router.restoreJobs.get(codedJob.id).status).toBe('failed');
+    const settled = await coded.client.get(`/api/backup/restore/jobs/${codedJob.id}`);
+    expect(settled.body).toMatchObject({ status: 'failed', files_written_count: 0, live_writes_performed: false });
 
     // A plain error falls back to 400 / RESTORE_APPLY_FAILED.
     let plainCalls = 0;

@@ -43,6 +43,39 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it('releases the original editors on a settled, same-job failure with explicit proof of no writes', async () => {
+    const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const editor = document.getElementById('baseline-form');
+    f.ports.fetch.mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce(response(job({ status: 'failed', files_written_count: 0, live_writes_performed: false })));
+    await f.controller.apply();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    await f.controller.refresh();
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+  });
+
+  it.each(['previewed', 'applying', 'uploaded', 'failed'])('zero checkpoints during %s do not release a dispatched restore', async status => {
+    const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const editor = document.getElementById('baseline-form');
+    let finish;
+    f.ports.onApplied.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    f.ports.fetch.mockRejectedValueOnce(new Error('dropped reply'))
+      .mockResolvedValueOnce(response(job({ status, files_written_count: 0 })))
+      .mockResolvedValueOnce(response(job({ status: 'applied', mode: 'additive', files_written_count: 1 })));
+    await f.controller.apply();
+    await f.controller.refresh();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    const reloading = f.controller.refresh();
+    await vi.waitFor(() => expect(f.ports.onApplied).toHaveBeenCalledOnce());
+    expect(editor.hasAttribute('inert')).toBe(true);
+    finish(true); await reloading;
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+  });
+
   it.each(['cancel_additive_conflict', 'verify_evidence'])('honors typed %s on re-preview after an unanswered Apply', async guidance => {
     const f = fixture(); await stage(f, dormantPreview());
     f.ports.fetch.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(response(conflictStatus({

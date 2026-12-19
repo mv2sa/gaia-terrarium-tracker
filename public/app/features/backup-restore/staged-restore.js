@@ -683,7 +683,8 @@ export function createStagedRestoreController(ctx, capabilities) {
       }
       const guidance = selectiveRecoveryGuidance(status, previous);
       if (['interrupted', 'applying', 'aborting'].includes(status.status)) mayHaveWritten = true;
-      if (['uploaded', 'previewed', 'failed'].includes(status.status) && status.files_written_count === 0 && !status.recovery_required) releaseEditors();
+      if (status.status === 'failed' && status.live_writes_performed === false && status.files_written_count === 0 &&
+          !status.recovery_required && !completionPending()) releaseEditors();
       const completionMismatch = guidance && status.completion_pending !== undefined && status.completion_pending !== false;
       if (completionMismatch && completionPending()) throw safeLocalError('Restore completion status is ambiguous. Refresh status before finishing this archive.');
       const pending = status.status === 'applied'

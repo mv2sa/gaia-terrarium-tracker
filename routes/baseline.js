@@ -123,7 +123,17 @@ function createBaselineRouter(deps) {
   function markdownOnly({ baselineJsonFile, baselineFile }) {
     // Only a regular legacy record and proven absence count. In particular,
     // a broken link, failed read or pending regeneration is not a fallback.
-    try { if (!fs.lstatSync(baselineFile).isFile()) return false; } catch { return false; }
+    try {
+      const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+      if (!O_NOFOLLOW || !O_NONBLOCK || !fs.lstatSync(baselineFile).isFile()) return false;
+      const fd = fs.openSync(baselineFile, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        const opened = fs.fstatSync(fd);
+        if (!opened.isFile() || fs.readSync(fd, Buffer.alloc(1), 0, 1, 0) !== Math.min(opened.size, 1)) return false;
+        const current = fs.lstatSync(baselineFile);
+        if (current.ino !== opened.ino || current.dev !== opened.dev || current.ctimeMs !== opened.ctimeMs) return false;
+      } finally { fs.closeSync(fd); }
+    } catch { return false; }
     return [baselineJsonFile, `${baselineFile}.regeneration-required`].every(file => {
       try { fs.lstatSync(file); return false; } catch (error) { return error.code === 'ENOENT'; }
     });

@@ -85,6 +85,8 @@ entries and divergent histories; neither mode can overwrite a different log. Dis
 known conflict prevents the chosen mode. Warn that overwriting other files may remove newer data.
 A precisely matching Room Reference can be kept in an additive restore. A different role or changed
 assignment is not a match. An animal enclosure still requires its baseline.
+If the reference JSON already matches and only its Markdown is missing, verify the JSON again
+under the mutation lock and publish just the missing companion.
 
 Each accepted file write is atomic, with a durable journal for resume and registry publication
 last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancelling an
@@ -104,7 +106,8 @@ every written file; changed or missing checkpoints stop recovery rather than rep
 
 After dispatch, an unreadable reply or interruption keeps the affected Settings forms unavailable.
 The notice outside the forms directs the keeper to **Data & Support → Refresh restore status**.
-Confirming that no writes occurred releases the hold. Cancelling a partial restore requires a
+Apply status covers archive validation before the first checkpoint. Zero recorded files alone
+cannot release the hold. A settled failure with explicit no-write evidence can. Cancelling a partial restore requires a
 workspace reload because cancellation leaves earlier files in place. When only a legacy text
 baseline exists, the server signals `X-Baseline-State: markdown-only` on the unavailable response.
 Other forms can finish reloading. Enclosure settings remain unavailable until a valid JSON baseline

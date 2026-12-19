@@ -367,6 +367,11 @@ on their respective reviewed heads. The restore cut starts at `330adf9`.
   agree on whether to resume, cancel or verify recovery evidence. Settings stays locked after an
   unanswered Apply and reloads after partial cancellation. A text-only baseline leaves its own
   editor unavailable while letting the rest of Settings recover.
+- **Status and receipt checks.** A paused Apply returned `previewed` with zero files during
+  validation. Status now reports `applying`, and the editors wait for a verified outcome.
+  Interrupted and uninterrupted sensor-authority jobs report identical counts and dates for
+  existing and newly restored logs. A kept Room Reference JSON retains its inode when restoring
+  a missing text companion. Text-only readiness now checks a non-following open and read.
 
 ## Original audit
 

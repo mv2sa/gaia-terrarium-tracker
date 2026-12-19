@@ -494,8 +494,9 @@ describe('BW07 backup through actual server composition', () => {
     });
   }, 60000);
 
-  test.each([true, false])('typed DLA post-checkpoint append survives WAL recovery with cutover=%s', async cutover => {
-    const caseRoot = makeDirectory(root, `append-cutover-${cutover}`);
+  test.each([[true, false], [false, false], [true, true], [false, true]])(
+    'typed DLA post-checkpoint append survives WAL recovery with cutover=%s and identical log=%s', async (cutover, identical) => {
+    const caseRoot = makeDirectory(root, `append-cutover-${cutover}-${identical}`);
     const sourceCase = makeDirectory(caseRoot, 'source-notes');
     const notes = makeDirectory(caseRoot, 'target-notes');
     const stage = makeDirectory(caseRoot, 'restore-staging');
@@ -524,6 +525,7 @@ describe('BW07 backup through actual server composition', () => {
     fs.writeFileSync(path.join(sourceLogDir, path.basename(relativeLog)), observation);
     const logDir = makeDirectory(path.join(notes, 'terra'), 'observations');
     const logFile = path.join(logDir, path.basename(relativeLog));
+    if (identical) fs.writeFileSync(logFile, observation);
     const registryFile = path.join(notes, 'terrariums.json');
     const walPath = `${registryFile}.publication-journal`;
     const innerLock = `${registryFile}.mutation-lock`;
@@ -541,6 +543,21 @@ describe('BW07 backup through actual server composition', () => {
       expect(download.status).toBe(200);
       archive = download.body;
     });
+    const control = makeDirectory(caseRoot, 'uninterrupted');
+    makeNotes(control, registryFor('Old Terra'));
+    fs.writeFileSync(path.join(control, 'terra', 'enclosure_baseline.json'), JSON.stringify(oldBaseline));
+    const controlLog = makeDirectory(path.join(control, 'terra'), 'observations');
+    if (identical) fs.writeFileSync(path.join(controlLog, path.basename(relativeLog)), observation);
+    const audit = await withComposedServer({ NOTES_DIR: control, EVERGREEN_CUTOVER: restoreEnv.EVERGREEN_CUTOVER,
+      SENSOR_RECOVERY_ROOT: makeDirectory(caseRoot, 'control-recovery') }, async ({ client }) => {
+      const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'control.zip');
+      const url = `/api/backup/restore/jobs/${upload.body.id}`;
+      expect((await client.post(`${url}/preview`).send({})).status).toBe(200);
+      const result = await client.post(`${url}/apply`).send({ sha256: upload.body.sha256, mode: 'overwrite' });
+      expect(result.status).toBe(200);
+      return result.body.restore_audit;
+    });
+    expect(audit.observation_count).toBe(identical ? 0 : 1);
     let id, sha, recordPath, lockPath, lockAtCut, wal, baselineAtCut, recoveryId, dbEvidence;
     await withComposedServer(restoreEnv, async ({ client }) => {
       const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'synthetic-backup.zip');
@@ -644,6 +661,7 @@ describe('BW07 backup through actual server composition', () => {
       finally { spy.mockRestore(); writeSpy.mockRestore(); }
       expect(result.status).toBe(200);
       expect(result.body.sensor_authority).toMatchObject({ status: 'dormant', recovery_id: recoveryId });
+      expect(result.body.restore_audit).toEqual(audit);
       expect(ordinaryRenames).toEqual([]);
       expect(fs.existsSync(lockPath)).toBe(false);
       expect(fs.existsSync(innerLock)).toBe(false);

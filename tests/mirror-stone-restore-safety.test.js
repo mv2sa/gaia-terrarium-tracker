@@ -22,7 +22,7 @@ const save = (name, bytes) => {
   fs.writeFileSync(local(name), bytes);
 };
 
-function authorityRestore() {
+function authorityRestore(beforeLockedWrite) {
   return mountedBackup({
     evergreenCutover: { baseline_migration: true },
     mutateRegistryDurably: async mutate => {
@@ -30,11 +30,14 @@ function authorityRestore() {
       writeRegistry(next);
       return next;
     },
-    lifecycleRestoreHooks: { withRestoreLocks: async (options, run) => run({ baselineLocksHeld: new Set(options.terrariumIds) }) }
+    lifecycleRestoreHooks: { withRestoreLocks: async (options, run) => {
+      beforeLockedWrite?.();
+      return run({ baselineLocksHeld: new Set(options.terrariumIds) });
+    } }
   });
 }
 
-async function mixedArchive({ missingAnimal = false, roomBaseline } = {}) {
+async function mixedArchive({ missingAnimal = false, roomBaseline, roomText } = {}) {
   const base = buildValidSelectiveArchiveSync();
   const manifest = JSON.parse(await readZipEntryBuffer(base, 'backup-manifest.json'));
   manifest.selection.terrariums.push(room.id);
@@ -43,10 +46,12 @@ async function mixedArchive({ missingAnimal = false, roomBaseline } = {}) {
   if (missingAnimal) manifest.files = manifest.files.filter(file => !file.path.endsWith('/enclosure_baseline.json'));
   if (roomBaseline) manifest.files.push({ path: 'notes/studio/enclosure_baseline.json', category: 'core',
     terrarium_id: room.id, transform: 'verbatim' });
+  if (roomText) manifest.files.push({ path: 'notes/studio/enclosure_baseline.txt', category: 'core',
+    terrarium_id: room.id, transform: 'verbatim' });
   const entries = [];
   for (const file of manifest.files) {
     const content = file.path === 'notes/terrariums.json' ? registry : file.terrarium_id === room.id
-      ? roomBaseline : await readZipEntryBuffer(base, file.path);
+      ? (file.path.endsWith('.txt') ? roomText : roomBaseline) : await readZipEntryBuffer(base, file.path);
     file.size = content.length;
     file.sha256 = sha256Hex(content);
     entries.push({ name: file.path, content });
@@ -101,6 +106,37 @@ test('a matching Room Reference baseline stays byte-identical and is never repub
   expect(result.body.files_written).not.toContain(name);
   expect(fs.statSync(local(name)).ino).toBe(inode);
   expect(fs.readFileSync(local(name))).toEqual(roomBaseline);
+});
+
+test.each(['missing', 'edited', 'appeared', 'edited under lock', 'appeared under lock'])(
+  'kept Room Reference JSON with a %s companion or changed authority', async state => {
+  cleanTestDir();
+  writeRegistry({ default_terrarium: null, terrariums: [room] });
+  const json = 'notes/studio/enclosure_baseline.json', text = 'notes/studio/enclosure_baseline.txt';
+  const roomBaseline = Buffer.from('{ "bioactive": false }\n'), roomText = Buffer.from('Reference shelf\n');
+  save(json, roomBaseline);
+  const original = fs.statSync(local(json)).ino;
+  const { client } = authorityRestore(() => {
+    if (state === 'edited under lock') save(json, '{"changed":true}');
+    if (state === 'appeared under lock') save(text, 'newer local notes');
+  });
+  const job = await stage(client, await mixedArchive({ roomBaseline, roomText }));
+  expect(job.review.body.preview.files).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: json, action: 'keep' }), expect.objectContaining({ path: text, action: 'write' })
+  ]));
+  if (state === 'edited') save(json, '{"changed":true}');
+  if (state === 'appeared') save(text, 'newer local notes');
+  const result = await job.apply('additive');
+  expect(result.status).toBe(state === 'missing' ? 200 : 409);
+  expect(fs.statSync(local(json)).ino).toBe(original);
+  expect(fs.readFileSync(local(json))).toEqual(state.startsWith('edited') ? Buffer.from('{"changed":true}') : roomBaseline);
+  if (state === 'missing') {
+    expect(result.body.files_written).toContain(text);
+    expect(result.body.files_written).not.toContain(json);
+    expect(fs.readFileSync(local(text))).toEqual(roomText);
+  } else {
+    expect(fs.existsSync(local(text)) && fs.readFileSync(local(text), 'utf8')).toBe(state.startsWith('appeared') ? 'newer local notes' : false);
+  }
 });
 
 test('a correction that would change an identical log is refused before recording a write', async () => {

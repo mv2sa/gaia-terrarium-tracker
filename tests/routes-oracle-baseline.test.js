@@ -38,13 +38,23 @@ const write = data => fs.writeFileSync(tPaths.baselineJsonFile, JSON.stringify(d
 const revision = () => contextEpoch(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)));
 const update = client => client.post('/api/baseline').set('X-Baseline-Revision', revision());
 
-test.each(['text only', 'invalid JSON', 'read error', 'dangling link', 'missing both', 'regeneration pending'])(
+test.each(['text only', 'invalid JSON', 'read error', 'text denied', 'text read failure', 'text link', 'dangling link', 'missing both', 'regeneration pending'])(
   'identifies only confirmed legacy Markdown on baseline reload: %s', async state => {
     if (state !== 'missing both') fs.writeFileSync(tPaths.baselineFile, 'Legacy keeper text');
     if (state === 'invalid JSON') fs.writeFileSync(tPaths.baselineJsonFile, '{broken');
     if (state === 'dangling link') fs.symlinkSync('missing', tPaths.baselineJsonFile);
+    if (state === 'text link') {
+      fs.renameSync(tPaths.baselineFile, `${tPaths.baselineFile}.other`);
+      fs.symlinkSync(`${tPaths.baselineFile}.other`, tPaths.baselineFile);
+    }
     if (state === 'regeneration pending') fs.writeFileSync(`${tPaths.baselineFile}.regeneration-required`, 'pending');
-    const { client } = setup({ fs: { ...fs, lstatSync(name) {
+    const { client } = setup({ fs: { ...fs, openSync(name, flags) {
+      if (state === 'text denied' && name === tPaths.baselineFile) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.openSync(name, flags);
+    }, readSync(...args) {
+      if (state === 'text read failure') throw Object.assign(new Error('read'), { code: 'EIO' });
+      return fs.readSync(...args);
+    }, lstatSync(name) {
       if (state === 'read error' && name === tPaths.baselineJsonFile) throw Object.assign(new Error('denied'), { code: 'EACCES' });
       return fs.lstatSync(name);
     } } });
