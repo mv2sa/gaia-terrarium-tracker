@@ -102,12 +102,22 @@ is cleared and the archive picker is released. If a read fails, keep the pointer
 **Refresh restore status** to retry the reads without reapplying files. A resumed job rechecks
 every written file; changed or missing checkpoints stop recovery rather than replaying the write.
 
+After dispatch, an unreadable reply or interruption keeps the affected Settings forms unavailable.
+The notice outside the forms directs the keeper to **Data & Support → Refresh restore status**.
+Confirming that no writes occurred releases the hold. Cancelling a partial restore requires a
+workspace reload because cancellation leaves earlier files in place. When only a legacy text
+baseline exists, the server signals `X-Baseline-State: markdown-only` on the unavailable response.
+Other forms can finish reloading. Enclosure settings remain unavailable until a valid JSON baseline
+loads. An unreadable file, a dangling link or a pending regeneration cannot establish that state.
+
 For sensor logs, linking a new file into its final name is publication. A later directory-sync or
 cleanup failure still records the write. Recovery can recognize an interrupted link before its
 checkpoint only for an originally absent target with the exact expected bytes in the same plan.
 It rechecks those bytes under the apply locks, syncs the directory and removes only a recorded
 temporary sibling still linked to the same file. An append or replacement with different bytes
 stops recovery.
+New unlocked logs require hard-link support. If storage cannot publish the file safely, check the
+staged job and preserve local records before using a fresh installation on compatible storage.
 
 API clients restoring newly exported v2 ZIPs must use this upload/preview/apply job flow. Legacy
 direct dry-run/apply endpoints return `409 SELECTIVE_RESTORE_JOB_REQUIRED` for selective archives;

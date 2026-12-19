@@ -43,6 +43,89 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it.each(['cancel_additive_conflict', 'verify_evidence'])('honors typed %s on re-preview after an unanswered Apply', async guidance => {
+    const f = fixture(); await stage(f, dormantPreview());
+    f.ports.fetch.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(response(conflictStatus({
+      recovery_guidance: guidance, preview: dormantPreview()
+    })));
+    await f.controller.apply();
+    await f.controller.preview();
+    expect(f.apply.disabled).toBe(true);
+    expect(recoveryCopy(f)).toMatch(guidance === 'verify_evidence' ? /could not verify/i : /cancel staged restore/i);
+    expect(recoveryCopy(f)).not.toContain('resuming');
+    await f.controller.apply();
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+  });
+
+  it.each(['network', 'unreadable', 'partial', 'unverified'])('holds stale forms after %s until status and reload succeed', async failure => {
+    const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form><form id="config-form" inert></form>');
+    const editor = document.getElementById('baseline-form');
+    const message = () => document.querySelector('[data-restore-editor-hold]');
+    f.ports.fetch.mockImplementationOnce(async () => {
+      if (failure === 'network') throw new Error('Lost reply');
+      if (failure === 'unreadable') return { ok: true, json: async () => { throw new Error('lost JSON'); } };
+      if (failure === 'partial') return response({ code: 'RESTORE_DISK_FULL', job_id: job().id }, false, 500);
+      return response({ success: true, job_id: 'another-restore' });
+    });
+    await f.controller.apply();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(message().closest('[inert]')).toBeNull();
+    expect(message().getAttribute('role')).toBe('status');
+    expect(message().textContent).toContain('Refresh restore status');
+    f.ports.fetch.mockRejectedValueOnce(new Error('offline'));
+    await f.controller.refresh();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', mode: 'additive', files_written_count: 1 })));
+    await f.controller.refresh();
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(document.getElementById('config-form').hasAttribute('inert')).toBe(true);
+    expect(message()).toBeNull();
+    expect(f.ports.onApplied).toHaveBeenCalledOnce();
+  });
+
+  it('reloads after cancelling an interrupted partial restore and retries only the reads', async () => {
+    const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const editor = document.getElementById('baseline-form');
+    f.ports.fetch.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(response(job({
+      status: 'interrupted', mode: 'additive', files_written_count: 1, cancel_required: true
+    }))).mockResolvedValueOnce(response({ status: 'aborted', id: job().id }));
+    f.ports.onApplied.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await f.controller.apply(); await f.controller.refresh(); await f.controller.cancel();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(f.output.textContent).toMatch(/cancelled/i);
+    expect(f.controller.active()).toBe(true);
+    await f.controller.refresh();
+    expect(f.ports.onApplied).toHaveBeenCalledTimes(2);
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(f.controller.active()).toBe(false);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(1);
+  });
+
+  it('warns about storage compatibility after dispatch and reloads before releasing an expired job', async () => {
+    const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const editor = document.getElementById('baseline-form');
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_HARD_LINK_REQUIRED' }, false, 500))
+      .mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND' }, false, 404));
+    await f.controller.apply();
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(f.output.textContent).toMatch(/hard link support.*earlier files/i);
+    await f.controller.refresh();
+    expect(f.ports.onApplied).toHaveBeenCalledOnce();
+    expect(f.output.textContent).toContain('outcome could not be verified');
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(f.controller.active()).toBe(false);
+  });
+
+  it.each(['sensors', 'care'])('permits an additive no-op for a verified identical %s ledger', async category => {
+    const f = fixture();
+    await stage(f, { ...preview, files: [{ path: `notes/fern/${category}/existing.jsonl`, action: 'replace_conflict', ledger: 'identical' }] });
+    expect(f.apply.disabled).toBe(false);
+  });
+
   it.each(['applied', 'reload fails', 'completion pending'])(
     're-review after a lost reply handles the authoritative %s status without another write', async outcome => {
       const f = fixture();
@@ -317,6 +400,8 @@ describe('upload-once staged restore', () => {
     expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledWith(expect.objectContaining({ resetOnConfirm: false }));
     expect(f.ports.fetch).toHaveBeenCalledTimes(2);
     expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(field.closest('[inert]')).toBeNull();
+    expect(document.querySelector('[data-restore-editor-hold]')).toBeNull();
     field.value = 'subsequent edit';
     expect(settings.isSettingsFormDirty('dashboardConfig')).toBe(true);
     field.value = 'clean';
@@ -763,7 +848,7 @@ describe('restore recovery and failure', () => {
     const f = fixture(); const stagedPreview = dormantPreview();
     window.localStorage.setItem(pointerKey, JSON.stringify(savedPointer('overwrite')));
     f.ports.fetch.mockResolvedValueOnce(response(conflictStatus({ mode: 'overwrite', recovery_guidance: 'review_to_resume', error: coldProofError })))
-      .mockResolvedValueOnce(response(job({ preview: stagedPreview, status: 'interrupted' }))); await f.controller.recover();
+      .mockResolvedValueOnce(response(conflictStatus({ preview: stagedPreview, mode: 'overwrite', recovery_guidance: 'review_to_resume', error: coldProofError }))); await f.controller.recover();
     expect(f.ports.fetch).toHaveBeenCalledOnce();
     expect(f.apply.textContent).toBe('Resume restore'); expect(f.apply.disabled).toBe(true);
     expect(document.getElementById('btn-restore-dry-run').disabled).toBe(false);

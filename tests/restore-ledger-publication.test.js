@@ -15,13 +15,13 @@ const bytes = Buffer.from('{"temperature":20}\r\n');
 const terrariums = [{ id: 'habitat', name: 'Habitat', role: 'animal', has_camera: false, has_sensors: true }];
 const destination = () => path.join(notesDir, 'habitat', 'sensors', path.basename(sensor));
 
-async function stage(client, kind) {
+async function stage(client, kind, name = sensor, action = 'write') {
   let archive, material = {};
   if (kind === 'streamed') {
     const root = path.join(testDir, 'synthetic');
     fs.mkdirSync(root, { mode: 0o700 });
-    fs.mkdirSync(path.dirname(path.join(root, sensor)), { recursive: true });
-    fs.writeFileSync(path.join(root, sensor), bytes);
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), bytes);
     const registry = { default_terrarium: 'habitat', terrariums };
     fs.writeFileSync(path.join(root, 'notes/terrariums.json'), JSON.stringify(registry));
     material = { passphrase: 'synthetic restore ledger passphrase' };
@@ -32,16 +32,16 @@ async function stage(client, kind) {
     });
     archive = fs.readFileSync(result.path);
   } else {
-    archive = (await archiveFor({ terrariums, files: [{ path: sensor, buffer: bytes }] })).buffer;
+    archive = (await archiveFor({ terrariums, files: [{ path: name, buffer: bytes }] })).buffer;
   }
   const upload = await client.post(jobs).attach('archive', archive, 'synthetic.zip');
   expect(upload.status).toBe(201);
   const { id, sha256 } = upload.body;
   const preview = await client.post(`${jobs}/${id}/preview`).send(material);
   expect(preview.status).toBe(200);
-  expect(preview.body.preview.files).toContainEqual(expect.objectContaining({ path: sensor, action: 'write' }));
+  expect(preview.body.preview.files).toContainEqual(expect.objectContaining({ path: name, action }));
   const apply = requester => requester.post(`${jobs}/${id}/apply`)
-    .send({ mode: 'additive', sha256, review_id: preview.body.review_id, ...material });
+    .send({ mode: action === 'replace_conflict' && name !== sensor ? 'overwrite' : 'additive', sha256, review_id: preview.body.review_id, ...material });
   return { id, apply };
 }
 
@@ -81,6 +81,104 @@ function failingPublication(fault) {
 }
 
 describe.each(['buffered', 'streamed'])('%s no-replace ledger publication', kind => {
+  test.each([['write', 'lock'], ['replace_conflict', 'lock'], ['write', 'publication'], ['replace_conflict', 'publication']])(
+    'refuses an ordinary target changed after review: %s at %s', async (action, point) => {
+    const file = kind === 'buffered' ? 'notes/habitat/config.json' : 'notes/habitat/photos/keeper.jpg';
+    const target = path.join(notesDir, file.slice('notes/'.length));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (action === 'replace_conflict') fs.writeFileSync(target, 'reviewed');
+    const deps = backupDeps();
+    const edit = at => { if (point === at) fs.writeFileSync(target, 'newer keeper image'); };
+    const { client } = mountedBackup({
+      lifecycleRestoreHooks: { withRestoreLocks(options, run) {
+        edit('lock');
+        return run({ baselineLocksHeld: new Set(options.terrariumIds) });
+      } },
+      writeFileAtomic(...args) { deps.writeFileAtomic(...args); edit('publication'); },
+      async writeFileAtomicFromStream(...args) { await deps.writeFileAtomicFromStream(...args); edit('publication'); }
+    });
+    const job = await stage(client, kind, file, action);
+    const result = await job.apply(client);
+    expect(result.status).toBe(409);
+    expect(result.body.file_conflicts).toEqual([file]);
+    expect(fs.readFileSync(target, 'utf8')).toBe('newer keeper image');
+  });
+
+  test.each([false, true])('ordinary no-replace fallback without hard links preserves concurrent creation: %s', async race => {
+    const name = 'notes/habitat/config.json';
+    const target = path.join(notesDir, 'habitat/config.json');
+    const { client } = mountedBackup({ fs: { ...fs, linkSync(from, to) {
+      if (to !== target) return fs.linkSync(from, to);
+      if (race) fs.writeFileSync(to, 'concurrent', { flag: 'wx' });
+      throw Object.assign(new Error('unsupported'), { code: 'EOPNOTSUPP' });
+    } } });
+    const job = await stage(client, kind, name);
+    const result = await job.apply(client);
+    expect(result.status).toBe(race ? 409 : 200);
+    expect(fs.readFileSync(target)).toEqual(race ? Buffer.from('concurrent') : bytes);
+  });
+
+  test('a revoked lifecycle guard after the sibling write prevents publication', async () => {
+    const deps = backupDeps();
+    let revoked = false;
+    const { client, router } = mountedBackup({
+      lifecycleRestoreHooks: { withRestoreLocks(options, run) {
+        return run({ baselineLocksHeld: new Set(options.terrariumIds), assertBaselineLocksOwned() {
+          if (revoked) throw new Error('lost restore lock');
+        } });
+      } },
+      writeFileAtomic(...args) { deps.writeFileAtomic(...args); revoked = true; },
+      async writeFileAtomicFromStream(...args) { await deps.writeFileAtomicFromStream(...args); revoked = true; }
+    });
+    const job = await stage(client, kind);
+    expect((await job.apply(client)).status).toBe(500);
+    expect(revoked).toBe(true);
+    expect(router.restoreJobs.get(job.id).filesWritten).toEqual([]);
+    expect(fs.readdirSync(path.dirname(destination()))).toEqual([]);
+  });
+
+  test('replacement of the restore lock itself after staging stops the final link', async () => {
+    const deps = backupDeps();
+    const revoke = () => {
+      const lock = path.join(router.restoreStagingDir, 'restore.lock');
+      fs.writeFileSync(lock, JSON.stringify({ ...JSON.parse(fs.readFileSync(lock)), token: 'synthetic-replacement' }));
+    };
+    const { client, router } = mountedBackup({
+      writeFileAtomic(...args) { deps.writeFileAtomic(...args); revoke(); },
+      async writeFileAtomicFromStream(...args) { await deps.writeFileAtomicFromStream(...args); revoke(); }
+    });
+    const job = await stage(client, kind);
+    expect((await job.apply(client)).status).toBe(500);
+    expect(router.restoreJobs.get(job.id).filesWritten).toEqual([]);
+    expect(fs.readdirSync(path.dirname(destination()))).toEqual([]);
+  });
+
+  test('unsupported hard links give a storage action and preserve the job without publishing', async () => {
+    const { client, router } = mountedBackup({ fs: { ...fs, linkSync(from, to) {
+      if (to === destination()) throw Object.assign(new Error('unsupported'), { code: 'EOPNOTSUPP' });
+      fs.linkSync(from, to);
+    } } });
+    const job = await stage(client, kind);
+    const result = await job.apply(client);
+    expect(result.body.code).toBe('RESTORE_HARD_LINK_REQUIRED');
+    expect(result.body.error).toMatch(/hard link/i);
+    expect(router.restoreJobs.get(job.id)).toMatchObject({ status: 'interrupted', filesWritten: [] });
+    expect(fs.readdirSync(path.dirname(destination()))).toEqual([]);
+  });
+
+  test('additive retains a matching orphaned sensor log in place', async () => {
+    fs.mkdirSync(path.dirname(destination()), { recursive: true });
+    fs.writeFileSync(destination(), bytes);
+    const inode = fs.statSync(destination()).ino;
+    const { client } = mountedBackup();
+    const job = await stage(client, kind, sensor, 'replace_conflict');
+    const result = await job.apply(client);
+    expect(result.status).toBe(200);
+    expect(result.body.files_written).not.toContain(sensor);
+    expect(fs.statSync(destination()).ino).toBe(inode);
+    expect(fs.readFileSync(destination())).toEqual(bytes);
+  });
+
   test.each(['sync', 'unlink'])('checkpoints a successful link despite %s failure and resumes without replacement', async fault => {
     const first = failingPublication(fault);
     const job = await stage(first.client, kind);
@@ -96,6 +194,8 @@ describe.each(['buffered', 'streamed'])('%s no-replace ledger publication', kind
     const restart = mountedBackup();
     const resumed = await job.apply(restart.client);
     expect(resumed.body).toMatchObject({ success: true, files_written: [sensor] });
+    expect(resumed.body.restore_audit).toMatchObject({ sensor_history_day_count: 1, latest_restored_date: '2026-01-01',
+      view_latest_data_date: '2026-01-01' });
     expect(restart.router.restoreJobs.get(job.id).filesWritten).toEqual([sensor]);
     expect(restart.router.restoreLockState.activeJobId).toBeNull();
     expect(fs.statSync(destination()).ino).toBe(inode);
@@ -194,4 +294,25 @@ test('an exact file appearing after a fresh preview still needs another review',
   expect(result.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [sensor], live_writes_performed: false });
   expect(first.router.restoreJobs.get(job.id).filesWritten).toEqual([]);
   expect(first.router.restoreLockState.activeJobId).toBeNull();
+});
+
+test('a grown plain sensor checkpoint is compared without loading the whole destination', async () => {
+  const first = failingPublication('sync');
+  const job = await stage(first.client, 'buffered');
+  expect((await job.apply(first.client)).status).toBe(500);
+  const size = 60 * 1024 * 1024;
+  fs.truncateSync(destination(), size);
+  const inode = fs.statSync(destination()).ino;
+  const wholeReads = [];
+  const restart = mountedBackup({ fs: { ...fs, readFileSync(file, ...args) {
+    if (file === destination() || (typeof file === 'number' && fs.fstatSync(file).ino === inode)) {
+      wholeReads.push(file);
+      throw new Error('unbounded checkpoint read');
+    }
+    return fs.readFileSync(file, ...args);
+  } } });
+  const result = await job.apply(restart.client);
+  expect(result.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [sensor] });
+  expect(wholeReads).toEqual([]);
+  expect(fs.statSync(destination()).size).toBe(size);
 });

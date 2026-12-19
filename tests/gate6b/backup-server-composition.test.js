@@ -854,6 +854,8 @@ describe('BW07 backup through actual server composition', () => {
       const repeated = await client.get(`/api/backup/restore/jobs/${id}`);
       expect(repeated.status).toBe(200);
       expect(repeated.body).toEqual(status.body);
+      const rereviewed = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+      expect(rereviewed.body).toMatchObject({ status: 'interrupted', recovery_guidance: 'cancel_additive_conflict' });
       expect(fs.readFileSync(lockPath)).toEqual(lockBytes);
       expect(fs.readFileSync(recordPath)).toEqual(recordBytes);
       const uploadPath = path.join(stage, `restore-job-${id}.upload`);
@@ -877,6 +879,8 @@ describe('BW07 backup through actual server composition', () => {
       const mismatchedLock = Buffer.from(JSON.stringify({ ...lock, token: lock.token === 'a'.repeat(48) ? 'b'.repeat(48) : 'a'.repeat(48) }));
       fs.writeFileSync(lockPath, mismatchedLock);
       try {
+        const preview = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+        expect(preview.body).toMatchObject({ status: 'interrupted', recovery_guidance: 'verify_evidence' });
         const unverified = await client.get(`/api/backup/restore/jobs/${id}`);
         expect(unverified.status).toBe(200);
         expect(unverified.body).toMatchObject({ id, sha256, recovery_guidance: 'verify_evidence',

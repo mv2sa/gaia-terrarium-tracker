@@ -298,11 +298,10 @@ describe('Crash/restart resume', () => {
       terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
       files: [{ path: 'notes/restored/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(baseline)) }]
     });
-    const jobId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee01';
-    const { router: firstRouter } = mountedBackup();
+    const { client: firstClient, router: firstRouter } = mountedBackup();
+    const { id: jobId } = await uploadPreviewedJob(firstClient, archive);
     const stagingDir = firstRouter.restoreStagingDir;
     const { uploadPath, recordPath } = restoreJobPaths(stagingDir, jobId);
-    fs.writeFileSync(uploadPath, archive.buffer, { mode: 0o600 });
     const registryPlan = {
       repairIds: ['restored'],
       expected: { restored: null },
@@ -312,10 +311,7 @@ describe('Crash/restart resume', () => {
       publication: { completed: false }
     };
     writeRestoreJobRecord(recordPath, {
-      id: jobId, createdAt: Date.now(), status: 'applying', sha256: sha256Hex(archive.buffer), size: archive.buffer.length,
-      previewedAt: Date.now(), appliedAt: null, mode: 'additive', error: null, filesWritten: [], result: null, registryPlan,
-      baselineJsonSnapshots: { 'notes/restored/enclosure_baseline.json': null },
-      careFileSnapshots: { 'notes/restored/care/resident-weights.jsonl': { exists: false, sha256: null } },
+      ...readRestoreJobRecord(recordPath), status: 'applying', mode: 'additive', registryPlan,
       migrationInstant: '2026-08-13T00:00:00.000Z', installationTimezone: 'UTC'
     });
     expect(readRestoreJobRecord(recordPath)).toMatchObject({ registryPlan });
@@ -350,26 +346,11 @@ describe('Crash/restart resume', () => {
       terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
       files: [{ path: 'notes/restored/config.json', buffer: Buffer.from('{"restored":true}', 'utf8') }]
     });
-    const jobId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     const { client: firstClient, router: firstRouter } = mountedBackup();
-    // Establish the staging directory (created lazily on router construction) before writing
-    // directly into it to simulate the durable state a crashed process would have left behind.
+    const { id: jobId } = await uploadPreviewedJob(firstClient, archive);
     const stagingDir = firstRouter.restoreStagingDir;
-    const { uploadPath, recordPath } = restoreJobPaths(stagingDir, jobId);
-    fs.writeFileSync(uploadPath, archive.buffer, { mode: 0o600 });
-    writeRestoreJobRecord(recordPath, {
-      id: jobId,
-      createdAt: Date.now(),
-      status: 'applying',
-      sha256: sha256Hex(archive.buffer),
-      size: archive.buffer.length,
-      previewedAt: Date.now(),
-      appliedAt: null,
-      mode: 'additive',
-      error: null,
-      filesWritten: [],
-      result: null
-    });
+    const { recordPath } = restoreJobPaths(stagingDir, jobId);
+    writeRestoreJobRecord(recordPath, { ...readRestoreJobRecord(recordPath), status: 'applying', mode: 'additive' });
     const lockPath = restoreLockPath(stagingDir);
     fs.writeFileSync(lockPath, JSON.stringify({ jobId, pid: 999999, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 });
 
@@ -402,24 +383,13 @@ describe('Crash/restart resume', () => {
       terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
       files: [{ path: 'notes/restored/config.json', buffer: Buffer.from('{"restored":true}', 'utf8') }]
     });
-    const jobId = 'aaaaaaaa-bbbb-4ccc-8ddd-ffffffffffff';
-    const { router: firstRouter } = mountedBackup();
+    const { router: firstRouter, client: firstClient } = mountedBackup();
+    const { id: jobId } = await uploadPreviewedJob(firstClient, archive);
     const stagingDir = firstRouter.restoreStagingDir;
-    const { uploadPath, recordPath } = restoreJobPaths(stagingDir, jobId);
-    fs.writeFileSync(uploadPath, archive.buffer, { mode: 0o600 });
-    writeRestoreJobRecord(recordPath, {
-      id: jobId,
-      createdAt: Date.now(),
-      status: 'applying',
-      sha256: sha256Hex(archive.buffer),
-      size: archive.buffer.length,
-      previewedAt: Date.now(),
-      appliedAt: null,
-      mode: 'additive',
-      error: null,
-      result: null
-      // filesWritten intentionally omitted.
-    });
+    const { recordPath } = restoreJobPaths(stagingDir, jobId);
+    const reviewed = readRestoreJobRecord(recordPath);
+    delete reviewed.filesWritten;
+    writeRestoreJobRecord(recordPath, { ...reviewed, status: 'applying', mode: 'additive' });
     const lockPath = restoreLockPath(stagingDir);
     fs.writeFileSync(lockPath, JSON.stringify({ jobId, pid: 999999, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 });
 

@@ -38,6 +38,22 @@ const write = data => fs.writeFileSync(tPaths.baselineJsonFile, JSON.stringify(d
 const revision = () => contextEpoch(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)));
 const update = client => client.post('/api/baseline').set('X-Baseline-Revision', revision());
 
+test.each(['text only', 'invalid JSON', 'read error', 'dangling link', 'missing both', 'regeneration pending'])(
+  'identifies only confirmed legacy Markdown on baseline reload: %s', async state => {
+    if (state !== 'missing both') fs.writeFileSync(tPaths.baselineFile, 'Legacy keeper text');
+    if (state === 'invalid JSON') fs.writeFileSync(tPaths.baselineJsonFile, '{broken');
+    if (state === 'dangling link') fs.symlinkSync('missing', tPaths.baselineJsonFile);
+    if (state === 'regeneration pending') fs.writeFileSync(`${tPaths.baselineFile}.regeneration-required`, 'pending');
+    const { client } = setup({ fs: { ...fs, lstatSync(name) {
+      if (state === 'read error' && name === tPaths.baselineJsonFile) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.lstatSync(name);
+    } } });
+    const res = await client.get('/api/baseline');
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ code: 'RESIDENT_CONTEXT_UNAVAILABLE', data: null });
+    expect(res.headers['x-baseline-state']).toBe(state === 'text only' ? 'markdown-only' : undefined);
+  });
+
 test('reads an existing baseline, refuses missing or corrupt authority, and retires export and reconciliation', async () => {
   const { client, deps } = setup({ normalizeBaselineResidents: data => ({ ...data, normalized: true }), canonicalizeBaselineSchedules: data => ({ ...data, canonical: true }) });
   write({ resident: { name: 'Keeper' } });

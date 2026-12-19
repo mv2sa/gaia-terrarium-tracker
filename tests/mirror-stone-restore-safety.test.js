@@ -34,16 +34,19 @@ function authorityRestore() {
   });
 }
 
-async function mixedArchive({ missingAnimal = false } = {}) {
+async function mixedArchive({ missingAnimal = false, roomBaseline } = {}) {
   const base = buildValidSelectiveArchiveSync();
   const manifest = JSON.parse(await readZipEntryBuffer(base, 'backup-manifest.json'));
   manifest.selection.terrariums.push(room.id);
   manifest.terrariums.push(room);
   const registry = Buffer.from(JSON.stringify({ default_terrarium: 'primary', terrariums: manifest.terrariums }));
   if (missingAnimal) manifest.files = manifest.files.filter(file => !file.path.endsWith('/enclosure_baseline.json'));
+  if (roomBaseline) manifest.files.push({ path: 'notes/studio/enclosure_baseline.json', category: 'core',
+    terrarium_id: room.id, transform: 'verbatim' });
   const entries = [];
   for (const file of manifest.files) {
-    const content = file.path === 'notes/terrariums.json' ? registry : await readZipEntryBuffer(base, file.path);
+    const content = file.path === 'notes/terrariums.json' ? registry : file.terrarium_id === room.id
+      ? roomBaseline : await readZipEntryBuffer(base, file.path);
     file.size = content.length;
     file.sha256 = sha256Hex(content);
     entries.push({ name: file.path, content });
@@ -81,6 +84,37 @@ test.each([false, true])('mixed fleet passes survivor proof and additive recover
   expect(fs.existsSync(local('notes/studio/enclosure_baseline.json'))).toBe(false);
   expect(fs.existsSync(local('notes/primary/enclosure_baseline.json'))).toBe(true);
   expect(fs.readFileSync(local(log))).toEqual(await readZipEntryBuffer(bytes, log));
+});
+
+test('a matching Room Reference baseline stays byte-identical and is never republished', async () => {
+  cleanTestDir();
+  writeRegistry({ default_terrarium: null, terrariums: [room] });
+  const name = 'notes/studio/enclosure_baseline.json';
+  const roomBaseline = Buffer.from('{ "bioactive": false }\n');
+  save(name, roomBaseline);
+  const inode = fs.statSync(local(name)).ino;
+  const { client } = authorityRestore();
+  const job = await stage(client, await mixedArchive({ roomBaseline }));
+  expect(job.review.body.preview.files).toContainEqual(expect.objectContaining({ path: name, action: 'keep' }));
+  const result = await job.apply('additive');
+  expect(result.status).toBe(200);
+  expect(result.body.files_written).not.toContain(name);
+  expect(fs.statSync(local(name)).ino).toBe(inode);
+  expect(fs.readFileSync(local(name))).toEqual(roomBaseline);
+});
+
+test('a correction that would change an identical log is refused before recording a write', async () => {
+  const data = Buffer.from('{"image":"/old/frame.jpg"}\n');
+  save(log, data);
+  const { client, router } = mountedBackup();
+  const archive = await archiveFor({ terrariums: [loadRegistry().terrariums[0]], files: [{ path: log, buffer: data }] });
+  const job = await stage(client, archive.buffer);
+  const refused = await client.post(`${jobUrl}/${job.id}/apply`).send({ sha256: job.review.body.sha256, mode: 'overwrite',
+    review_id: job.review.body.review_id, legacyPathRewrites: [{ from: '/old', to: '/new' }] });
+  expect(refused.status).toBe(409);
+  expect(refused.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [log], live_writes_performed: false });
+  expect(router.restoreLockState.activeJobId).toBeNull();
+  expect(fs.readFileSync(local(log))).toEqual(data);
 });
 
 test('the same mixed archive without its animal baseline fails preview and survivor verification', async () => {
@@ -259,10 +293,10 @@ test.each([log, 'notes/primary/sensors/2026-01-01-sensors.jsonl'])(
     const archive = await archiveFor({ terrariums: [loadRegistry().terrariums[0]], files: [
       { path: config, buffer: Buffer.from('{"restored":true}') }, { path: name, buffer: Buffer.from('{"first":true}\n') }
     ] });
-    const { client, router } = mountedBackup({ writeFileAtomic(target, bytes) {
-      fs.writeFileSync(target, bytes);
+    const { client, router } = mountedBackup({ fs: { ...fs, renameSync(from, target) {
+      fs.renameSync(from, target);
       if (target === local(config)) save(name, late);
-    } });
+    } } });
     const job = await stage(client, archive.buffer);
     const first = await job.apply();
     expect(first.body).toMatchObject({ code: 'RESTORE_CONFLICT', files_written: [config], file_conflicts: [name] });
@@ -284,7 +318,7 @@ test.each([log, 'notes/primary/sensors/2026-01-01-sensors.jsonl'])(
       { path: name, buffer: bytes }, { path: 'notes/primary/config.json', buffer: Buffer.from('{"done":true}') }
     ] });
     const { client, router } = mountedBackup({ writeFileAtomic(target, data) {
-      if (target.endsWith('/config.json')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      if (data.toString() === '{"done":true}') throw Object.assign(new Error('full'), { code: 'ENOSPC' });
       fs.writeFileSync(target, data);
     } });
     const job = await stage(client, archive.buffer);
@@ -298,6 +332,8 @@ test.each([log, 'notes/primary/sensors/2026-01-01-sensors.jsonl'])(
     expect(JSON.stringify(restart.router.restoreJobs.get(job.id).targetSnapshots)).toBe(prior);
     const resumed = await restart.client.post(`${jobUrl}/${job.id}/apply`).send({ mode: 'overwrite', sha256: review.body.sha256 });
     expect(resumed.status).toBe(200);
+    expect(resumed.body.restore_audit).toMatchObject({ observation_count: name === log ? 1 : 0,
+      sensor_history_day_count: name === log ? 0 : 1, latest_data_date: '2026-01-01', view_latest_data_date: '2026-01-01' });
     expect(fs.readFileSync(local(name))).toEqual(bytes);
     expect(restart.router.restoreLockState.activeJobId).toBeNull();
   });
@@ -309,7 +345,7 @@ test('an interrupted sensor restore refuses a newer checkpoint even after restar
     { path: 'notes/primary/config.json', buffer: Buffer.from('{"restored":true}') }
   ] });
   const { client, router } = mountedBackup({ writeFileAtomic(target, bytes) {
-    if (target.endsWith('/config.json')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    if (bytes.toString() === '{"restored":true}') throw Object.assign(new Error('full'), { code: 'ENOSPC' });
     fs.writeFileSync(target, bytes);
   } });
   const job = await stage(client, archive.buffer);
@@ -356,7 +392,9 @@ describe.each(['text-only', 'paired'])('v1 %s keeper Markdown without local JSON
     if (state === 'edited' || state === 'appeared') save(text, edited);
     const result = await job.apply();
     expect(result.status).toBe(409);
-    expect(result.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [text], live_writes_performed: false });
+    expect(result.body).toMatchObject(state === 'missing review'
+      ? { code: 'RESTORE_JOB_REPREVIEW_REQUIRED', job_id: job.id, live_writes_performed: false }
+      : { code: 'RESTORE_CONFLICT', file_conflicts: [text], live_writes_performed: false });
     expect(router.restoreLockState.activeJobId).toBeNull();
     for (const name of [other, json, marker]) expect(fs.existsSync(local(name))).toBe(false);
     if (state === 'vanished') expect(fs.existsSync(local(text))).toBe(false);

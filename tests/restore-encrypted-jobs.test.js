@@ -282,16 +282,12 @@ test('cancel following a completed file retains its checkpoint and supports a fr
   const onWriteCompleted = () => {
     if (++writes === 1) req.emit('aborted');
   };
-  const { client, router } = mountedBackup({
-    writeFileAtomic(file, bytes) {
-      fs.writeFileSync(file, bytes);
-      onWriteCompleted();
-    },
-    async writeFileAtomicFromStream(file, readable, opts) {
-      await rawWriteFileAtomicFromStream(fs, file, readable, opts);
-      onWriteCompleted();
-    }
-  });
+  const { client, router } = mountedBackup({ fs: { ...fs, linkSync(from, to) {
+    fs.linkSync(from, to);
+    // Completing a staged sibling is not a live write. Interrupt only after
+    // the first reviewed destination has actually been published.
+    if (to.startsWith(notesDir + path.sep)) onWriteCompleted();
+  } } });
   const job = await upload(client); expect((await preview(client, job)).status).toBe(200);
   const direct = directRequest(job); req = direct.req;
   await applyHandler(router)(req, direct.res);

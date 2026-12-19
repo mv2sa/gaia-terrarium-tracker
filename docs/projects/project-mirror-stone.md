@@ -355,6 +355,18 @@ on their respective reviewed heads. The restore cut starts at `330adf9`.
   old forms unavailable until reload and avoid a second Apply. Two cancellation cases also
   reproduced editors staying locked after restart. The focused recovery checks passed 337 backend
   and 322 frontend tests, including plain and selective archives and the existing onboarding flow.
+- **[Owner decision on #93](https://github.com/mv2sa/gaia-terrarium-tracker/pull/93#issuecomment-7873642571).**
+  Both modes refuse to replace different local JSONL histories, including a longer archive.
+  New unlocked logs require hard links. This preserves newer entries and protects files created
+  during restore. Keepers may need separate reconciliation or a fresh installation on compatible
+  storage. Earlier files can remain applied after a refusal.
+- **Review corrections.** Buffered and streamed tests changed a destination at lock acquisition
+  and again at publication. Each newer file survived. A revoked lock prevented publication, and
+  an unsupported link left no destination. Restart tests covered missing review evidence, changed
+  checkpoints, restored dates and correction counts. A repeated preview and a status read now
+  agree on whether to resume, cancel or verify recovery evidence. Settings stays locked after an
+  unanswered Apply and reloads after partial cancellation. A text-only baseline leaves its own
+  editor unavailable while letting the rest of Settings recover.
 
 ## Original audit
 

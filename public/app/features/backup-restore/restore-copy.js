@@ -26,6 +26,7 @@ const entries = {
   BACKUP_KEY_INVALID_INPUT: entry('material-required', 'The selected restore material or confirmation did not match the request. Nothing was applied; re-enter it and review the same staged archive again.', 'Review the same staged archive.', true, true),
   BACKUP_KEY_MANAGEMENT_UNAVAILABLE: entry('material-required', 'Managed key material is unavailable on this installation. No other key or plaintext fallback was tried.', 'Review key status.', true),
   RESTORE_DISK_FULL: entry('disk-full', 'There is not enough free space to complete this restore. Earlier files may already be written; refresh status before continuing.', 'Free space and refresh status.', false, true),
+  RESTORE_HARD_LINK_REQUIRED: entry('interrupted', 'New logs require storage with hard link support. Earlier files may already be restored.', 'Check restore status. Use a fresh installation on compatible storage if necessary.', false, true),
   RESTORE_JOB_HASH_MISMATCH: entry('corrupted-archive', 'The staged archive no longer matches its saved confirmation. Nothing further was applied.', 'Refresh status before continuing.'),
   RESTORE_JOB_NOT_FOUND: entry('interrupted', 'The staged archive expired or is no longer available. Choose a ZIP and preview it again.', 'Choose a ZIP.', false, true),
   RESTORE_JOB_NOT_APPLIED: entry('interrupted', 'This restore is no longer awaiting completion only. Earlier files may already be written; refresh status and review before resuming.', 'Refresh status.', false, true),
@@ -68,6 +69,7 @@ const entries = {
   RESTORE_JOB_MODE_MISMATCH: entry('conflict', 'The original restore mode cannot be changed during recovery.', 'Refresh status and use the original mode.'),
   RESTORE_JOB_APPLY_IN_PROGRESS: entry('conflict', 'This restore is already applying.', 'Refresh status; do not start another restore.', false, true),
   RESTORE_JOB_RECOVERY_ABORT_REQUIRED: entry('interrupted', 'The staged restore is incomplete and requires cancellation.', 'Abort this job before starting another restore.'),
+  RESTORE_JOB_REPREVIEW_REQUIRED: entry('conflict', 'The original restore review is incomplete.', 'Review the same staged archive before applying again.'),
   SENSOR_AUTHORITY_APPLY_UNSUPPORTED: entry('unsupported-version', 'Sensor authority recovery is unavailable on this installation.', 'Review recovery availability before applying.'),
   RESTORE_CANCELLED: entry('interrupted', 'The restore operation was cancelled. Earlier files may already be written.', 'Refresh status before continuing.'),
   RESTORE_DATASET_IO_FAILED: entry('interrupted', 'Restore data could not be processed. Earlier files may already be written.', 'Refresh status before continuing.'),
@@ -95,7 +97,7 @@ export function describeRestoreError(response, data) {
   if ((response?.status === 401 || response?.status === 403) && !Object.hasOwn(RESTORE_ERROR_CATALOG, code)) copy = auth;
   if (response?.status === 429) copy = RESTORE_ERROR_CATALOG.BACKUP_KEY_CONFIRM_RATE_LIMITED;
   const details = {};
-  if (response?.status === 409 && ['RESTORE_CONFLICT', 'RESTORE_REVIEW_CHANGED'].includes(code) && data.live_writes_performed === false &&
+  if (response?.status === 409 && ['RESTORE_CONFLICT', 'RESTORE_REVIEW_CHANGED', 'RESTORE_JOB_REPREVIEW_REQUIRED'].includes(code) && data.live_writes_performed === false &&
       data.recovery_required !== true && typeof data.job_id === 'string') {
     details.refusedJobId = data.job_id;
   }

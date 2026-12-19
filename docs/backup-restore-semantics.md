@@ -240,6 +240,13 @@ restore. Compare bytes before writing, including malformed and unclassified rows
 current data and reconcile separately or restore into a fresh installation. A concurrent append or
 newly created sensor log must not be lost between review and publication.
 
+New logs outside the observation and care locks require same-directory hard links. Unsupported
+storage returns `RESTORE_HARD_LINK_REQUIRED`. Earlier files may already have been applied. Preserve
+the current data and check job status before cancelling or recovering on compatible storage.
+For a new ordinary file the no-replace rename is also available. For an ordinary replacement,
+the synchronous commit checks the reviewed contents again after the temporary file is complete.
+Cancellation, lock ownership and path checks precede live publication for both writer types.
+
 **Restore audit counts.** The apply response's `restore_audit` reports: `terrarium_count` (archive
 terrarium entries with an id), `observation_count` (the sum, across every written
 `.../observations/YYYY-MM-DD-observations.jsonl` file, of non-blank lines in the
@@ -454,6 +461,10 @@ bytes staged at upload time.
   publishing anything. Re-previewing an interrupted v1 job classifies the existing logs for display
   without replacing the original checks or releasing its lock. V1 and selective Resume require the
   same frozen review as Apply, even after a restart, and still verify checkpoints.
+  A staged job without its original target evidence needs a new preview. If interrupted, it cannot
+  acquire replacement evidence: follow the cancellation or recovery guidance for that job. Resume
+  verifies checkpointed files under the apply locks and reconstructs audit counts, dates and path
+  corrections from the verified prepared entries, excluding any later permitted append.
 - **Durable, restart-surviving job index.** Every job's full state (id, immutable `sha256`/`size`,
   `status`, `mode`, timestamps, `filesWritten`, a checkpointed registry change, `error`, `result`) is written atomically
   (temp-file-plus-`rename()`, mode `0600`) to its own JSON record file

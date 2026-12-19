@@ -381,7 +381,14 @@
       <div class="backup-selective" data-style-guide-backup="empty"><h4>No zones selected</h4><p class="backup-selection-summary backup-selection-empty">Select at least one enclosure or reference zone to continue.</p><button type="button" class="btn primary" disabled>Create &amp; download backup</button></div>
       <div class="backup-selective" data-style-guide-backup="limit"><h4>Selection exceeds archive limits</h4><p class="backup-status-error" role="status">Select fewer enclosures or leave out photos, reports or sensor cache, then create separate backups. No archive was downloaded.</p></div>
       <div class="setup-check-row info"><div><strong>Restore preview</strong><p>Preview and confirm the same ZIP. Additive stops on conflicts. Interrupted restores can leave some files applied.</p><p>2 rows could not be classified and were kept as-is; they may include pending candidates.</p></div></div>
-      <div class="setup-check-row warning"><div><strong>Review before overwrite</strong><p>Overwrite can remove records added after this backup. Review the affected dates and files before continuing.</p><p>Fern enclosure · Settings · enclosure_baseline.json</p></div></div>
+      <section class="restore-conflicts-panel" id="sg-restore-conflicts" aria-label="Example blocked restore">
+        <strong class="restore-conflicts-heading">Review before overwrite</strong>
+        <p class="restore-conflict-row"><span class="setup-check-badge warning">1 enclosure conflict</span>Fern enclosure · Settings · enclosure_baseline.json</p>
+        <p class="restore-conflict-row"><span class="setup-check-badge warning">2 file conflicts</span>Overwrite can remove records added after this backup. Review the affected dates and files before continuing.</p>
+        <p class="restore-conflict-row">Extra local entries after the backup · blocked · observations · notes/fern/observations/2026-05-04-observations.jsonl. Neither mode can replace a different local log.</p>
+        <button type="button" class="btn secondary" disabled>Apply Restore</button>
+      </section>
+      <p class="section-desc" role="status">Settings editing is paused for restore. Go to Data &amp; Support → Refresh restore status before editing.</p>
       <div class="backup-encryption-choice" role="group" aria-label="Example selective backup encryption choice">
         <strong>Encryption · synthetic example</strong>
         <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" checked disabled><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>
@@ -814,20 +821,13 @@
       <div class="restore-error-banner" data-kind="wrong-key" role="alert">
         <strong class="restore-error-heading">Decryption failed</strong>
         <p class="restore-error-message">Decryption authentication failed: the passphrase or recovery key does not match. Nothing was applied. There is no backdoor recovery for a lost passphrase or recovery key.</p>
-        <p class="restore-error-next">Enter the matching material and review the same staged archive without re-uploading.</p>
+        <p class="restore-error-next">Enter the matching material and review the same staged archive without re-uploading. Check <a href="#sg-restore-conflicts">restore conflicts</a> before resuming.</p>
       </div>
       <div class="restore-error-banner" data-kind="unsupported-version" role="alert">
         <strong class="restore-error-heading">Unsupported backup format</strong>
         <p class="restore-error-message">Unsupported backup format or encryption. Only Gaia v1 and selective v2 archives (plain or AES-256) are supported; corrupted or ZipCrypto archives are refused.</p>
         <p class="restore-error-next">Choose an intact, supported backup ZIP.</p>
       </div>
-      <section class="restore-conflicts-panel" aria-label="Example restore conflict and resume summary">
-        <strong class="restore-conflicts-heading">Conflicts &amp; interrupted resume · synthetic example</strong>
-        <ul class="restore-conflicts-list">
-          <li class="restore-conflict-row"><span class="setup-check-badge warning">1 enclosure conflict</span><span>Matching enclosure ID already exists: fern.</span></li>
-          <li class="restore-conflict-row"><span class="setup-check-badge warning">3 file conflicts</span><span>Additive mode refuses file conflicts; explicit overwrite replaces listed files. Interrupted restores review the same staged archive before resuming.</span></li>
-        </ul>
-      </section>
       <section class="backup-media-merge" aria-labelledby="sg-c14-merge-title">
         <div class="backup-media-merge-heading">
           <div>

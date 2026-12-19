@@ -369,7 +369,8 @@ test.each(['matching target bytes', 'conflicting bytes'])('exact checkpoint resu
     crypto,
     lifecycleRestoreHooks: s.lifecycleRestoreHooks,
     writeFileAtomic: (file, bytes) => {
-      if (file === carePath('resident-lengths.jsonl') && fail) {
+      // The matching ledger stays in place. Interrupt its preference sibling.
+      if (file === carePath('resident-length-preferences.json') && fail) {
         throw Object.assign(new Error('simulated I/O failure'), { code: 'EIO' });
       }
       f.writeFileAtomic(file, bytes);

@@ -2,10 +2,48 @@
 
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { buildValidSelectiveArchiveSync } = require('./helpers/retention-valid-archive');
+const { restoreJobPaths, writeRestoreJobRecord } = require('../lib/restore-jobs');
 const fixture = createRoutesBackupFixtures('temp_restore_v1_preview_compatibility');
 const { fs, path, notesDir, resetFixtures, cleanTestDir, mountedBackup, archiveFor } = fixture;
 beforeEach(resetFixtures);
 afterAll(cleanTestDir);
+
+describe.each(['previewed', 'interrupted'])('%s jobs from an earlier installation', phase => {
+  test.each(['reviewId', 'targetSnapshots', 'zoneSnapshots', 'target entry'])('missing %s cannot authorize a pending overwrite', async missing => {
+    const name = 'notes/primary/config.json';
+    const target = path.join(notesDir, 'primary/config.json');
+    const { buffer } = await archiveFor({ terrariums: fixture.loadRegistry().terrariums,
+      files: [{ path: name, buffer: Buffer.from('{"archived":true}') }] });
+    const first = mountedBackup({ nowFn: Date.now, writeFileAtomic() { throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); } });
+    const root = '/api/backup/restore/jobs';
+    const { id, sha256 } = (await first.client.post(root).attach('archive', buffer, 'v1.zip')).body;
+    const url = `${root}/${id}`;
+    const review = (await first.client.post(`${url}/preview`).send({})).body.review_id;
+    const apply = (client, review_id) => client.post(`${url}/apply`).send({ mode: 'overwrite', sha256, review_id });
+    if (phase === 'interrupted') await apply(first.client, review);
+    const { recordPath } = restoreJobPaths(first.router.restoreStagingDir, id);
+    const record = JSON.parse(fs.readFileSync(recordPath));
+    expect(record.status).toBe(phase);
+    if (missing === 'target entry') delete record.targetSnapshots[name];
+    else delete record[missing];
+    writeRestoreJobRecord(recordPath, record);
+    fs.writeFileSync(target, 'edited after preview');
+    const restart = mountedBackup();
+    const rejected = await apply(restart.client, review);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.code).toBe(phase === 'interrupted' ? 'RESTORE_JOB_RECOVERY_ABORT_REQUIRED' : 'RESTORE_JOB_REPREVIEW_REQUIRED');
+    expect(fs.readFileSync(target, 'utf8')).toBe('edited after preview');
+    const again = await restart.client.post(`${url}/preview`).send({});
+    if (phase === 'interrupted') {
+      expect(again.body.cancel_required).toBe(true);
+      expect(restart.router.restoreLockState.activeJobId).toBe(id);
+      expect((await apply(restart.client, again.body.review_id)).status).toBe(409);
+    } else {
+      expect(again.body.review_id).not.toBe(review);
+      expect((await apply(restart.client, again.body.review_id)).status).toBe(200);
+    }
+  });
+});
 
 test.each(['v1', 'selective'])('%s restart keeps the interrupted plan bound to the last accepted review', async kind => {
   const config = 'notes/primary/config.json';
@@ -18,7 +56,7 @@ test.each(['v1', 'selective'])('%s restart keeps the interrupted plan bound to t
     ? (await archiveFor({ terrariums: [fixture.defaultRegistry.terrariums[0]], files: [{ path: config, buffer: incoming }] })).buffer
     : buildValidSelectiveArchiveSync('archive', { manifestOverrides: { files: [...files, entry] }, extraEntries: [{ name: config, content: incoming }] });
   const first = mountedBackup({ writeFileAtomic(name, data) {
-    if (name === target) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    if (data.equals(incoming)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
     fs.writeFileSync(name, data);
   } });
   const url = '/api/backup/restore/jobs';

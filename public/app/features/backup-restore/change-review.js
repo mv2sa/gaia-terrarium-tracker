@@ -34,7 +34,7 @@ export function restoreBlock(preview, mode, interrupted) {
     return 'Neither mode can replace a different local log. Preserve your current data and reconcile the listed files separately, or restore to a fresh installation.';
   }
   if (!interrupted && mode === 'additive' && (preview.terrariums.some(zone => zone.action === 'conflict') ||
-      replacements.some(file => !(file.observation_baseline && file.ledger === 'identical')))) {
+      replacements.some(file => !(/\.jsonl$/i.test(file.path) && file.ledger === 'identical')))) {
     return 'Additive cannot apply these conflicts. Review Explicit overwrite or cancel the staged restore.';
   }
   return '';

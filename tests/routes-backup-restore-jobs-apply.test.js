@@ -47,15 +47,16 @@ async function uploadPreviewedJob(client, archive, { mode } = {}) {
 }
 
 describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply)', () => {
-  test.each(['changed', 'missing', 'matching'])('restart checks a %s ordinary overwrite checkpoint before publishing more files', async state => {
+  test.each(['changed', 'missing', 'matching', 'changed under lock', 'missing under lock'])('restart checks a %s ordinary overwrite checkpoint before publishing more files', async state => {
     const config = 'notes/primary/config.json';
     const next = 'notes/primary/second.json';
     const archive = await archiveFor({
       terrariums: [loadRegistry().terrariums[0]],
       files: [config, next].map(name => ({ path: name, buffer: Buffer.from('{"image":"/old/p"}') }))
     });
+    let writes = 0;
     const first = mountedBackup({ writeFileAtomic(target, bytes) {
-      if (target.endsWith('/second.json')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      if (++writes === 2) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
       fs.writeFileSync(target, bytes);
     } });
     const { id, sha256 } = await uploadPreviewedJob(first.client, archive);
@@ -69,7 +70,13 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
     if (state === 'changed') fs.writeFileSync(target, 'newer');
     if (state === 'missing') fs.unlinkSync(target);
     const writeFileAtomic = jest.fn((name, bytes) => fs.writeFileSync(name, bytes));
-    const { client, router } = mountedBackup({ writeFileAtomic });
+    const { client, router } = mountedBackup({ writeFileAtomic, lifecycleRestoreHooks: {
+      withRestoreLocks(options, run) {
+        if (state === 'changed under lock') fs.writeFileSync(target, 'newer');
+        if (state === 'missing under lock') fs.unlinkSync(target);
+        return run({ baselineLocksHeld: new Set(options.terrariumIds) });
+      }
+    } });
     if (state === 'matching') {
       fs.writeFileSync(target, '{"image":"/other/p"}');
       const altered = await client.post(`/api/backup/restore/jobs/${id}/apply`).send({
@@ -79,11 +86,12 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
       expect(writeFileAtomic).not.toHaveBeenCalled();
       fs.writeFileSync(target, '{"image":"/new/p"}');
     } else {
-      expect(fs.existsSync(target)).toBe(state === 'changed');
+      expect(fs.existsSync(target)).toBe(state !== 'missing');
     }
     const result = await apply(client);
     if (state === 'matching') {
       expect(result.status).toBe(200);
+      expect(result.body.legacy_path_corrections.map(c => c.file)).toEqual([config, next]);
       expect(writeFileAtomic).toHaveBeenCalledTimes(1);
       expect(fs.readFileSync(path.join(notesDir, 'primary/second.json'), 'utf8')).toBe('{"image":"/new/p"}');
       expect(router.restoreLockState.activeJobId).toBeNull();
@@ -93,7 +101,7 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
       expect(writeFileAtomic).not.toHaveBeenCalled();
       expect(router.restoreJobs.get(id).status).toBe('interrupted');
       expect(router.restoreLockState.activeJobId).toBe(id);
-      expect(fs.existsSync(target) && fs.readFileSync(target, 'utf8')).toBe(state === 'changed' ? 'newer' : false);
+      expect(fs.existsSync(target) && fs.readFileSync(target, 'utf8')).toBe(state.startsWith('changed') ? 'newer' : false);
     }
   });
 

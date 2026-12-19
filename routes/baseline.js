@@ -120,6 +120,15 @@ function createBaselineRouter(deps) {
       : normalizeBaselineResidents(canonicalizeBaselineSchedules(data));
   }
 
+  function markdownOnly({ baselineJsonFile, baselineFile }) {
+    // Only a regular legacy record and proven absence count. In particular,
+    // a broken link, failed read or pending regeneration is not a fallback.
+    try { if (!fs.lstatSync(baselineFile).isFile()) return false; } catch { return false; }
+    return [baselineJsonFile, `${baselineFile}.regeneration-required`].every(file => {
+      try { fs.lstatSync(file); return false; } catch (error) { return error.code === 'ENOENT'; }
+    });
+  }
+
   router.get('/api/baseline', (req, res) => {
     try {
       const value = nullableEnabled ? baselineService.authorityRead(req.tPaths, fs) : readLegacySettings(fs, req.tPaths.baselineJsonFile);
@@ -129,7 +138,10 @@ function createBaselineRouter(deps) {
     } catch (err) {
       if (err?.code === scheduleConflict.code) return res.status(409).json(scheduleConflict);
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });
-      if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
+      if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') {
+        if (err.reason === 'authority_unavailable' && markdownOnly(req.tPaths)) res.setHeader('X-Baseline-State', 'markdown-only');
+        return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
+      }
       logger.error('Error fetching baseline:', err);
       res.status(500).json({ error: 'Failed to read baseline: ' + err.message });
     }

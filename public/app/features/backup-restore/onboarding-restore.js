@@ -332,6 +332,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     ui.recoveryNote.hidden = !showRecovery;
     if (showRecovery) {
       ui.recoveryNote.textContent = pending ? (state.completionUnverified || !isJobVerified() ? COMPLETION_UNVERIFIED_COPY : COMPLETION_PENDING_COPY)
+        : state.job?.cancel_required ? 'Cancel this staged restore and review a fresh upload. Earlier files may already be restored.'
         : state.cancelConflict ? SELECTIVE_CONFLICT_COPY
           : state.evidenceUnverified ? VERIFY_EVIDENCE_COPY
             : state.job?.status === 'interrupted' ? 'This staged restore was interrupted. Earlier files may already be written. Re-enter matching decryption material if encrypted, review the same staged archive, then resume.'
@@ -414,6 +415,10 @@ export function createOnboardingRestoreController(ctx, capabilities) {
         throw safeError('The preview does not match the uploaded archive. Nothing was applied.');
       }
       try { validateStagedPreview(result.preview); } catch (err) { throw safeError(err.message); }
+      if (result.status === 'applied' || result.status === 'interrupted') {
+        adoptStatus(result, job);
+        if (result.status === 'applied' || state.cancelConflict || state.evidenceUnverified) return;
+      }
       state.job = { ...job, ...result, ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}) };
       state.verifiedJob = { id: result.id, sha256: result.sha256 };
       persistPointer();
@@ -548,6 +553,33 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       nextStep: 'Cancel this staged restore or return to setup, restore a main enclosure backup or create a terrarium first, then import keeper continuity in Settings → Data & Support.' });
   }
 
+  function adoptStatus(status, job) {
+    if (isValidRestoreMode(job.mode) && status.mode && status.mode !== job.mode) {
+      throw safeError('The restore mode changed. Refresh status before continuing.');
+    }
+    state.verifiedJob = { id: status.id, sha256: status.sha256 };
+    state.cancelConflict = status.cancel_required === true || status.recovery_guidance === 'cancel_additive_conflict';
+    state.evidenceUnverified = status.status === 'interrupted' && !state.cancelConflict &&
+      ((Object.hasOwn(status, 'recovery_guidance') && status.recovery_guidance !== 'review_to_resume') ||
+       status.error?.code === 'RESTORE_JOB_RECOVERY_PROOF_REQUIRED');
+    const invalidCompletion = status.status === 'applied' && !validCompletionEvidence(status);
+    const pending = status.status === 'applied' && (invalidCompletion || status.completion_pending === true || Boolean(status.persistence_warning));
+    state.job = { ...status, id: job.id, sha256: job.sha256, ...(isValidRestoreMode(status.mode || job.mode) ? { mode: status.mode || job.mode } : {}), ...(pending ? { completion_pending: true } : {}) };
+    if (status.status !== 'applied') delete state.job.completion_pending;
+    state.completionUnverified = invalidCompletion;
+    state.preview = null;
+    state.protectedRefused = isProtectedRestoreJob(state.job);
+    state.continuityRefused = status.restore_scope === 'keeper_continuity';
+    if (state.protectedRefused) {
+      showError({ kind: 'unsupported-version', heading: PROTECTED_FIRST_RUN_HEADING, message: PROTECTED_FIRST_RUN_MESSAGE, nextStep: PROTECTED_FIRST_RUN_NEXT });
+    } else if (state.continuityRefused) refuseContinuity();
+    renderOnboardingPreviewSummary(d, ui, state.job, null);
+    persistPointer();
+    if (status.status === 'applied' && !pending && !state.protectedRefused && !state.continuityRefused) {
+      state.appliedResult = status;
+    }
+  }
+
   async function runRefresh() {
     if (state.busy || state.disposed || !state.job) return;
     const job = state.job;
@@ -564,26 +596,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       if (!isValidRestoreJob(status) || !isSameRestoreArchive(status, job)) {
         throw safeError('The staged archive no longer matches its confirmation.');
       }
-      state.verifiedJob = { id: status.id, sha256: status.sha256 };
-      state.cancelConflict = status.recovery_guidance === 'cancel_additive_conflict';
-      state.evidenceUnverified = status.status === 'interrupted' && status.recovery_required === true
-        && !['review_to_resume', 'cancel_additive_conflict'].includes(status.recovery_guidance) && Boolean(status.recovery_guidance);
-      const invalidCompletion = status.status === 'applied' && !validCompletionEvidence(status);
-      const pending = status.status === 'applied' && (invalidCompletion || status.completion_pending === true || Boolean(status.persistence_warning));
-      state.job = { ...status, id: job.id, sha256: job.sha256, ...(isValidRestoreMode(status.mode || job.mode) ? { mode: status.mode || job.mode } : {}), ...(pending ? { completion_pending: true } : {}) };
-      if (status.status !== 'applied') delete state.job.completion_pending;
-      state.completionUnverified = invalidCompletion;
-      state.preview = null;
-      state.protectedRefused = isProtectedRestoreJob(state.job);
-      state.continuityRefused = status.restore_scope === 'keeper_continuity';
-      if (state.protectedRefused) {
-        showError({ kind: 'unsupported-version', heading: PROTECTED_FIRST_RUN_HEADING, message: PROTECTED_FIRST_RUN_MESSAGE, nextStep: PROTECTED_FIRST_RUN_NEXT });
-      } else if (state.continuityRefused) refuseContinuity();
-      renderOnboardingPreviewSummary(d, ui, state.job, null);
-      persistPointer();
-      if (status.status === 'applied' && !pending) {
-        state.appliedResult = status;
-      }
+      adoptStatus(status, job);
     } catch (error) {
       if (gen !== state.generation || state.disposed) return;
       state.verifiedJob = null;

@@ -529,14 +529,13 @@ describe('POST /api/backup/restore/jobs/:id/apply -- conflict, camera, and regis
     // appends a NEW observation to the log after its baseline was captured but before its lock turn.
     let injected = false;
     const { client, router } = mountedBackup({
-      writeFileAtomic: (target, content) => {
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, content);
+      fs: { ...fs, linkSync(from, target) {
+        fs.linkSync(from, target);
         if (String(target).endsWith('config.json') && !injected) {
           injected = true;
           fs.appendFileSync(obsDisk, '{"image":"camera-frame.jpg"}\n');
         }
-      }
+      } }
     });
     const { id, sha256 } = await uploadPreviewedJob(client, archive, { mode: 'overwrite' });
 

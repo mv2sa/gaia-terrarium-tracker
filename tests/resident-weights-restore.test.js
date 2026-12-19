@@ -380,7 +380,7 @@ test.each(['unchanged', 'changed JSON', 'checkpointed Markdown', 'new measuremen
     lifecycleRestoreHooks: s.lifecycleRestoreHooks,
     mutateRegistryDurably: async mutate => f.saveRegistry(await mutate(f.loadRegistry())),
     writeFileAtomic: (file, bytes) => {
-      if (file === path.join(notesDir, 'primary/config.json') && fail) throw Object.assign(new Error('before ledger write'), { code: 'EIO' });
+      if (bytes.toString() === 'replacement config' && fail) throw Object.assign(new Error('before ledger write'), { code: 'EIO' });
       f.writeFileAtomic(file, bytes);
     } });
   const j = await job(client, archive), url = `/api/backup/restore/jobs/${j.id}/apply`;
@@ -401,6 +401,7 @@ test.each(['unchanged', 'changed JSON', 'checkpointed Markdown', 'new measuremen
     await s.service.record({ ...s.input, body: { ...s.input.body, operation_id: crypto.randomUUID(), measured_date: '2026-06-02' } });
   }
   const ledgerBeforeResume = fs.readFileSync(carePath(names[0]));
+  const ledgerInode = fs.statSync(carePath(names[0])).ino;
   if (state === 'new measurement') expect(ledgerBeforeResume.length).toBeGreaterThan(originalLedger.length);
   else expect(ledgerBeforeResume).toEqual(originalLedger);
   const baselineBeforeResume = fs.readFileSync(s.p.baselineJsonFile);
@@ -417,7 +418,8 @@ test.each(['unchanged', 'changed JSON', 'checkpointed Markdown', 'new measuremen
     expect(fs.readFileSync(path.join(notesDir, 'primary/config.json'), 'utf8')).toBe('{"ok":true}');
   } else {
     expect(resumed.status).toBe(200); expect(stored.status).toBe('applied');
-    expect(stored.filesWritten).toContain(ledgerPath);
+    expect(stored.filesWritten).not.toContain(ledgerPath);
+    expect(fs.statSync(carePath(names[0])).ino).toBe(ledgerInode);
     expect(fs.readFileSync(carePath(names[0]))).toEqual(originalLedger);
     expect(fs.readFileSync(path.join(notesDir, 'primary/config.json'), 'utf8')).toBe('replacement config');
     expect(JSON.parse(fs.readFileSync(s.p.baselineJsonFile)).primary_resident_id).toBe('replacement');

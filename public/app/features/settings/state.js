@@ -421,6 +421,9 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
   if (verifyRestore) call('applyTerrariumSettings');
   const generation = appState.settingsFormGeneration;
   const current = () => generation === appState.settingsFormGeneration && appState.activeTerrarium === terrariumId;
+  let markdownOnly = false;
+  const ready = () => activeSettingsFormsAreReady() || (markdownOnly && !hasPendingSettingsWrite(terrariumId) &&
+    appState.currentConfigTerrarium === terrariumId && document.getElementById('baseline-form')?.dataset.markdownOnly === terrariumId);
   const config = call('fetchConfig');
   if (verifyRestore) {
     // These loaders can settle normally after a failed or superseded request. Require evidence
@@ -428,7 +431,8 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
     await config;
     if (!current() || appState.currentConfigTerrarium !== terrariumId || !appState.currentConfig) return false;
     const loaded = await call('loadBaseline', { requireRevision: true });
-    if (!current() || loaded !== true || !activeSettingsFormsAreReady()) return false;
+    markdownOnly = loaded === 'markdown-only';
+    if (!current() || (!markdownOnly && loaded !== true) || !ready()) return false;
   }
   if (call('getActiveTabId') === 'tab-settings') {
     if (!verifyRestore) call('loadBaseline');
@@ -436,7 +440,7 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
       call('checkRenderStatus'), call('loadCameraLiveConfig'), call('loadLiveMonitorModeSetting')];
     if (verifyRestore) await Promise.all(otherLoads);
   }
-  return !verifyRestore || (current() && activeSettingsFormsAreReady());
+  return !verifyRestore || (current() && ready());
 }
 
 export function settingsFormsNeedReloadForTerrarium(terrariumId) {
