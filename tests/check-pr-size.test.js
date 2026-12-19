@@ -237,14 +237,19 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(combinedText).toContain('4,200 counted changed lines');
     expect(combinedText).not.toMatch(/192\.168\.1\.10|168\.1\.10|fe80::1|2001:db8::1|topsecret|SYNTHETIC_PW|SYNTHETIC_SN|SYNTHETIC_SLASH_PW|aa:bb:cc:dd:ee:ff/);
 
-    // End-to-end CLI JSON & text checks for numstat-normalized Windows paths, MAC-shaped IPv6, slash-prefixed secrets, and underscore tokens
+    // End-to-end CLI JSON & text checks for numstat paths (literal backslashes, escaped quotes, unclosed quotes, Windows paths, MAC-shaped IPv6)
     const endToEndNumstat = [
-      '1500\t0\tdocs/::ffff:192.168.1.10.md',
-      '1500\t0\tdocs/backup_C:\\terrariumdata\\keeper\\notes.jsonl',
+      '1000\t0\tdocs/::ffff:192.168.1.10.md',
+      '1000\t0\tdocs/backup_C:\\terrariumdata\\keeper\\notes.jsonl',
       '600\t0\tdocs/aa:bb:cc:dd:ee:ff:1234:5678.md',
       '600\t0\tdocs/2001:db8:aa:bb:cc:dd:ee:ff.md',
+      '400\t0\tdocs/password="a\\"SYNTHETIC_TAIL_PW".md',
+      "400\t0\tdocs/serial='a\\'SYNTHETIC_TAIL_SN'.md",
+      '200\t0\tdocs/password="UNCLOSED_TAIL_PW.md',
+      "200\t0\tdocs/device_id='UNCLOSED_TAIL_SN.md",
       ''
     ].join('\0');
+    const forbiddenOutputRe = /SYNTHETIC_SECRET|SYNTHETIC_BS_SN|SYNTHETIC_TAIL_PW|SYNTHETIC_TAIL_SN|UNCLOSED_TAIL_PW|UNCLOSED_TAIL_SN|ghp_|168\.1\.10|terrariumdata|1234:5678|2001:db8/;
     for (const ref of [
       'refs/heads/password=/SYNTHETIC_SECRET',
       'refs/heads/serial=\\SYNTHETIC_BS_SN',
@@ -259,7 +264,7 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
         exit: cliExit
       });
       expect(cliExit).toHaveBeenCalledWith(0);
-      expect(cliJson.log.mock.calls[0][0]).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10|terrariumdata|1234:5678|2001:db8/);
+      expect(cliJson.log.mock.calls[0][0]).not.toMatch(forbiddenOutputRe);
 
       const cliText = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
       const cliTextExit = jest.fn();
@@ -270,7 +275,7 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
         exit: cliTextExit
       });
       expect(cliTextExit).toHaveBeenCalledWith(0);
-      expect(cliText.warn.mock.calls.flat().join('\n')).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10|terrariumdata|1234:5678|2001:db8/);
+      expect(cliText.warn.mock.calls.flat().join('\n')).not.toMatch(forbiddenOutputRe);
     }
 
     // Leak canary detects every sensitive category including IPv4-tailed IPv6, slash/backslash values, and underscore tokens

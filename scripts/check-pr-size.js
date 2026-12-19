@@ -32,7 +32,7 @@ const IPV6_TOKEN_RE = new RegExp(
 const MAC_RE = /(^|[^0-9A-Fa-f:])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?=$|[^0-9A-Fa-f:])/gi;
 const EXACT_COLON_MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])(shelly[a-z0-9-]*-[0-9a-f]{6,24})(?=$|[^A-Za-z0-9])/gi;
-const KV_VALUE_PATTERN = String.raw`(?:\\"(?:\\\\\\"|\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?!\[REDACTED\]|<REDACTED_[A-Z_]+>)[^\s,;'"\r\n]+)`;
+const KV_VALUE_PATTERN = String.raw`(?:\\"(?:\\\\\\"|\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?!\[REDACTED\]|<REDACTED_[A-Z_]+>)[^\s,;\r\n]+)`;
 const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
 const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])((?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])[^\r\n]+)/gi;
 const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
@@ -116,11 +116,11 @@ function validateGitRef(ref, label) {
 }
 
 function normalizePath(file) {
-  return String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  return String(file || '').replace(/^\.\//, '');
 }
 
 function isSoftLimitExcluded(file, extraExcludes = EXTRA_SIZE_EXCLUDES) {
-  const normalized = normalizePath(file);
+  const normalized = normalizePath(file).replace(/\\/g, '/');
   if (!normalized) return false;
   if (LOCKFILE_PATTERN.test(normalized)) return true;
   return extraExcludes.some(ex => normalized === ex || normalized.startsWith(ex));
