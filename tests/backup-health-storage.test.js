@@ -19,6 +19,33 @@ function options(extra = {}) {
   return { notesDir: root, loadRegistry: () => ({ terrariums: [{ id: 'orchid' }] }), ...extra };
 }
 
+test.each(['placement', 'close', 'both'])('scheduled destination %s failure leaves source measurements and registry intact', async failure => {
+  put('orchid/config.json');
+  const handle = await fs.promises.open(root, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  const onAdmittedRegistry = jest.fn();
+  const close = jest.fn(() => {
+    if (failure !== 'placement') throw new Error('close failed');
+  });
+  const assertPlacement = jest.fn().mockImplementationOnce(() => {}).mockImplementationOnce(() => {
+    if (failure !== 'close') throw new Error('placement changed');
+  });
+  try {
+    const result = await measureBackupStorage(options({
+      onAdmittedRegistry,
+      openScheduledDestination: () => ({ fd: handle.fd, assertPlacement, close })
+    }));
+    expect(onAdmittedRegistry).toHaveBeenCalledWith({ terrariums: [{ id: 'orchid' }] });
+    expect(result.registry_status).toBe('ok');
+    expect(getCategory(result, 'care_records').logical_bytes).toBe('3');
+    expect(assertPlacement).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(result.pools.filter(pool => pool.roles.includes('scheduled_destination'))).toEqual([
+      expect.objectContaining({ roles: ['scheduled_destination'], status: 'unavailable', available_bytes: null })
+    ]);
+    expect(result.pools.find(pool => pool.roles.includes('notes')).available_bytes).not.toBeNull();
+  } finally { await handle.close(); }
+});
+
 test('classifies source metadata, without reading observation rows or secrets', async () => {
   put('terrariums.json');
   put('orchid/observations/2026-01-01-observations.jsonl', 'not json\n');

@@ -190,7 +190,7 @@ export function catalogStatusCopy(catalog, freshness = 'fresh') {
   if (freshness === 'loading') return 'Checking destinations. This does not create or copy an archive.';
   if (freshness === 'unavailable') return 'Registered destinations could not be checked. No copy was started; refresh status before continuing.';
   if (!catalog) return 'Destination status is available only to an authenticated Owner while Data & Support is open.';
-  if (catalog.state === 'disabled') return 'Manual copying is disabled. Existing backup and restore controls are unchanged.';
+  if (catalog.state === 'disabled') return 'Manual copy is off. Backup and restore are unaffected.';
   if (catalog.state === 'invalid-configuration') return 'Destination configuration is invalid. No path or alternate target is shown.';
   if (catalog.state === 'reconciliation-required') return 'An earlier delivery needs reconciliation. Refresh it before preparing or starting another copy.';
   if (!catalog.destinations.length) return 'No registered destinations. Ask an administrator to configure one.';
@@ -198,14 +198,35 @@ export function catalogStatusCopy(catalog, freshness = 'fresh') {
   return 'Registered destinations ready.';
 }
 
-export function sourceStatusCopy(state, source) {
+function formatScopeSummary(sourceScope) {
+  if (!sourceScope || !Array.isArray(sourceScope.terrariumLabels) || !sourceScope.terrariumLabels.length) return '';
+  return sourceScope.terrariumLabels.length <= 2
+    ? sourceScope.terrariumLabels.join(', ')
+    : `${sourceScope.terrariumLabels.length} enclosures`;
+}
+
+export function formatDestinationCopyLabel(source, sourceScope = null) {
+  if (!source) return 'Copy this archive';
+  const mode = source.encryption === 'managed' ? 'encrypted' : 'plain';
+  const scopeLabel = formatScopeSummary(sourceScope);
+  return scopeLabel ? `Copy ${scopeLabel} (${mode})` : `Copy prepared archive (${mode})`;
+}
+
+export function sourceStatusCopy(state, source, { preparationAvailable = true, sourceScope = null } = {}) {
   if (state === 'preparing') return 'Preparing one archive. The browser will not download it automatically.';
   if (state === 'unavailable') return 'No eligible settled selective-v2 application archive is ready. Protected-profile, keeper-continuity, and native-point jobs are separate scopes.';
-  if (!source) return 'No prepared source yet. Prepare one above; Create & download keeps its existing behavior.';
+  if (!source) {
+    return preparationAvailable
+      ? 'No prepared source yet. Prepare one above; Create & download keeps its existing behavior.'
+      : 'No prepared source.';
+  }
   const encryption = source.encryption === 'managed' ? 'Managed ciphertext' : 'Plain archive';
   const formattedSize = formatDestinationBytes(source.bytes);
   const compactSize = formattedSize.match(/\(([^)]+)\)$/)?.[1] || formattedSize;
-  return `Ready to copy · ${encryption} · ${compactSize}.`;
+  const scopeLabel = formatScopeSummary(sourceScope);
+  return scopeLabel
+    ? `Ready to copy · ${scopeLabel} · ${encryption} · ${compactSize}.`
+    : `Ready to copy · ${encryption} · ${compactSize}.`;
 }
 
 export function attemptStatusCopy(attempt) {
@@ -259,6 +280,30 @@ export function destinationAttemptRequestBinding(value) {
     idempotency_key: attempt.idempotency_key,
     risk_acknowledgement: Object.freeze({ accepted: true, condition: attempt.risk.condition })
   });
+}
+
+// These refusals occur after the server checks for an existing request key.
+// Recorded attempts instead return their status, including any cleanup hold.
+const PRE_ATTEMPT_REFUSALS = new Map([
+  ['BACKUP_DELIVERY_CONFIG_STALE', 409],
+  ['BACKUP_DELIVERY_CONFIG_UNAVAILABLE', 503],
+  ['BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', 503],
+  ['BACKUP_DELIVERY_FILESYSTEM_UNSUPPORTED', 503],
+  ['BACKUP_DELIVERY_SOURCE_UNAVAILABLE', 409],
+  ['BACKUP_DELIVERY_SOURCE_MISMATCH', 409],
+  ['BACKUP_DELIVERY_CAPACITY_INSUFFICIENT', 507]
+]);
+
+export function isDefinitivePreAttemptRejection(error, replay = false) {
+  if (PRE_ATTEMPT_REFUSALS.has(error?.code)) return PRE_ATTEMPT_REFUSALS.get(error.code) === error.status;
+  // An authorization or parsing error on replay says nothing about the first POST.
+  return !replay && ((error?.code === 'BACKUP_DELIVERY_INVALID_INPUT' && error.status === 400)
+    || (error?.code === 'BACKUP_DELIVERY_AUTHORITY_REQUIRED' && error.status === 403));
+}
+
+export function isExpiredSourceRefusal(error) {
+  return error?.status === 409 && (error.code === 'BACKUP_DELIVERY_SOURCE_UNAVAILABLE'
+    || error.code === 'BACKUP_DELIVERY_SOURCE_MISMATCH');
 }
 
 export function isDestinationConfigurationRefusal(code) {

@@ -129,6 +129,10 @@ enumeration of admitted roots under finite entry, depth, and duration caps:
   Free filesystem headroom reuses `assessFutureAllocations` from `lib/backup-capacity-preflight.js`
   to collapse shared devices into verified pools and keep unpooled, provisional, divergent, or
   unavailable roots explicitly qualified without summing free bytes across pools.
+- **Scheduled destination identity:** Sample the registered destination through its pinned directory
+  descriptor and verify placement on both sides of the measurement. If it is missing, replaced,
+  moves during sampling or fails to close, show its capacity as unavailable. Never substitute a
+  parent filesystem or replacement directory. Retain other measurements and the admitted registry.
 
 ## UI, accessibility, and downstream seams
 

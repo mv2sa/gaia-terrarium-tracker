@@ -25,12 +25,16 @@ async function waitForCatalog(fetch, expectedCount = 1) {
   await vi.waitFor(() => expect(fetch.mock.calls.filter(([path]) => String(path).startsWith('/api/backup/destinations')).length).toBeGreaterThanOrEqual(expectedCount));
 }
 
+async function waitForFreshCatalog(h, expectedCount = 1) {
+  await waitForCatalog(h.fetch, expectedCount);
+  await vi.waitFor(() => expect(h.controller.model.catalogFreshness).toBe('fresh'));
+}
+
 async function prepareSource(h, expectedCatalogReads = 2) {
-  await waitForCatalog(h.fetch);
+  await waitForFreshCatalog(h);
   expect(h.controller.beginSourcePreparation()).toBe(true);
   h.controller.setSource(source());
-  await waitForCatalog(h.fetch, expectedCatalogReads);
-  await vi.waitFor(() => expect(h.controller.model.catalogFreshness).toBe('fresh'));
+  await waitForFreshCatalog(h, expectedCatalogReads);
 }
 
 function chooseDestination(id = DESTINATION_ID, acknowledge = true) {
@@ -61,7 +65,7 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
     let enabled = true;
     const fetch = vi.fn(async () => jsonResponse(catalog()));
     const h = createController({ fetchImpl: fetch, isExperimentalEnabled: () => enabled });
-    await waitForCatalog(fetch);
+    await waitForFreshCatalog(h);
     expect(h.controller.beginSourcePreparation()).toBe(true);
     enabled = false;
     h.controller.sync();
@@ -137,7 +141,7 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
 
   it('shows disabled, invalid, and unavailable states without paths or fallback targets', async () => {
     for (const [response, expected] of [
-      [catalog({ state: 'disabled', enabled: false, destinations: [] }), 'Manual copying is disabled'],
+      [catalog({ state: 'disabled', enabled: false, destinations: [] }), 'Manual copy is off. Backup and restore are unaffected.'],
       [catalog({ state: 'invalid-configuration', destinations: [] }), 'configuration is invalid']
     ]) {
       const h = createController({ fetchImpl: async () => jsonResponse(response) });
@@ -156,9 +160,186 @@ describe('C09 affirmative Owner and lazy Data & Support access', () => {
 });
 
 describe('C09 manual copy of one settled source', () => {
+  it.each(['before reply', 'after reply', 'before loss', 'after loss', 'late failure'])(
+    'a previous status read cannot displace a new delivery (%s)', async order => {
+      installDestinationCrypto();
+      const nextKey = '30000000-0000-4000-8000-000000000082';
+      window.crypto.randomUUID = vi.fn().mockReturnValueOnce(IDEMPOTENCY_KEY).mockReturnValueOnce(nextKey);
+      const first = attempt({ status: 'verified', cancelAvailable: false });
+      const second = attempt({ attemptId: '20000000-0000-4000-8000-000000000082', idempotencyKey: nextKey,
+        status: 'verified', cancelAvailable: false });
+      const h = createController();
+      await prepareSource(h);
+      chooseDestination();
+      h.fetch.mockResolvedValueOnce(jsonResponse(first));
+      await h.controller.copy();
+      const refresh = deferred(), submit = deferred();
+      h.fetch.mockReturnValueOnce(refresh.promise).mockReturnValueOnce(submit.promise);
+      const stale = h.controller.refreshAttempt();
+      const copy = h.controller.copy();
+      const binding = h.controller.model.requestBinding;
+      expect(binding.idempotency_key).toBe(nextKey);
+      const settleOld = async () => {
+        refresh.resolve(order === 'late failure' ? jsonResponse({}, { ok: false }) : jsonResponse(first));
+        await stale;
+      };
+      if (order.startsWith('before')) await settleOld();
+      expect(h.controller.model.requestBinding).toEqual(binding);
+      expect(h.controller.model.currentAttempt).toBeNull();
+      const lost = order.endsWith('loss');
+      submit.resolve(lost ? jsonResponse({}, { ok: false, status: 502 }) : jsonResponse(second));
+      await copy;
+      if (!order.startsWith('before')) await settleOld();
+      if (lost) {
+        expect(h.controller.model.currentAttempt).toBeNull();
+        expect(h.controller.model.requestBinding).toEqual(binding);
+        expect(document.getElementById('backup-destination-attempt-receipt').textContent).toContain('No receipt');
+        h.fetch.mockResolvedValueOnce(jsonResponse(second));
+        await h.controller.reconcile();
+        expect(JSON.parse(h.fetch.mock.calls.at(-1)[1].body)).toEqual(binding);
+      } else {
+        expect(h.controller.model.notice).toBe('');
+      }
+      expect(h.controller.model.currentAttempt.receipt.attempt_id).toBe(second.attempt_id);
+      expect(h.controller.model.requestBinding).toBeNull();
+      expect(h.controller.model.submissionUncertain).toBe(false);
+    });
+
+  it.each(['refresh', 'cancel', 'reconcile'])('a superseded read cannot undo a confirmed %s', async action => {
+    installDestinationCrypto();
+    const h = createController({ pollIntervalMs: 60000 });
+    await prepareSource(h);
+    chooseDestination();
+    const copying = attempt();
+    h.fetch.mockResolvedValueOnce(jsonResponse(copying));
+    await h.controller.copy();
+    const late = deferred(), reply = deferred();
+    h.fetch.mockReturnValueOnce(late.promise).mockReturnValueOnce(reply.promise);
+    const stale = h.controller.refreshAttempt();
+    const current = { refresh: h.controller.refreshAttempt, cancel: h.controller.cancelAttempt, reconcile: h.controller.reconcile }[action]();
+    const refresh = document.getElementById('backup-destination-attempt-refresh');
+    expect(refresh.disabled).toBe(action !== 'refresh');
+    const status = action === 'cancel' ? 'cancelled' : 'verified';
+    reply.resolve(jsonResponse(attempt({ status, cancelAvailable: false })));
+    await current;
+    late.resolve(jsonResponse(copying));
+    await stale;
+    expect(h.controller.model.currentAttempt.status).toBe(status);
+    expect(h.controller.model.requestBinding).toBeNull();
+    expect(h.controller.model.submissionUncertain).toBe(false);
+    expect(refresh.disabled).toBe(false);
+  });
+
+  it.each(['cancelled', 'verified'])('a stale catalog cannot replace a confirmed %s outcome', async status => {
+    installDestinationCrypto();
+    const h = createController({ pollIntervalMs: 60000 });
+    await prepareSource(h);
+    chooseDestination();
+    const copying = attempt();
+    const late = deferred();
+    h.fetch.mockResolvedValueOnce(jsonResponse(copying)).mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(jsonResponse(attempt({ status, cancelAvailable: false })));
+    await h.controller.copy();
+    const stale = h.controller.loadCatalog();
+    if (status === 'cancelled') await h.controller.cancelAttempt();
+    else await h.controller.refreshAttempt();
+    late.resolve(jsonResponse(catalog({ attempts: [copying] })));
+    await stale;
+    await waitForFreshCatalog(h, 4);
+    expect(h.controller.model.currentAttempt.status).toBe(status);
+    expect(h.controller.hasUnresolvedAttempt()).toBe(false);
+  });
+
+  it('switching cleanup holds ignores an older read even when the transport ignores abort', async () => {
+    const hold = fields => attempt({ status: 'verified', cancelAvailable: false, reconciliationRequired: true,
+      sourceReleaseReconciliationRequired: true, ...fields });
+    const first = hold({});
+    const second = hold({ attemptId: '20000000-0000-4000-8000-000000000083', idempotencyKey: '30000000-0000-4000-8000-000000000083' });
+    const h = createController({ pollIntervalMs: 60000, fetchImpl: async () => jsonResponse(catalog({
+      state: 'reconciliation-required', attempts: [first, second] })) });
+    await vi.waitFor(() => expect(h.controller.model.remoteAttempts).toHaveLength(2));
+    const reconcile = id => document.querySelector(`[data-destination-attempt-reconcile="${id}"]`).click();
+    h.fetch.mockResolvedValueOnce(jsonResponse(first));
+    reconcile(first.attempt_id);
+    await vi.waitFor(() => expect(h.controller.model.busy).toBe(false));
+    const late = deferred();
+    h.fetch.mockReturnValueOnce(late.promise).mockResolvedValueOnce(jsonResponse({}, { status: 502, ok: false }));
+    const pending = h.controller.refreshAttempt();
+    reconcile(second.attempt_id);
+    await vi.waitFor(() => expect(h.controller.model.submissionUncertain).toBe(true));
+    late.resolve(jsonResponse(first));
+    await pending;
+    expect(h.controller.model.currentAttempt.attempt_id).toBe(second.attempt_id);
+    expect(h.controller.model.requestBinding.idempotency_key).toBe(second.idempotency_key);
+    expect(h.controller.model.remoteAttempts.map(item => item.attempt_id)).toEqual([first.attempt_id]);
+    expect(h.controller.model.submissionUncertain).toBe(true);
+  });
+
+  it.each([[409, 'SOURCE_UNAVAILABLE', /expired/i], [409, 'SOURCE_MISMATCH', /expired/i], [507, 'CAPACITY_INSUFFICIENT', /space/i],
+    [409, 'CONFIG_STALE', /refresh destinations/i], [503, 'CONFIG_UNAVAILABLE', /refresh destinations/i]])(
+    'an unanswered POST followed by definitive %i %s frees preparation without retrying a new key', async (status, reason, message) => {
+      installDestinationCrypto();
+      const h = createController();
+      await prepareSource(h);
+      chooseDestination();
+      h.fetch.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(jsonResponse({
+        code: `BACKUP_DELIVERY_${reason}` }, { status, ok: false }));
+      await h.controller.copy();
+      const original = h.controller.model.requestBinding;
+      await h.controller.reconcile();
+      const posts = h.fetch.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(init.body));
+      expect(posts).toEqual([original, original]);
+      expect(h.controller.model.requestBinding).toBeNull();
+      expect(h.controller.model.submissionUncertain).toBe(false);
+      expect(h.controller.model.notice).toMatch(message);
+      expect(h.controller.model.notice).not.toMatch(/reconcile/i);
+      if (reason.startsWith('CONFIG')) await h.controller.loadCatalog();
+      await vi.waitFor(() => expect(h.controller.isSourcePreparationBlocked()).toBe(false));
+      expect(h.controller.beginSourcePreparation()).toBe(true);
+      const replacement = source({ job_id: '10000000-0000-4000-8000-000000000082' });
+      h.controller.setSource(replacement);
+      await vi.waitFor(() => expect(h.controller.model.catalogFreshness).toBe('fresh'));
+      expect(h.controller.model.source).toEqual(replacement);
+      expect(h.controller.model.acknowledgedRisk).toBe(false);
+    });
+
+  it.each(['AUTHORITY_REQUIRED', 'INVALID_INPUT', 'JOURNAL_UNAVAILABLE', 'COMPLETION_UNCERTAIN'])(
+    'a replay refusal without proof of absence preserves the unanswered binding (%s)', async reason => {
+      installDestinationCrypto();
+      const h = createController();
+      await prepareSource(h);
+      chooseDestination();
+      const status = { AUTHORITY_REQUIRED: 403, INVALID_INPUT: 400 }[reason] || 503;
+      h.fetch.mockRejectedValueOnce(new Error('Lost')).mockResolvedValueOnce(jsonResponse({
+        code: `BACKUP_DELIVERY_${reason}` }, { status, ok: false }));
+      await h.controller.copy();
+      const original = h.controller.model.requestBinding;
+      await h.controller.reconcile();
+      expect(h.controller.model.requestBinding).toEqual(original);
+      expect(h.controller.model.submissionUncertain).toBe(true);
+      expect(h.controller.isSourcePreparationBlocked()).toBe(true);
+    });
+
+  it.each([false, true])('a recorded hold survives a source refusal on replay (cleanup=%s)', async cleanup => {
+    installDestinationCrypto();
+    const h = createController({ pollIntervalMs: 60000 });
+    await prepareSource(h);
+    chooseDestination();
+    h.fetch.mockResolvedValueOnce(jsonResponse(attempt({ status: cleanup ? 'verified' : 'reconciliation-required',
+      reconciliationRequired: true, sourceReleaseReconciliationRequired: cleanup, cancelAvailable: false })))
+      .mockResolvedValueOnce(jsonResponse({ code: 'BACKUP_DELIVERY_SOURCE_UNAVAILABLE' }, { ok: false, status: 409 }));
+    await h.controller.copy();
+    const original = h.controller.model.requestBinding;
+    await h.controller.reconcile();
+    expect(h.controller.model.requestBinding).toEqual(original);
+    expect(h.controller.model.currentAttempt.attempt_id).toBe(ATTEMPT_ID);
+    expect(h.controller.hasUnresolvedAttempt()).toBe(true);
+    expect(h.controller.beginSourcePreparation()).toBe(false);
+  });
+
   it('shows preparing, unavailable, and ready source states without requesting another archive', async () => {
     const h = createController();
-    await waitForCatalog(h.fetch);
+    await waitForFreshCatalog(h);
     expect(h.controller.beginSourcePreparation()).toBe(true);
     expect(h.controller.model.sourceState).toBe('preparing');
     expect(document.getElementById('backup-destination-source-status').textContent).toContain('not download it automatically');
@@ -166,9 +347,10 @@ describe('C09 manual copy of one settled source', () => {
     expect(h.controller.model.sourceState).toBe('unavailable');
     expect(document.getElementById('backup-destination-source-status').textContent)
       .toContain('No eligible settled selective-v2 application archive');
+    await waitForFreshCatalog(h, 2);
     expect(h.controller.beginSourcePreparation()).toBe(true);
     expect(() => h.controller.setSource({ ...source(), internal_path: '/private/archive.zip' })).not.toThrow();
-    await waitForCatalog(h.fetch, 2);
+    await waitForFreshCatalog(h, 3);
     const sourceDetails = document.getElementById('backup-destination-source-details');
     expect(sourceDetails.hidden).toBe(false);
     expect(sourceDetails.open).toBe(false);
@@ -180,7 +362,7 @@ describe('C09 manual copy of one settled source', () => {
     expect(sourceDetails.hidden).toBe(true);
     expect(sourceDetails.open).toBe(false);
     h.controller.setSource(source({ encryption: 'plain' }));
-    await waitForCatalog(h.fetch, 3);
+    await waitForFreshCatalog(h, 4);
     expect(document.getElementById('backup-destination-source-encryption').textContent).toContain('Plain archive');
   });
 
@@ -471,8 +653,11 @@ describe('C09 manual copy of one settled source', () => {
   it('does not call an unresolved catalog attempt reconciled until its status is refreshed', async () => {
     const held = attempt({ status: 'completion-uncertain', reconciliationRequired: true, cancelAvailable: false });
     const completed = attempt({ status: 'verified', attemptId: held.attempt_id, cancelAvailable: false });
+    const nextCatalog = deferred();
+    let reads = 0;
     const h = createController({ fetchImpl: async path => {
       if (String(path).startsWith('/api/backup/deliveries/')) return jsonResponse(completed);
+      if (++reads > 1) return nextCatalog.promise;
       return jsonResponse(catalog({ state: 'reconciliation-required', attempts: [held] }));
     } });
     await vi.waitFor(() => expect(h.controller.model.remoteAttempts).toHaveLength(1));
@@ -481,6 +666,10 @@ describe('C09 manual copy of one settled source', () => {
     refresh.click();
     await vi.waitFor(() => expect(h.controller.model.remoteAttempts[0].status).toBe('verified'));
     expect(document.getElementById('backup-destination-pending-attempts').hidden).toBe(true);
+    await waitForCatalog(h.fetch, 2);
+    expect(h.controller.isSourcePreparationBlocked()).toBe(true);
+    nextCatalog.resolve(jsonResponse(catalog()));
+    await waitForFreshCatalog(h, 2);
     expect(h.fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     expect(h.controller.isSourcePreparationBlocked()).toBe(false);
   });
@@ -746,7 +935,7 @@ describe('C09 manual copy of one settled source', () => {
 
   it('does not attach a source result after its Settings view has changed', async () => {
     const h = createController();
-    await waitForCatalog(h.fetch);
+    await waitForFreshCatalog(h);
     expect(h.controller.beginSourcePreparation()).toBe(true);
     document.getElementById('tab-settings').classList.remove('active');
     h.controller.sync();

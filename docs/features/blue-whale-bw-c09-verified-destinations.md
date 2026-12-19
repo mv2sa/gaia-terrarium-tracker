@@ -253,7 +253,16 @@ Settings → Data & Support adds a destination panel using shared tokens/control
 affirmative Owner/lazy access lifecycle. Create a portable archive through the existing producer,
 then select a registered destination ID and explicitly copy that settled source. Preserve existing
 Create & download behavior and explicit plain/managed choice; do not make a per-target export.
+Wait for a successful destination check with no outstanding holds before preparing a source.
 Retain only a validated current producer result, not an unrelated active job conflict.
+Name the frozen scope on Copy. Changing enclosures, categories or encryption, starting a separate
+download or losing the prepared source requires new preparation. A changed destination, registry
+revision or risk condition also requires fresh acknowledgement. Reloading choices or losing or
+changing a selected managed key invalidates the source even if the old selection returns.
+Discard a pending catalog read with its prepared source. Late results cannot block Refresh or
+report an error for the new selection. Changing the selection during a delivery invalidates
+the next copy, even if the keeper switches back. Keep the submitted request and its encryption
+choice for checking the original receipt and reconciling that attempt.
 
 Show configured/disabled/unavailable, source preparing/ready, copy/verifying, verified,
 cancel-requested/cancelled, failed and uncertain/reconciliation states distinctly. The checkbox states
@@ -261,6 +270,12 @@ that filesystem/readback evidence and acknowledgement do **not** prove an indepe
 Unknown, auth-off, non-Owner and Demo contexts issue zero privileged catalog/status/copy requests.
 Auth/view changes abort UI reads and fence stale updates without claiming server cancellation.
 Same-attempt retry/reconciliation preserves immutable source/destination/idempotency bindings.
+Keep unresolved holds separate even when they share a source. A previous receipt must not mask a
+new submission with a lost reply. Release a request binding only on a definitive refusal or settled
+outcome; after expiry, refresh the catalog without retrying the stale source. For an unanswered
+submission, only a same-key refusal after journal lookup can establish that no attempt started.
+An authentication failure or unreadable response cannot release it. Superseded status reads
+cannot replace a newer receipt, unresolved request or cancellation.
 
 Summary, caution and actions remain reachable at 320/390, 768 and desktop widths with actual keyboard
 and scrolling checks. No camera overlay. Synchronize style-guide examples, feature copy and affected

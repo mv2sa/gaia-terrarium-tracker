@@ -9,6 +9,7 @@ const {
   cleanTestDir,
   resetFixtures,
   loadRegistry,
+  backupDeps,
   mountedBackup,
   fakeArchiveToFile
 } = createRoutesBackupFixtures('temp_routes_backup_v2_export_jobs');
@@ -146,6 +147,7 @@ describe('POST /api/backup/export/jobs (current v2 selection)', () => {
 
   test('creates a selective v2 export job when format_version: 2 is provided and aggregates unclassified counts', async () => {
     const manifestMeta = {
+      version: 2,
       archive_scope: 'selective',
       selection: { terrariums: ['primary'], categories: ['core', 'observations'] },
       categories: [{ id: 'core', status: 'included' }],
@@ -321,6 +323,215 @@ describe('POST /api/backup/export/jobs (current v2 selection)', () => {
     const res = await client.post('/api/backup/export/jobs').send({ format_version: 2 });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('BACKUP_EXPORT_JOB_ACTIVE');
+    expect(res.body.error).toBe('Another backup is running. Try again when it finishes.');
+  });
+
+  test('MS-02: rejects competing enclosure, protected, and mixed-encryption exports with 409, then exports and restores only the requested ZIP', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { createBackupArchiveToFile } = require('../lib/backup-export');
+    const { listZipEntries, readZipEntryBuffer } = require('../lib/archive-helper');
+    const { migrateLegacyOccupancy } = require('../lib/occupancy-authority');
+    const { createStrictManagedBackupKeys, selectionFor } = require('./helpers/backup-managed-owner-test-harness');
+
+    // Seed two distinct enclosures (primary = A with observations + uploads + resident ref photo; camera-off = B)
+    const resident = { id: 'rex', name: 'Rex', species: 'Test Gecko', gender: 'unknown_unsexed', gender_confirmed: false, active: true };
+    const makeBaseline = () => migrateLegacyOccupancy({
+      baseline: { resident, residents: [resident], primary_resident_id: resident.id, care_profiles: [], care_sheet: '', general_instructions: '', enclosure: {}, soil: {}, environment_targets: {}, schedules: {}, cleanup_crew: {}, plants: {} },
+      installationTimezone: 'Etc/UTC',
+      migrationInstant: '2026-01-01T00:00:00.000Z'
+    });
+    fs.mkdirSync(path.join(notesDir, 'primary', 'observations'), { recursive: true });
+    fs.mkdirSync(path.join(notesDir, 'primary', 'residents', 'rex'), { recursive: true });
+    fs.writeFileSync(path.join(notesDir, 'primary', 'enclosure_baseline.json'), JSON.stringify(makeBaseline()));
+    fs.writeFileSync(path.join(notesDir, 'primary', 'observations', '2026-05-01-observations.jsonl'),
+      '{"timestamp":"2026-05-01T10:00:00Z","type":"caretaker_note","note":"A-only note","resident_sighted":true,"resident_confirmed":true}\n');
+    fs.writeFileSync(path.join(notesDir, 'primary', 'residents', 'rex', 'profile.jpg'), Buffer.from('resident-ref-photo-bytes'));
+    fs.writeFileSync(path.join(notesDir, 'camera-off', 'enclosure_baseline.json'), JSON.stringify(makeBaseline()));
+    fs.writeFileSync(path.join(notesDir, 'camera-off', 'config.json'), '{"enclosure":"B"}');
+
+    const queued = [];
+    const passphrase = Buffer.from('B'.repeat(43), 'utf8');
+    const managedSelection = selectionFor(passphrase);
+    const keys = createStrictManagedBackupKeys({ selection: managedSelection, passphrase });
+    const { mountOwnerBackup } = require('./helpers/backup-managed-owner-test-harness');
+    const { client, router } = mountOwnerBackup(
+      { backupDeps },
+      {
+        createBackupArchiveToFile,
+        backupKeys: keys.service,
+        authorizeOwner: () => true,
+        setImmediateFn: fn => { queued.push(fn); }
+      }
+    );
+
+    // 1. Start core-only export for B (camera-off)
+    const startB = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['camera-off'],
+      categories: ['core']
+    });
+    expect(startB.status).toBe(202);
+    expect(startB.body.selection).toEqual({ terrariums: ['camera-off'], categories: ['core'] });
+
+    // 2. While B is active, competing plain request for A (core + observations + uploads) returns 409
+    const competePlain = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['primary'],
+      categories: ['core', 'observations', 'uploads']
+    });
+    expect(competePlain.status).toBe(409);
+    expect(competePlain.body).toMatchObject({
+      code: 'BACKUP_EXPORT_JOB_ACTIVE',
+      error: 'Another backup is running. Try again when it finishes.',
+      active_job_id: startB.body.job_id
+    });
+
+    // 3. While B (plain) is active, competing managed encrypted request for A also returns 409 without leasing key material
+    const competeManaged = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['primary'],
+      categories: ['core'],
+      encryption: managedSelection
+    });
+    expect(competeManaged.status).toBe(409);
+    expect(competeManaged.body.code).toBe('BACKUP_EXPORT_JOB_ACTIVE');
+    expect(keys.state.calls.withExportMaterial).toHaveLength(0);
+
+    // Finish B and verify only one job ran
+    expect(queued).toHaveLength(1);
+    await queued.shift()();
+    const statusB = await client.get(`/api/backup/export/jobs/${startB.body.job_id}`);
+    expect(statusB.body.status).toBe('ready');
+
+    // 3b. Reverse mixed-encryption collision: while managed export is active, plain request returns 409
+    const startManaged = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['primary'],
+      categories: ['core'],
+      encryption: managedSelection
+    });
+    expect(startManaged.status).toBe(202);
+    expect(startManaged.body.encryption).toEqual(managedSelection);
+    const competePlainDuringManaged = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['camera-off'],
+      categories: ['core']
+    });
+    expect(competePlainDuringManaged.status).toBe(409);
+    expect(competePlainDuringManaged.body.code).toBe('BACKUP_EXPORT_JOB_ACTIVE');
+    await queued.shift()();
+    const statusManaged = await client.get(`/api/backup/export/jobs/${startManaged.body.job_id}`);
+    expect(statusManaged.body.status).toBe('ready');
+    expect(statusManaged.body.encryption).toEqual(managedSelection);
+
+    // 4. Now request A (primary only, core + observations + uploads), verify real ZIP manifest & entries
+    const startA = await client.post('/api/backup/export/jobs').set('x-c07-test-owner', 'owner').send({
+      format_version: 2,
+      terrariums: ['primary'],
+      categories: ['core', 'observations', 'uploads']
+    });
+    expect(startA.status).toBe(202);
+    await queued.shift()();
+    const statusA = await client.get(`/api/backup/export/jobs/${startA.body.job_id}`);
+    expect(statusA.status).toBe(200);
+    expect(statusA.body).toMatchObject({
+      job_id: startA.body.job_id,
+      status: 'ready',
+      archive_scope: 'selective',
+      selection: { terrariums: ['primary'], categories: ['core', 'observations', 'uploads'] }
+    });
+    expect(statusA.body.encryption).toBeUndefined();
+
+    const dlA = await client.get(`/api/backup/export/jobs/${startA.body.job_id}/download`).buffer(true).parse((res, cb) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(dlA.status).toBe(200);
+    expect(dlA.headers['x-backup-sha256']).toBe(statusA.body.sha256);
+    const manifestA = JSON.parse((await readZipEntryBuffer(dlA.body, 'backup-manifest.json')).toString('utf8'));
+    expect(manifestA.archive_scope).toBe('selective');
+    expect(manifestA.selection).toEqual({ terrariums: ['primary'], categories: ['core', 'observations', 'uploads'] });
+    const entryNames = (await listZipEntries(dlA.body)).map(e => e.name);
+    expect(entryNames).toContain('notes/primary/observations/2026-05-01-observations.jsonl');
+    expect(entryNames).toContain('notes/primary/photos/keeper.jpg');
+    expect(entryNames).toContain('notes/primary/residents/rex/profile.jpg');
+    expect(entryNames.some(name => name.startsWith('notes/camera-off/'))).toBe(false);
+
+    // 5. Restore A's real ZIP into a fresh isolated workspace via upload-once restore job API
+    const freshRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w1b-fresh-restore-'));
+    try {
+      const freshFixtures = createRoutesBackupFixtures('w1b_fresh_workspace');
+      freshFixtures.resetFixtures();
+      // Empty fresh workspace
+      fs.rmSync(path.join(freshFixtures.notesDir, 'primary'), { recursive: true, force: true });
+      fs.rmSync(path.join(freshFixtures.notesDir, 'camera-off'), { recursive: true, force: true });
+      freshFixtures.writeRegistry({ default_terrarium: null, terrariums: [] });
+      const fresh = freshFixtures.mountedBackup();
+      const uploadRes = await fresh.client.post('/api/backup/restore/jobs').attach('archive', dlA.body, 'a-only.zip');
+      expect(uploadRes.status).toBe(201);
+      const previewRes = await fresh.client.post(`/api/backup/restore/jobs/${uploadRes.body.id}/preview`).send({});
+      expect(previewRes.status).toBe(200);
+      expect(previewRes.body.preview.checksum_verified).toBe(true);
+      expect(previewRes.body.preview.terrariums.map(t => t.id)).toEqual(['primary']);
+      const applyRes = await fresh.client.post(`/api/backup/restore/jobs/${uploadRes.body.id}/apply`).send({
+        mode: 'additive',
+        sha256: uploadRes.body.sha256
+      });
+      expect(applyRes.status).toBe(200);
+      expect(applyRes.body.success).toBe(true);
+      expect(fs.readFileSync(path.join(freshFixtures.notesDir, 'primary', 'observations', '2026-05-01-observations.jsonl'), 'utf8'))
+        .toContain('A-only note');
+      expect(fs.existsSync(path.join(freshFixtures.notesDir, 'camera-off'))).toBe(false);
+      freshFixtures.cleanTestDir();
+    } finally {
+      fs.rmSync(freshRoot, { recursive: true, force: true });
+    }
+
+    // 6. While a protected resident export is active, selective export returns 409
+    router.backupExportJobs.set('prot-1', { id: 'prot-1', phase: 'archiving', status: 'running', archiveScope: 'protected_resident_profile', createdAt: 1000, finishedAt: null });
+    router.backupExportState.activeJobId = 'prot-1';
+    const competeProtected = await client.post('/api/backup/export/jobs').send({
+      format_version: 2,
+      terrariums: ['primary'],
+      categories: ['core']
+    });
+    expect(competeProtected.status).toBe(409);
+    expect(competeProtected.body.code).toBe('BACKUP_EXPORT_JOB_ACTIVE');
+    expect(competeProtected.body.error).toBe('Another backup is running. Try again when it finishes.');
+  });
+
+  test('MS-02: fails closed when produced manifest selection or archive_scope contradicts the requested job', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    for (const badManifest of [
+      undefined, {}, { version: 2, archive_scope: 'selective' },
+      { version: 2, archive_scope: 'selective', selection: { terrariums: ['primary'], categories: ['core', 'core'] } },
+      { version: 2, archive_scope: 'selective', selection: { terrariums: ['camera-off'], categories: ['core', 'uploads'] } },
+      { version: 2, archive_scope: 'selective', selection: { terrariums: ['primary'], categories: ['core', 'observations'] } },
+      { version: 2, archive_scope: 'protected_resident_profile', selection: { terrariums: ['primary'], categories: ['core', 'uploads'] } }
+    ]) {
+      const fakeMismatch = jest.fn(async ({ destPath }) => {
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        fs.writeFileSync(destPath, 'mismatched-zip');
+        return { path: destPath, size: 14, sha256: 'e'.repeat(64), manifest: badManifest };
+      });
+      const { client } = mountedBackup({ createBackupArchiveToFile: fakeMismatch });
+      const started = await client.post('/api/backup/export/jobs').send({
+        format_version: 2,
+        terrariums: ['primary'],
+        categories: ['core', 'uploads']
+      });
+      expect(started.status).toBe(202);
+      const status = await client.get(`/api/backup/export/jobs/${started.body.job_id}`);
+      expect(status.status).toBe(200);
+      expect(status.body.status).toBe('failed');
+      expect(status.body.error.code).toBe('BACKUP_EXPORT_FAILED');
+      const dl = await client.get(`/api/backup/export/jobs/${started.body.job_id}/download`);
+      expect(dl.status).toBe(409);
+    }
   });
 
   test('sync GET /api/backup/export error path', async () => {

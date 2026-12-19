@@ -42,19 +42,21 @@ test.each(['', '/terrariums/0/custom~1field~0'])('retains a well-formed bounded 
   expect(result.value).toBeUndefined();
 });
 
-test('a queued selector survives when the archive adapter supplies no additional scope fields', async () => {
+test('a queued selection stays visible but cannot authorize download without producer scope', async () => {
   const { client } = fixture.mountedBackup({ createBackupArchiveToFile: async ({ destPath }) => ({ path: destPath, size: 1, sha256: 'a'.repeat(64), manifest: {} }) });
   const accepted = await client.post('/api/backup/export/jobs').send({ format_version: 2, terrariums: ['primary'], categories: [] });
   const result = await client.get(`/api/backup/export/jobs/${accepted.body.job_id}`);
-  expect(result.body.status).toBe('ready');
+  expect(result.body.status).toBe('failed');
+  expect((await client.get(`/api/backup/export/jobs/${accepted.body.job_id}/download`)).status).toBe(409);
   expect(result.body.selection).toEqual({ terrariums: ['primary'], categories: ['core'] });
 });
 
-test.each([undefined, { archive_scope: 'selective' }])('preserves canonical queued selection for default request when adapter metadata is %p', async manifest => {
+test.each([undefined, { archive_scope: 'selective' }])('retains the requested selection but withholds an unverified archive when metadata is %p', async manifest => {
   const { client } = fixture.mountedBackup({ createBackupArchiveToFile: async ({ destPath }) => ({ path: destPath, size: 1, sha256: 'a'.repeat(64), manifest }) });
   const accepted = await client.post('/api/backup/export/jobs');
   const result = await client.get(`/api/backup/export/jobs/${accepted.body.job_id}`);
-  expect(result.body.status).toBe('ready');
+  expect(result.body.status).toBe('failed');
+  expect((await client.get(`/api/backup/export/jobs/${accepted.body.job_id}/download`)).status).toBe(409);
   expect(result.body.selection).toEqual({
     categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'],
     terrariums: ['camera-off', 'primary']

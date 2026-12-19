@@ -28,8 +28,8 @@ for (const [name, width, height] of viewports) {
     await expect(panel.locator('.btn.primary')).toHaveCount(0);
     await expect(panel).toContainText('3h 15m ago');
     await expect(panel).toContainText('Source logical bytes');
-    await expect(panel).toContainText('Free space is reported per filesystem pool and never summed across separate pools.');
-    await expect(panel).toContainText('Counts as camera media only, not a complete application, sensor, and media recovery point.');
+    await expect(panel).toContainText('Free space is per pool, not a total, quota or guarantee of completion.');
+    await expect(panel).toContainText('Camera media only. This is not a complete Gaia backup.');
     await expect(panel.locator('.backup-health-storage-row')).toHaveCount(5);
     await expect(panel.locator('.backup-health-pool-card')).toHaveCount(2);
 
@@ -67,6 +67,7 @@ for (const [name, width, height] of viewports) {
     await expect.poll(() => stateGuide.evaluate(node => node.open)).toBe(true);
     await expect(stateGuide.locator('.backup-health-state-grid [role="listitem"]')).toHaveCount(5);
     await expect(stateGuide).toContainText('Managed key recovery required');
+    await expect(stateGuide).toContainText('History not inspected');
     await expect(stateGuide).toContainText('Older evidence');
     await page.keyboard.press('Enter');
     await expect.poll(() => stateGuide.evaluate(node => node.open)).toBe(false);

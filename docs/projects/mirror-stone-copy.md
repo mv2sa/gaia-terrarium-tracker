@@ -13,12 +13,15 @@ several short confirmations leave out exactly what is saved or shared.
 
 ## Implementation evidence
 
-### W1 · Keeper records and photos
+### W1 · Settings, resident setup, photos and backup
 
 | IDs | Decision and proof |
 | --- | --- |
 | TB-05, 32–33 | Applied. No generation promise or moving assignment claim. The stored profile, not the first list entry, supplies the sheet. Verified by creation and identity tests. |
 | TB-34, 37 | Applied. Inventory preservation and target limits checked against the sparse Settings save and invalid-pair rejection tests. |
+| TB-53–59 | Applied. TB-55 splits the off state into a heading and a separate sentence. The disabled history card says history was not inspected; unavailable storage is not shown as 0%. `backup-health-evidence.vitest.js` and the visual guide cover these states. |
+| TB-62–70 | Applied. Ready-state narration omitted. The reference-photo warning agrees with the ZIP when uploads are off. The receipt distinguishes managed encryption from a plain ZIP. |
+| TB-71–75 | Applied conditionally. TB-71 appears only when preparation is available; the disabled fixture showed the manual-copy explanation instead. `backup-identity-w1b.vitest.js` covers disabled, busy, expired and uncertain states. |
 | MS-34, 66 | Optional sheet import and per-photo status verified. Only confirmed failures can be retried. |
 
 ## Where shortening helps

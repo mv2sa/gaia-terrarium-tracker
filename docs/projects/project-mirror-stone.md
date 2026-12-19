@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W1: Settings, resident setup and photo preservation integrated."
-next: "Verify backup selection, encryption, downloads and storage."
+current: "W1: keeper records, photos, backup creation and storage integrated."
+next: "Verify destination-bound restore, recovery and the two-installation journey."
 updated: "2026-12-19"
 availability: "partial"
-availability_note: "W1: Settings, resident setup and photo preservation integrated. The audit describes the original snapshot."
+availability_note: "W1: keeper records, photos, backup creation and storage integrated. The audit describes the original snapshot."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -182,6 +182,23 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   original artifacts and rejects changed bytes. With both look-alike IDs loaded, Notes for First
   returned 201 and only `rex--a` contained the new note. See `tests/mirror-stone-c-creation.test.js`,
   `tests/server/mirror-stone-c-residents.test.js` and the identity and wizard suites under `tests/frontend/`.
+- **B · MS-02, 12, 14, 59–60.** Competing exports returned 202/409 with zero foreign job reads or
+  downloads. The browser retained the selection. An explicit retry delivered exactly the requested
+  categories, with the requested enclosure present and the competing one absent. Tested mismatched
+  selections, encryption and download receipts, expired sources, changed risk, lost acknowledgements
+  and separate reconciliation holds in `tests/frontend/backup-identity-w1b.vitest.js` and
+  `tests/routes-backup-v2-export-jobs.test.js`.
+- **MS-59–60 · Delayed destination responses.** Changing scope during a catalog read could leave
+  Refresh disabled. Switching back during a delivery could reuse the earlier acknowledgement.
+  Five cases reproduced these failures. Seven regression cases now cover late success, expiry,
+  network loss, same-request reconciliation and mismatched encryption in replies and catalog reads.
+
+- **MS-60, scheduled storage:** the mounted route initially returned the parent filesystem's free bytes
+  when the registered directory was removed. Health now measures the pinned destination only after
+  admission and rechecks placement before returning shared-pool results. Missing, replaced and moved
+  destinations report unavailable, with no byte count. Restoring the original directory resumes
+  measurement. Focused Jest (`routes-backup-health`, `services-backup-health`, `backup-health-storage`,
+  `backup-destination-config`): 56 passed; `npm run check:architecture` passed.
 - **P · MS-66, 79.** The JPEG batch accounts for every selection and retries only confirmed unsaved
   items in scope. A failed copy no longer deletes a same-name original. The private copy is excluded
   from both archive versions; Demo checks workspace identity inside the lifecycle lock. See

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
+const { listZipEntries, readZipEntryBuffer } = require('../../lib/archive-helper');
 const { startWeightFixture } = require('./ex04-fixture');
 const { createBackupOwnerExternalRoot, validateBackupOwnerExternalRoot } = require('../helpers/backup-owner-external-root');
 
@@ -389,6 +390,7 @@ test('real Owner prepares one managed archive and verifies one registered destin
     expect(prepareResponse.ok(), 'one new selective export must be accepted').toBe(true);
     await expect(page.locator('#backup-destination-source-status')).toContainText('Ready to copy');
     await expect(page.locator('#backup-destination-source-status')).toContainText('Managed ciphertext');
+    await expect(page.locator('#backup-destination-copy')).toContainText('(encrypted)');
     expect(downloadEvents).toHaveLength(downloadsBeforePreparation);
     expect(exportRequests).toHaveLength(1);
     expect(exportRequests[0].format_version).toBe(2);
@@ -421,7 +423,10 @@ test('real Owner prepares one managed archive and verifies one registered destin
     expect(Number(preparedSizeText.match(/^[\d,]+/)[0].replaceAll(',', ''))).toBe(expectedSourceBytes);
     await sourceDetails.locator('summary').click();
     await expect.poll(() => sourceDetails.evaluate(node => node.open)).toBe(false);
-    expect(await page.locator('#backup-export-progress').textContent()).toContain('No browser download was started');
+    const preparedProgressText = await page.locator('#backup-export-progress').textContent();
+    expect(preparedProgressText).toContain('No browser download was started');
+    expect(preparedProgressText.toLowerCase()).not.toContain('unencrypted');
+    expect(preparedProgressText).toMatch(/recovery file/i);
 
     await expect(page.locator('#backup-destinations-refresh')).toBeEnabled();
     const destinationSelect = page.locator('#backup-destination-select');
@@ -500,6 +505,180 @@ test('real Owner prepares one managed archive and verifies one registered destin
     expect(destinationFiles.some(file => file.bytes.equals(custodyBytes))).toBe(false);
     expect(fs.readFileSync(observationsPath)).toEqual(sourceObservation);
     expect(browserErrors).toEqual([]);
+    cleanup.runPassed = true;
+  } catch (error) {
+    throw error;
+  }
+});
+
+test('MS-02, MS-12, MS-59: refuses competing backup attachment, invalidates stale prepared copy, and reports honest encryption receipts', async ({ browser }) => {
+  const previousTmpdir = process.env.TMPDIR;
+  let temporary;
+  let supportRoot;
+  try {
+    process.env.TMPDIR = '/tmp';
+    temporary = createBackupOwnerExternalRoot('smoke-c07-owner-');
+    supportRoot = createBackupOwnerExternalRoot('smoke-c07-owner-');
+  } finally {
+    if (previousTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previousTmpdir;
+  }
+  const destinationRoot = temporary;
+  const keyDeliveryRoot = path.join(supportRoot, 'key-delivery');
+  const custodyDirectory = path.join(supportRoot, 'custody');
+  const exportStagingDirectory = path.join(supportRoot, 'export-staging');
+  const restoreStagingDirectory = path.join(supportRoot, 'restore-staging');
+  fs.mkdirSync(custodyDirectory, { mode: 0o700 });
+  fs.mkdirSync(exportStagingDirectory, { mode: 0o700 });
+  fs.mkdirSync(restoreStagingDirectory, { mode: 0o700 });
+  const envNames = [
+    'BACKUP_KEY_MANAGEMENT_ENABLED', 'BACKUP_KEY_MODEL_ID', 'BACKUP_KEY_RECOVERY_DELIVERY_DIR',
+    'BACKUP_DESTINATIONS_ENABLED', 'BACKUP_DESTINATIONS_JSON',
+    'BACKUP_EXPORT_STAGING_DIR', 'BACKUP_RESTORE_STAGING_DIR'
+  ];
+  const previousEnvironment = saveEnvironment(envNames);
+  Object.assign(process.env, {
+    BACKUP_KEY_MANAGEMENT_ENABLED: '1',
+    BACKUP_KEY_MODEL_ID: modelId,
+    BACKUP_KEY_RECOVERY_DELIVERY_DIR: keyDeliveryRoot,
+    BACKUP_DESTINATIONS_ENABLED: '1',
+    BACKUP_DESTINATIONS_JSON: destinationRegistry(destinationRoot),
+    BACKUP_EXPORT_STAGING_DIR: exportStagingDirectory,
+    BACKUP_RESTORE_STAGING_DIR: restoreStagingDirectory
+  });
+  const browserErrors = [];
+  const downloadEvents = [];
+  const deliveryPosts = [];
+  const cleanup = { temporary, supportRoot, previousEnvironment, fixture: null, context: null, runPassed: false };
+  pendingCleanup = cleanup;
+
+  try {
+    const fixture = await startWeightFixture({ sensorMap: true, externalSourceRoot: true, experimentalFeatures: true });
+    cleanup.fixture = fixture;
+
+    // Seed a second isolated synthetic enclosure (west-habitat) alongside weight-habitat
+    const notesDir = path.join(fixture.fixtureRoot, 'notes');
+    const registryPath = path.join(notesDir, 'terrariums.json');
+    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+    registry.terrariums.push({
+      id: 'west-habitat',
+      name: 'West Habitat',
+      theme: 'savannah',
+      role: 'animal',
+      has_camera: false,
+      has_sensors: false
+    });
+    fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
+    fs.mkdirSync(path.join(notesDir, 'west-habitat'), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(notesDir, 'west-habitat', 'config.json'), JSON.stringify({ temperatureUnit: 'c', sentinel: 'west' }));
+    fs.writeFileSync(path.join(notesDir, 'weight-habitat', 'observations', '2026-01-01-observations.jsonl'), OBSERVATION_ROW, { mode: 0o600 });
+
+    const context = await browser.newContext({ baseURL: fixture.baseURL, acceptDownloads: true });
+    cleanup.context = context;
+    await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+    await context.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+    const page = await context.newPage();
+    page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()); });
+    page.on('pageerror', error => browserErrors.push(error.message));
+    page.on('download', download => downloadEvents.push(download.suggestedFilename()));
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/backup/deliveries' && request.method() === 'POST') deliveryPosts.push(request.postDataJSON());
+    });
+
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.locator('#setupToken').fill(await fixture.command('token'));
+    await page.locator('#username').fill(owner.username);
+    await page.locator('#email').fill(owner.email);
+    await page.locator('#password').fill(owner.password);
+    await page.locator('#confirmPassword').fill(owner.password);
+    await page.locator('#submit').click();
+    await page.waitForURL(url => url.pathname === '/', { timeout: 10000 });
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+
+    await page.goto('/?tab=tab-settings&settings=data-support&section=data-protection-section', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await publishAndActivateManagedKey(page, custodyDirectory);
+
+    // Select ONLY weight-habitat (uncheck west-habitat)
+    await expect(page.locator('[data-backup-terrarium="west-habitat"]')).toBeChecked();
+    await page.locator('[data-backup-terrarium="west-habitat"]').uncheck();
+    await expect(page.locator('[data-backup-terrarium="weight-habitat"]')).toBeChecked();
+
+    // MS-59: prepare weight-habitat plain archive, acknowledge destination, then change scope -> invalidated
+    await page.locator('#btn-prepare-backup-destination').click();
+    await expect(page.locator('#backup-destination-source-status')).toContainText('Ready to copy');
+    await expect(page.locator('#backup-destination-copy')).toContainText('(plain)');
+    await expect(page.locator('#backup-destination-select')).toBeEnabled();
+    await page.locator('#backup-destination-select').selectOption('synthetic-c09-archive');
+    await page.locator('#backup-destination-risk-ack').check();
+    await expect(page.locator('#backup-destination-copy')).toBeEnabled();
+
+    await page.locator('[data-backup-terrarium="west-habitat"]').check();
+    await expect(page.locator('#backup-destination-risk-ack')).not.toBeChecked();
+    await expect(page.locator('#backup-destination-copy')).toBeDisabled();
+    await expect(page.locator('#backup-destination-status')).toContainText('Backup selection changed');
+    expect(deliveryPosts).toHaveLength(0);
+
+    // Re-select weight-habitat only for MS-02 competing backup test
+    await page.locator('[data-backup-terrarium="west-habitat"]').uncheck();
+
+    // Create a real competing west-habitat core-only job on the server
+    const competingStart = await context.request.post(`${fixture.baseURL}/api/backup/export/jobs`, {
+      data: { format_version: 2, terrariums: ['west-habitat'], categories: ['core'] }
+    });
+    expect(competingStart.status()).toBe(202);
+    const competingJobId = (await competingStart.json()).job_id;
+    await expect.poll(async () => {
+      const r = await context.request.get(`${fixture.baseURL}/api/backup/export/jobs/${encodeURIComponent(competingJobId)}`);
+      return (await r.json()).status;
+    }).toBe('ready');
+
+    // Return 409 BACKUP_EXPORT_JOB_ACTIVE referencing the real west-habitat job on the browser's next POST
+    const downloadsBeforeConflict = downloadEvents.length;
+    await page.route('**/api/backup/export/jobs', route => route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'BACKUP_EXPORT_JOB_ACTIVE',
+        error: 'Another backup is running. Try again when it finishes.',
+        active_job_id: competingJobId
+      })
+    }), { times: 1 });
+    await page.locator('#btn-download-backup').click();
+    await expect(page.locator('#backup-export-progress')).toContainText('Another backup is running. Try again when it finishes.');
+    expect(downloadEvents).toHaveLength(downloadsBeforeConflict);
+    await expect(page.locator('[data-backup-terrarium="weight-habitat"]')).toBeChecked();
+    await expect(page.locator('[data-backup-terrarium="west-habitat"]')).not.toBeChecked();
+
+    // Now download weight-habitat plain ZIP cleanly and inspect manifest + honest plain receipt
+    const [plainDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      page.locator('#btn-download-backup').click()
+    ]);
+    const plainZip = fs.readFileSync(await plainDownload.path());
+    const plainManifest = JSON.parse((await readZipEntryBuffer(plainZip, 'backup-manifest.json')).toString('utf8'));
+    expect(plainManifest.archive_scope).toBe('selective');
+    expect(plainManifest.selection.terrariums).toEqual(['weight-habitat']);
+    const plainEntries = (await listZipEntries(plainZip)).map(entry => entry.name);
+    expect(plainEntries.some(name => name.startsWith('notes/west-habitat/'))).toBe(false);
+    const plainProgress = await page.locator('#backup-export-progress').textContent();
+    expect(plainProgress).toContain('Download started');
+    expect(plainProgress).toContain('unencrypted');
+
+    // MS-12: switch to managed encryption, download, and verify receipt never claims unencrypted
+    await page.locator('[name="backup-encryption-mode"][value="managed-key"]').check();
+    const [managedDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      page.locator('#btn-download-backup').click()
+    ]);
+    await managedDownload.path();
+    const managedProgress = await page.locator('#backup-export-progress').textContent();
+    expect(managedProgress).toContain('Download started');
+    expect(managedProgress.toLowerCase()).not.toContain('unencrypted');
+    expect(managedProgress).toMatch(/recovery file/i);
+
+    expect(browserErrors.filter(msg => !/^Failed to load resource: the server responded with a status of 409\b/.test(msg))).toEqual([]);
     cleanup.runPassed = true;
   } catch (error) {
     throw error;

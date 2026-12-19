@@ -23,7 +23,8 @@ Unavailable categories stay visible, distinct from categories the keeper chose t
 
 Enclosure records include eligible enclosure settings and baselines, manual weights, lengths and
 their preferences, current care profiles, reference data and otherwise unclassified eligible core
-files. Observations is optional and includes all daily observation JSONL logs, including caretaker
+files. In particular, resident reference photos under `residents/` remain in Enclosure records
+even when Uploaded photos (`photos/`) is off. Observations is optional and includes daily observation JSONL logs, including caretaker
 and resident notes. Deselecting Observations omits those daily logs; other eligible standalone core
 files remain retained. Other optional categories are Historical reports, Uploaded photos and Sensor
 cache. Historical reports are original retained files, never regenerated or described as current
@@ -39,7 +40,8 @@ again on Resume. It never overwrites or activates live sensor authority; offline
 tooling and separate isolated-recovery acceptance are required. There is no activation action in
 the backup UI. See the [BW-07 recovery contract](blue-whale-bw07-recovery.md).
 
-The archive is not encrypted. Auth, account state, credentials, setup tokens and local consent
+Anyone with the default unencrypted ZIP can read it. Managed encryption is a separate explicit
+choice; an unavailable selected key must not fall back to plaintext. Auth, account state, credentials, setup tokens and local consent
 remain excluded. External raw camera/video and generated-timelapse roots are outside this ZIP;
 media needs separate protection. Eligible files already inside selected notes trees are classified
 by category, including unknown core paths; filenames alone do not imply an extension-based purge.
@@ -61,8 +63,14 @@ data. A limit failure offers smaller selections and separate backups; it never s
 selected data to fit. A limit response retains `BACKUP_V2_LIMIT_EXCEEDED` and may provide
 `details: { total_bytes, category_totals, terrarium_totals }`; maps contain actual byte totals,
 not inferred care data or host paths. Only valid positive backend totals are displayed.
-The exporter only reports a download after the ready archive response is
-received. Queued, scanning, hashing, archiving and failed states remain distinguishable.
+An active-job conflict keeps the choices and asks the keeper to retry after the other job finishes.
+The browser must never attach to or download the competing job. Before download or destination
+preparation, verify the accepted job, archive type, enclosures, categories and encryption against
+the request. Selective and legacy Settings downloads use Fetch integrity to check the received bytes
+against the ready job's SHA-256. The checksum header and delivered byte count must also match the job.
+An unsupported browser, interrupted transfer or mismatch produces no download link and no unchecked
+retry. Report only that the download started. Queued, scanning, hashing, archiving and failed states
+remain distinguishable.
 
 ## Restore and lifecycle
 

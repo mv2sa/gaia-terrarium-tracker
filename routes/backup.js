@@ -47,6 +47,29 @@ const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retenti
 const { classifyRestoreManifest } = require('../lib/restore-protected-preview');
 const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
 
+const EXPORT_CONFLICT_ERROR = 'Another backup is running. Try again when it finishes.';
+const NO_STORE_CACHE_CONTROL = 'no-store, no-cache, must-revalidate';
+
+function sameStringSet(actual, expected) {
+  if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length) return false;
+  const expectedSet = new Set(expected);
+  return expectedSet.size === expected.length && new Set(actual).size === actual.length && actual.every(item => expectedSet.has(item));
+}
+
+function assertManifestMatchesSelectionPlan(manifest, selectionPlan) {
+  if (manifest?.version !== 2 || manifest.archive_scope !== 'selective') {
+    throw Object.assign(new Error('Backup archive scope did not match requested selective export.'), {
+      code: 'BACKUP_EXPORT_SELECTION_MISMATCH'
+    });
+  }
+  if (!sameStringSet(manifest.selection?.terrariums, selectionPlan.terrariums) ||
+      !sameStringSet(manifest.selection?.categories, selectionPlan.categories)) {
+    throw Object.assign(new Error('Backup archive selection did not match requested export.'), {
+      code: 'BACKUP_EXPORT_SELECTION_MISMATCH'
+    });
+  }
+}
+
 function createBackupRouter(deps) {
   const {
     fs,
@@ -206,12 +229,18 @@ function createBackupRouter(deps) {
           createExportArchiveFile,
           options: archiveOptions,
           captureArchive: result => { archive = result; },
-          publishCompletion: result => managedExportStaging.publishCompletion({
-            jobId, selection: managedExport.selection, archive: result, completedAt: nowFn()
-          })
+          publishCompletion: result => {
+            // Let key accounting settle before accepting any manifest. Even on an incomplete
+            // producer result its uncertainty must preserve the managed evidence for recovery.
+            assertManifestMatchesSelectionPlan(result?.manifest, selectionPlan);
+            return managedExportStaging.publishCompletion({
+              jobId, selection: managedExport.selection, archive: result, completedAt: nowFn()
+            });
+          }
         });
       } else {
         archive = await createExportArchiveFile(archiveOptions);
+        assertManifestMatchesSelectionPlan(archive?.manifest, selectionPlan);
       }
       backupExportArtifacts.registerSettled(job, archive);
       job.status = 'ready';
@@ -374,7 +403,7 @@ function createBackupRouter(deps) {
     const active = activeBackupExportJob();
     if (active) {
       return res.status(409).json({
-        error: 'A backup export job is already running.',
+        error: EXPORT_CONFLICT_ERROR,
         code: 'BACKUP_EXPORT_JOB_ACTIVE',
         active_job_id: active.id
       });
@@ -416,7 +445,7 @@ function createBackupRouter(deps) {
     }
     cleanupBackupExportJobs();
     const active = activeBackupExportJob();
-    if (active) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.', active_job_id: active.id });
+    if (active) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: EXPORT_CONFLICT_ERROR, active_job_id: active.id });
     const job = createBackupExportJob(crypto, nowFn);
     job.archiveScope = 'protected_resident_profile';
     job.subject = { terrarium_id: body.terrarium_id, resident_id: body.resident_id, source_context_epoch: null };
@@ -436,7 +465,7 @@ function createBackupRouter(deps) {
       return res.status(400).json({ error: 'Explicit unique keeper continuity event IDs are required.', code: 'KEEPER_CONTINUITY_EXPORT_IDS_INVALID' });
     }
     cleanupBackupExportJobs();
-    if (activeBackupExportJob()) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.' });
+    if (activeBackupExportJob()) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: EXPORT_CONFLICT_ERROR });
     const job = createBackupExportJob(crypto, nowFn);
     job.archiveScope = 'keeper_continuity';
     job.subject = { event_count: ids.length };
@@ -464,6 +493,7 @@ function createBackupRouter(deps) {
   operation('post', '/api/backup/export/keeper-continuity', (req, res, next) => continuityExportHandler(req, res, next).catch(next));
 
   router.get('/api/backup/export/jobs/:id', (req, res) => {
+    res.setHeader('Cache-Control', NO_STORE_CACHE_CONTROL);
     cleanupBackupExportJobs();
     const job = backupExportJobs.get(String(req.params.id));
     if (!job) {
@@ -473,6 +503,7 @@ function createBackupRouter(deps) {
   });
 
   operation('get', '/api/backup/export/jobs/:id/download', async (req, res) => {
+    res.setHeader('Cache-Control', NO_STORE_CACHE_CONTROL);
     cleanupBackupExportJobs();
     const job = backupExportJobs.get(String(req.params.id));
     if (!job) {

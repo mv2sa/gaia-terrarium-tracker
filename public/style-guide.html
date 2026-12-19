@@ -358,18 +358,17 @@
       <p class="section-desc">Choose explicit scope; unavailable coverage never means empty history. These examples use synthetic records only.</p>
       <div class="backup-selective" data-style-guide-backup="normal">
         <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
-        <p class="section-desc">Choose what travels with this backup.</p>
         <div class="backup-selection-fields"><div class="backup-selection-grid">
           <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div class="backup-choice-list">
             <label class="backup-choice"><input type="checkbox" checked><span><strong>Fern enclosure</strong></span></label>
             <label class="backup-choice"><input type="checkbox" checked><span><strong>Room Reference</strong><small>Room Reference · ambient records</small></span></label>
           </div></fieldset>
           <fieldset class="backup-choice-group"><legend>Records to include</legend><div class="backup-choice-list">
-            <label class="backup-choice"><input type="checkbox" checked disabled><span><strong>Enclosure records</strong><small>Always included: enclosure settings, weights, lengths, current care profiles and reference data.</small></span><span class="backup-choice-tag">Required</span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Observations</strong><small>Daily observation logs, including caretaker and resident notes; classified pending sightings are excluded.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Historical reports</strong><small>Original historical files, not current analysis. Nothing is regenerated.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Uploaded photos</strong><small>Stored uploaded photos, including those from camera-disabled enclosures.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Sensor cache</strong><small>Stored local readings. This is not canonical sensor history.</small></span></label>
+            <label class="backup-choice"><input type="checkbox" checked disabled><span><strong>Enclosure records</strong><small>Settings, measurements, care profiles and resident reference photos, even if uploads are off.</small></span><span class="backup-choice-tag">Required</span></label>
+            <label class="backup-choice"><input type="checkbox" checked><span><strong>Observations</strong><small>Daily logs, including caretaker and resident notes. Classified pending sightings excluded.</small></span></label>
+            <label class="backup-choice"><input type="checkbox" checked><span><strong>Historical reports</strong><small>Original reports only. Nothing is regenerated.</small></span></label>
+            <label class="backup-choice"><input type="checkbox" checked><span><strong>Uploaded photos</strong><small>Includes uploads from enclosures without cameras.</small></span></label>
+            <label class="backup-choice"><input type="checkbox" checked><span><strong>Sensor cache</strong><small>Local readings only, not canonical history.</small></span></label>
             <label class="backup-choice backup-choice-unavailable"><input type="checkbox" disabled><span><strong>Canonical sensor history</strong><small>Unavailable in this version. Exporting sensor cache does not include canonical history.</small></span><span class="backup-choice-tag">Unavailable</span></label>
           </div></fieldset>
         </div></div>
@@ -381,10 +380,11 @@
       <div class="backup-selective" data-style-guide-backup="error"><h4>Backup choices unavailable</h4><p class="backup-status-error" role="status">Backup choices could not be verified. Retry before creating an archive.</p><button type="button" class="btn secondary small">Retry backup choices</button></div>
       <div class="backup-selective" data-style-guide-backup="empty"><h4>No zones selected</h4><p class="backup-selection-summary backup-selection-empty">Select at least one enclosure or reference zone to continue.</p><button type="button" class="btn primary" disabled>Create &amp; download backup</button></div>
       <div class="backup-selective" data-style-guide-backup="limit"><h4>Selection exceeds archive limits</h4><p class="backup-status-error" role="status">Select fewer enclosures or leave out photos, reports or sensor cache, then create separate backups. No archive was downloaded.</p></div>
-      <div class="setup-check-row info"><div><strong>Restore preview</strong><p>Review the selected enclosures and category coverage. Apply confirms the exact staged archive. Each file is atomic; an interrupted restore does not roll back earlier files.</p><p>2 rows could not be classified and were kept as-is; they may include pending candidates.</p></div></div>
+      <div class="setup-check-row info"><div><strong>Restore preview</strong><p>Preview and confirm the same ZIP. Additive stops on conflicts. Interrupted restores can leave some files applied.</p><p>2 rows could not be classified and were kept as-is; they may include pending candidates.</p></div></div>
+      <div class="setup-check-row warning"><div><strong>Review before overwrite</strong><p>Overwrite can remove records added after this backup. Review the affected dates and files before continuing.</p><p>Fern enclosure · Settings · enclosure_baseline.json</p></div></div>
       <div class="backup-encryption-choice" role="group" aria-label="Example selective backup encryption choice">
         <strong>Encryption · synthetic example</strong>
-        <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" checked disabled><span><strong>Unencrypted ZIP</strong><small>Anyone who has the file can read it. This remains the default.</small></span></label>
+        <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" checked disabled><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>
         <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" disabled><span><strong>Encrypt with the active managed key</strong><small>Generation 4 · fingerprint 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</small></span></label>
         <p class="backup-encryption-summary">Example only · choose encryption explicitly. No plaintext fallback is used if a selected key becomes unavailable.</p>
       </div>
@@ -499,7 +499,7 @@
               <div class="backup-health-badge-group"><span class="setup-check-badge ok">Complete</span></div>
             </div>
             <p class="backup-health-submetric">Measured source logical total: 3.8 GiB · 2 enclosures · Measured 2026-12-10 06:45:00 UTC</p>
-            <p class="backup-health-note">Source logical bytes count uncompressed live files. They differ from compressed archive bytes and hardlink-deduplicated camera repository allocated bytes.</p>
+            <p class="backup-health-note">Uncompressed file sizes differ from archive sizes and disk space used.</p>
             <div class="backup-health-storage-list">
               <div class="backup-health-storage-row">
                 <div class="backup-health-storage-row-head"><div class="backup-health-storage-label"><strong>Raw camera media</strong></div><div class="backup-health-storage-metrics"><span class="backup-health-bytes">3.4 GiB</span><span class="backup-health-count">4,210 files</span></div></div>
@@ -529,7 +529,7 @@
             <div class="backup-health-panel-head">
               <div class="backup-health-panel-title"><h5>Filesystem headroom</h5><span class="backup-health-unit-chip">Point-in-time check</span></div>
             </div>
-            <p class="backup-health-note">Free space is reported per filesystem pool and never summed across separate pools. Available space is a point-in-time check.</p>
+            <p class="backup-health-note">Free space is per pool, not a total, quota or guarantee of completion.</p>
             <div class="backup-health-pool-grid">
               <article class="backup-health-pool-card">
                 <div class="backup-health-pool-head"><strong>Primary data pool</strong><div class="backup-health-badge-group"><span class="setup-check-badge ok">Verified device</span><span class="setup-check-badge ok">Available</span></div></div>
@@ -548,7 +548,7 @@
               <div class="backup-health-panel-title"><h5>Raw camera repository</h5><span class="setup-check-badge ok">Verified points</span></div>
               <button type="button" class="btn secondary small">Check camera repository</button>
             </div>
-            <p class="backup-health-note">Counts as camera media only, not a complete application, sensor, and media recovery point. Hardlink-deduplicated allocated bytes differ from per-point logical bytes and source logical bytes.</p>
+            <p class="backup-health-note">Camera media only. This is not a complete Gaia backup.</p>
             <div class="backup-health-camera-observed">
               <dl class="backup-health-facts">
                 <div><dt>Verified camera points</dt><dd>14 points</dd></div>
@@ -567,7 +567,7 @@
       <details class="backup-health-state-guide" data-style-guide-backup-health="states">
         <summary>See degraded, disabled, and alert states</summary>
         <div class="backup-health-state-grid" role="list">
-          <div class="setup-check-row" role="listitem"><div><strong>Disabled schedule</strong><p>Scheduled backup history is not inspected while scheduling is disabled. Manual backup and restore remain available.</p></div><span class="setup-check-badge info">Disabled</span></div>
+          <div class="setup-check-row" role="listitem"><div><strong>History not inspected</strong><p>Scheduling is off. Manual backups and restores are still available.</p></div><span class="setup-check-badge info">Disabled</span></div>
           <div class="setup-check-row" role="listitem"><div><strong>Missed or failed run retaining prior point</strong><p>The latest scheduled attempt failed; the earlier verified cycle stays recorded while catch-up or retry is pending.</p></div><span class="setup-check-badge error">Failed</span></div>
           <div class="setup-check-row" role="listitem"><div><strong>Partial storage &amp; unavailable headroom</strong><p>Directory scanning omitted entries or a pool returned unavailable headroom; pools are never summed.</p></div><span class="setup-check-badge warning">Partial</span></div>
           <div class="setup-check-row" role="listitem"><div><strong>Managed key recovery required</strong><p>A durable managed key operation needs review below; this dashboard cannot clear holds.</p></div><span class="setup-check-badge error">Action needed</span></div>

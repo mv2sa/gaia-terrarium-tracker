@@ -38,6 +38,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     }
     const normal = page.locator('[data-style-guide-backup="normal"]');
     await expect(normal).toContainText('Unavailable in this version');
+    await expect(normal.locator('label:has(input:checked:disabled)')).toContainText('resident reference photos, even if uploads are off');
     await expect(normal.locator('input:checked:disabled')).toHaveCount(1);
     await expect(page.locator('[data-style-guide-backup="empty"] button')).toBeDisabled();
     for (const state of ['ready', 'awaiting-ack', 'recovery-required']) {
@@ -48,6 +49,8 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await workflow.screenshot({ path: info.outputPath(`backup-key-rendered-${state}-${name}.png`), animations: 'disabled' });
     }
     const dataProtection = page.getByRole('region', { name: 'Data Protection', exact: true });
+    await expect(dataProtection).toContainText('Overwrite can remove records added after this backup.');
+    await expect(dataProtection).toContainText('Fern enclosure · Settings · enclosure_baseline.json');
     await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
     expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expectAlignedScreenshot(dataProtection, `backup-data-protection-${name}.png`);

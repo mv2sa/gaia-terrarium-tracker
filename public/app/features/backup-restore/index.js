@@ -9,6 +9,7 @@ import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
+import { fetchVerifiedArchive } from './download-verification.js';
 import { createStagedRestoreController } from './staged-restore.js';
 import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
 import { createBackupDestinationsController } from './destinations.js';
@@ -582,10 +583,7 @@ function backupJobFailed(job) {
 async function startBackupExportJob() {
   const resp = await fetch('/api/backup/export/jobs', { method: 'POST' });
   const data = await readJsonResponse(resp);
-  if (resp.status === 409 && data.active_job_id) {
-    setRestorePreviewOutput(`Backup export progress\nStatus: Running\nPhase: existing job\nAction: Attached to the backup export already in progress.`);
-    return { job_id: data.active_job_id, status: 'running', phase: 'existing' };
-  }
+  if (resp.status === 409 && data.active_job_id) throw new Error('Another backup is running. Try again when it finishes.');
   if (!resp.ok) throw new Error(data.error || 'Failed to start backup export.');
   return data;
 }
@@ -603,23 +601,18 @@ async function pollBackupExportJob(job, onProgress) {
   setRestorePreviewOutput(formatBackupExportJobSummary(current));
   while (!backupJobIsComplete(current)) {
     await sleep(750);
-    current = await fetchBackupExportJob(current.job_id);
+    current = await fetchBackupExportJob(job.job_id);
+    if (current.job_id !== job.job_id) throw new Error('The backup job changed. No file was downloaded.');
     if (typeof onProgress === 'function') onProgress(current);
     setRestorePreviewOutput(formatBackupExportJobSummary(current));
   }
   return current;
 }
 
-async function downloadReadyBackupExportJob(jobId) {
-  const resp = await fetch(`/api/backup/export/jobs/${encodeURIComponent(jobId)}/download`);
-  if (!resp.ok) {
-    const data = await readJsonResponse(resp);
-    throw new Error(data.error || 'Backup export finished but download was not ready.');
-  }
-  const blob = await resp.blob();
+async function downloadReadyBackupExportJob(job) {
+  const { blob, disposition } = await fetchVerifiedArchive(fetch, job);
   const url = URL.createObjectURL(blob);
   const link = doc().createElement('a');
-  const disposition = resp.headers.get('content-disposition') || '';
   const match = disposition.match(/filename="([^"]+)"/);
   link.href = url;
   link.download = match ? match[1] : 'terrarium-tracker-backup.zip';
@@ -648,9 +641,9 @@ export async function downloadBackupArchive() {
       throw new Error(lastJob.error?.message || 'Backup export failed.');
     }
     if (btn) btn.textContent = 'Downloading…';
-    await downloadReadyBackupExportJob(lastJob.job_id);
+    await downloadReadyBackupExportJob(lastJob);
     setRestorePreviewOutput(`${formatBackupExportJobSummary(lastJob)}\nDownload started.`);
-    showToast('Backup archive downloaded.', 'success');
+    showToast('Backup download started.', 'success');
   } catch (err) {
     const failureSummary = lastJob
       ? formatBackupExportJobSummary({
@@ -800,6 +793,12 @@ async function refreshAfterStagedRestore(data) {
   syncRetention();
 }
 
+function syncManagedKeyStatus() {
+  selectiveExport?.sync();
+  stagedRestore?.sync();
+  backupHealth?.syncKeyStatus();
+}
+
 function setupSelectiveBackupControls(signal) {
   const ctx = activeCtx;
   if (!backupKeyWorkflow) {
@@ -808,7 +807,7 @@ function setupSelectiveBackupControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
+      onStatusChange: syncManagedKeyStatus
     });
     backupKeyWorkflow?.bind({ signal });
   } else {
@@ -821,6 +820,7 @@ function setupSelectiveBackupControls(signal) {
     document: doc(), window: ctx.deps.window || window,
     fetch: (...args) => fetch(...args), currentRole: experimentalRole,
     isExperimentalEnabled: () => experimentalAllowed(),
+    getSelectionFingerprint: () => selectiveExport?.currentSelectionFingerprint(),
     onStateChange: () => selectiveExport?.sync()
   });
   backupDestinations?.bind({ signal });
@@ -828,10 +828,12 @@ function setupSelectiveBackupControls(signal) {
     document: doc(), window: ctx.deps.window || window,
     fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast,
     isDestinationPreparationBlocked: () => backupDestinations?.isSourcePreparationBlocked() !== false,
+    getDestinationPreparationState: () => backupDestinations?.getSourcePreparationState(),
+    onSelectionChanged: change => backupDestinations?.selectionChanged(change),
     onDestinationPreparationState: state => state === 'preparing'
       ? backupDestinations?.beginSourcePreparation() === true
       : (backupDestinations?.failSourcePreparation(), true),
-    onSettledDestinationSource: source => backupDestinations?.setSource(source),
+    onSettledDestinationSource: (source, scope) => backupDestinations?.setSource(source, scope),
     getManagedSelection: () => backupKeyWorkflow?.getManagedSelection() || null,
     getManagedSelectionSummary: () => backupKeyWorkflow?.getManagedSelectionSummary() || null,
     isExperimentalEnabled: () => experimentalAllowed(),
@@ -926,7 +928,7 @@ function setupStagedRestoreRecoveryControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
+      onStatusChange: syncManagedKeyStatus
     });
     backupKeyWorkflow?.bind({ signal });
   }

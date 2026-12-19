@@ -378,7 +378,7 @@ describe('BW-C11 health-view rendering and safety copy', () => {
     expect(text).toContain('does not prove a full historical-media readback scrub');
     expect(text).toContain('Source logical bytes');
     expect(text).toContain('Hardlink-deduplicated allocated size');
-    expect(text).toContain('Counts as camera media only, not a complete application, sensor, and media recovery point.');
+    expect(text).toContain('Camera media only. This is not a complete Gaia backup.');
     expect(text).toContain('never summed across pools');
     expect(text).not.toContain('\u2014');
 
@@ -412,7 +412,9 @@ describe('BW-C11 health-view rendering and safety copy', () => {
     renderBackupHealthDashboard(document, container, health);
 
     const text = container.textContent;
-    expect(text).toContain('Scheduled backup history is not inspected while scheduling is disabled.');
+    expect(text).toContain('History not inspected');
+    expect(text).toContain('Scheduling is off');
+    expect(text).toContain('Manual backups and restores are still available.');
     expect(text).not.toMatch(/never backed up/i);
     expect(text).not.toContain('\u2014');
   });
@@ -543,8 +545,8 @@ describe('BW-C11 health-view rendering and safety copy', () => {
     expect(text).toContain('App data & notes');
     expect(text).toContain('Export staging');
     expect(text).toContain('Sensor database');
-    expect(text).toContain('Source logical bytes count uncompressed live files.');
-    expect(text).toContain('Free space is reported per filesystem pool and never summed across separate pools.');
+    expect(text).toContain('Uncompressed file sizes differ from archive sizes and disk space used.');
+    expect(text).toContain('Free space is per pool, not a total, quota or guarantee of completion.');
     expect(text).not.toContain('logical_file_sizes_not_archive_or_hardlink_allocated_bytes');
     expect(text).not.toContain('recorded_publication_verification_not_full_media_scrub');
   });

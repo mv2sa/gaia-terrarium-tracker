@@ -421,6 +421,26 @@ describe('BW-C11 backup health route and composition', () => {
       const allPoolRoles = resSched.body.health.storage.pools.flatMap(pool => pool.roles);
       expect(allPoolRoles).toEqual(expect.arrayContaining(['notes', 'scheduled_destination', 'camera_backup_dest']));
 
+      // An absent or replaced directory must not borrow its parent's or its replacement's capacity.
+      const original = path.join(tmpRoot, 'original-destination');
+      fs.renameSync(c09DestDir, original);
+      for (const replaced of [false, true]) {
+        if (replaced) privateDir(c09DestDir);
+        const health = await request(app2).get('/api/backup/export/options?include_health=1');
+        expect(health.status).toBe(200);
+        const pools = health.body.health.storage.pools;
+        expect(pools.filter(pool => pool.roles.includes('scheduled_destination'))).toEqual([
+          expect.objectContaining({ roles: ['scheduled_destination'], status: 'unavailable',
+            reason: 'root_admission_refused', available_bytes: null })
+        ]);
+        expect(pools.some(pool => pool.roles.includes('notes') && pool.available_bytes !== null)).toBe(true);
+      }
+      fs.rmdirSync(c09DestDir);
+      fs.renameSync(original, c09DestDir);
+      const resumed = await request(app2).get('/api/backup/export/options?include_health=1');
+      expect(resumed.body.health.storage.pools.find(pool => pool.roles.includes('scheduled_destination')))
+        .toMatchObject({ available_bytes: expect.any(String), provisional: false });
+
       // 3. Standalone camera config overlapping C09 destination root is rejected fail-closed
       const overlapEnv = {
         BACKUP_EXPORT_STAGING_DIR: exportStagingDir,

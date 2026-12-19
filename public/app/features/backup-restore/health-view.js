@@ -30,8 +30,8 @@ const AUTHORITY_LABELS = Object.freeze({
 });
 
 const NOTE_COPY = Object.freeze({
-  logical_file_sizes_not_archive_or_hardlink_allocated_bytes: 'Source logical bytes count uncompressed live files. They differ from compressed archive bytes and hardlink-deduplicated camera repository allocated bytes.',
-  point_in_time_per_pool_not_summed_no_quota_or_completion_guarantee: 'Free space is reported per filesystem pool and never summed across separate pools. Available space is a point-in-time check, not a quota or completion guarantee.',
+  logical_file_sizes_not_archive_or_hardlink_allocated_bytes: 'Uncompressed file sizes differ from archive sizes and disk space used.',
+  point_in_time_per_pool_not_summed_no_quota_or_completion_guarantee: 'Free space is per pool, not a total, quota or guarantee of completion.',
   recorded_publication_verification_not_full_media_scrub: 'Recorded publication verification only; does not prove a full historical-media readback scrub.',
   whole_mixed_observation_files_and_enclosure_records: 'Includes whole mixed observation files and enclosure care records.',
   uploaded_and_reference_media_in_notes_root: 'Uploaded photos and reference media stored under enclosure records.',
@@ -269,8 +269,7 @@ function renderLastVerifiedCard(doc, schedule) {
   head.appendChild(el(doc, 'h5', '', 'Last verified scheduled cycle'));
   const cycle = schedule.latest_verified_cycle;
   const emptyStates = {
-    not_inspected_when_disabled: ['History not inspected', 'info', 'Scheduling disabled',
-      'Scheduled backup history is not inspected while scheduling is disabled.'],
+    not_inspected_when_disabled: ['Not inspected', 'info', 'History not inspected', ''],
     not_inspected_config_invalid: ['Configuration error', 'error', 'History not inspected',
       'Scheduled backup history is not inspected while schedule configuration is invalid.'],
     unavailable: ['Unavailable', 'error', 'Journal unavailable',
@@ -281,7 +280,7 @@ function renderLastVerifiedCard(doc, schedule) {
     head.appendChild(badge(doc, bLabel, bTone));
     card.appendChild(head);
     card.appendChild(el(doc, 'p', 'backup-health-hero-text', hero));
-    card.appendChild(el(doc, 'p', 'backup-health-note', note));
+    if (note) card.appendChild(el(doc, 'p', 'backup-health-note', note));
     return card;
   }
   if (!cycle) {
@@ -317,9 +316,9 @@ function renderScheduleCard(doc, schedule) {
   head.appendChild(badge(doc, statusBadge.label, statusBadge.tone));
   card.appendChild(head);
   if (!schedule.schedule_enabled && schedule.state === 'disabled') {
-    card.appendChild(el(doc, 'p', 'backup-health-hero-text', 'Scheduling disabled'));
+    card.appendChild(el(doc, 'p', 'backup-health-hero-text', 'Scheduling is off'));
     card.appendChild(el(doc, 'p', 'backup-health-note',
-      'Scheduled backup history is not inspected while scheduling is disabled. Manual backup and restore controls below remain available.'));
+      'Manual backups and restores are still available.'));
     return card;
   }
   const cadenceLine = schedule.cadence
@@ -395,14 +394,30 @@ function renderStorageCategoryRow(doc, cat, total) {
   rowHead.appendChild(metrics);
   row.appendChild(rowHead);
 
-  const bar = el(doc, 'progress', 'backup-health-bar');
-  bar.max = 100;
-  bar.value = sharePercent(cat.logical_bytes, total);
-  bar.setAttribute('aria-label', `${labelText} share of measured source logical bytes`);
-  row.appendChild(bar);
+  if (cat.status !== 'unavailable' && cat.logical_bytes !== null && total > 0n) {
+    const bar = el(doc, 'progress', 'backup-health-bar');
+    bar.max = 100;
+    bar.value = sharePercent(cat.logical_bytes, total);
+    bar.setAttribute('aria-label', `${labelText} share of measured source logical bytes`);
+    row.appendChild(bar);
+  }
 
-  const notes = [translateNote(cat.attribution_note), translateNote(cat.reason)].filter(Boolean);
-  if (notes.length) row.appendChild(el(doc, 'p', 'backup-health-row-note', notes.join(' ')));
+  const disabledDatabase = cat.id === 'database_files'
+    && (cat.reason === 'sensor_authority_disabled' || cat.reason === 'sensor_authority_not_configured');
+  if (disabledDatabase) {
+    row.appendChild(el(doc, 'p', 'backup-health-row-note', translateNote(cat.reason)));
+    const inspectionDetail = translateNote(cat.attribution_note);
+    if (inspectionDetail) {
+      const inspection = el(doc, 'details', 'backup-health-subdetails');
+      inspection.dataset.healthDisclosure = `inspection-${cat.id}`;
+      inspection.appendChild(el(doc, 'summary', '', 'File inspection details'));
+      inspection.appendChild(el(doc, 'p', 'backup-health-row-note', inspectionDetail));
+      row.appendChild(inspection);
+    }
+  } else {
+    const notes = [translateNote(cat.attribution_note), translateNote(cat.reason)].filter(Boolean);
+    if (notes.length) row.appendChild(el(doc, 'p', 'backup-health-row-note', notes.join(' ')));
+  }
   if (cat.sub_breakdown.length > 0) {
     const subDetails = el(doc, 'details', 'backup-health-subdetails');
     subDetails.dataset.healthDisclosure = `sub-${cat.id}`;
@@ -460,7 +475,7 @@ function poolIdentityBadge(identity) {
     if (identity === 'unpooled') return { label: 'Unpooled', tone: 'warning' };
     return { label: humanizeToken(identity), tone: 'info' };
   }
-  if (identity && typeof identity === 'object' && (identity.verified === true || identity.dev !== undefined)) {
+  if (identity && typeof identity === 'object' && (identity.verified === true || (identity.verified !== false && identity.dev !== undefined))) {
     return { label: 'Verified device', tone: 'ok' };
   }
   return { label: 'Unpooled', tone: 'warning' };
@@ -502,7 +517,12 @@ function renderHeadroomSection(doc, storage) {
     badges.appendChild(badge(doc, statusBadge.label, statusBadge.tone));
     poolHead.appendChild(badges);
     card.appendChild(poolHead);
-    card.appendChild(el(doc, 'p', 'backup-health-pool-available', `${formatDecimalBytes(pool.available_bytes)} available`));
+    const availableCopy = pool.available_bytes === null || pool.status === 'unavailable'
+      ? 'Free space unavailable'
+      : pool.status === 'divergent'
+        ? `${formatDecimalBytes(pool.available_bytes)} (divergent readings)`
+        : `${formatDecimalBytes(pool.available_bytes)} available`;
+    card.appendChild(el(doc, 'p', 'backup-health-pool-available', availableCopy));
     if (pool.roles.length > 0) {
       const roles = el(doc, 'div', 'backup-health-chip-row');
       for (const role of pool.roles) roles.appendChild(el(doc, 'span', 'backup-health-chip', humanizeToken(role, ROLE_LABELS)));
@@ -553,7 +573,9 @@ function renderCameraSection(doc, camera, { cameraChecking = false, refreshing =
   const head = el(doc, 'div', 'backup-health-panel-head');
   const titleGroup = el(doc, 'div', 'backup-health-panel-title');
   titleGroup.appendChild(el(doc, 'h5', '', 'Raw camera repository'));
-  const camBadge = CAMERA_BADGES[camera.state] || CAMERA_BADGES.unavailable;
+  const camBadge = camera.state === 'ok' && (!camera.observed || camera.observed.verified_point_count === 0)
+    ? { label: 'No verified points', tone: 'info' }
+    : (CAMERA_BADGES[camera.state] || CAMERA_BADGES.unavailable);
   titleGroup.appendChild(badge(doc, camBadge.label, camBadge.tone));
   head.appendChild(titleGroup);
 
@@ -565,7 +587,7 @@ function renderCameraSection(doc, camera, { cameraChecking = false, refreshing =
   head.appendChild(checkBtn);
   panel.appendChild(head);
   panel.appendChild(el(doc, 'p', 'backup-health-note',
-    'Counts as camera media only, not a complete application, sensor, and media recovery point. Hardlink-deduplicated allocated bytes differ from per-point logical bytes and source logical bytes.'));
+    'Camera media only. This is not a complete Gaia backup.'));
   if (cameraChecking) panel.appendChild(el(doc, 'p', 'backup-health-submetric', 'Checking camera repository… Other backup health details stay visible.'));
 
   const emptyNotes = {
