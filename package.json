@@ -8,7 +8,6 @@
     "build:frontend": "node scripts/build-brand-assets.js && node scripts/build-html.js && node scripts/build-css.js && vite build --config vite.config.mjs --configLoader native",
     "check:design": "node scripts/check-design-drift.js",
     "check:size": "node scripts/check-file-size.js",
-    "check:pr-size": "node scripts/check-pr-size.js",
     "check:deadcode": "node scripts/check-deadcode.js",
     "check:baseline": "node scripts/check-baseline-frozen.js",
     "check:coverage-ignores": "node scripts/check-coverage-ignores.js",

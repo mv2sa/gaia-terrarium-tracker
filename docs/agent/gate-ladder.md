@@ -138,9 +138,10 @@ Pass PR Markdown through `gh pr create --body-file <file>`. A shell-interpolated
 can execute backticks and expand the description into command output.
 
 Before pushing or opening a PR, inspect `git diff origin/master...HEAD --stat`,
-`git diff origin/master...HEAD`, and `npm run check:pr-size`, not only `git status` or the latest
-commit. This cumulative review must catch accidental tracked-fixture or generated-artifact changes
-introduced by test cleanup and warn early if the branch exceeds the 4,000-line PR soft limit.
+`git diff origin/master...HEAD`, and `node scripts/check-pr-size.js`, not only `git status` or the
+latest commit. This cumulative review must catch accidental tracked-fixture or generated-artifact
+changes introduced by test cleanup and warn early if the branch exceeds the 4,000-line PR soft
+limit.
 
 ## Pre-PR deep review, sibling sweeps, and Copilot review-effort cost guard
 
