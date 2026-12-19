@@ -12,7 +12,9 @@ after replacement is unconfirmed. Fresh occupied creation uses the existing publ
 to recover the exact baseline pair, manifest and registration. Startup checks ownership of both
 the registry lock and the nested baseline lock before resuming. Version 3 transfers the nested
 lock to the journal before registration and retains it until journal removal is durable. Recovery
-after unlink verifies the reservation and published files without rewriting them. Uploads use a backup-excluded
+after unlink verifies the reservation and published files before committing a completion proof
+under the lock. Once complete, recovery only removes lock artifacts; it cannot replay the seed
+or require a later edit to match the original bytes. Uploads use a backup-excluded
 private copy and an exclusive hard link, without claiming destination fsync or power-loss durability.
 The [photo storage contract](uploads.md#photo-storage-requirement) requires link support. A link
 failure with an absent destination is distinct from a visible or uninspectable destination.

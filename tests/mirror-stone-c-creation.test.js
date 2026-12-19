@@ -59,9 +59,10 @@ function readFresh(migrate) {
   return { stored, data, manifest: registry.readTerrariumManifest('canopy') };
 }
 
-test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terrariums.json', 'journal removal', 'release'])(
-  'startup recovers both unexpired locks after abrupt exit at %s, exactly once', async filename => {
-    // Exit from inside the durable writer so neither finally block can release its lock.
+test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terrariums.json', 'journal removal',
+  'terminal temporary', 'terminal rename', 'release', 'after release', 'before cleanup', 'after cleanup unlink'])(
+  'startup recovers interrupted ownership after abrupt exit at %s, exactly once', async filename => {
+    // Exit inside the publication so no finally block can release its lock.
     const child = spawnSync(process.execPath, ['-e', `
       const fs = require('node:fs');
       const path = require('node:path');
@@ -70,8 +71,17 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terra
       const [root, stopAt] = process.argv.slice(1);
       const io = { ...fs, renameSync(from, to) {
         if (stopAt === 'release' && from.endsWith('enclosure_baseline.json.mutation-lock')) process.exit(72);
+        if (stopAt === 'terminal temporary' && to.endsWith('enclosure_baseline.json.mutation-lock/owner.json') &&
+          fs.existsSync(path.join(root, 'terrariums.json'))) process.exit(72);
         fs.renameSync(from, to);
+        if (stopAt === 'after release' && from.endsWith('enclosure_baseline.json.mutation-lock')) process.exit(72);
+        if (stopAt === 'terminal rename' && to.endsWith('enclosure_baseline.json.mutation-lock/owner.json') &&
+          fs.existsSync(path.join(root, 'terrariums.json'))) process.exit(72);
         if (stopAt === 'owner transfer' && to.endsWith('enclosure_baseline.json.mutation-lock/owner.json')) process.exit(72);
+      }, unlinkSync(file) {
+        if (stopAt === 'before cleanup' && file.includes('enclosure_baseline.json.mutation-lock.releasing-')) process.exit(72);
+        fs.unlinkSync(file);
+        if (stopAt === 'after cleanup unlink' && file.endsWith('.releasing-occupied-v3/owner.json')) process.exit(72);
       }, rmSync(file, ...args) {
         fs.rmSync(file, ...args);
         if (stopAt === 'journal removal' && file.endsWith('.publication-journal')) process.exit(72);
@@ -89,10 +99,14 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terra
     `, root, filename], { cwd: path.join(__dirname, '..'), timeout: 8000, encoding: 'utf8' });
     expect({ status: child.status, stderr: child.stderr }).toEqual({ status: 72, stderr: '' });
     const locks = ['terrariums.json', 'canopy/enclosure_baseline.json'].map(name => path.join(root, `${name}.mutation-lock`));
-    for (const lock of locks) {
+    if (['after release', 'before cleanup', 'after cleanup unlink'].includes(filename)) locks[1] += '.releasing-occupied-v3';
+    const unlinked = filename === 'after cleanup unlink';
+    expect(fs.readdirSync(locks[1]).includes('owner.json')).toBe(!unlinked);
+    for (const lock of unlinked ? locks.slice(0, 1) : locks) {
       const owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json')));
       if (lock === locks[1] && !['enclosure_baseline.json', 'terrarium.json'].includes(filename)) {
-        expect(owner.kind).toBe('occupied-creation-v3');
+        const finished = ['terminal rename', 'release', 'after release', 'before cleanup'].includes(filename);
+        expect(owner.kind).toBe(finished ? 'occupied-creation-v3-complete' : 'occupied-creation-v3');
         expect(owner.pid).toBeUndefined();
       } else {
         expect(owner.pid).toBe(child.pid);
@@ -104,6 +118,7 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terra
     expect(registry.recoverPendingPublicationAtStartup()).toBe(true);
     expect(registry.recoverPendingPublicationAtStartup()).toBe(false);
     expect(locks.some(lock => fs.existsSync(lock))).toBe(false);
+    expect(fs.readdirSync(path.join(root, 'canopy')).some(name => name.includes('.mutation-lock'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'terrariums.json.publication-journal'))).toBe(false);
     const recovered = readFresh(false);
     expect(recovered.stored).toMatchObject({ care_sheet: 'First guidance', resident: { name: 'Fern' } });
@@ -124,19 +139,26 @@ function failFinalization(stage) {
     if (stage === name) throw new Error('Simulated finalization failure');
   }
   const options = {
-    fs: { ...fs, rmSync(target, ...args) {
+    fs: { ...fs, renameSync(from, to) {
+      if (to === path.join(lock, 'owner.json') && fs.existsSync(registryFile)) checkpoint('terminal replace');
+      return fs.renameSync(from, to);
+    }, rmSync(target, ...args) {
       if (target === journal) checkpoint('remove');
       return fs.rmSync(target, ...args);
     } },
     fsyncDirectory(io, target) {
       if (target === root && fs.existsSync(registryFile)) checkpoint(fs.existsSync(journal) ? 'registry sync' : 'removal sync');
+      if (fs.existsSync(registryFile) && !fs.existsSync(journal)) {
+        if (target === lock) checkpoint('terminal sync');
+        if (target === dir) checkpoint(fs.existsSync(lock) ? 'release sync' : 'cleanup sync');
+      }
       fsyncDirectory(io, target);
     }
   };
   return { options, journal, file, lock, seen };
 }
 
-test.each(['registry sync', 'remove', 'removal sync'])(
+test.each(['registry sync', 'remove', 'removal sync', 'terminal replace', 'terminal sync', 'release sync'])(
   'failed %s keeps competing baseline writers out until exact v3 recovery', async stage => {
     const { options, file, lock, seen } = failFinalization(stage);
     const { terrariums } = fixture(true, {}, options);
@@ -172,6 +194,88 @@ test.each(['registry sync', 'remove', 'removal sync'])(
     save();
     expect(fixture(true).registry.recoverPendingPublicationAtStartup()).toBe(false);
     expect(readFresh(true).stored).toEqual(updated);
+  });
+
+test('detached cleanup remains discoverable and cannot replay over a later edit or release a successor', async () => {
+  const { options, lock, file, seen } = failFinalization('cleanup sync');
+  const moved = `${lock}.releasing-occupied-v3`;
+  const { terrariums } = fixture(false, {}, options);
+  await terrariums.createTerrarium(request);
+  expect(seen.slice(-3)).toEqual([['terminal sync', true, true], ['release sync', true, true], ['cleanup sync', false, true]]);
+  const proof = fs.readFileSync(path.join(moved, 'owner.json'));
+  const restarted = fixture(false).registry;
+  expect(restarted.readRegistryPublicationState()).toEqual({ kind: 'generic' });
+  expect(() => restarted.writeTerrariumManifest({ id: 'canopy', name: 'New' })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  const original = fs.readFileSync(file);
+  const updated = { ...JSON.parse(original), general_instructions: 'Newer legitimate edit' };
+  createAtomicBaselinePersistence({ fs })({ jsonFile: file, markdownFile: path.join(root, 'canopy', 'enclosure_baseline.txt'),
+    expectedJson: original, baseline: updated, markdown: 'Newer Markdown' });
+  await withFileMutationLock(lock, () => {
+    const successor = fs.readFileSync(path.join(lock, 'owner.json'));
+    expect(restarted.recoverPendingPublicationAtStartup()).toBe(true);
+    expect(fs.readFileSync(path.join(lock, 'owner.json'))).toEqual(successor);
+  });
+  expect(fs.existsSync(moved)).toBe(false);
+  restarted.mutateRegistryDurablySync(current => ({ ...current, terrariums: [...current.terrariums, { id: 'another' }] }));
+  // Model a crash restoring an older directory entry, after a new registry generation.
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, 'owner.json'), proof);
+  const next = fixture(false).registry;
+  expect(next.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(next.recoverPendingPublicationAtStartup()).toBe(false);
+  expect(fs.existsSync(lock)).toBe(false);
+  expect(JSON.parse(fs.readFileSync(file))).toEqual(updated);
+  expect(fs.readFileSync(path.join(root, 'canopy', 'enclosure_baseline.txt'), 'utf8')).toBe('Newer Markdown');
+  expect(next.loadRegistry().terrariums.at(-1).id).toBe('another');
+});
+
+test.each(['terminal sync', 'cleanup sync'])('corrupt completion proof stays fenced after failed %s', async stage => {
+  const { options, lock, file } = failFinalization(stage);
+  await fixture(false, {}, options).terrariums.createTerrarium(request);
+  const location = stage === 'terminal sync' ? lock : `${lock}.releasing-occupied-v3`;
+  const owner = path.join(location, 'owner.json');
+  const proof = fs.readFileSync(owner);
+  const bytes = fs.readFileSync(file);
+  const { registry } = fixture(false);
+  for (const change of [{ id: 'foreign' }, { token: 'a'.repeat(64) }, { extra: true }, { kind: 'foreign' }]) {
+    const modified = JSON.stringify({ ...JSON.parse(proof), ...change });
+    fs.writeFileSync(owner, modified);
+    expect(registry.recoverPendingPublicationAtStartup).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(fs.readFileSync(owner, 'utf8')).toBe(modified);
+    expect(fs.readFileSync(file)).toEqual(bytes);
+  }
+  fs.writeFileSync(owner, proof);
+  expect(registry.recoverPendingPublicationAtStartup()).toBe(true);
+});
+
+test.each(['extra file', 'different bytes', 'linked copy', 'other owner', 'dual completion'])(
+  'cleanup refuses a substituted %s and retains the exact completion proof', async kind => {
+    const { options, lock } = failFinalization('cleanup sync');
+    expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+    const moved = `${lock}.releasing-occupied-v3`;
+    const owner = path.join(moved, 'owner.json');
+    const proof = fs.readFileSync(owner);
+    const extra = path.join(moved, kind === 'extra file' ? 'foreign' : 'owner.json.1.2.0123456789abcdef.tmp');
+    if (kind === 'linked copy') fs.symlinkSync(owner, extra);
+    else if (kind === 'other owner') fs.writeFileSync(owner, JSON.stringify({ token: 'ordinary' }));
+    else if (kind === 'dual completion') {
+      fs.mkdirSync(lock);
+      fs.writeFileSync(path.join(lock, 'owner.json'), proof);
+    } else fs.writeFileSync(extra, 'foreign');
+    const { registry } = fixture(false);
+    expect(registry.recoverPendingPublicationAtStartup).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    if (kind === 'other owner') {
+      expect(JSON.parse(fs.readFileSync(owner))).toEqual({ token: 'ordinary' });
+      fs.writeFileSync(owner, proof);
+    } else if (kind === 'dual completion') {
+      expect(fs.readFileSync(path.join(lock, 'owner.json'))).toEqual(proof);
+      fs.rmSync(lock, { recursive: true });
+    } else {
+      expect(fs.lstatSync(extra).isSymbolicLink()).toBe(kind === 'linked copy');
+      fs.unlinkSync(extra);
+    }
+    expect(fs.readFileSync(owner)).toEqual(proof);
+    expect(registry.recoverPendingPublicationAtStartup()).toBe(true);
   });
 
 test.each(['remove', 'removal sync'])('recovery never releases a changed reservation after failed %s', async stage => {

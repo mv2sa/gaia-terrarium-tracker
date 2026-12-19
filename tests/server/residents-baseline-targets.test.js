@@ -24,7 +24,7 @@ const {
   installServerTestHooks
 } = require('./helpers');
 const { baselineRevision } = require('../helpers/baseline-revision');
-const { createOccupancyAuthority } = require('../../lib/occupancy-authority');
+const { createOccupancyAuthority, contextEpoch } = require('../../lib/occupancy-authority');
 
 describe('Gaia Terrarium Tracker Test Suite', () => {
   const primaryDir = path.join(process.env.NOTES_DIR, 'primary');
@@ -43,6 +43,49 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     const originalBaseline = fs.readFileSync(baselineFile);
     beforeEach(() => fs.writeFileSync(baselineFile, originalBaseline));
     const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
+    const renderCases = ['legacy', 'canonical'].flatMap(mode => ['alias only', 'partial', 'clears', 'origin only', 'text diet'].map(shape => [mode, shape]));
+    it.each(renderCases)('renders matching primary details without rewriting %s records (%s)', async (mode, shape) => {
+      const first = { id: 'fern', active: true, species: 'Synthetic', name: 'Fern', care_profile_id: '' };
+      const second = { id: 'moss', active: true, species: 'Other', name: 'Moss', care_profile_id: '' };
+      const alias = { id: first.id, diet: ['Alias diet'], care_overrides: { diet: ['Alias supplement'], health_notes: 'Alias health',
+        handling_notes: 'Alias handling', temperament_notes: 'Alias temperament' } };
+      if (shape === 'partial') first.care_overrides = { health_notes: 'Roster health' };
+      if (shape === 'clears') Object.assign(first, { diet: [], care_overrides: { diet: [], handling_notes: '', health_notes: 'Roster health' } });
+      if (shape === 'origin only') alias.origin = 'Origin from alias';
+      if (shape === 'text diet') {
+        alias.diet = 'Alias diet\nSecond item';
+        alias.care_overrides.diet = 'Alias supplement\nExtra';
+      }
+      let initial = { residents: [second, first], primary_resident_id: first.id, resident: alias };
+      if (mode === 'canonical') {
+        initial.periods = initial.residents.map(row => ({ resident_id: row.id, primary: row === first,
+          start_at: '2026-01-01T00:00:00.000Z', end_at: null }));
+        initial = createOccupancyAuthority({ baseline: initial, installationTimezone: 'UTC' });
+        initial.resident = alias;
+        initial.context_epoch = contextEpoch(initial);
+      }
+      fs.writeFileSync(baselineFile, JSON.stringify(initial));
+      for (const patch of [{ enclosure: { dimensions: '40x40x90' } }, { bioactive: true }]) {
+        expect((await save(patch)).status).toBe(200);
+        const disk = JSON.parse(fs.readFileSync(baselineFile));
+        expect(disk.resident).toEqual(alias);
+        expect(disk.residents).toEqual(initial.residents);
+        const [primary, additional] = fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8').split('##Additional residents##');
+        expect(primary.includes('Origin from alias')).toBe(shape === 'origin only');
+        for (const text of ['Alias diet', 'Diet overrides: Alias supplement', 'Handling notes: Alias handling']) {
+          expect(primary.includes(text)).toBe(shape !== 'clears');
+        }
+        expect(primary).toContain('Temperament notes: Alias temperament');
+        expect(primary).toContain(first.care_overrides?.health_notes || 'Alias health');
+        expect(primary.includes('Alias health')).toBe(!first.care_overrides);
+        expect(primary.includes('*   Second item')).toBe(shape === 'text diet');
+        expect(primary.includes('Alias supplement; Extra')).toBe(shape === 'text diet');
+        expect(additional).not.toContain('Alias');
+        const read = await request(app).get(url).expect(200);
+        expect(read.body.resident.care_overrides.handling_notes).toBe(shape === 'clears' ? '' : 'Alias handling');
+        expect(read.body.residents[1].diet).toEqual(shape === 'clears' ? [] : shape === 'text diet' ? ['Alias diet', 'Second item'] : ['Alias diet']);
+      }
+    });
     function historicRoster(id = 'Old_ID', active = false) {
       const primary = { id: 'current', name: 'Current', active: true, species: 'Synthetic', care_profile_id: '' };
       const historical = { id, name: 'Fern', active, species: 'Previous species', care_profile_id: '',
@@ -176,6 +219,8 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       const disk = JSON.parse(fs.readFileSync(baselineFile));
       expect(disk.resident).toEqual(alias);
       expect(disk.residents[1].name).toBe('Edited');
+      expect(disk.residents[0]).not.toHaveProperty('care_overrides');
+      expect(fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8')).toContain('Handling notes: Gentle');
     });
 
     it('a primary handoff keeps the outgoing alias-only details with their owner', async () => {

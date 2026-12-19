@@ -51,6 +51,28 @@ describe('production authority care provenance', () => {
   const card = { id: 'keeper-42', species: 'Gecko', source: 'keeper', care_sheet: 'New instructions' };
   const destination = { id: 'other', species: 'Different', care_sheet: 'Other instructions' };
 
+  test.each(['resident', 'former', 'absent'])('Markdown uses only a matching canonical primary alias (%s)', async id => {
+    seed();
+    const initial = JSON.parse(fs.readFileSync(file));
+    initial.residents[0].care_overrides = { health_notes: 'Current health' };
+    initial.resident = { ...(id === 'absent' ? {} : { id }), origin: 'Alias origin', diet: ['Alias diet'],
+      care_overrides: { handling_notes: 'Alias handling', health_notes: 'Stale health' }, care_profile_id: 'other' };
+    initial.care_profiles.push(destination);
+    initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(file, JSON.stringify(initial));
+    expect((await save({ bioactive: true })).status).toBe(200);
+    const md = fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8');
+    for (const text of ['Alias origin', 'Alias diet', 'Handling notes: Alias handling']) expect(md.includes(text)).toBe(id === 'resident');
+    expect(md).toContain('Health notes: Current health');
+    expect(md).toContain(sheet);
+    expect(md).not.toMatch(/Stale health|Other instructions/);
+    const { data } = (await load()).body;
+    expect(data.resident.care_profile_id).toBe('profile');
+    expect(data.resident.care_overrides.handling_notes).toBe(id === 'resident' ? 'Alias handling' : undefined);
+    expect(data.residents[0]).toEqual(data.resident);
+    expect(JSON.parse(fs.readFileSync(file)).residents).toEqual(initial.residents);
+  });
+
   test('score edits can retain only the saved attribution for the same photo', async () => {
     seed();
     const initial = JSON.parse(fs.readFileSync(file));

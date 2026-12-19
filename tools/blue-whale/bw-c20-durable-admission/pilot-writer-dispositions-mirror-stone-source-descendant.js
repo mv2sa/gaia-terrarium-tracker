@@ -9,8 +9,8 @@ const { DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT: wave3b } = require('./pilot-wr
 const changes = Object.freeze({
   'lib/occupancy-persistence.js': Object.freeze({ gitBlob: '84a18a36ab8ad97a7517c989d49ec6b8569913f0', size: 9796,
     sha256: 'c2955635c9feb977f7332b0648b9e48478161053377bcd7466613f5255b71940' }),
-  'lib/registry-publication.js': Object.freeze({ gitBlob: 'ce4c143a6e018642c73a50a5ec5db0c44d0817bc', size: 17610,
-    sha256: '70fb8f2bfa9417620113e9fc7c124def089cbac16e27127ce3f7e212285b9670' }),
+  'lib/registry-publication.js': Object.freeze({ gitBlob: 'b20ddaac01a3d0f1c7bbb5e7dd24913ced2a70f4', size: 17733,
+    sha256: '62c961c82d37e77e7c0ab71f8214e083954568d5e83345b9548c0ddf76ddcb4f' }),
   'lib/services/config.js': Object.freeze({ gitBlob: '63e20e2b5ae02bde8b654a3f29ae5953993f5007', size: 2407,
     sha256: 'ae9a245c5894f5427616ce98220eb270be2f7e5564959478368ec325d55e8afa' }),
   'lib/services/registry.js': Object.freeze({ gitBlob: '34d0dbb0fc42843d4a15b364db8933a9c3f2527c', size: 30738,
@@ -37,7 +37,7 @@ const MIRROR_STONE_SOURCE_DESCENDANT = Object.freeze({
     ...babylon.sourcePins,
     ...Object.fromEntries(Object.entries(changes).map(([file, record]) => [file, record.sha256])),
     // The two new collaborators are evidence for existing writer classes, not new cohorts.
-    'lib/registry-occupied-creation.js': '48f022016e54001df4744e4c70506f78dce375339b21be3a11c55995e9c32c8d',
+    'lib/registry-occupied-creation.js': 'd06d5037229da8c4e2a64cc4d16b436b2bb6b43921865d0577b3c62881ff3eb2',
     'lib/upload-file-identity.js': 'ab32926552092d6efc4595aa9ed8cdf1040f72432bb82451cd567f8aaba73059'
   }),
   selections: Object.freeze({

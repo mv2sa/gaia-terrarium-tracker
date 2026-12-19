@@ -158,6 +158,10 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   newly submitted sources and extensions. Combined profile edits also retain explicit humidity
   clears through the receipt and reload. See `tests/server/residents-baseline-targets.test.js`
   and `tests/server/care-profiles.test.js`.
+- **PR #87 · Primary details in generated text.** A sparse save retained the JSON but omitted
+  origin, diet or individual care overrides from Markdown. Both storage modes now project only
+  missing details from the matching primary for Settings and Markdown. Tests cover partial
+  overrides, explicit clears, text diets, a full-form echo and stale aliases.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -214,6 +218,12 @@ The post-unlink directory check supersedes the occupied-creation helper witness 
 Tests substituted files, directories via symlinks, the reservation, its owner and each published
 artifact, including a directory change during sync. Recovery refused the substitutions and
 released only after the original paths were restored. All writer pins and operational holds remain.
+
+The release correction supersedes the registry publication and occupied-creation helper witnesses
+from `c754d36`. Completion is synced under the canonical lock before cleanup. Eleven abrupt exits
+cover the original six boundaries plus temporary creation, completion replacement, detachment and
+both sides of proof removal. Tests exercise failed syncs, a newer baseline edit, a successor lock
+and a later registry generation. This remains synthetic evidence on the same five-writer basis.
 
 ### W1 · Independent review corrections · 2026-12-18
 

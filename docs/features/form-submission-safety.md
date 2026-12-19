@@ -62,6 +62,9 @@ row. Apply edits by resident ID to each saved copy without replacing either with
 Echoed display defaults are not instructions to clear alias-only details. On a primary change,
 keep compatible notes and extensions with the outgoing resident. Refuse a handoff that would
 discard conflicting details or silently activate hidden profile or photo links.
+For display and Markdown, fill missing origin, diet and individual care notes only from a
+matching active primary alias. Use the roster's explicit values, including clears, for each
+override separately. Keep the revision bound to the stored record, not the projection.
 
 When a historical resident ID needs a different display ID, bind an unchanged non-primary row
 to its original record at the submitted revision. Retain that record verbatim. Do not edit,
@@ -99,6 +102,12 @@ sync, confirms the journal is absent and verifies all published bytes before rel
 reservation. Check the enclosure directory itself before looking for the lock and again after
 the sync. A symlink or non-directory blocks recovery and registry writes; it does not mean the
 reservation is absent. Never recreate missing files or reapply the seed after registration.
+
+Commit completion by durably replacing the reservation owner while the baseline lock still
+blocks writers. Repeat the lock and enclosure directory syncs before detaching it. A detached
+completion proof stays discoverable until the rename is synced. It authorizes cleanup only:
+neither it nor a completed lock found on restart may replace a successor's lock, replay the
+seed or reject legitimate later edits. Startup checks earlier registered enclosures as well.
 
 A new or edited saved care profile requires a nonblank species or common name. A generated ID,
 source selection or care-sheet prose is not a substitute for identity. Care-sheet text, source
