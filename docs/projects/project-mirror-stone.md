@@ -152,6 +152,12 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   synchronizing edits and clearing changed-photo assessments. Four browser saves with explicit
   and implicit primaries retained the original details on disk and confirmed edits after reload.
   Handoff tests verify that old details do not follow the new primary.
+- **PR #87 · Historical roster IDs and range metadata.** A generated ID could replace an
+  archived record with a sparse echo. Bind unchanged projected rows at the original revision,
+  refuse ambiguous matches and preserve stored scores. Temperature and humidity edits now keep
+  newly submitted sources and extensions. Combined profile edits also retain explicit humidity
+  clears through the receipt and reload. See `tests/server/residents-baseline-targets.test.js`
+  and `tests/server/care-profiles.test.js`.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

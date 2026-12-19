@@ -43,6 +43,80 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     const originalBaseline = fs.readFileSync(baselineFile);
     beforeEach(() => fs.writeFileSync(baselineFile, originalBaseline));
     const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
+    function historicRoster(id = 'Old_ID', active = false) {
+      const primary = { id: 'current', name: 'Current', active: true, species: 'Synthetic', care_profile_id: '' };
+      const historical = { id, name: 'Fern', active, species: 'Previous species', care_profile_id: '',
+        identity_notes: '  Keep both lines\nintact.  ', diet: 'Original', care_overrides: { handling_notes: 'Gentle' },
+        reference_photo_scores: { head: { overall: 83, recognition_namespace: 'historical' } }, other: { original: [1, 2] } };
+      return { residents: [historical, primary], primary_resident_id: primary.id, resident: primary };
+    }
+
+    it.each(['sparse', 'full echo', 'reordered', 'primary alias', 'active', 'long ID', 'opaque valid ID', 'opaque echo'])(
+      'preserves every historical field through a primary rename (%s)', async mode => {
+        const id = mode === 'long ID' ? 'past-'.repeat(10) : mode.startsWith('opaque') ? 'fern--id-' : 'Old_ID';
+        const data = historicRoster(id, mode === 'active');
+        const [original, primary] = data.residents;
+        fs.writeFileSync(baselineFile, JSON.stringify(data));
+        const read = await request(app).get(url).expect(200);
+        const [shown] = read.body.residents;
+        expect(shown.id).toBe(mode.startsWith('opaque') ? id : 'fern');
+        const echo = mode.endsWith('echo') ? shown : { id: shown.id, active: original.active };
+        const update = { id: primary.id, active: true, name: 'Renamed' };
+        const residents = mode === 'reordered' ? [update, echo] : [echo, update];
+        const result = await save(mode === 'primary alias' ? { resident: update } : { residents });
+        expect(result.status).toBe(200);
+        const disk = JSON.parse(fs.readFileSync(baselineFile));
+        expect(disk.residents.find(row => row.id === original.id)).toEqual(original);
+        expect(disk.residents).toHaveLength(2);
+        expect(disk.resident).toEqual({ ...primary, name: update.name });
+        for (const doc of [result.body.baseline, (await request(app).get(url).expect(200)).body]) {
+          expect(doc.residents.find(row => row.id === shown.id)).toEqual(shown);
+          expect(doc.resident.name).toBe(update.name);
+        }
+      });
+
+    it.each(['omitted', 'duplicate', 'renamed projection', 'reactivated', 'claimed primary', 'colliding slug', 'new duplicate',
+      'missing saved archive', 'ambiguous echo', 'new invalid ID', 'reordered twins', 'missing saved active'])(
+      'refuses an unprovable legacy roster before writing (%s)', async mode => {
+        const data = historicRoster(mode.startsWith('missing saved') ? 'actual' : 'Old_ID', mode === 'missing saved active');
+        if (mode === 'colliding slug') data.residents.push({ id: 'fern', name: 'Other', species: 'Other species', active: false });
+        if (mode === 'reordered twins') data.residents.push({ ...data.residents[0], id: 'Second_ID', identity_notes: 'Other notes' });
+        const bytes = JSON.stringify(data);
+        fs.writeFileSync(baselineFile, bytes);
+        const markdown = path.join(primaryDir, 'enclosure_baseline.txt');
+        fs.writeFileSync(markdown, 'Saved Markdown');
+        const read = await request(app).get(url).expect(200);
+        const residents = read.body.residents.map(({ id, active }) => ({ id, active }));
+        const submitted = { residents, general_instructions: 'Must not commit' };
+        if (mode === 'omitted' || mode.startsWith('missing saved')) residents.shift();
+        if (mode === 'ambiguous echo') residents.push({ id: 'Old_ID', active: false });
+        if (mode === 'new invalid ID') residents.unshift({ id: 'Bad_ID', active: false, name: 'Current' });
+        if (mode === 'reordered twins') residents.reverse();
+        if (mode === 'duplicate') residents.push(residents[0]);
+        if (mode === 'new duplicate') residents.push({ id: 'current', active: false });
+        if (mode === 'renamed projection') residents[0].name = 'Another resident';
+        if (mode === 'reactivated') residents[0].active = true;
+        if (mode === 'claimed primary') submitted.primary_resident_id = residents[0].id;
+        const result = await save(submitted);
+        expect(result.status).toBe(409);
+        expect(result.body.code).toBe('BASELINE_TOPOLOGY_CONFLICT');
+        expect(fs.readFileSync(baselineFile, 'utf8')).toBe(bytes);
+        expect(fs.readFileSync(markdown, 'utf8')).toBe('Saved Markdown');
+      });
+
+    it.each(['singleton', 'roster'])('a generated primary ID is not authority to rename an existing %s', async shape => {
+      const row = { id: 'Old_ID', name: 'Fern', species: 'Synthetic', active: true, identity_notes: 'Original' };
+      const data = shape === 'singleton' ? { resident: row } : { residents: [row], primary_resident_id: row.id };
+      const bytes = JSON.stringify(data);
+      fs.writeFileSync(baselineFile, bytes);
+      const edit = { id: 'fern', name: 'New name', species: row.species, active: true };
+      const result = await save({ residents: [edit] });
+      expect(result.status).toBe(409);
+      expect(fs.readFileSync(baselineFile, 'utf8')).toBe(bytes);
+      expect((await save({ enclosure: { door: 'Hinged' } })).status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(baselineFile))).toMatchObject(data);
+    });
+
     it.each(['explicit', 'implicit', 'reordered'])('sparse edits preserve the %s primary alias independently of its roster row', async shape => {
       const primary = { id: 'fern', name: 'Fern', species: 'Synthetic', active: true, care_profile_id: '' };
       const other = { id: 'fern-2', name: 'Other', species: 'Different', active: true, care_profile_id: '' };
@@ -339,6 +413,33 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(stored.humidity_night).toEqual(humidity_night);
       expect(stored.humidity).toEqual({ ...humidity, ...humidity_night });
     });
+
+    const targetGroups = ['temperature_day', 'temperature_night', 'temperature_basking', 'humidity_day', 'humidity_night', 'humidity'];
+    it.each(['legacy', 'canonical'].flatMap(format => targetGroups.map(group => [format, group])))(
+      '%s range edits retain submitted metadata on %s only', async (format, group) => {
+        const humidity = { min_pct: 63, max_pct: 80 };
+        const temperature = { min_c: 17, max_c: 24 };
+        const targets = Object.fromEntries(targetGroups.map(key => [key, { ...(key.startsWith('humidity') ? humidity : temperature),
+          source: key, keep: { key }, revision: 1 }]));
+        const baseline = { residents: [], primary_resident_id: null, resident: null, environment_targets: targets };
+        const data = format === 'legacy' ? baseline : createOccupancyAuthority({ baseline, installationTimezone: 'UTC' });
+        fs.writeFileSync(baselineFile, JSON.stringify(data));
+        const values = group.startsWith('humidity') ? { min_pct: '0', max_pct: '86.125' } : { min_c: '19.387', max_c: '29.534' };
+        const pair = group.startsWith('humidity') ? { min_pct: 0, max_pct: 86.125 } : { min_c: 19.39, max_c: 29.53 };
+        const fields = { source: 'edited', revision: 2, new_details: { keeper: ['verified'] } };
+        const patch = { [group]: { ...values, ...fields } };
+        const expected = { ...targets, [group]: { ...targets[group], ...pair, ...fields } };
+        if (group === 'humidity_day') expected.humidity = { ...targets.humidity, ...pair };
+        if (group === 'humidity') {
+          expected.humidity_day = { ...targets.humidity_day, ...pair };
+          expected.humidity_night = { ...targets.humidity_night, ...pair };
+        }
+        const result = await save({ environment_targets: patch });
+        expect(result.status).toBe(200);
+        expect(JSON.parse(fs.readFileSync(baselineFile)).environment_targets).toEqual(expected);
+        const fresh = await request(app).get(url).expect(200);
+        for (const doc of [result.body.baseline, fresh.body]) expect(doc.environment_targets).toMatchObject(expected);
+      });
 
     const humidityCases = ['legacy', 'canonical'].flatMap(format =>
       ['night only', 'clear day', 'missing day', 'missing night', 'incomplete day', 'legacy only', 'both'].map(edit => [format, edit]));

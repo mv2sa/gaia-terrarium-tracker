@@ -74,10 +74,11 @@ function createBaselineRouter(deps) {
   // editable score fields, so accepting their attribution would let a client forge a provider tag.
   // Preserve existing normalized provenance only when the same resident still owns the same photo
   // slot; uploading/replacing/removing a photo clears the association until it is scored again.
-  function preserveResidentScoreProvenance(nextBaseline, previousBaseline, submitted, savedAlias) {
+  function preserveResidentScoreProvenance(nextBaseline, previousBaseline, submitted, stored) {
     const roster = Array.isArray(nextBaseline.residents);
     const rows = roster ? nextBaseline.residents : [nextBaseline.resident].filter(Boolean);
     const priorResidents = new Map((previousBaseline?.residents || []).map(resident => [resident.id, resident]));
+    const originals = new Map((stored?.residents || []).map(resident => [resident.id, resident]));
     const primaryId = nextBaseline.primary_resident_id ?? nextBaseline.resident?.id;
     const edits = new Map((submitted?.residents || []).map(row => [row.id, row]));
     const preserve = (resident, alias) => {
@@ -93,12 +94,17 @@ function createBaselineRouter(deps) {
       if (submitted && prior && edit && !Object.hasOwn(edit, 'reference_photo_scores')) return resident;
       return { ...resident, reference_photo_scores: submittedPhotoScores(prior, resident) };
     };
-    const residents = rows.map(row => preserve(row));
+    const residents = rows.map(row => {
+      // Compare historical records by their stored ID, not a generated display
+      // ID. Keep server-held scores when the entire saved row was restored.
+      if (submitted && row.reference_photo_scores && JSON.stringify(originals.get(row.id)) === JSON.stringify(row)) return row;
+      return preserve(row);
+    });
     if (!roster) return residents.length ? { ...nextBaseline, resident: residents[0] } : nextBaseline;
     // The versioned merge already reconciled the alias against its own raw
     // fields. Sanitize it without replacing it with the narrower roster row.
     const primary = submitted && nextBaseline.resident && nextBaseline.resident.id === primaryId
-      ? preserve(nextBaseline.resident, savedAlias)
+      ? preserve(nextBaseline.resident, stored?.resident)
       : residents.find(resident => resident.id === primaryId) || nextBaseline.resident;
     return { ...nextBaseline, residents, resident: primary };
   }
@@ -141,7 +147,7 @@ function createBaselineRouter(deps) {
     const candidate = baselineService.prepareLegacyBaselineMutation(previous || {}, data, canonicalizeBaselineSchedules,
       { terrariumId: req.tPaths.terrariumId, versioned });
     const priorWire = previous && legacyWire(previous);
-    const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned && data, previous?.resident) : candidate;
+    const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned && data, previous) : candidate;
     const authority = attachEnclosureChangeLog(prepared, previous, new Date().toISOString());
     if (versioned) assertReadableLegacyUpdate(authority);
     const envelope = versioned ? legacyWire(authority) : authority;

@@ -63,6 +63,12 @@ Echoed display defaults are not instructions to clear alias-only details. On a p
 keep compatible notes and extensions with the outgoing resident. Refuse a handoff that would
 discard conflicting details or silently activate hidden profile or photo links.
 
+When a historical resident ID needs a different display ID, bind an unchanged non-primary row
+to its original record at the submitted revision. Retain that record verbatim. Do not edit,
+reactivate or promote a resident through a generated ID. Refuse omitted saved rows, duplicate
+IDs and changes that would make a display ID refer to another resident. This does not affect
+the first ID assignment for a singleton that never had an ID.
+
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
 only when the outgoing primary's archived period ends at the start of the replacement's primary
 period and the outgoing profile still holds the exact text. Show the replacement's own guidance
@@ -189,6 +195,8 @@ publication. Omitted groups retain their stored precision and any incomplete his
 For enclosure humidity, the compatibility range uses the complete daytime pair, falling back
 to nighttime. Copy only endpoints between groups. The source and other metadata stay with
 their own day, night or legacy range, including when splitting a single historical band.
+Retain metadata supplied alongside a complete range on that range only. An explicit profile
+humidity clear must remain empty on reload even when a separate day or night range exists.
 Sending a literal `null` for a profile range clears both endpoints even when the previous read
 displayed an incomplete stored range as empty. Returning the unchanged read does not clear it.
 

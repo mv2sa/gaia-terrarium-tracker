@@ -13,6 +13,8 @@ describe('manual care profiles', () => {
   const schedules = { ventilation: { timer: [] }, fogger: [], mist_king: [] };
   const baselineFile = path.join(primaryDir, 'enclosure_baseline.json');
   const markdownFile = path.join(primaryDir, 'enclosure_baseline.txt');
+  const initialBaseline = fs.readFileSync(baselineFile);
+  beforeEach(() => fs.writeFileSync(baselineFile, initialBaseline));
   const load = () => request(app).get('/api/baseline?terrarium=primary');
   const revision = async () => (await load().expect(200)).headers['x-baseline-revision'];
   const save = async data => request(app).post('/api/baseline?terrarium=primary').set('X-Baseline-Revision', await revision()).send(data);
@@ -761,6 +763,23 @@ describe('manual care profiles', () => {
     expect(persisted.humidity_day).toEqual({ min_pct: null, max_pct: null });
     expect(persisted.humidity_night).toEqual({ min_pct: 0, max_pct: 0 });
   });
+  test.each(['humidity_day', 'humidity_night'].flatMap(period => [true, false].map(combined => [period, combined])))(
+    'an explicit profile humidity clear keeps its source without borrowing %s (combined=%s)', async (period, combined) => {
+      const band = { min_pct: 60, max_pct: 80, source: 'original period' };
+      const targets = { [period]: band, humidity: { min_pct: 40, max_pct: 50, source: 'legacy', extra: ['keep'] } };
+      fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id,
+        care_profiles: [{ id: 'crestie', species: resident.species, environment_targets: targets }] }));
+      const humidity = { min_pct: null, max_pct: null, source: 'updated' };
+      const updated = combined ? { [period]: { min_pct: 64, max_pct: 84, source: 'new period' } } : {};
+      const result = await save({ care_profiles: [{ id: 'crestie', environment_targets: { humidity, ...updated } }] });
+      expect(result.status).toBe(200);
+      for (const doc of [JSON.parse(fs.readFileSync(baselineFile)), result.body.baseline, (await load().expect(200)).body]) {
+        const saved = doc.care_profiles[0].environment_targets;
+        expect(saved.humidity).toEqual({ ...targets.humidity, ...humidity });
+        expect(saved[period]).toEqual(updated[period] || band);
+      }
+    });
+
   test('normalizes legacy humidity-only targets and preserves explicit no-profile residents', async () => {
     fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id,
       care_profiles: [{ id: 'crestie', species: resident.species, environment_targets: { humidity: { min_pct: 60, max_pct: 80 } } }],
