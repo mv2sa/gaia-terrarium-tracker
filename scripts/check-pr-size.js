@@ -24,50 +24,32 @@ const EXTRA_SIZE_EXCLUDES = Object.freeze([
 
 const IPV4_SEGMENT = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4_CORE = `(?:${IPV4_SEGMENT}\\.){3}${IPV4_SEGMENT}`;
-const IPV4_RE = new RegExp(`(?<![0-9]|\\d\\.)${IPV4_CORE}(?!\\d|\\.\\d)`, 'g');
+const IPV4_RE = new RegExp(`(?<![0-9]|\\d\\.)${IPV4_CORE}(?!\\d|\\.\\d)`);
 const IPV6_TOKEN_RE = new RegExp(
-  `(^|[^0-9A-Fa-f:])((?:[0-9a-f]{0,4}:){2,7}(?:${IPV4_CORE}|[0-9a-f]{0,4})(?:%(?:25)?[A-Za-z0-9_-]+(?:\\.\\d+)*)?)(?=$|[^0-9A-Fa-f:.]|(?:\\.(?!\\d)))`,
+  `(^|[^0-9A-Fa-f:])((?:[0-9a-f]{0,4}:){2,8}(?:${IPV4_CORE}|[0-9a-f]{0,4})(?:%(?:25)?[A-Za-z0-9_-]+(?:\\.\\d+)*)?)(?=$|[^0-9A-Fa-f:.]|(?:\\.(?!\\d)))`,
   'gi'
 );
-const MAC_RE = /(^|[^0-9A-Fa-f:])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?=$|[^0-9A-Fa-f:])/gi;
+const MAC_RE = /(^|[^0-9A-Fa-f:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?=$|[^0-9A-Fa-f:])/i;
 const EXACT_COLON_MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
-const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])(shelly[a-z0-9-]*-[0-9a-f]{6,24})(?=$|[^A-Za-z0-9])/gi;
-const KV_VALUE_PATTERN = String.raw`(?:\\"(?:\\\\\\"|\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?!\[REDACTED\]|<REDACTED_[A-Z_]+>)[^\s,;\r\n]+)`;
-const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
-const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])((?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])[^\r\n]+)/gi;
-const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
-const KNOWN_TOKEN_RE = /(^|[^A-Za-z0-9])((?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})(?=$|[^A-Za-z0-9])/g;
-const POSIX_PRIVATE_PATH_RE = /(^|[^A-Za-z0-9.-])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\s"'`,;)]+/g;
-const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])([A-Za-z]:[\\/][^\s"'`,;)]+)/g;
-const LOCAL_HOST_RE = /(^|[^A-Za-z0-9])([a-z0-9-]+\.local)(?=$|[^A-Za-z0-9])/gi;
+const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])shelly[a-z0-9-]*-[0-9a-f]{6,24}(?=$|[^A-Za-z0-9])/i;
+const UNREDACTED_VALUE_LOOKAHEAD = '(?!\\[REDACTED\\]|<REDACTED_[A-Z_]+>|["\']\\[REDACTED\\]["\']|["\']<REDACTED_[A-Z_]+>["\'])\\S';
+const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])(?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${UNREDACTED_VALUE_LOOKAHEAD}`, 'i');
+const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])(?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])\S/i;
+const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])(?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${UNREDACTED_VALUE_LOOKAHEAD}`, 'i');
+const KNOWN_TOKEN_RE = /(^|[^A-Za-z0-9])(?:(?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})(?=$|[^A-Za-z0-9])/;
+const POSIX_PRIVATE_PATH_RE = /(^|[^A-Za-z0-9.-])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\r\n]+/;
+const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])[A-Za-z]:[\\/][^\r\n]+/;
+const LOCAL_HOST_RE = /(^|[^A-Za-z0-9])[a-z0-9-]+\.local(?=$|[^A-Za-z0-9])/i;
 
 function looksLikeIpv6Token(addr) {
   const base = String(addr || '').split('%')[0];
   return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').filter(Boolean).length >= 4;
 }
 
-function redactMetadataText(input) {
-  let out = String(input ?? '');
-  out = out.replace(WINDOWS_PATH_RE, '$1<REDACTED_PATH>');
-  out = out.replace(POSIX_PRIVATE_PATH_RE, '$1<REDACTED_PATH>');
-  out = out.replace(AUTH_HEADER_RE, '$1[REDACTED]');
-  out = out.replace(CREDENTIAL_KV_RE, '$1[REDACTED]');
-  out = out.replace(KNOWN_TOKEN_RE, '$1[REDACTED]');
-  out = out.replace(SERIAL_OR_DEVICE_KV_RE, '$1<REDACTED_DEVICE_ID>');
-  out = out.replace(SHELLY_DEVICE_ID_RE, '$1<REDACTED_DEVICE_ID>');
-  out = out.replace(IPV6_TOKEN_RE, (full, lead, token) => (
-    !EXACT_COLON_MAC_RE.test(token) && looksLikeIpv6Token(token) ? `${lead}<REDACTED_IP>` : full
-  ));
-  out = out.replace(MAC_RE, '$1<REDACTED_MAC>');
-  out = out.replace(IPV4_RE, '<REDACTED_IP>');
-  out = out.replace(LOCAL_HOST_RE, '$1<REDACTED_HOST>');
-  return out;
-}
-
 function findSensitiveLeaks(text) {
   const source = String(text ?? '');
   const leaks = [];
-  if (new RegExp(IPV4_RE.source).test(source)) leaks.push('ipv4');
+  if (IPV4_RE.test(source)) leaks.push('ipv4');
   const ipv6Re = new RegExp(IPV6_TOKEN_RE.source, 'gi');
   let match;
   while ((match = ipv6Re.exec(source)) !== null) {
@@ -76,16 +58,28 @@ function findSensitiveLeaks(text) {
       break;
     }
   }
-  if (new RegExp(MAC_RE.source, 'i').test(source)) leaks.push('mac');
-  if (new RegExp(SHELLY_DEVICE_ID_RE.source, 'i').test(source) ||
-      new RegExp(SERIAL_OR_DEVICE_KV_RE.source, 'i').test(source)) leaks.push('device-id');
-  if (new RegExp(AUTH_HEADER_RE.source, 'i').test(source)) leaks.push('auth-header');
-  if (new RegExp(CREDENTIAL_KV_RE.source, 'i').test(source) ||
-      new RegExp(KNOWN_TOKEN_RE.source).test(source)) leaks.push('credential');
-  if (new RegExp(POSIX_PRIVATE_PATH_RE.source).test(source) ||
-      new RegExp(WINDOWS_PATH_RE.source).test(source)) leaks.push('local-path');
-  if (new RegExp(LOCAL_HOST_RE.source, 'i').test(source)) leaks.push('local-host');
+  if (MAC_RE.test(source)) leaks.push('mac');
+  if (SHELLY_DEVICE_ID_RE.test(source) || SERIAL_OR_DEVICE_KV_RE.test(source)) leaks.push('device-id');
+  if (AUTH_HEADER_RE.test(source)) leaks.push('auth-header');
+  if (CREDENTIAL_KV_RE.test(source) || KNOWN_TOKEN_RE.test(source)) leaks.push('credential');
+  if (WINDOWS_PATH_RE.test(source) || POSIX_PRIVATE_PATH_RE.test(source)) leaks.push('local-path');
+  if (LOCAL_HOST_RE.test(source)) leaks.push('local-host');
   return [...new Set(leaks)];
+}
+
+// Fail-closed whole-field redaction: if a single ref or filename contains any sensitive
+// indicator, replace the entire metadata value with a typed placeholder so whitespace suffixes,
+// unclosed quotes, escaped tails, or address fragments can never leak into JSON or text output.
+function redactMetadataText(input) {
+  const text = String(input ?? '');
+  const leaks = findSensitiveLeaks(text);
+  if (leaks.length === 0) return text;
+  if (leaks.includes('credential') || leaks.includes('auth-header')) return '[REDACTED]';
+  if (leaks.includes('local-path')) return '<REDACTED_PATH>';
+  if (leaks.includes('device-id')) return '<REDACTED_DEVICE_ID>';
+  if (leaks.includes('ipv6') || leaks.includes('ipv4')) return '<REDACTED_IP>';
+  if (leaks.includes('mac')) return '<REDACTED_MAC>';
+  return '<REDACTED_HOST>';
 }
 
 function assertNoSensitiveLeaks(text) {
