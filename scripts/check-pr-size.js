@@ -22,21 +22,22 @@ const EXTRA_SIZE_EXCLUDES = Object.freeze([
   'public/vendor/'
 ]);
 
-const IPV4_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g;
-const IPV6_TOKEN_RE = /(^|[\s(["'=/])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[A-Za-z0-9_.-]+)?)(?=$|[\s)\]"',;/])/gi;
-const MAC_RE = /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi;
-const SHELLY_DEVICE_ID_RE = /\bshelly[a-z0-9-]*-[0-9a-f]{6,24}\b/gi;
-const SERIAL_OR_DEVICE_KV_RE = /\b(?:serial|sn|device[_-]?id)\s*[:=]\s*[^\s,;/"'\\]+/gi;
+const IPV4_RE = /(?<![0-9]|\d\.)(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\d|\.\d)/g;
+const IPV6_TOKEN_RE = /(^|[^0-9A-Fa-f:])((?:[0-9a-f]{0,4}:){2,7}(?:[0-9a-f]{0,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))(?:%(?:25)?[A-Za-z0-9_-]+(?:\.\d+)*)?)(?=$|[^0-9A-Fa-f:])/gi;
+const MAC_RE = /(^|[^0-9A-Fa-f])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?=$|[^0-9A-Fa-f])/gi;
+const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])(shelly[a-z0-9-]*-[0-9a-f]{6,24})(?=$|[^A-Za-z0-9])/gi;
+const KV_VALUE_PATTERN = String.raw`(?:\\"(?:\\\\\\"|\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?!\[REDACTED\]|<REDACTED_[A-Z_]+>)[^\s,;/"'\\]+)`;
+const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
 const AUTH_HEADER_RE = /\b(?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])[^\r\n]+/gi;
-const CREDENTIAL_KV_RE = /\b(?:password|passwd|passphrase|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;/"'\\]+/gi;
+const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
 const KNOWN_TOKEN_RE = /\b(?:(?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})\b/g;
-const POSIX_PRIVATE_PATH_RE = /(^|[\s"'(=])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\s"'`,;)]+/g;
+const POSIX_PRIVATE_PATH_RE = /(^|[^A-Za-z0-9_.-])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\s"'`,;)]+/g;
 const WINDOWS_PATH_RE = /\b[A-Za-z]:\\[^\s"'`,;)]+/g;
 const LOCAL_HOST_RE = /\b[a-z0-9-]+\.local\b/gi;
 
 function looksLikeIpv6Token(addr) {
   const base = String(addr || '').split('%')[0];
-  return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').length >= 4;
+  return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').filter(Boolean).length >= 4;
 }
 
 function redactMetadataText(input) {
@@ -44,15 +45,15 @@ function redactMetadataText(input) {
   out = out.replace(POSIX_PRIVATE_PATH_RE, '$1<REDACTED_PATH>');
   out = out.replace(WINDOWS_PATH_RE, '<REDACTED_PATH>');
   out = out.replace(AUTH_HEADER_RE, '[REDACTED]');
-  out = out.replace(CREDENTIAL_KV_RE, '[REDACTED]');
+  out = out.replace(CREDENTIAL_KV_RE, '$1[REDACTED]');
   out = out.replace(KNOWN_TOKEN_RE, '[REDACTED]');
-  out = out.replace(SERIAL_OR_DEVICE_KV_RE, '<REDACTED_DEVICE_ID>');
-  out = out.replace(SHELLY_DEVICE_ID_RE, '<REDACTED_DEVICE_ID>');
-  out = out.replace(MAC_RE, '<REDACTED_MAC>');
-  out = out.replace(IPV4_RE, '<REDACTED_IP>');
+  out = out.replace(SERIAL_OR_DEVICE_KV_RE, '$1<REDACTED_DEVICE_ID>');
+  out = out.replace(SHELLY_DEVICE_ID_RE, '$1<REDACTED_DEVICE_ID>');
+  out = out.replace(MAC_RE, '$1<REDACTED_MAC>');
   out = out.replace(IPV6_TOKEN_RE, (full, lead, token) => (
     looksLikeIpv6Token(token) ? `${lead}<REDACTED_IP>` : full
   ));
+  out = out.replace(IPV4_RE, '<REDACTED_IP>');
   out = out.replace(LOCAL_HOST_RE, '<REDACTED_HOST>');
   return out;
 }

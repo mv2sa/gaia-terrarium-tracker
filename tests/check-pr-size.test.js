@@ -178,8 +178,12 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
       excludedFileCount: 0,
       exceedsLimit: true,
       topFiles: [
-        { file: 'docs/aa:bb:cc:dd:ee:ff-password=topsecret.md', additions: 3000, deletions: 0, delta: 3000 },
-        { file: 'shellyplus1-a1b2c3d4e5f6.json', additions: 500, deletions: 700, delta: 1200 }
+        { file: 'docs/aa:bb:cc:dd:ee:ff-password=topsecret.md', additions: 1200, deletions: 0, delta: 1200 },
+        { file: 'shellyplus1-a1b2c3d4e5f6.json', additions: 500, deletions: 700, delta: 1200 },
+        { file: 'docs/2001:db8::1.md', additions: 600, deletions: 0, delta: 600 },
+        { file: 'docs/sensor-fe80::1%eth0.json', additions: 600, deletions: 0, delta: 600 },
+        { file: 'docs/password="SYNTHETIC_PW".md', additions: 300, deletions: 0, delta: 300 },
+        { file: "docs/serial='SYNTHETIC_SN'.md", additions: 300, deletions: 0, delta: 300 }
       ]
     };
 
@@ -190,8 +194,13 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(sanitized.topFiles[0].file).not.toContain('aa:bb:cc:dd:ee:ff');
     expect(sanitized.topFiles[0].file).not.toContain('topsecret');
     expect(sanitized.topFiles[1].file).not.toContain('shellyplus1-a1b2c3d4e5f6');
+    expect(sanitized.topFiles[2].file).toBe('docs/<REDACTED_IP>.md');
+    expect(sanitized.topFiles[3].file).toBe('docs/sensor-<REDACTED_IP>.json');
+    expect(sanitized.topFiles[4].file).toBe('docs/[REDACTED].md');
+    expect(sanitized.topFiles[5].file).toBe('docs/<REDACTED_DEVICE_ID>.md');
     expect(redactMetadataText('/home/marcos/private/file.txt')).toBe('<REDACTED_PATH>');
     expect(redactMetadataText('Digest username="admin", nonce="abc"')).toBe('[REDACTED]');
+    expect(redactMetadataText('docs/password="a\\"b".md')).toBe('docs/[REDACTED].md');
 
     // Normal 40-char commit SHAs and repo-relative paths remain intact
     const sha = '44890e313f778101575b43eb6cbc54677047d775';
@@ -204,21 +213,29 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(parsed.countedLines).toBe(4200);
     expect(parsed.base).toBe('refs/heads/<REDACTED_IP>');
     expect(parsed.head).toBe('refs/heads/<REDACTED_IP>');
-    expect(jsonLogger.log.mock.calls[0][0]).not.toMatch(/192\.168\.1\.10|fe80::1|topsecret|aa:bb:cc:dd:ee:ff/);
+    expect(jsonLogger.log.mock.calls[0][0]).not.toMatch(/192\.168\.1\.10|fe80::1|2001:db8::1|topsecret|SYNTHETIC_PW|SYNTHETIC_SN|aa:bb:cc:dd:ee:ff/);
 
     const textLogger = { log: jest.fn(), warn: jest.fn() };
     printResult(rawReport, { logger: textLogger, json: false });
     const combinedText = textLogger.warn.mock.calls.flat().join('\n');
     expect(combinedText).toContain('4,200 counted changed lines');
-    expect(combinedText).not.toMatch(/192\.168\.1\.10|fe80::1|topsecret|aa:bb:cc:dd:ee:ff/);
+    expect(combinedText).not.toMatch(/192\.168\.1\.10|fe80::1|2001:db8::1|topsecret|SYNTHETIC_PW|SYNTHETIC_SN|aa:bb:cc:dd:ee:ff/);
 
-    // Leak canary detects every sensitive category and throws fail-closed before output
+    // Leak canary detects every sensitive category including filename-embedded IPv6 and quoted/JSON-escaped secrets
     expect(findSensitiveLeaks('host 192.168.1.10')).toContain('ipv4');
+    expect(findSensitiveLeaks('docs/sensor_192.168.1.10.json')).toContain('ipv4');
     expect(findSensitiveLeaks('link fe80::1%eth0')).toContain('ipv6');
+    expect(findSensitiveLeaks('docs/2001:db8::1.md')).toContain('ipv6');
+    expect(findSensitiveLeaks('docs/sensor-fe80::1%eth0.json')).toContain('ipv6');
     expect(findSensitiveLeaks('mac aa:bb:cc:dd:ee:ff')).toContain('mac');
     expect(findSensitiveLeaks('id shellyplus1-a1b2c3d4e5f6')).toContain('device-id');
+    expect(findSensitiveLeaks("docs/serial='SYNTHETIC_SN'.md")).toContain('device-id');
+    expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/serial="SYNTHETIC_SN".md' }))).toContain('device-id');
     expect(findSensitiveLeaks('Digest username="admin"')).toContain('auth-header');
     expect(findSensitiveLeaks('password=secret123')).toContain('credential');
+    expect(findSensitiveLeaks('docs/password="SYNTHETIC_PW".md')).toContain('credential');
+    expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/password="SYNTHETIC_PW".md' }))).toContain('credential');
+    expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/password="a\\"b".md' }))).toContain('credential');
     expect(findSensitiveLeaks('/home/marcos/notes.jsonl')).toContain('local-path');
     expect(() => assertNoSensitiveLeaks('leaked 192.168.1.10')).toThrow(/Refused to emit unredacted/);
 
