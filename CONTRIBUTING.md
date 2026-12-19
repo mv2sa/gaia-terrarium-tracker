@@ -8,8 +8,11 @@ or merge.
 ## Before proposing a change
 
 - Read [installation guidance](docs/install.md) and [testing guidance](docs/operations/testing.md).
-- Keep changes limited to one issue. For behavior or data changes, explain the expected impact and
-  include a focused test or a way to reproduce the result with synthetic data.
+- Keep changes limited to one issue and aim to stay under the 4,000-line PR soft limit
+  (`additions + deletions`, including tests; lockfiles and generated outputs excluded). Split larger
+  changes into smaller PRs when possible, or explain why a split cannot be achieved in the PR
+  description. For behavior or data changes, explain the expected impact and include a focused test
+  or a way to reproduce the result with synthetic data.
 - Submit only code, text, or assets you have the right to contribute. Preserve required license and
   attribution notices.
 - Use a disposable local environment. Do not test on an existing installation or copy real photos,

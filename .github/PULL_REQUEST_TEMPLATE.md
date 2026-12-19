@@ -28,6 +28,10 @@ Use synthetic data only: never include real photos, animal-care records, backups
      Delete or write "N/A" when there is no visual change. -->
 
 <!-- Optional sections — uncomment if relevant:
+## Size exception (only if over 4,000 lines)
+
+Why this change cannot be split safely into smaller PRs, and how reviewers should navigate the diff.
+
 ## Breaking changes / compatibility
 
 ## Out of scope / known limitations

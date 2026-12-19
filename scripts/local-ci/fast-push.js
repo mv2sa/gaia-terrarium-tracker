@@ -6,6 +6,7 @@ const { git, sourceIdentity } = require('./candidate-inputs');
 const { resolveExactTrackingBase } = require('./initial-comparison-base');
 const { hookEnvironment } = require('./hook-environment');
 const { defaultToolRoot } = require('./toolset-profile');
+const { warnIfOverSoftLimit } = require('../check-pr-size');
 
 function runFastStages({ cwd, comparisonBase, signal }) {
   const env = hookEnvironment();
@@ -35,7 +36,7 @@ function runFastStages({ cwd, comparisonBase, signal }) {
   });
 }
 
-async function fastPush({ cwd, tree, contexts, contextChecksImpl, stages, signal }) {
+async function fastPush({ cwd, tree, contexts, contextChecksImpl, stages, signal, sizeWarnImpl = warnIfOverSoftLimit }) {
   const comparisonBase = contexts[0].comparisonBase;
   function observe() {
     if (signal?.aborted) throw new Error('Pre-push interrupted.');
@@ -50,6 +51,9 @@ async function fastPush({ cwd, tree, contexts, contextChecksImpl, stages, signal
   if (context?.ok !== true || signal?.aborted) throw new Error('Fresh context checks did not pass.');
   if (await stages({ cwd, comparisonBase, signal }) !== true) throw new Error('Structure or lint did not pass.');
   if (observe() !== before) throw new Error('Candidate changed during pre-push validation.');
+  if (contexts[0]?.commit) {
+    sizeWarnImpl({ cwd, base: comparisonBase, head: contexts[0].commit, env: hookEnvironment() });
+  }
   return { ok: true, tree, diagnostic: 'structure-lint' };
 }
 
