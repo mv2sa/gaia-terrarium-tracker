@@ -329,6 +329,66 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     expect(alias).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['temperature_day', { min_c: 30, max_c: 20 }], ['temperature_night', { min_c: 18 }],
+    ['temperature_basking', { min_c: false, max_c: 30 }], ['humidity_day', { min_pct: 1, max_pct: 101 }],
+    ['humidity_night', { min_pct: null, max_pct: 70 }], ['humidity', { min_c: 10, max_c: 40 }]
+  ])('invalid profile %s range fails before any other part of the request is published', async (group, range) => {
+    const initial = aliasFixture(current, 'linked');
+    initial.care_profiles[1].environment_targets = initial.environment_targets;
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    fs.writeFileSync(paths.baselineFile, 'Original Markdown');
+    const before = fs.readFileSync(paths.baselineJsonFile);
+    const { http, alias } = setup(current);
+    const result = await update(http, { enclosure: { door: 'New' }, care_profiles: [
+      { id: 'other', common_name: 'Other edit' }, { id: 'old', environment_targets: { [group]: range } }
+    ] });
+    expect(result.status).toBe(400);
+    expect(result.body.code).toBe('BASELINE_TARGET_INVALID');
+    expect(result.body.field).toContain(`care_profiles.1.environment_targets.${group}.`);
+    expect(fs.readFileSync(paths.baselineJsonFile)).toEqual(before);
+    expect(fs.readFileSync(paths.baselineFile, 'utf8')).toBe('Original Markdown');
+    expect(alias).not.toHaveBeenCalled();
+  });
+
+  test('clearing one profile range preserves extension data and incomplete sibling evidence', async () => {
+    const initial = aliasFixture(current, 'linked');
+    const sibling = { min_c: 17.691, custom: 'historic' };
+    initial.care_profiles[1].environment_targets = { temperature_day: { min_c: 21, max_c: 24, custom: true }, temperature_night: sibling };
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    for (const environment_targets of [[], false, { temperature_day: { min_c: 26, max_c: 21 } }]) {
+      const refused = await update(http, { care_profiles: [{ id: 'new', species: 'New', environment_targets }] });
+      expect(refused.status).toBe(400);
+      expect(saved()).toEqual(initial);
+    }
+    const edit = temperature_day => update(http, { care_profiles: [{ id: 'old', environment_targets: { temperature_day } }] });
+    expect((await edit({ min_c: '0', max_c: 0 })).status).toBe(200);
+    expect(saved().care_profiles[1].environment_targets.temperature_day).toEqual({ min_c: 0, max_c: 0, custom: true });
+    expect((await edit({ min_c: null, max_c: '' })).status).toBe(200);
+    expect(saved().care_profiles[1].environment_targets).toEqual({ temperature_day: { min_c: null, max_c: null, custom: true }, temperature_night: sibling });
+    expect(saved().care_profiles[0]).toEqual(initial.care_profiles[0]);
+    expect((await update(http, { care_profiles: [{ id: 'old', environment_targets: null }] })).status).toBe(200);
+    expect(saved().care_profiles[1].environment_targets).toMatchObject({
+      temperature_day: { min_c: null, max_c: null, custom: true },
+      temperature_night: { min_c: null, max_c: null, custom: 'historic' }
+    });
+  });
+
+  test('an explicit profile humidity clear does not borrow the legacy humidity value', async () => {
+    const initial = aliasFixture(current, 'linked');
+    const humidity = { min_pct: 40, max_pct: 70 };
+    initial.care_profiles[1].environment_targets = { humidity, humidity_day: { ...humidity, extra: true } };
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    const result = await update(http, { care_profiles: [{ id: 'old', environment_targets: { humidity_day: null } }] });
+    expect(result.status).toBe(200);
+    expect(saved().care_profiles[1].environment_targets).toEqual({ humidity, humidity_day: { min_pct: null, max_pct: null, extra: true } });
+  });
+
   test('a named range edit retains other profile target metadata and appends a new ID only once', async () => {
     const targets = { temperature_day: { min_c: 20, max_c: 25, future: true }, humidity_day: { min_pct: 50, max_pct: 70 } };
     const existing = { id: 'first', species: 'One', environment_targets: targets };

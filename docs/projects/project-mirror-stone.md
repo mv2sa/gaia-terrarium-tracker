@@ -97,6 +97,12 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   the record. A health-note-only edit also erased other overrides in both storage modes. Regressions
   exercise the roster and single-resident requests, individual clears, nested extensions, saved
   JSON, Markdown, stale revisions and fresh reads.
+- **PR #87 · Profile targets and replacement primary.** Reversed temperature ranges and invalid
+  humidity edits now return 400 before either storage mode writes any part of the request. Tests
+  cover both endpoints, units, bounds, omitted groups and clears. A synthetic Archive with a
+  replacement reproduced 409 on a subsequent Settings save and detach. The reader now recognizes
+  a stale alias only with a matching handoff and an exact retained copy. A gap in the periods or
+  a distinct keeper note still blocks overwriting conflicting guidance.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

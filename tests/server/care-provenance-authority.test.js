@@ -3,6 +3,7 @@
 process.env.EVERGREEN_CUTOVER = '1';
 const { path, fs, app, request, installServerTestHooks } = require('./helpers');
 const { contextEpoch } = require('../../lib/occupancy-authority');
+const { transition } = require('../../lib/resident-lifecycle');
 const { fingerprintCareSheet } = require('../../lib/care-profile-provenance');
 
 describe('production authority care provenance', () => {
@@ -136,6 +137,81 @@ describe('production authority care provenance', () => {
     fs.writeFileSync(file, JSON.stringify(data));
     return data;
   }
+
+  function archivePrimary() {
+    const data = seedLinkedSheet();
+    data.residents.push({ id: 'next', name: 'Next', active: true, species: 'Other', care_profile_id: 'sibling' });
+    data.periods.push({ resident_id: 'next', start_at: '2026-02-01T00:00:00Z', end_at: null });
+    data.context_epoch = contextEpoch(data);
+    const archived = transition(data, 'archive', { operation_id: '123e4567-e89b-42d3-a456-426614174000',
+      resident_id: 'resident', reason: 'rehomed', replacement_primary_id: 'next' }, new Date('2026-06-05T00:00:00Z'));
+    fs.writeFileSync(file, JSON.stringify(archived));
+    return archived;
+  }
+
+  test('a replacement primary can save a reflected sheet with an unrelated edit and then update its own guidance', async () => {
+    const archived = archivePrimary();
+    const before = (await load().expect(200)).body.data;
+    expect(before.resident.id).toBe('next');
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(archived);
+    const result = await save({ enclosure: { door: 'New' }, care_sheet: before.care_profiles[1].care_sheet });
+    expect(result.status).toBe(200);
+    expect(before.care_sheet).toBe('Other guidance');
+    expect((await save({ care_profiles: [{ id: 'sibling', care_sheet: 'Updated for Next' }] })).status).toBe(200);
+    const fresh = (await load()).body.data;
+    expect(fresh.care_sheet).toBe('Updated for Next');
+    expect(fresh.care_profiles[0]).toEqual(archived.care_profiles[0]);
+    expect(fresh.periods).toEqual(archived.periods);
+    expect(fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8')).not.toContain(sheet);
+  });
+
+  test('a replacement sheet can be detached but distinct unowned guidance still blocks mutation', async () => {
+    const archived = archivePrimary();
+    const detach = context_epoch => request(app).delete('/api/residents/next/care-profile?terrarium=primary')
+      .send({ confirmed: true, profile_id: 'sibling', context_epoch });
+    const divergent = { ...archived, care_sheet: 'A separate keeper note' };
+    divergent.context_epoch = contextEpoch(divergent);
+    fs.writeFileSync(file, JSON.stringify(divergent));
+    expect((await detach(divergent.context_epoch)).status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(divergent);
+    fs.writeFileSync(file, JSON.stringify(archived));
+    expect((await detach(archived.context_epoch)).status).toBe(200);
+    expect(JSON.parse(fs.readFileSync(file))).toMatchObject({ care_sheet: '', care_profiles: archived.care_profiles });
+  });
+
+  test('a stale alias echoed from the archive result cannot overwrite the replacement profile', async () => {
+    const archived = archivePrimary();
+    const result = await save({ enclosure: { dimensions: '60x45x90' }, care_sheet: archived.care_sheet });
+    expect(result.status).toBe(200);
+    const after = JSON.parse(fs.readFileSync(file));
+    expect(after.care_profiles).toEqual(archived.care_profiles);
+    expect(after.care_sheet).toBe('Other guidance');
+    expect(after.context_epoch).toBe(contextEpoch(after));
+    expect((await load()).body.data.care_sheet).toBe('Other guidance');
+  });
+
+  test('a blank replacement profile cannot inherit an archived primary’s instructions', async () => {
+    const archived = archivePrimary();
+    archived.care_profiles[1].care_sheet = '';
+    archived.context_epoch = contextEpoch(archived);
+    fs.writeFileSync(file, JSON.stringify(archived));
+    expect((await load()).body.data.care_sheet).toBe('');
+    expect((await save({ bioactive: true })).status).toBe(200);
+    expect(JSON.parse(fs.readFileSync(file))).toMatchObject({ care_sheet: '', care_profiles: archived.care_profiles });
+    expect(fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8')).not.toContain(sheet);
+  });
+
+  test('matching old text without a contiguous handoff cannot resolve conflicting sheets', async () => {
+    const archived = archivePrimary();
+    const open = archived.periods.find(period => period.primary && period.end_at === null);
+    open.start_at = '2026-06-06T00:00:00.000Z';
+    archived.context_epoch = contextEpoch(archived);
+    fs.writeFileSync(file, JSON.stringify(archived));
+    const result = await save({ care_profiles: [{ id: 'sibling', care_sheet: 'Updated' }] });
+    expect(result.status).toBe(409);
+    expect(result.body.reason).toBe('care_sheet_divergence');
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(archived);
+  });
 
   test.each(['Updated keeper guidance', ''])('a sheet-only edit %j keeps the alias, profile, read and later detach consistent', async text => {
     const original = seedLinkedSheet();

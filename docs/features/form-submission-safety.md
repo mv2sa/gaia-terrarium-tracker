@@ -33,6 +33,12 @@ includes the displayed card and its ID. For older card-only submissions, resolve
 primary's **saved** species. Refuse ambiguous ownership. An explicit None is not a missing link.
 An unrelated enclosure edit must not create a profile or an assignment.
 
+After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
+only when the outgoing primary's archived period ends at the start of the replacement's primary
+period and the outgoing profile still holds the exact text. Show the replacement's own guidance
+in that case. Validate the revision against the original file before persisting the corrected alias.
+Unexplained differences between saved instructions still block destructive changes.
+
 During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
 manual edit or discarded setup cancels the pending read. Creation keeps the draft on a lost or
 ambiguous response. A confirmed new enclosure retains the submitted resident details, confirmation
@@ -132,6 +138,9 @@ Missing values, null, empty strings and whitespace-only strings remain missing. 
 must not turn booleans, arrays or objects into target values. Valid supported numeric strings and
 genuine numeric zero remain valid input to the existing bounds/order sanitizer; zero is never a
 stand-in for missing evidence. Stored temperature targets remain Celsius.
+Care-profile edits follow the same bounds, units and ordering as enclosure targets. Send both
+endpoints of each edited range or clear both. An invalid range rejects the whole request before
+publication. Omitted groups retain their stored precision and any incomplete historical evidence.
 
 ## Intentional empty operations
 
